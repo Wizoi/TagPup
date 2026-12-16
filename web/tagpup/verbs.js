@@ -60,13 +60,11 @@ const oneFolder = () => {
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
  * Time shift in a view: the selection's photos, by the cameras the tally lists (Decided 8: the server narrows to the camera
- * chosen); off while nothing is selected, and when the tally counts no photo in it (clips alone: a clip's date is not moved).
+ * chosen), its photos and clips alike (owner, 2026-12-16); off while nothing is selected.
  */
 const selectionToShift = () => {
     if (!selectionCount()) return [OFF, () => 'Select the photos to shift first'];
-    const data = state.tally.data;
-    return data && Array.isArray(data.cameras) && !data.cameras.length
-        ? [OFF, () => "The selection holds no photos to shift: a clip's Date Taken is not changed"] : ON;
+    return ON;
 };
 
 /**

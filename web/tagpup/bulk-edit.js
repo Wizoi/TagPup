@@ -163,9 +163,9 @@ export async function editPhotos({ name, isPerson, paths }) {
 }
 
 /**
- * Shift the Date Taken by `minutes` of `paths`, a folder's photos (rename.js applyTimeShift chose them: a camera's, never a clip),
- * or, in a view (`paths` null), of the selection's `count` photos of `camera` the tally counted: the selection is sent with the
- * camera and the server narrows it to them, never a clip (Decided 8). Asked as every selection edit is (the count, how long,
+ * Shift the Date Taken by `minutes` of `paths`, a folder's photos and clips (rename.js applyTimeShift chose them: a camera's),
+ * or, in a view (`paths` null), of the selection's `count` photos and clips of `camera` the tally counted: the selection is sent
+ * with the camera and the server narrows it to them (Decided 8; clips too, owner 2026-12-16). Asked as every selection edit is (the count, how long,
  * files only in a folder the library does not hold all of), and written as the bulk edit op `shift` (one change History can
  * undo, a chunk at a time, the strip). `camera` is named in the question, or null for every camera. Resolves true when it was
  * written.
@@ -175,7 +175,8 @@ export async function shiftDateTaken({ paths = null, count = 0, minutes, camera 
         const read = await readSelection(paths);
         if (!read) return false;
         const inView = Boolean(state.library);
-        const picked = inView ? { ...read, count, kinds: { photos: count, videos: 0 } } : read;
+        // A view's count is the camera's, said in the selection's kinds (itemsOf: "photos and videos" when it holds both).
+        const picked = inView ? { ...read, count } : read;
         return askThenRun(picked, describeShift({ minutes, camera, kinds: picked.kinds }), inView && camera ? { minutes, camera } : { minutes });
     });
 }

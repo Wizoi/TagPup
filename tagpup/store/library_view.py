@@ -1003,8 +1003,8 @@ def tally(conn, ids=None, source=None, excluded=()):
 def dates_and_cameras(conn, ids=None, source=None, excluded=()):
     """({"min", "max", "undated"}, {camera: photos}, photos) of a selection (`ids`, or every photo of `source` but
     `excluded`), in the caller's read transaction: the earliest and latest Date Taken of its photos and clips (photos.taken,
-    as the index recorded it; None for none) and how many have none; the cameras of its photos -- never a clip's, which a
-    time shift leaves as it is -- as search_index.cameras_of names them; and how many photos (not clips) it holds. Two
+    as the index recorded it; None for none) and how many have none; the cameras of its photos and clips, which a time
+    shift moves alike (owner, 2026-12-16), as search_index.cameras_of names them; and how many it holds. Two
     statements over the selection, each photo by its key; ids and the date only, no metadata read."""
     selected, params = selected_sql(conn, ids, source, excluded)
     if selected is None:
@@ -1012,21 +1012,10 @@ def dates_and_cameras(conn, ids=None, source=None, excluded=()):
     low, high, undated = conn.execute(
         "SELECT MIN(t.taken), MAX(t.taken), COUNT(*) - COUNT(t.taken) FROM (%s) s CROSS JOIN photos t ON t.id = s.id"
         % selected, params).fetchone()
-    photo_ids = _photos_of(conn, selected, params)
+    photo_ids = [row[0] for row in conn.execute(
+        "SELECT t.id FROM (%s) s CROSS JOIN photos t ON t.id = s.id" % selected, params)]
     return ({"min": low, "max": high, "undated": undated or 0}, search_index.cameras_of(conn, photo_ids),
             len(photo_ids))
-
-
-def photos_among(conn, photo_ids):
-    """The ids of `photo_ids` that are photos, never a clip (kind PHOTO): each seeked by its key, in the caller's read
-    transaction. What a time shift moves (services.selection.shifted), as dates_and_cameras counts the cameras of."""
-    selected, params = selected_sql(conn, photo_ids, None, ())
-    return set(_photos_of(conn, selected, params))
-
-
-def _photos_of(conn, selected, params):
-    return [row[0] for row in conn.execute(
-        "SELECT t.id FROM (%s) s CROSS JOIN photos t ON t.id = s.id WHERE t.kind = ?" % selected, tuple(params) + (PHOTO,))]
 
 
 # ---- The navigator's counts ------------------------------------------------------------------

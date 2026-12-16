@@ -445,8 +445,9 @@ class TimeShift(Bulk):
 class AViewsShiftByCamera(Bulk):
     """A view's Time shift of one camera's photos (docs/plans/workbench-cut-2-every-verb.md, cut 2b-4, Decided 8): the page
     holds only the cards near the window, so it sends the selection and the camera, and the server narrows it to the photos
-    that camera took -- never a clip -- before the batch: `total` is the tally's count the question named, and a clip is
-    never counted "had no Date Taken to move". Lifted from TimeShift's clip case: a clip is no longer counted unchanged."""
+    and clips that camera took before the batch: `total` is the tally's count the question named. A clip is moved with
+    the photos (owner, 2026-12-16): the one here holds no date in this fake's files, so it is counted unchanged; a real
+    clip's shift is tests/test_a_clip_dated_through_the_journal.py's."""
     PHOTOS = 30
     CANON = "Canon EOS R6m2"
 
@@ -460,7 +461,7 @@ class AViewsShiftByCamera(Bulk):
             self.files.hold(self.path(photo_id), EXIF__DateTimeOriginal=taken)
             self.canon.append(photo_id)
             self.taken[photo_id] = taken
-        # A clip of the same camera, in a folder with its photos: a time shift never moves a clip's date (A5).
+        # A clip of the same camera, in a folder with its photos, holding no date this fake can read.
         self.clip = self.vl.photo("2024 A", "clip.mp4", taken="2024:07:01 08:00:00",
                                   fields={"QuickTime:Make": "Canon", "QuickTime:Model": self.CANON})
 
@@ -474,8 +475,9 @@ class AViewsShiftByCamera(Bulk):
 
     def test_a_cameras_photos_of_two_folders_and_a_clip_are_what_the_tally_counted_and_no_more(self):
         asked = self.cameras(ALL)[self.CANON]
+        self.assertEqual(5, asked, "its four photos and its clip")
         done = self.edit("shift", params={"minutes": 30, "camera": self.CANON})
-        self.assertEqual((asked, 4, 0, 0), (done["total"], done["changed"], done["unchanged"], done["error_count"]), done)
+        self.assertEqual((asked, 4, 1, 0), (done["total"], done["changed"], done["unchanged"], done["error_count"]), done)
         for photo_id in self.canon:
             self.assertEqual(self.shifted(photo_id, 30), self.files.taken_of(self.path(photo_id)))
         self.assertEqual(self.taken[self.ids[0]], self.files.taken_of(self.path(self.ids[0])), "another camera's photo moved")
@@ -487,9 +489,9 @@ class AViewsShiftByCamera(Bulk):
         self.assertEqual((self.cameras(ALL)["Unknown Camera"], self.PHOTOS), (done["total"], done["changed"]))
         self.assertEqual(self.taken[self.canon[0]], self.files.taken_of(self.path(self.canon[0])))
 
-    def test_every_camera_leaves_the_clip_out_of_the_count(self):
+    def test_every_camera_counts_the_clip(self):
         done = self.edit("shift", params={"minutes": 5})
-        self.assertEqual((self.PHOTOS + 4, self.PHOTOS + 4, 0), (done["total"], done["changed"], done["unchanged"]), done)
+        self.assertEqual((self.PHOTOS + 5, self.PHOTOS + 4, 1), (done["total"], done["changed"], done["unchanged"]), done)
 
     def test_a_camera_the_selection_no_longer_holds_is_refused_and_nothing_written(self):
         # The owner chose the camera, then changed the selection: the request names photos that camera did not take.
@@ -497,9 +499,9 @@ class AViewsShiftByCamera(Bulk):
         self.assertEqual(bulk_edit.NONE_OF_CAMERA % self.CANON, refused["error"])
         self.assertEqual((0, []), (self.files.writes, self.changes("time shift")))
 
-    def test_a_selection_of_clips_alone_is_refused_with_the_folders_sentence(self):
-        refused = self.edit("shift", {"ids": [self.clip]}, {"minutes": 30}, expect=400)
-        self.assertEqual(bulk_edit.NOTHING_TO_SHIFT, refused["error"])
+    def test_a_selection_of_clips_alone_is_sent_to_the_write(self):
+        done = self.edit("shift", {"ids": [self.clip]}, {"minutes": 30})
+        self.assertEqual((1, 0, 1, 0), (done["total"], done["changed"], done["unchanged"], done["error_count"]), done)
 
     def test_a_camera_is_refused_beside_a_folders_paths_no_row_is_at(self):
         new = os.path.join(self.vl.pictures, "New", "n.jpg")
@@ -531,15 +533,6 @@ class AViewsShiftByCamera(Bulk):
         done = self.edit("shift", {"paths": [photo]}, {"minutes": 30})
         self.assertEqual((1, 1, 0, 0), (done["total"], done["changed"], done["missing"], done["error_count"]), done)
         self.assertEqual("2024:07:01 09:30:00", self.files.taken_of(photo))
-
-    def test_run_called_directly_with_a_clips_id_leaves_the_clip_out(self):
-        # Every writer of a shift goes through bulk_edit.run, which narrows it itself: no caller can shift a clip.
-        edit = bulk_edit.prepare(self.library, "shift", {"minutes": 30})
-        out = bulk_edit.run(self.library, edit, [self.canon[0], self.clip], field_values.opened())
-        self.assertEqual((1, 0, 0), (out.changed, out.unchanged, len(out.errors)), out.errors)
-        self.assertEqual(1, self.files.writes, "the clip was written")
-        self.assertEqual(1, out.taken, "the clip was counted")
-        self.assertEqual(self.shifted(self.canon[0], 30), self.files.taken_of(self.path(self.canon[0])))
 
     def test_a_view_of_more_than_the_limit_is_refused_by_its_selection_before_the_camera_narrows_it(self):
         with mock.patch.object(batches, "MAX_BATCH", 20):

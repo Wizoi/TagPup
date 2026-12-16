@@ -26,6 +26,7 @@ import { photosMoved, photosRenamed } from './edits.js';
 import { showPhotoPath } from './photo-path.js';
 import { openPhotoReadAgain, openViewReadAgain } from './bulk-run.js';
 import { isVideo } from './media.js';
+import { isJustLooking } from './looking.js';
 import { shiftDateTaken } from './bulk-edit.js';
 import { ON, offered } from './verbs.js';
 
@@ -206,13 +207,21 @@ export const UNKNOWN_CAMERA = 'Unknown Camera';
 export const ALL_CAMERAS = 'All Cameras';
 
 /**
- * [[camera, photos]] a time shift chooses from: a view's, the tally's `cameras` of the selection (the server counts them, never a
- * clip); a folder's, its photos' by their records (its clips are listed with its photos, and a time shift is its photos only).
+ * Does a time shift here move `photo`? A photo always; a clip too (owner, 2026-12-16), but in a folder looked at without
+ * being added: a clip there is never written (the server refuses its path, bulk_edit.SHIFT_CLIP_PATH).
+ */
+function shiftsHere(photo) {
+    return !isVideo(photo) || !isJustLooking();
+}
+
+/**
+ * [[camera, photos]] a time shift chooses from: a view's, the tally's `cameras` of the selection (the server counts them, its
+ * photos and clips); a folder's, its photos' and clips' by their records (shiftsHere).
  */
 function cameraCounts() {
     if (state.library) return ((state.tally.data && state.tally.data.cameras) || []).map(each => [each.name, each.count]);
     const counts = {};
-    state.folderPhotos.filter(photo => !isVideo(photo)).forEach(photo => {
+    state.folderPhotos.filter(shiftsHere).forEach(photo => {
         const model = cameraModelOf(photo);
         counts[model] = (counts[model] || 0) + 1;
     });
@@ -258,13 +267,13 @@ export function cameraModelOf(photo) {
     return (photo && photo.camera) || UNKNOWN_CAMERA;
 }
 
-/** Is `photo` one a time shift for `camera` is about? As the server decides it: never a clip (folder_time_shift). */
+/** Is `photo` one a time shift for `camera` is about? One the shift moves here (shiftsHere), of that camera. */
 export function onCamera(photo, camera) {
-    return !isVideo(photo) && (camera === ALL_CAMERAS || cameraModelOf(photo) === camera);
+    return shiftsHere(photo) && (camera === ALL_CAMERAS || cameraModelOf(photo) === camera);
 }
 
 /**
- * Shift Date Taken of the folder's photos from the chosen camera (never a clip: onCamera) by whole minutes: a bulk edit of
+ * Shift Date Taken of the folder's photos and clips from the chosen camera (onCamera) by whole minutes: a bulk edit of
  * them by path (bulk-edit.js shiftDateTaken), asked as every bulk edit is and written as one change History can undo, the
  * photos of folders the library does not hold to their files only. The folder is read again when it is done (bulk-run.js).
  * The minutes are put back to 0 once it is written. A press while a bulk edit is asked or written does nothing (bulk-edit.js
@@ -291,15 +300,17 @@ export async function applyTimeShift() {
         const count = photosOfCamera(cameraModel);
         if (!count) {
             setStatus('error', camera ? `No selected photo was taken with ${camera}: choose a camera of the list`
-                : "No photos to shift: a clip's Date Taken is not changed", { transient: false });
+                : 'No photos to shift', { transient: false });
             return false;
         }
         written = await shiftDateTaken({ count, minutes, camera });
     } else {
         const shifted = state.folderPhotos.filter(p => onCamera(p, cameraModel));
         if (!shifted.length) {
-            // A folder of clips only (its list of cameras is of its photos): there is nothing to send.
-            setStatus('error', "No photos to shift: a clip's Date Taken is not changed", { transient: false });
+            // A folder looked at holding clips only (shiftsHere): there is nothing to send.
+            setStatus('error', isJustLooking()
+                ? "No photos to shift: a video's Date Taken is changed only in a folder the library holds"
+                : 'No photos to shift', { transient: false });
             return false;
         }
         written = await shiftDateTaken({ paths: shifted.map(p => p.path), minutes, camera });

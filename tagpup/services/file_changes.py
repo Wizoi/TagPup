@@ -334,11 +334,12 @@ def leave_out_clips(result, photo_paths, unreadable="fail", read=None, minting=F
     nothing, planned and journaled for nothing, and never the error that stops a write at its first
     (`stop_at_first_error`): the photos named beside it are written. A clip's identity (fields.CLIP_IDENTITY) is read
     and written only by a write `minting`, the index's bake's (file_journal.INDEX_BAKE; DECISIONS 2026-11-28; the
-    writer's `minting`, field_values.clip_refused). A time shift reads a clip's EXIF dates, so it
-    leaves every clip out. The one place of the refusal, asked by every writer of photo files before it reads one (write_fields,
+    writer's `minting`, field_values.clip_refused). The one place of the refusal, asked by every writer of photo files before it reads one (write_fields,
     which gives `read`; file_only.write_fields, which does not: a clip of a folder the library does not hold has no
     journal to settle a patch a crash cut short) and a Smart Rename (tagpup.services.photos.smart_rename) before it keeps
-    a name, which leaves out a clip of a folder the library does not hold; a save of a clip is refused before its rename."""
+    a name, which leaves out a clip of a folder the library does not hold; a save of a clip is refused before its rename.
+    A time shift reads every date a photo or a clip is dated by (CLIP_READ_SOURCES) and writes a clip's own date fields
+    alone (tagpup.services.photos.date_shift_plan; owner, 2026-12-16)."""
     photos = []
     for path in photo_paths:
         if images.is_clip(path) and not _clip_admitted(path, read, minting):
@@ -354,11 +355,17 @@ def _mints(kind):
     return kind == file_journal.INDEX_BAKE
 
 
+#: The fields a journaled write may read of a clip beside those it may write (_clip_admitted): those its tags are read
+#: from, and those a photo or a clip is dated by, which a time shift reads of each file it moves: a clip's writer
+#: (field_values.clip_refused) still refuses any of them it may not write.
+CLIP_READ_SOURCES = frozenset(core_fields.TAG_SOURCE_FIELDS) | frozenset(core_fields.DATE_SOURCE_FIELDS)
+
+
 def _clip_admitted(path, read, minting=False):
     """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)? It reads
     only what field_values.clip_names says it may write, and the fields a clip's tags are read from."""
     named = field_values.clip_names(path, minting)
-    return bool(named) and read is not None and set(read) <= named | frozenset(core_fields.TAG_SOURCE_FIELDS)
+    return bool(named) and read is not None and set(read) <= named | CLIP_READ_SOURCES
 
 
 #: What a forward write's file found holding its after since the plan comes to (_held_or_conflict's `held_out`): out of
