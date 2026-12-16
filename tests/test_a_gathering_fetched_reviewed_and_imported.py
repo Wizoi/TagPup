@@ -1129,10 +1129,12 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2025-01-01T10:00:00Z")
         self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
         self.wait()
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared)
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared,
+                  folder_name=self.folders(folder=shared)["folder"]["name"])
         self.wait()
         self.assertEqual(["MINE.jpg", "THEIRS.jpg"], sorted(c["original_name"] for c in self.queue()))
-        self.assertEqual([("", "done"), (shared, "done")], sorted((s["folder"], s["state"]) for s in self.added()))
+        self.assertEqual([("", "", "done"), (shared, "Harbour Day shared", "done")],
+                         sorted((s["folder"], s["folder_name"], s["state"]) for s in self.added()))
         self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="onedrive", account=self.account,
                                       folder=shared)["changed"])
         self.assertEqual([""], [s["folder"] for s in self.added()], "the one named removed, the Camera Roll kept")

@@ -25,6 +25,8 @@ from tagpup.store import roots as store_roots
 logger = logging.getLogger(__name__)
 
 NO_SUCH = "That gathering is not there any more."
+MOST_FOLDER_NAME = 255
+NO_FOLDER_NAME = "Send the OneDrive folder's name as the folder chooser showed it, up to 255 characters."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
 NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
@@ -186,7 +188,8 @@ def _source_shown(source, account_id, cursor):
     return {"source": source, "account_id": account_id, "state": cursor.get("state", store.WAITING),
             "said": cursor.get("said"), "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
-            "folder": cursor.get("folder") if source == "onedrive" else None}
+            "folder": cursor.get("folder") if source == "onedrive" else None,
+            "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
 
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
@@ -370,8 +373,18 @@ def describe(library, data_folder, gathering_id, candidate_id, tags, title, capt
     return result
 
 
+def _folder_name(where, folder_name):
+    """A OneDrive source's folder's name, as the chooser showed it (`/api/gather/onedrive/folders`) and the page sent
+    it: "" by date; at most MOST_FOLDER_NAME characters, for its line alone."""
+    if not where:
+        return ""
+    if not isinstance(folder_name, str) or len(folder_name.strip()) > MOST_FOLDER_NAME:
+        raise Refused(NO_FOLDER_NAME)
+    return folder_name.strip()
+
+
 def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
-               fetching=lambda gathering_id: False):
+               fetching=lambda gathering_id: False, folder_name=""):
     """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`; "" its
     Camera Roll by date, tagpup.services.sources.onedrive), or a Takeout's `parts` sent by `name`. Its sender made; the
     Source shown. A Picker session started over is deleted at Google, best effort (end_session). Conflict while that
@@ -385,7 +398,8 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         elif not isinstance(where, str) or not where:
             raise Refused("Name the Picker session to fetch.")
         shown = _connection(data_folder, source, account_id)
-        who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where}
+        named = {"folder_name": _folder_name(where, folder_name)} if source == "onedrive" else {}
+        who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where, **named}
     elif source == "takeout":
         if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
             raise Refused(NO_PART % "name at least one")

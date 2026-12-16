@@ -196,7 +196,7 @@ def gather_source_add():
         shown = gatherings.add_source(
             library, _data(), gathering_id, source, account_id=_int(body.get("account"), 0),
             where=body.get("session") if source == "google_picker" else body.get("folder"),
-            fetching=fetch_job.FETCHER.fetching)
+            fetching=fetch_job.FETCHER.fetching, folder_name=body.get("folder_name", ""))
         return dict(_fetch(library, gathering_id), source=shown)
     return _answered(added)
 
