@@ -26,7 +26,7 @@ import datetime
 import re
 import urllib.parse
 
-from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
+from tagpup.core.result import NotFound, Refused, SignInAgain, Unavailable
 from tagpup.services import connected_accounts, https_json
 from tagpup.store import gather
 
@@ -59,9 +59,6 @@ NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 
 
-class SignInAgain(Conflict):
-    """The connection needs signing in again (marked so already, or by a second 401 now): the route answers 409 with
-    `sign_in_again`, never 401, which the pages read as TagPup's own sign-out."""
 
 
 def checked(reference):

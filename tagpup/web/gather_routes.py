@@ -183,13 +183,8 @@ def gather_suggestions():
 def gather_onedrive_folders():
     """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
     a path ("" the drive's root)."""
-    try:
-        shown = onedrive.folders(_data(), _int(request.args.get("account")), request.args.get("folder", ""))
-    except onedrive.SignInAgain as why:
-        return responses.of(why, sign_in_again=True)
-    except responses.ANSWERED as why:
-        return responses.of(why)
-    return jsonify(dict(shown, success=True))
+    return _answered(lambda: onedrive.folders(_data(), _int(request.args.get("account")),
+                                              request.args.get("folder", "")))
 
 
 @routes.post("/api/gather/sources/add")
@@ -215,10 +210,7 @@ def gather_google_session():
         body = _body()
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
                                          _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
-    try:
-        return _answered(made)
-    except gatherings.SignInAgain as why:
-        return responses.error(409, str(why), sign_in_again=True)
+    return _answered(made)
 
 
 @routes.post("/api/gather/sources/takeout")

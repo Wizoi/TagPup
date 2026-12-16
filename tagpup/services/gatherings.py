@@ -14,7 +14,7 @@ import os
 from typing import NamedTuple, Optional
 
 from tagpup.core import dates, paths, validation
-from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
+from tagpup.core.result import Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, photos
 from tagpup.services.sources import google_picker, onedrive
@@ -55,10 +55,6 @@ NO_SESSION = "Google answered with no picker to open"
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
-
-
-class SignInAgain(Exception):
-    """The connection needs signing in again before Google is asked: its sentence (never a token)."""
 
 
 def gather_path(data_folder):
