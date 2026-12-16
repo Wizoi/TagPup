@@ -115,11 +115,15 @@ function button(text, title, act, className = 'btn-secondary', disabled = false)
     return made;
 }
 
-/** A text field kept in `draft[key]` as it is typed, so a redraw shows what was typed. */
-function keptField(draft, key, attrs) {
+/**
+ * A text field drawn from `drafts[id][key] ?? set`: what was typed if anything was, else what the server holds now.
+ * The draft is made on the first `input` event only, so a field never typed in follows a later read.
+ */
+function keptField(drafts, id, key, set, attrs) {
     const input = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', ...attrs } });
-    input.value = draft[key] || '';
-    input.addEventListener('input', () => { draft[key] = input.value; });
+    const draft = drafts[id];
+    input.value = (draft && draft[key]) ?? set ?? '';
+    input.addEventListener('input', () => { (drafts[id] || (drafts[id] = {}))[key] = input.value; });
     return input;
 }
 
@@ -166,7 +170,7 @@ function addBox(service, canReturn) {
         return buildElement('label', { className: 'settings-check' }, [radio, text]);
     };
     const family = adding.whose === 'family';
-    const name = family ? keptField(adding, 'name', { 'aria-label': 'The family member\'s name',
+    const name = family ? keptField(c.adding, service.id, 'name', '', { 'aria-label': 'The family member\'s name',
         placeholder: 'Their name', class: 'connected-whose-name' }) : null;
     const go = () => signIn('/api/connected/start', family ? { service: service.id, for_name: adding.name }
         : { service: service.id }, service.at);
@@ -191,13 +195,12 @@ function clientBox(service, known) {
     const set = known.clients[service.id];
     if (service.setIn) return clientElsewhere(service, set);
     const c = state.connected;
-    const draft = c.drafts[service.id] || (c.drafts[service.id] = { client_id: set ? set.client_id : '', client_secret: '' });
-    const id = keptField(draft, 'client_id', { 'aria-label': `${service.at} client ID` });
-    const secret = keptField(draft, 'client_secret', { type: 'password', 'aria-label': `${service.at} client secret`,
+    const id = keptField(c.drafts, service.id, 'client_id', set && set.client_id, { 'aria-label': `${service.at} client ID` });
+    const secret = keptField(c.drafts, service.id, 'client_secret', '', { type: 'password', 'aria-label': `${service.at} client secret`,
         placeholder: set && set.secret_set ? 'Set: leave empty to keep it' : '' });
     const save = button('Save client', `Keep the ${service.at} client ID and secret on this PC`, () =>
-        oneWrite(() => ask('/api/connected/clients', { service: service.id, client_id: draft.client_id,
-            client_secret: draft.client_secret }).then(answer => {
+        oneWrite(() => ask('/api/connected/clients', { service: service.id, client_id: id.value,
+            client_secret: secret.value }).then(answer => {
             c.clients = answer;
             delete c.drafts[service.id];
             say(answer.changed ? `The ${service.at} client is set.` : 'Nothing to change.');
@@ -277,6 +280,8 @@ export function readConnected() {
         return readClients(parts);
     }).catch(err => {
         if (read !== c.reads || !shownFor(parts)) return;
+        c.list = null;
+        c.clientReads++;
         replaceContent(parts.services, buildElement('p', { className: 'connected-problem', attrs: { role: 'alert' },
             text: err.message || 'Could not read the connected accounts.' }));
     });

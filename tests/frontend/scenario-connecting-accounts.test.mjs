@@ -352,3 +352,54 @@ describe("where the section is, and each service's client", () => {
     assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
   });
 });
+
+describe("three small cuts of the section", () => {
+  test("a client changed in another tab reaches this one, and Save pairs the new ID with the new secret", async (t) => {
+    const clients = { google: { client_id: "g-id", secret_set: true }, microsoft: { client_id: "old-id", secret_set: true } };
+    const server = connectedServer([], { clients });
+    const ctx = await connectedPage(t, server);
+    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
+    clients.microsoft = { client_id: "new-id", secret_set: true };
+    await pageExports(ctx.window, "web/workbench/connected.js").readConnected();
+    await flush(ctx.window, 6);
+    assert.equal(box().querySelectorAll("input")[0].value, "new-id", "the other tab's client ID was not drawn");
+    typeInto(ctx.window, box().querySelectorAll("input")[1], "new-secret");
+    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
+    await flush(ctx.window, 10);
+    assert.deepEqual(ctx.posted("/api/connected/clients").map((c) => c.body),
+                     [{ service: "microsoft", client_id: "new-id", client_secret: "new-secret" }]);
+  });
+
+  test("a list read that fails after a good one leaves no old list, and a clients read still out does not draw it", async (t) => {
+    const held = [account(61, "google", "wren.holloway@example.com")];
+    const server = connectedServer(held);
+    const ctx = await connectedPage(t, server);
+    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
+    const waiting = [];
+    server.first("/api/connected/clients", () => new Promise((resolve) => waiting.push(resolve)));
+    const { readConnected } = pageExports(ctx.window, "web/workbench/connected.js");
+    readConnected();
+    await flush(ctx.window, 6);
+    assert.equal(waiting.length, 1, "the clients read is out");
+    server.first(/\/api\/connected$/, answer(503, { success: false, error: "The list cannot be read." }));
+    await readConnected();
+    await flush(ctx.window, 6);
+    waiting[0]({ success: true, clients: {}, redirect_uris: {} });
+    await flush(ctx.window, 6);
+    assert.match(ctx.section().textContent, /The list cannot be read\./);
+    assert.deepEqual(ctx.rows("google"), [], "the old list was drawn over the error");
+  });
+
+  test("a phone sent back from a service's sign-in to the workbench stays on it, with the callback's words", async (t) => {
+    const aPhone = (window) => { window.matchMedia = (query) => ({ matches: query === "(hover: none) and (pointer: coarse)", media: query }); };
+    const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] }).on("/api/taxonomy/tree", [])
+      .on("/api/settings", { library: LIBRARY, stamped: true, groups: [] });
+    const gone = (ctx) => ctx.document.documentElement.style.visibility === "hidden";
+    const plain = await loadApp("tagpup", { t, server, url: `http://localhost:8090/${LIBRARY}/`, before: aPhone });
+    assert.ok(gone(plain), "a phone opening the desktop page is still sent to the phone's");
+    const back = await loadApp("tagpup", { t, server, before: aPhone,
+      url: `http://localhost:8090/${LIBRARY}/?page=workbench&connected=ok&service=google` });
+    assert.ok(!gone(back), "the workbench's address was sent away");
+    assert.equal(back.window.location.search, "?page=workbench&connected=ok&service=google");
+  });
+});
