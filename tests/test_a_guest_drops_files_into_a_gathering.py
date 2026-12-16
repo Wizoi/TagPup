@@ -1,7 +1,9 @@
 """A guest drops files into a gathering (Integration, I41; docs/plans/event-gathering.md, D1): the owner makes a drop link
 for an event's gathering at this PC, and guests open it at the public door on their phones, give their names and send
 photos and a video in chunks. A file cut off part way goes on from where it stopped; two guests send at once; a link
-closed while a file is under way refuses its next chunk and keeps none of it; a file named .jpg that is no photo is
+closed while a file is under way refuses its next chunk and keeps none of it; the owner finishing the gathering ends
+its link the same way, a link finished before that fix too, and it is neither made nor reopened after; a file named
+.jpg that is no photo is
 refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too often locks the guesser out, and nothing
 is sent without it; the admin's routes are not served at the public door. Each in a home of its own through Flask's test
 client; fictional names only.
@@ -25,7 +27,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import gather_import, link_tokens, share_links  # noqa: E402
+from tagpup.files import holding  # noqa: E402
+from tagpup.services import gather_import, gatherings, link_tokens, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import security, share_routes  # noqa: E402
@@ -325,6 +328,68 @@ class AGuestDrops(RemoteDoor):
         later = self.link()
         self.assertEqual(404, self.ask("GET", token, "data")[0], "a link made again: the old address opens nothing")
         self.assertEqual(200, self.ask("GET", later, "data")[0])
+
+    def finish(self):
+        """The owner's Finish this gathering, as the workbench asks it."""
+        status, finished = self.admin_post("/library/api/gather/finish", {"id": self.gathering})
+        self.assertEqual(200, status, finished)
+        return finished
+
+    def test_a_gathering_finished_mid_upload_ends_its_link_and_takes_nothing_more(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        self.send(token, guest, "IMG_4101.jpg", jpeg(1, 200))
+        photo = jpeg(4, 300)
+        upload = self.begin(token, guest, "IMG_4102.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        self.assertEqual(2, len(self.unfinished()))
+        finished = self.finish()
+        self.assertEqual((1, 1), (finished["link_closed"], finished["uploads"]), finished)
+        self.assertEqual([], self.unfinished(), "finishing removes what was under way")
+        status, told = self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])
+        self.assertEqual(410, status, told)
+        for rest, method in (("data", "GET"), ("guest", "POST"), ("upload", "POST")):
+            self.assertEqual(410, self.ask(method, token, rest, json={"name": "Jonah Brindlewood"})[0], rest)
+        self.assertEqual(["IMG_4101.jpg"], [row[3] for row in self.candidates()], "nothing taken in after the finish")
+        self.assertEqual([], self.unfinished())
+        listed = self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertIs(False, listed["links"][0]["live"])
+
+    def test_a_finish_landing_while_the_last_chunk_is_taken_in_takes_nothing_and_says_ended(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(4, 300)
+        upload = self.begin(token, guest, "IMG_4104.jpg", photo)
+        offset = 0
+        while offset + SMALL_CHUNK < len(photo):
+            status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+            self.assertEqual(200, status, told)
+            offset = told["offset"]
+        real, finished = drop.gather_import.take_in, []
+
+        def finish_lands_first(*args, **kwargs):   # after the chunk's last _still_open, before take_in's write
+            finished.append(gatherings.finish(self.library, self.home.data, self.gathering))
+            return real(*args, **kwargs)
+        with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
+            status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual(1, len(finished))
+        self.assertEqual(410, status, told)
+        self.assertEqual(link_tokens.ENDED, told.get("error"), told)
+        self.assertEqual([], self.candidates(), "a file taken into the finished gathering")
+        self.assertEqual([], self.unfinished())
+        folder = gather_import.holding_folder(self.gather_path)
+        self.assertEqual([], holding.held_names(folder))
+        self.assertEqual([], os.listdir(os.path.join(folder, holding.PARTS)), "nothing left for the sweep")
+
+    def test_a_finished_gatherings_link_is_neither_made_nor_reopened(self):
+        token = self.link(unlocked=False)
+        self.finish()
+        for path, body in (("/api/drop/make", {"gathering": self.gathering, "closes_at": soon()}),
+                           ("/api/drop/reopen", {"gathering": self.gathering}),
+                           ("/api/drop/reopen", {"gathering": self.gathering, "closes_at": soon()})):
+            status, told = self.admin_post(path, body)
+            self.assertEqual((400, drop.FINISHED), (status, told.get("error")), path)
+        self.assertEqual(410, self.ask("GET", token, "data")[0])
 
     def test_a_file_named_jpg_that_is_no_photo_is_refused_and_a_png_named_jpg_is_taken_as_a_png(self):
         token = self.link()

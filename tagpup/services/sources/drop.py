@@ -8,8 +8,10 @@ opens nothing); its passcode, which every link has (the owner's decision of 2026
 for the admin to copy, never typed (PASSCODE_CHARACTERS of PASSCODE_ALPHABET; the main session's decision of
 2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it closes, within MOST_DAYS; when it was
 opened and closed. The admin makes, lists, closes and reopens it (`make`, `listed`, `close`, `reopen`). A token no link
-has is counted against its address by the public links' own count (share_links.unknown); a link closed, or past its
-closing instant, is Ended (410) before anything of the request is read.
+has is counted against its address by the public links' own count (share_links.unknown); a link closed, past its
+closing instant, or of a gathering finished (its candidates are wanted by nothing, so a file sent then would be swept
+away), is Ended (410) before anything of the request is read. Finishing a gathering closes its link and removes its
+unfinished uploads (tagpup.services.gatherings.finish), and a finished gathering's link is neither made nor reopened.
 
 **The passcode** is the public links' lock, not a copy of it: share_links.unlock and let_in, given the DropLink, whose id
 ("drop", the gathering's id) is no public link's; the pass is kept in the same cookie as theirs (share_routes.give_pass).
@@ -141,6 +143,7 @@ NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
 CLOSES = "A drop link closes at an instant to come, within %d days, written as 2026-12-31T23:59:59Z." % MOST_DAYS
 CLOSED_ALREADY = "This drop link closed at the instant it was set to: give it a new closing date to open it again."
+FINISHED = "This gathering is finished: it takes no more files, so it has no drop link to open."
 WHO_FIRST = "Give your name first."
 NO_UPLOAD = "There is no such upload: begin the file again."
 TOO_BIG = "A file sent here is at most %d GB." % (MOST_FILE // _GB)
@@ -221,6 +224,7 @@ def _gathering(gathering_id):
 
 
 def _ended(closes_at, closed_at):
+    """Is a drop link ended: closed, or past its closing instant (finish closes its gathering's link)?"""
     return closed_at is not None or closes_at is None or closes_at <= _now()
 
 
@@ -230,16 +234,22 @@ def make(data_folder, gathering_id, closes_at):
     """A new drop link for the gathering, open until `closes_at` (an instant to come, _INSTANT), behind a passcode made
     for it (PASSCODE_CHARACTERS of PASSCODE_ALPHABET), replacing the link it had: {gathering, token, path, closes_at,
     passcode}, the token and the passcode given here alone. The old link's unfinished uploads are removed. NotFound for
-    no such gathering; Refused for a closing instant that cannot be."""
+    no such gathering; Refused for a closing instant that cannot be, and Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
     closes = _closing(closes_at)
     passcode = "".join(secrets.choice(PASSCODE_ALPHABET) for _ in range(PASSCODE_CHARACTERS))
     token = secrets.token_urlsafe(TOKEN_BYTES)
     passcode_hash = accounts.hash_password(passcode)
-    if not gather.write(_gather_path(data_folder), lambda conn: gather_drop.set_link(
-            conn, gathering_id, link_tokens.hash_of(token), passcode_hash, closes, _now())):
+    def made(conn):
+        link = gather_drop.link_of(conn, gathering_id)
+        if link is None:
+            return 0
+        if link[4] is not None:
+            raise Refused(FINISHED)
+        return gather_drop.set_link(conn, gathering_id, link_tokens.hash_of(token), passcode_hash, closes, _now())
+    if not gather.write(_gather_path(data_folder), made):
         raise NotFound(NO_GATHERING)
-    _remove_unfinished(data_folder, gathering_id)
+    remove_unfinished(data_folder, gathering_id)
     return {"gathering": gathering_id, "token": token, "path": "/s/%s/drop" % token, "closes_at": closes,
             "passcode": passcode}
 
@@ -265,13 +275,13 @@ def close(data_folder, gathering_id):
             raise NotFound(NO_LINK)
         return gather_drop.close(conn, gathering_id, _now())
     changed = gather.write(_gather_path(data_folder), closed)
-    return {"changed": changed, "removed": _remove_unfinished(data_folder, gathering_id)}
+    return {"changed": changed, "removed": remove_unfinished(data_folder, gathering_id)}
 
 
 def reopen(data_folder, gathering_id, closes_at=None):
     """Open the gathering's drop link again under its token and passcode, until `closes_at` (None: the instant it was
     set to, which must be to come). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
-    the old one."""
+    the old one; Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
     closes = None if closes_at in (None, "") else _closing(closes_at)
 
@@ -279,6 +289,8 @@ def reopen(data_folder, gathering_id, closes_at=None):
         link = gather_drop.link_of(conn, gathering_id)
         if not (link or (False,))[0]:
             raise NotFound(NO_LINK)
+        if link[4] is not None:
+            raise Refused(FINISHED)
         until = closes or link[2]
         if until <= _now():
             raise Refused(CLOSED_ALREADY)
@@ -290,8 +302,8 @@ def reopen(data_folder, gathering_id, closes_at=None):
 
 def lookup(data_folder, token, address):
     """The live DropLink `token` opens, asked from `address`. NotFound for a token no link has, counted against the
-    address, TooMany while it is refused (share_links.unknown); Ended for a link closed or past its closing instant, or
-    one with no passcode (no make writes one: it fails closed, since share_links.let_in lets anyone into such a link)."""
+    address, TooMany while it is refused (share_links.unknown); Ended for a link closed, past its closing instant or one with no
+    passcode (no make writes one: it fails closed, since share_links.let_in lets anyone into such a link)."""
     row = None
     if share_links.is_token(token):
         row = gather.read(_gather_path(data_folder),
@@ -715,6 +727,8 @@ def _finish(data_folder, link, base, meta):
         raise Unavailable(NOT_KEPT) from problem
     if taken.refused:
         _remove(base)
+        if taken.refused == gather_import.FINISHED:   # finished while it was copied in: ended, as a closed link is
+            raise share_links.Ended(link_tokens.ENDED)
         raise Refused(taken.refused)
     _write_whole(base + DONE, {"gathering": link.gathering_id, "size": meta["size"]})
     _remove(base, keep_done=True)
@@ -733,9 +747,10 @@ def _remove(base, keep_done=False):
             logger.warning("A drop upload's %s file is held open by another program: left for the sweep", ending)
 
 
-def _remove_unfinished(data_folder, gathering_id):
+def remove_unfinished(data_folder, gathering_id):
     """Remove the gathering's unfinished uploads that no request is writing (one being written removes itself when it
-    finds its link closed). The number removed."""
+    finds its link closed), after the write that ended its link (`make`, `close`, gatherings.finish). The number
+    removed."""
     removed = 0
     for upload in _uploads(data_folder, gathering_id):
         if _take(upload):

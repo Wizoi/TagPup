@@ -24,6 +24,9 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "harbour";
 const FOLDER = "D:\\Pictures\\2026\\Regatta";
+/** The Source a session's reply carries, as the server's fixture shows it. */
+const SESSION_SOURCE = { source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+  folder: null, folder_name: null, updated_at: "2026-12-16T00:00:00Z" };
 const at = (words) => `http://localhost:8090/${LIBRARY}/workbench/#gather${words}`;
 const ACCOUNTS = [
   { id: 3, owner_person_id: 1, for_person_id: 1, for_name: "Wren Ashby", service: "google", service_account_id: "g3",
@@ -48,11 +51,13 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = f
       made[next] = gatheringOf(next, { folder: body.folder, window_start: body.window_start, window_end: body.window_end, zone: body.zone });
       return { success: true, gathering: made[next++] };
     }))
-    .on(/\/api\/gather\/one\?/, (url) => ({ success: true, gathering: made[idOf(url)], fetching: false }))
+    .on(/\/api\/gather\/one\?/, (url) => or(url, null, () => ({ success: true, gathering: made[idOf(url)], fetching: false })))
     .on(/\/api\/gather\/candidates\?/, (url) => ({ success: true, candidates: [], total: 0, offset: 0 }))
     .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: [] }))
     .on(/\/api\/gather\/google\/session$/, (url, body) => or(url, body, () => ({ success: true, session: "s-1",
-      picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })))
+      picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5,
+      source: { source: "google_picker", account_id: body.account, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+        folder: null, folder_name: null, updated_at: "2026-12-16T00:00:00Z" } })))
     .on(/\/api\/gather\/fetch$/, (url, body) => or(url, body, () => GATHER.fetch.reply))
     .on(/\/api\/gather\/onedrive\/folders\?/, (url) => or(url, null, () => {
       const folder = new URL(url, "http://x").searchParams.get("folder");
@@ -193,7 +198,7 @@ describe("starting a gathering", () => {
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
-        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
         g.added = [picked ? google({ state: "done", fetched: 12 }) : google({ said: notReady })];
@@ -218,6 +223,66 @@ describe("starting a gathering", () => {
     assert.equal(ctx.sent("/api/gather/fetch").length, 3, "still asked once the picks came in");
   });
 
+  test("a OneDrive source's Fetching line goes once a read shows it done or stopped, not at a read of an earlier run", async (t) => {
+    testClock(t);
+    const g = gatheringOf(4);
+    const onedrive = (folder, own) => ({ source: "onedrive", account_id: 5, folder, folder_name: folder ? "Shared regatta" : "",
+      state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-12-16T10:00:00Z", ...own });
+    const earlier = onedrive("", { state: "done", fetched: 3, updated_at: "2026-12-15T08:00:00Z" });
+    g.added = [earlier];
+    let reads = 0;
+    // The reads answer what the test sets in g.added; the add's reply is the source as its start wrote it.
+    const fake = server({ made: { 4: g }, instead: (url, body) => {
+      if (url.endsWith("/api/gather/sources/add")) return { success: true, fetching: true, source: onedrive(body.folder) };
+      if (url.includes("/api/gather/one?")) {
+        reads += 1;
+        return { success: true, gathering: g, fetching: true };   // the job runs: the view reads it every few seconds
+      }
+      return null;
+    } });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("OneDrive");
+    const before = reads;
+    await ctx.press("Photos from these dates (Jul 12 2026 to Jul 14 2026)");
+    assert.ok(reads > before, "the gathering was not read again after the source was added");
+    assert.equal(ctx.said(), "Fetching the photos of Jul 12 2026 to Jul 14 2026 from OneDrive (ada@example.com).",
+      "a read of the source's earlier run, done before this start, ended the line");
+    g.added = [onedrive("", { state: "fetching", fetched: 8, updated_at: "2026-12-16T10:00:03Z" })];
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 12);
+    assert.match(ctx.said(), /^Fetching the photos of/, "gone while the source was still fetching");
+    g.added = [onedrive("", { state: "done", fetched: 20, updated_at: "2026-12-16T10:00:09Z" })];
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 12);
+    assert.match(ctx.document.querySelector(".gather-sources-part").textContent, /Done\. 20 taken in/);
+    assert.equal(ctx.said(), "", "the Add source panel still says it is fetching a source that is done");
+
+    // A folder's source that stops ends its line too.
+    await ctx.press("Choose a folder...");
+    await ctx.press("Shared regatta (40)");
+    await ctx.press("Use this folder");
+    assert.equal(ctx.said(), "Fetching the photos of Shared regatta from OneDrive (ada@example.com).");
+    g.added = [...g.added, onedrive("b!drive7:f-shared", { state: "stopped", said: "OneDrive did not answer.", updated_at: "2026-12-16T10:01:00Z" })];
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 12);
+    assert.equal(ctx.said(), "", "a stopped source's Fetching line stayed");
+  });
+
+  test("a Google source done in an earlier run does not end the Pick line of a new session, whose reply carries the instant it started", async (t) => {
+    testClock(t);
+    const g = gatheringOf(4);
+    const google = (own) => ({ source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+      updated_at: "2026-12-16T10:00:00Z", ...own });
+    g.added = [google({ state: "done", fetched: 5, updated_at: "2026-12-15T08:00:00Z" })];
+    const fake = server({ made: { 4: g }, instead: (url) => (url.endsWith("/api/gather/google/session")
+      ? { success: true, session: "s-2", picker_uri: "https://photos.google.com/picker/s-2", poll_after: 5, source: google() } : null) });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("Pick in Google Photos");
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 12);
+    assert.match(ctx.said(), /^Pick your photos in Google's tab/, "a read of the earlier run, done before this start, ended the line");
+  });
+
   test("the real job marks the source fetching before it puts it back to waiting: the asking goes on through it until the picks are done", async (t) => {
     testClock(t);
     const g = gatheringOf(4);
@@ -227,7 +292,7 @@ describe("starting a gathering", () => {
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
-        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
         fetches += 1;
@@ -261,7 +326,7 @@ describe("starting a gathering", () => {
       if (url.endsWith("/api/gather/google/session")) {
         open = [...new Set([...open, body.account])];
         g.added = open.map((id) => google(id));
-        return { success: true, session: `s-${body.account}`, picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: `s-${body.account}`, picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {   // the second account's picks come in first; the first account's never do
         asked += 1;
@@ -305,7 +370,7 @@ describe("starting a gathering", () => {
     const held = new Promise((resolve) => { release = resolve; });
     const fake = server({ made: { 4: gatheringOf(4) },
       instead: (url) => (url.endsWith("/api/gather/google/session")
-        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })) : null) });
+        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE })) : null) });
     const ctx = await page(t, fake, "?id=4");
     click(ctx.window, ctx.button("Pick in Google Photos"));
     click(ctx.window, ctx.button("Pick in Google Photos"));
@@ -321,7 +386,7 @@ describe("starting a gathering", () => {
     const held = new Promise((resolve) => { release = resolve; });
     const fake = server({ made: { 4: gatheringOf(4), 6: gatheringOf(6, { folder_name: "Lantern walk" }) },
       instead: (url) => (url.endsWith("/api/gather/google/session")
-        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })) : null) });
+        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE })) : null) });
     const ctx = await page(t, fake, "?id=4");
     click(ctx.window, ctx.button("Pick in Google Photos"));
     await flush(ctx.window, 4);

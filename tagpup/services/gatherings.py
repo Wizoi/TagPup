@@ -17,8 +17,8 @@ from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, photos
-from tagpup.services.sources import google_picker, onedrive
-from tagpup.store import db, folders, gather, gather_imports
+from tagpup.services.sources import drop, google_picker, onedrive
+from tagpup.store import db, folders, gather, gather_drop, gather_imports
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
 
@@ -325,9 +325,12 @@ def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: Fal
     """The owner's "Finish this gathering": the gathering marked finished and, in that one write of the gather file, the
     held files of its rejected, duplicate and pending candidates removed (gather_import.release_in, their reads stopped
     first) but those another gathering's candidate still wants: a finished gathering's candidates want none, so one it
-    could not remove (held open) is the next sweep's. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
+    could not remove (held open) is the next sweep's. Its drop link is closed in that write too (a guest's file would
+    be wanted by nothing), and its unfinished uploads removed after it (drop.remove_unfinished, as drop.close does).
+    Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
     write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
-    already. A Result: `changed` the files removed, details `files` and `bytes` removed."""
+    already. A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop
+    link closed) and `uploads` (the unfinished uploads removed)."""
     gather_path = gather.file_in(data_folder)
     folder = gather_import.holding_folder(gather_path)
 
@@ -351,13 +354,16 @@ def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: Fal
 
     def work(conn, ended):   # asked again in the write: what changed since the read is checked, not trusted
         checked(conn)
-        store.finish(conn, gathering_id, _now())
+        at = _now()
+        store.finish(conn, gathering_id, at)
+        link_closed = gather_drop.close(conn, gathering_id, at)
         removed, _left, size = gather_import.release_in(conn, folder, ended)
-        return removed, size
+        return removed, size, link_closed
     with holding.released(folder, names) as ended:   # the reads of those files stopped, outside the write
-        files, size = gather.write(gather_path, lambda conn: work(conn, ended))
+        files, size, link_closed = gather.write(gather_path, lambda conn: work(conn, ended))
+    uploads = drop.remove_unfinished(data_folder, gathering_id)   # outside the write, as drop.close removes them
     result = Result(attempted=1, changed=files)
-    result.details.update(files=files, bytes=size)
+    result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads)
     return result
 
 
@@ -457,7 +463,7 @@ def _connection(data_folder, source, account_id):
 def picker_session(library, data_folder, gathering_id, account_id, fetching=lambda gathering_id: False):
     """A new Google Picker session asked for with the connection `account_id`'s token and added as the gathering's
     google_picker source in the same call (add_source: a second press starts that source over with the new session):
-    {"session", "picker_uri", "poll_after"} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
+    {"session", "picker_uri", "poll_after", "source": the Source as add_source shows it} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
     once the person has picked. Refused (nothing asked of Google) for a gathering finished, a connection not there or
     of the other service; SignInAgain when the connection needs signing in again, or Google refuses its token twice
     (then marked so); Unavailable when Google does not answer. A session made and then not added (the gathering
@@ -480,11 +486,12 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
         raise Unavailable(NO_SESSION)
     session, picker_uri, poll_after = made
     try:
-        add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session, fetching=fetching)
+        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session,
+                           fetching=fetching)
     except Exception:   # not added: the session made for it is not left at Google
         end_session(data_folder, account_id, session)
         raise
-    return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after}
+    return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after, "source": shown}
 
 
 def _of_the_connection(data_folder, account_id, work):

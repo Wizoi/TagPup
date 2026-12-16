@@ -94,6 +94,18 @@
    "picker_uri": "https://photos.example.org/picker/picker-1",
    "poll_after": 5.0,
    "session": "picker-1",
+   "source": {
+    "account_id": 2,
+    "failed": 0,
+    "fetched": 0,
+    "folder": null,
+    "folder_name": null,
+    "said": null,
+    "seen": 0,
+    "source": "google_picker",
+    "state": "waiting",
+    "updated_at": "2026-12-16T09:30:00Z"
+   },
    "success": true
   },
   "status": 200

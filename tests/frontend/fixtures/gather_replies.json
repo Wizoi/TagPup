@@ -56,7 +56,9 @@
    "bytes": 0,
    "changed": 2,
    "files": 2,
-   "success": true
+   "link_closed": 0,
+   "success": true,
+   "uploads": 0
   },
   "status": 200
  },

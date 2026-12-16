@@ -530,7 +530,7 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(sources(), /Google Photos, from Wren Ashby: Done\./);
   });
 
-  test("Finish this gathering asks first, says the server's refusal, then the files and bytes let go", async (t) => {
+  test("Finish this gathering asks first, says the server's refusal, then the files and bytes let go and its drop link closed", async (t) => {
     const g = { folder_name: "Harbour Day", rows: [candidate(1, { status: "approved" }), candidate(2, { status: "rejected" })] };
     const server = gatherServer({ 1: g });
     server.on(/\/api\/gather\/finish$/, () => {
@@ -538,7 +538,7 @@ describe("reviewing a gathering on the desktop", () => {
         return answer(400, { success: false, error: "1 approved ones are not imported yet: import them, or move them back, then finish the gathering." });
       }
       g.finished_at = "2026-11-25T10:00:00Z";
-      return { success: true, changed: 1, files: 1, bytes: 1572864 };
+      return { success: true, changed: 1, files: 1, bytes: 1572864, link_closed: 1, uploads: 0 };
     });
     const ctx = await gatherPage(t, server);
     const finishButton = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Finish this gathering");
@@ -554,7 +554,7 @@ describe("reviewing a gathering on the desktop", () => {
     g.rows[0].status = "pending";
     click(ctx.window, finishButton());
     await flush(ctx.window, 12);
-    assert.equal(ctx.said(), "Finished. 1 held files let go, 1.5 MB.");
+    assert.equal(ctx.said(), "Finished. 1 held files let go, 1.5 MB. Its drop link is closed.");
     assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*: its held files were let go, and nothing more is fetched into it or decided in it\.$/);
     assert.equal(finishButton(), undefined, "a finished gathering offers no Finish");
     assert.equal(ctx.card(2).querySelector("img"), null, "its held files let go: no picture asked");

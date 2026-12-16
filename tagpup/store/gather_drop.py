@@ -15,9 +15,10 @@ def by_token_hash(cursor, token_hash):
 
 
 def link_of(cursor, gathering_id):
-    """(has a link, passcode hash, closes at, closed at) of the gathering's drop link; None for no such gathering."""
-    return cursor.execute("SELECT drop_token_hash IS NOT NULL, drop_passcode_hash, drop_closes_at, drop_closed_at"
-                          " FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+    """(has a link, passcode hash, closes at, closed at, the gathering's finished at) of the gathering's drop link; None
+    for no such gathering."""
+    return cursor.execute("SELECT drop_token_hash IS NOT NULL, drop_passcode_hash, drop_closes_at, drop_closed_at,"
+                          " finished_at FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
 
 
 def set_link(conn, gathering_id, token_hash, passcode_hash, closes_at, at):
