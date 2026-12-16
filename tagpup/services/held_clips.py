@@ -1,0 +1,203 @@
+"""A held clip in review: its poster and what a browser plays of it (docs/plans/event-gathering.md, F8; the held file is
+tagpup.files.holding's, its candidate tagpup.services.gather_import's).
+
+    folder = gather_import.holding_folder(gather_path)
+    held = held_clips.ask(folder, candidate.held_name, ".mov", config.locate_ffmpeg)
+    # HeldClip(poster=None, playable=None, media_type=None, converted=False, under_way=True, problem=None)
+    held = held_clips.ask(folder, candidate.held_name, ".mov", config.locate_ffmpeg)   # later
+    # HeldClip(poster="...\\made\\<hash>.jpg", playable="...\\<hash>", media_type="video/quicktime", ...)
+
+**The contract** (for the routes, F5, and the review pages, F6 and F7). `ask` answers at once, never waiting on ffmpeg:
+what is made so far, and whether more is under way. The first ask of a held clip starts its making on a thread of its
+own; an ask while it runs, from any request, joins it (one making of a clip at a time in the process: two requests at once
+start one); an ask after it ended answers what it made. `extension` is the candidate's file name's (`.mov`): the held
+file is named by its hash alone, and what a browser opens is told by the container's name as well as its codecs.
+- `poster`: the path of a JPEG of the clip, its sharpest bright moment (tagpup.files.thumbs.poster, at most thumbs.SIZE
+  on a side, upright), once made; None before then or when none can be made.
+- `playable`: the path a browser plays, once known: the held file itself when a browser plays it as it is
+  (tagpup.files.convertible says, from its codecs: an HEVC phone .MOV plays as it is), else a copy converted to H.264
+  and AAC (tagpup.files.clip_convert, the one writer of a clip by ffmpeg); `media_type` the type to send it as;
+  `converted` True for the copy. None while it is worked out or converted, and when the clip cannot be played.
+- `under_way`: the making runs; ask again for more.
+- `problem`: a sentence when something could not be made (it names no file); with `under_way` False and no poster or
+  playable, nothing more will come of this file as it is.
+
+Both made files belong to the held file: kept in the holding area's `made/` beside it, never in a library or an event
+folder, and removed with it (holding.remove, every release's and import's removal). Import copies the held file itself,
+never its converted copy: the original is what the library keeps.
+
+How it fails. A clip ffmpeg cannot read as a video (not one, or cut short before its index, as a phone clip whose upload
+stopped part way is) is said, the file's, and remembered in this process: it is not tried again at every ask. One cut
+short after its index gives the poster of what is there and plays as it is, to where it stops. A conversion that fails
+is said and remembered alike; a moment's problem (ffmpeg could not be started, a poster that took too long) is said and
+tried again at the next ask. A clip released while it is made has its ffmpeg stopped (holding.reading's stop:
+clip_convert kills its tree at its next progress line, a poster ends within its deadline), its release waiting for that,
+and nothing made of it kept. Interrupted part-way (the server closed, an update), what was made is whole or not there:
+the poster renamed into place whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed
+into place once verified; a temp a crash left is removed by the next making of that clip, or with the held file. After a
+restart the first ask finds the poster and the copy on the disk and makes only what is missing. Conversions run one at a
+time in the process (CONVERSIONS; each uses every core), posters as many as thumbs lets. The making is of this process:
+the server answers the review; a second process asking for the same clip at once finds the temp claimed and says so.
+"""
+import os
+import threading
+from typing import NamedTuple, Optional
+
+from tagpup.core import paths
+from tagpup.core.result import Unavailable
+from tagpup.files import clip_convert, convertible, holding, images, thumbs, video_frames
+
+#: Conversions run at once in this process.
+CONVERSIONS = 1
+#: The makings of finished clips remembered, at most (a Picker session brings up to 2,000 items).
+MOST_KEPT = 4000
+MAKING_THREAD = "held clip"
+
+NOT_HELD = "This video is no longer held: it was imported or let go."
+CONVERTED_ELSEWHERE = "This video is being converted by another TagPup just now: ask again in a moment."
+NOT_CONVERTED = "This video could not be made playable: %s."
+NO_POSTER = "No picture of this video could be made: %s"
+
+
+class HeldClip(NamedTuple):
+    """What is made of a held clip so far (see the module)."""
+    poster: Optional[str]
+    playable: Optional[str]
+    media_type: Optional[str]
+    converted: bool
+    under_way: bool
+    problem: Optional[str]
+
+
+class _Making:
+    """One making of a held clip: its thread, and what it found."""
+
+    def __init__(self):
+        self.thread = None
+        self.poster = None
+        self.playable = None
+        self.media_type = None
+        self.converted = False
+        self.problem = None
+        self.again = False   # its problem is the moment's: the next ask makes it again
+
+    def kept(self):
+        """Is what it made still there (not released since)? A problem the file's is kept as said."""
+        return all(holding.is_made(path) for path in (self.poster, self.playable) if path)
+
+    def answer(self):
+        return HeldClip(self.poster, self.playable, self.media_type, self.converted,
+                        self.thread is not None and self.thread.is_alive(), self.problem)
+
+
+_lock = threading.Lock()
+_makings = {}   # paths.key of the held file: its _Making, the newest last
+_turns = threading.BoundedSemaphore(CONVERSIONS)
+
+
+def ask(folder, name, extension, find_ffmpeg, wait=None):
+    """HeldClip of the held file `name` in the holding area `folder`, a clip sent with a name ending in `extension`;
+    its making started when nothing is made or under way (see the module). `find_ffmpeg` is tagpup.config.locate_ffmpeg.
+    `wait`: seconds to wait for a making under way first (a test). Raises Unavailable without ffmpeg, ValueError for a
+    name that is not a held file's."""
+    held = paths.key(holding.path_of(folder, name))
+    with _lock:
+        making = _makings.get(held)
+        if making is None or (not making.thread.is_alive() and (making.again or not making.kept())):
+            tools = find_ffmpeg()
+            if tools.problem:
+                raise Unavailable(tools.problem)
+            making = _makings[held] = _Making()
+            making.thread = threading.Thread(target=_make, args=(folder, name, extension.lower(), tools, making),
+                                             name=MAKING_THREAD, daemon=True)
+            # Started under the lock: an ask a moment later finds it alive, never a making not begun taken as ended.
+            making.thread.start()
+            for old in [key for key, each in _makings.items() if not each.thread.is_alive()][:-MOST_KEPT]:
+                del _makings[old]
+    if wait:
+        making.thread.join(wait)
+    return making.answer()
+
+
+def _make(folder, name, extension, tools, making):
+    """The making of `making`: the clip's streams read, its poster made, its playable answer found or converted."""
+    try:
+        with holding.reading(folder, name) as stop:
+            if stop is None:
+                making.problem = NOT_HELD
+                return
+            _made(folder, name, extension, tools, making, stop)
+            if stop.is_set():   # released meanwhile: what it made is removed with it
+                making.poster = making.playable = making.media_type = None
+                making.problem, making.again = NOT_HELD, True
+    except Exception as problem:   # told at the next ask, which makes it again
+        making.problem, making.again = NOT_CONVERTED % (getattr(problem, "strerror", None) or problem), True
+
+
+def _made(folder, name, extension, tools, making, stop):
+    source = holding.path_of(folder, name)
+    streams = video_frames.streams(tools, source)
+    if streams.problem:
+        making.problem, making.again = streams.problem, streams.whose != video_frames.THE_FILE
+        return
+    poster = holding.made_path(folder, name, holding.POSTER)
+    if not holding.is_made(poster):
+        try:
+            picture = thumbs.poster(source, tools, seconds=thumbs.WARM_POSTER_SECONDS)
+        except thumbs.NoPoster as e:
+            making.problem = NO_POSTER % e.problem
+            return
+        except Unavailable as e:
+            making.problem, making.again = str(e), True
+            picture = None
+        if picture is not None and not stop.is_set():
+            holding.keep_made(poster, picture)
+    making.poster = poster if holding.is_made(poster) else None
+    plan = convertible.plan_for(extension, streams.video, streams.audio)
+    if plan.action == convertible.NOTHING:
+        making.playable, making.media_type = source, images.VIDEO_TYPES.get(extension)
+        return
+    copy = holding.made_path(folder, name, holding.PLAYABLE)
+    if not holding.is_made(copy):
+        problem = _converted(tools, source, copy, streams, stop)
+        if problem:
+            if not stop.is_set():
+                making.problem = NOT_CONVERTED % problem
+            return
+    making.playable, making.media_type, making.converted = copy, images.VIDEO_TYPES[holding.PLAYABLE], True
+
+
+def _converted(tools, source, copy, streams, stop):
+    """None once the clip at `source` is converted into `copy` and verified, else the problem: its turn waited for
+    (CONVERSIONS), stopped by `stop`."""
+    while not _turns.acquire(timeout=0.25):
+        if stop.is_set():
+            return clip_convert.STOPPED
+    try:
+        if stop.is_set():
+            return clip_convert.STOPPED
+        size = os.path.getsize(source)   # unbounded: the holding area, a folder of this PC's under the home
+        room = clip_convert.room_for(source, size)
+        if room:
+            return room
+        temp = clip_convert.temp_of(copy)
+        claimed = clip_convert.claimed(temp)
+        if claimed is False:
+            # Not this process's (one making of a clip at a time): a crash's leftover, or another process converting it,
+            # whose ffmpeg holds it open so that it cannot be removed.
+            if clip_convert.removed(temp):
+                return CONVERTED_ELSEWHERE
+            claimed = clip_convert.claimed(temp)
+        if claimed is not True:
+            return CONVERTED_ELSEWHERE if claimed is False else claimed
+        problem = clip_convert.convert(tools, source, temp, streams, stop=stop,
+                                       deadline=clip_convert.deadline_for(size))
+        if problem:
+            return problem
+        problem = clip_convert.verified(tools, source, streams, temp)
+        if problem:
+            return problem + (clip_convert.removed(temp) or "")
+        holding.keep_made_file(temp, copy)
+        return None
+    finally:
+        _turns.release()

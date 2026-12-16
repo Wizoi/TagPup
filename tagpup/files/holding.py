@@ -14,17 +14,28 @@ A held file is copied into a library folder by `copy_into`: to a part beside its
 photo), hashed as it is written and checked against the held name, flushed, then renamed to its target, which is never
 overwritten. A copy that fails part way -- a share that stops answering -- leaves no file at the target.
 
+What is made of a held file for the review -- a clip's poster and the copy a browser plays (tagpup.services.held_clips)
+-- is the held file's: kept in `made/` under its name (made_path), never in a library folder, and removed with it. A
+read of a held file that runs a while (ffmpeg's, for that poster and copy) is made inside `reading`, which hands it a
+stop: `remove` stops every such read of the name, waits for it to end (Windows will not delete a file a program has
+open), refuses new ones meanwhile, then removes what was made of it and the file itself. So a clip released while it is
+converted ends its conversion, and nothing made of it is left. The reads of one process: a read in another process
+holding the file open makes `remove` raise the OSError Windows gives, and its caller's transaction is not committed.
+
 Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file; the
 read of a file in a library folder (hash_of) is the shares owner's, bounded (tagpup.files.shares.file_pieces).
 """
+import contextlib
 import hashlib
 import os
 import re
+import threading
 import time
 import uuid
 from typing import NamedTuple
 
-from tagpup.files import shares
+from tagpup.core import paths
+from tagpup.files import clip_convert, shares
 
 #: The subfolder of the holding area that arrivals are written in until they are whole.
 PARTS = "parts"
@@ -35,7 +46,17 @@ PART_STALE = 24 * 60 * 60
 #: How much is read and written at once.
 PIECE = 1 << 20
 
+#: The subfolder of the holding area that what is made of a held file is kept in (made_path).
+MADE = "made"
+#: What a held clip's poster and its playable copy are named with, after the held file's name.
+POSTER = ".jpg"
+PLAYABLE = ".mp4"
+
 _HELD_NAME = re.compile(r"\A[0-9a-f]{64}\Z")
+
+_reads = threading.Condition()
+_reading = {}       # (paths.key of a holding area, held name): [the stop Event of each read of it under way]
+_removing = set()   # the same keys, while remove removes them
 
 
 class Part(NamedTuple):
@@ -100,12 +121,85 @@ def drop(path):
 
 
 def remove(folder, name):
-    """Remove the held file `name` from `folder`: True when it was there."""
+    """Remove the held file `name` from `folder`, and what was made of it (made_path), once every read of it under way
+    (reading) has been stopped and has ended: True when the held file was there. Raises the OSError of a removal that
+    failed (a program of another process holding it open), what was made of it removed first."""
+    key = (paths.key(folder), name)
+    with _reads:
+        _removing.add(key)
+        for stop in _reading.get(key, ()):
+            stop.set()
+        while _reading.get(key):
+            _reads.wait()
     try:
-        os.remove(path_of(folder, name))
-    except FileNotFoundError:
-        return False
-    return True
+        made = made_path(folder, name, PLAYABLE)
+        for path in (made_path(folder, name, POSTER), made_path(folder, name, POSTER) + PART_SUFFIX, made,
+                     clip_convert.temp_of(made)):
+            drop(path)
+        try:
+            os.remove(path_of(folder, name))
+        except FileNotFoundError:
+            return False
+        return True
+    finally:
+        with _reads:
+            _removing.discard(key)
+            _reads.notify_all()
+
+
+def made_path(folder, name, suffix):
+    """Where what is made of the held file `name` of `folder` is kept: `made/<name><suffix>` (POSTER, PLAYABLE). Raises
+    ValueError for a name that is not a held file's."""
+    return os.path.join(folder, MADE, os.path.basename(path_of(folder, name)) + suffix)
+
+
+def is_made(path):
+    """Is the file made_path named there?"""
+    return os.path.isfile(path)   # unbounded: the holding area, a folder of this PC's under the home
+
+
+@contextlib.contextmanager
+def reading(folder, name):
+    """A read of the held file `name` of `folder` that runs a while, made inside this: it yields a threading.Event that
+    `remove` sets to stop it (the read ends soon after; remove waits for it), or None when the file is not held, or is
+    being removed: then nothing is to be read. The `made/` folder is there for it to write in."""
+    key = (paths.key(folder), name)
+    stop = threading.Event()
+    with _reads:
+        held = key not in _removing and os.path.isfile(path_of(folder, name))   # unbounded: the holding area
+        if held:
+            _reading.setdefault(key, []).append(stop)
+    if not held:
+        yield None
+        return
+    try:
+        os.makedirs(os.path.join(folder, MADE), exist_ok=True)
+        yield stop
+    finally:
+        with _reads:
+            _reading[key].remove(stop)
+            if not _reading[key]:
+                del _reading[key]
+            _reads.notify_all()
+
+
+def keep_made(path, data):
+    """Keep `data` (bytes) at `path` (made_path's) whole: written to a part beside it, flushed, renamed over it."""
+    part = path + PART_SUFFIX
+    try:
+        with open(part, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(part, path)
+    except BaseException:
+        drop(part)
+        raise
+
+
+def keep_made_file(source, path):
+    """Put the file at `source`, a temp made beside `path` (made_path's) and flushed by its maker, in place at `path`."""
+    os.replace(source, path)
 
 
 def _clear_stale(parts):

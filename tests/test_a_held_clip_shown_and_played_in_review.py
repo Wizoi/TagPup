@@ -1,0 +1,210 @@
+"""The owner reviews the videos a gathering's senders sent (scenario C12; docs/plans/event-gathering.md, F8): a phone's
+HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
+into the holding area, never the event folder, and the import copies the original; a clip cut short is said once and
+not read again at every ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
+leaves nothing made of it. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
+the test's own (tests/test_gathered_files_imported_into_the_event_folder.AGathering).
+"""
+import io
+import os
+import sys
+import threading
+import unittest
+from unittest import mock
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
+import test_gathered_files_imported_into_the_event_folder as gathered  # noqa: E402
+from test_a_clip_patched_in_place import TOOLS  # noqa: E402
+
+from tagpup.files import clip_convert, holding, thumbs, video_frames  # noqa: E402
+from tagpup.services import gather_import, held_clips  # noqa: E402
+from tagpup.store import gather  # noqa: E402
+
+#: Seconds a test waits for a making, at most.
+WAIT = 120
+
+#: A phone's clip: HEVC tagged hvc1 with AAC sound in a .MOV, its index at the end, as a phone writes it.
+PHONE = ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2",
+         "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac",
+         "-shortest"]
+#: An .MP4 of H.264 and AAC.
+MP4 = ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "2",
+       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]
+
+
+def camera(seconds, size="320x240"):
+    """An older camera's .MOV: MPEG-4 Part 2, which a browser shows no picture of, with AAC sound."""
+    return ["-f", "lavfi", "-i", "testsrc=size=%s:rate=30" % size, "-f", "lavfi", "-i", "sine=frequency=550",
+            "-t", str(seconds), "-c:v", "mpeg4", "-q:v", "5", "-c:a", "aac", "-shortest"]
+
+
+@unittest.skipIf(TOOLS.problem, "ffmpeg is not installed on this machine")
+class HeldClips(gathered.AGathering):
+
+    def setUp(self):
+        super().setUp()
+        self.holding = gather_import.holding_folder(self.gather_path)
+
+    def sent_clip(self, name, arguments):
+        os.makedirs(self.sources, exist_ok=True)
+        return corpus.clip(os.path.join(self.sources, name), ["-y", "-loglevel", "error"] + arguments, TOOLS.ffmpeg)
+
+    def held_name(self, candidate_id):
+        return self.candidate(candidate_id)[2]
+
+    def ask(self, candidate_id, extension, wait=WAIT):
+        return held_clips.ask(self.holding, self.held_name(candidate_id), extension, lambda: TOOLS, wait=wait)
+
+    def made(self):
+        folder = os.path.join(self.holding, holding.MADE)
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def assert_a_poster(self, path):
+        with Image.open(path) as picture:
+            self.assertEqual("JPEG", picture.format)
+            self.assertLessEqual(max(picture.size), thumbs.SIZE)
+
+
+class APhoneMovAndAnMp4(HeldClips):
+
+    def test_each_shows_its_poster_and_plays_as_it_is(self):
+        phone = self.take_in(self.sent_clip("IMG_0412.MOV", PHONE))
+        mp4 = self.take_in(self.sent_clip("VID_0007.mp4", MP4))
+
+        for candidate, extension, media_type in ((phone, ".MOV", "video/quicktime"), (mp4, ".mp4", "video/mp4")):
+            held = self.ask(candidate, extension)
+            self.assertIsNone(held.problem)
+            self.assertFalse(held.under_way)
+            self.assert_a_poster(held.poster)
+            # The held file itself: HEVC and H.264 play as they are (convertible), nothing converted.
+            self.assertEqual(holding.path_of(self.holding, self.held_name(candidate)), held.playable)
+            self.assertEqual(media_type, held.media_type)
+            self.assertFalse(held.converted)
+        self.assertEqual(sorted(self.held_name(c) + holding.POSTER for c in (phone, mp4)), self.made())
+        self.assertEqual([], self.in_folder())
+
+    def test_the_first_ask_answers_at_once_and_a_later_one_what_was_made(self):
+        mp4 = self.take_in(self.sent_clip("VID_0008.mp4", MP4))
+        gate = threading.Event()
+        real = video_frames.streams
+
+        def held_back(*args, **kwargs):
+            gate.wait(WAIT)
+            return real(*args, **kwargs)
+        with mock.patch.object(video_frames, "streams", side_effect=held_back):
+            first = self.ask(mp4, ".mp4", wait=None)
+            self.assertEqual((None, None, True), (first.poster, first.playable, first.under_way))
+            gate.set()
+            later = self.ask(mp4, ".mp4")
+        self.assertFalse(later.under_way)
+        self.assertIsNotNone(later.poster)
+        self.assertIsNotNone(later.playable)
+
+
+class ACameraMovNoBrowserPlays(HeldClips):
+
+    def test_it_is_converted_into_the_holding_area_and_the_import_copies_the_original(self):
+        candidate = self.take_in(self.sent_clip("MVI_0021.MOV", camera(2)))
+
+        held = self.ask(candidate, ".MOV")
+
+        self.assertIsNone(held.problem)
+        self.assertTrue(held.converted)
+        self.assertEqual(("video/mp4", holding.made_path(self.holding, self.held_name(candidate), holding.PLAYABLE)),
+                         (held.media_type, held.playable))
+        made = video_frames.streams(TOOLS, held.playable)
+        self.assertEqual(("h264", "aac"), (made.video, made.audio))
+        self.assert_a_poster(held.poster)
+        self.assertEqual([], self.in_folder())
+
+        self.approve(candidate)
+        result = self.import_now()
+
+        self.assertEqual(1, result.changed, result)
+        self.assertEqual(["MVI_0021.MOV"], self.in_folder())
+        imported = video_frames.streams(TOOLS, os.path.join(self.folder, "MVI_0021.MOV"))
+        self.assertEqual("mpeg4", imported.video, "the original is imported, not its converted copy")
+        # Released with the held file: nothing made of it is left.
+        self.assertEqual([], self.made())
+        self.assertEqual(held_clips.NOT_HELD, self.ask(candidate, ".MOV").problem)
+
+
+class AClipCutShort(HeldClips):
+
+    def test_it_is_said_once_and_not_read_again_at_every_ask(self):
+        with open(self.sent_clip("IMG_0413.MOV", PHONE), "rb") as handle:
+            whole = handle.read()
+        # A phone writes its index last: cut short, the clip has none.
+        candidate = gather_import.take_in(self.gather_path, self.gathering, self.sender, "drop",
+                                          io.BytesIO(whole[:len(whole) // 2]), "IMG_0413.MOV", at=gathered.AT)
+        self.assertTrue(candidate.ok, candidate.message())
+        candidate = candidate.details["candidate"]
+
+        with mock.patch.object(video_frames, "streams", wraps=video_frames.streams) as read:
+            held = self.ask(candidate, ".MOV")
+            again = self.ask(candidate, ".MOV")
+
+        self.assertEqual(video_frames.NOT_A_VIDEO, held.problem)
+        self.assertEqual((None, None, False), (held.poster, held.playable, held.under_way))
+        self.assertEqual(held, again)
+        self.assertEqual(1, read.call_count, "a file's problem is not read again at every ask")
+        self.assertEqual([], self.made())
+
+
+class TwoAsksAtOnce(HeldClips):
+
+    def test_they_make_one_conversion_and_both_answer_it(self):
+        candidate = self.take_in(self.sent_clip("MVI_0022.MOV", camera(2)))
+        together = threading.Barrier(2)
+        answers = []
+
+        def asking():
+            together.wait(WAIT)
+            answers.append(self.ask(candidate, ".MOV"))
+        with mock.patch.object(clip_convert, "convert", wraps=clip_convert.convert) as converting:
+            threads = [threading.Thread(target=asking) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(WAIT)
+
+        self.assertEqual(1, converting.call_count)
+        self.assertEqual(2, len(answers))
+        self.assertEqual(answers[0], answers[1])
+        self.assertTrue(answers[0].converted)
+        self.assertEqual(sorted(self.held_name(candidate) + suffix for suffix in (holding.PLAYABLE, holding.POSTER)),
+                         self.made())
+
+
+class AClipLetGoWhileItConverts(HeldClips):
+
+    def test_its_ffmpeg_is_stopped_and_nothing_made_of_it_is_left(self):
+        candidate = self.take_in(self.sent_clip("MVI_0023.MOV", camera(30, "1280x720")))
+        started, ended = threading.Event(), []
+        real = clip_convert.convert
+
+        def converting(*args, **kwargs):
+            started.set()
+            ended.append(real(*args, **kwargs))
+            return ended[-1]
+        with mock.patch.object(clip_convert, "convert", side_effect=converting):
+            self.ask(candidate, ".MOV", wait=None)
+            self.assertTrue(started.wait(WAIT))
+            gather.write(self.gather_path, lambda conn: conn.execute(
+                "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+
+            self.assertEqual(1, gather_import.release(self.gather_path, [candidate]))
+
+            after = self.ask(candidate, ".MOV")
+        self.assertEqual([clip_convert.STOPPED], ended)
+        self.assertEqual((held_clips.NOT_HELD, None, None, False),
+                         (after.problem, after.poster, after.playable, after.under_way))
+        self.assertEqual([], self.made())
+        self.assertEqual([], [name for name in self.held() if name != holding.MADE])
+
+
+if __name__ == "__main__":
+    unittest.main()
