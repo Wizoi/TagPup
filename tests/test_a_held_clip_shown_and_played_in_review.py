@@ -289,6 +289,41 @@ class ManyClipsAskedAtOnce(HeldClips):
         self.assertEqual(held_clips.STREAMS_AT_ONCE, most[0])
 
 
+class AHeldClipAndALibrarysConvertAtOnce(HeldClips):
+
+    def test_their_ffmpegs_take_turns(self):
+        candidate = self.take_in(self.sent_clip("MVI_0108.MOV", camera(20, "1280x720")))
+        library_clip = self.sent_clip("MVI_0109.MOV", camera(4, "320x200"))
+        temp = clip_convert.temp_of(clip_convert.target_of(library_clip))
+        real, lock, now, most, began = clip_convert._watched, threading.Lock(), [0], [0], threading.Event()
+
+        def counted(*args, **kwargs):   # runs while a conversion's ffmpeg does
+            began.set()
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            try:
+                return real(*args, **kwargs)
+            finally:
+                with lock:
+                    now[0] -= 1
+        made = []
+        with mock.patch.object(clip_convert, "_watched", side_effect=counted):
+            self.ask(candidate, ".MOV", wait=None)
+            self.assertTrue(began.wait(WAIT), "the held clip converts")
+            self.assertIs(True, clip_convert.claimed(temp))
+            converting = threading.Thread(target=lambda: made.append(clip_convert.convert(
+                TOOLS, library_clip, temp, video_frames.streams(TOOLS, library_clip))))
+            converting.start()
+            held = self.ask(candidate, ".MOV")
+            converting.join(WAIT)
+
+        self.assertEqual([None], made)
+        self.assertTrue(held.converted)
+        self.assertEqual(1, most[0], "one ffmpeg converting at a time in the process")
+        os.remove(temp)
+
+
 class AMomentsProblem(HeldClips):
 
     def test_no_room_is_said_and_the_next_ask_converts_once_there_is(self):

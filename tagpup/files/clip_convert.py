@@ -59,7 +59,9 @@ so a record of it names bytes on the disk: after a power cut, the next start's s
 may put it in place and delete the original by its file id alone, without reading it again (tagpup.services.convert).
 
 Two at once share nothing but the folder: a second conversion of the same clip finds the temp claimed and is refused by
-its caller before ffmpeg runs (tagpup.services.convert).
+its caller before ffmpeg runs (tagpup.services.convert). Conversions take turns in this process (CONVERSIONS: each
+ffmpeg uses every core), the library's Convert and a held clip's alike (tagpup.services.held_clips): one waits for its
+turn, its `stop` heard while it waits, and its deadline counts from when its turn came.
 """
 import logging
 import os
@@ -79,6 +81,12 @@ logger = logging.getLogger(__name__)
 #: What a converted clip is named after its stem, and what its temp file adds to that name.
 EXTENSION = ".mp4"
 SUFFIX = ".tagpup-convert"
+
+#: Conversions at once in this process, whoever asks: each ffmpeg uses every core.
+CONVERSIONS = 1
+_turns = threading.BoundedSemaphore(CONVERSIONS)
+#: How often a conversion waiting for its turn asks its `stop`, in seconds.
+TURN_POLL = 0.25
 
 #: The picture: H.264 at CRF 23, ffmpeg's default (owner, 2026-11-09), 4:2:0 for every browser's decoder.
 VIDEO = ("-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p")
@@ -192,6 +200,20 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL)
     time.monotonic() after which it is stopped. `temp` is claimed by the caller (claimed). Returns None when ffmpeg finished
     and the temp is on its disk (_flushed) to verify, else the problem,
     the temp removed (or TEMP_LEFT said)."""
+    waited = time.monotonic()
+    while not _turns.acquire(timeout=TURN_POLL):
+        if stop is not None and stop.is_set():
+            return STOPPED + (removed(temp) or "")
+    try:
+        if deadline is not None:
+            deadline += time.monotonic() - waited
+        return _converted(tools, source, temp, streams, stop, deadline, stall)
+    finally:
+        _turns.release()
+
+
+def _converted(tools, source, temp, streams, stop, deadline, stall):
+    """convert, once its turn came."""
     args = arguments(tools, source, temp, streams.audio)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -39,7 +39,7 @@ made of it kept. Interrupted part-way (the server closed, an update), what was m
 the poster renamed into place whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed
 into place once verified; a temp a crash left is removed by the next making of that clip, or with the held file. After a
 restart the first ask finds the poster and the copy on the disk and makes only what is missing. Conversions run one at a
-time in the process (CONVERSIONS; each uses every core), posters as many as thumbs lets, and the reads of what a clip
+time in the process, with the library's Convert (clip_convert.CONVERSIONS; each uses every core), posters as many as thumbs lets, and the reads of what a clip
 holds (video_frames.streams) STREAMS_AT_ONCE: a review of a Picker session's many clips starts no more ffprobes. The making is of this process:
 the server answers the review; a second process asking for the same clip at once finds the temp claimed and says so.
 An update's drain stops every making under way (stop_all: as a release does, through its reading's stop) and waits for
@@ -54,8 +54,6 @@ from tagpup.core import paths
 from tagpup.core.result import Unavailable
 from tagpup.files import clip_convert, convertible, holding, images, thumbs, video_frames
 
-#: Conversions run at once in this process.
-CONVERSIONS = 1
 #: The makings of finished clips remembered, at most (a Picker session brings up to 2,000 items).
 MOST_KEPT = 4000
 MAKING_THREAD = "held clip"
@@ -111,7 +109,6 @@ class _Making:
 
 _lock = threading.Lock()
 _makings = {}   # paths.key of the held file: its _Making, the newest last
-_turns = threading.BoundedSemaphore(CONVERSIONS)
 _streams_turns = threading.BoundedSemaphore(STREAMS_AT_ONCE)
 
 
@@ -220,36 +217,29 @@ def _made(folder, name, extension, tools, making, stop):
 
 def _converted(tools, source, copy, streams, stop):
     """None once the clip at `source` is converted into `copy` and verified, else (the sentence said, is it the
-    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files): its turn waited for (CONVERSIONS),
-    stopped by `stop`."""
-    while not _turns.acquire(timeout=0.25):
-        if stop.is_set():
-            return _not_converted(clip_convert.STOPPED), True
-    try:
-        if stop.is_set():
-            return _not_converted(clip_convert.STOPPED), True
-        size = os.path.getsize(source)   # unbounded: the holding area, a folder of this PC's under the home
-        room = clip_convert.room_for(source, size)
-        if room:
-            return _not_converted(room), True
-        temp = clip_convert.temp_of(copy)
+    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files), stopped by `stop`."""
+    if stop.is_set():
+        return _not_converted(clip_convert.STOPPED), True
+    size = os.path.getsize(source)   # unbounded: the holding area, a folder of this PC's under the home
+    room = clip_convert.room_for(source, size)
+    if room:
+        return _not_converted(room), True
+    temp = clip_convert.temp_of(copy)
+    claimed = clip_convert.claimed(temp)
+    if claimed is False:
+        # Not this process's (one making of a clip at a time): a crash's leftover, or another process converting it,
+        # whose ffmpeg holds it open so that it cannot be removed.
+        if clip_convert.removed(temp):
+            return CONVERTED_ELSEWHERE, True
         claimed = clip_convert.claimed(temp)
-        if claimed is False:
-            # Not this process's (one making of a clip at a time): a crash's leftover, or another process converting it,
-            # whose ffmpeg holds it open so that it cannot be removed.
-            if clip_convert.removed(temp):
-                return CONVERTED_ELSEWHERE, True
-            claimed = clip_convert.claimed(temp)
-        if claimed is not True:
-            return (CONVERTED_ELSEWHERE, True) if claimed is False else (_not_converted(claimed), True)
-        problem = clip_convert.convert(tools, source, temp, streams, stop=stop,
-                                       deadline=clip_convert.deadline_for(size))
-        if problem:
-            return _not_converted(problem), not clip_convert.the_files(problem)
-        problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
-        if problem:
-            return _not_converted(problem + (clip_convert.removed(temp) or "")), True
-        holding.keep_made_file(temp, copy)
-        return None
-    finally:
-        _turns.release()
+    if claimed is not True:
+        return (CONVERTED_ELSEWHERE, True) if claimed is False else (_not_converted(claimed), True)
+    problem = clip_convert.convert(tools, source, temp, streams, stop=stop,
+                                   deadline=clip_convert.deadline_for(size))
+    if problem:
+        return _not_converted(problem), not clip_convert.the_files(problem)
+    problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
+    if problem:
+        return _not_converted(problem + (clip_convert.removed(temp) or "")), True
+    holding.keep_made_file(temp, copy)
+    return None
