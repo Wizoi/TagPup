@@ -107,6 +107,10 @@ export const state = {
         unmoved: [],
         /** An import being sent: one at a time (gather-import.js). */
         importing: false,
+        /** A Fetch again or a Finish being sent: one at a time (gather-sources.js). */
+        asking: false,
+        /** The next read of a gathering being fetched (gather.js), a timer. */
+        poll: 0,
         /** The suggested folders of the gathering shown, and why they could not be read (or ''). */
         suggestions: [],
         suggestionsProblem: '',

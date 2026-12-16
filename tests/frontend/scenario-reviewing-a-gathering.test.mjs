@@ -5,13 +5,17 @@
  * together, the larger first, and kept to one; rapid clicks on Approve and Reject end as the last click said, sent one
  * at a time; a reject the server refuses (a candidate placed in the event folder) is said by name; tags and a caption
  * are given before import; an import cut off half way says what happened to each photo; another gathering opened
- * while the first loads shows only its own; two tabs see each other's writes when they read again.
+ * while the first loads shows only its own; two tabs see each other's writes when they read again. Each card shows its
+ * picture by the candidate's id, a video's poster being made said and asked for again, and the details play a video
+ * through a decision; each source says its state and why it stopped, Fetch again goes on and the gathering is read
+ * while it is fetched; Finish asks first, says the server's refusal, then the files and bytes let go.
  *
- * The server is a fake holding the gather file's rows, answering as tagpup.services.gatherings does. Fictional names.
+ * The server is a fake holding the gather file's rows, answering as tagpup.services.gatherings does: its write replies
+ * are the real routes' shapes (write-replies.mjs, gather_replies.json). Fictional names.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, answer } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, answer, testClock, advance, answerDialogs } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -36,14 +40,15 @@ function gatherServer(gatherings, { placed = new Set(), hold = null } = {}) {
     return { id, folder: g.folder ?? `D:\\Pictures\\${g.folder_name}`, folder_name: g.folder_name, window_start: "2026-11-22T00:00:00Z",
       window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
       contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
-        { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: [] };
+        { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
+      finished_at: g.finished_at || null };
   };
   const later = (url, reply) => {
     const waiting = hold && hold(url);
     return waiting ? waiting.then(() => reply()) : reply();
   };
   server
-    .on(/\/api\/gather\/one\?/, (url) => later(url, () => ({ success: true, gathering: shown(idOf(url)), fetching: false })))
+    .on(/\/api\/gather\/one\?/, (url) => later(url, () => ({ success: true, gathering: shown(idOf(url)), fetching: Boolean(gatherings[idOf(url)].fetching) })))
     .on(/\/api\/gather\/candidates\?/, (url) => later(url, () => {
       const asked = new URL(url, "http://x").searchParams;
       let rows = gatherings[idOf(url)].rows;
@@ -62,12 +67,12 @@ function gatherServer(gatherings, { placed = new Set(), hold = null } = {}) {
         row.status = body.status;
         moved.push(id);
       }
-      return { success: true, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)), released: 0 };
+      return { success: true, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)) };
     }))
     .on(/\/api\/gather\/describe$/, (url, body) => {
       const row = gatherings[body.id].rows.find((each) => each.id === body.candidate);
-      if (row.status !== "pending") {
-        return { success: true, changed: 0, skipped: [[`candidate ${row.id}`, "Only a pending candidate's tags, title and caption change: move it back to pending first."]] };
+      if (!(row.status === "pending" || (row.status === "approved" && !placed.has(row.id)))) {
+        return { success: true, changed: 0, skipped: [[`candidate ${row.id}`, "This candidate's tags, title and caption no longer change: only a pending one, or an approved one not yet being imported, does."]] };
       }
       Object.assign(row, { tags: body.tags, title: body.title || null, caption: body.caption || null });
       return { success: true, changed: 1, skipped: [] };
@@ -102,7 +107,8 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.card(2).textContent, /From Ada Warden, by the drop link.*Video · Compressed copy/s);
     assert.ok(ctx.card(3).classList.contains("gather-out"), "dimmed");
     assert.match(ctx.card(3).textContent, /Out of the window/);
-    assert.ok(ctx.card(2).querySelector(".gather-no-picture"), "no poster from the server: the kind of file is shown");
+    assert.match(ctx.card(1).querySelector("img.gather-picture").getAttribute("src"), /api\/gather\/picture\?candidate=1&view=thumb$/);
+    assert.ok(ctx.card(2).querySelector(".gather-play"), "a video's poster is marked a video");
     const show = ctx.document.querySelector(".gather-select");
     show.value = "out";
     show.dispatchEvent(new ctx.window.Event("change"));
@@ -175,7 +181,7 @@ describe("reviewing a gathering on the desktop", () => {
 
   test("tags, a title and a caption are given while pending; one the server refuses is said as it says it", async (t) => {
     const rows = [candidate(1), candidate(2, { status: "approved" }), candidate(3, { status: "rejected" })];
-    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } }, { placed: new Set([2]) });
     const ctx = await gatherPage(t, server);
     click(ctx.window, ctx.card(1));
     await flush(ctx.window, 2);
@@ -192,7 +198,8 @@ describe("reviewing a gathering on the desktop", () => {
     await flush(ctx.window, 2);
     click(ctx.window, ctx.document.querySelector(".gather-details .gather-save"));
     await flush(ctx.window, 10);
-    assert.match(ctx.said(), /Only a pending candidate's tags/, "the server's refusal, as it says it");
+    assert.match(ctx.said(), /no longer change: only a pending one, or an approved one not yet being imported/,
+      "an approved one its import has placed: the server's refusal, as it says it");
     click(ctx.window, ctx.card(3));
     await flush(ctx.window, 2);
     assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null, "a rejected one offers no editor");
@@ -205,7 +212,7 @@ describe("reviewing a gathering on the desktop", () => {
     server.first(/\/api\/gather\/import$/, () => {
       if (refuse) {
         refuse = false;
-        return answer(409, { success: false, error: "The folder is being indexed: import again once it is done." });
+        return answer(400, { success: false, error: "The folder is being indexed: import again once it is done." });
       }
       rows[0].status = "imported";
       return { success: true, changed: 1, imported: { 1: 50 }, not_imported: [2, 3], files_written: 1,
@@ -273,6 +280,96 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(two.said(), /Not moved: IMG_1\.jpg/);
     assert.match(two.card(1).querySelector(".gather-status").textContent, /^Imported$/);
     assert.equal(two.card(1).querySelector("button[data-act]"), null, "an imported one offers no decision");
+  });
+
+  test("a card's picture is asked by its id; a video's poster being made says so and is asked again; the details play it through a decision", async (t) => {
+    testClock(t);
+    const rows = [candidate(1), candidate(2, { kind: "video", original_name: "MOV_2.mp4" }), candidate(3, { status: "imported", imported_photo_id: 40 })];
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
+    let making = true;
+    server.on(/\/api\/gather\/picture\?/, (url) => (/candidate=2&view=thumb/.test(url) && making ? answer(202, { success: true, under_way: true })
+      : answer(400, { success: false, error: "This video cannot be played." })));
+    const ctx = await gatherPage(t, server);
+    assert.equal(ctx.card(3).querySelector("img"), null, "an imported one's file is no longer held: not asked");
+    const poster = ctx.card(2).querySelector("img.gather-picture");
+    poster.dispatchEvent(new ctx.window.Event("error"));
+    await flush(ctx.window, 8);
+    assert.ok(poster.parentElement.classList.contains("gather-making"), "being made: said on the card");
+    making = false;
+    await advance(ctx.window, 3000);
+    assert.match(poster.getAttribute("src"), /candidate=2&view=thumb&again=1$/, "asked for again");
+    click(ctx.window, ctx.card(2));
+    await flush(ctx.window, 4);
+    const video = ctx.document.querySelector(".gather-details video.gather-full");
+    assert.match(video.getAttribute("src"), /candidate=2&view=full$/);
+    ctx.press(1, "approved");
+    await flush(ctx.window, 16);
+    assert.equal(ctx.document.querySelector(".gather-details video.gather-full"), video, "a decision leaves the video playing");
+    video.dispatchEvent(new ctx.window.Event("error"));
+    await flush(ctx.window, 8);
+    assert.match(ctx.document.querySelector(".gather-details .gather-no-picture").textContent, /This video cannot be played\./);
+  });
+
+  test("each source says its state and why it stopped; Fetch again goes on, and the gathering is read while it is fetched", async (t) => {
+    testClock(t);
+    const g = { folder_name: "Harbour Day", rows: [candidate(1)], added: [
+      { source: "google_picker", account_id: 3, state: "stopped", said: "Google's links ran out: pick the rest again.", fetched: 12, seen: 3, failed: 0, updated_at: "2026-11-24T00:00:00Z" },
+      { source: "onedrive", account_id: 4, state: "done", said: null, fetched: 5, seen: 0, failed: 1, updated_at: "2026-11-24T00:00:00Z" }] };
+    const server = gatherServer({ 1: g });
+    server.on(/\/api\/gather\/fetch$/, () => {
+      g.fetching = true;
+      g.added[0].state = "fetching";
+      return { success: true, fetching: true };
+    });
+    const ctx = await gatherPage(t, server);
+    const sources = () => ctx.document.querySelector(".gather-sources").textContent;
+    assert.match(sources(), /Google Photos, from Wren Ashby: Stopped\. 12 taken in, 3 sent before\. Google's links ran out: pick the rest again\./);
+    assert.match(sources(), /OneDrive: Done\. 5 taken in, 1 could not be read\./);
+    const fetchAgain = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Fetch again");
+    click(ctx.window, fetchAgain());
+    click(ctx.window, fetchAgain());
+    await flush(ctx.window, 12);
+    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/fetch")).map((c) => c.body), [{ id: 1 }], "one press sent");
+    assert.match(sources(), /Google Photos, from Wren Ashby: Fetching\./);
+    assert.equal(fetchAgain(), undefined, "no Fetch again while it is fetched");
+    const reads = () => server.calls.filter((c) => /\/api\/gather\/one\?/.test(c.url)).length;
+    const before = reads();
+    g.fetching = false;
+    g.added[0].state = "done";
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 8);
+    assert.equal(reads(), before + 1, "read again while it was fetched");
+    assert.match(sources(), /Google Photos, from Wren Ashby: Done\./);
+  });
+
+  test("Finish this gathering asks first, says the server's refusal, then the files and bytes let go", async (t) => {
+    const g = { folder_name: "Harbour Day", rows: [candidate(1, { status: "approved" }), candidate(2, { status: "rejected" })] };
+    const server = gatherServer({ 1: g });
+    server.on(/\/api\/gather\/finish$/, () => {
+      if (g.rows.some((row) => row.status === "approved")) {
+        return answer(400, { success: false, error: "1 approved ones are not imported yet: import them, or move them back, then finish the gathering." });
+      }
+      g.finished_at = "2026-11-25T10:00:00Z";
+      return { success: true, changed: 1, files: 1, bytes: 1572864 };
+    });
+    const ctx = await gatherPage(t, server);
+    const finishButton = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Finish this gathering");
+    const asked = answerDialogs(ctx, false);
+    click(ctx.window, finishButton());
+    await flush(ctx.window, 8);
+    assert.match(asked.asked[0].message, /Finish this gathering\?/);
+    assert.equal(server.calls.filter((c) => c.url.endsWith("/api/gather/finish")).length, 0, "cancelled: nothing sent");
+    asked.answer = true;
+    click(ctx.window, finishButton());
+    await flush(ctx.window, 12);
+    assert.equal(ctx.said(), "1 approved ones are not imported yet: import them, or move them back, then finish the gathering.");
+    g.rows[0].status = "pending";
+    click(ctx.window, finishButton());
+    await flush(ctx.window, 12);
+    assert.equal(ctx.said(), "Finished. 1 held files let go, 1.5 MB.");
+    assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*: its held files were let go\.$/);
+    assert.equal(finishButton(), undefined, "a finished gathering offers no Finish");
+    assert.equal(ctx.card(2).querySelector("img"), null, "its held files let go: no picture asked");
   });
 
   test("#gather lists the library's gatherings, each opening its queue", async (t) => {

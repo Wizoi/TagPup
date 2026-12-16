@@ -1,9 +1,10 @@
 /**
- * The details of the candidate open in the Gather view (gather.js): who sent it, from which source, when it was taken,
- * its size and marks, and the tags, title and caption its import writes into its file. This module is the one that
- * sets them (POST /api/gather/describe; F5 is adding its own route for it, and when its contract lands only `saveReview`
- * changes). The editor is offered while the candidate is pending or approved; the server decides which it takes (one
- * whose import has copied it is refused, said as the server says it).
+ * The details of the candidate open in the Gather view (gather.js): its full view (a photo, or a video playing;
+ * gather-picture.js), who sent it, from which source, when it was taken, its size and marks, and the tags, title and
+ * caption its import writes into its file. This module is the one that sets them (POST /api/gather/describe). The
+ * editor is offered while the candidate is pending or approved; the server decides which it takes (one whose import
+ * has copied it is refused, said as the server says it). The full view is made again only when another candidate is
+ * opened: a queue drawn again (a decision, a read) leaves a video playing.
  *
  * Tags are full tag paths, one a line (Events/Harbour Day). One save at a time; what the server says is shown, and
  * the queue read again. Fields typed and not saved are kept while the queue is drawn again, and the view asks before it
@@ -12,6 +13,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { marksOf, sentBy, takenWhen } from './gather-card.js';
+import { candidateFull } from './gather-picture.js';
 import { state } from './state.js';
 
 function detailField(label, control) {
@@ -43,10 +45,30 @@ function saveReview(candidate, inputs, hooks) {
         });
 }
 
-/** Draw the details of `candidate` (or a sentence, for none) into `container`. `hooks`: `said`, `reread`. */
-export function drawDetails(container, candidate, hooks) {
+/** The details' two parts: the candidate's full view, made again only for another candidate, and what is said of it. */
+function partsOf(container, candidate, gathering) {
+    let view = container.querySelector(':scope > .gather-view');
+    let about = container.querySelector(':scope > .gather-about');
+    if (!view || !about) {
+        view = buildElement('div', { className: 'gather-view' });
+        about = buildElement('div', { className: 'gather-about' });
+        replaceContent(container, view, about);
+    }
+    const id = candidate ? String(candidate.id) : '';
+    if (view.dataset.candidate !== id) {
+        view.dataset.candidate = id;
+        replaceContent(view, candidate ? candidateFull(candidate, gathering) : null);
+    }
+    return about;
+}
+
+/**
+ * Draw the details of `candidate` of `gathering` (or a sentence, for none) into `container`. `hooks`: `said`, `reread`.
+ */
+export function drawDetails(container, candidate, hooks, gathering = null) {
+    const about = partsOf(container, candidate, gathering);
     if (!candidate) {
-        replaceContent(container, buildElement('p', { className: 'gather-muted', text: 'Click a photo to see who sent it, and to tag it.' }));
+        replaceContent(about, buildElement('p', { className: 'gather-muted', text: 'Click a photo to see who sent it, and to tag it.' }));
         return;
     }
     const facts = [
@@ -59,7 +81,7 @@ export function drawDetails(container, candidate, hooks) {
     if (candidate.status !== 'pending' && candidate.status !== 'approved') {
         const kept = [candidate.tags.length ? `Tags: ${candidate.tags.join(', ')}` : '', candidate.title ? `Title: ${candidate.title}` : '',
             candidate.caption ? `Caption: ${candidate.caption}` : ''].filter(Boolean);
-        replaceContent(container, ...facts, ...kept.map(text => buildElement('p', { text })),
+        replaceContent(about, ...facts, ...kept.map(text => buildElement('p', { text })),
             candidate.status === 'imported' ? null
                 : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending or approved.' }));
         return;
@@ -75,6 +97,6 @@ export function drawDetails(container, candidate, hooks) {
     Object.values(inputs).forEach(input => input.addEventListener('input', () => { state.gather.dirty = true; }));
     const button = buildElement('button', { className: 'btn btn-primary gather-save', text: 'Save', attrs: { type: 'button' } });
     button.addEventListener('click', () => saveReview(candidate, inputs, hooks));
-    replaceContent(container, ...facts, detailField('Tags, one full tag a line', inputs.tags), detailField('Title', inputs.title),
+    replaceContent(about, ...facts, detailField('Tags, one full tag a line', inputs.tags), detailField('Title', inputs.title),
         detailField('Caption', inputs.caption), button);
 }

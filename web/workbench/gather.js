@@ -8,7 +8,8 @@
  * of the window; From by contributor; Show more reads the next page. A click selects a photo and opens its details
  * (gather-details.js: who sent it, its tags, title and caption); Approve, Reject and Back to pending act on those
  * selected, and each card has its own Approve, Reject and, in a stack, Keep this one (gather-decide.js). Import and the
- * suggested folders are gather-import.js's.
+ * suggested folders are gather-import.js's; each source's state, Fetch again and Finish this gathering
+ * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown.
  *
  * Every read keeps its number and gathering: a reply to a read asked before the last, or of a gathering no longer
  * shown (another opened while it loaded), is dropped. Another tab's writes are seen at the next read; what the server
@@ -21,6 +22,7 @@ import { candidateCard, stacked } from './gather-card.js';
 import { decide, keepOne } from './gather-decide.js';
 import { drawDetails } from './gather-details.js';
 import { drawImport, readSuggestions } from './gather-import.js';
+import { drawSources } from './gather-sources.js';
 import { state } from './state.js';
 
 /** The queue's filters (Show): the words of each, and what it asks the server. */
@@ -31,6 +33,8 @@ const QUEUE_FILTERS = Object.freeze([
 ]);
 const QUEUE_PAGE = 200;
 const QUEUE_MOST = 1000;
+/** How often a gathering being fetched is read again. */
+export const FETCHING_READ_MS = 5000;
 
 function sayGather(text) {
     const parts = state.gather.parts;
@@ -82,7 +86,7 @@ function drawQueue() {
         ? [buildElement('p', { className: 'gather-muted', text: 'Nothing here.' })]
         : groups.map(group => {
             const cards = group.members.map(each => candidateCard(each, { selected: g.selected.has(each.id),
-                wanted: g.wanted.get(each.id) || '', inStack: group.members.length > 1 }));
+                wanted: g.wanted.get(each.id) || '', inStack: group.members.length > 1, gathering: g.gathering }));
             return group.members.length > 1
                 ? buildElement('div', { className: 'gather-stack', attrs: { role: 'group', 'aria-label': `Near matches: ${group.members.length}` } },
                     [buildElement('div', { className: 'gather-stack-label', text: `Near matches: ${group.members.length}, the larger first` }), ...cards])
@@ -90,7 +94,7 @@ function drawQueue() {
         })));
     g.parts.more.hidden = g.candidates.length >= g.total;
     g.parts.picked.textContent = g.selected.size ? `${g.selected.size} selected` : '';
-    if (!g.dirty) drawDetails(g.parts.details, g.candidates.find(each => each.id === g.open), hooks);
+    if (!g.dirty) drawDetails(g.parts.details, g.candidates.find(each => each.id === g.open), hooks, g.gathering);
 }
 
 /** Read the queue as filtered: from its start (as many as are shown, at least a page), or the next page (`more`). */
@@ -124,6 +128,13 @@ function readGathering() {
         g.gathering = shown;
         g.parts.title.textContent = shown.folder_name || 'A backfill';
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
+        drawSources(g.parts.sources, fetching, hooks);
+        clearTimeout(g.poll);
+        if (fetching) {
+            g.poll = setTimeout(() => {
+                if (gathering === g.id && g.parts) readGathering();
+            }, FETCHING_READ_MS);
+        }
         const from = g.parts.from;
         const chosen = g.filter.contributor;
         replaceContent(from, buildElement('option', { text: 'Everyone', attrs: { value: '' } }),
@@ -184,6 +195,7 @@ function showOne(main) {
     const parts = {
         title: buildElement('h2', { text: 'Gathering' }),
         facts: buildElement('p', { className: 'gather-muted' }),
+        sources: buildElement('div', { className: 'gather-sources-part' }),
         status: buildElement('p', { className: 'gather-status-line', attrs: { role: 'status' } }),
         importing: buildElement('div', { className: 'gather-importing' }),
         results: buildElement('div', { className: 'gather-results' }),
@@ -205,7 +217,7 @@ function showOne(main) {
     const selected = () => [...g.selected];
     main.append(buildElement('div', { className: 'gather-page' }, [
         buildElement('a', { className: 'gather-back', text: 'All gatherings', attrs: { href: '#gather' } }),
-        parts.title, parts.facts, parts.importing, parts.results,
+        parts.title, parts.facts, parts.sources, parts.importing, parts.results,
         buildElement('div', { className: 'gather-toolbar' }, [
             buildElement('label', {}, ['Show ', show]), buildElement('label', {}, ['From ', from]),
             toolButton('Select all shown', () => selectOnly(g.candidates.map(each => each.id))),
@@ -256,6 +268,7 @@ function showGather(main) {
 function gatherLeaving(go, stay) {
     const g = state.gather;
     const leave = () => {
+        clearTimeout(g.poll);
         g.parts = null;
         g.dirty = false;
         go();

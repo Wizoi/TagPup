@@ -3,7 +3,7 @@
  * its picture, who sent it and from where, when it was taken, and its marks (out of the window, a duplicate, a service's
  * compressed copy, its status). The queue's near-match stacks are drawn together, the larger original first.
  *
- * The picture is gather-picture.js's, the one module that asks for it.
+ * The picture is gather-picture.js's, the one module that asks for it (a video's thumb is its poster).
  */
 import { buildElement } from './common/dom.js';
 import { candidatePicture } from './gather-picture.js';
@@ -66,10 +66,10 @@ function cardAct(word, name, candidate, status) {
 }
 
 /**
- * The tile of `candidate`: `selected` marks it chosen; `wanted`, a status pressed and not answered yet, is shown as its
- * status, marked saving; `inStack`, it is one of a near-match stack (it offers Keep this one).
+ * The tile of `candidate`, of `gathering`: `selected` marks it chosen; `wanted`, a status pressed and not answered yet,
+ * is shown as its status, marked saving; `inStack`, it is one of a near-match stack (it offers Keep this one).
  */
-export function candidateCard(candidate, { selected = false, wanted = '', inStack = false } = {}) {
+export function candidateCard(candidate, { selected = false, wanted = '', inStack = false, gathering = null } = {}) {
     const status = wanted || candidate.status;
     const open = status === 'pending' || status === 'approved' || status === 'rejected';
     const marks = marksOf(candidate);
@@ -79,7 +79,7 @@ export function candidateCard(candidate, { selected = false, wanted = '', inStac
             'aria-label': `${candidate.original_name}, ${STATUS_WORDS[status] || status}` },
         data: { candidate: candidate.id },
     }, [
-        candidatePicture(candidate),
+        candidatePicture(candidate, gathering),
         buildElement('div', { className: 'gather-name', text: candidate.original_name }),
         buildElement('div', { className: 'gather-from', text: sentBy(candidate) }),
         buildElement('div', { className: 'gather-when', text: takenWhen(candidate) }),

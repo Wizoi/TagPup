@@ -40,6 +40,16 @@
     padding-left: 18px;
 }
 
+.gather-sources {
+    margin: 0 0 6px;
+    padding-left: 18px;
+}
+
+.gather-source-said,
+.gather-finished {
+    color: var(--text-secondary);
+}
+
 .gather-suggestion {
     display: flex;
     flex-wrap: wrap;
@@ -112,6 +122,44 @@
     justify-content: center;
     background: var(--bg-tertiary);
     color: var(--text-muted);
+}
+
+.gather-no-picture span {
+    font-size: 12px;
+    padding: 0 6px;
+}
+
+.gather-frame {
+    position: relative;
+}
+
+.gather-making::after {
+    content: attr(data-making);
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    background: var(--bg-tertiary);
+    border-radius: var(--radius);
+}
+
+.gather-play {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 0 6px;
+    color: var(--text-primary);
+    background-color: var(--scrim);
+    border-radius: var(--radius-pill);
+}
+
+.gather-full {
+    width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    border-radius: var(--radius);
 }
 
 .gather-name {
