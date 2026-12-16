@@ -61,11 +61,11 @@ _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[
 
 
 class AlreadyGathering(Conflict):
-    """The folder has an unfinished gathering already: 409 with its id (`gathering`), so the page opens that one."""
+    """The folder has an unfinished gathering already: `gathering` is its id, so the page opens that one."""
 
     def __init__(self, gathering_id):
         super().__init__(ONE_OPEN)
-        self.said = {"gathering": gathering_id}
+        self.gathering = gathering_id
 
 
 def gather_path(data_folder):

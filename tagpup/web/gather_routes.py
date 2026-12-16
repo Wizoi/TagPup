@@ -31,6 +31,8 @@ HELD_SECONDS = 86400
 def _answered(work):
     try:
         return jsonify(dict(work(), success=True))
+    except gatherings.AlreadyGathering as why:   # the folder's open gathering beside its 409, so the page opens it
+        return responses.of(why, gathering=why.gathering)
     except responses.ANSWERED as why:
         return responses.of(why)
 

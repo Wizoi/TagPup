@@ -77,7 +77,7 @@ def of(why, **extra):
     An Unavailable carries Retry-After: the page asks again in a moment. `extra` goes in beside (a job already working,
     `job`). From inside a helper that cannot return a reply: abort_with."""
     status, said = _answer(why)
-    reply = error(status, str(why), **said, **getattr(why, "said", {}), **extra)
+    reply = error(status, str(why), **said, **extra)
     if isinstance(why, Unavailable):
         reply[0].headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
     return reply
