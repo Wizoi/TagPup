@@ -563,7 +563,8 @@ def _append(part, held, data):
 def kind_of(path, sent_name):
     """(the candidate's kind, 'photo' or 'video', the name it is taken in under) of the whole file at `path`, by its bytes
     alone: its format by containers.format_of, then its header read whole, a bounded number of reads whatever the file
-    holds (never a walk of each box or segment of a file a stranger sent). Photos: a JPEG whose markers reach its first
+    holds (never a walk of each box or segment of a file a stranger sent; a JPEG's end looked for at most
+    MOST_FILE / _SCAN reads, as a file sent here is at most MOST_FILE). Photos: a JPEG whose markers reach its first
     scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
     and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
     length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
@@ -599,7 +600,8 @@ def _at(handle, offset, count):
 def _jpeg_whole(handle, size):
     """Does the JPEG open in `handle` decode: its markers reach its first scan within MOST_SEGMENTS, each whole, its
     frame header says at most MOST_PIXELS, and its end (EOI) lies after the scan -- the file's last two bytes, or
-    found further on (a phone's motion photo keeps its clip after the end)."""
+    found further on (a phone's motion photo keeps its clip after the end), read _SCAN bytes at a time: at most
+    MOST_FILE / _SCAN reads, once, when the file is whole."""
     offset, pixels, scan = 2, 0, None
     for _walked in range(MOST_SEGMENTS):
         head = _at(handle, offset, 4)
