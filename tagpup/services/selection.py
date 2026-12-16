@@ -119,8 +119,8 @@ def tally(library, selection, withheld=None):
     (photos.one_folder: the page's button says it, the server's one spelling) -- its folders by its rows' folders
     (selection_folders.counts), and for a selection by paths by the paths named (photos.folders_of), a path no row is at
     included. `taken`: {"min", "max", "undated"}, the Date Taken range of its photos and clips with rows as the index
-    recorded it (photos.taken's spelling) and how many have none. `cameras`: [{"name", "count"}] of its photos (never a
-    clip: a time shift leaves clips as they are), by name, those naming none as core.fields.UNKNOWN_CAMERA as the folder's
+    recorded it (photos.taken's spelling) and how many have none. `cameras`: [{"name", "count"}] of its photos and
+    clips (a time shift moves both), by name, those naming none as core.fields.UNKNOWN_CAMERA as the folder's
     scan names them -- the list a time shift chooses a camera from. All in the tally's one read transaction."""
     conn = library_view.opened(library, withheld)
     try:
@@ -394,17 +394,16 @@ def _too_long(library, photo_ids, binless, named):
 
 
 def shifted(library, photo_ids, camera=None):
-    """The ids of `photo_ids`, in their order, that a time shift moves: photos, never a clip (A5), and, `camera` named, those
-    it took as the tally's `cameras` counts them (photos.camera; core.fields.UNKNOWN_CAMERA those naming none):
-    the photos a view's question named (Decided 8 of docs/plans/workbench-cut-2-every-verb.md). One read transaction: the
-    kinds by key (store.library_view.photos_among), the cameras by the column (store.search_index.taken_with), no
-    metadata read."""
+    """The ids of `photo_ids`, in their order, that a time shift moves: every one, photo or clip (owner, 2026-12-16), or,
+    `camera` named, those it took as the tally's `cameras` counts them (photos.camera; core.fields.UNKNOWN_CAMERA those
+    naming none): the photos a view's question named (Decided 8 of docs/plans/workbench-cut-2-every-verb.md). One read,
+    the cameras by the column (store.search_index.taken_with), no metadata read."""
+    if camera is None:
+        return list(photo_ids)
     conn = library_view.opened(library)
     try:
         db.begin(conn)
-        kept = store.photos_among(conn, photo_ids)
-        if camera is not None:
-            kept &= search_index.taken_with(conn, kept, camera)
+        kept = search_index.taken_with(conn, photo_ids, camera)
     finally:
         conn.close()
     return [photo_id for photo_id in photo_ids if photo_id in kept]

@@ -11,8 +11,8 @@ An EDIT is what is done to every photo of a selection (at most batches.MAX_BATCH
 * `shift`: move each photo's Date Taken by whole minutes, `{"minutes": n, "camera": name}` (not zero; `camera`, a view's,
   optional): a folder's Time shift, and a view's (tagpup.services.photos.shift_date_taken through photo_writes, op `shift`:
   ONE journaled change "time shift" of the held photos, the others to their files only). What it moves is narrowed by `run`
-  before the batch (_shiftable): its photos, never a clip (A5: a time shift never moves a clip's date), and only those
-  `camera` took;
+  before the batch (_shiftable): its photos and its clips (owner, 2026-12-16: a clip's Date Taken moves as its panel's
+  save moves it), and only those `camera` took;
 * `delete`: send each photo's file to the Recycle Bin and forget its row, faces and thumbnail, as the folder view's Delete
   does it (tagpup.services.photos.delete_in_chunks, the one owner: the whole selection's Delete journaled as ONE INTERNAL
   crash record, file_journal.DELETE, that a settle finishes and History never lists; a photo whose place has no Recycle
@@ -71,12 +71,13 @@ MOST_ERRORS = 50
 #: What the journal calls the change of an edit (History's `operation`).
 OPERATIONS = {TAGS: "bulk tags", PEOPLE: "bulk people", DELETE: "bulk delete", SHIFT: "time shift"}
 
-#: A shift's refusals of a camera that is not a name, of a camera with a folder's paths, of a clip's path, and of a selection
-#: it moves none of.
+#: A shift's refusals of a camera that is not a name, of a camera with a folder's paths, of the path of a clip no row is at
+#: (a folder the library does not hold: a clip there has no journal to settle its patch), and of a selection it moves none of.
 SHIFT_CAMERA = "A time shift's camera is the name of one, as the selection's tally lists it."
 SHIFT_CAMERA_PATHS = "A folder's time shift names its camera's photos by path, not by a camera."
-SHIFT_CLIP_PATH = "A time shift does not take a clip: its Date Taken is not changed. Send the folder's photos, not its clips."
-NOTHING_TO_SHIFT = "No photos to shift: a clip's Date Taken is not changed"
+SHIFT_CLIP_PATH = ("A video's Date Taken is changed only in a folder the library holds: add the folder to the library "
+                   "first, or shift its photos alone.")
+NOTHING_TO_SHIFT = "No photos to shift."
 NONE_OF_CAMERA = "No photo of the selection was taken with %s: nothing was shifted."
 
 #: A shift's refusal of anything but a whole number of minutes other than zero.
@@ -206,12 +207,11 @@ def _people(library, add, remove, add_ids=(), remove_ids=()):
 
 def _shiftable(library, edit, ids, no_row):
     """(ids, no_row) of a shift as it writes them, read in `run` before the batch, so every caller's count is what the
-    question named and no caller shifts a clip: its photos -- never a clip, by its row's kind or a no_row path's name
-    (images.is_clip) -- and, edit.camera named, only those that camera took (selection.shifted). Refused, nothing written,
-    for a camera with a folder's no_row paths (no row says their camera: a folder sends its camera's photos by path), for a
-    no_row path that is a clip's (a folder's shift sends its photos' paths only; a clip's id is left out, not refused) and for
-    a shift left with no photo (a clip-only selection; a camera no photo of the selection holds now: the selection changed
-    since its tally)."""
+    question named: its photos and clips -- edit.camera named, only those that camera took (selection.shifted). Refused,
+    nothing written, for a camera with a folder's no_row paths (no row says their camera: a folder sends its camera's
+    photos by path), for a no_row path that is a clip's (a folder the library does not hold: file_only never patches a
+    clip, and a folder's shift sends its photos' paths alone there) and for a shift left with nothing (a camera nothing of
+    the selection holds now: the selection changed since its tally)."""
     if edit.camera is not None and no_row:
         raise Refused(SHIFT_CAMERA_PATHS)
     if any(images.is_clip(path) for path in no_row):
@@ -435,7 +435,7 @@ def _count(out, result, present, by_key):
             photo_id = by_key.get(paths.key(what))
             out.errors.append((photo_id, os.path.basename(what)[:MOST_TEXT], str(why)[:MOST_TEXT]))
         # A photo the write could not read -- its share away, an unreadable file -- was not written: its error, with its
-        # sentence, never `unchanged` ("had no Date Taken to move"). A skip the plan made (undated, a clip) stays unchanged.
+        # sentence, never `unchanged` ("had no Date Taken to move"). A skip the plan made (undated) stays unchanged.
         unread = {paths.key(path) for path in result.details.get(file_changes.UNREAD, [])}
         for what, why in result.skipped:
             if paths.key(what) in unread:

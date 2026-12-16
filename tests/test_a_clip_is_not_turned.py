@@ -1,15 +1,13 @@
-"""A clip in the library is not turned by TagPup, nor moved by a Camera Time Shift (C2): a turn that names a clip leaves
-its file byte for byte as it was, journals nothing for it, and says so in a plain sentence
-(tagpup.files.images.CLIP_NOT_EDITED); a time shift over a folder of photos and clips moves the photos' dates and leaves
-each clip's file as it was. A clip is deleted as a photo is (DECISIONS 2026-11-08, A5, cut B). A tag, title or Date
+"""A clip in the library is not turned by TagPup (C2): a turn that names a clip leaves its file byte for byte as it was,
+journals nothing for it, and says so in a plain sentence (tagpup.files.images.CLIP_NOT_EDITED). A time shift moves a
+clip with the photos since 2026-12-16 (owner; tests/test_a_clip_dated_through_the_journal.py). A clip is deleted as a photo is (DECISIONS 2026-11-08, A5, cut B). A tag, title or Date
 Taken save is patched into its XMP (field_values.writes, since DECISIONS 2026-11-07 and 2026-11-08, A5 (D) REVISED; the
 selections that tag photos and clips together: tests/test_a_clip_tagged_through_the_journal.py; a date:
 tests/test_a_clip_dated_through_the_journal.py; a rename: tests/test_a_clip_renamed.py).
 
 What the owner lives through: the library view lists clips beside photos (V1), so a selection of a day holds both, and a
 click on a clip's card opens the photo panel. A turn of a clip is ExifTool's rewrite of the whole file -- gigabytes, over
-a share (DECISIONS 2026-11-02, items 1 and 3); a time shift moves a camera's EXIF dates, which a clip does not hold
-(DECISIONS 2026-11-08, A5 (D) REVISED: the Camera Time Shift leaves clips out).
+a share (DECISIONS 2026-11-02, items 1 and 3).
 
 The real ExifTool and a real one-second clip made by the machine's ffmpeg (as tests/test_a_clip_is_indexed_as_a_video.py
 makes them); rows as the indexer records a read (tests/view_library.py, which gives a .mov its kind 'video' as the indexer
@@ -115,27 +113,20 @@ class AClipBesideAPhoto(unittest.TestCase):
             with self.subTest(direction=direction):
                 self.assert_refused("photo/rotate", {"path": self.clip_path, "direction": direction})
 
-    def test_a_time_shift_over_a_folder_moves_the_photos_date_and_leaves_the_clip_byte_for_byte(self):
-        # The page shifts the folder's photos for every camera, never a clip (rename.js onCamera).
+    def test_a_time_shift_over_a_held_folder_moves_the_photo_and_the_clip_in_one_change(self):
+        # The page shifts the folder's photos and clips for every camera (rename.js onCamera).
         shift = page_writes.shift_all(self.vl.library, self.folder, 30)
-        self.assertEqual([paths.key(self.photo_path)], [paths.key(path) for path in shift["selection"]["paths"]])
+        self.assertEqual({paths.key(self.photo_path), paths.key(self.clip_path)},
+                         {paths.key(path) for path in shift["selection"]["paths"]})
         reply = self.post("library/bulk-edit", shift)
         body = reply.get_json()
-        self.assertEqual((200, True, 1, 1), (reply.status_code, body["success"], body["changed"], body["total"]),
-                         "the photo alone is shifted, and counted")
+        self.assertEqual((200, True, 2, 2), (reply.status_code, body["success"], body["changed"], body["total"]), body)
         with oracle.session() as et:
             moved = et.get_tags([self.photo_path], tags=["EXIF:DateTimeOriginal"])[0]["EXIF:DateTimeOriginal"]
         self.assertEqual("2024:07:04 10:30:00", moved, "the photo's date moved")
-        self.assert_clip_untouched()
+        self.assertNotEqual(self.clip_bytes, digest(self.clip_path), "the clip's date moved")
+        self.assertEqual(1, len({change for change, in self.vl.rows("SELECT change_id FROM change_files")}))
 
-    def test_a_time_shift_that_names_the_clip_too_leaves_it_byte_for_byte_and_out_of_the_count(self):
-        # A shift naming the clip beside the photo (a page that did not leave it out): the clip is not written, and is left
-        # out before the batch (bulk_edit.run, cut 2b-4): never counted, so never "had no Date Taken to move".
-        reply = self.post("library/bulk-edit", page_writes.shift([self.photo_path, self.clip_path], 30))
-        body = reply.get_json()
-        self.assertEqual((200, 1, 1, 0, 0), (reply.status_code, body["total"], body["changed"], body["unchanged"],
-                                             body["error_count"]), body)
-        self.assert_clip_untouched()
 
 if __name__ == "__main__":
     unittest.main()

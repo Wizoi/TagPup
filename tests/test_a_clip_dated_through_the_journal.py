@@ -49,7 +49,7 @@ from test_a_clip_patch_cut_short import cut_half_way  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 
 from tests import page_writes  # noqa: E402
-from tagpup.core import fields  # noqa: E402
+from tagpup.core import dates, fields  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
 from tagpup.files import clip_fields, clip_patch, containers, field_values, images, in_place, lock_owners  # noqa: E402
 from tests import oracle  # noqa: E402
@@ -188,6 +188,31 @@ class AClipDatedThroughTheJournal(tagged.ALibraryHoldingAClip):
                          "and gives every header box its own bytes back")
         self.assertTrue(self.taken(clip).startswith("2020:07:0"), "the row is dated by its QuickTime date again")
         self.assertEqual([clip, photo], self.order(), "and ordered before the photo again")
+
+    def test_a_time_shift_of_a_photo_and_a_clip_moves_both_in_one_change_and_its_undo_puts_both_back(self):
+        """The owner selects a photo and a clip in a view and shifts them three hours later (owner, 2026-12-16: the button
+        did nothing for two clips). Both move in ONE "time shift" change: the clip as its panel's save dates it (its XMP
+        date and its QuickTime headers), from the date the library showed of it; History's Undo puts both back."""
+        photo, clip = self.index(self.photo_path, self.clip_path)
+        shown = self.taken(clip)
+        moved = dates.shifted(shown, 180)
+        quicktime = self.read(self.clip_path, QUICKTIME_DATES)
+        reply = self.client.post("/library/api/library/bulk-edit",
+                                 json={"op": "shift", "selection": {"ids": [photo, clip]}, "params": {"minutes": 180}})
+        self.assertEqual(200, reply.status_code, reply.get_json())
+        done = reply.get_json()
+        self.assertEqual((2, 2, 0, 0), (done["total"], done["changed"], done["unchanged"], done["error_count"]), done)
+        self.assertEqual({"XMP:DateTimeOriginal": moved, "XMP:CreateDate": None}, self.read(self.clip_path, XMP_DATES))
+        self.assertEqual({**quicktime, **{field: moved for field in fields.CLIP_HEADER_DATES}},
+                         self.read(self.clip_path, QUICKTIME_DATES), "its headers hold the shifted date's digits")
+        self.assertEqual((moved, dates.shifted(PHOTO_TAKEN, 180)), (self.taken(clip), self.taken(photo)))
+        change = self.change_of(clip)
+        self.assertEqual(change, self.change_of(photo), "one change of the photo and the clip")
+        undone = journal.undo(self.vl.library, change, apply=True, fields=field_values.opened())
+        self.assertEqual((2, []), (undone.changed, undone.errors), undone.message())
+        self.assertEqual({"XMP:DateTimeOriginal": None, "XMP:CreateDate": None}, self.read(self.clip_path, XMP_DATES))
+        self.assertEqual(quicktime, self.read(self.clip_path, QUICKTIME_DATES))
+        self.assertEqual((shown, PHOTO_TAKEN), (self.taken(clip), self.taken(photo)))
 
     def test_a_clip_laid_out_as_real_ones_are_has_every_header_dated_at_its_width_and_its_undo_gives_each_box_back(self):
         """Version 0 and version 1 boxes, moov before and after mdat, three tracks, and four whose track and media

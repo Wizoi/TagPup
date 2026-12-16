@@ -80,7 +80,7 @@ test("Shift Date Taken's list of cameras is by the record's camera, the name Ima
   ], "a make-less model and the same model with its make are two cameras, as the server's shift takes them");
 });
 
-test("a time shift of a folder of clips only says so and sends nothing: a clip's Date Taken is not changed", async (t) => {
+test("a time shift of a held folder of clips only sends the clip (owner, 2026-12-16)", async (t) => {
   const clip = { ...BASE, path: "D:\\Pictures\\Run\\f.mp4", filename: "f.mp4", media: "video", camera: "Harbourline Action 4" };
   const fake = new FakeServer()
     .on("/api/folder/scan", [clip])
@@ -97,11 +97,10 @@ test("a time shift of a folder of clips only says so and sends nothing: a clip's
   document.getElementById("timeshift-minutes-input").value = "30";
   click(window, document.getElementById("btn-apply-timeshift"));
   await settle(window, 80);
-  const said = document.getElementById("status-text").textContent;
   assert.equal(document.getElementById("timeshift-camera-select").value, "All Cameras");
-  assert.equal(said, "No photos to shift: a clip's Date Taken is not changed");
-  assert.deepEqual(dialogs.asked.filter((q) => q.kind === "ask"), [], "nothing to confirm");
-  assert.deepEqual(fake.calls.filter((c) => c.method === "POST").map((c) => c.url), []);
+  assert.equal(dialogs.asked.filter((q) => q.kind === "ask").length, 1, "the shift is asked about");
+  const sent = fake.calls.filter((c) => c.url.includes("/api/library/bulk-edit")).map((c) => c.body.selection.paths);
+  assert.deepEqual(sent, [[clip.path]]);
 });
 
 // jsdom does not lay a page out, so what keeps the camera line from widening the details grid (a grid item is as wide as its

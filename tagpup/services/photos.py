@@ -1034,9 +1034,12 @@ def _name_taken(renames):
 def date_shift_plan(minutes):
     """The `plan_one` of a Date Taken shift by `minutes` (tagpup.services.file_changes.write_fields): each date the photo
     holds is moved by the same minutes; one it does not hold is not made, and a photo holding none is skipped. The plan
-    of Camera Time Shift (shift_date_taken); a date the shift would move out of range is left alone."""
+    of Camera Time Shift (shift_date_taken); a date the shift would move out of range is left alone. A clip's is
+    _clip_shift's: the date the library shows of it, moved, saved as its panel's Date Taken saves one."""
 
-    def plan_one(_path, held):
+    def plan_one(path, held):
+        if images.is_clip(path):
+            return _clip_shift(held, minutes)
         after = {}
         for field in dates.DATE_TAKEN_FIELDS:
             values = held.get(field) or []
@@ -1045,6 +1048,24 @@ def date_shift_plan(minutes):
                 after[field] = [moved]
         return file_changes.Plan(after=after) if after else file_changes.skip("holds no Date Taken to move")
     return plan_one
+
+
+def _clip_shift(held, minutes):
+    """The Plan of a time shift of a clip holding `held`: the Date Taken the library dates it by from its own dates
+    (dates.date_taken: its XMP date, else Apple's CreationDate, else its QuickTime CreateDate as local time; never its
+    file name's), moved by `minutes`, written as a Date Taken save of a clip writes one (fields.date_taken_fields: its
+    XMP dates, an xmp:CreateDate only where it held one, and its QuickTime headers). Skipped when it holds no date;
+    raises, the clip the shift's error, for a date its QuickTime headers cannot hold (field_values.clip_date_refused).
+    Owner, 2026-12-16: a time shift moves the selection's clips with its photos."""
+    taken = dates.date_taken(held, None, dates.VIDEO)
+    moved = dates.shifted(taken, minutes) if taken else None
+    if moved is None:
+        return file_changes.skip("holds no Date Taken to move")
+    after = core_fields.held_dates(core_fields.date_taken_fields(moved, clip=True), held)
+    problem = field_values.clip_date_refused(after[core_fields.CLIP_HEADER_DATES[0]])
+    if problem:
+        raise ValueError(problem)
+    return file_changes.Plan(after={field: [value] for field, value in after.items()})
 
 
 @roots_service.canonical_args("photo_paths")
@@ -1076,7 +1097,7 @@ def shift_date_taken(library, photo_paths, minutes, fields):
 
     try:
         journaled = file_changes.write_fields(
-            library, "time shift", fields, held, dates.DATE_TAKEN_FIELDS, plan_one,
+            library, "time shift", fields, held, core_fields.DATE_SOURCE_FIELDS, plan_one,
             summary={"photos": len(held), "minutes": minutes},
             unreadable="skip") if held else None
         files = file_only.write_fields(fields, loose, dates.DATE_TAKEN_FIELDS, plan_one, unreadable="skip") if loose else None

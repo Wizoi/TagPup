@@ -476,13 +476,15 @@ describe("A view's Date Taken range and Time shift are the tally's (#675 reverse
     assert.deepEqual([shifts(ctx), questions], [[], []], "a shift was asked or sent");
   });
 
-  test("a selection of clips alone: the time shift is off and says why", async (t) => {
+  test("a selection of two clips: the time shift is on and lists their camera (owner, 2026-12-16)", async (t) => {
     const ctx = await loadViewPage(t, { search: "?view=all", ids: range(40) });
-    ctx.bulk.tally = tally([]);
+    ctx.bulk.tally = tally([{ name: "Lanternfly Pixel 8 Pro", count: 2 }]);
     pick(ctx, 2);
     await ctx.settle(700);
-    assert.equal(el(ctx, "btn-toggle-timeshift").disabled, true);
-    assert.match(el(ctx, "btn-toggle-timeshift").title, /no photos to shift: a clip's Date Taken is not changed/);
+    assert.equal(el(ctx, "btn-toggle-timeshift").disabled, false, "the button did nothing for two clips");
+    click(ctx.window, el(ctx, "btn-toggle-timeshift"));
+    await ctx.settle(60);
+    assert.ok([...el(ctx, "timeshift-camera-select").options].some((o) => o.value === "Lanternfly Pixel 8 Pro"));
   });
 
   test("a view's time shift of more than 5,000 says the limit and sends nothing", async (t) => {

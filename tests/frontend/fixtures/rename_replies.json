@@ -111,7 +111,7 @@
  },
  "part_way": {
   "reply": {
-   "error": "TagPup changes only a video's tags, title, name and Date Taken, and only in a folder the library holds; it does not turn a video or shift its time with a camera: this video's file was left as it is.",
+   "error": "TagPup changes only a video's tags, title, name and Date Taken, and only in a folder the library holds; it does not turn a video: this video's file was left as it is.",
    "success": false,
    "updated_paths": {
     "FOLDER\\Scans\\scan_01.jpg": "FOLDER\\Scans\\Harbour - 1.jpg"

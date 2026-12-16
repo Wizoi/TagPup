@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import field_values  # noqa: E402
-from tagpup.services import photos  # noqa: E402
+from tagpup.services import libraries, photos  # noqa: E402
 
 ROUTE = "/api/photos/write"
 #: Where a page's Time Shift goes: a bulk edit of the photos by path (tagpup.services.bulk_edit, op `shift`).
@@ -110,9 +110,12 @@ def shift(photo_paths, minutes):
 
 
 def shift_all(library, folder, minutes):
-    """The body of a folder's Time Shift for every camera: each photo of its scan, never a clip (rename.js onCamera), by
-    its path, as the page sends it. `library`, a Library or its database's path."""
+    """The body of a folder's Time Shift for every camera: each photo of its scan, and each clip when the library holds
+    the folder (rename.js onCamera: a clip of a folder looked at is never written), by its path, as the page sends it.
+    `library`, a Library or its database's path."""
     library = library if isinstance(library, Library) else Library(library)
     with field_values.opened() as fields:
         found = photos.scan_folder(library, folder, fields).values()
-    return shift([each["path"] for each in found if each["media"] == "photo"], minutes)
+    listed = [each["path"] for each in found]
+    _held, loose = libraries.split(library, listed)
+    return shift([each["path"] for each in found if each["media"] == "photo" or not loose], minutes)

@@ -4,7 +4,8 @@
  * cut 2b-1, Decided 3 and 5), asked as every selection edit is, shown in the strip, one change History can undo, and the folder
  * read again at the end so each photo shows its new date in its new place (the page keeps no rule of a date's order).
  *
- * What the owner lives through: Cancel sends nothing; a clip is never sent (A5); a second Apply while the shift is out sends
+ * What the owner lives through: Cancel sends nothing; a clip is sent with the photos (owner, 2026-12-16), but in a folder
+ * the library does not hold (Just look), where a clip is never written; a second Apply while the shift is out sends
  * nothing more; a share that stops part-way says the strip's stopped sentence and the folder is read again (what landed is
  * shown); a shift refused while names are given from tags (409) says why and writes nothing; photos holding no Date Taken are
  * said as such (#3305), never "already as asked"; a folder the library does not hold (Just look) is told in the question.
@@ -31,6 +32,8 @@ const shifts = (ctx) => ctx.server.calls.filter((call) => call.url.includes("/ap
 const scans = (ctx) => ctx.server.calls.filter((c) => c.url.includes("/api/folder/scan")).length;
 const statusLine = (ctx) => el(ctx, "status-text").textContent;
 const order = (ctx) => ctx.state.folderPhotos.map((photo) => photo.filename);
+const JUST_LOOK = { library: "photo_index", folder: FOLDER, photos: 5, photos_held: 0, photos_not_held: 5, folders_not_held: 1,
+  first_not_held: FOLDER, ignored: false, mark: "disk_only", suggest_looks: true };
 
 /** The folder as the server lists it before the shift, and after it (B moved past C). */
 const BEFORE = [
@@ -78,29 +81,36 @@ async function shift(ctx, camera = CAMERA, minutes = "30") {
   await ctx.settle(60);
 }
 
-test("a camera's photos, never its clip, are asked about and sent by path as one bulk edit; the folder is read again in its new order", async (t) => {
+test("a camera's photos and its clip are asked about and sent by path as one bulk edit; the folder is read again in its new order", async (t) => {
   const ctx = await organize(t);
   ctx.answer = false;
   await shift(ctx);
-  assert.match(ctx.questions[0], /^Shift Date Taken \(Tidewater TX R6m2\) 30 minutes later on 2 photos\? This changes the photo files .* History lists it as one change and can undo it\.$/);
+  assert.match(ctx.questions[0], /^Shift Date Taken \(Tidewater TX R6m2\) 30 minutes later on 2 photos, 1 video\? This changes the photo files .* History lists it as one change and can undo it\.$/);
   assert.deepEqual(shifts(ctx), [], "Cancel sent the shift");
   assert.equal(el(ctx, "timeshift-minutes-input").value, "30", "Cancel kept the minutes");
   ctx.answer = true;
   const before = scans(ctx);
   await shift(ctx);
-  assert.deepEqual(shifts(ctx), [{ op: "shift", selection: { paths: [at("IMG_0001.jpg"), at("IMG_0002.jpg")] }, params: { minutes: 30 } }]);
+  assert.deepEqual(shifts(ctx), [{ op: "shift", selection: { paths: [at("MVI_0004.mp4"), at("IMG_0001.jpg"), at("IMG_0002.jpg")] },
+    params: { minutes: 30 } }]);
   assert.ok(scans(ctx) > before, "the folder was not read again");
   assert.deepEqual(order(ctx), ["MVI_0004.mp4", "IMG_0001.jpg", "IMG_0003.jpg", "IMG_0002.jpg", "IMG_0005.jpg"], "the new dates' order");
   assert.equal(el(ctx, "timeshift-minutes-input").value, "0", "the minutes are put back once it is written");
-  assert.match(statusLine(ctx), /^Shifted Date Taken \(Tidewater TX R6m2\) 30 minutes later on 2 photos; 0 errors\./);
+  assert.match(statusLine(ctx), /^Shifted Date Taken \(Tidewater TX R6m2\) 30 minutes later on 2 photos, 1 video; 0 errors\./);
   assert.equal(ctx.server.calls.filter((c) => c.url.includes("/api/photos/write")).length, 0, "a shift went through the photo queue");
 });
 
-test("every camera, earlier: the folder's photos and not its clip", async (t) => {
+test("every camera, earlier: the folder's photos and its clip", async (t) => {
   const ctx = await organize(t);
   await shift(ctx, "All Cameras", "-90");
+  assert.deepEqual(shifts(ctx)[0].selection.paths, ["MVI_0004.mp4", "IMG_0001.jpg", "IMG_0002.jpg", "IMG_0003.jpg", "IMG_0005.jpg"].map(at));
+  assert.match(ctx.questions[0], /^Shift Date Taken 90 minutes earlier on 4 photos, 1 video\?/);
+});
+
+test("every camera in a folder the library does not hold (Just look): its photos and not its clip, which is never written there", async (t) => {
+  const ctx = await organize(t, { membership: JUST_LOOK });
+  await shift(ctx, "All Cameras", "-90");
   assert.deepEqual(shifts(ctx)[0].selection.paths, ["IMG_0001.jpg", "IMG_0002.jpg", "IMG_0003.jpg", "IMG_0005.jpg"].map(at));
-  assert.match(ctx.questions[0], /^Shift Date Taken 90 minutes earlier on 4 photos\?/);
 });
 
 test("a second Apply while the shift is out sends nothing more and says why", async (t) => {
@@ -141,7 +151,7 @@ test("photos holding no Date Taken are said as such, not as already as asked (#3
   const ctx = await organize(t);
   ctx.reply = () => editReply({ op: "shift", total: 4, requested: 4, changed: 3, unchanged: 1 });
   await shift(ctx, "All Cameras");
-  assert.match(statusLine(ctx), /^Shifted Date Taken 30 minutes later on 3 photos; 1 had no Date Taken to move; 0 errors\./);
+  assert.match(statusLine(ctx), /^Shifted Date Taken 30 minutes later on 3 photos and videos; 1 had no Date Taken to move; 0 errors\./);
 });
 
 test("photos on a share that did not answer are errors: the strip says the run is not all done, never that they had no Date Taken", async (t) => {
@@ -165,8 +175,6 @@ test("a folder the library does not hold (Just look): files only in the question
 });
 
 const kept = (ctx) => Object.keys(ctx.window.localStorage).filter((key) => key.startsWith("tagpup_cache_"));
-const JUST_LOOK = { library: "photo_index", folder: FOLDER, photos: 5, photos_held: 0, photos_not_held: 5, folders_not_held: 1,
-  first_not_held: FOLDER, ignored: false, mark: "disk_only", suggest_looks: true };
 
 for (const held of [true, false]) test(`the page left while a folder's shift is out forgets every kept scan holding its photos (#3323), ${held ? "held" : "Just-look"} folder`, async (t) => {
   const ctx = await organize(t, held ? {} : { membership: JUST_LOOK });

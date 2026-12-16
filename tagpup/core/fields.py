@@ -113,6 +113,12 @@ CLIP_HEADER_DATES = ("QuickTime:CreateDate", "QuickTime:TrackCreateDate", "Quick
 #: The fields of a clip's write that clip_patch writes outside its XMP packet, which the packet's editor leaves out.
 CLIP_OUTSIDE_XMP = frozenset({CLIP_TITLE, CLIP_CATEGORY, *CLIP_HEADER_DATES})
 
+#: The fields a photo or a clip is dated by: a photo's (dates.DATE_TAKEN_FIELDS), a clip's XMP dates, then its QuickTime
+#: ones (dates.CLIP_DATE_FIELDS), and the headers a clip's Date Taken is written into besides (CLIP_HEADER_DATES):
+#: what a time shift reads of each file it moves (tagpup.services.photos.shift_date_taken).
+DATE_SOURCE_FIELDS = tuple(dict.fromkeys(dates.DATE_TAKEN_FIELDS + dates.CLIP_XMP_DATE_FIELDS + dates.CLIP_DATE_FIELDS
+                                         + CLIP_HEADER_DATES))
+
 
 def expand_tag_fields(tags):
     """Split a tag list into the flat and hierarchical keyword forms written to files.

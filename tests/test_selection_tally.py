@@ -65,7 +65,8 @@ class OrderAndCap(Tally):
 
 class TheSelectionsFacts(Tally):
     """What a view's Smart Rename and Time shift ask of a selection (docs/plans/workbench-cut-2-every-verb.md, cut 2a): its
-    folders, its Date Taken range with the undated counted, and its photos' cameras -- a clip's never."""
+    folders, its Date Taken range with the undated counted, and its photos' and clips' cameras (a time shift moves
+    both, owner 2026-12-16)."""
 
     def setUp(self):
         super().setUp()
@@ -80,8 +81,9 @@ class TheSelectionsFacts(Tally):
         self.assertEqual(photo_actions.ONE_FOLDER % 3, found["one_folder"])
         # e, g and the clip have no Date Taken: counted, a clip with the photos (the range is of both, as a folder's).
         self.assertEqual({"min": "2023:01:02 10:00:00", "max": "2024:06:03 09:00:00", "undated": 3}, found["taken"])
-        # The clip's camera is not listed: a time shift leaves clips as they are.
-        self.assertEqual([{"name": "Canon EOS R6m2", "count": 2}, {"name": "Unknown Camera", "count": 3}], found["cameras"])
+        # The clip's camera is listed with the photos': a time shift moves a clip's date too.
+        self.assertEqual([{"name": "Canon EOS R6m2", "count": 2}, {"name": "Pixelcam 7", "count": 1},
+                          {"name": "Unknown Camera", "count": 3}], found["cameras"])
 
     def test_a_folders_view_by_its_source_is_one_folder(self):
         found = self.tally({"source": {"kind": "folder", "value": os.path.join(self.vl.pictures, "2024 Coast"),
