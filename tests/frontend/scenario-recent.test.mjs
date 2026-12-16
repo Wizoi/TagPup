@@ -4,11 +4,15 @@
  * in Browse (Back comes back to Recent), with Slideshow, Share and Open in Browse; "Last 12" asks 12 and is remembered, Show
  * more asks the next page; a cloud item narrows the folders, pressed again shows them all, a narrowing to nothing says
  * so. A slow read answered after a second ask is not drawn; a read that fails says so; a folder of clips alone offers no
- * slideshow. Native backslash paths; fictional names only.
+ * slideshow. The stage's buttons take a click (owner 2026-12-16: today.css, linked after style.css, let every click
+ * through to the photo). Native backslash paths; fictional names only.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, advance } from "./harness.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { JSDOM } from "jsdom";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, advance, REPO_ROOT } from "./harness.mjs";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -73,6 +77,20 @@ async function open(t, { remembered = null } = {}) {
 }
 
 describe("Recent, designed", () => {
+  test("the stage's buttons take a click: the page's stylesheets in the order it links them", () => {
+    // The harness loads no stylesheet, so the cascade is asked here, of the two files that decide it.
+    const web = path.join(REPO_ROOT, "web");
+    const html = fs.readFileSync(path.join(web, "tagpup", "index.html"), "utf8");
+    const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1])
+      .filter((href) => href === "style.css" || href === "common/today.css");
+    assert.deepEqual(sheets, ["style.css", "common/today.css"], "the order the cascade is asked in");
+    const css = sheets.map((href) => fs.readFileSync(href === "style.css" ? path.join(web, "tagpup", href) : path.join(web, href), "utf8"));
+    const dom = new JSDOM(`<style>${css.join("\n")}</style><div class="today-stage"><div class="today-words recent-words">`
+      + `<div class="recent-stage-actions"><button>Open in Browse</button></div></div></div>`);
+    assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector("button")).pointerEvents, "auto",
+      "every click on Slideshow, Share or Open in Browse landed on the photo under them");
+  });
+
   test("the stage shows the newest folders and the wall the rest, each a card of its name, chip and count", async (t) => {
     const ctx = await open(t);
     assert.equal(ctx.page.hidden, false);
