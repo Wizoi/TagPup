@@ -366,13 +366,28 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
 NOT_AN_EMAIL = "That email address is not one."
 
 
-def _person_refusal(login, display_name, email):
-    if not _LOGIN.match(login or ""):
-        return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
-    if not (display_name or "").strip() or len(display_name) > 100:
+def shown_only(text):
+    """`text` without the characters a name may not hold (_UNSHOWN): what a name given elsewhere is kept as, a
+    provider's account name or a drop link guest's file name (tagpup.services.sources.drop)."""
+    return "".join(c for c in text if unicodedata.category(c) not in _UNSHOWN)
+
+
+def display_name_refusal(display_name):
+    """Why a name a person is shown by is refused, or None: a person's, and a drop link guest's
+    (tagpup.services.sources.drop)."""
+    if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 100:
         return "A display name is 1 to 100 characters."
     if any(unicodedata.category(c) in _UNSHOWN for c in display_name):
         return "A display name is letters, digits, spaces and punctuation: no control characters."
+    return None
+
+
+def _person_refusal(login, display_name, email):
+    if not _LOGIN.match(login or ""):
+        return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
+    named = display_name_refusal(display_name or "")
+    if named is not None:
+        return named
     if email is not None and not _EMAIL.match(email):
         return NOT_AN_EMAIL
     return None
@@ -1598,7 +1613,7 @@ def _ask_to_join(path, provider, label, values, email, name, subject, address, l
     part made unique; refused `waiting` either way, `turned-away` or `full` as `_add` says."""
     local = email.partition("@")[0]
     login = re.sub(r"[^\w.-]", "", local)[:_ASKER_LOGIN] or "guest"
-    shown = "".join(c for c in (name or "") if unicodedata.category(c) not in _UNSHOWN).strip()[:100].strip()
+    shown = shown_only(name or "").strip()[:100].strip()
     made = _add(path, login, shown or local[:100], email, False, None, None, False, None, address, subject=subject)
     if locked:
         _record_failure(path, None, address, "%s: asked to join" % provider, locked)

@@ -440,6 +440,10 @@ SCENARIOS = {
             "refused and keeps it; a token revoked at the service makes it 'needs sign in'; removing one revokes it at "
             "Google and drops its token; a replayed callback stores nothing; the public door answers none of it; no "
             "reply carries a token, a code or a secret."),
+    "I41": ("apps", "The owner makes a drop link for an event's gathering; guests at the public door give their names "
+            "and send photos and a video in chunks, one cut off and resumed from where it stopped, two at once; a "
+            "link closed mid-upload keeps none of it; a file named .jpg that is no photo is refused; a passcode "
+            "guessed too often locks the guesser; the admin's routes are not served at the public door."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
@@ -584,6 +588,7 @@ _SCENARIO_FILES = {
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
     "I38": "test_connecting_accounts scenario-connecting-accounts",
+    "I41": "test_a_guest_drops_files_into_a_gathering",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -985,7 +990,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_guest_drops_files_into_a_gathering test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

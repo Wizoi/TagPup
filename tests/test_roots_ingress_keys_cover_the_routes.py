@@ -38,6 +38,8 @@ NOT_A_PATH = frozenset({
     "invite",
     # a connected account's service (tagpup.web.connected_routes): google or microsoft, and its callback's state, code and error
     "service", "state", "code", "error",
+    # a drop link (tagpup.web.drop_routes): a gathering's id, the instant it closes, a guest's word, an upload's id
+    "gathering", "closes_at", "guest", "upload",
     # the admin's Usage view (tagpup.web.usage_routes): a period, what to rank by, a person's login, and recording on or
     # off and whose viewing to clear (a page's offset is below)
     "period", "rank", "on", "who", "everyone",

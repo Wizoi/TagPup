@@ -122,6 +122,17 @@ DOOR_SIDE = 16
 LINK_DOWNLOADS = 3
 
 
+def home_secret(data_folder, make=False):
+    """The home's link secret (store.secret_in, beside the collections file): the key every public link's token is made
+    under, and a drop link's guest words (tagpup.services.sources.drop). With `make`, made in a write of the collections
+    file when it is not there yet; None when it is not there and not made."""
+    place = collections_store.file_in(data_folder)
+    held = store.secret_in(place)
+    if held is None and make:
+        held = collections_store.write(place, lambda conn: store.secret_in(place, make=True))
+    return held
+
+
 class Ended(Exception):
     """A link that expired or was revoked: answered 410."""
 
@@ -341,20 +352,33 @@ def _sweep(data_folder, now, rows=None):
             thumbs.remove_all(link_tokens.pictures_of(data_folder, row[0]))
 
 
+def is_token(token):
+    """Is `token` of a token's shape (TOKEN_BYTES of token_urlsafe), a public link's or a drop link's? Only one that is
+    is looked up."""
+    return isinstance(token, str) and bool(_TOKEN.match(token))
+
+
+def unknown(data_folder, address):
+    """Raise for a token no link has, asked from `address`: NotFound, counted against the address under UNKNOWN_LIMIT,
+    or TooMany while the address is refused. One count for every kind of link under /s/ (a drop link's too:
+    tagpup.services.sources.drop), so guessing at one kind is not a second budget."""
+    key = ("share", paths.key(data_folder), accounts.address_key(address))
+    if accounts.locked(key):
+        raise TooMany(TOO_MANY)
+    accounts.failed(key, UNKNOWN_LIMIT)
+    raise NotFound(link_tokens.NO_SUCH)
+
+
 def lookup(data_folder, token, address):
     """The live Link `token` opens, asked from `address`, whatever that address's lock: viewers behind one address are
     not locked out of a link they hold by a stranger beside them. NotFound for a token no link has (one not of a token's
     shape is not looked up), counted against the address, or TooMany while the address is refused; Ended for one
     expired, revoked or whose collection was deleted, or whose maker may no longer share it (link_tokens.maker_away)."""
     row = None
-    if isinstance(token, str) and _TOKEN.match(token):
+    if is_token(token):
         row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, link_tokens.hash_of(token)))
     if row is None:
-        key = ("share", paths.key(data_folder), accounts.address_key(address))
-        if accounts.locked(key):
-            raise TooMany(TOO_MANY)
-        accounts.failed(key, UNKNOWN_LIMIT)
-        raise NotFound(link_tokens.NO_SUCH)
+        unknown(data_folder, address)
     if link_tokens.ended(row, _now()):
         thumbs.remove_all(link_tokens.pictures_of(data_folder, row[0]))
         raise Ended(link_tokens.ENDED)
@@ -373,6 +397,9 @@ def _tick():
 
 def unlock(data_folder, link, passcode, address):
     """A new pass to the live `link` for the right `passcode` asked from `address`, or None for a link with no passcode.
+    `link` is any link with an `id` and a `passcode_hash`: a public link's, or a drop link's, whose id ("drop", the
+    gathering's id) no public link's number equals, so each lock and pass is its own link's alone (the one lock,
+    tagpup.services.sources.drop).
     TooMany, the right passcode too, past the address's tries at the link, while the link is locked for the address
     or for everyone, or (PASSES_FULL) past MOST_PASSES live passes; Closed(WRONG_PASSCODE) for a wrong one, counted
     against both locks. A passcode longer than any is checked as an empty one."""
