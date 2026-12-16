@@ -83,7 +83,7 @@ describe("the Settings page shows every group of the library", () => {
     assert.equal(DECLARED.length, 11, "the 14 settings but Hidden from Today's 3");
     assert.deepEqual([...page().querySelectorAll("h3")].map((h) => h.textContent),
                      ["This browser", "The photo model", "The face model", "Library folders", "Suggest", "Smart Rename",
-                      "Write audit", "Folders", "Elsewhere", "About"]);
+                      "Write audit", "Folders", "Connected accounts", "Elsewhere", "About"]);
     assert.equal(field("model.name").value, "ViT-SO400M-14-SigLIP2");
     assert.equal(field("model.preserve_full_frame").checked, true);
     assert.equal(document.querySelector(".settings-version").textContent, "TagPup 20261208-101500-abc1234");

@@ -8,6 +8,8 @@ The page's files alone: what a view shows it reads from the routes that exist (t
 the tag tree), each with its own rules. A page file holds no photo, path or name, so it is answered as the app's own
 pages are, to whoever the server answers (tests/test_every_route_answers_this_pc_or_says_why.py).
 """
+import urllib.parse
+
 from flask import redirect, request
 
 from tagpup.core import library as libraries
@@ -20,7 +22,12 @@ routes = page_blueprint(PAGE)
 @routes.before_request
 def a_library_is_named():
     """The page asked at an address that names no library (/workbench/) goes to the page that has one or asks for one,
-    /: opened there it would read its own name as the library's (web/common/api.js, libraryIn)."""
+    /: opened there it would read its own name as the library's (web/common/api.js, libraryIn). Its query goes with it,
+    and `page=workbench` (web/common/library.js PAGE_PARAM), so the library chosen there opens this page with it, the
+    hash kept by the browser: a connected account's callback with no page of its own lands on Settings, its sentence
+    said (tagpup.services.connected_accounts.SETTINGS_PAGE)."""
     if not request.script_root:
-        return redirect("/")
+        query = request.args.to_dict(flat=False)
+        query["page"] = [PAGE]
+        return redirect("/?" + urllib.parse.urlencode(query, doseq=True))
     return None

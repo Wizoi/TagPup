@@ -17,6 +17,7 @@ import base64
 import hashlib
 import logging
 import os
+import re
 import secrets
 import sys
 import unittest
@@ -363,6 +364,17 @@ class TheOwnerConnectsAccounts(Connecting):
         again = self.services.grant(asked, "google", "g-3003", "another@example.org")
         self.assertEqual("expired", self.back(self.local, "google", asked, again)[1])
         self.assertEqual(["g-1001"], [row["service_account_id"] for row in self.listed()])
+        # With no ceremony to name its page, the browser goes to Settings, whose section says it; not to "/".
+        location = urllib.parse.urlsplit(self.local.get("/api/connected/google/callback", base_url=LOCAL, query_string={
+            "state": asked["state"], "code": again}).headers["Location"])
+        self.assertEqual(("/workbench/", "settings", ["expired"]),
+                         (location.path, location.fragment, urllib.parse.parse_qs(location.query)["connected"]))
+        # One past its time goes back to the page that began it.
+        _url, asked = self.start(self.local, service="google")
+        code = self.services.grant(asked, "google", "g-5005", "fifth@example.org")
+        later = connected_accounts.time.monotonic() + connected_accounts.CEREMONY_SECONDS + 1
+        with mock.patch.object(connected_accounts.time, "monotonic", return_value=later):
+            self.assertEqual(("/library/workbench/", "expired"), self.back(self.local, "google", asked, code))
         # One begun for Google is not finished at Microsoft's callback, and is used up by trying.
         _url, asked = self.start(self.local, service="google")
         code = self.services.grant(asked, "google", "g-4004", "fourth@example.org")
@@ -400,9 +412,21 @@ class TheOwnerConnectsAccounts(Connecting):
 
     def test_this_pcs_door_reached_by_another_name_begins_nothing(self):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "pc.example-tailnet.ts.net"}))
+        # The list says so before anything is pressed, and the sentence the start would answer.
+        listed = self.check(self.local.get("/api/connected", base_url="http://pc.example-tailnet.ts.net:8090"))
+        self.assertEqual((False, connected_routes.NO_ADDRESS), (listed["can_return"], listed["no_address"]))
+        self.assertTrue(self.check(self.local.get("/api/connected", base_url=LOCAL))["can_return"])
         for route, body in (("/api/connected/start", {"service": "google"}), ("/api/connected/sign-in-again", {"id": 1})):
             reply = self.local.post(route, base_url="http://pc.example-tailnet.ts.net:8090", headers=SIGNED, json=body)
             self.assertEqual((400, connected_routes.NO_ADDRESS), (reply.status_code, reply.get_json()["error"]), route)
+
+    def test_the_settings_page_offers_the_services_the_routes_connect(self):
+        """The page's services (web/workbench/connected.js SERVICES) are the routes' own, in their order."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "workbench",
+                               "connected.js"), encoding="utf-8") as page:
+            text = page.read()
+        block = text[text.index("export const SERVICES"):text.index("]);", text.index("export const SERVICES"))]
+        self.assertEqual(list(connected_accounts.SERVICES), re.findall(r"\{ id: '(\w+)'", block))
 
     def test_the_request_log_holds_no_state_or_code(self):
         records = []

@@ -70,7 +70,10 @@ class OpeningTheWorkbenchPage(unittest.TestCase):
             reply = app.test_client().get("/workbench/")
             with self.subTest(startup=startup):
                 self.assertEqual(302, reply.status_code)
-                self.assertEqual("/", reply.headers["Location"])
+                self.assertEqual("/?page=workbench", reply.headers["Location"])
+        # A connected account's callback with no page of its own: its words go on, for the library chosen there.
+        reply = app.test_client().get("/workbench/?connected=expired&service=google")
+        self.assertEqual("/?connected=expired&service=google&page=workbench", reply.headers["Location"])
 
     def test_no_library_may_be_called_workbench(self):
         app, home = web_client.app_for(self)

@@ -69,6 +69,9 @@
         window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
     if (!aPhone()) return;
+    // A service's sign-in sends the browser back to the workbench (?page=workbench&connected=..., web/common/library.js):
+    // it is opened as asked, with the callback's words.
+    if (url.searchParams.get('page') === 'workbench') return;
     if (!desktopChosen()) {
         // Nothing of this page is shown while the phone's loads.
         document.documentElement.style.visibility = 'hidden';

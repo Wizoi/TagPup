@@ -23,6 +23,7 @@
 .settings-group,
 .settings-browser,
 .settings-folders,
+.settings-connected,
 .settings-elsewhere,
 .settings-about {
     display: flex;
@@ -186,6 +187,59 @@ textarea.settings-input {
 .settings-buttons {
     display: flex;
     gap: 8px;
+}
+
+/* Connected accounts (connected.js): each service's accounts, Add account, and its client on this PC. */
+.connected-service {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.settings-page h4 {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.connected-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.connected-account {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.connected-account .settings-buttons {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+}
+
+.connected-needs_sign_in,
+.connected-problem {
+    color: var(--danger);
+}
+
+.connected-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 420px;
+}
+
+.connected-client summary {
+    cursor: pointer;
 }
 
 /* "Save the changed settings?" over the page. */
