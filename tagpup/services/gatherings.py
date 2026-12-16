@@ -261,7 +261,8 @@ def _clip_picture(folder, held_name, name, view, find_ffmpeg):
 
 def decide(library, data_folder, gathering_id, candidate_ids, status):
     """Move each of `candidate_ids` to `status` (approved, rejected, pending) through gather.set_status; an imported one,
-    or one whose import has begun, is left. A Result: `changed`, details `unchanged` [ids], `released` held files."""
+    or one whose import has begun, is left. A Result: `changed`, details `unchanged` [ids], `released` (0: a rejected
+    one keeps its held file, so moving it back to pending always finds it; main session, 2026-12-15)."""
     if status not in (gather.APPROVED, gather.REJECTED, gather.PENDING):
         raise Refused(NO_STATUS)
     if not isinstance(candidate_ids, list) or not all(isinstance(each, int) for each in candidate_ids):
@@ -282,8 +283,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
         return moved
     moved = gather.write(gather_path, work)
     result.changed = len(moved)
-    released = gather_import.release(gather_path, moved) if status == gather.REJECTED and moved else 0
-    result.details.update(unchanged=[each for each in candidate_ids if each not in moved], released=released)
+    result.details.update(unchanged=[each for each in candidate_ids if each not in moved], released=0)
     return result
 
 

@@ -313,7 +313,7 @@ class TheOwnerSeesEachCandidate(AGathering):
         self.picture(self.first, "original", 400)
         self.picture(self.first + 100, "thumb", 404)
         self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
-        self.picture(self.second, "thumb", 404)   # let go: its held file removed
+        self.picture(self.second, "thumb")   # rejected: its held file kept, for a move back to pending
 
     def test_a_held_file_that_does_not_decode_is_the_placeholder(self):
         gather_path = gather.file_in(self.home.data)
@@ -480,3 +480,10 @@ class TheOwnerTagsWhileReviewing(AGathering):
     def test_a_rejected_one_is_left(self):
         self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
         self.assertEqual(0, self.describe(candidate=self.second, tags=["Events/Gone"])["changed"])
+
+    def test_a_rejected_one_moved_back_to_pending_is_imported_whole(self):
+        self.assertEqual(0, self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")["released"])
+        self.post("decide", id=self.gathering, candidates=[self.second], status="pending")
+        self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
+        self.import_approved(1)
+        self.assertEqual(["IMG_0001.jpg"], sorted(os.listdir(self.folder)))
