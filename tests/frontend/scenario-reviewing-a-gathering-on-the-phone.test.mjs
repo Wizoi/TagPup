@@ -6,8 +6,7 @@
  * - Rapid swipes: each candidate leaves at once, the decisions sent one at a time in the order made, said until answered.
  * - An action refused: one already filed into the event folder is said and stays as the server holds it; a server's
  *   sentence puts the candidate back at the front.
- * - Undo after the server answered: a kept one comes back pending; a turned-down one whose held file was let go stays
- *   turned down, said.
+ * - Undo after the server answered: a kept one comes back pending, and so does a turned-down one (its held file kept).
  * - A stack shown as its members: Keep this one keeps it and turns down the rest, one act.
  * - The gathering switched mid-load: the first's reply, landing after the second is open, is not drawn.
  * - An empty queue says nothing is left.
@@ -39,7 +38,6 @@ function model() {
 
 /** The phone on library alpha, its gathering routes answered from `held` (the model); `decide` may answer otherwise. */
 async function phone(t, { held = model(), decide = null, candidates = null } = {}) {
-  const files = new Set([...held.keys()]);
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha"] })
     .on("/api/gather/one", (url) => ({ ...R.one, gathering: { ...R.one.gathering, id: Number(param(url, "id")) } }))
@@ -57,8 +55,7 @@ async function phone(t, { held = model(), decide = null, candidates = null } = {
   function decided(body) {
       const moved = body.candidates.filter((id) => held.has(id) && !["imported", body.status].includes(held.get(id).status));
       for (const id of moved) held.get(id).status = body.status;
-      const released = body.status === "rejected" ? moved.filter((id) => files.delete(id)).length : 0;
-      return { ...R.approved, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)), released };
+      return { ...R.approved, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)) };
   }
   const ctx = await loadApp("phone", { t, server, url: PHONE_PAGE });
   const press = async (element) => { click(ctx.window, element); await settle(ctx); };
@@ -169,7 +166,7 @@ describe("reviewing a gathering on the phone", () => {
     assert.equal(ctx.held.get(2).status, "pending");
   });
 
-  test("undo after the server answered: a kept one comes back pending; a turned-down one whose file was let go stays, said", async (t) => {
+  test("undo after the server answered: a kept one comes back pending, and so does a turned-down one", async (t) => {
     const ctx = await phone(t);
     await ctx.open();
     ctx.keep();
@@ -184,11 +181,13 @@ describe("reviewing a gathering on the phone", () => {
     ctx.turnDown();
     await settle(ctx);
     assert.equal(ctx.held.get(1).status, "rejected");
+    assert.equal(el(ctx, "review-undo").textContent, "Undo: Turned down IMG_0000.jpg");
     await ctx.press(el(ctx, "review-undo"));
-    assert.equal(ctx.held.get(1).status, "rejected", "a candidate with no file is never put back to pending");
-    assert.deepEqual(ctx.toasts(), ["IMG_0000.jpg stays turned down: its file was let go when it was turned down."]);
-    assert.equal(ctx.name(), "IMG_0001.jpg");
-    assert.deepEqual(ctx.decides(), [[[1], "approved"], [[1], "pending"], [[1], "rejected"]], "no pending sent for it");
+    assert.equal(ctx.held.get(1).status, "pending", "a turned-down one put back to pending like a kept one");
+    assert.deepEqual(ctx.toasts(), []);
+    assert.equal(ctx.name(), "IMG_0000.jpg");
+    assert.equal(ctx.count(), "6 to review");
+    assert.deepEqual(ctx.decides(), [[[1], "approved"], [[1], "pending"], [[1], "rejected"], [[1], "pending"]]);
   });
 
   test("a stack shown as its members: Keep this one keeps it and turns down the rest, one act", async (t) => {

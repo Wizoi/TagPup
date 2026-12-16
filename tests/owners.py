@@ -320,8 +320,7 @@ SCENARIOS = {
             "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
             "swipes each leave at once and are sent one at a time in order, said until answered; a candidate already "
             "filed is refused and said, a server's sentence puts the candidate back; Undo after the answer puts a kept "
-            "one back, a turned-down one whose file was let go stays, said; a stack keeps one; a gathering switched "
-            "mid-load draws the second; an empty queue says so; a swipe broken off decides nothing, a decision with "
+            "or turned-down one back; a stack keeps one; a gathering switched mid-load draws the second; an empty queue says so; a swipe broken off decides nothing, a decision with "
             "no network waits and is sent once back online."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),

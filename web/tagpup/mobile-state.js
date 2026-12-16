@@ -103,7 +103,7 @@ export const state = {
     // read it (`open`, null until read); the candidates left to show, the first shown; the server's pending `total` at the
     // last read and how many the page moved since (`moved`); whether a read is out, and whether the last was a full page;
     // the stack of the one shown ({top, members}, members null while read). The decisions: every act made in this page
-    // ({gathering, label, undone, parts: [{status, candidates, sent, released, refused}]}), what waits to be sent in order
+    // ({gathering, label, undone, parts: [{status, candidates, sent, refused}]}), what waits to be sent in order
     // ({act, part} or {act, undo}), the one out, whether it found no network, and the timer to send it again.
     review: { asked: 0, gathering: null, open: null, queue: [], total: 0, moved: 0, reading: false, full: false, stack: null,
               acts: [], outbox: [], sending: null, waiting: false, retry: null },

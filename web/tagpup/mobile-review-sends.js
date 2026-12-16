@@ -13,9 +13,8 @@
  * - A part that finds no network (the phone offline, a tunnel) stays first in line, said as waiting, and is sent again
  *   when the phone is back online, when the page is shown again, or after RETRY_MS. Sending it twice changes nothing.
  * - Undo takes back the gathering's last act: parts not sent yet are simply not sent; the rest are put back to pending,
- *   in line after them. A turn-down whose reply said its held file was let go (`released`) cannot be put back: a
- *   pending candidate with no file could never be imported, so it is said and stays turned down. One whose sending was
- *   only confirmed by a read again (its reply lost) is held to have let its file go.
+ *   in line after them, a turn-down like a keep (the server keeps a turned-down candidate's held file until the
+ *   gathering is finished).
  *
  * What it draws is the screen's (mobile-review.js), told by REVIEW_CHANGED on the document after each change.
  */
@@ -72,7 +71,7 @@ export function decidedIds() {
  * candidates leave the queue now; each part is sent in turn.
  */
 export function decide(gathering, parts, label) {
-    const act = { gathering, label, undone: false, parts: parts.map(p => ({ ...p, sent: 'queued', released: 0, refused: [] })) };
+    const act = { gathering, label, undone: false, parts: parts.map(p => ({ ...p, sent: 'queued', refused: [] })) };
     state.review.acts.push(act);
     for (const part of act.parts) {
         takeOut(act, part.candidates);
@@ -92,14 +91,6 @@ export function lastAct() {
     return null;
 }
 
-/** Are the turned-down candidates of `part` past bringing back: their held file let go? */
-const letGo = (part) => part.status === 'rejected' && part.released > 0;
-
-/** The sentence for candidates that cannot be put back to pending. */
-const lostSaid = (part) => (part.candidates.length === 1
-    ? `${part.candidates[0].original_name} stays turned down: its file was let go when it was turned down.`
-    : `${part.candidates.length} stay turned down: their files were let go when they were turned down.`);
-
 /** Undo the open gathering's last act. */
 export function undoLast() {
     const act = lastAct();
@@ -111,9 +102,6 @@ export function undoLast() {
         if (part.sent === 'queued') {
             state.review.outbox = state.review.outbox.filter(entry => entry.part !== part);
             part.sent = 'dropped';
-        } else if (letGo(part)) {
-            toast(lostSaid(part));
-            continue;
         } else {
             sentAny = true;
         }
@@ -167,11 +155,7 @@ async function sendDecision(gathering, candidates, status) {
 /** Send a part of an act; refused candidates said and left as the server holds them. */
 async function sendPart({ act, part }) {
     const reply = await sendDecision(act.gathering, part.candidates, part.status);
-    const unchanged = reply.unchanged || [];
-    part.released = reply.released || 0;
-    const refused = await refusedOf(act.gathering, part.candidates, unchanged, part.status);
-    // A part moved already when sent (its first sending's reply lost): whether its file was let go is not known.
-    if (unchanged.length > refused.length && part.status === 'rejected') part.released = Math.max(part.released, 1);
+    const refused = await refusedOf(act.gathering, part.candidates, reply.unchanged || [], part.status);
     part.refused = refused.map(([c]) => c.id);
     for (const [candidate, now] of refused) toast(refusedSaid(candidate, now));
 }
@@ -180,14 +164,7 @@ async function sendPart({ act, part }) {
 async function sendUndo({ act }) {
     const back = [];
     for (const part of act.parts) {
-        if (part.sent !== 'done') continue;
-        const moved = part.candidates.filter(c => !part.refused.includes(c.id));
-        if (letGo(part)) {
-            takeOut(act, moved);
-            toast(lostSaid(part));
-        } else {
-            back.push(...moved);
-        }
+        if (part.sent === 'done') back.push(...part.candidates.filter(c => !part.refused.includes(c.id)));
     }
     if (!back.length) return;
     const reply = await sendDecision(act.gathering, back, 'pending');

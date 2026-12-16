@@ -1,7 +1,7 @@
 """The replies the phone's review queue answers from (tests/frontend/fixtures/gather_review_replies.json; Views, V54;
 docs/plans/event-gathering.md, F7), made here by the real routes over a gathering fetched through a Picker session: the
-gatherings listed, one read, the pending queue (two in the window, one out of it), an approve, its undo, a reject that
-lets its held file go, an action refused on a candidate already imported, that candidate read again by its stack, and
+gatherings listed, one read, the pending queue (two in the window, one out of it), an approve, its undo, a reject
+(put back to pending and rejected again: its held file kept), an action refused on a candidate already imported, that candidate read again by its stack, and
 an empty queue. Held to the file by tests/page_fixtures.py; the times and the folder's path are the only parts made
 the same each run. Fictional names and example.org only.
 """
@@ -49,7 +49,10 @@ class ThePhoneReviewReplies(AGathering):
         replies["undone"] = self.post("decide", id=self.gathering, candidates=[first], status="pending")
         self.post("decide", id=self.gathering, candidates=[first], status="approved")
         replies["rejected"] = self.post("decide", id=self.gathering, candidates=[second], status="rejected")
-        self.assertEqual(1, replies["rejected"]["released"], "the turned-down one's held file let go")
+        self.assertNotIn("released", replies["rejected"], "a turn-down lets no file go")
+        self.assertEqual(1, self.post("decide", id=self.gathering, candidates=[second], status="pending")["changed"],
+                         "a sent turn-down undone like any decision")
+        self.post("decide", id=self.gathering, candidates=[second], status="rejected")
         with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
         replies["refused"] = self.post("decide", id=self.gathering, candidates=[first], status="rejected")
