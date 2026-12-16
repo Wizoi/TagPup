@@ -105,7 +105,7 @@ MOST_BOXES = 64
 #: The most markers kind_of walks before a JPEG's first scan: a phone's photo has some twenty, one with a depth map's
 #: extended XMP a few hundred.
 MOST_SEGMENTS = 1024
-#: The most pixels a photo sent here may say it holds: half the library's own cap (Pillow's MAX_IMAGE_PIXELS, set in
+#: The most pixels a photo sent here may say it holds: half the library's own cap (the pixel cap Pillow is given in
 #: tagpup.files.images), a phone's largest photo (200 MP) within it.
 MOST_PIXELS = 250 * 1000 * 1000
 #: The brands of the HEIF family (HEIC and AVIF, still and sequence): a box file of one is no clip, whatever it holds.
