@@ -13,3 +13,18 @@
 .roots-banner.hidden {
     display: none;
 }
+
+/* Shown above a page whose shell is the window's height (.app-container, 100vh), the banner pushed the shell's foot
+   out of the window, and the sidebar's last rows (the People tab's last names) could not be scrolled to: while it shows,
+   the page is a column and the shell takes the height the banner leaves. */
+body:has(> .roots-banner:not(.hidden)) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+body:has(> .roots-banner:not(.hidden)) > .app-container {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+}
