@@ -6,11 +6,12 @@
     border: 1px solid var(--border-color); border-radius: 50%; background: var(--bg-tertiary); color: var(--text-primary);
     cursor: pointer; }
 .photo-menu-button:hover, .photo-menu-button[aria-expanded="true"] { border-color: var(--accent); }
-.photo-menu-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 220px; padding: 4px;
+.photo-menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 220px; padding: 4px;
     display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: var(--radius);
     background: var(--bg-secondary); text-align: left; }
-/* In the slideshow the actions sit at the foot of the screen: the list opens upward there. */
-.slideshow .photo-menu-list { top: auto; bottom: calc(100% + 6px); }
+/* The list hangs from the button's left edge, over the tiles after it; in the slideshow, whose actions sit at the foot of
+   the screen, it opens upward, centred on the button. */
+.slideshow .photo-menu-list { top: auto; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
 .photo-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; border: none;
     border-radius: var(--radius); background: none; color: var(--text-primary); font-family: var(--font-sans); font-size: 13px;
     text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
