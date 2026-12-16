@@ -10,7 +10,10 @@
  * folder's Actions menu adds the folder (cut 3): to one picked or a new one, the server's count said, rapid clicks one
  * write; a keyword's view does not offer it. Its slideshow reads the next photos' copies ahead, one after another, at the
  * device's size, so a step shows the large copy at once; playing waits for the next copy; the halves of the screen step
- * and a click on the photo stays in the show; the speed slider sets the seconds a photo and is kept. Fictional names only.
+ * and a click on the photo stays in the show; the speed slider sets the seconds a photo and is kept. Each photo, on its
+ * tile and in the show, has its own menu to reach the original (owner, 2026-12-16, sending photos to a card printer):
+ * Download original, Copy link, at this PC its path and File Explorer, and Show in its folder; another browser is offered
+ * no path; opened in a show that is playing, the show pauses. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -35,10 +38,13 @@ const OPENED = {
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
-  .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}` })) });
+  .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}`,
+    name: `IMG_${id}.jpg`, path: `D:\\Pictures\\Lighthouse\\IMG_${id}.jpg` })) });
 
-async function open(t, { library = "birch-lane", listed = { shared: [], collections: KEPT }, prepare = () => {} } = {}) {
-  const server = new FakeServer()
+async function open(t, { library = "birch-lane", listed = { shared: [], collections: KEPT }, prepare = () => {}, me = null } = {}) {
+  const server = new FakeServer();
+  if (me) server.on("/api/me", me);
+  server
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
@@ -242,6 +248,69 @@ describe("Collections, the page", () => {
   test("the page of another library asks that library's collections", async (t) => {
     const lists = (await open(t, { library: "rowan-st" })).server.urls().filter((u) => LIST.test(u));
     assert.ok(lists.length && lists.every((u) => u.startsWith("/rowan-st/")), JSON.stringify(lists));
+  });
+});
+
+describe("Collections, a photo's own menu", () => {
+  const items = (ctx) => [...ctx.document.querySelectorAll(".photo-menu-list .photo-menu-item")];
+  const words = (ctx) => items(ctx).map((each) => each.textContent);
+  const itemSaying = (ctx, text) => items(ctx).find((each) => each.textContent === text);
+  const clipboard = (copied) => (window) => {
+    Object.defineProperty(window, "isSecureContext", { value: true });
+    Object.defineProperty(window.navigator, "clipboard", { value: { writeText: async (text) => { copied.push(text); } } });
+  };
+
+  test("a photo's tile offers its original, a link, its path, File Explorer and its folder", async (t) => {
+    const copied = [];
+    const ctx = await open(t, { prepare: clipboard(copied) });
+    await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
+    assert.equal(ctx.card("Regatta").querySelector(".photo-menu-button"), null, "a folder's tile is not a photo");
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    assert.deepEqual(words(ctx), ["Download original", "Copy link to the image", "Copy file path", "Show in File Explorer", "Show in its folder"]);
+    const download = itemSaying(ctx, "Download original");
+    assert.match(download.getAttribute("href"), /\/api\/photo-file\?id=7&v=1$/, "the original is the file itself, at no size");
+    assert.equal(download.getAttribute("download"), "IMG_7.jpg", "saved under its own name");
+    await ctx.press(itemSaying(ctx, "Copy link to the image"));
+    assert.match(copied.at(-1), /^http:\/\/localhost:8090\/birch-lane\/api\/photo-file\?id=7&v=1$/, "a whole address, of this library");
+    assert.equal(ctx.document.querySelector(".photo-menu-list").textContent.includes("Link copied"), true, "the copy did not say so");
+    await advance(ctx.window, 1300);
+    assert.equal(ctx.document.querySelector(".photo-menu-list"), null, "the menu stayed open after the copy said so");
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    await ctx.press(itemSaying(ctx, "Copy file path"));
+    assert.equal(copied.at(-1), "D:\\Pictures\\Lighthouse\\IMG_7.jpg");
+    await advance(ctx.window, 1300);
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    await ctx.press(itemSaying(ctx, "Show in File Explorer"));
+    assert.deepEqual(ctx.server.lastBody("/api/photo/open-explorer"), { path: "D:\\Pictures\\Lighthouse\\IMG_7.jpg" });
+    assert.equal(ctx.document.querySelector(".photo-menu-list"), null);
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    ctx.document.body.dispatchEvent(new ctx.window.MouseEvent("mousedown", { bubbles: true }));
+    assert.equal(ctx.document.querySelector(".photo-menu-list"), null, "a click elsewhere left the menu open");
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    await ctx.press(itemSaying(ctx, "Show in its folder"));
+    assert.ok(ctx.page.hidden, "Collections stayed open over the folder");
+    assert.match(decodeURIComponent(ctx.window.location.search), /Lighthouse/, "the folder's view did not open: " + ctx.window.location.search);
+  });
+
+  test("at another browser's door it offers the original and a link, never this PC's path", async (t) => {
+    const ctx = await open(t, { me: { success: true, this_pc: false, role: "viewer", can: ["view"], who: { name: "Tern Holloway" } } });
+    await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
+    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
+    assert.deepEqual(words(ctx), ["Download original", "Copy link to the image", "Show in its folder"]);
+  });
+
+  test("in the slideshow the photo shown has the menu; opening it pauses the show", async (t) => {
+    const ctx = await open(t, { listed: { shared: [], collections: [...KEPT, { id: 5, name: "Tide pools", count: 5, cover: null }] } });
+    await ctx.press(ctx.card("Tide pools").querySelector(".recent-cover"));
+    await ctx.press(ctx.document.getElementById("collections-slideshow"));
+    const box = ctx.document.querySelector(".slideshow");
+    assert.equal(box.querySelector(".slideshow-pause").textContent, "Pause");
+    await ctx.press(box.querySelector(".slideshow-menu .photo-menu-button"));
+    assert.equal(box.querySelector(".slideshow-pause").textContent, "Play", "the show played on under its menu");
+    assert.match(box.querySelector(".photo-menu-item").getAttribute("href"), /photo-file\?id=21&v=1$/);
+    await advance(ctx.window, 30000);
+    assert.match(box.querySelector(".slideshow-said").textContent, /1 of 5/, "the photo changed under its menu");
+    assert.ok(box.querySelector(".photo-menu-list"), "the menu closed by itself");
   });
 });
 

@@ -15,6 +15,9 @@
  * the show it was asked for: closing it, or opening another, drops what was still out. A photo gone since its id was read
  * shows nothing, its place kept.
  *
+ * Each photo shown has its own small menu beside Pause (web/common/photo-menu.js: Download original, Copy link, and at this
+ * PC's door its path and File Explorer; `more`, what the opener adds); opening it pauses the show, so the photo stays.
+ *
  * Each frame drawn is a photo opened (web/common/usage.js), for as long as it stays; closing the show closes the view. A
  * frame drawn while the tab is hidden is not counted (usage.js opens only the one shown when the tab is shown again).
  */
@@ -23,6 +26,7 @@ import { buildElement, replaceContent } from './dom.js';
 import { holdFocus, releaseFocus } from './dialog.js';
 import { icon } from './icons.js';
 import { photoFileUrl } from './file-addresses.js';
+import { closePhotoMenu, photoMenu } from './photo-menu.js';
 import { SLIDE_MS } from './today-treatment.js';
 import { usage } from './usage.js';
 
@@ -82,6 +86,7 @@ function box() {
             buildElement('figcaption', { className: 'today-lb-said slideshow-said' }),
             buildElement('div', { className: 'today-lb-actions slideshow-actions' }, [
                 buildElement('button', { className: 'today-pill slideshow-pause', text: 'Pause', attrs: { type: 'button' } }),
+                buildElement('span', { className: 'slideshow-menu' }),
                 buildElement('label', { className: 'slideshow-pace' }, [
                     buildElement('span', { className: 'slideshow-pace-said', text: speedSaid(seconds) }), speed])]),
         ]),
@@ -166,10 +171,21 @@ function readAround(show, at, turn) {
     }).catch(() => null), Promise.resolve());
 }
 
+/** Held still while the photo's menu is open: the next photo would take the menu's photo away. */
+function pause(show) {
+    if (shown !== show || !show.playing) return;
+    show.playing = false;
+    clearTimeout(show.timer);
+    clearTimeout(show.wait);
+    part('pause').textContent = 'Play';
+}
+
 function draw(show) {
     const card = show.cards[show.ids[show.at]];
     replaceContent(part('said'), `${show.label ? `${show.label} · ` : ''}${show.at + 1} of ${show.ids.length}`);
     part('pause').textContent = show.playing ? 'Pause' : 'Play';
+    closePhotoMenu();
+    replaceContent(part('menu'), card ? photoMenu(card, { more: show.more, opened: () => pause(show) }) : null);
     if (!card) return replaceContent(part('pic'));
     usage.opened(card.id);
     const got = largeOf(show, card);
@@ -210,12 +226,13 @@ function showAt(show, at) {
     });
 }
 
-/** Show the photos `ids` large, one after another, from `startAt`; `label` says what they are. */
-export function openSlideshow(ids, startAt = 0, { label = '' } = {}) {
+/** Show the photos `ids` large, one after another, from `startAt`; `label` says what they are, `more` what the photo's
+ * menu offers besides its own (web/common/photo-menu.js). */
+export function openSlideshow(ids, startAt = 0, { label = '', more = [] } = {}) {
     closeSlideshow();
     if (!ids || !ids.length) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    shown = { ids: [...ids], at: 0, label, cards: {}, batches: new Map(), large: new Map(), px: deviceSize(),
+    shown = { ids: [...ids], at: 0, label, more, cards: {}, batches: new Map(), large: new Map(), px: deviceSize(),
         ms: keptSeconds() * 1000, playing: !calm, timer: null, wait: null, turn: 0 };
     const dialog = box();
     dialog.classList.add('active');
@@ -234,8 +251,10 @@ export function closeSlideshow() {
     clearTimeout(shown.wait);
     shown = null;
     usage.closed();
+    closePhotoMenu();
     const dialog = box();
     dialog.classList.remove('active');
     replaceContent(part('pic'));
+    replaceContent(part('menu'));
     releaseFocus(dialog);
 }

@@ -8,6 +8,9 @@
  * added on their own (`held`) PAGE at a time, with Remove; Slideshow shows all of it, folders' photos too, and,
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
+ * Each photo, on its tile and in its slideshow, has its own small menu (web/common/photo-menu.js): Download original, Copy
+ * link, at this PC its path and File Explorer, and Show in its folder: the Library's grid of its folder, the photo open
+ * over it (library-moves.js landInLibrary), as On This Day's Open in the Library does.
  */
 import { failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -15,6 +18,9 @@ import { askName, askYes } from './common/dialog.js';
 import { icon } from './common/icons.js';
 import { showHash } from './common/rail.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
+import { closePhotoMenu, photoMenu } from './common/photo-menu.js';
+import { folderOf } from './common/paths.js';
+import { upper } from './hooks.js';
 import { state } from './state.js';
 import { titleBack, titleOver } from './page-title.js';
 import { isOpen, openLibraryView } from './library-view.js';
@@ -90,6 +96,7 @@ function share(kept) {
 }
 
 function heading(title, reply, meta = '') {
+    closePhotoMenu();
     state.collections.reply = reply;
     byId('collections-title').textContent = title;
     byId('collections-meta').textContent = reply ? [heldSaid(reply), whoseSaid(reply)].filter(Boolean).join(' · ') : meta;
@@ -167,6 +174,26 @@ function openFolder(folder) {
     return isOpen(spec) ? closeCollections() : openLibraryView(spec);
 }
 
+/** Leave for the Library's grid of the folder `card` is in, its own photos alone, with the photo open over it: once that
+ * view is drawn with its ids (library-moves.js landInLibrary); the view open already, the photo is opened over it. */
+function showInItsFolder(card) {
+    const folder = folderOf(card.path);
+    const spec = { kind: 'folder', value: folder, recursive: false };
+    closeSlideshow();
+    if (isOpen(spec)) {
+        closeCollections();
+        return upper.openLibraryPhoto(card.id);
+    }
+    state.moves.anchor = { id: card.id, folder, toKind: 'library', open: true };
+    return openLibraryView(spec);
+}
+
+/** What a photo's menu adds here, on its tile and in the slideshow. */
+const MORE = Object.freeze([{ words: 'Show in its folder', glyph: () => icon('browse'), act: showInItsFolder }]);
+
+/** Show the collection open from photo `at`. */
+const slideshowFrom = (reply, at) => openSlideshow(reply.ids, at, { label: reply.name, more: MORE });
+
 /** "Added by Wren Holloway", for an item someone other than its owner added. */
 const addedBySaid = (name) => (name ? `Added by ${name}` : '');
 
@@ -181,11 +208,11 @@ function photoTile(card) {
     const { reply } = state.collections;
     return tile({
         name: card.title || '', count: addedBySaid(reply.added_by[card.id]), cover: watched(card, 4 / 3),
-        open: () => openSlideshow(reply.ids, Math.max(0, reply.ids.indexOf(card.id)), { label: reply.name }),
+        open: () => slideshowFrom(reply, Math.max(0, reply.ids.indexOf(card.id))),
         // A photo there through a folder is not an item of its own: taking it out is the folder's Remove. A member takes
         // out only what they added (the server's `removable`).
-        actions: reply.removable.includes(card.id)
-            ? [chip('Remove', 'Take this photo out of the collection; the photo itself stays', () => removeItem({ photos: [card.id] }))] : [],
+        actions: [photoMenu(card, { more: MORE }), ...(reply.removable.includes(card.id)
+            ? [chip('Remove', 'Take this photo out of the collection; the photo itself stays', () => removeItem({ photos: [card.id] }))] : [])],
     });
 }
 
@@ -257,7 +284,7 @@ export function wireCollections() {
     byId('collections-more').addEventListener('click', () => showMore());
     byId('collections-update').addEventListener('click', updateOpen);
     byId('collections-share').addEventListener('click', () => share(state.collections.reply));
-    byId('collections-slideshow').addEventListener('click', () => openSlideshow(state.collections.reply.ids, 0, { label: state.collections.reply.name }));
+    byId('collections-slideshow').addEventListener('click', () => slideshowFrom(state.collections.reply, 0));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
     queueMicrotask(followAddress);
