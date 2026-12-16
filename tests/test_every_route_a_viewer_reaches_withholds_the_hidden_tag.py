@@ -128,7 +128,8 @@ ASKS = {
     # Each person's own collection holds the hidden photos, by id and through their folder (kept()): asked by both ids.
     ("/api/collections", "GET"): lambda t: t.kept() and [({}, ()), ({"photos": ",".join(str(i) for i in sorted(t.every_id))}, ())],
     # The folder is named to the viewer whose own item it is, missing: they added it while they could see it.
-    ("/api/collections/photos", "GET"): lambda t: [({"id": str(each)}, ("Hollowmere",)) for each in t.kept()],
+    ("/api/collections/photos", "GET"): lambda t: [(dict(asked, id=str(each)), ("Hollowmere",)) for each in t.kept()
+                                                   for asked in ({}, {"cloud": "1", "order": "taken-desc"})],
     # Each person's own Favorites holds every photo, hearted before the tag hid them: asked by every id.
     ("/api/collections/favorites", "GET"): lambda t: t.kept() and [({"ids": ",".join(str(i) for i in sorted(t.every_id))}, ())],
     # The admin's album of a collection holding every photo by id and the hidden folder, published to family.

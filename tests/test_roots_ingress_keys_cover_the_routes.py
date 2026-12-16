@@ -55,7 +55,7 @@ NOT_A_PATH = frozenset({
     # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below)
     "account",
     # flags, numbers, modes, text
-    "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
+    "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model", "cloud",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
     "days", "include_hidden", "kind", "what", "lease", "let_go", "level", "limit", "md", "media", "mode", "offset", "only_folder", "op", "order", "override",
     "page", "passcode", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",

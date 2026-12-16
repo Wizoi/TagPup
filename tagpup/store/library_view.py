@@ -479,6 +479,18 @@ def member_where(conn, member):
     return None if found is None else found[:2]
 
 
+def holding_member(conn, ids, member):
+    """The ids of `ids` whose photos hold `member` (a cloud item's source: a tag alone, a person), as member_where
+    counts it: one statement over the ids, each photo by its key (a collection narrowed to an item of its cloud)."""
+    narrowed = member_where(conn, member)
+    if narrowed is None or not ids:
+        return set()
+    selected, params = selected_sql(conn, ids, None, ())
+    return {photo_id for (photo_id,) in conn.execute(
+        "SELECT p.id FROM photos p WHERE p.id IN (%s) AND %s" % (selected, narrowed[0]),
+        tuple(params) + tuple(narrowed[1]))}
+
+
 def _search_scope(conn, search, reads):
     """The Scope of a search: ONE where-clause over `photos p`, the AND of its parts -- the union of `any_of` (_union_scope's
     clause), each member of `all_of` (its own clause: an AND of gathered INs would be "any"), NOT the union of `none_of`,
@@ -846,10 +858,13 @@ def source_taken(conn, source):
     return dict(conn.execute("SELECT p.id, p.taken FROM %s WHERE (%s)" % (scope.from_, scope.where), scope.params))
 
 
-def in_taken_order(taken):
+def in_taken_order(taken, newest=False):
     """The ids of `taken` ({photo id: photos.taken}) in the views' order by Date Taken (TAKEN: the date, then id; the
-    undated after every dated, by id): what a list of ids from elsewhere (a collection's items) is shown in."""
-    return sorted(taken, key=lambda photo_id: (taken[photo_id] is None, taken[photo_id] or "", photo_id))
+    undated after every dated, by id; `newest`, TAKEN_DESC: both the other way, the undated still after every dated):
+    what a list of ids from elsewhere (a collection's items) is shown in."""
+    dated = sorted((photo_id for photo_id in taken if taken[photo_id] is not None),
+                   key=lambda photo_id: (taken[photo_id], photo_id), reverse=newest)
+    return dated + sorted((photo_id for photo_id in taken if taken[photo_id] is None), reverse=newest)
 
 
 def taken_paths(conn, photo_ids):

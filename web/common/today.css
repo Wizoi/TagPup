@@ -54,6 +54,9 @@ body.today-open .app-content { display: none; }
     padding: 12px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--today-band) 82%, transparent);
     font-family: var(--today-words); pointer-events: none; }
 .today-stage.empty .today-words { display: none; }
+/* Recent's words hold its folder's buttons (Slideshow, Share, Open in Browse): they take clicks. Here, after the rule
+   above, since style.css is linked before this file and lost to it (tests/frontend/scenario-recent.test.mjs). */
+.today-words.recent-words { pointer-events: auto; }
 .today-ago { margin: 0; font-size: var(--text-small); letter-spacing: .12em; text-transform: uppercase; }
 .today-title { margin: 4px 0; font-size: clamp(1.6rem, 4vw, 2.8rem); font-weight: var(--weight-regular); line-height: 1.05; }
 .today-line { margin: 0; font-size: var(--text-title); }

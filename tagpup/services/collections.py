@@ -31,7 +31,7 @@ import datetime
 
 from tagpup.core import paths, validation
 from tagpup.core.result import NotFound, Refused
-from tagpup.services import accounts, library_view
+from tagpup.services import accounts, library_view, today
 from tagpup.store import collections as store
 from tagpup.store import db
 from tagpup.store import library_view as view_store
@@ -296,18 +296,55 @@ def kept(library, items, photo_ids, withheld=None):
     return _reading(library, withheld, lambda conn: _kept(conn, items, _selected(conn, photo_ids)))
 
 
-def opened(library, owner, collection_id, withheld=None):
+#: The orders a collection open is shown in: by Date Taken, oldest or newest first (the views' spellings).
+ORDERS = (view_store.TAKEN, view_store.TAKEN_DESC)
+
+
+def newest_of(order):
+    """Whether a request's `order` asks newest first: none is oldest first (the views' TAKEN); Refused for another."""
+    if order in (None, ""):
+        return False
+    if order not in ORDERS:
+        raise Refused("order is taken (oldest first) or taken-desc (newest first).")
+    return order == view_store.TAKEN_DESC
+
+
+def _shown(conn, items, newest, among, cloud, withheld):
+    """(ids, folders, held, the ids of `among`'s or None, the cloud or None) of a collection open, in one read: its
+    photos in the order asked, those holding `among` (a cloud item's source) when given, and, `cloud` asked, the people
+    and tags on its photos (services.today.cloud_of, by how many photos: {"total", "items"})."""
+    ids, folders, held, taken = _resolved(conn, items)
+    if newest:
+        alone = set(held)
+        ids = view_store.in_taken_order(taken, newest=True)
+        held = [photo_id for photo_id in ids if photo_id in alone]
+    matching = None
+    if among is not None:
+        holding = view_store.holding_member(conn, ids, among)
+        matching = [photo_id for photo_id in ids if photo_id in holding]
+    counted = None
+    if cloud and ids:
+        found, total = today.cloud_of(conn, ids, raw=True, withheld=withheld)
+        counted = {"total": total, "items": found}
+    return ids, folders, held, matching, counted
+
+
+def opened(library, owner, collection_id, withheld=None, order=None, among=None, cloud=False):
     """{id, name, ids, total, held: the photo items among `ids` that no folder item holds, in the order of `ids` (the
     photos a collection open lists; Remove is theirs; one a folder item holds too is there through the folder), folders: [{item: as held, what remove names, folder:
     native (as held when its root is gone), name, count, missing, added_by, removable}] in the order added, role: the
     asker's ('owner', 'add' or 'view'), owner: the owner's name, removable: the ids of `held` the asker may take out,
     added_by: {photo id of `held`: the name of who added it} for those someone other than the owner added, members: how
-    many (the owner's alone; 0 for a member), favorites: is it its owner's Favorites}: a collection open. NotFound for one
+    many (the owner's alone; 0 for a member), favorites: is it its owner's Favorites, order: as asked (`order`, ORDERS: oldest first unless taken-desc), among: the ids of `ids` holding
+    `among` (a cloud item's source, as Today's narrowing names one: today.among_of) or None when none was asked, cloud:
+    `cloud` asked, the people and tags on its photos ({"total", "items"}, each as Today's cloud lists them, by how many
+    photos) or None}: a collection open. NotFound for one
     the asker may not look at. A folder item holding nothing the asker may see (renamed, or all withheld) is shown only
     to who added it, the owner included, but one whose root the library no longer has is shown to all, missing, so the
     owner can take it out (its path names no photo): a contributor's folder of hidden photos is not named to a viewer who owns the
     collection."""
     owner, key = owner_of(owner), library.file_key
+    newest, among = newest_of(order), today.among_of(library, among)
 
     def read(cursor):
         name, keeper, role = _may(cursor, owner, key, collection_id, VIEW)
@@ -318,7 +355,8 @@ def opened(library, owner, collection_id, withheld=None):
     if found is None:
         raise NotFound(NO_SUCH)
     name, keeper, role, items, adders, members, favorites = found
-    ids, folders, held, _taken = _reading(library, withheld, lambda conn: _resolved(conn, items))
+    ids, folders, held, matching, counted = _reading(
+        library, withheld, lambda conn: _shown(conn, items, newest, among, cloud, withheld))
     # The accounts are read only when a name is shown: whose it is, to a member, or an item someone else added.
     names = _names(library) if role != OWN or any(login != keeper for login in adders.values()) else {}
 
@@ -331,6 +369,7 @@ def opened(library, owner, collection_id, withheld=None):
         return role == OWN or (role == ADD and adders.get((kind, photo_id, folder)) == owner)
     added_by = {photo_id: by(store.PHOTO, photo_id, "") for photo_id in held}
     return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held, "role": role,
+            "order": view_store.TAKEN_DESC if newest else view_store.TAKEN, "among": matching, "cloud": counted,
             "owner": _name_of(names, keeper) if role != OWN else None, "members": members, "favorites": favorites,
             "removable": [photo_id for photo_id in held if may_remove(store.PHOTO, photo_id, "")],
             "added_by": {photo_id: name for photo_id, name in added_by.items() if name},

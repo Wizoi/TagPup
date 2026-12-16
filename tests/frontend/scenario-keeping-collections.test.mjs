@@ -2,7 +2,10 @@
  * Owner scenario (V45): a person keeps collections (docs/plans/collections.md, cut 2; web/tagpup/collections-page.js,
  * collections-add.js). The rail's Collections lists their own in this library; one opened shows its folders (one gone
  * marked, with Remove; a folder's photos are its one live entry, never listed again) and the photos added on their own,
- * with Slideshow (all of it, folders' photos too) and Remove (Remove after Show more keeps as many shown). A slow reply for a collection left is not drawn; this PC
+ * with Slideshow (all of it, folders' photos too) and Remove (Remove after Show more keeps as many shown). It is shown
+ * newest first, or oldest first once asked (the choice kept), under the cloud of the tags and people on its photos: one
+ * pressed lists only the photos holding it, folders' too, and Show all lists it all again; Show more pressed while a
+ * narrowing is out adds nothing of the list it replaces, and a narrowing whose read fails leaves the page narrowed as drawn. A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
@@ -37,6 +40,18 @@ const OPENED = {
   3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: Array.from({ length: 130 }, (_, i) => 1000 + i), removable: [1000], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
+const COAST = { kind: "tag", tag: "Trips/Coast", count: 2, score: 1, source: { kind: "keyword_only", value: "Trips/Coast" } };
+const WREN = { kind: "person", person: "id:4", name: "Wren Ashby", tag: "People/Wren Ashby", count: 3, score: 1, source: { kind: "person", value: "People/Wren Ashby" } };
+/** A collection whose reply follows what is asked: its order, and the cloud item it is narrowed to. */
+OPENED[6] = (url) => {
+  const newest = asked(url, "order") === "taken-desc";
+  const order = (ids) => (newest ? [...ids].reverse() : ids);
+  const among = asked(url, "among") ? order([31, 41]) : null;
+  return { id: 6, name: "Cliff walks", ids: order([31, 32, 41]), total: 3, held: order([31, 32]), removable: [], role: "owner",
+    owner: "Ada Warden", members: 0, favorites: false, added_by: {}, order: asked(url, "order"), among,
+    cloud: { total: 3, items: [WREN, COAST] },
+    folders: [{ item: "@pictures/Headland", folder: "D:\\Pictures\\Headland", name: "Headland", count: 1, missing: false, removable: true, added_by: null }] };
+};
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
   .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}`,
     name: `IMG_${id}.jpg`, path: `D:\\Pictures\\Lighthouse\\IMG_${id}.jpg` })) });
@@ -48,7 +63,7 @@ async function open(t, { library = "birch-lane", listed = { shared: [], collecti
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
-    .on("/api/collections/photos", (url) => OPENED[asked(url, "id")])
+    .on("/api/collections/photos", (url) => (typeof OPENED[asked(url, "id")] === "function" ? OPENED[asked(url, "id")](url) : OPENED[asked(url, "id")]))
     .on("/api/collections/remove", { removed: 1 })
     .on(LIST, listed)
     .on("/api/library/cards", cardsOf);
@@ -91,6 +106,67 @@ describe("Collections, the page", () => {
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
     assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer · 1 of 2/,
       "the slideshow shows all of it, the folder's photo too");
+  });
+
+  test("one open is newest first, oldest first once asked and kept, and narrowed by its cloud to the photos holding a tag", async (t) => {
+    const listed = { shared: [], collections: [...KEPT, { id: 6, name: "Cliff walks", count: 3, cover: null }] };
+    const ctx = await open(t, { listed });
+    const opened = () => ctx.server.urls().filter((url) => url.includes("/api/collections/photos")).at(-1);
+    const cloud = () => [...ctx.document.querySelectorAll("#collections-cloud .today-cloud-open")];
+    const pill = (words) => [...ctx.document.querySelectorAll("#collections-order button")].find((b) => b.textContent === words);
+    await ctx.press(ctx.card("Cliff walks").querySelector(".recent-cover"));
+    assert.equal(asked(opened(), "order"), "taken-desc", "newest first unless asked otherwise");
+    assert.deepEqual(ctx.names(), ["Headland", "Photo 32", "Photo 31"]);
+    assert.equal(pill("Newest first").getAttribute("aria-pressed"), "true");
+    assert.equal(ctx.document.getElementById("collections-cloud").hidden, false, "the cloud of its tags and people");
+    assert.deepEqual(cloud().map((b) => b.textContent), ["Wren Ashby 3", "Coast 2"], "a person by name, a keyword by its leaf");
+    await ctx.press(pill("Oldest first"));
+    assert.equal(asked(opened(), "order"), "taken");
+    assert.deepEqual(ctx.names(), ["Headland", "Photo 31", "Photo 32"]);
+    assert.equal(ctx.window.localStorage.getItem("tagpup.collections.order"), "taken", "the choice kept in this browser");
+    await ctx.press(cloud()[1]);
+    assert.deepEqual(JSON.parse(asked(opened(), "among")), COAST.source);
+    assert.deepEqual(ctx.names(), ["Photo 31", "Photo 41"], "only the photos holding it, the folder's too; no folder tile");
+    assert.equal(cloud()[1].getAttribute("aria-pressed"), "true");
+    assert.equal(ctx.document.getElementById("collections-cloud-all").textContent, "Only Coast (2) · Show all");
+    await ctx.press(ctx.document.getElementById("collections-slideshow"));
+    assert.match(ctx.document.querySelector(".slideshow-said").textContent, /Cliff walks · 1 of 2/, "the slideshow shows those alone");
+    ctx.document.querySelector(".slideshow-close, .slideshow [aria-label='Close']")?.click();
+    await ctx.press(ctx.document.getElementById("collections-cloud-all"));
+    assert.equal(asked(opened(), "among"), null);
+    assert.deepEqual(ctx.names(), ["Headland", "Photo 31", "Photo 32"], "all of it again");
+    await ctx.press(ctx.document.getElementById("collections-back"));
+    assert.equal(ctx.document.getElementById("collections-cloud").hidden, true, "no cloud on the list");
+  });
+
+  test("Show more pressed while a narrowing is out adds nothing of the old list; a failed one leaves the narrowing drawn", async (t) => {
+    const big = (url) => ({ ...OPENED[3], order: asked(url, "order"), cloud: { total: 130, items: [COAST] },
+      among: asked(url, "among") ? [1000, 1001] : null });
+    const ctx = await open(t, { listed: { shared: [], collections: [{ id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    ctx.server.first("/api/collections/photos", big);
+    await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
+    assert.equal(ctx.page.querySelectorAll(".recent-card").length, 60);
+    let release, releaseCards;
+    const held = new Promise((done) => { release = done; });
+    const cardsHeld = new Promise((done) => { releaseCards = done; });
+    ctx.server.first("/api/collections/photos", (url) => held.then(() => big(url)));
+    ctx.server.first("/api/library/cards", (url) => cardsHeld.then(() => cardsOf(url)));
+    click(ctx.window, ctx.document.querySelector("#collections-cloud .today-cloud-open"));
+    await flush(ctx.window, 4);
+    click(ctx.window, ctx.document.getElementById("collections-more"));
+    await flush(ctx.window, 4);
+    release();
+    await flush(ctx.window, 8);
+    releaseCards();
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.names(), ["Photo 1000", "Photo 1001"], "the old list's next page appended under Only Coast");
+    ctx.server.first("/api/collections/photos", { success: false, error: "The server is starting." }, { status: 503 });
+    await ctx.press(ctx.document.querySelector("#collections-cloud .today-cloud-open"));
+    ctx.server.first("/api/collections/photos", big);
+    await ctx.press([...ctx.document.querySelectorAll("#collections-order button")].find((b) => b.textContent === "Oldest first"));
+    const last = ctx.server.urls().filter((url) => url.includes("/api/collections/photos")).at(-1);
+    assert.deepEqual(JSON.parse(asked(last, "among")), COAST.source, "the narrowing drawn is the one kept, not the one that failed");
+    assert.deepEqual(ctx.names(), ["Photo 1000", "Photo 1001"]);
   });
 
   test("its slideshow reads ahead at the device's size, waits for the next copy, steps by the halves and keeps its speed", async (t) => {

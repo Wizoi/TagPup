@@ -2,7 +2,8 @@
 in one library, through the routes at the remote door and at this PC, each in a home of its own through Flask's test
 client. Two tabs adding the same photo, and rapid clicks on Add, keep one item; a photo deleted drops out; a folder
 renamed outside the app shows missing, with Remove; another library holds its own; another person's id is 404 with the
-body of one that is not there; a viewer makes one; a photo under the hidden tag is withheld from a viewer inside their
+body of one that is not there; one open is shown newest first when asked, with the cloud of the tags on its photos, and
+narrowed to one of them; a viewer makes one; a photo under the hidden tag is withheld from a viewer inside their
 collection, held or through a folder; this PC keeps them as the admin's, and refuses with a sentence when there is no
 admin. Rows are seeded as the indexer stores them (tests/photo_rows.py); fictional names only.
 
@@ -10,6 +11,7 @@ A person hearts photos into their own Favorites (docs/plans/favorites.md): two p
 own; heart, unheart and heart again, rapid hearts one item; Favorites listed first; renamed, the next heart makes a new
 one; deleted, nothing is hearted; a hidden-tag photo is not hearted by a viewer.
 """
+import json
 import os
 import shutil
 import sys
@@ -33,6 +35,7 @@ from tagpup.store import collections as store_collections  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
+from tagpup.store import taxonomy  # noqa: E402
 
 JUNE = {"EXIF:DateTimeOriginal": "2020:06:14 10:00:00"}
 #: The collections file's tables as version 2 wrote them (the public links added), written out as they were: an old
@@ -179,6 +182,38 @@ class APersonKeepsCollections(Collections):
                          "the photos a collection open lists, in the views' order as its slideshow shows them, not as added")
         listed = self.get(self.wren)[1]["collections"]
         self.assertEqual([("Beach", 2, self.ids["Shore/pier.jpg"])], [(c["name"], c["count"], c["cover"]["id"]) for c in listed])
+
+    def test_one_open_newest_first_its_cloud_and_narrowed_to_a_tag_of_it(self):
+        conn = db.connect(self.library.path)
+        try:
+            taxonomy.add_path(conn, "Trips/Coast")
+            conn.commit()
+        finally:
+            conn.close()
+        early, late = (self.add_photo("Coast/%s.jpg" % name, {"EXIF:DateTimeOriginal": taken, "XMP:Subject": ["Trips/Coast"]})
+                       for name, taken in (("cove", "2021:03:01 10:00:00"), ("cliff", "2021:08:01 10:00:00")))
+        beach = self.made(self.wren, "Beach")
+        pier, rose = self.ids["Shore/pier.jpg"], self.ids["Garden/rose.jpg"]
+        self.assertEqual(4, self.post(self.wren, "/add", {"id": beach, "photos": [rose, late, pier, early]})[1]["added"])
+        self.assertIsNone(self.opened(self.wren, beach)["cloud"], "counted only when asked: the phone draws none")
+        status, found = self.get(self.wren, "/photos", id=str(beach), cloud="1")
+        self.assertEqual(200, status, found)
+        self.assertEqual(([pier, early, late, rose], "taken", None), (found["ids"], found["order"], found["among"]),
+                         "oldest first unless asked, the undated after")
+        self.assertEqual([("tag", "Trips/Coast", 2)], [(i["kind"], i["tag"], i["count"]) for i in found["cloud"]["items"]],
+                         "the tags on its photos, each counted once a photo")
+        status, newest = self.get(self.wren, "/photos", id=str(beach), order="taken-desc")
+        self.assertEqual(200, status, newest)
+        self.assertEqual(([late, early, pier, rose], [late, early, pier, rose], "taken-desc"),
+                         (newest["ids"], newest["held"], newest["order"]), "newest first, the undated still after")
+        source = found["cloud"]["items"][0]["source"]
+        status, narrowed = self.get(self.wren, "/photos", id=str(beach), order="taken-desc", among=json.dumps(source),
+                                    cloud="1")
+        self.assertEqual(200, status, narrowed)
+        self.assertEqual(([late, early], 4, ["Trips/Coast"]),
+                         (narrowed["among"], len(narrowed["ids"]), [i["tag"] for i in narrowed["cloud"]["items"]]),
+                         "only the photos holding it, in the order asked; the whole and its cloud kept")
+        self.assertEqual(400, self.get(self.wren, "/photos", id=str(beach), order="name")[0], "an order it does not offer")
 
     def test_a_folder_is_live_and_once_renamed_shows_missing_with_remove(self):
         shore = self.made(self.wren, "Shore")

@@ -3343,7 +3343,9 @@ body.collections-open .app-content { display: none; }
     line-height: 1.2; overflow-wrap: anywhere; }
 .collections-meta { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--text-small); }
 .collections-meta:empty { display: none; }
-.collections-head-actions { display: flex; gap: 8px; }
+.collections-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.collections-head-actions .collections-order { margin-right: 8px; }
+.collections-order[hidden] { display: none; }
 .collections-head-actions .today-pill { font: inherit; font-size: var(--text-small); cursor: pointer; }
 .collections-head-actions .collections-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .collections-head-actions .collections-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -3379,7 +3381,6 @@ body.recent-open .app-content { display: none; }
 
 /* The look is Home's (today.css: the page is a .today-page, its stage, pills, chips, cloud and prints Today's classes);
    here only what a folder adds. */
-.recent-words { pointer-events: auto; }
 .recent-stage-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .recent-stage-actions .today-pill { height: 32px; }
 /* The collage beside the cover: its next picks, taped prints down the right. */
