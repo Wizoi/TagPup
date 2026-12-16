@@ -223,9 +223,9 @@ def _gathering(gathering_id):
     return gathering_id
 
 
-def _ended(closes_at, closed_at, finished_at):
-    """Is a drop link ended: closed, past its closing instant, or its gathering finished?"""
-    return finished_at is not None or closed_at is not None or closes_at is None or closes_at <= _now()
+def _ended(closes_at, closed_at):
+    """Is a drop link ended: closed, or past its closing instant (finish closes its gathering's link)?"""
+    return closed_at is not None or closes_at is None or closes_at <= _now()
 
 
 # ---- the admin's ----
@@ -261,7 +261,7 @@ def listed(data_folder):
     sweep(data_folder)
     rows = gather.read(_gather_path(data_folder), gather_drop.links, [])
     return {"links": [{"gathering": row[0], "library": row[1], "folder": row[2], "passcode": bool(row[3]),
-                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": not _ended(row[4], row[6], row[9]),
+                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": not _ended(row[4], row[6]),
                        "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0]))}
                       for row in rows]}
 
@@ -302,8 +302,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
 
 def lookup(data_folder, token, address):
     """The live DropLink `token` opens, asked from `address`. NotFound for a token no link has, counted against the
-    address, TooMany while it is refused (share_links.unknown); Ended for a link closed, past its closing instant or of a
-    finished gathering (read with the link, so a link finished before finish closed links is ended too), or one with no
+    address, TooMany while it is refused (share_links.unknown); Ended for a link closed, past its closing instant or one with no
     passcode (no make writes one: it fails closed, since share_links.let_in lets anyone into such a link)."""
     row = None
     if share_links.is_token(token):
@@ -311,8 +310,8 @@ def lookup(data_folder, token, address):
                           lambda cursor: gather_drop.by_token_hash(cursor, link_tokens.hash_of(token)))
     if row is None:
         share_links.unknown(data_folder, address)
-    gathering_id, passcode_hash, closes_at, closed_at, finished_at = row
-    if passcode_hash is None or _ended(closes_at, closed_at, finished_at):
+    gathering_id, passcode_hash, closes_at, closed_at = row
+    if passcode_hash is None or _ended(closes_at, closed_at):
         raise share_links.Ended(link_tokens.ENDED)
     return DropLink(("drop", gathering_id), gathering_id, passcode_hash, closes_at)
 
@@ -512,7 +511,7 @@ def _base(data_folder, link, upload):
 
 def _still_open(data_folder, gathering_id):
     link = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, gathering_id))
-    return link is not None and link[0] and not _ended(link[2], link[3], link[4])
+    return link is not None and link[0] and not _ended(link[2], link[3])
 
 
 def receive(data_folder, link, upload, offset, data, address):

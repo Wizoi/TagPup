@@ -30,7 +30,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.services import gather_import, gatherings, link_tokens, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
-from tagpup.store import gather, gather_review  # noqa: E402
+from tagpup.store import gather  # noqa: E402
 from tagpup.web import security, share_routes  # noqa: E402
 
 PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
@@ -380,19 +380,6 @@ class AGuestDrops(RemoteDoor):
         folder = gather_import.holding_folder(self.gather_path)
         self.assertEqual([], holding.held_names(folder))
         self.assertEqual([], os.listdir(os.path.join(folder, holding.PARTS)), "nothing left for the sweep")
-
-    def test_a_link_of_a_gathering_finished_before_finish_closed_links_is_ended(self):
-        token = self.link()
-        guest = self.guest(token, "Marta Quillfeather")
-        photo = jpeg(4, 300)
-        upload = self.begin(token, guest, "IMG_4103.jpg", photo)
-        # Finished as an older version finished it: the gathering marked, its link left open.
-        gather.write(self.gather_path, lambda conn: gather_review.finish(conn, self.gathering, "2026-07-05T09:00:00Z"))
-        self.assertEqual(410, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
-        for rest, method in (("data", "GET"), ("guest", "POST"), ("upload", "POST")):
-            self.assertEqual(410, self.ask(method, token, rest, json={"name": "Jonah Brindlewood"})[0], rest)
-        self.assertEqual([], self.candidates())
-        self.assertIs(False, self.local.get("/api/drop", base_url=LOCAL).get_json()["links"][0]["live"])
 
     def test_a_finished_gatherings_link_is_neither_made_nor_reopened(self):
         token = self.link(unlocked=False)

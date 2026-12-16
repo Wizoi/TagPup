@@ -168,7 +168,7 @@ function pickFromGoogle(panel, account) {
     const tab = window.open('', '_blank');
     if (tab) tab.opener = null;
     oneAtATime(panel, () => send('/api/gather/google/session', { gathering: panel.gathering, account: account.id })
-        .then(({ picker_uri: picker, poll_after: every }) => {
+        .then(({ picker_uri: picker, poll_after: every, source }) => {
             if (!current(panel)) {
                 if (tab) tab.close();
                 return null;
@@ -177,7 +177,8 @@ function pickFromGoogle(panel, account) {
             if (tab) tab.location.href = uri;
             replaceContent(panel.parts.after, tab ? null : buildElement('p', {}, ['The browser held the tab back: ',
                 buildElement('a', { text: "open Google's picker", attrs: { href: uri, target: '_blank', rel: 'noopener' } }), '.']));
-            sayStarted(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.", 'google_picker', account.id);
+            sayStarted(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.", 'google_picker', account.id,
+                null, source && source.updated_at);
             return askForPicks(panel, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
         }, err => {
             if (tab) tab.close();

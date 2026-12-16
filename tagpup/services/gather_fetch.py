@@ -168,6 +168,8 @@ def fetch(library, data_folder, gathering_id, stopping):
             if run.go():
                 named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
                 result.details["sources"][named] = run.cursor.get("state")
+                if run.cursor.get("said") == gather_import.FINISHED:   # the gathering finished: no source goes on
+                    break
     return result
 
 

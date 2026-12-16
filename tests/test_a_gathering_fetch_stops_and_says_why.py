@@ -272,6 +272,25 @@ class AGatheringFinishedWhileAFileIsTakenIn(RealDownloads):
         self.assertEqual([], holding.held_names(folder))
         self.assertEqual([], os.listdir(os.path.join(folder, holding.PARTS)), "nothing left for the sweep")
 
+    def test_the_whole_run_ends_and_no_other_source_is_begun(self):
+        self.pick(0)
+        self.file(0)
+        real, real_begin, begun = gather_import.take_in, gather_fetch._Run._begin, []
+
+        def finished_first(gather_path, gathering_id, *args, **kwargs):
+            gather.write(gather_path, lambda conn: gather_review.finish(conn, gathering_id, "2026-11-23T09:00:00Z"))
+            return real(gather_path, gathering_id, *args, **kwargs)
+
+        def noted(run, conn):
+            begun.append(run.source)
+            return real_begin(run, conn)
+        with mock.patch.object(gather_fetch.gather_import, "take_in", finished_first), \
+                mock.patch.object(gather_fetch._Run, "_begin", noted):
+            self.add_both()
+        self.assertEqual(["google_picker"], begun, "the second source was never begun")
+        self.assertNotEqual("fetching", self.states()["onedrive"][0])
+        self.assertEqual([], self.names(), "nothing downloaded for it")
+
 
 class TheServiceAnswersOtherThanTheFile(RealDownloads):
 

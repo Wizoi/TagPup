@@ -446,7 +446,8 @@ class TheOwnerPicksFromGoogle(AGathering):
             made = self.session(account)
         self.assertFalse(asked.called, "the fetch waits for the picks: the page's Fetch begins it")
         self.assertEqual({"success": True, "session": "picker-1", "picker_uri": "https://photos.example.org/picker/picker-1",
-                          "poll_after": 5.0}, made)
+                          "poll_after": 5.0}, {k: v for k, v in made.items() if k != "source"})
+        self.assertEqual("google_picker", made["source"]["source"], "the Source as add_source shows it")
         (bearer, body, own_host), = self.services.made_with
         self.assertEqual(("google", {}, True), (self.services.tokens[bearer][0], body, own_host),
                          "asked with the connection's token, as JSON, at the Picker's own host")

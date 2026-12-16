@@ -8,9 +8,9 @@ SOURCE = "drop"
 
 
 def by_token_hash(cursor, token_hash):
-    """(gathering id, passcode hash, closes at, closed at, the gathering's finished at) of the gathering whose drop
-    link's token hashes to `token_hash`; None for none (gatherings.drop_token_hash is UNIQUE)."""
-    return cursor.execute("SELECT id, drop_passcode_hash, drop_closes_at, drop_closed_at, finished_at FROM gatherings"
+    """(gathering id, passcode hash, closes at, closed at) of the gathering whose drop link's token hashes to
+    `token_hash`; None for none (gatherings.drop_token_hash is UNIQUE)."""
+    return cursor.execute("SELECT id, drop_passcode_hash, drop_closes_at, drop_closed_at FROM gatherings"
                           " WHERE drop_token_hash = ?", (token_hash,)).fetchone()
 
 
@@ -63,13 +63,12 @@ def held_bytes(cursor, gathering_id):
 
 
 def links(cursor):
-    """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files, the gathering's
-    finished at)] of every
+    """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files)] of every
     gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files
     they sent (candidates of the drop source), counted per gathering (contributors_by_gathering, candidates_queue)."""
     return cursor.execute(
         "SELECT g.id, g.library, g.folder, g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
         " g.drop_closed_at,"
         " (SELECT COUNT(*) FROM contributors k WHERE k.gathering_id = g.id AND k.source = ?),"
-        " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?), g.finished_at"
+        " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?)"
         " FROM gatherings g WHERE g.drop_token_hash IS NOT NULL ORDER BY g.id DESC", (SOURCE, SOURCE)).fetchall()

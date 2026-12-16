@@ -24,6 +24,9 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "harbour";
 const FOLDER = "D:\\Pictures\\2026\\Regatta";
+/** The Source a session's reply carries, as the server's fixture shows it. */
+const SESSION_SOURCE = { source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+  folder: null, folder_name: null, updated_at: "2026-12-16T00:00:00Z" };
 const at = (words) => `http://localhost:8090/${LIBRARY}/workbench/#gather${words}`;
 const ACCOUNTS = [
   { id: 3, owner_person_id: 1, for_person_id: 1, for_name: "Wren Ashby", service: "google", service_account_id: "g3",
@@ -52,7 +55,9 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = f
     .on(/\/api\/gather\/candidates\?/, (url) => ({ success: true, candidates: [], total: 0, offset: 0 }))
     .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: [] }))
     .on(/\/api\/gather\/google\/session$/, (url, body) => or(url, body, () => ({ success: true, session: "s-1",
-      picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })))
+      picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5,
+      source: { source: "google_picker", account_id: body.account, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+        folder: null, folder_name: null, updated_at: "2026-12-16T00:00:00Z" } })))
     .on(/\/api\/gather\/fetch$/, (url, body) => or(url, body, () => GATHER.fetch.reply))
     .on(/\/api\/gather\/onedrive\/folders\?/, (url) => or(url, null, () => {
       const folder = new URL(url, "http://x").searchParams.get("folder");
@@ -193,7 +198,7 @@ describe("starting a gathering", () => {
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
-        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
         g.added = [picked ? google({ state: "done", fetched: 12 }) : google({ said: notReady })];
@@ -263,6 +268,21 @@ describe("starting a gathering", () => {
     assert.equal(ctx.said(), "", "a stopped source's Fetching line stayed");
   });
 
+  test("a Google source done in an earlier run does not end the Pick line of a new session, whose reply carries the instant it started", async (t) => {
+    testClock(t);
+    const g = gatheringOf(4);
+    const google = (own) => ({ source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+      updated_at: "2026-12-16T10:00:00Z", ...own });
+    g.added = [google({ state: "done", fetched: 5, updated_at: "2026-12-15T08:00:00Z" })];
+    const fake = server({ made: { 4: g }, instead: (url) => (url.endsWith("/api/gather/google/session")
+      ? { success: true, session: "s-2", picker_uri: "https://photos.google.com/picker/s-2", poll_after: 5, source: google() } : null) });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("Pick in Google Photos");
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 12);
+    assert.match(ctx.said(), /^Pick your photos in Google's tab/, "a read of the earlier run, done before this start, ended the line");
+  });
+
   test("the real job marks the source fetching before it puts it back to waiting: the asking goes on through it until the picks are done", async (t) => {
     testClock(t);
     const g = gatheringOf(4);
@@ -272,7 +292,7 @@ describe("starting a gathering", () => {
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
-        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
         fetches += 1;
@@ -306,7 +326,7 @@ describe("starting a gathering", () => {
       if (url.endsWith("/api/gather/google/session")) {
         open = [...new Set([...open, body.account])];
         g.added = open.map((id) => google(id));
-        return { success: true, session: `s-${body.account}`, picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+        return { success: true, session: `s-${body.account}`, picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {   // the second account's picks come in first; the first account's never do
         asked += 1;
@@ -350,7 +370,7 @@ describe("starting a gathering", () => {
     const held = new Promise((resolve) => { release = resolve; });
     const fake = server({ made: { 4: gatheringOf(4) },
       instead: (url) => (url.endsWith("/api/gather/google/session")
-        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })) : null) });
+        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE })) : null) });
     const ctx = await page(t, fake, "?id=4");
     click(ctx.window, ctx.button("Pick in Google Photos"));
     click(ctx.window, ctx.button("Pick in Google Photos"));
@@ -366,7 +386,7 @@ describe("starting a gathering", () => {
     const held = new Promise((resolve) => { release = resolve; });
     const fake = server({ made: { 4: gatheringOf(4), 6: gatheringOf(6, { folder_name: "Lantern walk" }) },
       instead: (url) => (url.endsWith("/api/gather/google/session")
-        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })) : null) });
+        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE })) : null) });
     const ctx = await page(t, fake, "?id=4");
     click(ctx.window, ctx.button("Pick in Google Photos"));
     await flush(ctx.window, 4);

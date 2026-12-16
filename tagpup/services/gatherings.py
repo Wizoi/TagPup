@@ -463,7 +463,7 @@ def _connection(data_folder, source, account_id):
 def picker_session(library, data_folder, gathering_id, account_id, fetching=lambda gathering_id: False):
     """A new Google Picker session asked for with the connection `account_id`'s token and added as the gathering's
     google_picker source in the same call (add_source: a second press starts that source over with the new session):
-    {"session", "picker_uri", "poll_after"} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
+    {"session", "picker_uri", "poll_after", "source": the Source as add_source shows it} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
     once the person has picked. Refused (nothing asked of Google) for a gathering finished, a connection not there or
     of the other service; SignInAgain when the connection needs signing in again, or Google refuses its token twice
     (then marked so); Unavailable when Google does not answer. A session made and then not added (the gathering
@@ -486,11 +486,12 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
         raise Unavailable(NO_SESSION)
     session, picker_uri, poll_after = made
     try:
-        add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session, fetching=fetching)
+        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session,
+                           fetching=fetching)
     except Exception:   # not added: the session made for it is not left at Google
         end_session(data_folder, account_id, session)
         raise
-    return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after}
+    return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after, "source": shown}
 
 
 def _of_the_connection(data_folder, account_id, work):
