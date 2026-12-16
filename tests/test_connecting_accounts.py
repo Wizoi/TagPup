@@ -363,6 +363,17 @@ class TheOwnerConnectsAccounts(Connecting):
         again = self.services.grant(asked, "google", "g-3003", "another@example.org")
         self.assertEqual("expired", self.back(self.local, "google", asked, again)[1])
         self.assertEqual(["g-1001"], [row["service_account_id"] for row in self.listed()])
+        # With no ceremony to name its page, the browser goes to Settings, whose section says it; not to "/".
+        location = urllib.parse.urlsplit(self.local.get("/api/connected/google/callback", base_url=LOCAL, query_string={
+            "state": asked["state"], "code": again}).headers["Location"])
+        self.assertEqual(("/workbench/", "settings", ["expired"]),
+                         (location.path, location.fragment, urllib.parse.parse_qs(location.query)["connected"]))
+        # One past its time goes back to the page that began it.
+        _url, asked = self.start(self.local, service="google")
+        code = self.services.grant(asked, "google", "g-5005", "fifth@example.org")
+        later = connected_accounts.time.monotonic() + connected_accounts.CEREMONY_SECONDS + 1
+        with mock.patch.object(connected_accounts.time, "monotonic", return_value=later):
+            self.assertEqual(("/library/workbench/", "expired"), self.back(self.local, "google", asked, code))
         # One begun for Google is not finished at Microsoft's callback, and is used up by trying.
         _url, asked = self.start(self.local, service="google")
         code = self.services.grant(asked, "google", "g-4004", "fourth@example.org")
