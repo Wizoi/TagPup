@@ -523,7 +523,8 @@ class TheOwnerPicksFromGoogle(AGathering):
 
     def test_a_session_named_by_hand_that_is_not_a_sessions_shape_is_refused_and_nothing_added(self):
         account = self.connect("google", "g-1", "wren@example.org")
-        for where in ("../sessions/x", "picker-1?pageSize=1", "picker 1", "picker-1/mediaItems", "picker%2F1"):
+        for where in ("../sessions/x", "picker-1?pageSize=1", "picker 1", "picker-1/mediaItems", "picker%2F1",
+                      "a" * (google_picker.MOST_SESSION + 1)):
             with self.subTest(where=where):
                 refused = self.post("sources/add", 400, id=self.gathering, source="google_picker", account=account,
                                     session=where)

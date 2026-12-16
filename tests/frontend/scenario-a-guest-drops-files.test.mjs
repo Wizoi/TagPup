@@ -30,7 +30,7 @@ class DropServer {
         this.kept = new Map();   // what each file's name holds once taken
         this.mostOpen = 0;
         this.atOnce = 3;         // drop.OPEN_A_GUEST, told in /drop/data as at_once
-        this.dataStatus = null;  // /drop/data answered with this status instead (503 an update, 429 the guess limit)
+        this.dataStatus = null;  // /drop/data answered with this status instead (503 an update, 404 a link made again)
         this.busyBegins = 0;     // begins answered 429 before one is let in
         this.loseAnswer = null;  // (name, offset): that part is kept, its answer lost to the network
         this.closeAfter = null;  // (name, offset): the link closes once that part is kept
@@ -229,7 +229,6 @@ test('the page sends no more files at once than the server says one guest may', 
 test('a link opened while the server cannot answer says to open it again in a moment, not that it is gone', async (t) => {
     for (const [status, title, said] of [
         [503, 'This link cannot be reached right now', 'This link cannot be reached right now: open the link again in a moment.'],
-        [429, 'This link cannot be reached right now', 'This link cannot be reached right now: open the link again in a moment.'],
         [404, 'This link no longer opens', 'This link no longer opens: ask the person who shared it for the new one.']]) {
         const server = new DropServer();
         server.dataStatus = status;

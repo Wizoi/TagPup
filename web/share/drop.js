@@ -481,7 +481,7 @@ function start() {
             return;
         }
         if (reply.status === 410) return ended('This link has ended', ENDED);   // the page itself answered 410
-        if (reply.status === 503 || reply.status === 429) return ended('This link cannot be reached right now', UNREACHABLE);
+        if (reply.status === 503) return ended('This link cannot be reached right now', UNREACHABLE);
         if (reply.status !== 200) return close(GONE);
         chunkSize = reply.told.chunk;
         atOnce = reply.told.at_once;

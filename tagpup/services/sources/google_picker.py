@@ -40,13 +40,14 @@ END_SECONDS = 5.0
 
 
 #: A Picker session's id, as Google gives one: letters, digits, - and _ alone, since it goes into an address's path (a
-#: delete) and its query (a listing).
+#: delete) and its query (a listing); at most MOST_SESSION long.
+MOST_SESSION = 128
 _SESSION = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 
 
 def is_session(value):
     """Is `value` of a Picker session id's shape?"""
-    return isinstance(value, str) and bool(_SESSION.match(value))
+    return isinstance(value, str) and len(value) <= MOST_SESSION and bool(_SESSION.match(value))
 
 
 def open_session(bearer):
