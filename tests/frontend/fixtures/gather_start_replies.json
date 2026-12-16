@@ -1,0 +1,109 @@
+{
+ "add_onedrive_dates": {
+  "reply": {
+   "fetching": true,
+   "source": {
+    "account_id": 1,
+    "failed": 0,
+    "fetched": 0,
+    "folder": "",
+    "folder_name": "",
+    "said": null,
+    "seen": 0,
+    "source": "onedrive",
+    "state": "waiting",
+    "updated_at": "2026-12-16T09:30:00Z"
+   },
+   "success": true
+  },
+  "status": 200
+ },
+ "add_onedrive_folder": {
+  "reply": {
+   "fetching": true,
+   "source": {
+    "account_id": 1,
+    "failed": 0,
+    "fetched": 0,
+    "folder": "b!drive7:f-shared",
+    "folder_name": "Shared regatta",
+    "said": null,
+    "seen": 0,
+    "source": "onedrive",
+    "state": "waiting",
+    "updated_at": "2026-12-16T09:30:00Z"
+   },
+   "success": true
+  },
+  "status": 200
+ },
+ "create": {
+  "reply": {
+   "gathering": {
+    "counts": {
+     "approved": 0,
+     "duplicate": 0,
+     "imported": 0,
+     "pending": 0,
+     "rejected": 0
+    },
+    "created_at": "2026-12-16T09:30:00Z",
+    "finished_at": null,
+    "folder": "D:\\Pictures\\Harbour Night",
+    "folder_name": "Harbour Night",
+    "id": 2,
+    "sources": [],
+    "window_end": "2026-12-16T09:30:00Z",
+    "window_start": "2026-12-16T09:30:00Z",
+    "zone": "Europe/London"
+   },
+   "success": true
+  },
+  "status": 200
+ },
+ "create_open": {
+  "reply": {
+   "error": "This folder is being gathered already: that gathering is opened instead.",
+   "gathering": 1,
+   "success": false
+  },
+  "status": 409
+ },
+ "create_refused": {
+  "reply": {
+   "error": "The folder is not one of the library's: add it to the library first.",
+   "success": false
+  },
+  "status": 400
+ },
+ "drop_make": {
+  "reply": {
+   "address": null,
+   "closes_at": "2026-12-16T09:30:00Z",
+   "gathering": 2,
+   "note": "No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's address before it.",
+   "passcode": "K7mPq9RsTv2W",
+   "path": "/s/t0k3n/drop",
+   "success": true,
+   "token": "t0k3n"
+  },
+  "status": 200
+ },
+ "google_session": {
+  "reply": {
+   "picker_uri": "https://photos.example.org/picker/picker-1",
+   "poll_after": 5.0,
+   "session": "picker-1",
+   "success": true
+  },
+  "status": 200
+ },
+ "google_sign_in_again": {
+  "reply": {
+   "error": "Google refused this account's sign-in: sign it in again under Connected accounts, then try again.",
+   "sign_in_again": true,
+   "success": false
+  },
+  "status": 409
+ }
+}

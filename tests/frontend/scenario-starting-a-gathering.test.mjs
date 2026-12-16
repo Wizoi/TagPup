@@ -73,7 +73,7 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = f
     .on(/\/api\/folder\/indexed$/, { folders: [{ path: FOLDER, photos: 30, own_photos: 30 }] })
     .on(/\/api\/connected$/, () => ({ success: true, accounts, said: null, can_return: true, no_address: "" }))
     .on(/\/api\/drop$/, { success: true, links: [] })
-    .on(/\/api\/drop\/make$/, (url, body) => ({ gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
+    .on(/\/api\/drop\/make$/, (url, body) => ({ success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
       passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null }));
 }
 

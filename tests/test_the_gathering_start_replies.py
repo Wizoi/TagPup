@@ -1,0 +1,83 @@
+"""The replies the Gather view's way in answers from (tests/frontend/fixtures/gather_start_replies.json; Views, V55;
+docs/plans/event-gathering.md, N1), made here by the real routes: a gathering created, a second Create of a folder
+that has one not finished (409 with its id), a Create refused; OneDrive added by the gathering's dates and by a chosen
+folder; a Google Picker session made, and refused for a connection to sign in again (409 `sign_in_again`); a drop link
+made. Held to the file by tests/page_fixtures.py; the times, the tokens and the folder's path are the only parts made
+the same each run. Fictional names and example.org only.
+"""
+import datetime
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import page_fixtures  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, SIGNED, AGathering  # noqa: E402
+
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.services import connected_accounts  # noqa: E402
+
+REPLIES = page_fixtures.path_of("gather_start_replies.json")
+TIMES = ("created_at", "updated_at", "last_used_at", "closes_at", "window_start", "window_end")
+AT = "2026-12-16T09:30:00Z"
+STEADY = {"token": "t0k3n", "passcode": "K7mPq9RsTv2W", "session": "picker-1",
+          "picker_uri": "https://photos.example.org/picker/picker-1"}
+
+
+class TheGatherViewsWayInReplies(AGathering):
+
+    def steady(self, reply):
+        """`reply` with its times one instant, its tokens one made-up value, the folder's path one made-up path."""
+        if isinstance(reply, dict):
+            return {key: (AT if key in TIMES and value else STEADY[key] if key in STEADY and value
+                          else self.steady(value)) for key, value in reply.items()}
+        if isinstance(reply, list):
+            return [self.steady(each) for each in reply]
+        if isinstance(reply, str) and reply.startswith(self.vl.pictures):
+            return "D:\\Pictures" + reply[len(self.vl.pictures):]
+        if isinstance(reply, str) and "/s/" in reply and reply.endswith("/drop"):
+            return reply[:reply.index("/s/")] + "/s/t0k3n/drop"
+        return reply
+
+    def held(self, replies, name, route, expect=200, **body):
+        reply = self.client.post(route, base_url=LOCAL, headers=SIGNED, json=body)
+        self.assertEqual(expect, reply.status_code, reply.get_data(as_text=True))
+        replies[name] = {"status": expect, "reply": reply.get_json()}
+        return replies[name]["reply"]
+
+    def test_the_replies_the_way_in_answers_from(self):
+        replies = {}
+        window = {"window_start": "2026-12-01T00:00:00Z", "window_end": "2026-12-02T00:00:00Z", "zone": "Europe/London"}
+        made = self.held(replies, "create", "/harbour/api/gather/create", folder=self.held_folder("Harbour Night"),
+                         sources=[], **window)["gathering"]
+        again = self.held(replies, "create_open", "/harbour/api/gather/create", 409, folder=self.folder, sources=[],
+                          **window)
+        self.assertEqual(self.gathering, again["gathering"], "the folder's gathering not finished, by its id")
+        self.held(replies, "create_refused", "/harbour/api/gather/create", 400,
+                  folder=os.path.join(self.home.root, "not held"), sources=[], **window)
+        onedrive = self.connect("microsoft", "m-1", "wren@example.org")
+        google = self.connect("google", "g-1", "wren@example.org")
+        with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies
+            self.held(replies, "add_onedrive_dates", "/harbour/api/gather/sources/add", id=made["id"], source="onedrive",
+                      account=onedrive, folder="", folder_name="")
+            added = self.held(replies, "add_onedrive_folder", "/harbour/api/gather/sources/add", id=made["id"],
+                              source="onedrive", account=onedrive, folder="b!drive7:f-shared", folder_name="Shared regatta")
+            self.assertEqual(("b!drive7:f-shared", "Shared regatta"),
+                             (added["source"]["folder"], added["source"]["folder_name"]))
+            self.held(replies, "google_session", "/harbour/api/gather/google/session", gathering=made["id"],
+                      account=google)
+            connected_accounts.refused_by_service(self.home.data, google)
+            refused = self.held(replies, "google_sign_in_again", "/harbour/api/gather/google/session", 409,
+                                gathering=made["id"], account=google)
+            self.assertTrue(refused["sign_in_again"])
+        soon = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        link = self.held(replies, "drop_make", "/api/drop/make", gathering=made["id"], closes_at=soon)
+        self.assertEqual("/s/%s/drop" % link["token"], link["path"], "the guest's page, D2's /s/<token>/drop")
+        text = json.dumps(self.steady(replies), indent=1, sort_keys=True) + "\n"
+        page_fixtures.hold_to(self, REPLIES, text, "tests.test_the_gathering_start_replies", "the Gather view's way in")
+
+
+if __name__ == "__main__":
+    unittest.main()
