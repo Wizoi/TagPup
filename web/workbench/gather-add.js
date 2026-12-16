@@ -230,7 +230,7 @@ function oneDrivePart(panel, account) {
 function takeoutPart(panel) {
     if (!can('this-pc')) return buildElement('p', { className: 'gather-muted', text: "A Takeout is added at this PC: its parts are this PC's files." });
     const parts = buildElement('textarea', { className: 'gather-takeout-parts', attrs: { rows: 3, 'aria-label': 'Takeout parts',
-        placeholder: 'D:\\Takeout\\takeout-001.zip' } });
+        placeholder: 'D:\\Photos\\takeout-001.zip' } });
     const name = buildElement('input', { attrs: { type: 'text', 'aria-label': 'Whose export', placeholder: 'Whose export it is' } });
     const browse = button('Browse...', () => api.json('/api/browse-folder', { method: 'POST' }).then(data => {
         if (data && data.path) parts.value = `${parts.value.trim()}\n${data.path}`.trim();

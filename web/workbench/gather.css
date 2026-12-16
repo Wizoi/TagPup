@@ -227,7 +227,7 @@
 
 .gather-add {
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 8px 12px;
     display: flex;
     flex-direction: column;

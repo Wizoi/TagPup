@@ -148,7 +148,7 @@ function field(label, input) {
 function drawForm(main, form, folder) {
     const input = (attrs) => buildElement('input', { attrs });
     const parts = {
-        folder: input({ type: 'text', list: 'gather-new-folders', value: folder, placeholder: 'D:\\Pictures\\2026\\An event', 'aria-label': 'Event folder' }),
+        folder: input({ type: 'text', list: 'gather-new-folders', value: folder, placeholder: 'D:\\Photos\\2026\\An event', 'aria-label': 'Event folder' }),
         folders: buildElement('datalist', { attrs: { id: 'gather-new-folders' } }),
         backfill: input({ type: 'checkbox' }),
         start: input({ type: 'datetime-local', 'aria-label': 'Start' }),
