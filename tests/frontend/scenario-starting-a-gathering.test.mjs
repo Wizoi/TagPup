@@ -39,7 +39,7 @@ function gatheringOf(id, own = {}) {
 }
 
 /** The gather routes over `made` {id: gathering}; `instead(url, body)` a reply in place of the route's, or null. */
-function server({ made = {}, accounts = ACCOUNTS, instead = () => null } = {}) {
+function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = false } = {}) {
   let next = 7;
   const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
   const or = (url, body, reply) => instead(url, body) || reply();
@@ -57,8 +57,10 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null } = {}) {
     .on(/\/api\/gather\/onedrive\/folders\?/, (url) => or(url, null, () => {
       const folder = new URL(url, "http://x").searchParams.get("folder");
       return folder ? { success: true, folder: { id: folder, name: "Shared regatta", path: "/Shared regatta" }, parent: "", folders: [], photos: 40 }
+        : more ? { success: true, folder: { id: "root", name: "OneDrive", path: "/" }, parent: null, photos: 0, more: true,
+          folders: Array.from({ length: 1000 }, (_, n) => ({ id: `f-${n}`, name: `Folder ${n}`, child_count: 1 })) }
         : { success: true, folder: { id: "root", name: "OneDrive", path: "/" }, parent: null, photos: 0,
-          folders: [{ id: "f-cam", name: "Camera Roll", child_count: 900 }, { id: "f-shared", name: "Shared regatta", child_count: 40 }] };
+          folders: [{ id: "f-cam", name: "Camera Roll", child_count: 900 }, { id: "b!drive7:f-shared", name: "Shared regatta", child_count: 40 }] };
     }))
     .on(/\/api\/gather\/sources\/add$/, (url, body) => or(url, body, () => ({ success: true, fetching: true,
       source: { source: body.source, account_id: body.account, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-12-16T00:00:00Z" } })))
@@ -150,7 +152,7 @@ describe("starting a gathering", () => {
     await ctx.press("Shared regatta (40)");
     assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos/);
     await ctx.press("Use this folder");
-    assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "f-shared" });
+    assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "b!drive7:f-shared" });
 
     // The drop link: made for 7 days, its address with a QR code and its passcode shown once.
     await ctx.press("Guest drop link");
@@ -227,6 +229,13 @@ describe("starting a gathering", () => {
     assert.equal(ctx.document.querySelector(".gather-page h2").textContent, "Lantern walk");
     assert.ok(!/Of the first/.test(ctx.document.querySelector("#view").textContent), "the first gathering's browse was drawn");
     assert.ok(!ctx.document.querySelector(".gather-browse"), "the second gathering shows a browse it did not ask for");
+  });
+
+  test("a OneDrive folder of more than 1000 folders says it shows the first 1000", async (t) => {
+    const ctx = await page(t, server({ made: { 4: gatheringOf(4) }, more: true }), "?id=4");
+    await ctx.press("OneDrive");
+    await ctx.press("Choose a folder...");
+    assert.match(ctx.document.querySelector(".gather-browse").textContent, /Showing the first 1,000 folders/);
   });
 
   test("an account that needs signing in again offers no button, only the way to Settings; no account says so", async (t) => {

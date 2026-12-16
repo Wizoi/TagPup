@@ -197,6 +197,7 @@ function browsePart(panel, account) {
             shown.parent !== null ? button('Up', () => browseTo(panel, account, shown.parent)) : null,
             button('Use this folder', () => addOneDrive(panel, account, here.id, `the photos of ${here.name || 'the folder'}`), 'btn btn-primary'),
         ]),
+        shown.more ? buildElement('p', { className: 'gather-muted', text: `Showing the first ${shown.folders.length.toLocaleString()} folders.` }) : null,
         shown.folders.length ? buildElement('ul', { className: 'gather-browse-folders' }, shown.folders.map(each =>
             buildElement('li', {}, [button(`${each.name} (${each.child_count.toLocaleString()})`, () => browseTo(panel, account, each.id), 'btn btn-link')])))
             : buildElement('p', { className: 'gather-muted', text: 'No folder in it.' }),
