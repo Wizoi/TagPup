@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-16 review, collection sort and cloud | wrong: a collection open's Show more pressed while a narrowing or a reorder is out appends the old list's cards under the new reply (stillNewest holds for a read made after the ask went out): 60 photos without the tag listed under "Only Coast"; collections-page.js showMore. | fixed: Collections: Show more appends only to the reply it read for; a narrowing is the page's once drawn; the cloud counted only when asked (cloud=1) |
+| B-2 | 2026-12-16 review, collection sort and cloud | low: a narrowing whose read fails leaves state.collections.among set while the drawn reply is not narrowed: the next reorder, Remove or Share re-asks narrowed unseen. user action: pressing a cloud item while the server restarts for an install. | fixed: Collections: Show more appends only to the reply it read for; a narrowing is the page's once drawn; the cloud counted only when asked (cloud=1) |
+| B-3 | 2026-12-16 review, collection sort and cloud | low: tests of a collection's cloud cover no viewer (hidden tag), no person item server-side, and no Show more under narrowing. user action: a viewer opening a collection holding hidden photos. | fixed: Collections: Show more appends only to the reply it read for; a narrowing is the page's once drawn; the cloud counted only when asked (cloud=1) (a viewer's cloud probed in test_every_route_a_viewer_reaches_withholds_the_hidden_tag; Show more under a narrowing in scenario-keeping-collections); decided: the person arm is member_where's, which Today's narrowing tests |
+| B-4 | 2026-12-16 review, collection sort and cloud | low: GET /api/collections/photos counts the cloud for every reader, the phone and the share sheet's re-read too, which draw none (9 ms at 300 ids, 223 ms at 20,000, plus the library baseline after a change). live: 7 collections, the largest 307 photo items. | fixed: Collections: Show more appends only to the reply it read for; a narrowing is the page's once drawn; the cloud counted only when asked (cloud=1) |

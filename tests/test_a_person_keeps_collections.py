@@ -195,7 +195,9 @@ class APersonKeepsCollections(Collections):
         beach = self.made(self.wren, "Beach")
         pier, rose = self.ids["Shore/pier.jpg"], self.ids["Garden/rose.jpg"]
         self.assertEqual(4, self.post(self.wren, "/add", {"id": beach, "photos": [rose, late, pier, early]})[1]["added"])
-        found = self.opened(self.wren, beach)
+        self.assertIsNone(self.opened(self.wren, beach)["cloud"], "counted only when asked: the phone draws none")
+        status, found = self.get(self.wren, "/photos", id=str(beach), cloud="1")
+        self.assertEqual(200, status, found)
         self.assertEqual(([pier, early, late, rose], "taken", None), (found["ids"], found["order"], found["among"]),
                          "oldest first unless asked, the undated after")
         self.assertEqual([("tag", "Trips/Coast", 2)], [(i["kind"], i["tag"], i["count"]) for i in found["cloud"]["items"]],
@@ -205,7 +207,8 @@ class APersonKeepsCollections(Collections):
         self.assertEqual(([late, early, pier, rose], [late, early, pier, rose], "taken-desc"),
                          (newest["ids"], newest["held"], newest["order"]), "newest first, the undated still after")
         source = found["cloud"]["items"][0]["source"]
-        status, narrowed = self.get(self.wren, "/photos", id=str(beach), order="taken-desc", among=json.dumps(source))
+        status, narrowed = self.get(self.wren, "/photos", id=str(beach), order="taken-desc", among=json.dumps(source),
+                                    cloud="1")
         self.assertEqual(200, status, narrowed)
         self.assertEqual(([late, early], 4, ["Trips/Coast"]),
                          (narrowed["among"], len(narrowed["ids"]), [i["tag"] for i in narrowed["cloud"]["items"]]),

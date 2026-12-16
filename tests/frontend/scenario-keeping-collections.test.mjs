@@ -4,7 +4,8 @@
  * marked, with Remove; a folder's photos are its one live entry, never listed again) and the photos added on their own,
  * with Slideshow (all of it, folders' photos too) and Remove (Remove after Show more keeps as many shown). It is shown
  * newest first, or oldest first once asked (the choice kept), under the cloud of the tags and people on its photos: one
- * pressed lists only the photos holding it, folders' too, and Show all lists it all again. A slow reply for a collection left is not drawn; this PC
+ * pressed lists only the photos holding it, folders' too, and Show all lists it all again; Show more pressed while a
+ * narrowing is out adds nothing of the list it replaces, and a narrowing whose read fails leaves the page narrowed as drawn. A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
@@ -136,6 +137,36 @@ describe("Collections, the page", () => {
     assert.deepEqual(ctx.names(), ["Headland", "Photo 31", "Photo 32"], "all of it again");
     await ctx.press(ctx.document.getElementById("collections-back"));
     assert.equal(ctx.document.getElementById("collections-cloud").hidden, true, "no cloud on the list");
+  });
+
+  test("Show more pressed while a narrowing is out adds nothing of the old list; a failed one leaves the narrowing drawn", async (t) => {
+    const big = (url) => ({ ...OPENED[3], order: asked(url, "order"), cloud: { total: 130, items: [COAST] },
+      among: asked(url, "among") ? [1000, 1001] : null });
+    const ctx = await open(t, { listed: { shared: [], collections: [{ id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    ctx.server.first("/api/collections/photos", big);
+    await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
+    assert.equal(ctx.page.querySelectorAll(".recent-card").length, 60);
+    let release, releaseCards;
+    const held = new Promise((done) => { release = done; });
+    const cardsHeld = new Promise((done) => { releaseCards = done; });
+    ctx.server.first("/api/collections/photos", (url) => held.then(() => big(url)));
+    ctx.server.first("/api/library/cards", (url) => cardsHeld.then(() => cardsOf(url)));
+    click(ctx.window, ctx.document.querySelector("#collections-cloud .today-cloud-open"));
+    await flush(ctx.window, 4);
+    click(ctx.window, ctx.document.getElementById("collections-more"));
+    await flush(ctx.window, 4);
+    release();
+    await flush(ctx.window, 8);
+    releaseCards();
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.names(), ["Photo 1000", "Photo 1001"], "the old list's next page appended under Only Coast");
+    ctx.server.first("/api/collections/photos", { success: false, error: "The server is starting." }, { status: 503 });
+    await ctx.press(ctx.document.querySelector("#collections-cloud .today-cloud-open"));
+    ctx.server.first("/api/collections/photos", big);
+    await ctx.press([...ctx.document.querySelectorAll("#collections-order button")].find((b) => b.textContent === "Oldest first"));
+    const last = ctx.server.urls().filter((url) => url.includes("/api/collections/photos")).at(-1);
+    assert.deepEqual(JSON.parse(asked(last, "among")), COAST.source, "the narrowing drawn is the one kept, not the one that failed");
+    assert.deepEqual(ctx.names(), ["Photo 1000", "Photo 1001"]);
   });
 
   test("its slideshow reads ahead at the device's size, waits for the next copy, steps by the halves and keeps its speed", async (t) => {

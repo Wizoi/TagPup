@@ -144,11 +144,9 @@ function reorder(order) {
     return reply ? openCollection(reply.id, Math.max(shown, PAGE)) : Promise.resolve();
 }
 
-/** The collection open narrowed to a cloud item (`among`, {source, named}), or all of it again (null). */
-function narrow(among) {
-    state.collections.among = among;
-    return openCollection(state.collections.reply.id);
-}
+/** The collection open narrowed to a cloud item (`among`, {source, named}), or all of it again (null): the page's once
+ * its reply is drawn, so a read that fails leaves the page as it was. */
+const narrow = (among) => openCollection(state.collections.reply.id, PAGE, among);
 
 /** The cloud of the collection open (none on the list): each item by how many of its photos it is on. */
 function drawCloud(reply) {
@@ -284,14 +282,16 @@ function showMore() {
     const more = byId('collections-more');
     more.hidden = true;
     if (!ids.length) return Promise.resolve(false);
+    // Read for this reply: one drawn since (a narrowing, an order, a Remove asked before the press) takes nothing of it.
+    const current = () => wanted() && state.collections.reply === reply;
     return readCards(ids).then(({ cards }) => {
-            if (!wanted()) return false;
+            if (!current()) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
             more.hidden = state.collections.shown >= listedIds(reply).length;
             return true;
         }, err => {
-            if (!wanted()) return false;
+            if (!current()) return false;
             more.hidden = false;
             say(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
             return false;
@@ -301,17 +301,19 @@ function showMore() {
 /** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
 const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
 
-/** What a collection open is asked: its id, the order chosen, and the cloud item it is narrowed to. */
-function openedAsked(id) {
-    const { order, among } = state.collections;
-    return `${openedPath(id)}&order=${order}${among ? `&among=${encodeURIComponent(JSON.stringify(among.source))}` : ''}`;
+/** What a collection open is asked: its id, the order chosen, its cloud, and the cloud item it is narrowed to. */
+function openedAsked(id, among) {
+    const narrowed = among ? `&among=${encodeURIComponent(JSON.stringify(among.source))}` : '';
+    return `${openedPath(id)}&order=${state.collections.order}&cloud=1${narrowed}`;
 }
 
 /** One collection open: its folders, then the photos added on their own a page at a time, `keep` of them at first (a page, or as many as were
- * shown before a Remove); narrowed to a cloud item, the photos holding it alone. Another collection opened is not narrowed. */
-export function openCollection(id, keep = PAGE) {
-    if (!state.collections.reply || state.collections.reply.id !== id) state.collections.among = null;
-    return ask(openedAsked(id), reply => {
+ * shown before a Remove); narrowed to a cloud item (`among`; the one drawn, for the collection open again), the photos
+ * holding it alone. Another collection opened is not narrowed. */
+export function openCollection(id, keep = PAGE, among = (state.collections.reply && state.collections.reply.id === id
+    ? state.collections.among : null)) {
+    return ask(openedAsked(id, among), reply => {
+        state.collections.among = among;
         heading(reply.name, reply);
         state.collections.shown = 0;
         if (!reply.ids.length && !reply.folders.length) say('Nothing in this collection yet.');

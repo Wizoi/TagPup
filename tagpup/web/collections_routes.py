@@ -6,7 +6,7 @@ to keep them for (this PC with no admin account) a route refuses with a sentence
 GET /api/collections (each counted, with its cover; `photos=1,2,3`, or `photos=` for none: the panel's light read,
 names and how many of those each keeps, nothing counted), GET /api/collections/photos?id= (a collection open:
 its ids, as the grid pages them through /api/library/cards, oldest first or `order=taken-desc` newest first, the people
-and tags on them (its cloud), and with `among` (a cloud item's source, JSON) the ids of those holding it, and `link`, its live public link's options and how many
+and tags on them with `cloud=1` (its cloud), and with `among` (a cloud item's source, JSON) the ids of those holding it, and `link`, its live public link's options and how many
 photos Update link would add, share_links.of_collection, or null: null too for anyone but this PC and an admin signed
 in who is not capped at the public door, auth.shares_publicly); POST create {name}, rename {id, name}, delete {id}, add and
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
@@ -69,7 +69,8 @@ def collection_photos():
     def opened():
         library, owner = state.require(), actor.login()
         reply = collections.opened(library, owner, _id(request.args.get("id")), withheld=state.withheld(),
-                                   order=request.args.get("order"), among=request.args.get("among"), cloud=True)
+                                   order=request.args.get("order"), among=request.args.get("among"),
+                                   cloud=request.args.get("cloud") == "1")
         link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if auth.shares_publicly() else None
         return dict(reply, link=link)
     return _answered(opened)
