@@ -1,7 +1,8 @@
 """The owner reviews the videos a gathering's senders sent (scenario C12; docs/plans/event-gathering.md, F8): a phone's
 HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
 into the holding area, never the event folder, and the import copies the original; a clip cut short is said once and
-not read again at every ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
+not read again at every ask; a moment's problem (no room, a temp another process holds, a file let go and sent again)
+is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
 the test's own (tests/test_gathered_files_imported_into_the_event_folder.AGathering).
 """
@@ -168,6 +169,54 @@ class AClipCutShort(HeldClips):
         self.assertEqual(held, again)
         self.assertEqual(1, read.call_count, "a file's problem is not read again at every ask")
         self.assertEqual([], self.made())
+
+
+class AMomentsProblem(HeldClips):
+
+    def test_no_room_is_said_and_the_next_ask_converts_once_there_is(self):
+        candidate = self.take_in(self.sent_clip("MVI_0101.MOV", camera(2)))
+        no_room = clip_convert.NO_ROOM.format(3, 1)
+        with mock.patch.object(clip_convert, "room_for", return_value=no_room):
+            first = self.ask(candidate, ".MOV")
+
+        self.assertEqual((held_clips.NOT_CONVERTED % no_room, None, False),
+                         (first.problem, first.playable, first.under_way))
+        later = self.ask(candidate, ".MOV")
+        self.assertIsNone(later.problem)
+        self.assertTrue(later.converted)
+
+    def test_a_temp_another_process_holds_is_said_once_and_tried_again_when_it_lets_go(self):
+        candidate = self.take_in(self.sent_clip("MVI_0102.MOV", camera(2)))
+        name = self.held_name(candidate)
+        os.makedirs(os.path.join(self.holding, holding.MADE), exist_ok=True)
+        temp = clip_convert.temp_of(holding.made_path(self.holding, name, holding.PLAYABLE))
+        with open(temp, "wb"):   # held open: Windows will not remove it, as another process's ffmpeg holds it
+            first = self.ask(candidate, ".MOV")
+
+        self.assertEqual(held_clips.CONVERTED_ELSEWHERE, first.problem, "said once, not wrapped in another sentence")
+        later = self.ask(candidate, ".MOV")
+        self.assertIsNone(later.problem)
+        self.assertTrue(later.converted)
+
+    def test_the_same_bytes_sent_again_after_a_release_are_shown_again(self):
+        path = self.sent_clip("VID_0103.mp4", MP4)
+        first = self.take_in(path)
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, first)))
+        gather_import.release(self.gather_path, [first])
+        self.assertEqual(held_clips.NOT_HELD, self.ask(first, ".mp4").problem)
+
+        another = gather.write(self.gather_path, lambda conn: gather.add_contributor(
+            conn, self.gathering, "Tamsin Verrall", "drop", gathered.AT))
+        with open(path, "rb") as handle:
+            taken = gather_import.take_in(self.gather_path, self.gathering, another, "drop", io.BytesIO(handle.read()),
+                                          "VID_0103.mp4", at=gathered.AT)
+        self.assertTrue(taken.ok, taken.message())
+        again = self.ask(taken.details["candidate"], ".mp4")
+
+        self.assertEqual(self.held_name(first), self.held_name(taken.details["candidate"]))
+        self.assertIsNone(again.problem)
+        self.assertEqual(holding.path_of(self.holding, self.held_name(first)), again.playable)
 
 
 class TwoAsksAtOnce(HeldClips):

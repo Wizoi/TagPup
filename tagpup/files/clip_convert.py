@@ -162,6 +162,12 @@ def claimed(temp):
         "the share did not answer" if state == "away" else (error.strerror or error))
 
 
+def the_files(problem):
+    """Is `problem`, convert's, the clip's own -- ffmpeg could not convert it (FAILED) -- which another conversion of the
+    same file finds again? Every other is the moment's: room, a share, a deadline, a stop, a start that failed."""
+    return problem.startswith(FAILED[:FAILED.index("%")])
+
+
 def deadline_for(size):
     """The time.monotonic() a conversion of a clip of `size` bytes is stopped at, whatever its progress: DEADLINE_FLOOR
     and a second for each READ_RATE bytes (a 10 GB clip, about three hours)."""

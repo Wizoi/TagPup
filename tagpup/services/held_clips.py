@@ -26,11 +26,13 @@ Both made files belong to the held file: kept in the holding area's `made/` besi
 folder, and removed with it (holding.remove, every release's and import's removal). Import copies the held file itself,
 never its converted copy: the original is what the library keeps.
 
-How it fails. A clip ffmpeg cannot read as a video (not one, or cut short before its index, as a phone clip whose upload
-stopped part way is) is said, the file's, and remembered in this process: it is not tried again at every ask. One cut
-short after its index gives the poster of what is there and plays as it is, to where it stops. A conversion that fails
-is said and remembered alike; a moment's problem (ffmpeg could not be started, a poster that took too long) is said and
-tried again at the next ask. A clip released while it is made has its ffmpeg stopped (holding.reading's stop:
+How it fails. Only a file's own problem is remembered in this process, so that it is not tried again at every ask: a
+clip ffmpeg cannot read as a video (not one, or cut short before its index, as a phone clip whose upload stopped part
+way is), one of which no frame decodes, and one ffmpeg cannot convert (clip_convert.the_files). One cut short after its
+index gives the poster of what is there and plays as it is, to where it stops. Every other problem is the moment's,
+said once and made again at the next ask: no room for the copy or its room unknown, the copy's temp held by another
+process or not begun, ffmpeg not started, stuck or past its deadline, a poster that took too long, the file no longer
+held (the same bytes may be sent again). A clip released while it is made has its ffmpeg stopped (holding.reading's stop:
 clip_convert kills its tree at its next progress line, a poster ends within its deadline), its release waiting for that,
 and nothing made of it kept. Interrupted part-way (the server closed, an update), what was made is whole or not there:
 the poster renamed into place whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed
@@ -56,6 +58,11 @@ MAKING_THREAD = "held clip"
 NOT_HELD = "This video is no longer held: it was imported or let go."
 CONVERTED_ELSEWHERE = "This video is being converted by another TagPup just now: ask again in a moment."
 NOT_CONVERTED = "This video could not be made playable: %s."
+
+
+def _not_converted(problem):
+    """NOT_CONVERTED of `problem`, a clause of clip_convert's, said once (its own full stop dropped)."""
+    return NOT_CONVERTED % problem.rstrip(".")
 NO_POSTER = "No picture of this video could be made: %s"
 
 
@@ -79,7 +86,7 @@ class _Making:
         self.media_type = None
         self.converted = False
         self.problem = None
-        self.again = False   # its problem is the moment's: the next ask makes it again
+        self.again = False   # its problem is the moment's: the next ask makes it again (the module)
 
     def kept(self):
         """Is what it made still there (not released since)? A problem the file's is kept as said."""
@@ -123,15 +130,15 @@ def _make(folder, name, extension, tools, making):
     """The making of `making`: the clip's streams read, its poster made, its playable answer found or converted."""
     try:
         with holding.reading(folder, name) as stop:
-            if stop is None:
-                making.problem = NOT_HELD
+            if stop is None:   # the same bytes may be held again: a later ask looks again
+                making.problem, making.again = NOT_HELD, True
                 return
             _made(folder, name, extension, tools, making, stop)
             if stop.is_set():   # released meanwhile: what it made is removed with it
                 making.poster = making.playable = making.media_type = None
                 making.problem, making.again = NOT_HELD, True
     except Exception as problem:   # told at the next ask, which makes it again
-        making.problem, making.again = NOT_CONVERTED % (getattr(problem, "strerror", None) or problem), True
+        making.problem, making.again = _not_converted(str(getattr(problem, "strerror", None) or problem)), True
 
 
 def _made(folder, name, extension, tools, making, stop):
@@ -162,41 +169,42 @@ def _made(folder, name, extension, tools, making, stop):
         problem = _converted(tools, source, copy, streams, stop)
         if problem:
             if not stop.is_set():
-                making.problem = NOT_CONVERTED % problem
+                making.problem, making.again = problem
             return
     making.playable, making.media_type, making.converted = copy, images.VIDEO_TYPES[holding.PLAYABLE], True
 
 
 def _converted(tools, source, copy, streams, stop):
-    """None once the clip at `source` is converted into `copy` and verified, else the problem: its turn waited for
-    (CONVERSIONS), stopped by `stop`."""
+    """None once the clip at `source` is converted into `copy` and verified, else (the sentence said, is it the
+    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files): its turn waited for (CONVERSIONS),
+    stopped by `stop`."""
     while not _turns.acquire(timeout=0.25):
         if stop.is_set():
-            return clip_convert.STOPPED
+            return _not_converted(clip_convert.STOPPED), True
     try:
         if stop.is_set():
-            return clip_convert.STOPPED
+            return _not_converted(clip_convert.STOPPED), True
         size = os.path.getsize(source)   # unbounded: the holding area, a folder of this PC's under the home
         room = clip_convert.room_for(source, size)
         if room:
-            return room
+            return _not_converted(room), True
         temp = clip_convert.temp_of(copy)
         claimed = clip_convert.claimed(temp)
         if claimed is False:
             # Not this process's (one making of a clip at a time): a crash's leftover, or another process converting it,
             # whose ffmpeg holds it open so that it cannot be removed.
             if clip_convert.removed(temp):
-                return CONVERTED_ELSEWHERE
+                return CONVERTED_ELSEWHERE, True
             claimed = clip_convert.claimed(temp)
         if claimed is not True:
-            return CONVERTED_ELSEWHERE if claimed is False else claimed
+            return (CONVERTED_ELSEWHERE, True) if claimed is False else (_not_converted(claimed), True)
         problem = clip_convert.convert(tools, source, temp, streams, stop=stop,
                                        deadline=clip_convert.deadline_for(size))
         if problem:
-            return problem
+            return _not_converted(problem), not clip_convert.the_files(problem)
         problem = clip_convert.verified(tools, source, streams, temp)
         if problem:
-            return problem + (clip_convert.removed(temp) or "")
+            return _not_converted(problem + (clip_convert.removed(temp) or "")), True
         holding.keep_made_file(temp, copy)
         return None
     finally:
