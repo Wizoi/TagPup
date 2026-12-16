@@ -153,7 +153,7 @@ function pickFromGoogle(panel, account) {
             replaceContent(panel.parts.after, tab ? null : buildElement('p', {}, ['The browser held the tab back: ',
                 buildElement('a', { text: "open Google's picker", attrs: { href: uri, target: '_blank', rel: 'noopener' } }), '.']));
             sayAdding(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.");
-            return askForPicks(panel, account.id, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
+            return askForPicks(panel, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
         }, err => {
             if (tab) tab.close();
             return refused(panel, err, "The server did not answer: Google's picker was not opened.");
@@ -161,24 +161,41 @@ function pickFromGoogle(panel, account) {
 }
 
 /**
- * Fetch again, read the gathering, and ask again after `wait` ms while the account's Google source still waits for the
- * picks, the panel is shown, the gathering not finished and `until` not passed.
+ * The gathering's one poller for Google's picks, shared by every press: it asks `/api/gather/fetch` (one fetch serves every
+ * source), reads the gathering, and asks again after `wait` ms while any google_picker source is `waiting` (Google has not
+ * finished the picks) or `fetching` (the job marks it so before it asks Google, and puts it back to waiting), the panel is
+ * shown, the gathering not finished and the latest press's `until` not passed. A press while it asks only moves `until`.
  */
-function askForPicks(panel, accountId, until, wait) {
+function askForPicks(panel, until, wait) {
+    panel.pickUntil = Math.max(panel.pickUntil, until);
+    panel.pickWait = wait;
+    if (panel.asking) {
+        panel.again = true;   // a press while it asks: its source may not be in the read under way
+        return Promise.resolve();
+    }
+    clearTimeout(panel.picking);
+    panel.asking = true;
     return send('/api/gather/fetch', { id: panel.gathering }).then(() => panel.hooks.reread()).then(() => {
+        panel.asking = false;
+        if (panel.again && current(panel)) {
+            panel.again = false;
+            return askForPicks(panel, 0, panel.pickWait);
+        }
         const shown = state.gather.gathering;
         if (!current(panel) || !shown || shown.finished_at) return;
-        const source = (shown.added || []).find(each => each.source === 'google_picker' && each.account_id === accountId);
-        if (!source || source.state !== 'waiting') return;
-        if (Date.now() + wait > until) {
+        const going = (shown.added || []).some(each => each.source === 'google_picker' && (each.state === 'waiting' || each.state === 'fetching'));
+        if (!going) return;
+        if (Date.now() + panel.pickWait > panel.pickUntil) {
             sayAdding(panel, "Google's picking time ran out: press Pick in Google Photos to pick again.", true);
             return;
         }
-        clearTimeout(panel.picking);
         panel.picking = setTimeout(() => {
-            if (current(panel)) askForPicks(panel, accountId, until, wait);
-        }, wait);
-    }, err => sayAdding(panel, failureSaid(err, 'The fetch did not start: press Fetch again once you have picked.'), true));
+            if (current(panel)) askForPicks(panel, 0, panel.pickWait);
+        }, panel.pickWait);
+    }, err => {
+        panel.asking = false;
+        sayAdding(panel, failureSaid(err, 'The fetch did not start: press Fetch again once you have picked.'), true);
+    });
 }
 
 function googlePart(panel, account) {
@@ -319,7 +336,7 @@ export function drawAdding(container, hooks) {
         return;
     }
     if (g.adding && g.adding.gathering === g.id && container.firstChild) return;
-    const panel = { gathering: g.id, hooks, choice: 'google', accounts: null, account: {}, busy: false, browsing: false,
+    const panel = { gathering: g.id, hooks, choice: 'google', accounts: null, account: {}, busy: false, picking: null, pickUntil: 0, pickWait: 5000, asking: false, again: false, browsing: false,
         browse: null, browseReads: 0, drop: { asked: false, read: false, link: null, made: null, problem: '', body: null }, parts: null };
     g.adding = panel;
     const tabs = CHOICES.map(([choice, text]) => {

@@ -218,6 +218,104 @@ describe("starting a gathering", () => {
     assert.equal(ctx.sent("/api/gather/fetch").length, 3, "still asked once the picks came in");
   });
 
+  test("the real job marks the source fetching before it puts it back to waiting: the asking goes on through it until the picks are done", async (t) => {
+    testClock(t);
+    const g = gatheringOf(4);
+    const google = (own) => ({ source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+      updated_at: "2026-12-16T00:00:00Z", ...own });
+    let fetches = 0;
+    const fake = server({ made: { 4: g }, instead: (url) => {
+      if (url.endsWith("/api/gather/google/session")) {
+        g.added = [google()];
+        return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+      }
+      if (url.endsWith("/api/gather/fetch")) {
+        fetches += 1;
+        // the read after a fetch: fetching (_begin), fetching again, then waiting (NOT_READY), then done once picked
+        g.added = [fetches <= 2 ? google({ state: "fetching" }) : fetches === 3 ? google() : google({ state: "done", fetched: 9 })];
+        return GATHER.fetch.reply;
+      }
+      return null;
+    } });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("Pick in Google Photos");
+    for (let n = 0; n < 4; n++) {
+      await advance(ctx.window, 5000);
+      await flush(ctx.window, 12);
+    }
+    assert.equal(ctx.sent("/api/gather/fetch").length, 4, "the asking stopped at a source that was fetching");
+    assert.match(ctx.document.querySelector(".gather-sources-part").textContent, /Done\. 9 taken in/);
+    await advance(ctx.window, 60000);
+    await flush(ctx.window, 12);
+    assert.equal(ctx.sent("/api/gather/fetch").length, 4, "still asked once the picks came in");
+  });
+
+  test("two Google accounts picked one after the other: one poller for the gathering, one fetch each time, until both are done or 30 minutes after the last press", async (t) => {
+    testClock(t);
+    const accounts = [...ACCOUNTS, { ...ACCOUNTS[0], id: 9, service_account_id: "g9", account_name: "ada.g@example.com", for_name: "Ada Warden" }];
+    const g = gatheringOf(4);
+    const google = (id, own) => ({ source: "google_picker", account_id: id, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+      updated_at: "2026-12-16T00:00:00Z", ...own });
+    let open = [], asked = 0;
+    const fake = server({ made: { 4: g }, accounts, instead: (url, body) => {
+      if (url.endsWith("/api/gather/google/session")) {
+        open = [...new Set([...open, body.account])];
+        g.added = open.map((id) => google(id));
+        return { success: true, session: `s-${body.account}`, picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 };
+      }
+      if (url.endsWith("/api/gather/fetch")) {   // the second account's picks come in first; the first account's never do
+        asked += 1;
+        g.added = open.map((id) => (id === 9 && asked >= 4 ? google(9, { state: "done", fetched: 4 }) : google(id)));
+        return GATHER.fetch.reply;
+      }
+      return null;
+    } });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("Pick in Google Photos");
+    await advance(ctx.window, 2000);
+    await flush(ctx.window, 12);
+    const select = ctx.field("Google account");
+    select.value = "9";
+    select.dispatchEvent(new ctx.window.Event("change"));
+    await flush(ctx.window, 4);
+    await ctx.press("Pick in Google Photos");
+    assert.equal(ctx.tabs.length, 2);
+    const before = ctx.sent("/api/gather/fetch").length;
+    await advance(ctx.window, 10000);
+    await flush(ctx.window, 20);
+    assert.ok(ctx.sent("/api/gather/fetch").length - before <= 3, `${ctx.sent("/api/gather/fetch").length - before} fetches in 10 s: a poller for each press`);
+    // twenty minutes on, still asking: the first press's 30 minutes are over at minute 30, the second's at minute 30 and a bit
+    await advance(ctx.window, 28 * 60 * 1000);
+    await flush(ctx.window, 12);
+    const late = ctx.sent("/api/gather/fetch").length;
+    await advance(ctx.window, 20000);
+    await flush(ctx.window, 12);
+    assert.ok(ctx.sent("/api/gather/fetch").length > late, "the second press's own 30 minutes were cut short by the first's");
+    await advance(ctx.window, 3 * 60 * 1000);
+    await flush(ctx.window, 12);
+    const over = ctx.sent("/api/gather/fetch").length;
+    await advance(ctx.window, 60000);
+    await flush(ctx.window, 12);
+    assert.equal(ctx.sent("/api/gather/fetch").length, over, "still asked after the time ran out");
+    assert.match(ctx.said(), /picking time ran out/);
+  });
+
+  test("Pick pressed while the last request is out opens no second tab", async (t) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const fake = server({ made: { 4: gatheringOf(4) },
+      instead: (url) => (url.endsWith("/api/gather/google/session")
+        ? held.then(() => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })) : null) });
+    const ctx = await page(t, fake, "?id=4");
+    click(ctx.window, ctx.button("Pick in Google Photos"));
+    click(ctx.window, ctx.button("Pick in Google Photos"));
+    await flush(ctx.window, 4);
+    assert.equal(ctx.tabs.length, 1, "a press while a request is out left a blank tab");
+    assert.equal(ctx.said(), "Wait for the last request to be answered.");
+    release();
+    await flush(ctx.window, 12);
+  });
+
   test("a gathering left before Google's session is answered closes the tab and fetches nothing", async (t) => {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
