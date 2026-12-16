@@ -32,7 +32,7 @@ import logging
 import os
 
 from tagpup.core import dates
-from tagpup.core.result import NotFound, Result, Unavailable
+from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
 from tagpup.services import connected_accounts, gather_duplicates, gather_import, https_json
 from tagpup.services.sources import google_picker, onedrive, takeout
@@ -53,6 +53,8 @@ GONE = "This source was removed."
 EXPIRED = "Google's download links ran out (they last an hour): pick the rest again in Google Photos."
 NOT_READY = "Google has not finished the picks yet: Fetch again in a moment."
 AWAY = "%s: Fetch again later."
+BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
+UNCHECKED = "candidates not yet checked for duplicates"
 
 
 class _SourceStopped(Exception):
@@ -61,6 +63,20 @@ class _SourceStopped(Exception):
     def __init__(self, said, state=store.STOPPED):
         super().__init__(said)
         self.said, self.state = said, state
+
+
+def _stopped_by(error):
+    """(state, sentence) of a source stopped by `error`, any Exception: the one guard of a fetch, so whatever stops one
+    source (or the check of unchecked candidates before them) stops it alone, said, and the rest are fetched. One no arm
+    names is logged with its trace and said as BROKE."""
+    if isinstance(error, _SourceStopped):
+        return error.state, error.said
+    if isinstance(error, Unavailable):
+        return store.STOPPED, AWAY % error
+    if isinstance(error, (connected_accounts.NotUsable, Refused)):
+        return store.STOPPED, str(error)
+    logger.error("A gathering's fetch stopped: %s", type(error).__name__, exc_info=error)
+    return store.STOPPED, BROKE
 
 
 def gather_path_of(data_folder):
@@ -118,7 +134,10 @@ def fetch(library, data_folder, gathering_id, stopping):
     zone = row[5]
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
-        settle_unsettled(library, gather_path, gathering_id, zone, reader)
+        try:
+            settle_unsettled(library, gather_path, gathering_id, zone, reader)
+        except Exception as e:   # the library away: each is checked by the next fetch; the sources go on
+            result.fail(UNCHECKED, _stopped_by(e)[1])
         added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
         for source, account_id in added:
             if stopping():
@@ -156,7 +175,9 @@ class _Run:
         return cursor
 
     def go(self):
-        """Fetch the source from where its cursor says: False when it is done or gone, nothing fetched."""
+        """Fetch the source from where its cursor says: False when it is done or gone, nothing fetched. Whatever stops
+        it stops it alone (_stopped_by), its state and sentence kept in its row unless it was removed or started over
+        meanwhile; the next source goes on."""
         cursor = gather.write(self.gather_path, self._begin)
         if cursor is None:
             return False
@@ -166,17 +187,11 @@ class _Run:
                 self._takeout()
             else:
                 self._pages()
-            self.keep(state=store.DONE, said=None)
-        except _SourceStopped as stop:
-            self.cursor.update(state=stop.state, said=stop.said)
-            if stop.said != GONE:
-                with contextlib.suppress(_SourceStopped):
-                    self.keep()
-        except Unavailable as e:
-            self.cursor.update(state=store.STOPPED, said=AWAY % e)
-            self.keep()
-        except connected_accounts.NotUsable as e:
-            self.cursor.update(state=store.STOPPED, said=str(e))
+            state, said = store.DONE, None
+        except Exception as e:
+            state, said = _stopped_by(e)
+        self.cursor.update(state=state, said=said)
+        with contextlib.suppress(_SourceStopped):   # removed, or started over: its row is not this run's to write
             self.keep()
         return True
 

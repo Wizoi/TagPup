@@ -22,6 +22,21 @@ TIMEOUT = 15.0
 MOST_BYTES = 1 << 20
 
 
+class _Body:
+    """An answer's bytes as `download`'s `take` reads them: the service stopping mid-answer (a short body, a reset, a
+    timeout) is Unavailable, told apart from what `take` itself raises (a disk that is full)."""
+
+    def __init__(self, reply, host):
+        self._reply, self._host = reply, host
+
+    def read(self, size=-1):
+        try:
+            return self._reply.read(size)
+        except (OSError, http.client.HTTPException) as e:
+            said = "%s stopped answering part way through a file (%s)" % (self._host, type(e).__name__)
+        raise Unavailable(said)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect not followed: urllib answers its 3xx as an HTTPError, its status the caller's to read."""
 
@@ -67,7 +82,8 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT):
 def download(url, take, bearer=None, timeout=TIMEOUT * 4):
     """GET `url` and hand the open answer, a stream of its bytes, to `take(stream)` when the service answers 200: (200,
     what `take` returned); any other status (a 4xx, a redirect not followed) is (status, None), its body unread.
-    Unavailable as `ask`'s: not https, no answer, cut mid-answer, 5xx. What `take` raises goes on."""
+    Unavailable as `ask`'s: not https, no answer, 5xx, or cut mid-answer, also while `take` reads (_Body). What `take`
+    raises of its own goes on."""
     host = urllib.parse.urlsplit(url).netloc
     if not url.startswith("https://"):
         raise Unavailable("%s is not asked: only https" % host)
@@ -78,7 +94,7 @@ def download(url, take, bearer=None, timeout=TIMEOUT * 4):
             if reply.status != 200:
                 return reply.status, None
             try:
-                return 200, take(reply)
+                return 200, take(_Body(reply, host))
             except BaseException as e:
                 taking.append(e)
                 raise

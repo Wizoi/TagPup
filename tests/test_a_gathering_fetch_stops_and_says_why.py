@@ -1,0 +1,236 @@
+"""A gathering's fetch meets a service that fails, and each source stops alone with a sentence (Integration, I40;
+docs/plans/event-gathering.md, F5): a download cut off part way through a file stops its source for Fetch again while
+the next source is fetched; a photo whose Date Taken is no date ("0000:00:00 00:00:00") is dated by the service; the
+library away while a cut-off fetch's candidates are checked is said and the sources go on; a source removed while its
+service is away is not written over; an error no one foresaw stops its own source alone.
+
+The downloads go through the real https_json.download, the far end faked at its opener (FakeService): each file
+answered 200, or what a test scripts for one URL (a status, a redirect, a cut mid-file, the network gone). The listings
+and the sign-in flow are faked as in tests/test_a_gathering_fetched_reviewed_and_imported (Services). A library in a
+home of its own, Flask's test client; the fetch runs on the job's own thread, waited for. Fictional names; the hosts are
+the services' public download hosts, the only ones a token may go to.
+"""
+import collections
+import email.message
+import http.client
+import io
+import os
+import sys
+import unittest
+import urllib.error
+import urllib.parse
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_a_gathering_fetched_reviewed_and_imported import AGathering, exif_jpeg, jpeg  # noqa: E402
+
+from tagpup.core.result import Unavailable  # noqa: E402
+from tagpup.files import holding  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
+from tagpup.store import gather  # noqa: E402
+
+REAL_DOWNLOAD = https_json.download
+GOOGLE_FILES = "https://lh3.googleusercontent.com/"
+ONEDRIVE_FILES = "https://harbour.files.1drv.com/"
+
+
+class Cut:
+    """An answer of 200 whose body stops half way with `error`."""
+
+    def __init__(self, error):
+        self.error = error
+
+
+class _Reply:
+    def __init__(self, data, error=None):
+        self.status, self._data, self._error, self._read = 200, data, error, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, size=-1):
+        if self._error is not None:
+            if self._read:
+                raise self._error
+            self._read = True
+            return self._data[:len(self._data) // 2]
+        piece, self._data = (self._data, b"") if size < 0 else (self._data[:size], self._data[size:])
+        return piece
+
+
+class FakeService:
+    """The far end of https_json's opener: each file of `services` answered 200, unless `script[url]` holds what that
+    URL answers next: a status (int), ("moved", status, location), a Cut, an exception raised at once (the network
+    gone), or a function called first whose return is one of those. Each request kept as (host, its Authorization)."""
+
+    def __init__(self, services):
+        self.services, self.script, self.asked = services, collections.defaultdict(list), []
+
+    def open(self, request, timeout=None):
+        url = request.full_url
+        self.asked.append((urllib.parse.urlsplit(url).netloc, request.get_header("Authorization")))
+        base = url[:-2] if url.endswith("=d") else url
+        answer = self.script[base].pop(0) if self.script[base] else None
+        if callable(answer):
+            answer = answer()
+        if answer is None:
+            return _Reply(self.services.files[base])
+        if isinstance(answer, Cut):
+            return _Reply(self.services.files[base], answer.error)
+        if isinstance(answer, BaseException):
+            raise answer
+        headers = email.message.Message()
+        if isinstance(answer, tuple):
+            _moved, answer, location = answer
+            headers["Location"] = location
+        raise urllib.error.HTTPError(url, answer, "answered", headers, io.BytesIO(b"{}"))
+
+
+class RealDownloads(AGathering):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(https_json, "download", REAL_DOWNLOAD))
+        self.far = FakeService(self.services)
+        self.enterContext(mock.patch.object(https_json, "_OPENER", self.far))
+        self.google = self.connect("google", "g-1", "wren@example.org")
+        self.onedrive = self.connect("microsoft", "m-1", "wren@example.org")
+
+    def pick(self, n, data=None, taken=None):
+        url = GOOGLE_FILES + "pick-%d" % n
+        self.services.files[url] = data or jpeg(self.sent, "p%d.jpg" % n, (40 + 50 * n, 90, 200 - 30 * n))
+        self.services.picked.append(("pick-%d" % n, "IMG_%04d.jpg" % n, url, taken or "2026-11-22T1%d:00:00.000Z" % n))
+        return url
+
+    def file(self, n):
+        url = ONEDRIVE_FILES + "od-%d" % n
+        self.services.files[url] = jpeg(self.sent, "o%d.jpg" % n, (200 - 40 * n, 30, 60 + 40 * n))
+        self.services.folder.append(("od-%d" % n, "IMG_01%02d.jpg" % n, url, "2026-11-22T12:%02d:00Z" % n))
+        return url
+
+    def add_both(self):
+        with mock.patch.object(fetch_job.Fetcher, "ask"):   # added, then fetched in one run, the Picker's first
+            self.add_picker(self.google)
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+
+    def states(self):
+        return {s["source"]: (s["state"], s["said"]) for s in self.added()}
+
+    def names(self):
+        return sorted(c["original_name"] for c in self.queue())
+
+    def unsettled(self):
+        return gather.read(gather.file_in(self.home.data), lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM candidates WHERE signature IS NULL").fetchone()[0])
+
+
+class ADownloadCutOffPartWay(RealDownloads):
+
+    def test_its_source_stops_for_fetch_again_and_the_next_source_is_fetched(self):
+        first = self.pick(0)
+        self.pick(1)
+        self.file(0)
+        self.far.script[first] = [Cut(http.client.IncompleteRead(b"half"))]
+        self.add_both()
+        state, said = self.states()["google_picker"]
+        self.assertEqual("stopped", state)
+        self.assertIn("Fetch again later", said)
+        self.assertEqual(("done", None), self.states()["onedrive"])
+        self.assertEqual(["IMG_0100.jpg"], self.names())
+        parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
+        self.assertEqual([], os.listdir(parts), "nothing half held")
+
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0100.jpg"], self.names())
+
+    def test_a_reset_or_a_timeout_part_way_is_the_service_away_and_a_full_disk_is_not(self):
+        url = self.pick(0)
+        for error in (http.client.IncompleteRead(b"half"), ConnectionResetError(10054, "reset"), TimeoutError("late")):
+            self.far.script[url] = [Cut(error)]
+            with self.assertRaises(Unavailable, msg=type(error).__name__):
+                REAL_DOWNLOAD(url, lambda stream: stream.read(1 << 16) + stream.read(1 << 16))
+
+        def full(stream):
+            stream.read(16)
+            raise OSError(28, "No space left on device")
+        with self.assertRaises(OSError) as raised:
+            REAL_DOWNLOAD(url, full)
+        self.assertEqual(28, raised.exception.errno, "what the taking raises of its own goes on")
+
+
+class APickedPhotoWhoseDateIsNoDate(RealDownloads):
+
+    def test_it_is_dated_by_the_service_and_the_fetch_goes_on(self):
+        self.pick(0, exif_jpeg(30, "0000:00:00 00:00:00"), "2026-11-22T10:00:00.000Z")
+        self.pick(1, exif_jpeg(90, "2026:02:30 10:00:00"), "2026-11-22T11:00:00.000Z")
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["google_picker"])
+        self.assertEqual(["2026-11-22T10:00:00Z", "2026-11-22T11:00:00Z"], sorted(c["taken_at"] for c in self.queue()))
+        self.assertEqual(0, self.unsettled())
+
+
+class TheLibraryAwayWhileACutOffFetchIsChecked(RealDownloads):
+
+    def test_the_fetch_says_so_goes_on_and_checks_them_next_time(self):
+        self.pick(0)
+        with mock.patch.object(gather_fetch, "arrive", side_effect=KeyboardInterrupt), \
+                mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.add_picker(self.google)
+            with self.assertRaises(KeyboardInterrupt):   # the process killed between the arrival and its check
+                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        self.assertEqual(1, self.unsettled())
+        away = Unavailable("The library cannot be read just now")
+        with mock.patch.object(gather_duplicates, "in_library", side_effect=away):
+            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        self.assertEqual([gather_fetch.UNCHECKED], [what for what, _why in result.errors])
+        self.assertIn("cannot be read", result.errors[0][1])
+        self.assertEqual("done", self.states()["google_picker"][0], "the source went on: its item was taken in")
+        self.assertEqual(1, self.unsettled())
+
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(0, self.unsettled())
+
+
+class ASourceRemovedWhileItsServiceIsAway(RealDownloads):
+
+    def test_nothing_is_written_for_it_and_the_next_source_is_fetched(self):
+        first = self.pick(0)
+        self.file(0)
+
+        def removed_then_away():
+            gatherings.remove_source(self.vl.library, self.home.data, self.gathering, "google_picker", self.google)
+            return urllib.error.URLError("no route to host")
+        self.far.script[first] = [removed_then_away]
+        self.add_both()
+        self.assertEqual({"onedrive": ("done", None)}, self.states())
+        self.assertEqual(["IMG_0100.jpg"], self.names())
+
+
+class AnErrorNoOneForesaw(RealDownloads):
+
+    def test_it_stops_its_own_source_said_and_the_next_is_fetched(self):
+        self.pick(0)
+        self.file(0)
+        real, calls = gather_fetch.arrive, []
+
+        def broken(*args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise LookupError("unforeseen")
+            return real(*args)
+        with mock.patch.object(gather_fetch, "arrive", broken), self.assertLogs(gather_fetch.logger, "ERROR"):
+            self.add_both()
+        self.assertEqual({"google_picker": ("stopped", gather_fetch.BROKE), "onedrive": ("done", None)}, self.states())
+
+
+if __name__ == "__main__":
+    unittest.main()
