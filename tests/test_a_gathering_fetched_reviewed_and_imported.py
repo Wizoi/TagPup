@@ -56,7 +56,7 @@ class Services(FakeServices):
         self.files[url] = data
         (self.picked if where == "picker" else self.folder).append((remote_id, name, url, taken))
 
-    def ask(self, url, form=None, bearer=None, timeout=None):
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
         if url.startswith(google_picker.MEDIA_ITEMS):
             self.listed_with.append(bearer)
             if self.tokens.get(bearer, ("",))[0] != "google":
@@ -76,7 +76,7 @@ class Services(FakeServices):
                                     "@microsoft.graph.downloadUrl": url} for remote_id, name, url, taken in self.folder]}
         return super().ask(url, form, bearer, timeout)
 
-    def download(self, url, take, bearer=None, timeout=None):
+    def download(self, url, take, bearer=None, timeout=None, hosts=None):
         base = url[:-2] if url.endswith("=d") else url
         self.downloads.append(base)
         return 200, take(io.BytesIO(self.files[base]))
@@ -211,7 +211,7 @@ class ATokenExpiresMidFetch(AGathering):
         self.enterContext(mock.patch.object(connected_accounts.time, "time", lambda: real() + later[0]))
         original = https_json.download
 
-        def expiring(url, take, bearer=None, timeout=None):
+        def expiring(url, take, bearer=None, timeout=None, hosts=None):
             answer = original(url, take, bearer)
             later[0] = 7200.0   # the hour of the first token is past after the first item
             return answer

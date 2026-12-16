@@ -19,6 +19,10 @@ MEDIA_ITEMS = "https://photospicker.googleapis.com/v1/mediaItems"
 PAGE = 100
 #: The service, as a sentence names it.
 NAME = "Google"
+#: The Picker's own host: its listing is asked there with the account's token.
+PICKER_HOST = "photospicker.googleapis.com"
+#: The hosts of a picked item's bytes: its baseUrl's, and any it redirects to.
+FILE_HOSTS = ".googleusercontent.com"
 #: A listing's 400 while the person has not finished picking: Google's `error.status` then.
 NOT_PICKED_YET = "FAILED_PRECONDITION"
 
@@ -49,6 +53,16 @@ def not_picked_yet(answer):
     refusing the session (an unknown or expired one)?"""
     error = (answer or {}).get("error")
     return isinstance(error, dict) and error.get("status") == NOT_PICKED_YET
+
+
+def takes_token(host):
+    """May the account's token be sent to `host`? The Picker's and the items' own hosts only, whatever a listing names."""
+    return host == PICKER_HOST or serves_files(host)
+
+
+def serves_files(host):
+    """Is `host` one an item's bytes are downloaded from (or redirected to)?"""
+    return host.endswith(FILE_HOSTS)
 
 
 def _instant(value):

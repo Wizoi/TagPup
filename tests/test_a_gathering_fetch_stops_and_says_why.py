@@ -6,7 +6,7 @@ service is away is not written over; an error no one foresaw stops its own sourc
 said for what it means: a 429 or a 5xx is later, a 401 is sign in again, Google's 403 is its links run out, an item gone
 at the service is tried again by Fetch again (never "done" without it); Google's 400 is "not finished picking" only as
 Google says so; a OneDrive folder is fetched over its second page, and a next page's link that ran out lists the folder
-again from its start.
+again from its start. The token goes only to the service's own hosts: a redirect is followed only to them.
 
 The downloads go through the real https_json.download, the far end faked at its opener (FakeService): each file
 answered 200, or what a test scripts for one URL (a status, a redirect, a cut mid-file, the network gone). The listings
@@ -280,6 +280,32 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.wait()
         self.assertEqual(("done", None), self.states()["onedrive"])
         self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names())
+
+
+class TheTokenGoesOnlyToTheServicesOwnHosts(RealDownloads):
+
+    def test_a_redirect_is_followed_to_googles_file_host_and_not_elsewhere(self):
+        moved, away = self.pick(0), self.pick(1)
+        self.services.files[GOOGLE_FILES + "moved"] = self.services.files[moved]
+        self.far.script[moved] = [("moved", 302, GOOGLE_FILES + "moved")]
+        self.far.script[away] = [("moved", 302, "https://files.example.org/elsewhere")]
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 1), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg"], self.names())
+        self.assertNotIn("files.example.org", {host for host, _token in self.far.asked}, "never followed")
+        self.assertTrue(all(token for host, token in self.far.asked), "the token sent to Google's own hosts")
+
+    def test_an_item_named_on_another_host_is_refused_and_nothing_sent(self):
+        self.services.files["https://files.example.org/pick-9"] = jpeg(self.sent, "x.jpg", (9, 9, 9))
+        self.services.picked.append(("pick-9", "IMG_0009.jpg", "https://files.example.org/pick-9",
+                                     "2026-11-22T10:00:00.000Z"))
+        self.add_picker(self.google)
+        self.wait()
+        state, said = self.states()["google_picker"]
+        self.assertEqual("stopped", state)
+        self.assertEqual(https_json.NOT_ITS_OWN % "files.example.org", said)
+        self.assertEqual([], self.far.asked, "nothing asked of it, no token sent")
 
 
 class AListingTheServiceAnswersOtherwise(RealDownloads):

@@ -257,7 +257,8 @@ class _Run:
         missed, listed_again = 0, False
         while True:
             self._still()
-            status, answer = https_json.ask(lister.page_url(where, self.cursor.get("page")), bearer=self._token())
+            status, answer = https_json.ask(lister.page_url(where, self.cursor.get("page")), bearer=self._token(),
+                                            hosts=lister.takes_token)
             if status == 400 and self.source == "google_picker":
                 if google_picker.not_picked_yet(answer):
                     raise _SourceStopped(NOT_READY, store.WAITING)
@@ -279,7 +280,8 @@ class _Run:
                     continue
                 bearer = self._token() if self.source == "google_picker" else None
                 status, _taken = https_json.download(
-                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=bearer)
+                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=bearer,
+                    hosts=lister.serves_files)
                 if status in (403, 404) and self.source == "google_picker":
                     raise _SourceStopped(EXPIRED)
                 if status != 200:

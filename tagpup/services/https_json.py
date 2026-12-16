@@ -4,7 +4,9 @@ Google" (tagpup.web.identity.oidc) and the connected accounts (tagpup.services.c
 (tagpup.services.gather_fetch), faked here too.
 
 Only https is asked, and a redirect is never followed (a token or a form is sent only where the caller named, a
-3xx answered as its status); an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
+3xx answered as its status), but a download's to one of the `hosts` the caller names (a service's own, given by its
+source: tagpup.services.sources), the token sent again there; given `hosts`, a request to any other host is Refused,
+nothing sent; an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
 endpoint says `invalid_grant` there); a service that does not answer, is cut mid-answer or answers 5xx is Unavailable,
 never a 500. What a status means is the caller's. Nothing here logs a form, a token or an answer.
 """
@@ -14,12 +16,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from tagpup.core.result import Unavailable
+from tagpup.core.result import Refused, Unavailable
 
 #: The most a request may take, in seconds, unless the caller says.
 TIMEOUT = 15.0
 #: The most of an answer read.
 MOST_BYTES = 1 << 20
+#: A redirect's statuses, and the most of them a download follows.
+REDIRECTS, MOST_HOPS = (301, 302, 303, 307, 308), 5
+NOT_ITS_OWN = "%s is not one of the service's own hosts: nothing was sent there."
+
+
+def _allowed(url, hosts):
+    """Refused when `hosts` (a function of a host name: is it the service's own?) is given and `url`'s host is not one."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if hosts is not None and not hosts(host.lower()):
+        raise Refused(NOT_ITS_OWN % host)
 
 
 class _Body:
@@ -47,13 +59,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect())
 
 
-def ask(url, form=None, bearer=None, timeout=TIMEOUT):
+def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None):
     """(HTTP status, the JSON object answered, or None when the answer is not one or is past MOST_BYTES): `form`
     POSTed when given, `bearer` sent as the access token when given. Unavailable when `url` is not https, or the
-    service does not answer, is cut mid-answer, or answers 5xx."""
+    service does not answer, is cut mid-answer, or answers 5xx; Refused, nothing sent, for a host not of `hosts`."""
     host = urllib.parse.urlsplit(url).netloc
     if not url.startswith("https://"):
         raise Unavailable("%s is not asked: only https" % host)
+    _allowed(url, hosts)
     headers = {"Accept": "application/json"}
     if bearer is not None:
         headers["Authorization"] = "Bearer " + bearer
@@ -79,11 +92,27 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT):
     return status, answer if isinstance(answer, dict) else None
 
 
-def download(url, take, bearer=None, timeout=TIMEOUT * 4):
+def download(url, take, bearer=None, timeout=TIMEOUT * 4, hosts=None):
     """GET `url` and hand the open answer, a stream of its bytes, to `take(stream)` when the service answers 200: (200,
-    what `take` returned); any other status (a 4xx, a redirect not followed) is (status, None), its body unread.
-    Unavailable as `ask`'s: not https, no answer, 5xx, or cut mid-answer, also while `take` reads (_Body). What `take`
-    raises of its own goes on."""
+    what `take` returned); any other status (a 4xx, a redirect not followed) is (status, None), its body unread. A
+    redirect to an https address of `hosts` is followed (at most MOST_HOPS), `bearer` sent again there; one elsewhere,
+    or with no `hosts`, is not. Unavailable as `ask`'s: not https, no answer, 5xx, or cut mid-answer, also while `take`
+    reads (_Body); Refused, nothing sent, for `url` not of `hosts`. What `take` raises of its own goes on."""
+    _allowed(url, hosts)
+    for _hop in range(MOST_HOPS):
+        status, taken, moved = _download_once(url, take, bearer, timeout)
+        if moved is None or hosts is None or not moved.startswith("https://"):
+            return status, taken
+        try:
+            _allowed(moved, hosts)
+        except Refused:
+            return status, None
+        url = moved
+    return status, None
+
+
+def _download_once(url, take, bearer, timeout):
+    """download's one request: (status, what `take` returned, the address a redirect names or None)."""
     host = urllib.parse.urlsplit(url).netloc
     if not url.startswith("https://"):
         raise Unavailable("%s is not asked: only https" % host)
@@ -92,9 +121,9 @@ def download(url, take, bearer=None, timeout=TIMEOUT * 4):
     try:
         with _OPENER.open(urllib.request.Request(url, headers=headers), timeout=timeout) as reply:
             if reply.status != 200:
-                return reply.status, None
+                return reply.status, None, None
             try:
-                return 200, take(_Body(reply, host))
+                return 200, take(_Body(reply, host)), None
             except BaseException as e:
                 taking.append(e)
                 raise
@@ -102,7 +131,8 @@ def download(url, take, bearer=None, timeout=TIMEOUT * 4):
         e.close()
         if e.code >= 500:
             raise Unavailable("%s answered %d" % (host, e.code)) from None
-        return e.code, None
+        moved = e.headers.get("Location") if e.code in REDIRECTS and e.headers is not None else None
+        return e.code, None, urllib.parse.urljoin(url, moved) if moved else None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         if taking and taking[0] is e:
             raise
