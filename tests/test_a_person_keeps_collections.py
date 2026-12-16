@@ -194,10 +194,11 @@ class APersonKeepsCollections(Collections):
                          "a photo item the folder holds too is there through the folder: Remove is the folder's")
         asked = ",".join(str(self.ids[n]) for n in ("Shore/Rocks/gull.jpg", "Shore/dune.jpg", "Garden/rose.jpg"))
         listed, held = self.get(self.wren)[1]["collections"], self.get(self.wren, photos=asked)[1]["collections"]
-        self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])],
-                         [(c["count"], h["holding"], c["cover"]["id"]) for c, h in zip(listed, held)],
-                         "a photo item under the folder counted once; a selected photo held through the folder")
-        self.assertEqual([{"id", "name", "holding", "favorites"}], [set(h) for h in held],
+        self.assertEqual([(3, 2, 2, self.ids["Shore/pier.jpg"])],
+                         [(c["count"], h["holding"], h["in_folders"], c["cover"]["id"]) for c, h in zip(listed, held)],
+                         "a photo item under the folder counted once; a selected photo held through the folder, and "
+                         "said to be: a photo's Remove would leave it in")
+        self.assertEqual([{"id", "name", "holding", "in_folders", "favorites"}], [set(h) for h in held],
                          "the panel's light read: nothing counted, no cover")
         self.assertEqual([(shore, 0)], [(h["id"], h["holding"]) for h in self.get(self.wren, photos="")[1]["collections"]],
                          "the panel with nothing selected: the names alone")

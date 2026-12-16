@@ -239,8 +239,13 @@ def _kept(conn, items, selected):
     """The ids of `selected` -- {photo id: (path, taken)} -- a collection holds: as a photo item, or under a folder
     item's path. Nothing counted, no cover read."""
     kept = {photo_id for kind, photo_id, _folder in items if kind == store.PHOTO}
+    return {photo_id for photo_id in selected if photo_id in kept} | _in_folders(conn, items, selected)
+
+
+def _in_folders(conn, items, selected):
+    """The ids of `selected` a collection holds under a folder item's path: taking them out as photos leaves them in."""
     within = _within([native for _item, native in _folder_items(conn, items) if native])
-    return {photo_id for photo_id, (path, _taken) in selected.items() if photo_id in kept or within(path)}
+    return {photo_id for photo_id, (path, _taken) in selected.items() if within(path)}
 
 
 def _selected(conn, photo_ids):
@@ -376,9 +381,9 @@ def listed(library, owner, holding=None, withheld=None):
     [{id, name, count, cover, owner: its owner's name, role: 'view' or 'add'}]}: the asker's own collections in this
     library, by name, and those others share with them ("Shared with me"), by name, each counted without reading every
     photo of its folders (_summary). Given `holding`, photo ids (the panel's selection, none for none), the light read
-    instead: [{id, name, holding: how many of them it keeps, as photo items or under a folder item, favorites}], nothing
-    counted and no cover read, and `shared` only those they may add to, each with `owner` and `holding`. Nothing kept is
-    none. Each own one says whether it is the asker's Favorites (`favorites`), listed first."""
+    instead: [{id, name, holding: how many of them it keeps, as photo items or under a folder item, in_folders: how many
+    of those under a folder item (a photo's Remove leaves them in), favorites}], nothing counted and no cover read, and
+    `shared` only those they may add to, each with `owner`, `holding` and `in_folders`. Nothing kept is none. Each own one says whether it is the asker's Favorites (`favorites`), listed first."""
     owner, key = owner_of(owner), library.file_key
 
     def read(cursor):
@@ -399,11 +404,14 @@ def listed(library, owner, holding=None, withheld=None):
     if holding is not None:
         def held(conn):
             selected = _selected(conn, holding)
-            return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id in every}
+            return {collection_id: {"holding": len(_kept(conn, items[collection_id], selected)),
+                                    "in_folders": len(_in_folders(conn, items[collection_id], selected))}
+                    for collection_id in every}
         each = _reading(library, withheld, held) if holding else {}
-        return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
+        none = {"holding": 0, "in_folders": 0}
+        return {"collections": [{"id": collection_id, "name": name, **each.get(collection_id, none),
                                  "favorites": collection_id == favorites} for collection_id, name in rows],
-                "shared": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
+                "shared": [{"id": collection_id, "name": name, **each.get(collection_id, none),
                             "owner": _name_of(names, keeper)} for collection_id, name, keeper, _role in shared]}
     each = _reading(library, withheld, lambda conn: {
         collection_id: _summary(conn, items[collection_id]) for collection_id in every})

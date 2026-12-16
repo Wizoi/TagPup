@@ -126,11 +126,17 @@ describe("Favorites, the desktop's heart", () => {
     assert.equal(button.getAttribute("aria-pressed"), "false");
   });
 
-  test("beside the open photo's heart: Add to collection, once however fast the clicks, and the photo's own menu", async (t) => {
+  test("beside the open photo's heart: Add to collection, a checklist once however fast the clicks, and the photo's own menu", async (t) => {
     const ctx = await view(t);
-    ctx.server.first(/\/api\/collections\?photos=/, { collections: [{ id: 4, name: "Holiday card", holding: 0 }], shared: [] });
+    ctx.server.first(/\/api\/collections\?photos=/, { collections: [{ id: 4, name: "Holiday card", holding: 0, in_folders: 0 },
+      { id: 5, name: "Lake", holding: 1, in_folders: 0 }], shared: [] });
     ctx.server.first("/api/collections/add", { added: 1 });
-    const asked = answerDialogs(ctx, "4");
+    ctx.server.first("/api/collections/remove", { removed: 1 });
+    const asked = answerDialogs(ctx, (question) => {
+      question.tick("4");
+      question.tick("5");
+      return "save";
+    });
     await ctx.module("photo.js").openLibraryPhoto(12);
     await ctx.settle(60);
     const add = ctx.document.getElementById("btn-photo-collect");
@@ -139,8 +145,10 @@ describe("Favorites, the desktop's heart", () => {
     click(ctx.window, add);
     await ctx.settle(60);
     assert.equal(asked.asked.length, 1, "two clicks asked twice");
-    assert.deepEqual(ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body), [{ id: 4, photos: [12] }]);
-    assert.equal(ctx.status(), "Added 1 to Holiday card.");
+    assert.deepEqual(asked.asked[0].checks, [["4", "Holiday card", false, false], ["5", "Lake", true, false]]);
+    assert.deepEqual(ctx.server.calls.filter((call) => /\/api\/collections\/(add|remove)/.test(call.url)).map((call) => call.body),
+      [{ id: 4, photos: [12] }, { id: 5, photos: [12] }]);
+    assert.equal(ctx.status(), "Added to Holiday card. Removed from Lake.");
     const menu = ctx.document.querySelector("#photo-menu-slot .photo-menu-button");
     assert.ok(menu, "the open photo has no menu of its own");
     click(ctx.window, menu);

@@ -1208,6 +1208,10 @@ export function answerDialogs(ctx, answer) {
       text: overlay.querySelector(".page-question-text")?.textContent ?? "",
       choices: buttons.filter((b) => b.dataset.choice !== undefined).map((b) => [b.dataset.choice, b.textContent]),
       person: overlay.classList.contains("person-choice"),
+      // A checklist's boxes (collections-calls.js collectionsAsked): [value, words, ticked, held], and a tick as a click.
+      checks: [...overlay.querySelectorAll("input[type=checkbox]")].map((box) =>
+        [box.value, box.closest("label")?.querySelector("span")?.textContent ?? "", box.checked, box.disabled]),
+      tick: (value) => click(window, overlay.querySelector(`input[type=checkbox][value="${value}"]`)),
     };
     question.message = [question.title, question.text].filter(Boolean).join("\n\n");
     const said = typeof answers.answer === "function" ? answers.answer(question) : answers.answer;

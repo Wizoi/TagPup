@@ -239,45 +239,98 @@ describe("The phone's add sheet", () => {
     await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
     assert.deepEqual(shown(ctx), ["photo"]);
     ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
+    ctx.removes = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/remove")).map((call) => call.body);
     ctx.toasts = () => [...el(ctx, "edit-toasts").children].map((toast) => toast.textContent);
     return ctx;
   }
 
-  test("rapid taps on Add to... ask once and add the photo once, saying the server's count", async (t) => {
-    const ctx = await onPhoto(t, (question) => (question.title === "Add to a collection" ? "2" : null));
+  const CHOICES = [["new", "New collection"], ["cancel", "Cancel"], ["save", "Save"]];
+
+  test("rapid taps on Add to... ask once: its collections ticked as they hold the photo, a tick adds it and an untick takes it out", async (t) => {
+    const ctx = await onPhoto(t, (question) => {
+      if (question.title !== "Collections") return null;
+      question.tick("2");
+      question.tick("1");
+      return "save";
+    });
+    ctx.server.first("/api/collections/add", { added: 1 });
     for (let n = 0; n < 4; n++) click(ctx.window, el(ctx, "photo-collect"));
     await settle(ctx);
-    const asked = ctx.dialogs.asked.filter((q) => q.title === "Add to a collection");
+    const asked = ctx.dialogs.asked.filter((q) => q.title === "Collections");
     assert.equal(asked.length, 1);
-    assert.deepEqual(asked[0].choices, [["1", "Harbour summer (has it)"], ["2", "Kite days"], ["new", "New collection"], ["cancel", "Cancel"]]);
+    assert.deepEqual(asked[0].checks, [["1", "Harbour summer", true, false], ["2", "Kite days", false, false]]);
+    assert.deepEqual(asked[0].choices, CHOICES);
     assert.deepEqual(ctx.lists().filter((u) => u.includes("photos=")), ["/alpha/api/collections?photos=2"]);
     assert.deepEqual(ctx.adds(), [{ id: 2, photos: [2] }]);
-    assert.deepEqual(ctx.toasts(), ["Added 0 to Kite days."]);
+    assert.deepEqual(ctx.removes(), [{ id: 1, photos: [2] }]);
+    assert.deepEqual(ctx.toasts(), ["Removed from Harbour summer. Added to Kite days."]);
   });
 
-  test("Add to... read slowly, with another photo shown by then, asks nothing and adds nothing", async (t) => {
-    const ctx = await onPhoto(t, () => "2");
-    let release = null;
-    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve({ shared: [], collections: KEPT }); }));
-    click(ctx.window, el(ctx, "photo-collect"));
-    await settle(ctx);
-    await ctx.press(el(ctx, "bar-back"));
-    release();
-    await settle(ctx);
-    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 0, "asked about a photo no longer on screen");
-    assert.deepEqual(ctx.adds(), []);
+  test("one holding the photo through a folder is ticked and held; Save with nothing changed writes nothing", async (t) => {
+    const ctx = await onPhoto(t, (question) => (question.title === "Collections" ? "save" : null));
+    ctx.server.first(LIST, { shared: [{ id: 5, name: "Pier", owner: "Tern", holding: 1, in_folders: 0 }], collections: [
+      { id: 1, name: "Harbour summer", holding: 1, in_folders: 1 }, { id: 2, name: "Kite days", holding: 0, in_folders: 0 }] });
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.deepEqual(ctx.dialogs.asked.at(-1).checks, [["1", "Harbour summer", true, true], ["2", "Kite days", false, false],
+      ["5", "Pier (Tern's)", true, false]]);
+    assert.deepEqual([ctx.adds(), ctx.removes()], [[], []]);
+    assert.deepEqual(ctx.toasts(), ["Nothing changed."]);
   });
 
-  test("New collection makes one and adds the photo to it; Cancel adds nothing", async (t) => {
-    const ctx = await onPhoto(t, (question) => (question.kind === "name" ? "Lantern walk" : "new"));
+  test("an untick of a shared collection whose photo someone else added says it stays", async (t) => {
+    const ctx = await onPhoto(t, (question) => {
+      if (question.title !== "Collections") return null;
+      question.tick("5");
+      return "save";
+    });
+    ctx.server.first(LIST, { shared: [{ id: 5, name: "Pier", owner: "Tern", holding: 1, in_folders: 0 }], collections: [] });
+    ctx.server.first("/api/collections/remove", { removed: 0 });
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.deepEqual(ctx.removes(), [{ id: 5, photos: [2] }]);
+    assert.deepEqual(ctx.toasts(), ["Not removed from Pier (Tern's): only the person who added it there can."]);
+  });
+
+  test("a write refused part way says what was done and the server's sentence", async (t) => {
+    const ctx = await onPhoto(t, (question) => {
+      if (question.title !== "Collections") return null;
+      question.tick("1");
+      question.tick("2");
+      return "save";
+    });
+    ctx.server.first("/api/collections/add", () => answer(400, { error: "Kite days is full." }));
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.deepEqual(ctx.toasts(), ["Removed from Harbour summer. Kite days is full."]);
+  });
+
+  test("New collection makes one, ticked, and Save adds the photo to it; Cancel writes nothing", async (t) => {
+    const ctx = await onPhoto(t, (question) => {
+      if (question.kind === "name") return "Lantern walk";
+      return question.checks.length === 2 ? "new" : "save";
+    });
+    ctx.server.first("/api/collections/add", { added: 1 });
     await ctx.press(el(ctx, "photo-collect"));
     assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
+    assert.deepEqual(ctx.dialogs.asked.at(-1).checks.at(-1), ["3", "Lantern walk", true, false]);
     assert.deepEqual(ctx.adds(), [{ id: 3, photos: [2] }]);
-    assert.deepEqual(ctx.toasts(), ["Added 0 to Lantern walk."]);
+    assert.deepEqual(ctx.toasts(), ["Added to Lantern walk."]);
 
-    ctx.dialogs.answer = () => null;
+    ctx.dialogs.answer = (question) => { question.tick("2"); return null; };
     await ctx.press(el(ctx, "photo-collect"));
     assert.equal(ctx.adds().length, 1, "Cancel added");
+  });
+
+  test("Favorites unticked reads the photo's heart again", async (t) => {
+    const ctx = await onPhoto(t, (question) => {
+      if (question.title !== "Collections") return null;
+      question.tick("9");
+      return "save";
+    });
+    ctx.server.first(LIST, { shared: [], collections: [{ id: 9, name: "Favorites", holding: 1, in_folders: 0, favorites: true }] });
+    const reads = () => ctx.server.urls().filter((u) => u.includes("/api/collections/favorites")).length;
+    const before = reads();
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.deepEqual(ctx.removes(), [{ id: 9, photos: [2] }]);
+    assert.equal(reads(), before + 1, "the heart kept showing it hearted");
   });
 
   test("the phone's Back with Add to... open closes the question and stays on the photo", async (t) => {

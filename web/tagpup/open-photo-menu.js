@@ -1,11 +1,11 @@
-// TagPup's page: beside the open photo's heart (owner, 2026-12-16), Add to a collection -- as the phone's Photo screen
-// offers it (mobile-collections.js), through the one question collections-calls.js asks (addAsked: the person's
-// collections, those holding it marked, and New collection) -- and the photo's own menu (web/common/photo-menu.js:
+// TagPup's page: beside the open photo's heart (owner, 2026-12-16), Add to collection -- as the phone's Photo screen
+// offers it (mobile-collections.js), through the one checklist collections-calls.js asks (collectionsAsked: the person's
+// collections, those holding it ticked; a tick adds it, an untick takes it out) -- and the photo's own menu (web/common/photo-menu.js:
 // Download original, Copy link, at this PC its path). Add is shown for a photo of the library (one with
-// an id); a click while an add is out sends nothing more. The menu is drawn for every photo opened, by its id when it has
+// an id); a click while its checklist or writes are out sends nothing more. The menu is drawn for every photo opened, by its id when it has
 // one, by its path (this PC's own browser alone, #4293) when not.
 import { failureSaid } from './common/api.js';
-import { addAsked, addedSaid } from './common/collections-calls.js';
+import { checklistSaid, collectionsAsked } from './common/collections-calls.js';
 import { baseName } from './common/paths.js';
 import { closePhotoMenu, photoMenu } from './common/photo-menu.js';
 import { changeCollections } from './collections-page.js';
@@ -29,15 +29,16 @@ export function paintOpenPhotoMenu(record) {
     slot.replaceChildren(...(record ? [photoMenu(cardOf(record))] : []));
 }
 
-/** The open photo added to a collection picked or made, the server's count said; nothing when the photo changed meanwhile. */
+/** The open photo put in the collections ticked and taken out of those unticked, the server's counts said (through
+ * changeCollections, so the hearts are read again); nothing when the photo changed meanwhile. */
 function addOpenPhoto() {
     const id = state.favorites.photoId;
     if (state.collections.adding || !Number.isInteger(id)) return null;
     state.collections.adding = true;
-    return addAsked({ photos: [id] }, { title: 'Add to a collection', photos: [id], send: changeCollections,
-        stillHere: () => state.favorites.photoId === id })
-        .then(done => done && setStatus('ready', addedSaid(done.added, done.name)),
-            err => setStatus('error', failureSaid(err, 'Nothing was added: the server did not answer.'), { transient: false }))
+    return collectionsAsked(id, { title: 'Collections', send: changeCollections, stillHere: () => state.favorites.photoId === id })
+        .then(done => done && setStatus('ready', checklistSaid(done)),
+            err => setStatus('error', [err.done && err.done.length ? checklistSaid(err.done) : '',
+                failureSaid(err, 'Not saved: the server did not answer.')].filter(Boolean).join(' '), { transient: false }))
         .finally(() => { state.collections.adding = false; });
 }
 

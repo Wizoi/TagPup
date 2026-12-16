@@ -4,11 +4,13 @@
  * add sheet (mobile-collections.js). The requests (/api/collections and its verbs), the question that picks a collection
  * (with New collection), and what an add says: the server's count, not the ones sent.
  *
- * The phone has no selection (its Grid opens a photo): its add sheet sends one photo; the desktop sends a selection or
- * a folder (`{folder}`, the Actions menu's Add this folder to a collection).
+ * One photo open (the phone's Photo screen, the desktop's photo page) is asked as a checklist of the collections holding
+ * it (collectionsAsked); the desktop's panel adds a selection, and its Actions menu a folder (`{folder}`, Add this folder
+ * to a collection), to one collection picked (addAsked).
  */
 import { api } from './api.js';
 import { askName, askOwner } from './dialog.js';
+import { buildElement } from './dom.js';
 
 /** How many photo cards one Show more reads (the server reads at most 200, /api/library/cards). */
 export const PAGE = 60;
@@ -80,14 +82,76 @@ export function newCollection(send = sendCollections) {
 }
 
 /**
- * `body` (`{photos: [ids]}` or `{folder}`) added to a collection the person picks, or to a new one: the list read
- * first (the light read, about `photos` when given: up to ASKABLE), then the question, then one write through `send`.
- * Resolves `{name, added}` (the server's count), or null when the person cancelled, or when `stillHere()` says, after the
- * list was read, that the page moved on (the phone: another photo shown); rejects with the server's sentence.
+ * `body` (`{folder}`) added to a collection the person picks, or to a new one: the list read first (the light read, of
+ * names alone), then the question, then one write through `send`. Resolves `{name, added}` (the server's count), or null
+ * when the person cancelled; rejects with the server's sentence.
  */
-export function addAsked(body, { title, photos = [], send = sendCollections, stillHere = () => true }) {
-    return readCollections(listPath(photos.length <= ASKABLE ? photos : []))
-        .then(reply => (stillHere() ? chooseCollection(addable(reply), title, { offerNew: true, asked: photos.length || 1 }) : null))
+export function addAsked(body, { title, send = sendCollections }) {
+    return readCollections(listPath([]))
+        .then(reply => chooseCollection(addable(reply), title, { offerNew: true }))
         .then(chosen => (chosen === 'new' ? newCollection(send) : chosen))
         .then(kept => kept && send('add', { id: kept.id, ...body }).then(reply => ({ name: kept.name, added: reply.added })));
+}
+
+/** The checklist's rows drawn: a box each, ticked as `row.ticked`, and a tick or untick kept there. One holding the photo
+ * under a folder item is ticked and held, saying so. */
+function checklist(rows) {
+    return buildElement('div', { className: 'collection-checklist-rows' }, rows.map((row) => {
+        const box = buildElement('input', { attrs: { type: 'checkbox', value: String(row.id), disabled: row.held } });
+        box.checked = row.ticked;
+        box.addEventListener('change', () => { row.ticked = box.checked; });
+        return buildElement('label', { className: 'collection-checklist-row' }, [box, buildElement('span', { text: row.name }),
+            row.held ? buildElement('span', { className: 'collection-checklist-note', text: 'through a folder' }) : null]);
+    }));
+}
+
+/**
+ * Which collections hold photo `id`, asked as a checklist (owner, 2026-12-16): each collection the person may add to
+ * (their own, and those shared with them to add to), ticked when it holds the photo. Save adds the photo to each ticked
+ * now and takes it out of each unticked now, one write each through `send`. One holding it under a folder item is ticked
+ * and held: taking the photo out would leave it in (the folder's Remove, on the collection, is the way). New collection
+ * makes one (a name asked), ticked, and asks again. Resolves the writes, `[{name, favorites, shared, on, changed}]` in
+ * the list's order, `changed` the server's count (`[]` when nothing was changed); null when the person cancelled, or when
+ * `stillHere()` says, after the list was read, that the page moved on (the phone: another photo shown). A write that
+ * fails rejects with the server's sentence, its `done` the writes before it.
+ */
+export async function collectionsAsked(id, { title, send = sendCollections, stillHere = () => true }) {
+    const reply = await readCollections(listPath([id]));
+    if (!stillHere()) return null;
+    const rows = addable(reply).map(kept => ({ id: kept.id, name: kept.name, favorites: Boolean(kept.favorites),
+        shared: kept.owner !== undefined, was: kept.holding > 0, ticked: kept.holding > 0, held: kept.in_folders > 0 }));
+    for (;;) {
+        const choice = await askOwner({
+            title, text: rows.length ? '' : 'No collections yet.', field: rows.length ? checklist(rows) : null,
+            key: JSON.stringify(['collections of', id, rows.length]), className: 'collection-checklist',
+            choices: [['new', 'New collection'], ['cancel', 'Cancel'], ['save', 'Save']], primary: 'save', cancel: 'cancel',
+        });
+        if (choice !== 'new') {
+            if (choice !== 'save') return null;
+            break;
+        }
+        const made = await newCollection(send);
+        if (made) rows.push({ id: made.id, name: made.name, favorites: false, shared: false, was: false, ticked: true, held: false });
+    }
+    const done = [];
+    for (const row of rows.filter(each => !each.held && each.ticked !== each.was)) {
+        try {
+            const answer = await send(row.ticked ? 'add' : 'remove', { id: row.id, photos: [id] });
+            done.push({ name: row.name, favorites: row.favorites, shared: row.shared, on: row.ticked,
+                changed: row.ticked ? answer.added : answer.removed });
+        } catch (err) {
+            throw Object.assign(err instanceof Error ? err : new Error(String(err)), { done });
+        }
+    }
+    return done;
+}
+
+/** What the checklist's writes say: each the server's count, in the list's order. */
+export function checklistSaid(done) {
+    if (!done.length) return 'Nothing changed.';
+    return done.map(({ name, shared, on, changed }) => {
+        if (on) return changed ? `Added to ${name}.` : `${name} already had it.`;
+        if (changed) return `Removed from ${name}.`;
+        return shared ? `Not removed from ${name}: only the person who added it there can.` : `${name} did not have it.`;
+    }).join(' ');
 }

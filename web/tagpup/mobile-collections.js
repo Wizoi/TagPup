@@ -20,8 +20,9 @@
  * what the collection said (openedSaid), its Try again put away.
  * The pictures drawn are counted as the Grid's are (web/common/usage.js); the slideshow counts what it shows.
  *
- * The add sheet: the Photo screen's Add to... (collections-calls.js addAsked) lists the person's collections, those
- * holding the photo marked, with New collection; the photo is added to the one picked, and the server's count is said.
+ * The add sheet: the Photo screen's Add to... (collections-calls.js collectionsAsked) is a checklist of the person's
+ * collections, those holding the photo ticked, with New collection; Save adds the photo to each ticked and takes it out
+ * of each unticked, and the server's counts are said (the heart read again when Favorites was one).
  *
  * Favorites (docs/plans/favorites.md, cut 3): the Photo screen's heart puts the photo shown in the person's own Favorites
  * or takes it out (the server's `hearted` drawn, a toast with Undo), read for each photo shown; Library's Favorites opens
@@ -41,7 +42,7 @@ import { openScreen, replacePlace, stillShown } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
-import { PAGE, addAsked, addedSaid, favoriteSaid, heartedPath, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
+import { PAGE, checklistSaid, collectionsAsked, favoriteSaid, heartedPath, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { shareCollection } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
 
@@ -229,13 +230,18 @@ export function leaveCollections() {
     closeSlideshow();
 }
 
-/** The add sheet: the photo shown added to a collection picked or made, the server's count said. */
+/** The add sheet: the photo shown put in the collections ticked and taken out of those unticked, the server's counts
+ * said; its heart read again when Favorites changed and it is still shown. */
 function addPhoto() {
     const id = photoShown();
     if (id === null) return null;
-    return addAsked({ photos: [id] }, { title: 'Add to a collection', photos: [id], stillHere: () => photoShown() === id })
-        .then(done => done && toast(addedSaid(done.added, done.name)),
-            err => toast(failureSaid(err, 'Nothing was added: the server did not answer.')));
+    const hearts = (done) => { if (done.some(each => each.favorites && each.changed) && photoShown() === id) showHeart(); };
+    return collectionsAsked(id, { title: 'Collections', stillHere: () => photoShown() === id })
+        .then(done => { if (done) { hearts(done); toast(checklistSaid(done)); } }, (err) => {
+            const done = err.done || [];
+            hearts(done);
+            toast([done.length ? checklistSaid(done) : '', failureSaid(err, 'Not saved: the server did not answer.')].filter(Boolean).join(' '));
+        });
 }
 
 function drawHeart(on) {
