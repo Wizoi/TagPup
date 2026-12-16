@@ -30,7 +30,8 @@ import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
 import { countSaid, several } from './format.js';
 import { askNewest, stillNewest } from './common/newest-ask.js';
-import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
+import { ORDERS, PAGE, keepOrder, listPath, listedIds, orderKept, readCards, readCollections, sendCollections, shownIds,
+    shownPath } from './common/collections-calls.js';
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
 import { forgetHearts } from './favorite.js';
@@ -41,14 +42,6 @@ import { cloudItem, cloudName, sameItem } from './cloud-item.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
-/** Where this browser keeps the order a collection open is shown in: one of ORDERS (the server's spellings). */
-const ORDER_KEY = 'tagpup.collections.order';
-const ORDERS = ['taken-desc', 'taken'];
-
-/** The photos a collection open lists, and its slideshow shows: those holding the item it is narrowed to, else all. */
-const shownIds = (reply) => reply.among || reply.ids;
-/** The photos it lists as tiles: those holding the item, else the ones added on their own (a folder is its tile). */
-const listedIds = (reply) => reply.among || reply.held;
 
 /** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list, and which photos are hearted
  * (favorite.js: an add into Favorites, a rename or a delete of it, a photo taken out), are read again after. */
@@ -138,7 +131,7 @@ function drawOrder() {
 function reorder(order) {
     if (!ORDERS.includes(order) || order === state.collections.order) return Promise.resolve();
     state.collections.order = order;
-    window.localStorage.setItem(ORDER_KEY, order);
+    keepOrder(order);
     drawOrder();
     const { reply, shown } = state.collections;
     return reply ? openCollection(reply.id, Math.max(shown, PAGE)) : Promise.resolve();
@@ -301,18 +294,12 @@ function showMore() {
 /** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
 const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
 
-/** What a collection open is asked: its id, the order chosen, its cloud, and the cloud item it is narrowed to. */
-function openedAsked(id, among) {
-    const narrowed = among ? `&among=${encodeURIComponent(JSON.stringify(among.source))}` : '';
-    return `${openedPath(id)}&order=${state.collections.order}&cloud=1${narrowed}`;
-}
-
 /** One collection open: its folders, then the photos added on their own a page at a time, `keep` of them at first (a page, or as many as were
  * shown before a Remove); narrowed to a cloud item (`among`; the one drawn, for the collection open again), the photos
  * holding it alone. Another collection opened is not narrowed. */
 export function openCollection(id, keep = PAGE, among = (state.collections.reply && state.collections.reply.id === id
     ? state.collections.among : null)) {
-    return ask(openedAsked(id, among), reply => {
+    return ask(shownPath(id, state.collections.order, among), reply => {
         state.collections.among = among;
         heading(reply.name, reply);
         state.collections.shown = 0;
@@ -349,8 +336,7 @@ export function wireCollections() {
         if (asked && !state.collections.open) openCollections();
         else if (!asked && state.collections.open) closeCollections();
     };
-    const kept = window.localStorage.getItem(ORDER_KEY);
-    if (ORDERS.includes(kept)) state.collections.order = kept;
+    state.collections.order = orderKept();
     byId('collections-back').addEventListener('click', askList);
     document.querySelectorAll('#collections-order [data-order]').forEach(button => {
         button.addEventListener('click', () => reorder(button.dataset.order));

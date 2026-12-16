@@ -85,7 +85,9 @@ export const state = {
     // Collections (mobile-collections.js): the asks numbered (a reply to an older one, or landing after the screen or its
     // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
     // photos' cards were drawn, and whether Edit is on (a Remove on each item the person put there).
-    collections: { asked: 0, reply: null, shown: 0, editing: false },
+    // `order` the order a collection open is asked in (collections-calls.js orderKept), `among` the cloud item the one drawn
+    // is narrowed to ({source, named}) or null.
+    collections: { asked: 0, reply: null, shown: 0, editing: false, order: 'taken-desc', among: null },
     // The Photo screen's heart (mobile-collections.js): the number of the last read or press, a reply to an older one dropped.
     heart: { asked: 0 },
     // Recent (mobile-recent.js): the asks numbered (a reply to an older one is dropped), the reply drawn (Show more's pages

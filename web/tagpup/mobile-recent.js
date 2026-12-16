@@ -28,7 +28,7 @@ import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { closeExport, openExport } from './common/today-export.js';
 import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { usage } from './common/usage.js';
-import { leafOf } from './common/vocabulary.js';
+import { cloudName, sameItem } from './cloud-item.js';
 import { countSaid, deviceDate } from './format.js';
 import { state } from './mobile-state.js';
 import { openScreen, stillShown } from './mobile-screens.js';
@@ -137,14 +137,8 @@ function recentCard(folder) {
     return card;
 }
 
-/** How a chip names a cloud item: a person their name, a keyword its leaf. */
-const recentNamed = (item) => (item.kind === 'person' ? item.name : leafOf(item.tag));
-
 /** Is Recent narrowed to `source`? */
-const recentNarrowedTo = (source) => {
-    const { among } = state.recent;
-    return Boolean(among) && among.source.kind === source.kind && String(among.source.value) === String(source.value);
-};
+const recentNarrowedTo = (source) => sameItem(state.recent.among, source);
 
 /** The cloud's chips, the one Recent is narrowed to pressed, and "Only X · Show all" over the cards. */
 function drawRecentChips() {
@@ -152,7 +146,7 @@ function drawRecentChips() {
     const items = cloud ? cloud.items : [];
     byId('recent-chips').classList.toggle('hidden', !items.length);
     replaceContent(byId('recent-chips'), ...items.map((item, at) => buildElement('button', {
-        className: 'today-chip', text: recentNamed(item), data: { at },
+        className: 'today-chip', text: cloudName(item), data: { at },
         attrs: { type: 'button', 'aria-pressed': String(recentNarrowedTo(item.source)) },
     })));
     byId('recent-all').classList.toggle('hidden', !among);
@@ -241,6 +235,6 @@ export function wireRecent() {
     byId('recent-chips').addEventListener('click', (event) => {
         const chip = event.target.closest('.today-chip');
         const item = chip && state.recent.cloud && state.recent.cloud.items[Number(chip.dataset.at)];
-        if (item) narrowRecent(recentNarrowedTo(item.source) ? null : { source: item.source, named: recentNamed(item) });
+        if (item) narrowRecent(recentNarrowedTo(item.source) ? null : { source: item.source, named: cloudName(item) });
     });
 }

@@ -34,6 +34,15 @@ const OPENED = {
   2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], removable: [9], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const param = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
+const COAST = { kind: "tag", tag: "Trips/Coast", count: 2, score: 1, source: { kind: "keyword_only", value: "Trips/Coast" } };
+/** A collection whose reply follows what is asked: its order, and the cloud item it is narrowed to. */
+OPENED[4] = (url) => {
+  const order = (ids) => (param(url, "order") === "taken-desc" ? [...ids].reverse() : ids);
+  return { id: 4, name: "Cliff walks", ids: order([31, 32, 41]), total: 3, held: order([31, 32]), removable: [], role: "owner",
+    owner: "Ada Warden", members: 0, favorites: false, added_by: {}, order: param(url, "order"),
+    among: param(url, "among") ? order([31, 41]) : null, cloud: { total: 3, items: [COAST] },
+    folders: [{ item: "@pictures/Headland", folder: "D:\\Pictures\\Headland", name: "Headland", count: 1, missing: false, removable: false, added_by: null }] };
+};
 const cardsOf = (url) => ({ cards: param(url, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) });
 
 let KEPT_NOW = [];
@@ -42,7 +51,7 @@ async function phone(t) {
   KEPT_NOW = [...KEPT];
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
-    .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
+    .on("/api/collections/photos", (url) => (typeof OPENED[param(url, "id")] === "function" ? OPENED[param(url, "id")](url) : OPENED[param(url, "id")]))
     .on("/api/collections/members", { members: [], family: [] })
     .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
     .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
@@ -67,6 +76,30 @@ async function phone(t) {
 }
 
 describe("Collections on the phone", () => {
+  test("one open is newest first, oldest first once asked and kept, and its chips list only the photos holding a tag", async (t) => {
+    const ctx = await phone(t);
+    KEPT_NOW.push({ id: 4, name: "Cliff walks", count: 3, cover: null });
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Cliff walks"));
+    const opened = () => ctx.server.urls().filter((url) => url.includes("/api/collections/photos")).at(-1);
+    const labels = () => ctx.photos().map((b) => b.getAttribute("aria-label"));
+    const pill = (words) => [...el(ctx, "collections-order").querySelectorAll("button")].find((b) => b.textContent === words);
+    assert.equal(param(opened(), "order"), "taken-desc", "newest first unless asked otherwise");
+    assert.deepEqual([ctx.names(), labels()], [["Headland"], ["Photo 32", "Photo 31"]]);
+    assert.deepEqual([...el(ctx, "collections-chips").querySelectorAll("button")].map((b) => b.textContent), ["Coast"]);
+    await ctx.press(pill("Oldest first"));
+    assert.equal(param(opened(), "order"), "taken");
+    assert.deepEqual(labels(), ["Photo 31", "Photo 32"]);
+    assert.equal(ctx.window.localStorage.getItem("tagpup.collections.order"), "taken", "kept, as the desktop keeps it");
+    await ctx.press(el(ctx, "collections-chips").querySelector("button"));
+    assert.deepEqual(JSON.parse(param(opened(), "among")), COAST.source);
+    assert.deepEqual([ctx.names(), labels()], [[], ["Photo 31", "Photo 41"]], "only the photos holding it, the folder's too");
+    assert.equal(el(ctx, "collections-all").textContent, "Only Coast (2) · Show all");
+    await ctx.press(el(ctx, "collections-all"));
+    assert.equal(param(opened(), "among"), null);
+    assert.deepEqual([ctx.names(), labels()], [["Headland"], ["Photo 31", "Photo 32"]], "all of it again");
+  });
+
   test("the tab lists the person's own and opens one to its folders and photos, with Slideshow; Back returns", async (t) => {
     const ctx = await phone(t);
     await ctx.press(tab(ctx, "collections"));

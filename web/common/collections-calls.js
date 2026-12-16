@@ -32,6 +32,28 @@ export const readCollections = (path) => api.fetch(path).then(res => api.answere
 export const listPath = (photos) => (photos ? `/api/collections?photos=${photos.join(',')}` : '/api/collections');
 /** One collection open: its photos' ids, its photo items (`held`) and its folders. */
 export const openedPath = (id) => `/api/collections/photos?id=${encodeURIComponent(id)}`;
+
+/** The orders a collection open is shown in, by Date Taken (the server's spellings), newest first unless this browser
+ * keeps another (ORDER_KEY): both pages' choice. */
+export const ORDERS = ['taken-desc', 'taken'];
+const ORDER_KEY = 'tagpup.collections.order';
+export function orderKept() {
+    const kept = window.localStorage.getItem(ORDER_KEY);
+    return ORDERS.includes(kept) ? kept : ORDERS[0];
+}
+export const keepOrder = (order) => window.localStorage.setItem(ORDER_KEY, order);
+
+/** A collection open as a page shows it: in `order`, with its cloud, narrowed to a cloud item (`among`, {source, named})
+ * or not (null). */
+export function shownPath(id, order, among) {
+    const narrowed = among ? `&among=${encodeURIComponent(JSON.stringify(among.source))}` : '';
+    return `${openedPath(id)}&order=${order}&cloud=1${narrowed}`;
+}
+
+/** The photos a collection open shows, its slideshow too: those holding the item it is narrowed to, else all. */
+export const shownIds = (reply) => reply.among || reply.ids;
+/** The photos it lists as tiles: those holding the item, else the ones added on their own (a folder is its tile). */
+export const listedIds = (reply) => reply.among || reply.held;
 /** The cards of these photos (at most PAGE asked at a time here). */
 export const readCards = (ids) => api.fetch(`/api/library/cards?ids=${ids.join(',')}`)
     .then(res => api.answered(res, 'The photos could not be read.'));
