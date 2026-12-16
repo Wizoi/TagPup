@@ -26,7 +26,7 @@ import datetime
 import re
 import urllib.parse
 
-from tagpup.core.result import NotFound, Refused, Unavailable
+from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.services import connected_accounts, https_json
 
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -57,6 +57,11 @@ NOT_A_FOLDER = "That is not a OneDrive folder."
 NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
 SIGN_IN = "Microsoft refused this account's sign-in: sign it in again under Connected accounts."
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class SignInAgain(Conflict):
+    """The connection needs signing in again (marked so already, or by a second 401 now): the route answers 409 with
+    `sign_in_again`, never 401, which the pages read as TagPup's own sign-out."""
 
 
 def checked(reference):
@@ -136,8 +141,8 @@ def folders(data_folder, account_id, reference):
     `account_id`: {folder: {id, name, path}, parent: its parent's reference or None (the root; a shared folder whose
     parent this account cannot see), folders: [{id, name, child_count}] by name, photos: how many photos and videos
     are directly in it, more: whether it holds more than MOST_SHOWN children, only those counted}. Nothing is changed
-    at Microsoft. Refused (a sentence) for a reference that is none, a connection not there or not Microsoft's, or one
-    that needs signing in (a second 401 marks it so); NotFound for a folder not there or not this account's to see;
+    at Microsoft. Refused (a sentence) for a reference that is none or a connection not there or not Microsoft's; SignInAgain
+    for one that needs signing in (a second 401 marks it so); NotFound for a folder not there or not this account's to see;
     Unavailable when Microsoft does not answer or asks TagPup to wait."""
     reference = checked(reference)
     connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
@@ -201,7 +206,7 @@ class _Asker:
         except NotFound:
             raise Refused(connected_accounts.NOT_CONNECTED) from None
         except connected_accounts.NotUsable as e:
-            raise Refused(str(e)) from None
+            raise SignInAgain(str(e)) from None
 
     def __call__(self, url):
         token = self._token()
@@ -210,7 +215,7 @@ class _Asker:
             status, answer = https_json.ask(url, bearer=self._token(refused=token), hosts=takes_token)
             if status == 401:
                 connected_accounts.refused_by_service(self.data_folder, self.account_id)
-                raise Refused(SIGN_IN)
+                raise SignInAgain(SIGN_IN)
         if status in (403, 404):
             raise NotFound(NOT_THERE)
         if status == 429:

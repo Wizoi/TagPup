@@ -831,10 +831,13 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
 
     def test_a_connection_microsoft_refuses_is_marked_to_sign_in_again(self):
         self.services.refusing = True
-        self.assertEqual(onedrive.SIGN_IN, self.folders(400, folder="")["error"])
+        reply = self.folders(409, folder="")
+        self.assertEqual((onedrive.SIGN_IN, True), (reply["error"], reply["sign_in_again"]), "409, never a 401")
         shown = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == self.account)
         self.assertEqual("needs_sign_in", shown["status"])
-        self.assertIn("needs to be signed in again", self.folders(400, folder="")["error"])
+        reply = self.folders(409, folder="")
+        self.assertIn("needs to be signed in again", reply["error"])
+        self.assertTrue(reply["sign_in_again"])
 
     def test_microsoft_not_answering_is_a_503(self):
         self.services.down = True

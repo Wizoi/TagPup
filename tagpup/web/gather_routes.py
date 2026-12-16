@@ -182,8 +182,13 @@ def gather_suggestions():
 def gather_onedrive_folders():
     """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
     a path ("" the drive's root)."""
-    return _answered(lambda: onedrive.folders(_data(), _int(request.args.get("account")),
-                                              request.args.get("folder", "")))
+    try:
+        shown = onedrive.folders(_data(), _int(request.args.get("account")), request.args.get("folder", ""))
+    except onedrive.SignInAgain as why:
+        return responses.of(why, sign_in_again=True)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    return jsonify(dict(shown, success=True))
 
 
 @routes.post("/api/gather/sources/add")
