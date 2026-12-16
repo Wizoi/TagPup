@@ -96,6 +96,12 @@ def receive(folder, stream):
     return Part(part, digest.hexdigest(), size)
 
 
+def start_of(part, size):
+    """The first `size` bytes of `part` (receive's), fewer for a smaller file: what tells its format by its bytes."""
+    with open(part.path, "rb") as handle:
+        return handle.read(size)
+
+
 def claim(folder, part):
     """Hold `part` (receive's) under its hash in `folder`: renamed whole, or dropped when the same bytes are held
     already. The held name. Safe to run twice (a write of the gather file run again): a part claimed already is held.

@@ -49,7 +49,7 @@ import time
 
 from tagpup.core import fields as core_fields, paths, renaming, validation, vocabulary
 from tagpup.core.result import Result, Unavailable
-from tagpup.files import holding, images, in_place, names, shares
+from tagpup.files import containers, holding, images, in_place, names, shares
 from tagpup.services import file_changes, gather_duplicates, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
 from tagpup.store import roots as store_roots
@@ -74,6 +74,9 @@ FOLDER_GONE = ("The event folder is not where it was: it may have been renamed o
                "gathering at the folder again, then import.")
 INDEXED_NOW = "The folder is being indexed: import again when the index has finished."
 NOT_A_KIND = "Only photos and videos can be taken in."
+#: A clip whose first bytes are no MP4 or MOV's (an .avi, .wmv, .mpg): the field writer cannot write it (field_values'
+#: read raises OldFormat for it), so it could never be imported with the name it was sent under.
+NOT_A_KEPT_CLIP = "This kind of video cannot be kept; send it as MP4 or MOV."
 NO_NAME = "A file is taken in with the name it was sent under."
 SEEN = "This file was taken in already."
 CAPTION_UNTITLED = "its caption was not written: a caption needs a title, and the photo has none"
@@ -107,7 +110,8 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     """Take the bytes of `stream` into holding as a candidate of `gathering_id` sent by `contributor_id` through `source`
     under `original_name` (its kind, 'photo' or 'video', by its safe name unless given). A Result: details `candidate`
     (its id), `new` (False: this sender sent these bytes already, whatever became of that candidate), `sha256`, `size`.
-    Refused, nothing held, for a name of no photo or clip, and for a remote id the gathering has from that source and
+    Refused, nothing held, for a name of no photo or clip, for a clip the field writer cannot write (an older format by
+    its first bytes: NOT_A_KEPT_CLIP), and for a remote id the gathering has from that source and
     account already (SEEN). Raises the OSError of a write to the holding area that failed, and whatever the stream
     raised."""
     result = Result(attempted=1)
@@ -121,6 +125,12 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
         return result
     folder = holding_folder(gather_path)
     part = holding.receive(folder, stream)
+    # The writer's own telling of a clip it writes: a clip by its first bytes (containers.format_of), as field_values'
+    # read asks it; one of an older format is refused here, never held.
+    if kind == "video" and containers.format_of(holding.start_of(part, containers.START)) != "clip":
+        holding.drop(part.path)
+        result.refuse(NOT_A_KEPT_CLIP)
+        return result
     at = at or now()
 
     def work(conn):

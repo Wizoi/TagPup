@@ -132,6 +132,22 @@ class ACameraMovNoBrowserPlays(HeldClips):
         self.assertEqual(held_clips.NOT_HELD, self.ask(candidate, ".MOV").problem)
 
 
+class AnOlderFormatClip(HeldClips):
+
+    def test_it_is_refused_when_it_arrives_and_nothing_is_held(self):
+        path = self.sent_clip("MOV00412.avi", ["-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "1",
+                                               "-c:v", "mpeg4"])
+        with open(path, "rb") as handle:
+            taken = gather_import.take_in(self.gather_path, self.gathering, self.sender, "drop",
+                                          io.BytesIO(handle.read()), "MOV00412.avi", at=gathered.AT)
+
+        self.assertFalse(taken.ok)
+        self.assertEqual(gather_import.NOT_A_KEPT_CLIP, taken.message())
+        self.assertEqual([], [name for name in self.held() if name != holding.MADE])
+        self.assertEqual(0, gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM candidates").fetchone()[0]))
+
+
 class AClipCutShort(HeldClips):
 
     def test_it_is_said_once_and_not_read_again_at_every_ask(self):
