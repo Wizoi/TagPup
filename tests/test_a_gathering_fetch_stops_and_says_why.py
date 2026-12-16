@@ -23,13 +23,13 @@ import io
 import os
 import sys
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import waiting  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import AGathering, exif_jpeg, jpeg  # noqa: E402
 
 from tagpup.core.result import Unavailable  # noqa: E402
@@ -384,9 +384,7 @@ class AnUpdateStopsAFetch(RealDownloads):
                 fetch_job.FETCHER.ask(self.vl.library, self.home.data, other)
                 drain.append(threading.Thread(target=fetch_job.FETCHER.stop, args=(30,)))
                 drain[0].start()
-                deadline = time.monotonic() + 10
-                while not fetch_job.FETCHER.busy() and time.monotonic() < deadline:
-                    time.sleep(0.01)
+                waiting.wait_until(fetch_job.FETCHER.busy, what="the drain under way")
         with mock.patch.object(gather_fetch._Run, "_take", drained):
             self.add_picker(self.google)
             self.wait()
