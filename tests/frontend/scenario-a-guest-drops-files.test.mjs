@@ -4,7 +4,9 @@
 // whose answer the dropped connection lost gone on from the offset the server gives (409) so no byte is written twice, a
 // file the server will not take said by name with the server's sentence; the page ends saying what was sent and what was
 // not. A link closed mid-upload stops the file under way, said not sent; an upload removed after 15 idle minutes (404) is
-// begun again; a pass a day old (401) asks the passcode again and the file goes on. The server is a fake that answers as
+// begun again; a pass a day old (401) asks the passcode again and the file goes on. A reload mid-file keeps the guest and
+// the upload begun (never the passcode), so the file picked again goes on from the server's offset; on a phone handed to
+// the next guest, "Not <name>?" forgets all of it and asks their name. The server is a fake that answers as
 // tagpup/web/drop_routes.py does (tests/test_a_guest_drops_files_into_a_gathering.py holds the real one to those answers).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +36,8 @@ class DropServer {
         this.closeAfter = null;  // (name, offset): the link closes once that part is kept
         this.forgetAt = null;    // (name, offset): the upload is removed (idle) before that part arrives
         this.passGoneAt = null;  // (name, offset): the pass is a day old when that part arrives
+        this.holdAt = null;      // (name, offset): that part is never answered (the tab reloaded while it was out)
+        this.held = false;
         this.asked = [];
         this.behind = 0;         // parts answered 409, the offset to go on from beside
         this.next = 1;
@@ -80,6 +84,11 @@ class DropServer {
         }
         const offset = Number(where.searchParams.get('offset'));
         const at = turn => turn && upload && turn[0] === upload.name && turn[1] === offset;
+        if (at(this.holdAt)) {
+            this.holdAt = null;
+            this.held = true;
+            return new Promise(() => {});
+        }
         if (at(this.forgetAt)) {
             this.forgetAt = null;
             this.uploads.delete(where.searchParams.get('upload'));
@@ -111,13 +120,17 @@ class DropServer {
 
 const bytesOf = (seed, count) => Array.from({ length: count }, (_, i) => (seed * 31 + i) % 256);
 
-/** The guest's page at the link's address, its requests answered by `server`. */
-async function openedPage(t, server) {
+/** What the page keeps in its tab's sessionStorage, by the link's address. */
+const KEPT = 'tagpup.drop:/s/Zx9_-token/drop';
+
+/** The guest's page at the link's address, its requests answered by `server`; `kept` the tab's sessionStorage before. */
+async function openedPage(t, server, kept = {}) {
     testClock(t);
     const dom = new JSDOM(fs.readFileSync(path.join(SHARE, 'drop.html'), 'utf8'), {
         url: 'https://drop.example.org/s/Zx9_-token/drop', runScripts: 'outside-only', pretendToBeVisual: true });
     const { window } = dom;
     t.after(() => window.close());
+    for (const [key, value] of Object.entries(kept)) window.sessionStorage.setItem(key, value);
     window.fetch = (url, options) => server.fetch(url, options);
     server.read = blob => new Promise((resolve, reject) => {   // jsdom's Blob has no arrayBuffer(); its FileReader reads it
         const reader = new window.FileReader();
@@ -263,6 +276,53 @@ test('an upload removed after an idle quarter hour is begun again, and a pass a 
     await until(window, () => rows(window)[0][1] === 'done', 'the photo was never sent');
     assert.deepEqual(server.kept.get('IMG_4001.jpg'), photo, 'begun again from its start, whole');
     assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 2, 'begun twice');
+});
+
+test('a reload mid-file goes on from where the server has it; the next guest on the phone gives their own name', async (t) => {
+    const server = new DropServer();
+    const first = await openedPage(t, server);
+    const $1 = id => first.document.getElementById(id);
+    await welcomed(first);
+    assert.deepEqual([$1('drop-not-me').hidden, $1('drop-not-me').textContent], [false, 'Not Marta Quillfeather?']);
+    const photo = bytesOf(10, 11);
+    server.holdAt = ['IMG_6001.jpg', 8];
+    pick(first, [['IMG_6001.jpg', photo]]);
+    await until(first, () => server.held, 'the third part never went out');
+    assert.equal($1('drop-not-me').disabled, true, 'not while a file is under way');
+    $1('drop-not-me').click();
+    await flush(first, 4);
+    assert.equal($1('drop-send').hidden, false, 'a press mid-file changes nothing');
+
+    const kept = JSON.parse(first.sessionStorage.getItem(KEPT));
+    assert.deepEqual(Object.keys(kept).sort(), ['guest', 'name', 'uploads'], 'the guest and the uploads begun, nothing more');
+    assert.deepEqual([kept.guest, kept.name, Object.keys(kept.uploads).length], ['7.abc', 'Marta Quillfeather', 1]);
+    assert.ok(!first.sessionStorage.getItem(KEPT).includes(PASSCODE), 'the passcode is never kept');
+
+    const second = await openedPage(t, server, { [KEPT]: first.sessionStorage.getItem(KEPT) });   // the tab reloaded
+    const $2 = id => second.document.getElementById(id);
+    assert.deepEqual([$2('drop-passcode').hidden, $2('drop-name').hidden, $2('drop-send').hidden], [true, true, false],
+        'straight back to the files: the pass is the browser\'s, the name kept');
+    assert.match($2('drop-who').textContent, /^Sending as Marta Quillfeather\./);
+    pick(second, [['IMG_6001.jpg', photo]]);
+    await until(second, () => rows(second)[0][1] === 'done', 'the photo picked again was never sent');
+    assert.deepEqual(server.kept.get('IMG_6001.jpg'), photo, 'gone on from the server\'s offset, whole, no byte twice');
+    assert.equal(server.behind, 0);
+    assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 1, 'gone on with, not begun again');
+    assert.ok(server.asked.includes(`GET chunk?upload=${Object.values(kept.uploads)[0]}`), 'asked where it stood');
+    assert.deepEqual(JSON.parse(second.sessionStorage.getItem(KEPT)).uploads, {}, 'a file sent is forgotten');
+
+    assert.equal($2('drop-not-me').disabled, false);
+    $2('drop-not-me').click();
+    await flush(second, 4);
+    assert.equal($2('drop-name').hidden, false, 'the next guest is asked their name');
+    assert.equal(second.sessionStorage.getItem(KEPT), null, 'the guest before is forgotten');
+    assert.deepEqual([rows(second), $2('drop-summary').textContent, $2('drop-not-me').hidden], [[], '', true],
+        'nothing of the guest before is shown');
+    await submit(second, 'drop-name-form', 'drop-name-input', 'Ines Calloway');
+    assert.equal($2('drop-send').hidden, false, 'the passcode is not asked again');
+    assert.match($2('drop-who').textContent, /^Sending as Ines Calloway\./);
+    assert.equal($2('drop-not-me').textContent, 'Not Ines Calloway?');
+    assert.equal(JSON.parse(second.sessionStorage.getItem(KEPT)).name, 'Ines Calloway');
 });
 
 test('a closed link opened says it ended and to ask for a new one, and nothing more is asked of it', async (t) => {

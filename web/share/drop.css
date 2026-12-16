@@ -7,6 +7,24 @@
     width: min(100%, 32rem);
 }
 
+/* "Not <name>?": a phone handed on to the next guest asks their name. Quiet, under who is sending. */
+.drop-not-me {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: var(--text-small);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.drop-not-me:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
 .drop-pick {
     position: relative;
     display: grid;

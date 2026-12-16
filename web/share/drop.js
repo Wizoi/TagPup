@@ -16,8 +16,10 @@
  * - 400 refuses the file with the server's own sentence (not a photo or a video, too large, the link full, no room);
  * - 410 anywhere is the link closed: what is under way stops and each file not sent says so;
  * - 401 anywhere is the pass gone (a day old): the passcode card again, and what was under way goes on once given.
- * A reload keeps the guest's word and each upload begun (sessionStorage, this tab's alone), so a file picked again goes on
- * from where the server has it (GET /drop/chunk) instead of holding one of the guest's places until it is swept.
+ * A reload keeps the guest's word and name and each upload begun (sessionStorage, this tab's alone), so a file picked again
+ * goes on from where the server has it (GET /drop/chunk) instead of holding one of the guest's places until it is swept.
+ * A phone handed on to the next guest: "Not <name>?", once nothing is under way, forgets all that and asks their name
+ * (the passcode is the link's, and stays given).
  *
  * It asks nothing outside its link's own path (`addressesOf`) and loads nothing outside /s/ and the door's /common/
  * theme, never api.js: there is no library here and nobody signed in. Its one module and no inline script or handler,
@@ -165,6 +167,7 @@ function start() {
     function settle() {
         const busy = files.some(file => !['done', 'refused', 'stopped'].includes(file.stands));
         $('drop-summary').textContent = busy ? '' : summaryOf(files);
+        $('drop-not-me').disabled = busy || closed;
     }
 
     function forget(file) {
@@ -377,10 +380,31 @@ function start() {
         remember(now => { now.guest = word; now.name = name; });
     }
 
-    /** Who is sending, and until when the link is open. */
+    /** Who is sending, and until when the link is open; "Not <name>?" beside a name. */
     function said() {
         $('drop-who').textContent = [named && `Sending as ${named}.`, until && `This link is open until ${until}.`]
             .filter(Boolean).join(' ');
+        $('drop-not-me').textContent = named ? `Not ${named}?` : '';
+        $('drop-not-me').hidden = !named;
+    }
+
+    /** The next guest on this phone: the one before forgotten, their files' names too, and the name asked. */
+    function notMe() {
+        if (closed || running || waiting.length) return;
+        guest = null;
+        named = '';
+        files.length = 0;
+        $('drop-files').replaceChildren();
+        $('drop-summary').textContent = '';
+        try {
+            sessionStorage.removeItem(kept);
+        } catch {
+            // a browser keeping nothing kept nothing to forget
+        }
+        said();
+        $('drop-name-input').value = '';
+        $('drop-name-said').textContent = '';
+        show('drop-name');
     }
 
     /** A form's request: its button off while it is out, `said` its refusal, 410 the link closed. */
@@ -416,6 +440,8 @@ function start() {
             welcomed(told.guest, $('drop-name-input').value.trim());
             show('drop-send');
         });
+
+    $('drop-not-me').addEventListener('click', notMe);
 
     // ---- picking and dropping ----
 
