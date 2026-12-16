@@ -366,13 +366,22 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
 NOT_AN_EMAIL = "That email address is not one."
 
 
-def _person_refusal(login, display_name, email):
-    if not _LOGIN.match(login or ""):
-        return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
-    if not (display_name or "").strip() or len(display_name) > 100:
+def display_name_refusal(display_name):
+    """Why a name a person is shown by is refused, or None: a person's, and a drop link guest's
+    (tagpup.services.sources.drop)."""
+    if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 100:
         return "A display name is 1 to 100 characters."
     if any(unicodedata.category(c) in _UNSHOWN for c in display_name):
         return "A display name is letters, digits, spaces and punctuation: no control characters."
+    return None
+
+
+def _person_refusal(login, display_name, email):
+    if not _LOGIN.match(login or ""):
+        return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
+    named = display_name_refusal(display_name or "")
+    if named is not None:
+        return named
     if email is not None and not _EMAIL.match(email):
         return NOT_AN_EMAIL
     return None
