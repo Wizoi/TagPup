@@ -5,14 +5,17 @@ token never logged nor its query (share_routes.as_logged), every answer kept by 
 (share_routes._dressed), the private door answering /s/ 404 (auth.Door), the passes' cookie (share_routes.give_pass) --
 keeps a drop link's: registered where share_routes.public is (the public door and this PC's), `public` in auth.NEEDS.
 Every answer is JSON, `success` beside it; a refusal `{success: false, error}`, its status the service's: 404 a token
-no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed or past its date, 401 a passcode link without
-its pass (or a wrong passcode), 429 past a limit, 400 a request that cannot be made, 409 a chunk not at the upload's
-offset (`offset` beside it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept just now (sent again).
+no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed or past its date (or found with no passcode),
+401 a request without the link's pass (every link has a passcode) or a wrong passcode, 429 past a limit (MOST_OPEN
+uploads open a link: drop.BUSY), 400 a request that cannot be made (a guest word not given here, a file past
+drop.MOST_FILE, past drop.MOST_HELD at the link: HELD_FULL, no room on the disk for every upload open: NO_ROOM, a whole
+file whose header does not decode: NOT_TAKEN), 409 a chunk not at the upload's offset (`offset` beside it, to go on
+from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or read just now (sent again).
 
-- GET /s/<token>/drop/data: {passcode, closes_at, chunk, most_bytes}, no pass asked.
+- GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes}, no pass asked.
 - POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
-- POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}.
+- POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}; the name kept without unshown characters.
 - POST /s/<token>/drop/chunk?upload=&offset=: the body, raw, the file's bytes at `offset` (its Content-Type ignored):
   {offset, size, done}, and `new` once whole and taken in.
 - GET /s/<token>/drop/chunk?upload=: {offset, size, done}, where an upload stands.
