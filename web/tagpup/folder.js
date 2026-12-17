@@ -23,6 +23,7 @@ import { clearPhotoFaces } from './face-boxes.js';
 import { kindsSaid, libraryPosition, viewCountSaid } from './library-source.js';
 import { replaceAddress } from './history-entries.js';
 import { isVideo } from './media.js';
+import { faceMark } from './face-mark.js';
 
 /**
  * What choosing another library asks (web/common/chrome.js's beforeLeaving). Another library is another page, and the
@@ -515,13 +516,9 @@ export function renderFileList() {
             li.appendChild(count);
         }
 
-        // Display a badge if suggestion is ready for this file
-        if (upper.suggested(state.folderSuggestions[photo.path])) {
-            const badge = document.createElement('span');
-            badge.className = 'photo-item-has-sugg';
-            badge.textContent = 'AI';
-            li.appendChild(badge);
-        }
+        // Its faces, as its card in the grid shows them (face-mark.js).
+        const marked = faceMark(photo.faces, 'photo-item-face-mark');
+        if (marked) li.appendChild(marked);
 
         li.addEventListener('click', () => upper.selectPhoto(photo.path));
         fragment.appendChild(pressable(li));       // Enter or Space opens it, as a click does

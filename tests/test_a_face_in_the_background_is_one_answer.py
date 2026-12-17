@@ -5,7 +5,8 @@ size the one the photo's row stores (photos.width, height). The photo's strip, O
 faces from tags and cluster-faces each ask it so: before, the strip and Organize looked at the file, Suggest and
 cluster-faces asked whether the face was a tenth of the photo's largest and under 2,000 px, and Name faces from tags
 whether it was under 2,000 px, so a 45 x 45 face on a 2400 x 2300 photo was hidden on the photo, yet offered by Suggest
-and named by the job.
+and named by the job. A photo's card asks it too: its face mark (tagpup.services.faces.mark_of) says a face waits for a
+name only of one the strip shows, in a library view and in a folder alike (owner 2026-12-16).
 
 A face named by hand is named whatever its size: the strip shows it, Name faces from tags leaves it be, and cluster-faces
 holds its name in every round, so its person stays in the gallery the others are read against. And the last pass asks no
@@ -170,6 +171,15 @@ class AFaceInTheBackgroundIsOneAnswer(unittest.TestCase):
         plan = faces_from_tags.plan(self.library)
         return [choice.person.name for choice in plan.work.choices if choice.face_id == face_id]
 
+    def cards(self, photo_path):
+        """The face marks the photo's card says: in a library view (/api/library/cards) and in its folder
+        (/api/folder/scan)."""
+        name = os.path.basename(photo_path)
+        ids = ",".join(str(row[0]) for row in self.look("SELECT id FROM photos"))
+        view = self.client.get("/library/api/library/cards", query_string={"ids": ids}).get_json()["cards"]
+        scan = self.client.get("/library/api/folder/scan", query_string={"path": os.path.dirname(photo_path)}).get_json()
+        return [next(card.get("faces") for card in shown if os.path.basename(card["path"]) == name) for shown in (view, scan)]
+
     def name_of(self, face_id):
         return self.look("SELECT name FROM faces WHERE id = ?", (face_id,))[0][0]
 
@@ -193,13 +203,17 @@ class AFaceInTheBackgroundIsOneAnswer(unittest.TestCase):
 
         def answers(photo, face_id):
             return {"strip": face_id in self.strip(photo), "organize": ODA in self.organize(photo),
-                    "suggest": ODA in self.suggested(photo), "from tags": self.from_tags(face_id) == [ODA]}
+                    "suggest": ODA in self.suggested(photo), "from tags": self.from_tags(face_id) == [ODA],
+                    "card": self.cards(photo) == ["unnamed", "unnamed"]}
 
-        everywhere = ("strip", "organize", "suggest", "from tags")
+        everywhere = ("strip", "organize", "suggest", "from tags", "card")
         self.assertEqual(dict.fromkeys(everywhere, False), answers(*small[True]),
                          "a face in the background of its stored picture was shown or offered somewhere")
         self.assertEqual(dict.fromkeys(everywhere, True), answers(*small[False]),
                          "a face on a picture of no stored size was put in the background somewhere")
+        self.assertEqual(["named", "named"], self.cards(small[True][0]), "the sized photo's card is not marked named")
+        self.assertEqual([None, None], self.cards(self.photo("regatta/empty_water.jpg", PICTURE)),
+                         "a photo with no face has a mark")
         self.assertEqual([PICTURE, (None, None)], self.stored_sizes(small[True][1], small[False][1]),
                          "asking filled a size: the photo of no stored size was not asked as one")
 

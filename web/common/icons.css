@@ -11,3 +11,14 @@
     stroke-width: 1.75;
     stroke-linecap: square;
 }
+
+/* A card's face mark (web/tagpup/face-mark.js), both pages': the people icon, drawn dashed while a face of the photo waits
+   for a name (owner 2026-12-16). */
+.face-mark .icon {
+    vertical-align: 0;
+}
+
+.face-mark-unnamed .icon {
+    stroke-dasharray: 3.4 2;
+    stroke-linecap: butt;
+}

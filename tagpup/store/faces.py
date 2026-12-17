@@ -997,6 +997,27 @@ def in_photo_for_panel(conn, photo_path, key):
                 " FROM faces f" + WITH_VECTOR + " WHERE " + where + " ORDER BY f.id", [key] + list(params)).fetchall()]
 
 
+def mark_rows(conn, photo_ids):
+    """(photo id, box JSON, named, width, height) of each face in play -- not excluded -- of the photos `photo_ids`, by
+    idx_faces_photo_id a chunk at a time, `width` and `height` the photo's as its row stores them: what a card's face mark
+    is made of (tagpup.services.faces.marks). No crop or vector is read."""
+    photo_ids = list(photo_ids)
+    for start in range(0, len(photo_ids), CHUNK):
+        chunk = photo_ids[start:start + CHUNK]
+        yield from conn.execute(
+            "SELECT f.photo_id, f.box, f.name IS NOT NULL, p.width, p.height FROM faces f INDEXED BY idx_faces_photo_id"
+            + PHOTO + " WHERE f.photo_id IN (%s) AND f.excluded = 0" % ",".join("?" * len(chunk)), chunk)
+
+
+def mark_rows_under(conn, folder):
+    """(photo path -- native --, box JSON, named, width, height) of each face in play of the photos under `folder` at any
+    depth, as mark_rows: a folder's face marks (tagpup.services.faces.marks_under)."""
+    where, params = _photos_under(conn, folder)
+    return store_roots.natives(conn, conn.execute(
+        "SELECT p.path, f.box, f.name IS NOT NULL, p.width, p.height" + UNDER_FROM_PHOTOS + " WHERE " + where
+        + " AND f.excluded = 0", params).fetchall(), 0)
+
+
 def counts_by_photo(conn, photo_ids):
     """{photo id: (faces, named faces)} of those of `photo_ids` that hold a face, by idx_faces_photo_id, a chunk at a
     time: what a sync removing their rows says it takes with them. No crop or vector is read."""

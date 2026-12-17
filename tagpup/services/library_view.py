@@ -42,6 +42,7 @@ import time
 from tagpup.core import paths, vocabulary
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import shares
+from tagpup.services import faces as face_actions
 from tagpup.services import thumbnails
 from tagpup.services import folder_marks
 from tagpup.services import photos as photo_actions
@@ -429,6 +430,7 @@ def find(library, photo_path, withheld=None):
 
 def _cards(conn, photo_ids, check_disk=False):
     held = store.card_rows(conn, photo_ids)
+    marks = face_actions.marks(conn, list(held))   # `faces`: every face named, or one waiting (faces.mark_of)
     found = []
     started = time.monotonic()
     for photo_id in photo_ids:
@@ -442,6 +444,8 @@ def _cards(conn, photo_ids, check_disk=False):
         # names where the photos have titles (2026-12-11).
         card = {"id": photo_id, "name": os.path.basename(path), "path": path, "taken": taken,
                 "thumb": thumbnails.url(photo_id, mtime), "mtime": mtime, "media": kind, "title": _title(captions)}
+        if photo_id in marks:
+            card["faces"] = marks[photo_id]
         if check_disk and time.monotonic() - started < STAT_BUDGET_SECONDS:
             mark = disk_mark(path, mtime, size)
             if mark:

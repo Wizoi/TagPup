@@ -45,7 +45,6 @@ export const upper = {
     selectPhoto: null,
     showMediaFilter: null,
     showSortOrder: null,
-    suggested: null,
     suggestFollows: null,
     todayChanged: null,
     updateCameraHighlights: null,
