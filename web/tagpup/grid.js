@@ -24,6 +24,7 @@ import { postOrSendAgain } from './common/photo-write.js';
 import { countSaid, renderFileList, visiblePhotos } from './folder.js';
 import { openLibraryPhoto, selectPhoto } from './photo.js';
 import { isVideo } from './media.js';
+import { faceMark } from './face-mark.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { askHearts, cardHeart } from './favorite.js';
@@ -424,13 +425,9 @@ function buildThumbnailCard(photo) {
     const imgWrapper = document.createElement('div');
     imgWrapper.className = 'thumbnail-img-wrapper';
 
-    // Add AI suggestion badge if suggestions exist
-    if (upper.suggested(state.folderSuggestions[photo.path])) {
-        const aiBadge = document.createElement('span');
-        aiBadge.className = 'thumbnail-has-sugg';
-        aiBadge.textContent = 'AI';
-        imgWrapper.appendChild(aiBadge);
-    }
+    // Its faces: all named, or one still waiting for a name (face-mark.js).
+    const marked = faceMark(photo.faces, 'thumbnail-face-mark');
+    if (marked) imgWrapper.appendChild(marked);
 
     // A video's card says so; its picture is the video's poster, its middle frame (services/thumbnails; media.js plays it).
     if (isVideo(photo)) {

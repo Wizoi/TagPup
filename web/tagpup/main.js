@@ -65,7 +65,7 @@ import {
 import {
     applyAllSingleSuggestions, applyFolderSuggestionsLevel, applySuggestedTagsDirect,
     applySuggestedTitle, checkSuggestionsStatus, forgetFolderSuggestions, indexesHeard, renderSuggestionsPanel,
-    cancelSuggestions, startSuggestions, suggested, suggestFollows, updateFolderAutoApplyState, updateSuggestButtonState
+    cancelSuggestions, startSuggestions, suggestFollows, updateFolderAutoApplyState, updateSuggestButtonState
 } from './suggestions.js';
 import {
     applyTimeShift, populateCameraModelsDropdown, updateCameraHighlights,
@@ -94,7 +94,7 @@ Object.assign(upper, {
     selectPhoto,
     leaveLibraryView, leaveTodayFor, libraryChanged, libraryViewPainted, manageFolders, narrowToday, navigatorCountsChanged, navigatorFollows,
     openLibraryPhoto, openLibraryView, restoreViewAsLeft,
-    photosDeleted, selectionWritten, reloadChangedPhoto, showMediaFilter, showSortOrder, suggested, suggestFollows, todayChanged,
+    photosDeleted, selectionWritten, reloadChangedPhoto, showMediaFilter, showSortOrder, suggestFollows, todayChanged,
     updateCameraHighlights, updateCarryForwardState, updateFolderAutoApplyState,
     updateSelectedThumbnailsCount, updateSuggestButtonState
 });

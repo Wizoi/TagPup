@@ -22,6 +22,7 @@ import {
     loadLibraryIds, mediaLabel, newLibrary, orderLabel, staleText, viewCountSaid, viewHeading
 } from './library-source.js';
 import { createVGrid } from './vgrid.js';
+import { faceMark } from './face-mark.js';
 import { state } from './mobile-state.js';
 import { openScreen, replacePlace, samePlace } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
@@ -107,7 +108,7 @@ function tryAgain() {
     state.grid.refresh();
 }
 
-/** A card: the picture (a clip's poster, its play mark), a stale photo's badge, the name small under it. */
+/** A card: the picture (a clip's poster, its play mark), its face mark, a stale photo's badge, the name small under it. */
 function buildCard(record, index) {
     const picture = buildElement('div', { className: 'phone-card-picture' });
     if (record.placeholder) {
@@ -122,6 +123,8 @@ function buildCard(record, index) {
     picture.append(img);
     // A clip is one the server named a video with the view's ids (library-source.js): its picture is its poster.
     if (state.photos && state.photos.videos.has(record.id)) picture.append(buildElement('span', { className: 'phone-card-play', attrs: { 'aria-label': 'Video' } }, [icon('play')]));
+    const marked = faceMark(record.faces, 'phone-card-faces');   // its faces: all named, or one waiting (face-mark.js)
+    if (marked) picture.append(marked);
     const stale = staleText(record.stale);
     if (stale) picture.append(buildElement('span', { className: 'phone-card-stale', text: stale }));
     const card = buildElement('button', {

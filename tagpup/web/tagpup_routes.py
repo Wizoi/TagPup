@@ -28,6 +28,7 @@ from tagpup.core.result import Refused
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
+from tagpup.services import faces as face_actions
 from tagpup.services import file_changes, file_only, folder_marks
 from tagpup.services import libraries as library_actions
 from tagpup.services import library_view
@@ -294,12 +295,17 @@ def _a_folder(folder):
     return isinstance(folder, str) and bool(folder) and photo_actions.folder_state(folder) == "there"
 
 
-def _sorted(photos):
+def _sorted(library, folder, photos):
     """A folder's records in the order the page shows them, each a copy carrying its `order` (photos.taken_order), the
-    key the page sorts by: given in the reply, never kept in the FolderCache, whose records a write patches."""
-    return [{**record, "order": order} for order, record in
-            sorted(((photo_actions.taken_order(record), record) for record in photos.values()),
-                   key=lambda pair: (pair[0], paths.name_order(pair[1].get("path"))))]
+    key the page sorts by, and a photo with faces its `faces` mark (faces.marks_under, read now: naming a face changes
+    no record the FolderCache keeps): given in the reply, never kept in the FolderCache, whose records a write patches."""
+    marks = face_actions.marks_under(library, folder)
+    shown = []
+    for order, record in sorted(((photo_actions.taken_order(record), record) for record in photos.values()),
+                                key=lambda pair: (pair[0], paths.name_order(pair[1].get("path")))):
+        mark = marks.get(paths.key(record["path"]))
+        shown.append({**record, "order": order, **({"faces": mark} if mark else {})})
+    return shown
 
 
 # ---- The folder ---------------------------------------------------------------------------
@@ -358,7 +364,7 @@ def folder_scan():
     if refused:
         return refused
     folder = paths.stored(folder)
-    return jsonify(_sorted(_folder_photos(library, folder, force)))
+    return jsonify(_sorted(library, folder, _folder_photos(library, folder, force)))
 
 
 @routes.get("/api/folder/membership")
@@ -590,7 +596,7 @@ def folder_rename_photos():
         if not result.ok:
             # The page is told which names changed, so it shows them instead of the old ones.
             return responses.error(500, result.message(), updated_paths=result.details["updated_paths"],
-                                   updated_photos=_sorted(photos))
+                                   updated_photos=_sorted(library, folder, photos))
     except Exception as e:
         # The rename mostly raises when it renamed nothing, but it can raise with files already moved (the move-aside of
         # a file not asked for, outside rename_all's try; file_changes.rename failing in _record_renames after
@@ -601,7 +607,7 @@ def folder_rename_photos():
     return jsonify({
         "success": True,
         "updated_paths": result.details["updated_paths"],
-        "updated_photos": _sorted(photos),
+        "updated_photos": _sorted(library, folder, photos),
         "index_rows_moved": result.details["index_rows_moved"],
         "index_skipped": [new for _, new in result.details["index_skipped"]],
         **_where(result),

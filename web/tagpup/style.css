@@ -359,13 +359,17 @@ body {
     font-weight: 500;
 }
 
-.photo-item-has-sugg {
-    font-size: 11px;
-    background: color-mix(in srgb, var(--ok) 15%, transparent);
-    color: var(--ok);
-    padding: 1px 4px;
-    border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+/* A folder row's face mark, as its card's (face-mark.js), after its tag count or, with none, at the row's end. */
+.photo-item-face-mark {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.photo-item-name + .photo-item-face-mark {
+    margin-left: auto;
 }
 
 .folder-header-item {
@@ -1669,19 +1673,22 @@ button.detail-value.clickable {
     fill: currentColor;
 }
 
-.thumbnail-has-sugg {
+/* A card's face mark (face-mark.js): a small people icon at the picture's upper right when every face is named, dotted when
+   one still waits for a name. In place of the "AI" badge, which read as a picture made by AI (owner 2026-12-16). */
+.thumbnail-face-mark {
     position: absolute;
-    top: 8px;
-    right: 8px;
-    background-color: var(--accent);
-    color: var(--on-accent);
-    padding: 2px 6px;
-    border-radius: var(--radius);
-    font-size: 10px;
-    font-weight: bold;
+    top: 6px;
+    right: 6px;
     z-index: 2;
+    display: flex;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    font-size: 13px;
     pointer-events: none;
 }
+
 
 /* Image Details alone, as wide as the picture's box above it and the analysis row below: the suggestions that once sat beside
    it (2fr 1fr) are in the analysis row, and the details had kept two thirds of the width. */

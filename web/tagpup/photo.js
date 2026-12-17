@@ -12,7 +12,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { pressable } from './common/press.js';
-import { baseName, isUnc, samePath } from './common/paths.js';
+import { baseName, isUnc, pathKey, samePath } from './common/paths.js';
 import {
     personLabelOf, personTitleOf, photoAlreadyHas, sortedTags,
 } from './common/vocabulary.js';
@@ -30,7 +30,8 @@ import { setStatus } from './status.js';
 import { libraryName } from './looking.js';
 import { standing } from './verbs.js';
 import { pictureCheckSaid, whereWritten } from './write-queue.js';
-import { photoDeleted, photosGone, recordsWritten } from './cache.js';
+import { photoDeleted, photosGone, photosWritten, recordsWritten } from './cache.js';
+import { markOf } from './face-mark.js';
 import { fileSizeSaid } from './format.js';
 import { namesAPerson, normalizeTag } from './tags.js';
 import {
@@ -131,12 +132,33 @@ function sayAboutFaces(words, { keep = false } = {}) {
 }
 
 /**
+ * The open photo's card marked by the faces just drawn (face-mark.js markOf), at once: a library view's held card, or the
+ * folder's records and every scan kept that holds it (cache.js photosWritten), and its row.
+ */
+function keepFaceMark(photoPath, mark) {
+    const record = state.folderPhotos.find(p => samePath(p.path, photoPath));
+    const lib = state.library;
+    const card = lib && record && record.id !== undefined ? lib.cards.get(record.id) : null;
+    if (!record || (lib ? !card || card.faces === mark : record.faces === mark)) return;
+    const take = (held) => (mark ? (held.faces = mark) : delete held.faces);
+    if (card) {
+        take(card);
+        if (state.grid) state.grid.patch([`#${card.id}`]);
+        return;
+    }
+    photosWritten([record.path], take);
+    if (state.grid) state.grid.patch([pathKey(record.path)]);
+    renderFileList();
+}
+
+/**
  * The faces of the photo drawn: the boxes over it and the strip below. `data` is what /api/photo-faces answered, or the
  * page's own copy of it (renderPhotoFacesHere).
  */
 function drawPhotoFaces(photoPath, data) {
     const faces = data.faces || [];
     showPhotoFaces(photoPath, data);
+    keepFaceMark(photoPath, markOf(faces));
 
     // Who this photo already names, so a face is only offered when acting
     // on it would change something.

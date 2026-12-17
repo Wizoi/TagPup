@@ -8,7 +8,7 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, openFolder, closeAllApps, PHOTO_WRITES, SAVE, lastSave, saved } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, openFolder, closeAllApps, pageExports, PHOTO_WRITES, SAVE, lastSave, saved } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -42,6 +42,13 @@ async function load(t, { parts = (url) => ({ grouping: GROUPING[decodeURICompone
 }
 
 const row = (ctx, path) => ctx.document.querySelector(`li[data-path="${path.replace(/\\/g, "\\\\")}"]`);
+/** Does the page hold suggestions for the photo at `path` (suggestions.js `suggested`: what Suggest counts as done)? */
+const suggestedAt = (ctx, path) => {
+  const { state } = pageExports(ctx.window, "web/tagpup/state.js");
+  const { suggested } = pageExports(ctx.window, "web/tagpup/suggestions.js");
+  const held = Object.entries(state.folderSuggestions).find(([at]) => at.toLowerCase() === path.toLowerCase());
+  return Boolean(held) && suggested(held[1]);
+};
 const box = (ctx) => ctx.document.getElementById("input-smart-rename-one");
 const renames = (ctx) => ctx.server.calls.filter((c) => RENAME.test(c.url));
 
@@ -91,7 +98,7 @@ describe("Smart Rename of the open photo", () => {
     assert.ok(!ctx.document.getElementById("suggestions-section").classList.contains("hidden"), "shown before");
     await renameTo(ctx, "Harbour Day");
     assert.ok(!ctx.document.getElementById("suggestions-section").classList.contains("hidden"), "lost with the old name");
-    assert.ok(row(ctx, RENAMED).querySelector(".photo-item-has-sugg"), "its row lost the AI badge");
+    assert.ok(suggestedAt(ctx, RENAMED), "its suggestions stayed under the old name");
   });
 
   test("a second click waits for the first and names the photo by its new name", async (t) => {

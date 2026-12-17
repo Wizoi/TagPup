@@ -19,7 +19,7 @@ import os
 
 import numpy as np
 
-from tagpup.core import clustering, orientation, validation
+from tagpup.core import clustering, orientation, paths, validation
 from tagpup.files import images, shares
 from tagpup.core.result import Conflict, NotFound, Refused, Result
 from tagpup.services import identify
@@ -585,6 +585,46 @@ def _library_there(library):
 
 
 # ---- What TagPup's photo panel shows -------------------------------------------------------
+
+#: What a photo's card says of its faces (web/tagpup/face-mark.js): each face in play is named, or one still waits for a
+#: name. A photo with no face in play -- none, or only faces ruled out or in the background -- has no mark.
+NAMED, UNNAMED = "named", "unnamed"
+
+
+def mark_of(named, unnamed):
+    """The face mark of a photo with `named` faces named and `unnamed` waiting for a name, None for neither. The open
+    photo's card is marked again from its strip (`panel`'s faces, the same faces: web/tagpup/face-mark.js markOf)."""
+    return UNNAMED if unnamed else NAMED if named else None
+
+
+def _marks(rows):
+    """{key: mark} of `rows`, (key, box JSON, named, width, height) a face in play: a nameless face in the background of its
+    picture (clustering.is_background, the stored size) is not counted, as the photo's own strip leaves it out (panel)."""
+    held = {}
+    for key, box, named, width, height in rows:
+        counts = held.setdefault(key, [0, 0])
+        if named:
+            counts[0] += 1
+        elif not clustering.is_background(json.loads(box), (width, height)):
+            counts[1] += 1
+    return {key: mark for key, mark in ((key, mark_of(*counts)) for key, counts in held.items()) if mark}
+
+
+def marks(conn, photo_ids):
+    """{photo id: mark} of those of `photo_ids` that have one (mark_of): a library card's (services.library_view.cards)."""
+    return _marks(faces.mark_rows(conn, photo_ids))
+
+
+def marks_under(library, folder):
+    """{paths.key of a photo: mark} of the photos under `folder` that have one: a folder's cards, as the page is sent them
+    (tagpup.web.tagpup_routes.folder_scan). Read now, never kept with the folder's records, which a naming does not touch."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        rows = faces.mark_rows_under(conn, folder)
+    finally:
+        conn.close()
+    return _marks((paths.key(path), box, named, width, height) for path, box, named, width, height in rows)
+
 
 def panel(library, photo_path, named, withheld=None):
     """The faces detected on one photo, for the strip under its details and the boxes over

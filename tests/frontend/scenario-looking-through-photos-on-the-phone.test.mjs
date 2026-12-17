@@ -171,6 +171,24 @@ describe("looking through a view's photos on the phone", () => {
     assert.equal(el(ctx, "grid-media").value, "video");
   });
 
+  test("a card says whether its faces are named: a people icon, dotted while one waits for a name, none with no faces", async (t) => {
+    const ctx = await phone(t, {
+      count: 3,
+      cardsReply: (ids) => ({
+        cards: ids.map((id) => ({ id, name: `Rowan's Meet ${id}.jpg`, thumb: `/api/photo-thumb?id=${id}&v=1`, media: "photo",
+          ...(id === 1 ? { faces: "named" } : id === 2 ? { faces: "unnamed" } : {}) })),
+      }),
+    });
+    await openEvents(ctx);
+    const mark = (card) => card.querySelector(".phone-card-faces");
+    const [named, waiting, none] = cards(ctx);
+    assert.ok(mark(named).classList.contains("face-mark-named"));
+    assert.equal(mark(named).getAttribute("aria-label"), "Everyone in this photo is named");
+    assert.ok(mark(waiting).classList.contains("face-mark-unnamed"));
+    assert.equal(mark(none), null, "a photo with no faces has no mark");
+    assert.ok(!cards(ctx).some((c) => /\bAI\b/.test(c.textContent)), "no card says AI");
+  });
+
   test("a tap opens the photo, two quick taps one step; Back is the grid where it was left, its ids not asked again", async (t) => {
     const ctx = await phone(t, { count: 2000 });
     await openEvents(ctx);

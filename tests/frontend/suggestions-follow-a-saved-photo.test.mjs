@@ -1,12 +1,12 @@
 /**
  * A photo's suggestions follow it through a save (finding #2415). The page holds them by the photo's path
  * (state.folderSuggestions); a save that renames the photo (its caption is part of its file name) moved the photo and
- * left its suggestions under the old name, so the box and the AI badge vanished until Refresh asked the server again
+ * left its suggestions under the old name, so the box and the badge it then had vanished until Refresh asked the server again
  * (the server keeps them by the photo's id and was right all along). A save that fails changes nothing.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, openFolder, closeAllApps, PHOTO_WRITES, SAVE, saved, notSaved, renamedAs, answerDialogs } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, openFolder, closeAllApps, pageExports, PHOTO_WRITES, SAVE, saved, notSaved, renamedAs, answerDialogs } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -37,8 +37,13 @@ async function load(t, save) {
 }
 
 const shown = (ctx) => !ctx.document.getElementById("suggestions-section").classList.contains("hidden");
-const badge = (ctx, filename) => !![...ctx.document.querySelectorAll("li[data-path]")]
-  .find((li) => li.getAttribute("data-path").endsWith(`\\${filename}`))?.querySelector(".photo-item-has-sugg");
+/** Does the page hold suggestions for the photo named `filename` (suggestions.js `suggested`, what Suggest counts as done)? */
+const badge = (ctx, filename) => {
+  const { state } = pageExports(ctx.window, "web/tagpup/state.js");
+  const { suggested } = pageExports(ctx.window, "web/tagpup/suggestions.js");
+  const held = Object.entries(state.folderSuggestions).find(([at]) => at.endsWith(`\\${filename}`));
+  return Boolean(held) && suggested(held[1]);
+};
 
 async function saveCaption(ctx, text) {
   const input = ctx.document.getElementById("input-photo-title");
@@ -58,7 +63,7 @@ describe("a saved photo keeps its suggestions", () => {
     await saveCaption(ctx, "Harbour");
     assert.ok(ctx.card("Harbour - 01.jpg"), "the photo has its new name");
     assert.ok(shown(ctx), "the box is still shown under the new name");
-    assert.ok(badge(ctx, "Harbour - 01.jpg"), "its row still has the AI badge");
+    assert.ok(badge(ctx, "Harbour - 01.jpg"), "its suggestions are still held");
     assert.ok(badge(ctx, "b.jpg"), "the other photo's badge is untouched");
   });
 
@@ -69,7 +74,7 @@ describe("a saved photo keeps its suggestions", () => {
     input.value = "Harbour";
     input.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await flush(ctx.window, 8);
-    assert.ok(badge(ctx, "Harbour - 01.jpg"), "the renamed row still has the AI badge");
+    assert.ok(badge(ctx, "Harbour - 01.jpg"), "the renamed photo still holds its suggestions");
   });
 
   test("Smart Rename keeps the renamed photo's suggestions, whole or stopped part-way", async (t) => {
