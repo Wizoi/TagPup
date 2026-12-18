@@ -95,7 +95,7 @@ class Plans(unittest.TestCase):
                 self.assertNotIn("TEMP B-TREE", text)
 
     def test_the_months_of_the_list_are_read_beside_its_ids_from_the_covering_date_index(self):
-        """The date strip's months (docs/plans/timeline-scrubber.md, V57): the dated statement reads `substr(p.taken, 1, 7)`
+        """The date strip's months (docs/plans/timeline-scrubber.md, V58): the dated statement reads `substr(p.taken, 1, 7)`
         beside each id, which idx_photos_taken holds -- a covering index, no row of photos read, no sort; on photo_index
         36-60 ms against 24-51 for the ids alone, warm (2026-12-18) --, never a second statement grouping by month (22-59
         ms, a temp B-tree, and counts that agree with the list by convention only)."""

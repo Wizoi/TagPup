@@ -1,5 +1,5 @@
 /**
- * Scenario V57 (docs/plans/timeline-scrubber.md): the owner opens All photos and drags the date strip on the grid's right edge
+ * Scenario V58 (docs/plans/timeline-scrubber.md): the owner opens All photos and drags the date strip on the grid's right edge
  * to a month. The strip is the server's runs of the view's own id list (GET /api/library/ids `months`, `undated`; the server
  * side is tests/test_library_views_scenarios.py JumpingByDate): a month lands at the sum of the counts before it, newest first
  * or oldest first alike, "No date" after every month; a drag through 60,000 photos asks the cards of where it stopped, at most

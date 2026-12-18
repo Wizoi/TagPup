@@ -30,7 +30,7 @@ person and a month among the sources; TheOrder's dated-then-undated order), and 
           counter (tagpup.web.tagpup_routes.FolderCache), which the indexer's rows move; scan_stamp reading no
           counter fails a_folder_the_queue_indexed_has_no_cached_scan_whoever_queued_it.
 
-V57: the date strip's months are the runs of the listed ids' months, in the list's order, beside how many are undated
+V58: the date strip's months are the runs of the listed ids' months, in the list's order, beside how many are undated
 (JumpingByDate, docs/plans/timeline-scrubber.md).
 
 Photos are rows as the indexer records them (tests/view_library.py); fictional names only.
@@ -376,7 +376,7 @@ class AViewCountsItsClips(Views):
 
 
 class JumpingByDate(Views):
-    """V57 (docs/plans/timeline-scrubber.md): the owner drags the date strip on the grid's edge to a month. The reply of the id
+    """V58 (docs/plans/timeline-scrubber.md): the owner drags the date strip on the grid's edge to a month. The reply of the id
     list says, in the two Date Taken orders, the months of the listed ids in the list's own order -- one entry for each run of
     photos of one month -- and how many of them are undated: the page lands a month at the sum of the counts before it, into
     the list it holds, and the undated after them. Equal dates on both sides of a month's edge, inside a window of cards; the

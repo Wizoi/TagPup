@@ -12,7 +12,7 @@
  *   two quick taps, and Back is the grid where it was left, its ids not asked again.
  * - The ids or a window's cards that could not be read say "Could not load photos" with a Try again that works; an empty
  *   view says why.
- * - V57: by Date Taken, the date strip on the Grid's right edge holds the view's months (the server's runs of its ids): a
+ * - V58: by Date Taken, the date strip on the Grid's right edge holds the view's months (the server's runs of its ids): a
  *   drag lands the month under the finger at the sum of the counts before it, a bubble naming it while the finger is down;
  *   another order, or Browse, has none (web/tagpup/date-strip.js; docs/plans/timeline-scrubber.md).
  *
@@ -285,7 +285,7 @@ describe("looking through a view's photos on the phone", () => {
     assert.equal(names(ctx).length, 3);
   });
 
-  test("V57: the date strip on the Grid's edge: a drag lands the month under the finger; another order and Browse have none", async (t) => {
+  test("V58: the date strip on the Grid's edge: a drag lands the month under the finger; another order and Browse have none", async (t) => {
     // 40,000 photos in 80 months of 500, newest first: 2025-12 down to 2019-05.
     const months = Array.from({ length: 80 }, (_, i) => {
       const n = 2025 * 12 + 11 - i;
