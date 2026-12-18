@@ -260,16 +260,21 @@ function browseTo(panel, account, folder) {
         });
 }
 
+/** An event's gathering (it has a folder) takes a chosen OneDrive folder's photos near its dates only; a backfill's takes the whole folder. */
+const onEvent = () => Boolean(state.gather.gathering.folder);
+
 function browsePart(panel, account) {
     const shown = panel.browse;
     if (!shown) return buildElement('p', { className: 'gather-muted', text: 'Reading the folder...' });
     const here = shown.folder;
     return buildElement('div', { className: 'gather-browse' }, [
         buildElement('p', {}, [buildElement('strong', { text: here.path || here.name || 'OneDrive' }),
-            ` holds ${shown.photos.toLocaleString()} photos and videos.`]),
+            onEvent() ? ` holds ${shown.photos.toLocaleString()} photos and videos; only the photos near ${daysSaid(state.gather.gathering)} will come.`
+                : ` holds ${shown.photos.toLocaleString()} photos and videos.`]),
         buildElement('div', { className: 'gather-toolbar' }, [
             shown.parent !== null ? button('Up', () => browseTo(panel, account, shown.parent)) : null,
-            button('Use this folder', () => addOneDrive(panel, account, here.id, `the photos of ${here.name || 'the folder'}`, here.name || ''), 'btn btn-primary'),
+            button('Use this folder', () => addOneDrive(panel, account, here.id,
+                `the photos of ${here.name || 'the folder'}${onEvent() ? ` near ${daysSaid(state.gather.gathering)}` : ''}`, here.name || ''), 'btn btn-primary'),
         ]),
         shown.more ? buildElement('p', { className: 'gather-muted', text: `Showing the first ${shown.folders.length.toLocaleString()} folders.` }) : null,
         shown.folders.length ? buildElement('ul', { className: 'gather-browse-folders' }, shown.folders.map(each =>

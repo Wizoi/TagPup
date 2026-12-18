@@ -155,7 +155,7 @@ describe("starting a gathering", () => {
     assert.deepEqual(ctx.sent("/api/gather/sources/add")[0].body, { id: 7, source: "onedrive", account: 5, folder: "", folder_name: "" });
     await ctx.press("Choose a folder...");
     await ctx.press("Shared regatta (40)");
-    assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos/);
+    assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos and videos; only the photos near Jul 12 2026 to Jul 14 2026 will come\./);
     await ctx.press("Use this folder");
     assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "b!drive7:f-shared", folder_name: "Shared regatta" });
 
@@ -223,6 +223,17 @@ describe("starting a gathering", () => {
     assert.equal(ctx.sent("/api/gather/fetch").length, 3, "still asked once the picks came in");
   });
 
+  test("a backfill's chosen OneDrive folder is said to come whole, not near dates", async (t) => {
+    testClock(t);
+    const ctx = await page(t, server({ made: { 4: gatheringOf(4, { folder: null, folder_name: null }) } }), "?id=4");
+    await ctx.press("OneDrive");
+    await ctx.press("Choose a folder...");
+    await ctx.press("Shared regatta (40)");
+    assert.equal(ctx.document.querySelector(".gather-browse p").textContent, "/Shared regatta holds 40 photos and videos.");
+    await ctx.press("Use this folder");
+    assert.equal(ctx.said(), "Fetching the photos of Shared regatta from OneDrive (ada@example.com).");
+  });
+
   test("a OneDrive source's Fetching line goes once a read shows it done or stopped, not at a read of an earlier run", async (t) => {
     testClock(t);
     const g = gatheringOf(4);
@@ -261,7 +272,7 @@ describe("starting a gathering", () => {
     await ctx.press("Choose a folder...");
     await ctx.press("Shared regatta (40)");
     await ctx.press("Use this folder");
-    assert.equal(ctx.said(), "Fetching the photos of Shared regatta from OneDrive (ada@example.com).");
+    assert.equal(ctx.said(), "Fetching the photos of Shared regatta near Jul 12 2026 to Jul 14 2026 from OneDrive (ada@example.com).");
     g.added = [...g.added, onedrive("b!drive7:f-shared", { state: "stopped", said: "OneDrive did not answer.", updated_at: "2026-12-16T10:01:00Z" })];
     await advance(ctx.window, 5000);
     await flush(ctx.window, 12);
