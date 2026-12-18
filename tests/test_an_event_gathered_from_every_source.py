@@ -324,6 +324,53 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
             self.assertEqual(0, self.post("import", id=self.gathering)["changed"])
         self.assertEqual(["IMG_3102.jpg"], os.listdir(self.folder), "never copied in again")
 
+    def _approved_and_taken_by_its_import_before_its_settle(self, placed):
+        """A copy of the library's photo dropped during an update, approved on the next start, and its import has copied
+        it into the folder (or placed it) by the time its settle runs. The candidate."""
+        library_copy = os.path.join(self.folder, "IMG_3102.jpg")
+        shutil.copyfile(os.path.join(LIBRARY_FILES, "IMG_3102.jpg"), library_copy)
+        self.library_photo = photo_rows.add_indexed(self.vl.conn, library_copy,
+                                                    {"EXIF:DateTimeOriginal": "2026:11:22 13:05:00"})
+        self.vl.conn.commit()
+        token = self.link()
+        guest = self.guest(token, "Osric Tallowmere")
+        self.addCleanup(fetch_job.FETCHER.start)
+        self.assertTrue(fetch_job.FETCHER.stop(30))
+        self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
+        fetch_job.FETCHER.start()
+        self.assertEqual(1, self.post("decide", id=self.gathering, candidates=[dropped["id"]], status="approved")["changed"])
+
+        def import_steps(conn):   # the import's own steps, as its _place takes them
+            gather_imports.placing(conn, dropped["id"], "IMG_3102 (1).jpg")
+            if placed:
+                gather_imports.placed(conn, dropped["id"], self.vl.library.file_key, self.library_photo + 1000)
+            else:
+                gather_imports.copied(conn, dropped["id"], "IMG_3102 (1).jpg")
+        gather.write(self.gather_path, import_steps)
+        fetch_job.FETCHER.settle_left(self.home.data, self.vl.library)
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+        return dropped
+
+    def _left_approved_and_uncredited(self, dropped):
+        (settled,) = self.get("candidates", id=self.gathering)["candidates"]
+        self.assertEqual(("approved", None), (settled["status"], settled["duplicate_of_photo_id"]),
+                         "its import has taken it: the settle leaves it approved, naming no photo")
+        self.assertEqual([], gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, self.library_photo)), "no sender credited on a photo it was not matched to")
+
+    def test_a_copy_of_the_librarys_photo_its_import_has_copied_before_its_settle_stays_approved_and_the_import_ends(self):
+        dropped = self._approved_and_taken_by_its_import_before_its_settle(placed=False)
+        self._left_approved_and_uncredited(dropped)
+        with stopped_indexing():
+            self.post("import", id=self.gathering)
+        (ended,) = self.get("candidates", id=self.gathering)["candidates"]
+        self.assertEqual(("imported", None), (ended["status"], ended["duplicate_of_photo_id"]))
+
+    def test_a_copy_of_the_librarys_photo_its_import_has_placed_before_its_settle_stays_approved(self):
+        dropped = self._approved_and_taken_by_its_import_before_its_settle(placed=True)
+        self._left_approved_and_uncredited(dropped)
+
     def test_finish_is_refused_while_a_guests_file_is_settled_or_waits_to_be(self):
         night = os.path.join(self.vl.pictures, "Harbour Night")
         os.makedirs(night)
