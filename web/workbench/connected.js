@@ -25,7 +25,7 @@
  * each write the list is read again; a reply to a read asked before the last, or after the view was left, is dropped.
  * What is typed (a client, whose account) is kept in the state, so a refused save or a read again keeps it.
  */
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { can } from './common/me.js';
@@ -73,7 +73,7 @@ function oneWrite(work) {
         return Promise.resolve(null);
     }
     c.busy = true;
-    return Promise.resolve().then(work).catch(err => say(err.message || 'The server did not answer.', true))
+    return Promise.resolve().then(work).catch(err => say(failureSaid(err, 'The server did not answer.'), true))
         .finally(() => {
             c.busy = false;
             if (!c.going) readConnected();
