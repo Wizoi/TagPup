@@ -2,10 +2,12 @@
 
 - By date, the default (the source's `folder` ""): the photos and videos of the account's Camera Roll (Graph's special
   folder `cameraroll`, where OneDrive's phone apps upload) and of every folder under it, those taken within the
-  gathering's window (`dated`). The walk lists one folder at a time, a page at a time (`walk_url`), the folders still
+  gathering's window (`listed`). The walk lists one folder at a time, a page at a time (`walk_url`), the folders still
   to list kept in the source's cursor (tagpup.services.gather_fetch), so a stop goes on from the page it stopped in.
 - A chosen folder (its reference, as `folders` lists it): the photos and videos directly in it (its children; a
-  subfolder is not walked, F5), whatever their time: a folder a family shared for the event.
+  subfolder is not walked, F5): a folder a family shared for the event. On an event's gathering only those near its
+  dates, by the same window (the owner, 2026-12-18: a shared folder of years brought every year into one event's
+  queue); on a backfill's (a gathering of no folder) every one, whatever its time.
 
 A folder's reference is its item id on the account's own drive, or `<drive id>:<item id>` for a folder another account
 shared and this one added to its drive (Graph's `remoteItem`: listed at the drive that holds it); `folders` takes ""
@@ -16,8 +18,9 @@ Microsoft Graph lists a folder's children (`@odata.nextLink` the next page) with
 OneDrive keeps the file as it was uploaded, so its Date Taken is the file's own (`photo.takenDateTime` is read from it);
 a copy a person made smaller before uploading keeps it only if their tool kept the Exif.
 
-The window: Graph's `photo.takenDateTime` is the camera's clock as the Exif holds it, with no zone, sent as if it were
-UTC; a file with none is timed by `fileSystemInfo.createdDateTime`, the phone's file time. So an item is kept when its
+The window (`listed`, the one place a listing is narrowed to a gathering's dates; gather_fetch._Run._near says
+which listings are): Graph's `photo.takenDateTime` is the camera's clock as the Exif holds it, with no zone, sent as
+if it were UTC; a file with none is timed by `fileSystemInfo.createdDateTime`, the phone's file time. So an item is kept when its
 time is within the window widened by MARGIN, the most a zone is from UTC, either side: none taken in the window is
 missed, and what the margin lets in is dated by the file itself on arrival and shown out of the window
 (gather_fetch.arrive).
@@ -108,14 +111,17 @@ def items(answer):
     return found, answer.get("@odata.nextLink") or None
 
 
-def dated(answer, start, end):
-    """A by-date walk's page: `items` of those whose time (the module) is within the window `start`..`end` (the
-    gathering's UTC instants) widened by MARGIN, the references of its subfolders, and the next page's link."""
-    low, high = _shifted(start, -MARGIN), _shifted(end, MARGIN)
-    listed = answer.get("value") or ()
-    inside = {item.get("id") for item in listed if low <= (_when(item) or "") <= high}
+def listed(answer, window):
+    """A page of a folder's children, the by-date walk's or a chosen folder's: `items` of those whose time (the module)
+    is within `window` (start, end: the gathering's UTC instants) widened by MARGIN, every one when `window` is None;
+    the references of its subfolders; and the next page's link."""
+    children = answer.get("value") or ()
     found, following = items(answer)
-    below = [item["id"] for item in listed if "folder" in item and item.get("id")]
+    below = [item["id"] for item in children if "folder" in item and item.get("id")]
+    if window is None:
+        return found, below, following
+    low, high = _shifted(window[0], -MARGIN), _shifted(window[1], MARGIN)
+    inside = {item.get("id") for item in children if low <= (_when(item) or "") <= high}
     return [each for each in found if each[0] in inside], below, following
 
 

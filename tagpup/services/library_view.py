@@ -331,21 +331,25 @@ def order_of(text):
 # ---- The ids ---------------------------------------------------------------------------------------
 
 def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=None, withheld=None):
-    """{"source", "order", "media", "total", "ids", "complete", "videos", "of"}: the whole ordered id list of a source, of its
+    """{"source", "order", "media", "total", "ids", "complete", "videos", "of", "months", "undated"}: the whole ordered id
+    list of a source, of its
     photos of the one kind `media` names (media_of; None: both), for a page that
     jumps to the middle of it. At most `cap` ids (MAX_IDS); `total` is the source's, `complete` false
     when the list was cut. `videos` the ids of the source's clips, by id (store.view_ids): the view's count by kind is
     their number and `total` less it, the page's to show, never to count (#2569). `of` is how many photos the source holds of
-    either kind, `total` when `media` is none (store.view_ids). One transaction of ids alone: no card, no BLOB."""
+    either kind, `total` when `media` is none (store.view_ids). `months` ([{"month": "YYYY-MM", "count"}]) and `undated`,
+    in the two orders by Date Taken: the months of the ids listed in the list's order, one entry for each run, and how many
+    of them have no date, after every dated -- what the date strip jumps by (docs/plans/timeline-scrubber.md); `[]` and 0 in
+    another order. One transaction of ids and their months alone: no card, no BLOB."""
     source = source_of(library, kind, value, recursive, media)
     order = order_of(order)
     conn = _open(library, withheld)
     try:
-        found, total, videos, of = store.view_ids(conn, source, MAX_IDS if cap is None else cap, order)
+        found, total, videos, of, months, undated = store.view_ids(conn, source, MAX_IDS if cap is None else cap, order)
     finally:
         conn.close()
     return {"source": described(source), "order": order, "media": source.only, "total": total, "ids": found,
-            "complete": len(found) == total, "videos": videos, "of": of}
+            "complete": len(found) == total, "videos": videos, "of": of, "months": months, "undated": undated}
 
 
 def read_ids(text):

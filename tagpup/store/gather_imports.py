@@ -37,7 +37,7 @@ def gathering(conn, gathering_id):
 
 def finished(cursor, gathering_id):
     """Is `gathering_id` a finished gathering (its finished_at set)? False for no such gathering."""
-    row = cursor.execute("SELECT finished_at IS NOT NULL FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+    row = cursor.execute("SELECT NOT (" + gather.OPEN + ") FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
     return bool(row and row[0])
 
 
@@ -140,8 +140,9 @@ def unwanted(conn, held_names):
         return []
     wanted = {name for name, in conn.execute(
         "SELECT DISTINCT c.sha256 FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.finished_at IS NULL AND NOT %s"
-        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), _KEEPER_IMPORTED), names + list(_WANTING))}
+        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.%s AND NOT %s"
+        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, _KEEPER_IMPORTED),
+        names + list(_WANTING))}
     return [name for name in names if name not in wanted]
 
 

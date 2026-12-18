@@ -4,17 +4,17 @@ a token that expires mid-fetch is refreshed and the fetch goes on; two sources s
 a duplicate; a source removed while it is fetched stops after its item, what it took in kept; the owner approves and
 imports through the routes, and the photo lands in the event folder with its provenance; the owner sees each
 candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
-moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
-duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
+moment its import places it, are what it lands with. A source added while another of the gathering is fetched
 is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
 fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs). The owner presses Pick from
 Google (G2): a Picker session is made with the connection's token and added as the source, fetched once picked, and
 deleted at Google once fetched whole; a second press starts the source over with a new session; a connection not
 there, one to sign in again, a finished gathering and Google not answering are each said, and nothing is added. The owner chooses a OneDrive folder (the root, a
 subfolder and its parent, hundreds of children read page after page, a connection not there, refused by Microsoft
-or Microsoft away), and it fetches the photos and videos directly in it; by default a OneDrive source is the Camera
-Roll and its folders, only those taken in the window, a stop going on in the folder it stopped in, and a folder
-shared with the same account is a source beside it.
+or Microsoft away), and it fetches the photos and videos directly in it, on an event's gathering only those near its
+dates (a family's folder of years: a stop part way goes on with nothing brought twice or skipped), on a backfill's every
+one; by default a OneDrive source is the Camera Roll and its folders, only those taken in the window, a stop going on
+in the folder it stopped in, and a folder shared with the same account is a source beside it.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -789,41 +789,6 @@ def exif_jpeg(shade, taken):
     return out.getvalue()
 
 
-class ATakeoutWithPhotosTheLibraryHas(AGathering):
-
-    def test_they_are_duplicates_of_the_librarys_photos_and_only_the_new_one_is_imported(self):
-        kept = exif_jpeg(30, "2026:11:22 10:00:00")
-        with open(os.path.join(self.folder, "IMG_2201.jpg"), "wb") as handle:
-            handle.write(kept)
-        photo_id = photo_rows.add_indexed(self.vl.conn, os.path.join(self.folder, "IMG_2201.jpg"),
-                                          {"EXIF:DateTimeOriginal": "2026:11:22 10:00:00"})
-        self.vl.conn.commit()
-        export = os.path.join(self.home.root, "takeout", "Takeout", "Google Photos")
-        for folder, name, data in (("Photos from 2026", "IMG_2201.jpg", kept),
-                                   ("Photos from 2026", "IMG_2202.jpg", exif_jpeg(160, "2026:11:22 11:00:00")),
-                                   ("Harbour Day", "IMG_2201.jpg", kept)):   # an album holds it again
-            os.makedirs(os.path.join(export, folder), exist_ok=True)
-            with open(os.path.join(export, folder, name), "wb") as handle:
-                handle.write(data)
-        self.check(self.client.post("/harbour/api/gather/sources/takeout", base_url=LOCAL, headers=SIGNED, json={
-            "id": self.gathering, "parts": [os.path.dirname(os.path.dirname(export))], "name": "Wren Ashby"}))
-        self.wait()
-        found = {c["original_name"]: c for c in self.queue()}
-        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(found), "the album's copy is the same item")
-        self.assertEqual(("duplicate", photo_id), (found["IMG_2201.jpg"]["status"],
-                                                   found["IMG_2201.jpg"]["duplicate_of_photo_id"]))
-        self.assertEqual("pending", found["IMG_2202.jpg"]["status"])
-
-        self.post("fetch", id=self.gathering)
-        self.wait()
-        self.assertEqual(2, len(self.queue()), "fetched again: nothing taken in twice")
-        approved = self.post("decide", id=self.gathering, candidates=[found["IMG_2202.jpg"]["id"]], status="approved")
-        self.assertEqual(1, approved["changed"])
-        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
-        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(os.listdir(self.folder)), "the library's not again")
-
-
 class ASourceAddedWhileAnotherIsFetched(AGathering):
 
     def test_it_is_taken_and_only_the_one_being_fetched_is_refused(self):
@@ -1129,17 +1094,74 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         party = drive.folder_in(drive.ROOT, "Harbour Day shared")
         inner = drive.folder_in(party, "More")
         drive.file_in(party, "IMG_0010.jpg", jpeg(self.sent, "a.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
-        drive.file_in(party, "IMG_0011.jpg", jpeg(self.sent, "b.jpg", (40, 200, 40)), "2025-06-01T10:00:00Z")
+        drive.file_in(party, "IMG_0011.jpg", jpeg(self.sent, "b.jpg", (40, 200, 40)), "2026-11-22T16:00:00Z")
         drive.file_in(party, "notes.txt", b"words", kind="other")
         drive.file_in(inner, "IMG_0012.jpg", jpeg(self.sent, "c.jpg", (40, 40, 200)), "2026-11-22T11:00:00Z")
         chosen = self.folders(folder=party)["folder"]["id"]
         self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=chosen)
         self.wait()
         self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg"], sorted(c["original_name"] for c in self.queue()),
-                         "every photo directly in it, whatever its time; no subfolder, no text file")
+                         "every photo directly in it; no subfolder, no text file")
         self.assertEqual("done", self.added()[0]["state"])
         self.post("sources/add", 400, id=self.gathering, source="onedrive", account=self.account,
                   folder="C:\\Pictures")
+
+
+class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
+    """A folder a family shares holds photos of many years (the owner, 2026-12-18: "Only near the dates"): on an event's
+    gathering it brings only those near the event's dates, by the by-date walk's window and margin; on a backfill's
+    every one. Graph's time is its takenDateTime, the file's created time where none."""
+
+    #: name: (takenDateTime, createdDateTime, near the window 2026-11-22 widened by onedrive.MARGIN). Two pages of two
+    #: and one of two (onedrive.TOP patched to 2): the first page holds two near ones, so a stop after the first goes
+    #: on in the page under way.
+    DATED = {"THE_DAY.jpg": ("2026-11-22T10:00:00Z", "2020-01-01T00:00:00Z", True),
+             "THE_EVE.jpg": ("2026-11-21T20:00:00Z", "2020-01-01T00:00:00Z", True),
+             "LAST_YEAR.jpg": ("2025-11-22T10:00:00Z", "2026-11-22T10:00:00Z", False),
+             "NO_EXIF_THE_DAY.jpg": (None, "2026-11-22T12:00:00.250Z", True),
+             "NEXT_WEEK.jpg": ("2026-11-29T10:00:00Z", "2026-11-29T10:00:00Z", False),
+             "NO_EXIF_OLD.jpg": (None, "2024-07-04T12:00:00Z", False)}
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(onedrive, "TOP", 2))
+        drive = self.services
+        self.party = drive.folder_in(drive.ROOT, "Family shared")
+        for shade, (name, (taken, created, _near)) in zip(range(30, 250, 35), self.DATED.items()):
+            drive.file_in(self.party, name, jpeg(self.sent, name, (shade, 80, 80)), taken, created)
+
+    def names(self, gathering):
+        return sorted(c["original_name"] for c in self.get("candidates", id=gathering)["candidates"])
+
+    def test_on_an_events_gathering_only_those_near_its_dates_come_and_a_stop_goes_on(self):
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=self.party)
+        taken = []
+        original = gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):   # stopped after the first, in its page
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 1)
+        self.assertEqual(["THE_DAY.jpg"], self.names(self.gathering))
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        near = sorted(name for name, (_taken, _created, close) in self.DATED.items() if close)
+        self.assertEqual(near, self.names(self.gathering), "near the dates by takenDateTime, else the created time")
+        self.assertEqual(len(near), len(self.services.downloads), "nothing else downloaded, nothing twice")
+        self.assertEqual(("done", 1), (self.added()[0]["state"], self.added()[0]["seen"]),
+                         "the page under way listed again: the one taken skipped as seen")
+        queue = {c["original_name"]: c for c in self.queue()}
+        self.assertTrue(queue["THE_EVE.jpg"]["out_of_window"], "let in by the margin, shown out of the window")
+
+    def test_on_a_backfill_every_one_comes(self):
+        backfill = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                             window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.post("sources/add", id=backfill, source="onedrive", account=self.account, folder=self.party)
+        self.wait()
+        self.assertEqual(sorted(self.DATED), self.names(backfill), "a backfill takes the whole folder")
+        self.assertEqual([], self.names(self.gathering), "the event's gathering had none of it")
 
 
 class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
@@ -1175,7 +1197,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         drive = self.services
         shared = drive.folder_in(drive.ROOT, "Harbour Day shared")
         drive.file_in(drive.CAMERA, "MINE.jpg", jpeg(self.sent, "m.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
-        drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2025-01-01T10:00:00Z")
+        drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2026-11-22T14:00:00Z")
         self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
         self.wait()
         self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared,

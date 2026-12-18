@@ -38,6 +38,7 @@ from tagpup import logs  # noqa: E402
 from tagpup.core import library as libraries  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -51,7 +52,7 @@ PORT = 8090
 #: The remote door's port (docs/plans/logins-roles-and-public-access.md, "Two doors"): bound on this PC's loopback only,
 #: for a proxy on this PC, and only when TAGPUP_REMOTE_HOSTS names the hosts it is reached by.
 REMOTE_PORT = 8091
-#: The public door's port: the remote door with the admin a contributor (tagpup.web.security.PUBLIC_DOOR), for a proxy open to
+#: The public door's port: the remote door with the admin a contributor (tagpup.services.accounts.PUBLIC_DOOR), for a proxy open to
 #: the internet (Tailscale Funnel, a tunnel); bound with the remote door, on this PC's loopback only.
 PUBLIC_PORT = 8092
 
@@ -280,8 +281,12 @@ def main(argv=None):
                                       public=True) for port in public_ports})
     # Each library's migrations now, beside the serving, not in the first request (#661); a drain
     # waits for them (Lifecycle.long_work, #664).
-    # A library passed over by the Unknown Faces build ahead while it was migrated is asked when its migration ends.
-    library_actions.bring_up_to_date_in_background(served_libraries(startup), then=runtime.grids_ahead.ask)
+    # A library passed over by the Unknown Faces build ahead while it was migrated is asked when its migration ends, and
+    # its gatherings' candidates a drain or a crash left never settled (a guest's drop) are settled then.
+    def brought_up_to_date(library):
+        runtime.grids_ahead.ask(library)
+        fetch_job.FETCHER.settle_left(tagpup_config.data_dir(), library)
+    library_actions.bring_up_to_date_in_background(served_libraries(startup), then=brought_up_to_date)
     if args.warm_up and not os.environ.get("TAGPUP_WEB_NO_WARMUP"):
         runtime.warm_up_in_background(served_libraries(startup))
     background.start()

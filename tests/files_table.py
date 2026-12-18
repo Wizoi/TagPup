@@ -115,8 +115,9 @@ class Files:
 
     # ---- the library's side: field_values._own_row and _rewritten ------------------------------------
 
-    def row(self, photo_path, wanted):
-        """field_values._own_row's answer: the row of the fields of `wanted` the table holds of `photo_path`."""
+    def row(self, photo_path, wanted, kind=None):
+        """field_values._own_row's answer: the row of the fields of `wanted` the table holds of `photo_path` (its `kind`
+        the table does not need: it keeps each file's fields by its path)."""
         key = paths.key(photo_path)
         with self.lock:
             self.reads[key] = self.reads.get(key, 0) + 1

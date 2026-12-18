@@ -25,11 +25,12 @@ name the request came by (`relying_party`), never a name the request makes up. "
 state bound to this browser by a cookie of its own (OIDC_COOKIE), its ID token checked by the add-on, and its email
 matched to an account the admin made by the accounts service.
 
-The public door (security.PUBLIC_DOOR) caps the admin: an admin signed in there, or whose cookie from the private address
-a browser sends it (a name's cookie goes to each of its ports), is a contributor in every library and no admin
+The public door (accounts.PUBLIC_DOOR) caps the admin: an admin signed in there, or whose cookie from the private
+address a browser sends it (a name's cookie goes to each of its ports), is a contributor in every library and no admin
 (accounts.Person.capped_here), so what only the admin may do is never reached through a proxy open to the internet
 (owner, 2026-12-12). A session is bound to the door it was opened at: one opened at the public door is capped at every
-door, so its cookie, sent or forwarded to the private address, never becomes the admin's there.
+door, so its cookie, sent or forwarded to the private address, never becomes the admin's there; and the admin signs in
+there by a passkey alone, never a password or Google (the accounts service's `_passkey_only`; owner, 2026-12-18).
 """
 import functools
 import json
@@ -214,8 +215,8 @@ NEEDS = {
     **_each(ADMIN, "/api/connected /api/connected/<service>/callback"),
     **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # Event gatherings (tagpup.web.gather_routes; F5): the admin's at the private door, in the library the URL names;
-    # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
-    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/months "
+    # not registered at the public door.
+    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions "
                    "/api/gather/picture "
                    "/api/gather/onedrive/folders"),
     **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/folder /api/gather/sources/add "
@@ -342,7 +343,7 @@ def door_addresses():
 
 
 def public_address():
-    """The public door's address (security.PUBLIC_DOOR): `https://` and the name TAGPUP_PUBLIC_HOST declares
+    """The public door's address (accounts.PUBLIC_DOOR): `https://` and the name TAGPUP_PUBLIC_HOST declares
     (security.public_host), or None when it is not set. What a public link's address is made of, never this PC's nor
     the private door's."""
     host = security.public_host()
@@ -441,7 +442,7 @@ class Door:
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
             return _error(start_response, "503 SERVICE UNAVAILABLE", UNAVAILABLE)
-        if who is not None and (self.capped or who.door == security.PUBLIC_DOOR):
+        if who is not None and (self.capped or who.door == accounts.PUBLIC_DOOR):
             who = who.capped_here()   # the public door, or a session opened there: an admin is a contributor
         if who is None and need != PUBLIC:
             return self._sign_in_first(environ, start_response)
@@ -611,19 +612,20 @@ def _unavailable(error):
 
 def _door_here():
     """The door a session opened here is recorded with: the public door's own name there, else the remote door's."""
-    return security.PUBLIC_DOOR if security.is_public() else security.REMOTE_DOOR
+    return accounts.PUBLIC_DOOR if security.is_public() else security.REMOTE_DOOR
 
 
 @routes.post("/api/signin")
 def sign_in():
     """A session for {"login", "password", "keep"}: its cookie set, `keep` for 30 days, else for the browser's
-    session. Every failure says one sentence (accounts.FAILED)."""
+    session. Every failure says one sentence (accounts.FAILED); the admin's login at the public door,
+    accounts.ADMIN_BY_PASSKEY."""
     body = _body()
     keep = body.get("keep") is True
     try:
         result = accounts.sign_in(accounts_file(), str(body.get("login") or ""), str(body.get("password") or ""),
                                   _door_here(), keep=keep, user_agent=request.headers.get("User-Agent"),
-                                  address=client_address(request.environ), public=security.is_public())
+                                  address=client_address(request.environ))
     except Unavailable as e:
         return _unavailable(e)
     return _signed_in(result, keep)
@@ -680,8 +682,7 @@ def passkey_sign_in():
     body = _body()
     keep = body.get("keep") is True
     return _signed_in(accounts.sign_in_with_passkey(accounts_file(), body.get("ceremony"), body.get("credential"),
-                                                    relying_party(), _door_here(), keep=keep, **_who_asks(),
-                                                    public=security.is_public()),
+                                                    relying_party(), _door_here(), keep=keep, **_who_asks()),
                       keep)
 
 

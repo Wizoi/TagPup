@@ -32,6 +32,7 @@ from tagpup.web import auth, security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config  # noqa: E402
+from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
 
 HOST = "photos.example.org"
 REMOTE = "https://" + HOST
@@ -82,6 +83,11 @@ class RemoteDoor(unittest.TestCase):
                             json={"login": login, "password": PASSWORD, "keep": keep})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         return client, reply
+
+    def capped_admin(self):
+        """The admin's phone at the public door, signed in there the one way the admin may be: by a passkey (owner,
+        2026-12-18), added at the private address first (one name for both doors here). A contributor everywhere."""
+        return admin_by_passkey(self.signed_in("warden")[0], self.app(public=True).test_client(), REMOTE)
 
     @staticmethod
     def get(client, path, **kwargs):
@@ -574,7 +580,8 @@ class OneNameTwoPorts(unittest.TestCase):
 
 class ThePublicDoor(RemoteDoor):
     """The port a proxy open to the internet forwards to (Tailscale Funnel, a tunnel): family sign in as at the remote
-    door, and the admin signs in as a contributor, with no admin power (owner, 2026-12-12)."""
+    door, and the admin signs in by a passkey alone, as a contributor at every door, with no admin power (owner,
+    2026-12-12 and 2026-12-18)."""
 
     def public(self):
         return self.app(public=True)
@@ -583,7 +590,7 @@ class ThePublicDoor(RemoteDoor):
         client, _ = self.signed_in("wren", app=self.public())
         self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
         last = accounts.events(self.accounts, self.viewer)[-1]
-        self.assertEqual(("signed in", "door %s, by password" % security.PUBLIC_DOOR), (last[2], last[4]))
+        self.assertEqual(("signed in", "door %s, by password" % accounts.PUBLIC_DOOR), (last[2], last[4]))
 
     def test_a_stranger_at_the_internet_door_sees_each_page_whole_and_no_photo(self):
         """The door's pages load every file they name (style, fonts, the pup, the mark) before anyone signs in, and none of
@@ -610,14 +617,14 @@ class ThePublicDoor(RemoteDoor):
                 self.assertIn(words, reply.data)
 
     def test_the_admin_signs_in_as_a_contributor_in_every_library_and_is_told_so(self):
-        client, _ = self.signed_in("warden", app=self.public())
+        client = self.capped_admin()
         me = self.get(client, "/meadow/api/me").get_json()
         self.assertEqual((False, True, accounts.CONTRIBUTOR), (me["admin"], me["capped"], me["role"]))
         self.assertEqual(["library", "meadow"], self.get(client, "/api/databases").get_json()["databases"])
         self.assertTrue(self.get(client, "/api/account").get_json()["capped"])
 
     def test_the_admin_here_can_do_nothing_only_the_admin_may(self):
-        client, _ = self.signed_in("warden", app=self.public())
+        client = self.capped_admin()
         for path in ("/library/api/accounts", "/library/api/settings", "/library/api/sync/review"):
             with self.subTest(path=path):
                 self.assertEqual(403, self.get(client, path).status_code)
@@ -639,7 +646,7 @@ class ThePublicDoor(RemoteDoor):
     def test_the_admins_session_opened_at_the_public_door_stays_capped_at_the_private_address(self):
         """The admin signs in on their phone at the family address; a proxy forwarding either name, or one name for both
         ports, brings that cookie to the private address: it is still a contributor's there, never the admin's."""
-        public, _ = self.signed_in("warden", app=self.public())
+        public = self.capped_admin()
         private = self.app().test_client()
         private.set_cookie(auth.COOKIE, public.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
         me = self.get(private, "/library/api/me").get_json()
@@ -653,7 +660,7 @@ class ThePublicDoor(RemoteDoor):
         self.assertEqual(200, self.get(own, "/library/api/accounts").status_code)
 
     def test_the_admin_signed_in_here_adds_no_passkey_which_would_be_the_admins_uncapped_elsewhere(self):
-        public, _ = self.signed_in("warden", app=self.public())
+        public = self.capped_admin()
         for path in ("/api/passkeys/options", "/api/passkeys/add"):
             with self.subTest(path=path):
                 reply = public.post(path, base_url=REMOTE, headers=SIGNED, json={})
@@ -663,12 +670,29 @@ class ThePublicDoor(RemoteDoor):
         reply = own.post("/api/passkeys/options", base_url=REMOTE, headers=SIGNED, json={})
         self.assertEqual(200, reply.status_code, "at the private address the admin begins one")
 
-    def test_strangers_guessing_the_admins_login_on_the_internet_do_not_lock_the_admin_out_of_the_private_door(self):
+    def test_the_admins_password_here_is_refused_with_a_sentence_and_never_checked(self):
+        """The owner on their phone at the family address types their password: told to use a passkey, no session;
+        a wrong password is told the same (it is never checked here), and a relative's password signs them in."""
+        public = self.public().test_client()
+        for password in (PASSWORD, "a wrong guess"):
+            with self.subTest(password=password):
+                reply = public.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                    json={"login": "warden", "password": password})
+                self.assertEqual((400, accounts.ADMIN_BY_PASSKEY), (reply.status_code, reply.get_json()["error"]))
+                self.assertNotIn("Set-Cookie", reply.headers)
+        self.assertEqual(401, self.get(public, "/library/api/me").status_code)
+        last = accounts.events(self.accounts, self.admin)[-1]
+        self.assertEqual(("failed", "the admin, by password at door %s" % accounts.PUBLIC_DOOR), (last[2], last[4]))
+        self.signed_in("wren", app=self.public())
+        self.signed_in("warden")   # at the private address, as ever
+
+    def test_strangers_typing_the_admins_login_on_the_internet_lock_the_admin_out_of_neither_door(self):
         public = self.public().test_client()
         for n in range(accounts.ACCOUNT_LIMIT.failures + 1):
             public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "203.0.113.%d" % n},
                         json={"login": "warden", "password": "a wrong guess %d" % n})
         self.signed_in("warden")
+        self.capped_admin()   # nor their passkey at the public door
 
     def test_an_admins_invite_link_is_the_private_address_and_a_familys_the_public_one(self):
         names = {"TAGPUP_REMOTE_HOSTS": HOST + "," + HOST + ":8443"}

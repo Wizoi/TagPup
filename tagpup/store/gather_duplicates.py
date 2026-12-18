@@ -78,10 +78,12 @@ def keep_picture(conn, candidate_id, width, height, signature, fingerprint):
 
 
 def mark_in_library(conn, candidate_id, photo_id):
-    """Mark the pending candidate `candidate_id` a duplicate of the library's photo `photo_id` (its status through
-    gather.set_status). Rows changed."""
+    """Mark the candidate `candidate_id` a duplicate of the library's photo `photo_id` (its status through
+    gather.set_status first: nothing written when that refuses, an approved one its import has copied). Rows changed."""
+    if not gather.set_status(conn, candidate_id, gather.DUPLICATE):
+        return 0
     conn.execute("UPDATE candidates SET duplicate_of_photo_id = ? WHERE id = ?", (photo_id, candidate_id))
-    return int(gather.set_status(conn, candidate_id, gather.DUPLICATE))
+    return 1
 
 
 def give_review(conn, candidate_id, tags, caption):
@@ -97,10 +99,13 @@ def restack(conn, candidate_ids, top_id):
 
 def mark_duplicate(conn, candidate_id, kept_id):
     """Mark the candidate `candidate_id` a duplicate of `kept_id`, and its own duplicates duplicates of `kept_id`: a
-    duplicate names its stack's kept one, never another duplicate."""
+    duplicate names its stack's kept one, never another duplicate. Its status through gather.set_status first: False,
+    nothing written, when that refuses (an approved one its import has copied)."""
+    if not gather.set_status(conn, candidate_id, gather.DUPLICATE):
+        return False
     conn.execute("UPDATE candidates SET duplicate_of = ? WHERE duplicate_of = ?", (kept_id, candidate_id))
     conn.execute("UPDATE candidates SET duplicate_of = ? WHERE id = ?", (kept_id, candidate_id))
-    gather.set_status(conn, candidate_id, gather.DUPLICATE)
+    return True
 
 
 def credit(conn, library, photo_id, senders):

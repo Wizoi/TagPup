@@ -40,6 +40,12 @@ A sender of a duplicate of a photo the library has (the library's own, or the on
 that photo's provenance, never as its photographer, once a person (their person id, else the contributor); the
 senders of a candidate not yet imported are written by its import through `senders` (the kept one's the photographer).
 
+A candidate the owner approved before its settle (a fetch cut off, a guest's drop a drain let go, the owner approving it on
+the next start before settle_left reaches it) is checked as well, against the library alone: a copy of a photo the
+library has (IN_LIBRARY, or SAME_FILE of a candidate imported) is marked a duplicate of it, its sender credited, so the
+import finds it no longer approved and copies nothing (its own check, gather.set_status, refuses the mark once it has
+copied the file). Against another candidate the owner's approval stands: it is never stacked nor made a duplicate.
+
 How it fails: two arrivals at once are settled one at a time (`settle`, one IMMEDIATE transaction of the gather file),
 each only against the candidates added before it, so two copies settled in either order make one stack; a candidate
 already settled is left, and one settled again changes nothing, so a process stopped between a candidate's arrival and
@@ -141,15 +147,19 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     """What the candidate `candidate_id` duplicates: a Verdict, read only, against the candidates added before it.
     `its_picture` is its Picture (None: no picture, a clip); `library_photo` the photo id in_library found of it (None: none);
     `picture_of({candidate id: held name})` gives {candidate id: Picture or None} of the earlier candidates taken near it,
-    decoded from the holding area. A candidate not pending is SETTLED: another's arrival settled it. NEAR names the
-    stacks it joins by a member each (a duplicate's kept one); a duplicate of the library's photo is in no stack."""
+    decoded from the holding area. A candidate neither pending nor approved is SETTLED: another's arrival settled it, or
+    the owner. One approved is checked against the library alone (the module): SETTLED unless it is a copy of a photo
+    the library has. NEAR names the stacks it joins by a member each (a duplicate's kept one); a duplicate of the
+    library's photo is in no stack."""
     row = store.candidate(cur, candidate_id)
-    if row.status != gather.PENDING:
+    if row.status not in gather.CHECKED:
         return Verdict(SETTLED, (), None)
     if library_photo is not None:
         return Verdict(IN_LIBRARY, (), library_photo)
     same = store.first_of_same_bytes(cur, candidate_id, row.library)
     root = _root(cur, store.candidate(cur, same)) if same is not None else None
+    if row.status == gather.APPROVED and (root is None or root.status != gather.IMPORTED):
+        return Verdict(SETTLED, (), None)   # the owner's approval stands against a candidate not in the library
     if root is not None:
         return Verdict(SAME_FILE, (root.id,), None)
     if its_picture is None or row.taken_at is None:
@@ -190,7 +200,7 @@ def resolve(conn, candidate_id, verdict):
     library's photo when there is one; a near match joins the stacks it is like under their larger original (by the
     sizes the settles kept), every member left as it was. A Resolved of what changed."""
     row = store.candidate(conn, candidate_id)
-    if verdict.kind in (NEW, SETTLED) or row.status != gather.PENDING:
+    if verdict.kind in (NEW, SETTLED) or row.status not in gather.CHECKED:
         return Resolved(None, (), 0, ())
     if verdict.kind == IN_LIBRARY:
         photo_id = verdict.photo
@@ -209,7 +219,8 @@ def resolve(conn, candidate_id, verdict):
     # Only a pending one takes it: an approved one's import may be reading its review now (gather_import).
     if kept.status == gather.PENDING and not (kept.tags or kept.caption) and (row.tags or row.caption):
         store.give_review(conn, kept.id, row.tags, row.caption)
-    store.mark_duplicate(conn, candidate_id, kept.id)
+    if not store.mark_duplicate(conn, candidate_id, kept.id):
+        return Resolved(None, (), 0, ())
     credited = 0
     if kept.status == gather.IMPORTED:   # in_library did not find its photo: one of no Date Taken
         credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, [_sender_of(row)])

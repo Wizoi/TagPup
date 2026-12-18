@@ -460,7 +460,11 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
                          "each file downloaded once: the first seen when the folder was listed again")
 
     def child(self, n, url):
-        return {"id": "od-%d" % n, "name": "IMG_01%02d.jpg" % n, "file": {}, "photo": {},
+        """A photo as Graph lists it, taken on the event's day (a chosen folder on an event's gathering brings only
+        those near its dates: onedrive.listed)."""
+        return {"id": "od-%d" % n, "name": "IMG_01%02d.jpg" % n, "file": {},
+                "photo": {"takenDateTime": "2026-11-22T1%d:00:00Z" % n},
+                "fileSystemInfo": {"createdDateTime": "2026-11-22T1%d:00:00Z" % n},
                 "@microsoft.graph.downloadUrl": url}
 
 

@@ -82,6 +82,29 @@ class TheServerMigratesAtStart(unittest.TestCase):
         self.assertEqual([schema.LATEST - 1, schema.LATEST], [version(path) for path in self.behind])
         self.assertTrue(any("database is locked" in line for line in said.output), said.output)
 
+    def test_a_library_whose_then_fails_is_logged_and_the_rest_are_brought_up_and_the_drain_is_free(self):
+        """`then` (the server's: the grid built ahead, the gatherings' settle) raising for the first library -- a gather
+        file of another version, its upgrade refused past the busy timeout -- ended the thread: the second library was
+        never brought up to date, answered 503 "updating" for ever, and a drain waited on it for ever."""
+        given = []
+
+        def then(library):
+            given.append(library.path)
+            if library.path == self.behind[0]:
+                raise RuntimeError("The gather file is of version 9, not 3")
+
+        lifecycle = web_lifecycle.Lifecycle(runtime=Runtime())
+        with self.assertLogs("tagpup.services.libraries", level=logging.WARNING) as said:
+            thread = library_actions.bring_up_to_date_in_background([Library(path) for path in self.behind], then=then)
+            thread.join(60)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(self.behind, given, "the second library is brought up to date and given to `then` too")
+        self.assertEqual([schema.LATEST] * 2, [version(path) for path in self.behind])
+        self.assertEqual(0, library_actions.bringing_up_to_date())
+        self.assertFalse(any(library_actions.updating(path) for path in self.behind), "no library answers updating")
+        self.assertEqual([], [w for w in lifecycle.busy() if "up to date" in w], "a drain waits on nothing")
+        self.assertTrue(any("version 9" in line for line in said.output), said.output)
+
     def test_main_starts_it_with_the_libraries_it_serves_before_serving(self):
         # The port is not bound: port 1 bound for real was every run's, and a second process running this
         # at once found it held and exited PORTS_TAKEN (docs/findings.md, #2217).

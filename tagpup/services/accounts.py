@@ -86,6 +86,13 @@ PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, t
 #: Why a passkey is not added by a session opened more than RECENT_SIGN_IN ago: a stolen session's passkey would
 #: outlive Sign out everywhere.
 SIGN_IN_AGAIN = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in."
+#: The door a session opened at the public door is recorded with (sessions.door; tagpup.web.auth names the door it
+#: answers): the remote door on a port of its own that a proxy open to the internet forwards to (Tailscale Funnel, a
+#: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
+#: comes in there by a passkey alone (`_passkey_only`; owner, 2026-12-12 and 2026-12-18).
+PUBLIC_DOOR = "public"
+#: What the admin's password or Google sign-in answers at the public door (`_passkey_only`).
+ADMIN_BY_PASSKEY = "At this address an admin signs in with a passkey."
 #: Why the admin signed in at the public door adds no passkey: a passkey signs in as whoever it belongs to, so one
 #: added by a capped session (a cookie stolen on the internet) would be the admin's, uncapped, wherever its name
 #: also reaches the private door.
@@ -883,17 +890,29 @@ def _expiry(now, created, person, keep):
 
 class _Shut(NamedTuple):
     """No session: what the person is told, by its code (SAID). A way in that was right for a person who may not come
-    in (`waiting`, `no-access`), or a request to join or an invite that went no further."""
+    in (`waiting`, `no-access`, `passkey-only`), or a request to join or an invite that went no further."""
     code: str
+
+
+def _passkey_only(is_admin, door, way):
+    """Is this way in refused as the admin's at this door: at the public door the admin signs in by a passkey alone,
+    never by a password or a provider (owner, 2026-12-18), so the internet guesses no admin's password and a phished
+    Google account is no way in. The one rule, asked by `_open_session`, where every way in ends, and by `sign_in`
+    before the password is checked."""
+    return bool(is_admin) and door == PUBLIC_DOOR and way != "passkey"
 
 
 def _open_session(conn, now, person, keep, door, user_agent, address, way):
     """A new session's token, its row written and the person's expired ones removed; its event names the door and the
     way in (`password`, `passkey`, the provider). The one place every way in ends, so the one rule of who comes in: a
     person who is not an admin and holds no library gets no session but `_Shut`, `waiting` while they ask to join (the
-    admin has not let them in), else `no-access`; nothing is written for it."""
+    admin has not let them in), else `no-access`, nothing written for it; the admin at the public door by any way but
+    a passkey gets `passkey-only` (`_passkey_only`), its `failed` event written."""
     if not person.is_admin and not person.roles:
         return _Shut("waiting" if store.asked_at(conn, person.id) else "no-access")
+    if _passkey_only(person.is_admin, door, way):
+        _event(conn, now, person.id, "failed", address, "the admin, by %s at door %s" % (way, door))
+        return _Shut("passkey-only")
     token = secrets.token_urlsafe(32)
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
     store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
@@ -1123,19 +1142,27 @@ def forget_limits():
         _sweep_at[0] = MOST_KEYS
 
 
-def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, public=False):
+def sign_in(path, login, password, door, keep=False, user_agent=None, address=None):
     """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
-    once), person_id. Every failure is refused with FAILED; the events say which it was. At the public door (`public`)
-    an admin's failures are counted under a login key of that door's own, so strangers on the internet cannot lock the
-    admin out of the private address; signed in there, the admin is a contributor (Person.capped_here)."""
+    once), person_id. Every failure is refused with FAILED; the events say which it was. At the public door
+    (PUBLIC_DOOR) the admin's login is refused ADMIN_BY_PASSKEY before any password is checked (`_passkey_only`), so
+    the internet learns nothing of the admin's password, counted against the address alone: strangers typing it lock out neither the
+    admin's passkey there nor their password at the private address."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
         result.refuse(FAILED)   # no account has such a login: nothing counted, nothing written
         return result
     found = store.read(path, lambda cur: store.person(cur, login=login))
-    apart = bool(public and found and found["is_admin"])
-    keys = _keys(path, "%s at door %s" % (login, door) if apart else login, address)
+    if found and _passkey_only(found["is_admin"], door, "password"):
+        keys = _keys(path, None, address)
+        if not _admit(keys):
+            result.refuse(FAILED)   # the lock's own event was written when it locked
+            return result
+        _record_failure(path, found, address, "the admin, by password at door %s" % door, _settle(keys, failed=True))
+        result.refuse(ADMIN_BY_PASSKEY)
+        return result
+    keys = _keys(path, login, address)
     if not _admit(keys):
         result.refuse(FAILED)   # the lock's own event was written when it locked
         return result
@@ -1352,19 +1379,19 @@ def passkey_sign_in_options(path, party, address=None):
     return _begin(path, PASSKEY_SIGN_IN, None, None, challenge, options)
 
 
-def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, user_agent=None, address=None,
-                         public=False):
+def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, user_agent=None, address=None):
     """A session for the passkey that answers the ceremony, under the sign-in limits of its person's login and its
     address. Details: token (given once), person_id. Every failure is FAILED; the events say which it was. At the public
-    door (`public`) an admin's failures are counted under a login key of that door's own, as sign_in's; signed in there,
-    the admin is a contributor (Person.capped_here)."""
+    door (PUBLIC_DOOR), the one way the admin comes in there, an admin's failures are counted under a login key of that
+    door's own, so strangers on the internet cannot lock the admin out of the private address; signed in there, the
+    admin is a contributor at every door (Person.capped_here, tagpup.web.auth.Door)."""
     credential_id = passkeys.credential_id_of(credential)
 
     def look(cur):
         row = store.passkey(cur, credential_id) if credential_id else None
         return row, (store.person(cur, person_id=row[1]) if row else None)
     row, found = store.read(path, look)
-    apart = bool(public and found and found["is_admin"])
+    apart = bool(door == PUBLIC_DOOR and found and found["is_admin"])
     login = found and ("%s at door %s" % (found["login"], door) if apart else found["login"])
     keys = _keys(path, login or None, address)
     if not _admit(keys):
@@ -1478,7 +1505,7 @@ LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor fo
 ASKING_LIMIT = 20
 SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED, "waiting": WAITING,
         "turned-away": TURNED_AWAY, "no-access": NO_ACCESS, "full": NOT_TAKING_REQUESTS, "invite-gone": INVITE_GONE,
-        "email-taken": EMAIL_TAKEN}
+        "email-taken": EMAIL_TAKEN, "passkey-only": ADMIN_BY_PASSKEY}
 
 
 def _oidc(provider):
@@ -1529,8 +1556,8 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     and the account's subject, else (None, None, None, why); it raises Unavailable when the provider does not answer. Details: token (given once), person_id, next,
     keep. Refused with a SAID sentence, its code in details["said"]: an email no account has `not-invited`, a provider
     that did not answer `away`, the disabled `turned-away`, one asking `waiting`, one with no library `no-access`,
-    anything else `failed`. At the public door the admin is let in, and capped there as a password's sign-in is
-    (Person.capped_here)."""
+    anything else `failed`. At the public door the admin is refused `passkey-only` (`_passkey_only`, in
+    `_open_session`)."""
     now, found, asked, code = _now(), None, None, "failed"
     if not isinstance(binding, str) or not binding:
         return _oidc_refused("failed", label)   # no browser of ours began it: nothing counted, nothing written

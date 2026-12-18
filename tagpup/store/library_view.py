@@ -28,6 +28,7 @@ tag") leaves out the photos carrying the library's hidden tag or a tag under it,
 the rows never read (whose files may carry it), from every list, count and row read here: the one place it is enforced.
 """
 import collections
+import itertools
 import time
 
 from tagpup.core import paths, vocabulary
@@ -284,6 +285,42 @@ def month_range(month):
     year, _sep, number = month.partition("-")
     low = "%s:%s" % (year, number)
     return low, low + chr(ord(":") + 1)
+
+
+def month_of(taken):
+    """The month "YYYY-MM" a Date Taken text names ("2019:06:14 10:00:00" -> "2019-06"; its first seven characters are
+    enough), as month_range reads one: None for a text naming none (a date written with dashes, a month 00 or 13, no date).
+    The one reading of a `taken` text's month: the navigator's months (date_counts) and the date strip's (_month_runs)."""
+    if taken is None or len(taken) < 7 or not taken[:7].isascii() or taken[4] != ":" or not taken[:4].isdigit() \
+            or not taken[5:7].isdigit() or not 1 <= int(taken[5:7]) <= 12:
+        return None
+    return "%s-%s" % (taken[:4], taken[5:7])
+
+
+def _month_runs(rows):
+    """[{"month": "YYYY-MM", "count"}] of (photo id, the first seven characters of its `taken`) rows, in their order: one
+    entry for each run of photos of one month (month_of). The rows are a list in an order by Date Taken, so each month is
+    one run and the counts are the list's own, summing to its length: what the date strip jumps by, landing a month at the
+    sum of the counts before it (docs/plans/timeline-scrubber.md). A run whose text names no month (a bare year, dashes)
+    is counted in the run before it, or in the one after it when it is first: the reply never names a None month, and the
+    months still sum to the rows, so every offset is right."""
+    runs = []
+    unread = 0
+    for key, run in itertools.groupby(rows, key=lambda row: row[1]):
+        count = sum(1 for _row in run)
+        month = month_of(key)
+        if month is None:
+            if runs:
+                runs[-1]["count"] += count
+            else:
+                unread += count
+        elif runs and runs[-1]["month"] == month:
+            runs[-1]["count"] += count + unread
+            unread = 0
+        else:
+            runs.append({"month": month, "count": count + unread})
+            unread = 0
+    return runs
 
 
 #: The photos a source holds, for the statements that read them: `from_` and `where` (the photos table is `p`),
@@ -738,11 +775,16 @@ def all_ids(conn, source, cap, order=TAKEN):
     scope = _scope(conn, source)
     if scope is None:
         return [], 0
-    return _ids_of(conn, scope, cap, order)
+    return _ids_of(conn, scope, cap, order)[:2]
 
 
-def _ids_of(conn, scope, cap, order):
-    """all_ids of a source's Scope."""
+def _ids_of(conn, scope, cap, order, with_months=False):
+    """(ids, total, months, undated): all_ids of a source's Scope, and in the two orders by Date Taken the months of the ids
+    listed, in their order (_month_runs), and how many of them are undated (after every dated); `[]` and 0 in another
+    order, and unless `with_months` (view_ids alone: all_ids' other callers keep the statement of ids alone). The months
+    are read beside the ids in the dated statement, so they are of the list itself: a viewer's, the one kind's, a cut
+    list's of the ids it holds (docs/plans/timeline-scrubber.md)."""
+    months, undated = [], 0
     if order in _KEYED:
         key, index, nullable = _KEYED[order]
         from_, where, params = _by_index(conn, scope, index)
@@ -761,16 +803,21 @@ def _ids_of(conn, scope, cap, order):
             % (scope.from_, scope.where, way, way), list(scope.params) + [cap + 1])]
     else:
         way = " DESC" if order == TAKEN_DESC else ""
-        ids = [photo_id for (photo_id,) in conn.execute(
-            "SELECT p.id FROM %s WHERE (%s) AND p.taken IS NOT NULL ORDER BY p.taken%s, p.id%s LIMIT ?"
-            % (scope.from_, scope.where, way, way), list(scope.params) + [cap + 1])]
+        dated = conn.execute(
+            "SELECT p.id%s FROM %s WHERE (%s) AND p.taken IS NOT NULL ORDER BY p.taken%s, p.id%s LIMIT ?"
+            % (", substr(p.taken, 1, 7)" if with_months else "", scope.from_, scope.where, way, way),
+            list(scope.params) + [cap + 1]).fetchall()
+        ids = [row[0] for row in dated]
+        if with_months:
+            months = _month_runs(dated[:cap])
         if len(ids) <= cap and not scope.dated:
             ids += [photo_id for (photo_id,) in conn.execute(
                 "SELECT p.id FROM %s WHERE (%s) AND p.taken IS NULL ORDER BY p.id%s LIMIT ?" % (scope.from_, scope.where, way),
                 list(scope.params) + [cap + 1 - len(ids)])]
+        undated = max(0, min(len(ids), cap) - len(dated))
     if len(ids) <= cap:
-        return ids, len(ids)
-    return ids[:cap], conn.execute(*scope.count).fetchone()[0]
+        return ids, len(ids), months, undated
+    return ids[:cap], conn.execute(*scope.count).fetchone()[0], months, undated
 
 
 def source_ids(conn, source, cap, order=TAKEN):
@@ -782,7 +829,8 @@ def source_ids(conn, source, cap, order=TAKEN):
 
 
 def view_ids(conn, source, cap, order=TAKEN):
-    """(ids, total, video ids, of) of a source, read in ONE transaction, as source_ids is: what a library view is told. `of`
+    """(ids, total, video ids, of, months, undated) of a source, read in ONE transaction, as source_ids is: what a library
+    view is told. `months` and `undated` are of the ids listed (_ids_of: the date strip's, by Date Taken alone). `of`
     is how many photos the source holds of either kind: `total` when it asks for both, else counted by the source's where
     without its kind, in the same transaction (a folder of photos alone under Videos is 0 of its photos). The
     video ids are those of the source's photos whose kind is VIDEO, every one of the source's whatever `cap` cut, by id:
@@ -796,13 +844,13 @@ def view_ids(conn, source, cap, order=TAKEN):
     whole = _seen(conn, _source_scope(conn, source))
     scope = _of_kind(whole, source.only)
     if scope is None:
-        return [], 0, [], 0
-    ids, total = _ids_of(conn, scope, cap, order)
+        return [], 0, [], 0, [], 0
+    ids, total, months, undated = _ids_of(conn, scope, cap, order, with_months=True)
     videos = [photo_id for (photo_id,) in conn.execute(
         "SELECT p.id FROM %s WHERE (%s) AND p.kind = ? ORDER BY p.id" % (scope.from_, scope.where),
         list(scope.params) + [VIDEO])]
     of = total if source.only is None else conn.execute(*whole.count).fetchone()[0]
-    return ids, total, videos, of
+    return ids, total, videos, of, months, undated
 
 
 def count(conn, source):
@@ -1142,7 +1190,7 @@ def plausible_year(year, this_year=None):
 def date_counts(conn, this_year=None):
     """{"years": [{"year", "count", "months": [{"month": "YYYY-MM", "count"}], "other", "implausible"}], "undated": n}:
     the photos of each year (`photos.year`, the year taken or else the one in its name), and of each month of it by
-    `taken`; `other` is those of the year whose `taken` is no month of it (a date written with dashes, or
+    `taken` (month_of); `other` is those of the year whose `taken` is no month of it (a date written with dashes, or
     none); `implausible` is a year before FIRST_PLAUSIBLE_YEAR or after next year (plausible_year). One statement, a
     scan of idx_photos_year, grouped. Years are in order, months in order."""
     years = {}
@@ -1157,9 +1205,9 @@ def date_counts(conn, this_year=None):
         entry = years.setdefault(year, {"year": year, "count": 0, "months": [], "other": 0,
                                         "implausible": not plausible_year(year, this_year)})
         entry["count"] += count
-        if month is not None and len(month) == 7 and month[:4] == "%04d" % year and month[4] == ":" and month[5:].isdigit() \
-                and 1 <= int(month[5:]) <= 12:
-            entry["months"].append({"month": "%s-%s" % (month[:4], month[5:]), "count": count})
+        month = month_of(month)
+        if month is not None and month[:4] == "%04d" % year:
+            entry["months"].append({"month": month, "count": count})
         else:
             entry["other"] += count
     for entry in years.values():

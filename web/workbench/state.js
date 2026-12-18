@@ -143,14 +143,6 @@ export const state = {
         made: new Map(),
         /** The folder a backfill imports into, picked from a suggestion, or ''. */
         folder: '',
-        /** The months of the gathering shown (gather-months.js): the last read, `{ months, undated }`, or null; the read
-         * last asked; why it failed (or ''); the month open, `{ key, from, before }` (key 'undated' for those with no
-         * time), or null for every month; and the last Select the month's pending asked. */
-        months: null,
-        monthsReads: 0,
-        monthsProblem: '',
-        month: null,
-        monthSelects: 0,
         /** The new gathering's form while it is shown (gather-new.js): { parts, busy, typed, spanReads }, or null. */
         creating: null,
         /** Add source of the gathering open (gather-add.js), drawn once it is opened: its choice, accounts, the OneDrive

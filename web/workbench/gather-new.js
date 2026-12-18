@@ -199,8 +199,8 @@ function drawForm(main, form, folder) {
     main.append(buildElement('div', { className: 'gather-page gather-new' }, [
         buildElement('a', { className: 'gather-back', text: 'All gatherings', attrs: { href: '#gather' } }),
         buildElement('h2', { text: 'New gathering' }),
-        buildElement('p', { className: 'gather-muted', text: "Gather an event's photos and videos from Google Photos, OneDrive, "
-            + 'a Takeout and guests into one review, then file the keepers into its folder.' }),
+        buildElement('p', { className: 'gather-muted', text: "Gather an event's photos and videos from Google Photos, OneDrive "
+            + 'and guests into one review, then file the keepers into its folder.' }),
         field('Event folder', chooser.row),
         buildElement('label', { className: 'gather-check' }, [parts.backfill, ' No folder: a backfill, filed into folders later']),
         field('From', parts.start), field('To', parts.end), parts.span,

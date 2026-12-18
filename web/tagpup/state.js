@@ -24,6 +24,8 @@ export const state = {
     // only the photo being edited in full. libraryTokens numbers the views opened.
     library: null,
     libraryTokens: 0,
+    // The date strip on the grid's edge (date-strip.js), made once as the page is wired (library-view.js wireDateStrip).
+    dateStrip: null,
     // The navigator beside the grid (navigator.js, navigator-model.js; docs/ARCHITECTURE.md, phase 9c). `shown` is the
     // sidebar's pane ('library' | 'folder'), `choice` the pane each kind of view shows, as the person last chose it
     // (until the page is left); `tab` the section shown; `followed` the source of the view that is open ({ kind,

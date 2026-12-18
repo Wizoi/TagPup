@@ -90,8 +90,9 @@ def bring_up_to_date_in_background(libraries_served, then=None):
     library in an empty data folder (#100). Each library brought up to date then has the runs a process that has ended left
 `running` marked abandoned (job_runs.sweep_abandoned); a failure of that is logged, and the start goes on. `then(library)`
 is called for each library brought up to date, once it no longer reads as `updating`: the server's ask for its Unknown
-Faces grid built ahead (tagpup.jobs.identify.BuildAhead), which passed it over while it was migrated. Returns the
-thread."""
+Faces grid built ahead (tagpup.jobs.identify.BuildAhead), which passed it over while it was migrated, and the settle of
+its gatherings' candidates left unsettled (tagpup.jobs.gather_fetch.Fetcher.settle_left); a failure of it is logged,
+and the start goes on to the next library. Returns the thread."""
     global _bringing
     there = [library for library in libraries_served if os.path.exists(library.path)]
     with _bringing_guard:
@@ -126,7 +127,10 @@ thread."""
                     _bringing -= 1
                     _waiting[db.key(library.path)] -= 1
             if brought and then is not None:
-                then(library)
+                try:   # after its counts fall (it no longer reads `updating`), guarded as the sweep is: one library's
+                    then(library)   # failure leaves the rest brought up to date and the drain free
+                except Exception as e:
+                    logger.warning("Could not finish bringing %s up to date at start: %s", library.path, e)
 
     thread = threading.Thread(target=run, name="BringUpToDateThread", daemon=True)
     thread.start()

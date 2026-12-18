@@ -5,8 +5,8 @@ sets a relative's email; the relative taps "Continue with Google", picks their G
 back to where they were. What must fail, back on the sign-in page with one sentence and no session: an email no account
 has (it asks for an invite, and the relative may try another account), an unverified email, a token for another
 audience, an expired one, a forged signature, a wrong nonce, a state used twice, a state from another browser, a
-callback with no ceremony, a disabled person. The admin at the public door is signed in capped: a contributor there,
-no admin route answered (owner, 2026-12-12). A double tap makes two ceremonies of which
+callback with no ceremony, a disabled person, and the admin at the public door, who signs in there by a passkey alone
+(owner, 2026-12-18). A double tap makes two ceremonies of which
 the first back wins; a server restarted between the redirect and the way back loses nothing; Google not answering is a
 sentence, never a 500; the secret is in no reply and no log record; with no provider set there is no button and the
 start route refuses.
@@ -610,22 +610,22 @@ class TheStateIsOneBrowsersOnce(GoogleDoor):
 class WhoMayNotComeInThisWay(GoogleDoor):
     POND = "https://pond.example.org"
 
-    def test_the_admin_signs_in_capped_at_the_public_door_and_as_the_admin_at_the_remote_door(self):
+    def test_the_admin_is_refused_at_the_public_door_and_signs_in_at_the_remote_door(self):
+        """The owner taps Continue with Google at the family address: back on the sign-in page told to use a passkey,
+        nobody signed in; a relative's Google account signs them in there; the owner's signs in at the private one."""
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME + ", pond.example.org"}))
-        library_actions.create(self.home.library("library.db"))   # an admin's route names a library
         pond = self.app(public=True).test_client()
         target, asked = self.start(pond, base=self.POND)
         self.assertEqual(self.POND + CALLBACK, asked["redirect_uri"], "each door's own name")
-        self.assertEqual(302, self.back(pond, asked, self.google.grant(asked, "ada.warden@example.org"),
-                                        base=self.POND).status_code)
-        me = self.me(pond, base=self.POND).get_json()
-        self.assertEqual((False, True), (me["admin"], me["capped"]))
-        self.assertEqual(403, pond.get("/library/api/accounts", base_url=self.POND).status_code)
-        for route in ("let-in", "remove-request"):
-            with self.subTest(route=route):
-                sent = pond.post("/library/api/accounts/" + route, base_url=self.POND, headers=SIGNED,
-                                 json={"person_id": self.relative, "grants": {"library.db": "viewer"}})
-                self.assertEqual(403, sent.status_code)
+        self.said(self.back(pond, asked, self.google.grant(asked, "ada.warden@example.org"), base=self.POND),
+                  "passkey-only")
+        self.assertEqual(accounts.ADMIN_BY_PASSKEY, self.sentence("passkey-only"))
+        self.assertEqual(401, self.me(pond, base=self.POND).status_code)
+        last = accounts.events(self.accounts, self.admin)[-1]
+        self.assertEqual(("failed", "the admin, by google at door %s" % accounts.PUBLIC_DOOR), (last[2], last[4]))
+        relative = self.app(public=True).test_client()
+        self.assertEqual(302, self.with_google(relative, base=self.POND).status_code)
+        self.assertEqual("tamsin", self.me(relative, base=self.POND).get_json()["login"])
         private = self.app().test_client()
         self.assertEqual(302, self.with_google(private, email="ada.warden@example.org").status_code)
         me = self.me(private).get_json()

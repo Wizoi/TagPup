@@ -100,11 +100,6 @@ SCENARIOS = {
     "F13": ("files", "Every photo file a write marks done or undone leaves one audit record: a patch's header before and after, a rewrite's picture checksum from the picture check, the stamps the write's reply carries; a kill between the file and its row leaves none, and the next start's settle records it, its bytes not seen; a write that fails leaves none; a full disk writes the photo and says the record was not kept; a long save keeps its records a chunk at a time."),
     "F14": ("files", "Once a day each file a write changed since its last review is read through: a picture damaged after its write at a 64-byte stride found damaged once, said with its path and counted by the doctor until a later write's review finds it whole; one reviewed whole not read again until a newer write; a run stopped or killed part way keeps what it reviewed; a share slow to wake is waited for once and every file reviewed; a share asleep or a file busy or renamed is not reached and stays owed; two runs at once, the second refused by the job's claim; an update stops it at its next file; each library reviews its own; a big first day stops at its hour; a file another program changed, its picture as long or not, is changed and decoded, never damaged on its CRC, and tagged by a patch after is decoded, never held to the CRC from before; a clip read through, its boxes walked."),
     "F15": ("files", "A library read before reads were by grouped names alone, and one read since, read alike: an old row (each field grouped and again bare, as the rows read before 2026-11-29 held them) and a new read of the same photo and clip give the page and the gear search the same date, title, captions, tags, DocumentID, camera and lens, and so does a library of both (an index stopped part way); a clip's title and camera in QuickTime alone and a photo's camera in XMP alone are read by name; Smart Rename and the caption check read a clip's QuickTime title by field; a bulk tag, a save and its undo on an old row leave every reader as a fresh read."),
-    "F18": ("files", "The owner hands over a Google Takeout export (its zip or tgz parts, or the folder they were unpacked "
-            "into): each photo and video comes out once, paired with its JSON under each of Google's names, an album's "
-            "copy noted on the year folder's item, its date, place and description the file's own where it holds "
-            "them and the JSON's only where not; a part cut short or a file failing its check is named and the rest "
-            "read; a file or a JSON left alone, and a JSON that does not parse, are said; one item at a time is held."),
     "F16": ("files", "Somebody writes a photo's caption beside its title: a photo holding one opens its box and shows it, "
             "and is no edit (stored with CRLF too); edited and saved it names the caption the page read, and an undo from "
             "History shows it back, in a folder or a library view; a titled photo's box opens by its pencil, Enter is a new "
@@ -341,18 +336,16 @@ SCENARIOS = {
             "said; Add source shown: Google's days to search for, the picker in its own tab and the fetch started; "
             "OneDrive by the gathering's dates or a folder browsed; the drop link with its passcode and QR code; another "
             "gathering opened mid-browse; an account that needs signing in again; a backfill from an empty library."),
-    "V57": ("views", "The owner reviews a Takeout backfill of years a month at a time: the months in the gathering's zone "
-            "with how many each holds and how many wait, the undated apart; a month opened shows its candidates a page "
-            "at a time and its suggested folders alone; Previous and Next go month by month; the month's pending "
-            "selected and approved; a month switched while a page of it loads shows only the second; a month approved "
-            "on the desktop while the phone turns one down ends as the last said; a gathering finished while its "
-            "months are open keeps them to read, with nothing to decide."),
     "V56": ("views", "A guest drops photos and videos into an event's gathering from a phone: the drop link's page asks the "
             "passcode (a wrong one said), then the name; files picked at once are sent in parts, at most three open, "
             "each with its bar; a begin told to wait (429) asks again, a part whose answer a dropped connection lost "
             "goes on from the server's offset, an upload removed after an idle quarter hour is begun again, a pass "
             "a day old asks the passcode again; a file refused is said by name with the server's sentence; a link "
             "closed mid-upload stops it, said; an unknown or closed link's page is the plain 404."),
+    "V58": ("views", "The owner jumps a view to a month by the date strip on the grid's edge: each month's count is its run "
+            "of the view's own id list, in the list's order either way, the undated after them; equal dates across a "
+            "month's edge; the Videos filter and a viewer's withheld photos counted out; a cut list's months sum to the "
+            "ids sent; no strip in another order; a photo dated afterwards is in the next read."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -482,7 +475,8 @@ SCENARIOS = {
             "make a duplicate; a source removed while fetched stops after its item; approve, then import, lands the "
             "photo in the event folder with its sender; each write's reply held for the Gather page's test; the owner "
             "chooses a OneDrive folder (root, subfolder and parent, past 200 children, not connected, sign in again, "
-            "Microsoft away) and it fetches only what is directly in it; by default a OneDrive source is the Camera "
+            "Microsoft away) and it fetches only what is directly in it, on an event's gathering only near its dates "
+            "(a stop part way going on with nothing twice), on a backfill's all; by default a OneDrive source is the Camera "
             "Roll and its folders by the window, a stop going on in the folder it stopped in."),
     "I40": ("apps", "A gathering's fetch meets a service that fails and each source stops alone, said: a download cut "
             "off part way stops its source for Fetch again while the next is fetched; a photo whose Date Taken is no "
@@ -498,8 +492,8 @@ SCENARIOS = {
             "the event folder with the name each was sent under and the guest credited, then Finish closes the link and "
             "lets the rest go; a photo and a smaller copy from Google and the same photo from a relative's OneDrive "
             "stack with the larger kept and filed once, both senders credited, and a copy of a library photo is "
-            "credited on it; a Takeout zip into a backfill is offered a folder per afternoon, its own dates winning "
-            "over its JSON's, and one afternoon filed into the folder of its day; the event folder renamed outside "
+            "credited on it; a relative's OneDrive folder into a backfill is offered a folder per afternoon, the "
+            "files' own dates winning over the service's, and one afternoon filed into the folder of its day; the event folder renamed outside "
             "the app refuses the import in a sentence until it is back."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
@@ -588,7 +582,6 @@ _SCENARIO_FILES = {
     "F15": "test_a_library_read_by_grouped_names",
     "F16": "scenario-writing-a-caption-beside-the-title",
     "F17": "test_gathered_files_imported_into_the_event_folder",
-    "F18": "test_a_google_takeout_read_with_its_sidecars",
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "F20": "test_a_folder_made_for_the_library",
     "C1": "test_a_clip_is_indexed_as_a_video",
@@ -724,7 +717,7 @@ _SCENARIO_FILES = {
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
-    "V57": "test_a_backfill_reviewed_month_by_month scenario-reviewing-a-backfill-by-month",
+    "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -907,7 +900,6 @@ _SIZES = {
     "pure": (
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
-        "test_a_google_takeout_read_with_its_sidecars "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
         "test_clip_sees_photos_upright test_cluster_candidates test_code_tool test_config "
         "test_config_single_owner test_container_layout test_derived_writers "
@@ -1056,7 +1048,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_a_backfill_reviewed_month_by_month test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

@@ -73,8 +73,9 @@ export const state = {
     people: null,
     vocabularyAsked: null,
     vocabularyFailed: false,
-    // The Grid's windowed grid (vgrid.js), made once as the page is wired.
+    // The Grid's windowed grid (vgrid.js), made once as the page is wired, and the date strip on its edge (date-strip.js).
     grid: null,
+    dateStrip: null,
     // Today (mobile-today.js): the date shown ("YYYY-MM-DD", the device's when first shown, '' before) and the width; the
     // asks numbered (a reply to an older one is dropped), the reply drawn, the failure's sentence, whether one is out; the
     // cloud of that reply and the item of it Today is narrowed to ({source, named}, or null); the Hidden list as last read and its asks; the pick of the open story (its year is the screen's

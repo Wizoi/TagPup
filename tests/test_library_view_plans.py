@@ -94,6 +94,28 @@ class Plans(unittest.TestCase):
                 text = self.assert_searches(self.ids(source), index)
                 self.assertNotIn("TEMP B-TREE", text)
 
+    def test_the_months_of_the_list_are_read_beside_its_ids_from_the_covering_date_index(self):
+        """The date strip's months (docs/plans/timeline-scrubber.md, V58): the dated statement reads `substr(p.taken, 1, 7)`
+        beside each id, which idx_photos_taken holds -- a covering index, no row of photos read, no sort; on photo_index
+        36-60 ms against 24-51 for the ids alone, warm (2026-12-18) --, never a second statement grouping by month (22-59
+        ms, a temp B-tree, and counts that agree with the list by convention only)."""
+        for source in (store.Source(store.ALL), store.Source(store.ALL, only=store.VIDEO), store.Source(store.KEYWORD, "Trips")):
+            for order in (store.TAKEN, store.TAKEN_DESC):
+                with self.subTest(kind=source.kind, only=source.only, order=order):
+                    found = self.plan_of(lambda conn: store.view_ids(conn, source, 200000, order))
+                    self.assertFalse([statement for statement, _lines in found if "GROUP BY" in statement])
+                    dated = [lines for statement, lines in found if "substr(p.taken, 1, 7)" in statement]
+                    self.assertEqual(1, len(dated), "one statement reads the months, the dated one")
+                    if source.kind == store.ALL and source.only is None:
+                        self.assertIn("COVERING INDEX idx_photos_taken", "\n".join(dated[0]))
+                        self.assertNotIn("TEMP B-TREE", "\n".join(dated[0]))
+
+    def test_the_other_callers_of_the_id_list_do_not_read_the_months(self):
+        """Select all over All photos and a collection's cover read the ids alone: no `substr(p.taken, 1, 7)` beside them."""
+        for order in (store.TAKEN, store.TAKEN_DESC):
+            found = self.plan_of(lambda conn: store.all_ids(conn, store.Source(store.ALL), 200000, order))
+            self.assertFalse([statement for statement, _lines in found if "substr(" in statement])
+
     def test_a_window_across_the_years_seeks_each_years_range_of_the_date_index(self):
         """On This Day's window (store.DAY, docs/plans/on-this-day.md): its years read from idx_photos_year, then one range of
         idx_photos_taken a year, each sought (MULTI-INDEX OR), never the date index walked from the first year's range to

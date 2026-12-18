@@ -532,6 +532,15 @@ def written_values(values):
     return made
 
 
+#: The oracle's rewrite edits every XMP packet a file holds, one outside its format's place too (a TIFF's later page's,
+#: tag 700 of IFD1: tiff_pages), as ExifTool's write did until 13.67 and the library's does (segment_edits.new_tiff):
+#: ExifTool's read answers a property from the last packet holding it, so a write leaving a later page's packet is read
+#: back as not written. ExifTool 13.67 leaves such a packet unless told (its StrictXMP option, 1 by default; an older
+#: ExifTool takes the option and has no use for it): of the 82 photo items of tests/corpus.py, tiff_pages alone is
+#: written otherwise by 13.69 than by 13.59 by default, and none with it (counted 2026-12-18).
+EVERY_PACKET = ("-api", "StrictXMP=0")
+
+
 class Oracle:
     """ExifTool's whole read of files, every tag of every group (WHOLE_READ) under -n, and its rewrite of one, in a
     session of its own, which knows TagPup's namespace. Use it in a `with` block: its ExifTool, the machine's (installed),
@@ -575,9 +584,10 @@ class Oracle:
         Nothing is checked: the caller compares what each copy holds. A value holding a line break is sent escaped,
         every value with it (ExifToolSession.set_tags). `-m`: an objection ExifTool calls minor does not
         stop it (a photo with two rdf:about attributes in its XMP takes a write, DECISIONS 2026-10-27; it also stops
-        ExifTool cutting an IPTC value to IPTC's length, so the value is cut first, fields.as_written). A struct field's
-        value is its one text (bake.region_text), an empty one clearing the structure whole. Raises ExifToolFailed when
-        ExifTool fails, the file as it was."""
+        ExifTool cutting an IPTC value to IPTC's length, so the value is cut first, fields.as_written). EVERY_PACKET:
+        every XMP packet the file holds is edited, a later page's of a TIFF too, as the library's write edits them. A
+        struct field's value is its one text (bake.region_text), an empty one clearing the structure whole. Raises
+        ExifToolFailed when ExifTool fails, the file as it was."""
         target = new_path or photo_path + REWRITTEN
         params, clear = {}, []
         for field, value in written_values(values).items():
@@ -586,9 +596,9 @@ class Oracle:
             else:
                 params[core_fields.WRITTEN_AS.get(field, field)] = value
         if params:
-            self._et.set_tags([photo_path], tags=params, params=["-m", "-o", target] + clear)
+            self._et.set_tags([photo_path], tags=params, params=[*EVERY_PACKET, "-m", "-o", target] + clear)
         else:
-            self._et.execute(*clear, "-m", "-o", target, photo_path)
+            self._et.execute(*clear, *EVERY_PACKET, "-m", "-o", target, photo_path)
         if new_path is None:
             os.replace(target, photo_path)
 
