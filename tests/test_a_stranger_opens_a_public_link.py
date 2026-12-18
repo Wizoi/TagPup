@@ -395,7 +395,7 @@ class WhoMakesALink(PublicLinks):
             self.assertEqual(403, client.post("/api/shares/revoke", base_url=REMOTE, headers=SIGNED,
                                               json={"id": 1}).status_code)
             self.assertNotIn("share", client.get("/library/api/me", base_url=REMOTE).get_json()["can"])
-        public_admin = self.signed_in("warden", app=self.app(public=True))[0]
+        public_admin = self.capped_admin()
         self.assertEqual(403, self.make(public_admin, base_url=REMOTE)[0], "the admin is capped at the public door")
         self.assertNotIn("share", public_admin.get("/library/api/me", base_url=REMOTE).get_json()["can"])
         own = self.made(self.warden, "Kites")
@@ -490,7 +490,7 @@ class WhoMakesALink(PublicLinks):
         self.assertEqual(200, self.make(wren_away, collection=kites, base_url=REMOTE)[0],
                          "only the admin is capped there, never a person the admin allowed")
         self.assertEqual(403, self.allow("tern", True, client=self.wren)[0], "a sharer sets no switch")
-        public_admin = self.signed_in("warden", app=self.app(public=True))[0]
+        public_admin = self.capped_admin()
         self.assertEqual(403, self.allow("tern", True, client=public_admin)[0], "nor the capped admin")
         self.assertEqual(400, self.allow("warden", False)[0], "an admin always may")
         self.assertEqual(400, self.allow("tern", "yes")[0], "true or false only")

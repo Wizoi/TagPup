@@ -91,7 +91,7 @@ class TheAdminSharesACollection(PublicLinks):
         self.assertEqual(200, self.update(made["id"])[0])
         self.assertEqual(made["path"], self.address(made["id"])[1]["path"], "Update link keeps the address")
         self.assertEqual(200, self.address(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
-        for client in (self.wren, self.tern, self.signed_in("warden", app=self.app(public=True))[0]):
+        for client in (self.wren, self.tern, self.capped_admin()):
             self.assertEqual(403, self.address(made["id"], client=client, base_url=REMOTE)[0])
         self.assertEqual(404, self.address(made["id"], client=self.second_admin(), base_url=REMOTE)[0], "another admin's link")
         self.assertEqual(404, self.address("x")[0])
@@ -219,7 +219,7 @@ class TheAdminSharesACollection(PublicLinks):
 
     def test_only_the_admin_updates_and_a_link_of_another_library_is_none(self):
         _token, made = self.link()
-        for client in (self.wren, self.tern, self.signed_in("warden", app=self.app(public=True))[0]):
+        for client in (self.wren, self.tern, self.capped_admin()):
             self.assertEqual(403, self.update(made["id"], client=client, base_url=REMOTE)[0])
         self.assertEqual(200, self.update(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
         status, said = self.update(made["id"], client=self.second_admin(), base_url=REMOTE)
@@ -235,7 +235,7 @@ class TheAdminSharesACollection(PublicLinks):
     def test_a_collection_opened_tells_of_its_link_only_to_this_pc_and_an_admin_not_capped(self):
         _token, made = self.link()
         self.assertEqual(made["id"], self.opened(self.warden, self.beach)["link"]["id"], "the admin signed in")
-        public_admin = self.signed_in("warden", app=self.app(public=True))[0]
+        public_admin = self.capped_admin()
         status, opened = self.get(public_admin, "/photos", base_url=REMOTE, id=str(self.beach))
         self.assertEqual((200, None), (status, opened["link"]), "the admin capped at the public door is told nothing of it")
 

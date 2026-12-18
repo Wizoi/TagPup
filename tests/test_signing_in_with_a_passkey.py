@@ -102,6 +102,22 @@ class Phone:
                 "clientExtensionResults": {}, "authenticatorAttachment": "platform"}
 
 
+def admin_by_passkey(private, public, base):
+    """`public`, a browser at the public door, signed in as the admin the one way the admin may be there: by a
+    passkey (owner, 2026-12-18), which `private`, the admin's session at the private door under the same name `base`,
+    adds first. Raises when either step is refused."""
+    phone = Phone(origin=base)
+    began = private.post("/api/passkeys/options", base_url=base, headers=SIGNED, json={}).get_json()
+    added = private.post("/api/passkeys/add", base_url=base, headers=SIGNED, json={
+        "ceremony": began.get("ceremony"), "credential": phone.create(began["options"]), "name": "Phone"})
+    asked = public.post("/api/signin/passkey/options", base_url=base, headers=SIGNED, json={}).get_json()
+    reply = public.post("/api/signin/passkey", base_url=base, headers=SIGNED,
+                        json={"ceremony": asked["ceremony"], "credential": phone.get(asked["options"])})
+    if (added.status_code, reply.status_code) != (200, 200):
+        raise AssertionError("the admin's passkey: %s, %s" % (added.get_data(as_text=True), reply.get_data(as_text=True)))
+    return public
+
+
 class PasskeyDoor(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)

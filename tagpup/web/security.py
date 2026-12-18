@@ -29,11 +29,10 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 #: The two doors an app may be (tagpup.web.app.create_app's `door`).
 LOCAL_DOOR, REMOTE_DOOR = "local", "remote"
 DOORS = (LOCAL_DOOR, REMOTE_DOOR)
-#: The public door: a remote door on a port of its own where the admin is a contributor (tagpup.web.app.create_app's
-#: `public`, tagpup.web.auth), the one a proxy open to the internet forwards to (Tailscale Funnel, a tunnel); the remote
-#: door proper stays the private address, a tailnet's, where the admin's powers are (the plan's Q5, as the owner reshaped
-#: it 2026-12-12). Recorded as a session's door.
-PUBLIC_DOOR = "public"
+# The public door is a remote door on a port of its own where the admin is a contributor (tagpup.web.app.create_app's
+# `public`, is_public, tagpup.web.auth), the one a proxy open to the internet forwards to (Tailscale Funnel, a tunnel);
+# the remote door proper stays the private address, a tailnet's, where the admin's powers are (the plan's Q5, as the
+# owner reshaped it 2026-12-12). Its name, recorded as a session's door, is the accounts service's PUBLIC_DOOR.
 
 #: The headers a proxy adds to what it forwards (a reverse proxy, `tailscale serve`, a tunnel): a request carrying one
 #: was not made by this PC's own browser, whatever address it came from (own_browser).
@@ -149,7 +148,7 @@ def door():
 
 
 def is_public():
-    """Is the app answering the request the public door: a remote door where the admin is a contributor (PUBLIC_DOOR)?"""
+    """Is the app answering the request the public door: a remote door where the admin is a contributor?"""
     return bool(current_app.config.get("PUBLIC"))
 
 
@@ -200,7 +199,7 @@ def remote_hosts():
 
 
 def public_host():
-    """The public door's name (PUBLIC_DOOR), as a stranger's browser reaches it: TAGPUP_PUBLIC_HOST, one name, declared
+    """The public door's name, as a stranger's browser reaches it: TAGPUP_PUBLIC_HOST, one name, declared
     and never guessed from TAGPUP_REMOTE_HOSTS (where the private door's name may come first). A proxy open to the
     internet answers it at 443 (Tailscale Funnel, a tunnel), so a `:443` is left off. None when it is not set."""
     named = _named("TAGPUP_PUBLIC_HOST")

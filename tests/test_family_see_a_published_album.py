@@ -243,7 +243,7 @@ class FamilySeeAPublishedAlbum(Collections):
         album write at the door, and nothing changes."""
         shore = self.published_shore()
         shelf = self.album_post(self.warden, "/shelves", {"op": "create", "name": "Trips"})[1]["id"]
-        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        capped = self.capped_admin()
         writes = (("/publish", {"id": shore, "title": "Theirs"}), ("/edit", {"id": shore, "title": "Theirs"}),
                   ("/unpublish", {"id": shore}), ("/shelves", {"op": "rename", "shelf": shelf, "name": "Theirs"}))
         for who, client in (("capped admin", capped), ("contributor", self.tern)):

@@ -30,6 +30,7 @@ from flask import Flask, Response, abort, g, request
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.logs import REQUESTS
+from tagpup.services import accounts
 from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, connected_routes, gather_routes, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
@@ -115,7 +116,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     `lifecycle` is the process's gate and version (tagpup.web.lifecycle.Lifecycle), one for every app; an app made
     without one has its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR:
     tagpup.web.auth), one app for each. `public` makes a remote door the public door, where the admin is a contributor
-    (security.PUBLIC_DOOR)."""
+    (accounts.PUBLIC_DOOR)."""
     if door not in security.DOORS:
         raise ValueError("no such door: %r" % (door,))
     if public and door != security.REMOTE_DOOR:
@@ -483,7 +484,7 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
         sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR], listen,
                            remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
     logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (
-        security.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
+        accounts.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
     if ready is not None:
