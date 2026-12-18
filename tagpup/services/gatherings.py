@@ -164,7 +164,9 @@ def listed(library, data_folder, folder=None):
                                                   for row in store.gatherings(conn, library.file_key, row_folder)], [])
 
 
-def _owned(conn, library, gathering_id):
+def owned(conn, library, gathering_id):
+    """The gathering's row (store.gathering's), when it is `library`'s; NotFound for one not there or of another
+    library, the same answer: the one place that asks, every gather route's (gather_clusters' too)."""
     row = store.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
     if row is None or row[1] != library.file_key:
         raise NotFound(NO_SUCH)
@@ -172,9 +174,9 @@ def _owned(conn, library, gathering_id):
 
 
 def open_row(conn, library, gathering_id):
-    """_owned's row of a gathering not finished; Refused for a finished one (its held files are gone). The one place that says
+    """owned's row of a gathering not finished; Refused for a finished one (its held files are gone). The one place that says
     whether a gathering is finished: the fetch asks it too (tagpup.services.gather_fetch.fetch)."""
-    row = _owned(conn, library, gathering_id)
+    row = owned(conn, library, gathering_id)
     if row[7] is not None:
         raise Refused(FINISHED)
     return row
@@ -186,7 +188,7 @@ def one(library, data_folder, gathering_id):
     to_paths = _paths_of(library)
 
     def work(conn):
-        shown = _shown(library, gather_path, _owned(conn, library, gathering_id), conn, to_paths)
+        shown = _shown(library, gather_path, owned(conn, library, gathering_id), conn, to_paths)
         shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
                                  for row in store.contributors(conn, gathering_id)]
         shown["added"] = [_source_shown(source, account_id, cursor)
@@ -207,15 +209,19 @@ def _source_shown(source, account_id, cursor):
 
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
-               offset=0, limit=200):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
+               offset=0, limit=200, taken_from=None, taken_before=None, undated=False):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates); `taken_from` and
+    `taken_before` UTC instants, a month's (gather_clusters.months), Refused when either is not one."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
+    if any(at is not None and not (isinstance(at, str) and _instant(at)) for at in (taken_from, taken_before)):
+        raise Refused("A month's start and end are UTC instants, as /api/gather/months gives them.")
 
     def work(conn):
-        _owned(conn, library, gathering_id)
-        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
+        owned(conn, library, gathering_id)
+        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit,
+                                taken_from, taken_before, undated)
     found = gather.read(gather.file_in(data_folder), work)
     if found is None:
         raise NotFound(NO_SUCH)
@@ -529,6 +535,6 @@ def remove_source(library, data_folder, gathering_id, source, account_id, folder
     place = onedrive.checked(folder if folder is not None else "") if source == "onedrive" else ""
 
     def work(conn):
-        _owned(conn, library, gathering_id)
+        owned(conn, library, gathering_id)
         return store.remove_source(conn, gathering_id, source, account_id, place)
     return gather.write(gather.file_in(data_folder), work)

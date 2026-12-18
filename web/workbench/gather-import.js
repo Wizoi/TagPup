@@ -12,11 +12,12 @@
  *
  * The out-of-window shots are offered as suggested folders, each the server's sentence: Select these selects its
  * candidates in the queue (to approve, reject or look at); a backfill (a gathering of no folder) picks the folder it
- * imports into from them.
+ * imports into from them. With a month open (gather-months.js) only the folders of its days are offered.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { decisionsSent } from './gather-decide.js';
+import { inMonth, openApproved } from './gather-months.js';
 import { state } from './state.js';
 
 /**
@@ -120,8 +121,11 @@ export function drawImport(hooks) {
     button.addEventListener('click', () => importApproved(hooks));
     const into = g.gathering.folder ? `Into ${g.gathering.folder_name || g.gathering.folder}.`
         : g.folder ? `Into ${g.folder}.` : 'A backfill: pick its folder from the suggested folders.';
-    const suggestions = g.suggestions || [];
-    replaceContent(g.parts.importing, button, buildElement('span', { className: 'gather-muted', text: ` ${into}` }),
+    const suggestions = (g.suggestions || []).filter(inMonth);
+    const open = openApproved();
+    const others = open ? approved - open.approved : 0;
+    const spans = others > 0 ? ` ${others.toLocaleString()} of them ${others === 1 ? 'is' : 'are'} of other months than ${open.said}: Import takes every month's approved.` : '';
+    replaceContent(g.parts.importing, button, buildElement('span', { className: 'gather-muted gather-into', text: ` ${into}${spans}` }),
         g.suggestionsProblem ? buildElement('p', { className: 'gather-problem', text: g.suggestionsProblem }) : null,
         suggestions.length ? buildElement('h3', { text: 'Out of the window: suggested folders' }) : null,
         suggestions.length ? buildElement('ul', { className: 'gather-suggestions' }, suggestions.map(each => suggestionRow(each, hooks))) : null);

@@ -50,8 +50,9 @@ NOT_A_PATH = frozenset({
     "description", "cover", "header", "header_y", "header_style", "visibility", "slideshow", "download", "shelves",
     "shelf",
     # a gathering's review queue (tagpup.web.gather_routes): a candidate's status, its stack and its contributor (ids),
-    # and in or out of the window (a flag); a candidate's id and which of its pictures
-    "status", "stack", "contributor", "out_of_window", "candidate", "view",
+    # and in or out of the window (a flag); a candidate's id and which of its pictures; a month's bounds (UTC instants)
+    # and the undated (a flag)
+    "status", "stack", "contributor", "out_of_window", "candidate", "view", "taken_from", "taken_before", "undated",
     # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below)
     "account",
     # flags, numbers, modes, text
