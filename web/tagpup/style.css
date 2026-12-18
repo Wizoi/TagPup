@@ -903,6 +903,41 @@ button.detail-value.clickable {
     padding: 20px;
 }
 
+/* The date strip (date-strip.js): a rail at the grid's right edge, its years labelled, the month under the pointer in a
+   bubble beside it. Its marks lie in a track inset from the ends, so the first and last years are not cut. */
+.date-strip {
+    position: relative;
+    flex: 0 0 44px;
+    height: 100%;
+    border-left: 1px solid var(--border-color);
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    outline-offset: -2px;
+}
+.date-strip-track { position: absolute; inset: 12px 0; }
+.date-strip-marks { position: absolute; inset: 0; }
+.date-strip-year, .date-strip-tick, .date-strip-undated, .date-strip-here, .date-strip-bubble {
+    position: absolute;
+    transform: translateY(-50%);
+}
+.date-strip-year { right: 6px; font-size: 0.7rem; line-height: 1; color: var(--text-secondary); }
+.date-strip-tick { right: 0; width: 6px; height: 1px; background: var(--border-color); }
+.date-strip-undated { right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+.date-strip-here { left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.date-strip:hover .date-strip-year, .date-strip.dragging .date-strip-year { color: var(--text-primary); }
+.date-strip-bubble {
+    right: calc(100% + 8px);
+    white-space: nowrap;
+    padding: 4px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+    z-index: 10;
+}
+
 .folder-view-sidebar {
     width: 340px;
     min-width: 340px;

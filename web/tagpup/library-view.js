@@ -43,6 +43,7 @@ import {
 import { lockBulkControls } from './bulk-run.js';
 import { forgetBanner } from './library-banner.js';
 import { clearSyncInfo, loadSyncInfo } from './sync-state.js';
+import { createDateStrip } from './date-strip.js';
 import {
     destroyLibrary, forgetCards, loadLibraryIds, newLibrary, sameView, viewCountSaid, viewHeading, viewLabel, viewSearch,
     viewSpecFromSearch
@@ -133,9 +134,21 @@ function folderChanged() {
     headerMenusFollow();
 }
 
+/**
+ * The date strip on the grid's right edge (date-strip.js; docs/plans/timeline-scrubber.md): the view's months, a jump to one;
+ * none for a folder read from the disk. It follows the view from libraryChanged.
+ */
+export function wireDateStrip() {
+    state.dateStrip = createDateStrip({
+        rail: document.getElementById('date-strip'), scroller: folderViewMain, grid: () => state.grid, lib: () => state.library,
+    });
+    state.dateStrip.follow();
+}
+
 /** The strip, the counts and the window's title say what the view is and where it stands (or the folder's: folderChanged). */
 export function libraryChanged() {
     paintVerbs();    // what the thing open offers, where the page stands now
+    if (state.dateStrip) state.dateStrip.follow();   // the view's months on the grid's edge, or none
     const lib = state.library;
     if (!lib) {
         folderChanged();

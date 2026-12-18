@@ -542,6 +542,7 @@ export function newLibrary(spec, host = DESKTOP) {
         ids: [], total: 0, complete: true,
         of: 0,                        // how many the source holds of either kind: `total` itself when it shows both
         videos: new Set(),            // the ids of the view's clips, as the server read them with its ids (#2569)
+        months: [], undated: 0,       // the runs of the ids' months, in their order, and the undated after: the date strip's (date-strip.js)
         loading: false, controller: null,
         cards: new Map(),             // id -> card, least recently used first
         tries: new Map(),             // id -> failed batches
@@ -596,6 +597,9 @@ export function loadLibraryIds(lib, refreshing = false) {
             lib.of = body.of;   // the server's, always sent (tagpup.services.library_view.ids)
             lib.complete = body.complete !== false;
             lib.videos = new Set(body.videos);
+            // By Date Taken, the server's runs of the list's months and how many are undated; none in another order.
+            lib.months = Array.isArray(body.months) ? body.months : [];
+            lib.undated = Number(body.undated) || 0;
             lib.status = lib.ids.length === 0 ? 'empty' : 'ready';
             lib.message = lib.ids.length === 0 ? emptySentence(lib) : '';
             lib.notice = '';
@@ -851,9 +855,30 @@ function cardsFailed(lib, asked, err) {
     lib.host.changed();
 }
 
+/**
+ * Take one off the month (or the undated) holding each photo of `gone` in the view's ids, before they leave the list: the date
+ * strip, like the list, is of the list as read, less what left it, until Refresh view. A new array: the strip draws again.
+ */
+function dropFromMonths(lib, gone) {
+    const months = lib.months.map(month => ({ ...month }));
+    let run = 0;
+    let end = months.length ? lib.months[0].count : 0;
+    lib.ids.forEach((id, index) => {
+        while (run < months.length && index >= end) {
+            run += 1;
+            end += run < months.length ? lib.months[run].count : 0;
+        }
+        if (!gone.has(id)) return;
+        if (run < months.length) months[run].count -= 1;
+        else lib.undated = Math.max(0, lib.undated - 1);
+    });
+    lib.months = months.filter(month => month.count > 0);
+}
+
 /** Take photos out of the order and the total: deleted, or no longer in the library. One pass. */
 export function dropPhotos(lib, ids) {
     const gone = new Set(ids);
+    dropFromMonths(lib, gone);
     lib.ids = lib.ids.filter(id => !gone.has(id));
     lib.total = Math.max(0, lib.total - gone.size);
     lib.of = Math.max(0, lib.of - gone.size);
