@@ -332,7 +332,9 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual(200, self.ask("GET", later, "data")[0])
 
     def finish(self):
-        """The owner's Finish this gathering, as the workbench asks it."""
+        """The owner's Finish this gathering, as the workbench asks it, once the guest's files are settled (a Finish while
+        one is settled is refused: tests/test_an_event_gathered_from_every_source)."""
+        self.assertTrue(fetch_job.FETCHER.wait(30))
         status, finished = self.admin_post("/library/api/gather/finish", {"id": self.gathering})
         self.assertEqual(200, status, finished)
         return finished

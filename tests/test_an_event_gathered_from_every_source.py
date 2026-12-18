@@ -11,7 +11,9 @@ byte to the file in the event folder.
   photo the library has, which is matched to it and never imported again. A settle the library's share stops answering
   part way logs how many it settled and what stopped it, and the next settle checks the rest. A guest's copy of a photo
   the library has, dropped during an update and approved by the owner on the next start before its settle, is matched
-  to the library's photo all the same, its guest credited there, and the import copies nothing.
+  to the library's photo all the same, its guest credited there, and the import copies nothing. A gathering whose
+  guest's file is being settled, or waits to be behind another gathering's, is not finished: Finish is refused in a
+  sentence until the settle ends, and then finishes it.
 - The owner's Google holds a photo and a messenger's smaller copy of it, a relative's OneDrive the same photo, and
   Google a copy of a photo the library has: the two sizes stack with the larger kept though it came second, the
   OneDrive's same file is a duplicate of it, and the import files the larger once with both senders credited, the
@@ -37,6 +39,7 @@ import logging
 import os
 import shutil
 import sys
+import threading
 import unittest
 import zipfile
 from unittest import mock
@@ -58,7 +61,8 @@ from tagpup.core.result import Result, Unavailable  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, gather_duplicates, gather_import, job_runs, settings  # noqa: E402
+from tagpup.services import accounts, gather_duplicates, gather_fetch, gather_import, gatherings  # noqa: E402
+from tagpup.services import job_runs, settings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather, gather_imports, gather_review, photo_fingerprints, photos  # noqa: E402
 from tagpup.web import app as web, security  # noqa: E402
@@ -317,6 +321,36 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         with stopped_indexing():
             self.assertEqual(0, self.post("import", id=self.gathering)["changed"])
         self.assertEqual(["IMG_3102.jpg"], os.listdir(self.folder), "never copied in again")
+
+    def test_finish_is_refused_while_a_guests_file_is_settled_or_waits_to_be(self):
+        night = os.path.join(self.vl.pictures, "Harbour Night")
+        os.makedirs(night)
+        photo_rows.hold(self.vl.conn, night)
+        self.vl.conn.commit()
+        other = self.post("create", folder=night, window_start="2026-11-22T00:00:00Z", window_end="2026-11-23T00:00:00Z",
+                          zone="Europe/London", sources=["drop"])["gathering"]["id"]
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        running, release, real = threading.Event(), threading.Event(), gather_fetch.settle
+
+        def held_up(data_folder, gathering_id, stopping):
+            if gathering_id == self.gathering:
+                running.set()
+                release.wait(30)
+            return real(data_folder, gathering_id, stopping)
+        self.addCleanup(release.set)
+        with mock.patch.object(gather_fetch, "settle", side_effect=held_up):
+            self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))   # its settle runs, held up
+            self.assertTrue(running.wait(30))
+            fetch_job.FETCHER.settle(self.home.data, other)   # another gathering's drop: its settle waits behind
+            for gathering_id in (self.gathering, other):
+                refused = self.post("finish", expect=409, id=gathering_id)
+                self.assertEqual(gatherings.STILL_FETCHING, refused["error"], gathering_id)
+            release.set()
+            self.assertTrue(fetch_job.FETCHER.wait(30))
+        for gathering_id in (self.gathering, other):
+            self.post("finish", id=gathering_id)
+            self.assertIsNotNone(self.get("one", id=gathering_id)["gathering"]["finished_at"])
 
 
 class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):
