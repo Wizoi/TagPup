@@ -207,15 +207,19 @@ def _source_shown(source, account_id, cursor):
 
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
-               offset=0, limit=200):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
+               offset=0, limit=200, taken_from=None, taken_before=None, undated=False):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates); `taken_from` and
+    `taken_before` UTC instants, a month's (gather_clusters.months), Refused when either is not one."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
+    if any(at is not None and not (isinstance(at, str) and _instant(at)) for at in (taken_from, taken_before)):
+        raise Refused("A month's start and end are UTC instants, as /api/gather/months gives them.")
 
     def work(conn):
         _owned(conn, library, gathering_id)
-        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
+        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit,
+                                taken_from, taken_before, undated)
     found = gather.read(gather.file_in(data_folder), work)
     if found is None:
         raise NotFound(NO_SUCH)

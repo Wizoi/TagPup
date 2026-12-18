@@ -19,6 +19,11 @@ The owner's rules (2026-12-15):
   when the window does not say it, then how many photos and videos, from how many people, and what is offered.
 * **Undated candidates are never clustered** (gather.to_cluster reads the dated alone).
 
+**The months** (T2): a gathering's candidates counted by the month they were taken in, in its zone, with each
+month's bounds as UTC instants, so the review asks for a month's candidates a page at a time
+(/api/gather/candidates' `taken_from` and `taken_before`) rather than one queue of thousands: a Takeout backfill over
+years, reviewed month by month. The undated are counted apart.
+
 Reads only: the gather file and the library, read-only, nothing kept. A candidate added afterwards is the next ask's.
 Not tagpup.core.clustering's: that groups face vectors by likeness in many dimensions; this is one dimension, time,
 cut at its gaps, a sort and one pass.
@@ -30,6 +35,7 @@ from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused
 from tagpup.services import library_view
 from tagpup.store import gather
+from tagpup.store import gather_review
 from tagpup.store import library_view as view_store
 
 #: The longest stretch with nothing taken inside one cluster: an afternoon's pauses stay in it, the next day's party
@@ -47,6 +53,10 @@ _DAY = "%Y:%m:%d"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 _Cluster = collections.namedtuple("_Cluster", "ids people kinds first last")
+#: How the gather file spells an instant.
+_INSTANT = "%Y-%m-%dT%H:%M:%SZ"
+#: A candidate's statuses, each counted in a month.
+_STATUSES = (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED, gather.DUPLICATE)
 
 
 def suggest(library, gather_path, gathering_id):
@@ -82,6 +92,45 @@ def suggest(library, gather_path, gathering_id):
                             "folder": None if home is None else home.path,
                             "folder_name": None if home is None else home.name, "sentence": sentence})
     return {"gathering": gathering_id, "suggestions": suggestions}
+
+
+def months(library, gather_path, gathering_id):
+    """{"gathering", "zone", "months": [{"month": "2019-07", "from", "before", "total", "counts"}], "undated": {"total",
+    "counts"}} of the gathering `gathering_id`: each month that holds a candidate, oldest first, as the gathering's zone
+    reads it, `from` and `before` its first instant and the next month's (UTC), `counts` {status: how many}, every status
+    named; the undated apart. One read of the gather file. NotFound and Refused as `suggest`'s."""
+    def read(conn):
+        row = gather_review.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
+        return None if row is None else (row, gather_review.taken_and_status(conn, gathering_id))
+    found = gather.read(gather_path, read)
+    if found is None:
+        raise NotFound("That gathering is not there any more.")
+    row, taken = found
+    if row[1] != library.file_key:
+        raise Refused("That gathering is another library's: open %s to see its months." % row[1])
+    zone = _zone(row[5])
+    counted, undated = collections.defaultdict(collections.Counter), collections.Counter()
+    for taken_at, status in taken:
+        if taken_at is None:
+            undated[status] += 1
+        else:
+            local = _local(taken_at, zone)
+            counted[(local.year, local.month)][status] += 1
+    shown = []
+    for year, month in sorted(counted):
+        following = (year + 1, 1) if month == 12 else (year, month + 1)
+        shown.append(dict(_counted(counted[(year, month)]), month="%04d-%02d" % (year, month),
+                          **{"from": _utc(year, month, zone), "before": _utc(*following, zone)}))
+    return {"gathering": gathering_id, "zone": row[5], "months": shown, "undated": _counted(undated)}
+
+
+def _counted(counter):
+    return {"total": sum(counter.values()), "counts": {status: counter.get(status, 0) for status in _STATUSES}}
+
+
+def _utc(year, month, zone):
+    """The first instant of the month in `zone`, as the gather file spells an instant."""
+    return datetime.datetime(year, month, 1, tzinfo=zone).astimezone(datetime.timezone.utc).strftime(_INSTANT)
 
 
 def _zone(name):

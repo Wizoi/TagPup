@@ -86,10 +86,21 @@ def contributor_of(conn, gathering_id, source, account_id, display_name, person_
                                   account_id=account_id)
 
 
-def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, contributor=None, offset=0, limit=200):
+def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, contributor=None, offset=0, limit=200,
+               taken_from=None, taken_before=None, undated=False):
     """(total, [tuples of CANDIDATE_KEYS]) of the gathering's queue as filtered: those in the window first, each part by
-    time taken (the undated first), then id."""
+    time taken (the undated first), then id. `taken_from` and `taken_before` (UTC instants) keep those taken from the
+    first up to, not at, the second (a month of the gathering's: tagpup.services.gather_clusters.months); `undated`
+    those with no time taken."""
     where, args = ["c.gathering_id = ?"], [gathering_id]
+    if undated:
+        where.append("c.taken_at IS NULL")
+    if taken_from is not None:
+        where.append("c.taken_at >= ?")
+        args.append(taken_from)
+    if taken_before is not None:
+        where.append("c.taken_at < ?")
+        args.append(taken_before)
     if status is not None:
         where.append("c.status = ?")
         args.append(status)
@@ -107,6 +118,12 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     total = conn.execute("SELECT COUNT(*)" + joined, args).fetchone()[0]
     order = " ORDER BY COALESCE(%s, 0), c.taken_at, c.id LIMIT ? OFFSET ?" % gather._OUT_OF_WINDOW
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
+
+
+def taken_and_status(conn, gathering_id):
+    """[(taken_at or None, status)] of every candidate of the gathering: what its months are counted from
+    (tagpup.services.gather_clusters.months), read from the queue's covering index."""
+    return conn.execute("SELECT taken_at, status FROM candidates WHERE gathering_id = ?", (gathering_id,)).fetchall()
 
 
 def describe(conn, gathering_id, candidate_id, tags, title, caption):
