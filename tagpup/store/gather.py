@@ -259,6 +259,16 @@ def write(path, work):
 #: gather_review.describe); once copied or placed only its import ends it.
 _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 
+#: A gathering not finished (its finished_at is set once, by gather_review.finish, and never cleared): the one spelling
+#: of the rule, composed by every query of the gatherings (its table's alias before it where it joins); `is_open` asks
+#: it of a row read.
+OPEN = "finished_at IS NULL"
+
+
+def is_open(finished_at):
+    """Is a gathering whose row was read with `finished_at` not finished (OPEN, of a value read)?"""
+    return finished_at is None
+
 
 def set_status(conn, candidate_id, new, *, by_import=False):
     """Move the candidate to the status `new`: the one change of a candidate's status (the review, the duplicate check,

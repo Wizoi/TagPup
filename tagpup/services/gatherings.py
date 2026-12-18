@@ -174,10 +174,11 @@ def owned(conn, library, gathering_id):
 
 
 def open_row(conn, library, gathering_id):
-    """owned's row of a gathering not finished; Refused for a finished one (its held files are gone). The one place that says
-    whether a gathering is finished: the fetch asks it too (tagpup.services.gather_fetch.fetch)."""
+    """owned's row of a gathering not finished (gather.is_open); Refused for a finished one (its held files are gone). The
+    one question a service asks of a gathering it acts on: the fetch and the settle ask it too
+    (tagpup.services.gather_fetch)."""
     row = owned(conn, library, gathering_id)
-    if row[7] is not None:
+    if not gather.is_open(row[7]):
         raise Refused(FINISHED)
     return row
 

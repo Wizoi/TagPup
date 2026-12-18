@@ -65,7 +65,7 @@ def let_go(conn, gathering_id):
 
 def finish(conn, gathering_id, at):
     """Mark the gathering finished at `at`: True, or False when it was already."""
-    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND finished_at IS NULL",
+    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND " + gather.OPEN,
                         (at, at, gathering_id)).rowcount == 1
 
 
@@ -168,7 +168,7 @@ def unsettled(conn, gathering_id):
 def with_unsettled(conn, library):
     """The ids of the gatherings of `library` (a Library.file_key) not finished that hold candidates `unsettled` gives."""
     return [row[0] for row in conn.execute(
-        "SELECT id FROM gatherings WHERE library = ? AND finished_at IS NULL AND EXISTS (SELECT 1 FROM candidates"
+        "SELECT id FROM gatherings WHERE library = ? AND " + gather.OPEN + " AND EXISTS (SELECT 1 FROM candidates"
         " WHERE gathering_id = gatherings.id AND " + _UNSETTLED + ") ORDER BY id",
         (library,) + gather.CHECKED)]
 
@@ -186,8 +186,8 @@ STARTED = "started"
 
 def open_of_folder(conn, library, folder):
     """The id of the library's unfinished gathering of `folder` (its row form), or None."""
-    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND finished_at IS NULL"
-                       " ORDER BY id LIMIT 1", (library, folder)).fetchone()
+    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND " + gather.OPEN
+                       + " ORDER BY id LIMIT 1", (library, folder)).fetchone()
     return row[0] if row else None
 
 
