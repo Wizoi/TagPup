@@ -86,6 +86,10 @@ NAME_A_FOLDER = "Choose the folder to import into: this gathering has no event f
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
 FOLDER_GONE = ("The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the "
                "folder where it is now, then import.")
+#: A folder the request named (a backfill's suggested folder, one Create folder made) not there: the gathering keeps no
+#: folder to point again, so it is chosen again where the page offers it.
+NAMED_GONE = ("The folder %s is not there: it may have been renamed or moved outside TagPup. Choose the folder to "
+              "import into again.")
 INDEXED_NOW = "The folder is being indexed: import again when the index has finished."
 NOT_A_KIND = "Only photos and videos can be taken in."
 #: A clip whose first bytes are no MP4 or MOV's (an .avi, .wmv, .mpg): the field writer cannot write it (field_values'
@@ -291,12 +295,13 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     if owner[0] != library.file_key:
         result.refuse(OTHER_LIBRARY)
         return result
-    if not folder and owner[1] is not None:
+    own = not folder and owner[1] is not None
+    if own:
         folder = _folder_of(library, owner[1])
     if candidates is not None:
         wanted = set(candidates)
         rows = [row for row in rows if row[0] in wanted]
-    refused = _refusal(library, folder, indexing)
+    refused = _refusal(library, folder, indexing, own=own)
     if refused is not None:
         return refused
     candidates = [_Candidate(row) for row in rows]
@@ -340,15 +345,16 @@ def _folder_of(library, row_folder):
         conn.close()
 
 
-def _refusal(library, folder, indexing):
-    """None when the import may place files in `folder`; else the Result refused whole (the module)."""
+def _refusal(library, folder, indexing, own=False):
+    """None when the import may place files in `folder`; else the Result refused whole (the module). FOLDER_GONE only
+    for the gathering's `own` event folder, the one Choose the folder points again (gatherings.point_at)."""
     result = Result(attempted=1)
     if not folder:
         result.refuse(NAME_A_FOLDER)
         return result
     state = shares.folder_state(folder)
     if state == "gone":
-        result.refuse(FOLDER_GONE)
+        result.refuse(FOLDER_GONE if own else NAMED_GONE % folder)
         return result
     if state != "there":
         return shares.folder_refusal(folder, state)

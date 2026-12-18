@@ -570,8 +570,8 @@ class ABackfill(fetched.AGathering):
         self.post("decide", id=backfill, candidates=august["candidates"], status="approved")
         new = paths.stored(os.path.join(self.vl.pictures, "2026-08-15"))
         real = gather_import._refusal
-        with stopped_indexing(), mock.patch.object(gather_import, "_refusal", lambda library, folder, indexing: (
-                shares.folder_refusal(folder, "unanswered") if paths.same(folder, new) else real(library, folder, indexing))):
+        with stopped_indexing(), mock.patch.object(gather_import, "_refusal", lambda library, folder, indexing, **own: (
+                shares.folder_refusal(folder, "unanswered") if paths.same(folder, new) else real(library, folder, indexing, **own))):
             away = self.client.post("/harbour/api/gather/import", base_url=LOCAL, headers=SIGNED, json=dict(
                 id=backfill, folder=self.vl.pictures, new_folder="2026-08-15", candidates=august["candidates"]))
         self.assertEqual((503, new), (away.status_code, away.get_json()["new_folder"]), away.get_data(as_text=True))
