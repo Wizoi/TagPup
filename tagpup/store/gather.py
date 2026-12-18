@@ -78,6 +78,9 @@ SCHEMA_VERSION = 3
 SOURCES = ("drop", "google_picker", "onedrive", "takeout")
 #: A candidate's states.
 PENDING, APPROVED, REJECTED, IMPORTED, DUPLICATE = "pending", "approved", "rejected", "imported", "duplicate"
+#: The states a settle checks a candidate in (tagpup.services.gather_duplicates.check): one approved before its settle
+#: is checked too, against the library's photos alone (its file is there until it is imported).
+CHECKED = (PENDING, APPROVED)
 #: A connection's states.
 CONNECTED, NEEDS_SIGN_IN, REMOVED = "connected", "needs_sign_in", "removed"
 

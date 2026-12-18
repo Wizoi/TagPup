@@ -9,7 +9,9 @@ byte to the file in the event folder.
   (410) and lets the held files go. Each file is dated by its own (the clip by its QuickTime time) as it lands, with no
   fetch run, as are a second guest's smaller copy of the photo, which stacks with the first's, and a guest's copy of a
   photo the library has, which is matched to it and never imported again. A settle the library's share stops answering
-  part way logs how many it settled and what stopped it, and the next settle checks the rest.
+  part way logs how many it settled and what stopped it, and the next settle checks the rest. A guest's copy of a photo
+  the library has, dropped during an update and approved by the owner on the next start before its settle, is matched
+  to the library's photo all the same, its guest credited there, and the import copies nothing.
 - The owner's Google holds a photo and a messenger's smaller copy of it, a relative's OneDrive the same photo, and
   Google a copy of a photo the library has: the two sizes stack with the larger kept though it came second, the
   OneDrive's same file is a duplicate of it, and the import files the larger once with both senders credited, the
@@ -288,6 +290,33 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.assertEqual(["INFO:tagpup.jobs.gather_fetch:The settle of gathering %d settled 1 candidate(s)"
                           % self.gathering], said.output)
         self.assertEqual([], unsettled())
+
+    def test_a_copy_of_the_librarys_photo_approved_before_its_settle_is_matched_and_never_imported_again(self):
+        library_copy = os.path.join(self.folder, "IMG_3102.jpg")
+        shutil.copyfile(os.path.join(LIBRARY_FILES, "IMG_3102.jpg"), library_copy)
+        library_photo = photo_rows.add_indexed(self.vl.conn, library_copy, {"EXIF:DateTimeOriginal": "2026:11:22 13:05:00"})
+        self.vl.conn.commit()
+        token = self.link()
+        guest = self.guest(token, "Osric Tallowmere")
+        self.addCleanup(fetch_job.FETCHER.start)
+        self.assertTrue(fetch_job.FETCHER.stop(30))   # dropped during an update: its settle let go
+        self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
+        fetch_job.FETCHER.start()   # the next server; the owner approves it before settle_left reaches it
+        self.assertEqual(1, self.post("decide", id=self.gathering, candidates=[dropped["id"]], status="approved")["changed"])
+
+        fetch_job.FETCHER.settle_left(self.home.data, self.vl.library)
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+        (settled,) = self.get("candidates", id=self.gathering)["candidates"]
+        self.assertEqual(("duplicate", library_photo, "2026-11-22T13:05:00Z"),
+                         (settled["status"], settled["duplicate_of_photo_id"], settled["taken_at"]))
+        credited = gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, library_photo))
+        self.assertEqual([(dropped["contributor_id"], "drop", "IMG_3102.jpg", 0)], credited,
+                         "the guest credited on the library's photo, not as its photographer")
+        with stopped_indexing():
+            self.assertEqual(0, self.post("import", id=self.gathering)["changed"])
+        self.assertEqual(["IMG_3102.jpg"], os.listdir(self.folder), "never copied in again")
 
 
 class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):

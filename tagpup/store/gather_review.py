@@ -151,8 +151,8 @@ def statuses(conn, gathering_id, candidate_ids):
         % marks, [gathering_id] + list(candidate_ids))}
 
 
-#: A candidate pending or approved and never checked for duplicates (a settle keeps a signature,
-#: gather_duplicates.NO_PICTURE for none), its two statuses after it: `unsettled`, `with_unsettled`.
+#: A candidate a settle checks (gather.CHECKED) and never checked for duplicates (a settle keeps a signature,
+#: gather_duplicates.NO_PICTURE for none), gather.CHECKED after it: `unsettled`, `with_unsettled`.
 _UNSETTLED = "status IN (?, ?) AND signature IS NULL"
 
 
@@ -162,7 +162,7 @@ def unsettled(conn, gathering_id):
     approving it meanwhile (its picture kept for the arrivals after it)."""
     return conn.execute("SELECT id, held_name, kind, taken_at, compressed FROM candidates WHERE gathering_id = ?"
                         " AND " + _UNSETTLED + " ORDER BY id",
-                        (gathering_id, gather.PENDING, gather.APPROVED)).fetchall()
+                        (gathering_id,) + gather.CHECKED).fetchall()
 
 
 def with_unsettled(conn, library):
@@ -170,7 +170,7 @@ def with_unsettled(conn, library):
     return [row[0] for row in conn.execute(
         "SELECT id FROM gatherings WHERE library = ? AND finished_at IS NULL AND EXISTS (SELECT 1 FROM candidates"
         " WHERE gathering_id = gatherings.id AND " + _UNSETTLED + ") ORDER BY id",
-        (library, gather.PENDING, gather.APPROVED))]
+        (library,) + gather.CHECKED)]
 
 
 def arrived(conn, candidate_id, taken_at, taken_from, compressed):
