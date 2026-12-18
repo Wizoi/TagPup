@@ -263,9 +263,9 @@ class AClipPastTheCardsDeadline(Clips):
     def watch(self):
         real, asked = video_frames.poster, []
 
-        def poster(tools, path, max_side=video_frames.MAX_SIDE, seconds=video_frames.DEFAULT_SECONDS):
+        def poster(tools, path, max_side=video_frames.MAX_SIDE, seconds=video_frames.DEFAULT_SECONDS, **more):
             asked.append(seconds)
-            return real(tools, path, max_side=max_side, seconds=seconds)
+            return real(tools, path, max_side=max_side, seconds=seconds, **more)
 
         patcher = mock.patch.object(video_frames, "poster", poster)
         patcher.start()
