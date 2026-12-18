@@ -175,9 +175,9 @@ class AGathering(unittest.TestCase):
     def get(self, name, **query):
         return self.check(self.client.get("/harbour/api/gather/" + name, base_url=LOCAL, query_string=query))
 
-    def connect(self, service, account_id, address):
+    def connect(self, service, account_id, address, for_name="Wren Ashby"):
         url = self.check(self.client.post("/api/connected/start", base_url=LOCAL, headers=SIGNED, json={
-            "service": service, "for_name": "Wren Ashby", "next": "/harbour/"}))["url"]
+            "service": service, "for_name": for_name, "next": "/harbour/"}))["url"]
         asked = {key: values[0] for key, values in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
         code = self.services.grant(asked, service, account_id, address)
         self.client.get("/api/connected/%s/callback" % service, base_url=LOCAL,
