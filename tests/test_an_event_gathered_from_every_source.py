@@ -8,7 +8,8 @@ byte to the file in the event folder.
   the photo's caption, the name it was sent under (PreservedFileName) and the guest credited; Finish closes the link
   (410) and lets the held files go. Each file is dated by its own (the clip by its QuickTime time) as it lands, with no
   fetch run, as are a second guest's smaller copy of the photo, which stacks with the first's, and a guest's copy of a
-  photo the library has, which is matched to it and never imported again.
+  photo the library has, which is matched to it and never imported again. A settle the library's share stops answering
+  part way logs how many it settled and what stopped it, and the next settle checks the rest.
 - The owner's Google holds a photo and a messenger's smaller copy of it, a relative's OneDrive the same photo, and
   Google a copy of a photo the library has: the two sizes stack with the larger kept though it came second, the
   OneDrive's same file is a duplicate of it, and the import files the larger once with both senders credited, the
@@ -30,6 +31,7 @@ tests/test_a_guest_drops_files_into_a_gathering's own requests. Each in a home o
 fictional names and example.org only.
 """
 import datetime
+import logging
 import os
 import shutil
 import sys
@@ -50,13 +52,13 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
-from tagpup.core.result import Result  # noqa: E402
+from tagpup.core.result import Result, Unavailable  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, gather_import, job_runs, settings  # noqa: E402
+from tagpup.services import accounts, gather_duplicates, gather_import, job_runs, settings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
-from tagpup.store import gather, gather_imports, photo_fingerprints, photos  # noqa: E402
+from tagpup.store import gather, gather_imports, gather_review, photo_fingerprints, photos  # noqa: E402
 from tagpup.web import app as web, security  # noqa: E402
 
 LIBRARY_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gathering_library")
@@ -250,6 +252,42 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.assertEqual(("duplicate", library_photo), (again["status"], again["duplicate_of_photo_id"]),
                          "the library's photo is not offered again")
         self.assertEqual([], job_runs.runs(self.vl.library, fetch_job.JOB, 5), "no fetch ran")
+
+    def test_a_settle_the_library_stops_part_way_says_what_it_settled_and_the_next_settles_the_rest(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        self.addCleanup(fetch_job.FETCHER.start)
+        self.assertTrue(fetch_job.FETCHER.stop(30))   # both taken in during an update, neither settled
+        self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))
+        self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        fetch_job.FETCHER.start()
+        real, asked = gather_duplicates.in_library, []
+
+        def away_on_the_second(*args):
+            asked.append(args)
+            if len(asked) == 2:
+                raise Unavailable("The share did not answer in time.")
+            return real(*args)
+
+        def unsettled():
+            return [row[0] for row in gather.read(self.gather_path, lambda conn: gather_review.unsettled(
+                conn, self.gathering))]
+        _first, second = unsettled()
+        with mock.patch.object(gather_duplicates, "in_library", side_effect=away_on_the_second), \
+                self.assertLogs("tagpup.jobs.gather_fetch", level=logging.INFO) as said:
+            fetch_job.FETCHER.settle(self.home.data, self.gathering)
+            self.assertTrue(fetch_job.FETCHER.wait(30))
+        (line,) = said.output
+        self.assertTrue(line.startswith("WARNING:") and "settled 1 candidate(s); " in line, line)
+        self.assertIn("did not answer", line)
+        self.assertEqual([second], unsettled(), "the first checked, the second waits")
+
+        with self.assertLogs("tagpup.jobs.gather_fetch", level=logging.INFO) as said:
+            fetch_job.FETCHER.settle(self.home.data, self.gathering)
+            self.assertTrue(fetch_job.FETCHER.wait(30))
+        self.assertEqual(["INFO:tagpup.jobs.gather_fetch:The settle of gathering %d settled 1 candidate(s)"
+                          % self.gathering], said.output)
+        self.assertEqual([], unsettled())
 
 
 class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):

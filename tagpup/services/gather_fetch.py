@@ -23,7 +23,7 @@ How it fails. Stopped (an update's drain, the server closed) or killed between i
 source_cursors) keeps the page under way, so Fetch again lists that page again and skips what it took in by `seen`; a
 Takeout is read again from its start, every item taken in before skipped by `seen` or, with no remote id, by its bytes
 (take_in: one sender's same file is one candidate). Killed between an arrival and its settle, or between a drop and
-its: the candidate is pending with no signature, and the next settle of the gathering settles it (`settle_unsettled`:
+its: the candidate is pending with no signature, and the next settle of the gathering settles it (`_settled`:
 a fetch's first step, the next drop's, the server's start: `left_unsettled`); stopped (a drain), a settle stops
 between candidates. A Finish lets go of the held files of a settle's candidates only once the read of each under way
 has ended (holding.reading): one let go is not settled. A source removed
@@ -144,19 +144,6 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
         return gather_duplicates.settle(gather_path, candidate_id, its_picture, library_photo, picture_of(gather_path))
 
 
-def settle_unsettled(library, gather_path, gathering_id, zone, reader, stopping):
-    """Arrive again each candidate of the gathering taken in and never settled (store.unsettled), until `stopping()` says
-    stop: how many were settled."""
-    rows = gather.read(gather_path, lambda conn: store.unsettled(conn, gathering_id), [])
-    settled = 0
-    for candidate_id, held_name, kind, taken_at, compressed in rows:
-        if stopping():
-            break
-        settled += arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed,
-                          reader) is not None
-    return settled
-
-
 def _open_row(library, gather_path, gathering_id, result):
     """The gathering's row, or None with `result` refused: the one question "is this gathering there, and not finished"
     (gatherings.open_row), said once, a fetch's and a settle's."""
@@ -171,13 +158,20 @@ def _open_row(library, gather_path, gathering_id, result):
 
 
 def _settled(result, library, gather_path, gathering_id, zone, reader, stopping):
-    """settle_unsettled: how many; 0 with UNCHECKED said in `result` when the library cannot be read (each waits for
-    the next settle)."""
+    """Arrive again each candidate of the gathering taken in and never settled (store.unsettled), until `stopping()` says
+    stop: how many were settled, those before a library that cannot be read part way counted too, which is said in
+    `result` as UNCHECKED (the rest wait for the next settle)."""
+    settled = 0
     try:
-        return settle_unsettled(library, gather_path, gathering_id, zone, reader, stopping)
+        rows = gather.read(gather_path, lambda conn: store.unsettled(conn, gathering_id), [])
+        for candidate_id, held_name, kind, taken_at, compressed in rows:
+            if stopping():
+                break
+            settled += arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed,
+                              reader) is not None
     except Exception as e:   # the library away; a fetch's sources go on
         result.fail(UNCHECKED, _stopped_by(e)[1])
-        return 0
+    return settled
 
 
 def settle(data_folder, gathering_id, stopping):

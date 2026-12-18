@@ -12,7 +12,8 @@ queue's other item: a guest's drop asks it once a file is whole (`settle`; tagpu
 the guest's request. One per gathering: asked while it or the gathering's fetch waits it is that one (a fetch settles
 first), asked while either runs it is one more after. It is not recorded as a run (a drop is many small ones): a failure
 is the log's, and its candidates wait for the next settle. A settle is the gathering's fetching (`fetching`): Finish is
-refused meanwhile, and the review reads the gathering again until it ends. A drain stops a settle between candidates and
+refused meanwhile, and the review reads the gathering again until it ends. Each settle logs how many it settled, and
+what stopped it part way. A drain stops a settle between candidates and
 forgets one asked, as it does a fetch; the next server's start settles what is left (`settle_left`).
 """
 import collections
@@ -81,16 +82,18 @@ class Fetcher:
                     return
                 (data_folder, gathering_id), library = self._asked.popitem(last=False)
                 self._now = gathering_id
+            what = "settle" if library is None else "fetch"
             try:
                 if library is None:
                     settled = gather_fetch.settle(data_folder, gathering_id, self._stop.is_set)
-                    if settled.errors:
-                        logger.warning("The settle of gathering %d: %s", gathering_id, settled.errors)
+                    logger.log(logging.WARNING if settled.errors else logging.INFO,
+                               "The settle of gathering %d settled %d candidate(s)%s", gathering_id, settled.changed,
+                               "; " + settled.message() if settled.errors or settled.refused else "")
                 else:
                     with job_runs.run(library, JOB, library.name) as run:
                         run.ends(gather_fetch.fetch(library, data_folder, gathering_id, self._stop.is_set))
             except Exception:
-                logger.exception("The fetch of gathering %d failed", gathering_id)
+                logger.exception("The %s of gathering %d failed", what, gathering_id)
             finally:
                 with self._lock:
                     self._now = None
