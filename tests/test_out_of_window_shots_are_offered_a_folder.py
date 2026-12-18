@@ -3,7 +3,7 @@
 The owner gathers a wedding: three guests sent the next afternoon's brunch too, outside the window, and the queue
 offers them as one new folder, said in the gathering's zone; five photos from one person are offered nothing; an
 afternoon inside the days of a folder the library has is offered to that folder, the narrowest of an event's shape,
-never a year's folder of everything; a year-long Takeout backfill of 60,000 candidates is cut into one cluster per
+never a year's folder of everything; a year-long backfill of 60,000 candidates is cut into one cluster per
 event-like day in one pass, the library read once. Undated candidates and those already settled are never clustered.
 
 Candidates are seeded through the gather file's own writers (tagpup.store.gather), photos as the indexer records them
@@ -245,7 +245,7 @@ class AYearLongBackfill(Gathering):
 
         def add(conn):
             for n, (at, sender) in enumerate(rows):
-                gather.add_candidate(conn, gathering_id, sender, "takeout", "held-%d" % n, "%064x" % n, 1000, "photo",
+                gather.add_candidate(conn, gathering_id, sender, "onedrive", "held-%d" % n, "%064x" % n, 1000, "photo",
                                      AT, taken_at=_utc(at))
         gather.write(self.gather_path, add)
 

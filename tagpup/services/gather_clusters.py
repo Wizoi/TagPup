@@ -1,6 +1,6 @@
 """Time clusters to suggested folders (docs/plans/event-gathering.md, F4): a gathering's candidates taken outside its
 window, grouped by time into the folders the owner is offered ("Nov 22, 2:10 to 5:40 PM: 18 photos, 3 videos, from 3
-people. Create folder?"); a backfill's (a gathering of no folder, a Takeout archive's), every dated one.
+people. Create folder?"); a backfill's (a gathering of no folder), every dated one.
 
 The owner's rules (2026-12-15):
 * **A cluster** is a run of candidates by time taken with no gap longer than GAP between one and the next (the gap read

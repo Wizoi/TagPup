@@ -193,7 +193,7 @@ class TheLibraryKeepsIt(unittest.TestCase):
 
 class TheInstantAFileWasTaken(unittest.TestCase):
     """dates.instant_of and instant_taken: what a gathering's file records as when an item was taken, a UTC instant,
-    from a file's date with its own zone, a fraction, a Z, or none and the gathering's zone (a Takeout read in Tokyo's
+    from a file's date with its own zone, a fraction, a Z, or none and the gathering's zone (a photo read in Tokyo's
     zone on a PC set to Chicago's)."""
 
     def test_an_offset_a_fraction_a_z_and_a_zone(self):

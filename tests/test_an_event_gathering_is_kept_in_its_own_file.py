@@ -188,7 +188,7 @@ class TheRulesTheSchemaHolds(GatherFileCase):
 
     def test_a_backfill_is_a_gathering_of_no_folder(self):
         backfill = gather.write(self.path, lambda conn: gather.add_gathering(
-            conn, LIBRARY, None, "2009-01-01T00:00:00Z", "2016-12-31T23:59:59Z", "America/Toronto", ("takeout",),
+            conn, LIBRARY, None, "2009-01-01T00:00:00Z", "2016-12-31T23:59:59Z", "America/Toronto", ("onedrive",),
             ADMIN, AT))
         self.assertEqual([(None, "2009-01-01T00:00:00Z")], gather.read(self.path, lambda cur: cur.execute(
             "SELECT folder, window_start FROM gatherings WHERE id = ?", (backfill,)).fetchall()))

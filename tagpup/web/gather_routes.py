@@ -5,8 +5,7 @@ a OneDrive connection's folders, for the owner to choose one (tagpup.services.so
 Picker session made for a gathering (G2).
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
-names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
-this PC: that route is this PC's alone (security.THIS_PC_ONLY). A fetch runs on the fetch job's thread
+names: never the public door, which this blueprint is not registered on (tagpup.web.app). A fetch runs on the fetch job's thread
 (tagpup.jobs.gather_fetch), never the request's; the import is refused while names are given from tags
 (name_faces_routes.GUARDED) and queues the folder's index after.
 """
@@ -213,17 +212,6 @@ def gather_google_session():
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
                                          _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
     return _answered(made)
-
-
-@routes.post("/api/gather/sources/takeout")
-def gather_source_takeout():
-    def added():
-        body, library = _body(), state.require()
-        gathering_id = _int(body.get("id"))
-        shown = gatherings.add_source(library, _data(), gathering_id, "takeout", parts=body.get("parts"),
-                                      name=body.get("name"), fetching=fetch_job.FETCHER.fetching)
-        return dict(_fetch(library, gathering_id), source=shown)
-    return _answered(added)
 
 
 @routes.post("/api/gather/sources/remove")

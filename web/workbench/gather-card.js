@@ -10,7 +10,7 @@ import { candidatePicture } from './gather-picture.js';
 
 /** Each source as the owner reads it. */
 export const SOURCE_NAMES = Object.freeze({
-    drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive', takeout: 'a Google Takeout',
+    drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive',
 });
 
 const STATUS_WORDS = Object.freeze({

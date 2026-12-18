@@ -4,8 +4,7 @@ a token that expires mid-fetch is refreshed and the fetch goes on; two sources s
 a duplicate; a source removed while it is fetched stops after its item, what it took in kept; the owner approves and
 imports through the routes, and the photo lands in the event folder with its provenance; the owner sees each
 candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
-moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
-duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
+moment its import places it, are what it lands with. A source added while another of the gathering is fetched
 is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
 fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs). The owner presses Pick from
 Google (G2): a Picker session is made with the connection's token and added as the source, fetched once picked, and
@@ -780,41 +779,6 @@ def exif_jpeg(shade, taken):
     out = io.BytesIO()
     Image.new("RGB", (64, 48), (shade, 120, 200 - shade)).save(out, "JPEG", exif=exif.tobytes())
     return out.getvalue()
-
-
-class ATakeoutWithPhotosTheLibraryHas(AGathering):
-
-    def test_they_are_duplicates_of_the_librarys_photos_and_only_the_new_one_is_imported(self):
-        kept = exif_jpeg(30, "2026:11:22 10:00:00")
-        with open(os.path.join(self.folder, "IMG_2201.jpg"), "wb") as handle:
-            handle.write(kept)
-        photo_id = photo_rows.add_indexed(self.vl.conn, os.path.join(self.folder, "IMG_2201.jpg"),
-                                          {"EXIF:DateTimeOriginal": "2026:11:22 10:00:00"})
-        self.vl.conn.commit()
-        export = os.path.join(self.home.root, "takeout", "Takeout", "Google Photos")
-        for folder, name, data in (("Photos from 2026", "IMG_2201.jpg", kept),
-                                   ("Photos from 2026", "IMG_2202.jpg", exif_jpeg(160, "2026:11:22 11:00:00")),
-                                   ("Harbour Day", "IMG_2201.jpg", kept)):   # an album holds it again
-            os.makedirs(os.path.join(export, folder), exist_ok=True)
-            with open(os.path.join(export, folder, name), "wb") as handle:
-                handle.write(data)
-        self.check(self.client.post("/harbour/api/gather/sources/takeout", base_url=LOCAL, headers=SIGNED, json={
-            "id": self.gathering, "parts": [os.path.dirname(os.path.dirname(export))], "name": "Wren Ashby"}))
-        self.wait()
-        found = {c["original_name"]: c for c in self.queue()}
-        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(found), "the album's copy is the same item")
-        self.assertEqual(("duplicate", photo_id), (found["IMG_2201.jpg"]["status"],
-                                                   found["IMG_2201.jpg"]["duplicate_of_photo_id"]))
-        self.assertEqual("pending", found["IMG_2202.jpg"]["status"])
-
-        self.post("fetch", id=self.gathering)
-        self.wait()
-        self.assertEqual(2, len(self.queue()), "fetched again: nothing taken in twice")
-        approved = self.post("decide", id=self.gathering, candidates=[found["IMG_2202.jpg"]["id"]], status="approved")
-        self.assertEqual(1, approved["changed"])
-        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
-        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(os.listdir(self.folder)), "the library's not again")
 
 
 class ASourceAddedWhileAnotherIsFetched(AGathering):

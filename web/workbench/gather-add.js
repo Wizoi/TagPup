@@ -1,7 +1,6 @@
 /**
  * Add source, on a gathering open and not finished in the Gather view (gather.js; docs/plans/event-gathering.md, N1, with
- * G3's buttons and O2's panel): Google Photos, OneDrive, Google Takeout (this PC only: its parts are this PC's paths) and
- * the guest drop link (gather-drop.js), over the routes of docs/SPEC_TAGPUP_GUI.md (`/api/gather/...`, `/api/connected`).
+ * G3's buttons and O2's panel): Google Photos, OneDrive and the guest drop link (gather-drop.js), over the routes of docs/SPEC_TAGPUP_GUI.md (`/api/gather/...`, `/api/connected`).
  *
  * Google Photos: one of the connected Google accounts, then POST /api/gather/google/session; its `picker_uri` opens in a
  * tab of its own (opened at the press, so the browser lets it open; a link to press when it is held back), and the fetch
@@ -10,7 +9,6 @@
  * OneDrive: one of the connected Microsoft accounts, then Photos from these dates (the gathering's window across its
  * Camera Roll: `folder` ''), or Choose a folder... a level at a time (GET /api/gather/onedrive/folders) and Use this
  * folder; POST /api/gather/sources/add, whose fetch the server begins.
- * Takeout: the parts' paths (or the folders they were unpacked into), one a line, and whose export it is.
  * A service with no connected account says so, with the way to Settings, Connected accounts; an account that needs
  * signing in again is offered no button, the same way pointed to. A connection the service turned away meanwhile is
  * answered 409 with `sign_in_again` (never 401: that is TagPup's own sign-out, api.js): its sentence is said with the
@@ -21,8 +19,7 @@
  * PICKING_MOST_MS has passed (Google's session lasts no longer). A gathering left before the session is answered closes
  * the tab opened for it.
  *
- * The line said of a source started here ("Fetching the photos of ... from OneDrive", "Reading the Takeout", Google's
- * "Pick your photos") goes once a read of the gathering shows that source done or stopped (its own line under Sources
+ * The line said of a source started here ("Fetching the photos of ... from OneDrive", Google's "Pick your photos") goes once a read of the gathering shows that source done or stopped (its own line under Sources
  * then says how it ended), unless something else was said since.
  *
  * Drawn once a gathering is opened, not at each read of it (it is read every few seconds while fetched), so a folder
@@ -31,12 +28,11 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { can } from './common/me.js';
 import { copyRow } from './common/share-sheet.js';
 import { drawDrop } from './gather-drop.js';
 import { state } from './state.js';
 
-const CHOICES = Object.freeze([['google', 'Google Photos'], ['onedrive', 'OneDrive'], ['takeout', 'Google Takeout'], ['drop', 'Guest drop link']]);
+const CHOICES = Object.freeze([['google', 'Google Photos'], ['onedrive', 'OneDrive'], ['drop', 'Guest drop link']]);
 const SERVICE_OF = Object.freeze({ google: 'google', onedrive: 'microsoft' });
 const SETTINGS = '#settings';
 /** How long the page keeps asking for Google's picks: a picking session lasts about this long. */
@@ -301,33 +297,6 @@ function oneDrivePart(panel, account) {
     ]);
 }
 
-function takeoutPart(panel) {
-    if (!can('this-pc')) return buildElement('p', { className: 'gather-muted', text: "A Takeout is added at this PC: its parts are this PC's files." });
-    const parts = buildElement('textarea', { className: 'gather-takeout-parts', attrs: { rows: 3, 'aria-label': 'Takeout parts',
-        placeholder: 'D:\\Photos\\takeout-001.zip' } });
-    const name = buildElement('input', { attrs: { type: 'text', 'aria-label': 'Whose export', placeholder: 'Whose export it is' } });
-    const browse = button('Browse...', () => api.json('/api/browse-folder', { method: 'POST' }).then(data => {
-        if (data && data.path) parts.value = `${parts.value.trim()}\n${data.path}`.trim();
-    }, err => sayAdding(panel, failureSaid(err, 'The folder picker did not open.'), true)));
-    const add = button('Add Takeout', () => {
-        const paths = parts.value.split('\n').map(each => each.trim()).filter(Boolean);
-        if (!paths.length) {
-            sayAdding(panel, "Give the Takeout's parts, one a line.", true);
-            return;
-        }
-        oneAtATime(panel, () => send('/api/gather/sources/takeout', { id: panel.gathering, parts: paths, name: name.value.trim() })
-            .then(reply => {
-                sayStarted(panel, `Reading the Takeout: ${paths.length.toLocaleString()} parts.`, 'takeout', 0, null,
-                    reply && reply.source && reply.source.updated_at);
-                panel.hooks.reread();
-            }, err => sayAdding(panel, failureSaid(err, 'The server did not answer: the Takeout was not added.'), true)));
-    }, 'btn btn-primary');
-    return buildElement('div', {}, [
-        buildElement('p', { className: 'gather-muted', text: "The Takeout's .zip or .tgz parts, or the folders they were unpacked into, one a line." }),
-        parts, buildElement('div', { className: 'gather-toolbar' }, [browse, name, add]),
-    ]);
-}
-
 /** Draw the choice shown. */
 function drawChoice(panel) {
     if (!current(panel)) return;
@@ -337,7 +306,6 @@ function drawChoice(panel) {
     let body;
     if (choice === 'google') body = accountPart(panel, 'google', account => googlePart(panel, account));
     else if (choice === 'onedrive') body = accountPart(panel, 'onedrive', account => oneDrivePart(panel, account));
-    else if (choice === 'takeout') body = takeoutPart(panel);
     else body = drawDrop(panel, { say: sayAdding, once: oneAtATime });
     replaceContent(panel.parts.body, body);
 }

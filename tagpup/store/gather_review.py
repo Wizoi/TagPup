@@ -3,8 +3,8 @@ F5): the gatherings of a library, one with its senders and sources, its review q
 cursor. Each function is handed a connection of gather.read or gather.write, never opens one.
 
 A source added to a gathering is its row of `source_cursors`, by source and gathering, the connection it reads
-through (0: a Takeout) and its place (a OneDrive folder's reference; "" its Camera Roll by date and every other's): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
-OneDrive folder and its next link, a Takeout's parts), its sender (`contributor`), its state and counts. Removing the
+through and its place (a OneDrive folder's reference; "" its Camera Roll by date and every other's): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
+OneDrive folder and its next link), its sender (`contributor`), its state and counts. Removing the
 source deletes the row; the fetch reads the row before each item, so one removed stops there.
 """
 import json
@@ -75,8 +75,7 @@ def contributors(conn, gathering_id):
 
 
 def contributor_of(conn, gathering_id, source, account_id, display_name, person_id, at):
-    """The sender of `gathering_id` through `source` and the connection `account_id` (None: a Takeout's, by its name),
-    made the first time."""
+    """The sender of `gathering_id` through `source` and the connection `account_id`, made the first time."""
     found = conn.execute("SELECT id FROM contributors WHERE gathering_id = ? AND source = ? AND account_id IS ?"
                          " AND display_name = ? ORDER BY id LIMIT 1",
                          (gathering_id, source, account_id, display_name)).fetchone()
