@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional
 from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
-from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
 from tagpup.services.sources import drop, google_picker, onedrive
 from tagpup.store import db, folders, gather, gather_drop, gather_imports
 from tagpup.store import gather_review as store
@@ -165,6 +165,46 @@ def point_at(library, data_folder, gathering_id, folder):
         return {"changed": changed, "gathering": _shown(library, gather_path, store.gathering(conn, gathering_id), conn,
                                                         to_paths)}
     return gather.write(gather_path, work)
+
+
+#: new_folder's refusals.
+NONE_APPROVED = "None of these is approved: approve the ones to file, then Create folder."
+NOT_ADDED = "The folder %s was made, but not added to the library: %s Add it, then import into it."
+
+
+def _not_indexed(_folders):
+    """Add's queue for a folder Create folder made: no index now. It is empty; an index queued on it would make the
+    import that follows refuse it as being indexed, and the import queues the folder's own index after it."""
+    return Result()
+
+
+def new_folder(library, data_folder, gathering_id, parent, name, candidates):
+    """Create folder: the folder `name` made in `parent` (photos.make_folder: one level, where the library holds folders)
+    and added to the library as TagPup's Add adds one (libraries.add, which takes it off the ignored list), not
+    indexed (_not_indexed): the folder a suggested folder's `candidates` are imported into next
+    (gather_import.import_approved). A Result: `changed` 1 and details `folder` once made and added; refused, details
+    `folder` when one stands at that name (CONFLICT: taken, two asks make one; made but not added), none otherwise.
+    Nothing is made for a gathering finished (Refused), not there or another library's (NotFound), or when none of
+    `candidates` is approved (Refused): an empty folder would be all it made."""
+    wanted = set(candidates or ())
+
+    def read(conn):
+        open_row(conn, library, gathering_id)
+        return any(row[0] in wanted for row in gather_imports.approved(conn, gathering_id))
+    found = gather.read(gather.file_in(data_folder), read)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    if not found:
+        raise Refused(NONE_APPROVED)
+    made = photos.make_folder(library, parent, name)
+    if made.refused:
+        return made
+    added = libraries.add(library, [made.details["folder"]], _not_indexed)
+    if added.refused or not libraries.holds(library, made.details["folder"]):   # what it did, not what it asked
+        made.changed = 0
+        made.refuse(NOT_ADDED % (os.path.basename(made.details["folder"]),
+                                 added.refused or "the library does not hold it (its share may not have answered)."))
+    return made
 
 
 def _instant(text):

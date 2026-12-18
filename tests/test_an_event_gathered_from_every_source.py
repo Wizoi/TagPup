@@ -14,7 +14,9 @@ byte to the file in the event folder.
   gather_duplicates); the library's photo is not imported again and its sender is credited on it.
 - A Google Takeout zip (JSON sidecars; the file's own date wins over its JSON's) into a backfill gathering: its photos
   and video are grouped by time into suggested folders, an afternoon inside an existing folder's day offered to it and
-  imported there, another day offered a new folder.
+  imported there, another day offered a new folder named for its day, which Create folder makes beside the event folder,
+  adds to the library and files that afternoon into: asked again, it makes none and says the one there; a share that
+  stops answering after the folder is made leaves it, added and empty, and importing into it carries on.
 - The event folder renamed outside the app while its gathering is open: the import is refused in one sentence, nothing
   moves; the owner adds the renamed folder to the library, chooses it for the gathering (Choose the folder, which a
   folder not held, a finished gathering and a backfill are refused) and the import lands there. Renamed once more
@@ -53,9 +55,9 @@ from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, gather_import, gatherings, settings  # noqa: E402
+from tagpup.services import accounts, gather_import, gatherings, photos as photo_actions, settings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
-from tagpup.store import gather, gather_imports, photo_fingerprints, photos  # noqa: E402
+from tagpup.store import folders, gather, gather_imports, photo_fingerprints, photos  # noqa: E402
 from tagpup.web import app as web, security  # noqa: E402
 
 LIBRARY_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gathering_library")
@@ -333,6 +335,49 @@ class ATakeoutBackfill(fetched.AGathering):
         left = self.get("suggestions", id=backfill)["suggestions"]
         self.assertEqual([suggestions[0]["sentence"]], [s["sentence"] for s in left],
                          "the afternoon filed is offered no more; the other day's still is")
+
+        august = left[0]
+        self.assertEqual(("2026-08-15", None), (august["new_name"], august["parent"]),
+                         "named for its day; a backfill of a library with no root: the owner picks where")
+        new = os.path.join(self.vl.pictures, "2026-08-15")
+        asked = dict(id=backfill, folder=self.vl.pictures, new_folder=august["new_name"], candidates=august["candidates"])
+        self.assertEqual(gatherings.NONE_APPROVED, self.post("import", 400, **asked)["error"])
+        self.assertFalse(os.path.exists(new), "nothing approved: no empty folder made")
+        self.post("decide", id=backfill, candidates=august["candidates"], status="approved")
+        with stopped_indexing():
+            filed = self.post("import", **asked)
+            again = self.post("import", 400, **asked)
+        self.assertEqual((8, paths.stored(new), True), (filed["changed"], filed["new_folder"], filed["indexing"]))
+        self.assertEqual(["IMG_08%02d.jpg" % n for n in range(8)], sorted(os.listdir(new)))
+        self.assertTrue(folders.holds(self.vl.conn, paths.stored(new)), "added to the library")
+        self.assertEqual(gatherings.NONE_APPROVED, again["error"], "pressed again once filed: nothing more is made")
+        self.assertEqual([], self.get("suggestions", id=backfill)["suggestions"])
+
+    def test_create_folder_whose_import_finds_the_share_away_leaves_the_folder_and_importing_into_it_carries_on(self):
+        backfill = self.post("create", folder=None, window_start="2026-01-01T00:00:00Z",
+                             window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.check(self.client.post("/harbour/api/gather/sources/takeout", base_url=LOCAL, headers=SIGNED, json={
+            "id": backfill, "parts": [self.export()], "name": "Wren Ashby"}))
+        self.wait()
+        august = self.get("suggestions", id=backfill)["suggestions"][0]
+        self.post("decide", id=backfill, candidates=august["candidates"], status="approved")
+        new = paths.stored(os.path.join(self.vl.pictures, "2026-08-15"))
+        real = gather_import._refusal
+        with stopped_indexing(), mock.patch.object(gather_import, "_refusal", lambda library, folder, indexing: (
+                shares.folder_refusal(folder, "unanswered") if paths.same(folder, new) else real(library, folder, indexing))):
+            away = self.client.post("/harbour/api/gather/import", base_url=LOCAL, headers=SIGNED, json=dict(
+                id=backfill, folder=self.vl.pictures, new_folder="2026-08-15", candidates=august["candidates"]))
+        self.assertEqual((503, new), (away.status_code, away.get_json()["new_folder"]), away.get_data(as_text=True))
+        self.assertEqual([], os.listdir(new), "made, and nothing in it")
+        self.assertTrue(folders.holds(self.vl.conn, new), "added: the import into it is the next step")
+        again = self.post("import", 409, id=backfill, folder=self.vl.pictures, new_folder="2026-08-15",
+                          candidates=august["candidates"])
+        self.assertEqual((photo_actions.FOLDER_TAKEN % ("2026-08-15", paths.stored(self.vl.pictures)), new),
+                         (again["error"], again["new_folder"]), "asked again (another tab): none made, the one there named")
+        with stopped_indexing():
+            carried = self.post("import", id=backfill, folder=new, candidates=august["candidates"])
+        self.assertEqual(8, carried["changed"])
+        self.assertNotIn("new_folder", carried, "nothing made this time")
 
 
 class TheEventFolderRenamedOutsideTheApp(fetched.AGathering):
