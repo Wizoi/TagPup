@@ -213,6 +213,12 @@ BAKE_ALSO = ("XMP-xmpNote",)
 #: does not: the IFD holds the fields written alone. Spelled by the file's kind ("JPEG", "TIFF": a PNG's eXIf is read
 #: as a JPEG's EXIF is), then the IFD's group.
 MADE_SAYS = "Missing required %s %s tag "
+#: What ExifTool's validation says of a copy whose IPTC a write changed while its Photoshop IPTCDigest was current (a
+#: Photoshop or Lightroom TIFF saved again by ExifTool: tiff_photoshop): neither writer updates the digest (DECISIONS
+#: 2026-11-03), so ExifTool says it of its own write too (S2.4 compares the two). The original no longer says it since
+#: ExifTool 13.64, whose -IPTCDigest=new gives a TIFF the digest of its IPTC (before, of another: the corpus's item held
+#: a stale one).
+DIGEST_LEFT = "IPTCDigest is not current. XMP may be out of sync"
 #: The tags ExifTool's rewrite of a TIFF lays out again and the library's leaves where they were (S2.4): where each
 #: page's strips lie. The strips' bytes are the original's in both copies (as_exiftool_writes_it checks them), so only
 #: their offsets differ.
@@ -591,8 +597,11 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         self.assertEqual({}, changed(other_tags(was, after, also), other_tags(row, after, also)), "a tag outside it")
         if how == P or own:
             spelled = "TIFF" if format_of(copy) == "tiff" else "JPEG"
+            iptc = any(kind == "iptc" for field in plain if field not in stale  # a bake's fields: XMP's, none here
+                       for kind, _name in fields.EDITED_AS.get(field, ()))
             self.assertEqual(set(), {(kind, text) for kind, text in said(row) - said(start or was)
-                                     if not any(text.startswith(MADE_SAYS % (spelled, ifd)) for ifd in made)},
+                                     if not any(text.startswith(MADE_SAYS % (spelled, ifd)) for ifd in made)
+                                     and not (iptc and text == DIGEST_LEFT)},
                              "ExifTool says of the written copy what it did not say of the file it wrote")
             inner = self.ifd0_packet_read(copy)
             if inner is not None:

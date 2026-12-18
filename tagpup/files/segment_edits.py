@@ -796,10 +796,11 @@ def new_tiff(layout, values):
     IFDs holding the tags a read takes), its XMP as IFD0's packet (tag 700, 17 of the 17 TIFFs: the one XMP a TIFF holds,
     so it takes every property, a bake's too, and is made where it holds none), its IPTC by the IPTC editor, laid where
     the file holds it (_tiff_iptc); each later page's packet (TiffFile.pages) is given the same XMP changes, as ExifTool's
-    write gives them, its read answering a property from the last packet holding it; pages sharing one packet are given
-    it once. What changed is laid in the file by _tiff_laid: a new value where the old lay when it fits, else appended
-    at its end, its entry repointed; each table where it lies unless it gains or loses an entry. Every strip or tile,
-    SubIFD and value of a tag no write names stays where it lies, byte for byte. It writes every copy of a field (no stale: a
+    write gave them until 13.67 (since, only when told: StrictXMP=0), its read answering a property from the last
+    packet holding it; pages sharing one packet are given it once. What changed is laid in the file by _tiff_laid: a
+    new value where the old lay when it fits, else appended at its end, its entry repointed; each table where it lies
+    unless it gains or loses an entry. Every strip or tile, SubIFD and value of a tag no write names stays where it lies,
+    byte for byte. It writes every copy of a field (no stale: a
     rewrite, as a PNG's)."""
     blocks = layout.blocks()
     if isinstance(blocks, containers.Refusal):
