@@ -928,7 +928,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
-        "test_out_of_window_shots_are_offered_a_folder "
+        "test_out_of_window_shots_are_offered_a_folder test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
