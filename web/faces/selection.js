@@ -1,6 +1,6 @@
 // Selecting faces in the Identify grid, and the selected face's details.
 import { withIcon } from './common/icons.js';
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { personLabelOf, personTitleOf, sortedTags } from './common/vocabulary.js';
@@ -209,7 +209,7 @@ export function showFaceDetails(faceId) {
         .catch(err => {
             if (err.name === 'AbortError') return;
             console.error('Error loading diagnostics:', err);
-            replaceContent(matchingDetailDiagnostics, detailNote(err && err.said ? err.message : 'Failed to load diagnostics',
+            replaceContent(matchingDetailDiagnostics, detailNote(failureSaid(err, 'Failed to load diagnostics'),
                 'font-size:11px;color:var(--danger);padding:4px;', 'div'));
         });
 }
