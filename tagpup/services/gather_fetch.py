@@ -1,5 +1,6 @@
 """A gathering's sources fetched into the holding area (docs/plans/event-gathering.md, F5): a Picker session's media
-items, a OneDrive folder's children or its Camera Roll's taken in the window, a Takeout read one item at a time. Run by the fetch job (tagpup.jobs.gather_fetch),
+items, a OneDrive folder's children or its Camera Roll's taken in the window (a folder's too on an event's gathering:
+_Run._near), a Takeout read one item at a time. Run by the fetch job (tagpup.jobs.gather_fetch),
 never on a request's thread.
 
 Each item: asked `seen` first (its remote id sent to the library before: not downloaded), else taken in
@@ -152,7 +153,7 @@ def fetch(library, data_folder, gathering_id, stopping):
     if row is None:   # no gather file yet: nothing gathered
         result.refuse(gatherings.NO_SUCH)
         return result
-    window, zone = (row[3], row[4]), row[5]
+    window, zone, event = (row[3], row[4]), row[5], row[2] is not None   # a gathering of no folder: a backfill's
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         try:
@@ -163,8 +164,8 @@ def fetch(library, data_folder, gathering_id, stopping):
         for source, account_id, place in added:
             if stopping():
                 break
-            run = _Run(library, data_folder, gather_path, gathering_id, (source, account_id, place), zone, window,
-                       reader, stopping, result)
+            run = _Run(library, data_folder, gather_path, gathering_id, (source, account_id, place), zone,
+                       (window, event), reader, stopping, result)
             if run.go():
                 named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
                 result.details["sources"][named] = run.cursor.get("state")
@@ -176,10 +177,10 @@ def fetch(library, data_folder, gathering_id, stopping):
 class _Run:
     """One source fetched: its cursor kept after each page and each item."""
 
-    def __init__(self, library, data_folder, gather_path, gathering_id, keyed, zone, window, reader, stopping, result):
+    def __init__(self, library, data_folder, gather_path, gathering_id, keyed, zone, dated, reader, stopping, result):
         self.library, self.data_folder, self.gather_path = library, data_folder, gather_path
         (self.source, self.account_id, self.place), self.gathering_id, self.zone = keyed, gathering_id, zone
-        self.window = window
+        self.window, self.event = dated
         self.reader, self.stopping, self.result, self.cursor = reader, stopping, result, {}
 
     def keep(self, **changes):
@@ -282,6 +283,13 @@ class _Run:
         if status == 429:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
 
+    def _near(self, by_date):
+        """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
+        gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
+        owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. A
+        stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and skips none."""
+        return self.window if by_date or self.event else None
+
     def _pages(self):
         """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
         be (an answer of their own, a 404 say), so the source ends stopped and Fetch again lists them again from the
@@ -315,12 +323,14 @@ class _Run:
                 self._no_item_of_its_own(status, lister)
                 if status != 200 or answer is None:
                     raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
+            if self.source == "onedrive":
+                found, below, following = ([], [], None) if gone else onedrive.listed(answer, self._near(by_date))
+            else:
+                (found, following), below = lister.items(answer), []
+            walk = None
             if by_date:
-                found, below, following = ([], [], None) if gone else onedrive.dated(answer, *self.window)
                 walk = self.cursor.get("walk") or []
                 walk = walk + [folder for folder in below if folder not in walk]
-            else:
-                (found, following), walk = lister.items(answer), None
             for remote_id, name, kind, taken, url, compressed in found:
                 self._still()
                 if self._seen(remote_id):
