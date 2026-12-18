@@ -1,4 +1,4 @@
-"""Somebody removes a folder from the library, from TagPup or from TagTuner (D10; docs/plans/manage-folders.md, cut 1).
+"""Somebody removes a folder from the library, from TagPup or from the Faces page (D10; docs/plans/manage-folders.md, cut 1).
 
 Both apps serve the one route (tagpup.web.folder_routes): the folder's rows and faces go, its files stay. While the
 folder, or a folder above it, waits in the library's index queue or is being indexed, the removal is refused with a
@@ -62,7 +62,7 @@ def ignored(library):
 
 class _Library(unittest.TestCase):
     kind = None
-    add_route = None    # each app's Add: TagPup's "Add to library", TagTuner's Add Folder
+    add_route = None    # each app's Add: TagPup's "Add to library", the Faces page's Add Folder
 
     def setUp(self):
         self.app, self.home = web_client.app_for(self)
@@ -347,13 +347,13 @@ class FromTagPup(RemovingAFolder, _Library):
     add_route = "/library/api/folder/add"
 
 
-class FromTagTuner(RemovingAFolder, _Library):
-    kind = "tuner"
+class FromFaces(RemovingAFolder, _Library):
+    kind = "faces"
     add_route = "/library/api/folder/index-start"
 
 
 class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
-    """TagTuner's Ignore of Scans is saved while TagPup's Add of Trips/Day 1 reads the ignored folders to take Trips off
+    """The Faces page's Ignore of Scans is saved while TagPup's Add of Trips/Day 1 reads the ignored folders to take Trips off
     them (#3234). The Add's change is of the list as that change reads it, so the Ignore is kept and the Add refused,
     saying why. It wrote the list it had read before, and the other app's Ignore was dropped, silently."""
     kind = "tagpup"
@@ -568,7 +568,7 @@ class AnIndexInTheCli(unittest.TestCase):
 
     def test_a_removed_folder_added_again_is_held_indexed_and_listed_and_its_history_undoes_it(self):
         """The owner removes Meet 1 (Season, added with its subfolders, still covers it: it is ignored), then adds it
-        again in TagTuner: it comes off the ignored list as one change of the settings, its index (the CLI, as the
+        again in the Faces page: it comes off the ignored list as one change of the settings, its index (the CLI, as the
         queue runs it) makes its rows and faces, Manage Folders lists it, and the History shows the change (owner,
         2026-11-19). Undoing it is refused, nothing written: it would put Meet 1 back on the list while the library
         holds it, its next photos left out silently (#3690's second review); Remove puts the ignore back."""

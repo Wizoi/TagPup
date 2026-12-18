@@ -288,7 +288,7 @@ class WhenTheFacesChangeBeforeTheAnswer(Case789):
 
 class TwoWindows(Case789):
     def test_a_plan_made_before_another_window_applied_is_refused_whole(self):
-        # TagPup and TagTuner (or two processes) each read a plan; the first Yes is the first apply, the second is refused.
+        # TagPup and the Faces page (or two processes) each read a plan; the first Yes is the first apply, the second is refused.
         self.seed()
         mine, yours = self.start(), None
         naming_faces._held(self.library).pop(mine.handle)           # the other window's job, as another process holds it

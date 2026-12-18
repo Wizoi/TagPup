@@ -1,6 +1,6 @@
 """A library's tables come from one place, tagpup.store.schema.
 
-There were four: PhotoIndex.load, TagTuner's start-up, the desktop runner and the tag
+There were four: PhotoIndex.load, the Faces page's start-up, the desktop runner and the tag
 tree, each with its own idea of the schema (docs/findings.md, #48). A new library is made by the baseline
 (schema 32) whole; a library below the baseline is refused and one behind a later step is brought forward
 (tests/test_migrations.py, which holds the runner and the baseline's refusals).

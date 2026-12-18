@@ -176,7 +176,7 @@ describe("suggestion progress polling", () => {
 
 describe("an index followed from what the header's line hears", () => {
   /**
-   * TagPup has no Index button: adding a folder to a database is TagTuner's job, or Manage folders'. The page follows the
+   * TagPup has no Index button: adding a folder to a database is the Faces page's job, or Manage folders'. The page follows the
    * library's queue from the answers of what runs the header's job line hears (GET /api/activity/now every 3 s:
    * web/tagpup/suggestions.js indexesHeard, #3960), whoever queued the folders, and asks nothing of the queue itself; a
    * run that ended has its status asked once. What an index's end reads again, and the owner's scenario around it, is
@@ -212,7 +212,7 @@ describe("an index followed from what the header's line hears", () => {
     const ctx = await openOnAFolder(t, [IDLE]);
     assert.equal(
       ctx.document.getElementById("btn-index-folder"), null,
-      "the Index button is back; adding folders belongs to TagTuner"
+      "the Index button is back; adding folders belongs to the Faces page"
     );
   });
 });

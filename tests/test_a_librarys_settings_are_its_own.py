@@ -138,7 +138,7 @@ class TheSettingsPage(unittest.TestCase):
         self.assertIn("stamp settings from config.ini", settings.STAMPS, "2 of the 3 live journals hold one, counted 2026-10-15")
 
     def test_the_settings_reply_answers_every_group_but_todays(self):
-        # One Settings page of the library (DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): TagTuner's settings
+        # One Settings page of the library (DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the Faces page's settings
         # dialog showed 9 of its settings and TagPup's 2; the one app now answers every group, but Hidden from Today, which
         # Today's own sheet changes.
         settings.change(self.other, {"audit.cap_gb": "40"})
@@ -269,8 +269,8 @@ class ALibraryHoldingTheOldExifToolSetting(unittest.TestCase):
         self.vl.conn.commit()
         self.vl.tree("Trips/Pier")
         self.path = self.vl.path_of(self.vl.photo("Pier", "a.jpg", real=True))
-        self.tuner = web_app.create_app(startup=self.vl.library, runtime=Runtime())
-        self.tuner.testing = True
+        self.faces = web_app.create_app(startup=self.vl.library, runtime=Runtime())
+        self.faces.testing = True
 
     def tags_read(self):
         """The photo's keywords as the indexer reads its file (Fields.whole), through the entry point's Fields."""
@@ -286,7 +286,7 @@ class ALibraryHoldingTheOldExifToolSetting(unittest.TestCase):
         self.assertEqual((200, True), (reply.status_code, reply.get_json()["success"]), reply.get_json())
         self.assertEqual(["Trips/Pier"], self.tags_read())
 
-        client = self.tuner.test_client()
+        client = self.faces.test_client()
         answer = client.get("/library/api/settings").get_json()
         shown = {s["key"] for group in answer["groups"] for s in group["settings"]}
         self.assertEqual((False, False, False), ("paths.exiftool" in shown, "exiftool" in {g["name"] for g in answer["groups"]},

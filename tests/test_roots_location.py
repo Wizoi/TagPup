@@ -1,6 +1,6 @@
 """Moving a root on this machine: the map's writer (tagpup.config.set_location) and the
 service that asks first (tagpup.services.roots_location; docs/ARCHITECTURE.md, "Roots and machines",
-TagTuner's Roots).
+the Faces page's Roots).
 
 The edit is the map's alone: never a row. A dry run shows what a sample of the new place holds; a poor
 result is refused unless the request says override; a place that is not there, a drive that is not

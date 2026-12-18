@@ -418,7 +418,7 @@ class TheWebServersThread(Base):
 
 
 #: A test starting one of the programs that may run the recurring jobs.
-STARTS_A_SERVER = re.compile(r"""tagpup_web\.py|TagTuner\.cmd|TagPup\.cmd|["']tagpup\.mcp["']""")
+STARTS_A_SERVER = re.compile(r"""tagpup_web\.py|The Faces page\.cmd|TagPup\.cmd|["']tagpup\.mcp["']""")
 SPAWNS = re.compile(r"processes\.start\(|subprocess\.Popen\(")
 
 

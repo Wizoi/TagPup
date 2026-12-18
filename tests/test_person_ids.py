@@ -68,7 +68,7 @@ TREE = ("People/" + WREN, "Family/Coast/" + ODA, "People/" + ASH, "Friends/" + A
 
 
 def seed_tree(conn):
-    """The tree as TagTuner leaves it: People and Family hold faces, Friends too, Trips does not."""
+    """The tree as the Faces page leaves it: People and Family hold faces, Friends too, Trips does not."""
     with people.tree_edit(conn):
         for root, has_face in (("People", 1), ("Family", 1), ("Friends", 1), ("Trips", 0)):
             taxonomy.add_path(conn, root, root_has_face=has_face)
@@ -168,7 +168,7 @@ class WritesKeepTheId(Library):
         self.assertEqual(0, results["people listed whose name is not their person's"])
 
     def test_renaming_a_person_is_one_transaction_and_the_id_stays(self):
-        """TagTuner's rename moves the node, and the faces take its new name in the same transaction (the cache of its
+        """The Faces page's rename moves the node, and the faces take its new name in the same transaction (the cache of its
         leaf): no moment has a face with a name that no node has -- stage 1 left the faces' id NULL until a second
         transaction renamed them."""
         self.name([self.faces[0], self.faces[2]], ODA)
@@ -241,7 +241,7 @@ class WritesKeepTheId(Library):
         self.assertEqual([0, 0], in_step(self.path))
 
     def test_the_tree_edited_between_two_writes_of_a_bulk_edit(self):
-        """A bulk tag write is chunks, each a transaction (phase 9d); TagTuner may rename a person
+        """A bulk tag write is chunks, each a transaction (phase 9d); the Faces page may rename a person
         between two. Each chunk reads the tree inside its own transaction: nothing is left behind."""
         photo_rows.tag(self.path, self.photo, ["People/" + ODA])
         write(self.path, lambda conn: taxonomy.move_branch(conn, "People/" + WREN, "People/Wren Ashby"))

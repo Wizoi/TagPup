@@ -3,7 +3,7 @@
  *
  * The component is web/common/person-faces.js; both pages attach it to every place a suggested
  * person is a text button. These tests drive it where TagPup shows a suggestion on a detected
- * face and where TagTuner lists who a selected face resembles: the pointer comes and goes
+ * face and where the Faces page lists who a selected face resembles: the pointer comes and goes
  * quickly, the answer comes late or not at all, the popup is near the window's edge, the
  * keyboard does it too, and a name is only ever text.
  */

@@ -5,7 +5,7 @@
  * library made opens on its Settings page (/<made>/workbench/#settings), where Manage folders opens once, at the root's
  * folder when it has one, saying what to do next. A refused create keeps the dialog open with the server's sentence as
  * it is; a double click on Create sends one request; a later reload and a switch to an existing library open nothing.
- * From TagPup's and TagTuner's pill (web/common/library.js, new-library.js; the welcome is web/workbench/settings.js').
+ * From TagPup's and the Faces page's pill (web/common/library.js, new-library.js; the welcome is web/workbench/settings.js').
  * Lifted from a-new-library-opens-manage-folders.test.mjs.
  */
 import { test, describe, afterEach } from "node:test";

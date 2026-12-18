@@ -2,7 +2,7 @@
  * Scenario I17: a theme chosen on one page holds on every page of this browser (docs/plans/workbench-first-slice.md, S1).
  *
  * The owner ticks Light on the library's Settings page, under "This browser": it turns light at once, and nothing of the
- * library is written. TagTuner on the other port and the Activity page then open light, and so does TagPup loaded again:
+ * library is written. The Faces page on the other port and the Activity page then open light, and so does TagPup loaded again:
  * the choice is one cookie of this host (web/common/theme-early.js), and a cookie ignores the port. The phone, through
  * Tailscale Serve a host of its own, opens dark; and opened on this PC's own host it is dark too, as its theme colour
  * and manifest are: the phone wears dark until it has a More screen (owner, 2026-12-07; #3896). A second tab already

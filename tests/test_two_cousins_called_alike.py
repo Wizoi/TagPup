@@ -71,7 +71,7 @@ class TwoSamsOnAPhoto(InStep):
         return self.look("SELECT id FROM tag_taxonomy WHERE tag = ?", (tag,))[0][0]
 
     def match(self, face, **who):
-        return self.tuner_post("face/match", dict(face_id=face, **who))
+        return self.faces_post("face/match", dict(face_id=face, **who))
 
     def test_both_cousins_on_one_photo_get_both_tags(self):
         """Fails on the code before part B: the second Sam's tag was skipped because the first, with the same leaf, was there."""
@@ -88,7 +88,7 @@ class TwoSamsOnAPhoto(InStep):
     def test_unnaming_one_takes_only_their_tag(self):
         self.match(self.first, person_id=self.sam_t)
         self.match(self.second, person_id=self.sam_i)
-        reply = self.tuner_post("face/unmatch", {"face_id": self.first})
+        reply = self.faces_post("face/unmatch", {"face_id": self.first})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual([SAM_I], self.tags(self.photo_path), "the other Sam stays")
         self.assertEqual((None, None), self.row(self.first)[0:1] + self.row(self.first)[3:4])
@@ -128,7 +128,7 @@ class TwoSamsOnAPhoto(InStep):
     def test_a_selection_is_assigned_to_the_person_picked(self):
         other = self.held("regatta_002.jpg")
         face = self.face(other)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [self.first, face], "person_id": self.sam_i})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [self.first, face], "person_id": self.sam_i})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual(2, reply.get_json()["matched"])
         self.assertEqual(self.sam_i, reply.get_json()["person"]["id"])
@@ -136,7 +136,7 @@ class TwoSamsOnAPhoto(InStep):
         self.assertEqual([SAM_I], self.tags(self.photo_path))
 
     def test_a_bulk_assignment_to_a_name_two_people_have_is_refused_before_anything_is_written(self):
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [self.first], "person_name": "Sam"})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [self.first], "person_name": "Sam"})
         self.assertEqual(400, reply.status_code)
         self.assertIn(SAM_T, reply.get_json()["error"])
         self.assertEqual(0, self.files.writes)
@@ -177,7 +177,7 @@ class TwoSamsOnAPhoto(InStep):
         other = self.held("regatta_002.jpg")
         self.face(other)
         self.match(self.first, person_id=self.sam_t)
-        self.tuner_post("face/match", {"face_id": self.face(other), "person_id": self.sam_i})
+        self.faces_post("face/match", {"face_id": self.face(other), "person_id": self.sam_i})
         by_path = inspect.photos(self.library, person=SAM_T)
         self.assertEqual(1, by_path["count"], by_path)
         self.assertEqual(2, inspect.photos(self.library, person="Sam")["count"], "a name is everyone called it")

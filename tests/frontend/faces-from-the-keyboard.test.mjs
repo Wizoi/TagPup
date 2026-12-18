@@ -1,5 +1,5 @@
 /**
- * TagTuner from the keyboard alone: every control Tab reaches, in the order the page shows it.
+ * The Faces page from the keyboard alone: every control Tab reaches, in the order the page shows it.
  *
  * A folder of Folder Matches could not be opened without a mouse (its header was a div with a
  * click), the Show Matched Photos switch was display:none and so out of the Tab order, and the
@@ -153,7 +153,7 @@ function checkStops(ctx, allowed = {}) {
   assert.deepEqual(empty.map(nameOf), [], "each delegated container holds its stop");
 }
 
-describe("TagTuner from the keyboard", () => {
+describe("The Faces page from the keyboard", () => {
   afterEach(() => closeAllApps());
 
   test("a folder opens from its header with Enter, and its photos step on ArrowDown", async (t) => {

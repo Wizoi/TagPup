@@ -1,7 +1,7 @@
 /**
  * The apps and their markup must agree.
  *
- * Both apps accumulated references to elements that were never built: TagTuner looked up
+ * Both apps accumulated references to elements that were never built: The Faces page looked up
  * `notperson-toggle-group`, and TagPup held a `faces-section` handle, for elements absent
  * from their index.html. `getElementById` returns null rather than throwing, and the code
  * around these was written defensively (`if (el) ...`), so a half-removed or
@@ -78,12 +78,12 @@ describe("retired concepts stay retired", () => {
   test("no app offers an 'Unmatched' pseudo-person", () => {
     // Nameless faces belong to the Identify Faces queue, which groups them. A flat
     // dump of every unnamed face inside the people list is what this replaced.
-    const tuner = fs.readFileSync(
+    const faces = fs.readFileSync(
       path.join(REPO_ROOT, "tagpup", "services", "identify.py"),
       "utf8"
     );
     assert.ok(
-      !/people_counts\.insert\(0,\s*\{"name":\s*"Unmatched"/.test(tuner),
+      !/people_counts\.insert\(0,\s*\{"name":\s*"Unmatched"/.test(faces),
       "the Unmatched pseudo-person is back in the people list"
     );
   });

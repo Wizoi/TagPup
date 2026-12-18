@@ -1,4 +1,4 @@
-"""Renaming a person in TagTuner reaches the photo files, and says how many it rewrote.
+"""Renaming a person in the Faces page reaches the photo files, and says how many it rewrote.
 
 Renaming someone to a name that already had a tag -- merging two spellings of one
 person -- renamed the faces and the index's people lists, then skipped the tree and the

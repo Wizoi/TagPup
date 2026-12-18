@@ -42,12 +42,12 @@ class APercentInAPath(unittest.TestCase):
         reply = self.get(client, "/api/autocomplete-folder", path=self.folder + os.sep)
         self.assertEqual([os.path.join(self.folder, "Sub%42")], reply.get_json())
 
-    def test_tagtuner_serves_the_photo(self):
-        reply = self.get(self.app("tuner"), "/api/photo-file", path=self.photo)
+    def test_faces_page_serves_the_photo(self):
+        reply = self.get(self.app("faces"), "/api/photo-file", path=self.photo)
         self.assertEqual(200, reply.status_code, reply.data)
 
-    def test_tagtuner_lists_the_subfolders(self):
-        reply = self.get(self.app("tuner"), "/api/folder/subfolders", path=self.folder)
+    def test_faces_page_lists_the_subfolders(self):
+        reply = self.get(self.app("faces"), "/api/folder/subfolders", path=self.folder)
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(["Sub%42"], [entry["name"] for entry in reply.get_json()["folders"]])
 

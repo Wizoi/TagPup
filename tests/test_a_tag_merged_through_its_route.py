@@ -1,7 +1,7 @@
 """A tag renamed, merged into another or retired through its route (POST /api/tags/merge, tagpup.services.tags.merge).
 
 The merge defaults to a dry run, and the tests below hold it to that: it rewrites photo files, and every destructive
-script in this repo has earned its dry run. (TagTuner's Review Tags, the page that called it, was removed 2026-12-11;
+script in this repo has earned its dry run. (the Faces page's Review Tags, the page that called it, was removed 2026-12-11;
 the Tags page's delete-and-move joins two tags the same way, taxonomy.move_branch.)
 """
 import os
@@ -15,10 +15,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import photo_rows
 from tagpup.store import db  # noqa: E402
-from test_faces_page_server_api import TunerAPITestBase
+from test_faces_page_server_api import FacesAPITestBase
 
 
-class TagViewTestBase(TunerAPITestBase):
+class TagViewTestBase(FacesAPITestBase):
     def seed(self, photos, taxonomy=(), embeddings=()):
         """Put photos, a taxonomy and cached embeddings into the test database."""
         conn = db.connect(self.TEST_DB)

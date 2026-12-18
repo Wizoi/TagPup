@@ -1,6 +1,6 @@
 /**
- * The Activity page's link to a library's folders to review opens TagTuner on it with
- * `?review=1`, and TagTuner opens its Folders to review dialog as it starts
+ * The Activity page's link to a library's folders to review opens the Faces page on it with
+ * `?review=1`, and the Faces page opens its Folders to review dialog as it starts
  * (web/faces/review.js). Opened without it, the dialog waits for its button or the notice.
  * And both pages' rail goes to the Activity page, its Status, under no library.
  */
@@ -12,7 +12,7 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "ridge-track";
 
-function tunerServer() {
+function facesServer() {
   return new FakeServer()
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
@@ -23,9 +23,9 @@ function tunerServer() {
     .on("/api/sync", { library: LIBRARY, last_in_step: null, last_run: { found: { review_folders: 1 } } });
 }
 
-describe("TagTuner opened from the Activity page", () => {
+describe("The Faces page opened from the Activity page", () => {
   test("with ?review=1 it opens Folders to review as it starts", async (t) => {
-    const server = tunerServer();
+    const server = facesServer();
     const { document, window } = await loadApp("faces", { t, server, url: `http://localhost:8090/${LIBRARY}/faces/?review=1` });
     await flush(window, 8);
     const modal = document.getElementById("review-modal");
@@ -34,7 +34,7 @@ describe("TagTuner opened from the Activity page", () => {
   });
 
   test("without it, the dialog waits to be asked", async (t) => {
-    const server = tunerServer();
+    const server = facesServer();
     const { document, window } = await loadApp("faces", { t, server, url: `http://localhost:8090/${LIBRARY}/faces/` });
     await flush(window, 8);
     const modal = document.getElementById("review-modal");
@@ -46,7 +46,7 @@ describe("TagTuner opened from the Activity page", () => {
 describe("both pages' rail goes to the Activity page", () => {
   for (const app of ["tagpup", "faces"]) {
     test(`${app}'s Status is the Activity page, under no library`, async (t) => {
-      const server = tunerServer().on("/api/tags", []);
+      const server = facesServer().on("/api/tags", []);
       const { document } = await loadApp(app, { t, server });
       const link = document.querySelector('.rail [data-rail="status"]');
       assert.ok(link, "no Status in the rail");

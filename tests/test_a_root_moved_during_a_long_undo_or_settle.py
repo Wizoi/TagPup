@@ -3,7 +3,7 @@
 
 The owner undoes a bulk change of sixty photos (three chunks), or opens a library whose sixty-photo change a crash cut
 off (a tagging, or a Smart Rename of the sixty), and meanwhile the place of its root on this machine is moved by hand in machine_roots.json (the old place not kept,
-as TagTuner's Roots keeps it): the run puts every file back, or settles it, where it began, and every photo's row follows
+as the Faces page's Roots keeps it): the run puts every file back, or settles it, where it began, and every photo's row follows
 its file, spelled by the root -- never half its rows by the old place and half by the new, where a file at the old place
 is under no root and its row is not found -- and the next run takes the new place. When another process changes the
 library's own roots part-way, the Undo stops, is refused saying how many files it put back, and is left as a crash leaves

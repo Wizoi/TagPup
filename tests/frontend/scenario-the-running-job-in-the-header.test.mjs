@@ -1,6 +1,6 @@
 /**
  * I19: the running job in the header (docs/plans/workbench-first-slice.md, S5; web/common/job-line.js). Somebody works
- * in TagTuner while an index starts and ends, another library syncs, the server stops answering for a while, the tab is
+ * in the Faces page while an index starts and ends, another library syncs, the server stops answering for a while, the tab is
  * hidden, and folders wait to be indexed. The line says what runs in words, the page's own library first and another's by
  * its name, links to Status, goes when the work ends, keeps its last words marked old while the server does not answer
  * (never blank, never an error), asks nothing while the tab is hidden, and holds Cancel queue while folders wait. Status,

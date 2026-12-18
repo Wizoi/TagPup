@@ -7,7 +7,7 @@ from one person to another -- so after either, the screen went on showing the ol
 names until something else happened to move a count.
 
 The database now keeps a generation counter that triggers bump on every change that
-matters, whoever makes it: TagTuner, TagPup, the CLI or a script. Caching a face's
+matters, whoever makes it: The Faces page, TagPup, the CLI or a script. Caching a face's
 crop is not such a change, and must not throw the cache away.
 """
 import os

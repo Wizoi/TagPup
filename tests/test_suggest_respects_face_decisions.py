@@ -1,7 +1,7 @@
 """Suggest does not name a face someone excluded, or decided was nobody.
 
 The suggester read every face row on the photo and matched each against the known
-people, so a passer-by excluded in TagTuner, or a face marked "nobody", came back as a
+people, so a passer-by excluded in the Faces page, or a face marked "nobody", came back as a
 suggestion for whoever it most resembled -- the decision was undone one click later.
 Skipping them must not make the photo look faceless, either: a photo whose every face
 had been excluded would then be sent through detection again. The suggester is the one a run

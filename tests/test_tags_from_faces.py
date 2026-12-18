@@ -1,6 +1,6 @@
 """docs/findings.md, #861: `tagpup_cli.py tags-from-faces` -- the faces named before a photo's tag followed them, mended.
 
-A face named by TagTuner's strip, Match or AutoMatch All, by Identify Faces or by clustering left the photo listing the person
+A face named by the Faces page's strip, Match or AutoMatch All, by Identify Faces or by clustering left the photo listing the person
 from the face alone (`photo_people` source 'face'): a green box and "No people tags". The command counts them (a dry run,
 never a name) and with --apply writes the keyword into each photo's FILE, 25 photos to a journaled change. The doctor counts
 the same.

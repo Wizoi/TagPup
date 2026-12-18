@@ -34,7 +34,7 @@ from tagpup.store import taxonomy  # noqa: E402
 
 
 class ExclusionTestBase(unittest.TestCase):
-    """The TagTuner app over one library per class, through Flask's test client
+    """The Faces page app over one library per class, through Flask's test client
     (tests/faces_client.py)."""
 
     DB_NAME = "test_face_exclusion.db"   # in a home of the class's own
@@ -315,7 +315,7 @@ class TestDetectedFacesArePersisted(ExclusionTestBase):
             pi.close()
 
     def test_recorded_faces_enter_the_identify_queue(self):
-        """The point of persisting: ordinary tagging feeds TagTuner."""
+        """The point of persisting: ordinary tagging feeds the Faces page."""
         base = identity_vector(64)
         pi = self.index()
         try:

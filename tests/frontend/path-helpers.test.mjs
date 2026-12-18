@@ -159,7 +159,7 @@ describe("web/common/paths.js: isUnder, which kept scans hold a photo (a folder'
 });
 
 describe("web/common/paths.js: baseName, the one last segment (#146)", () => {
-  // TagPup's baseName and TagTuner's basename differed at the edges: for null one
+  // TagPup's baseName and the Faces page's basename differed at the edges: for null one
   // gave '' and the other "null"; for "/" one gave '' and the other "/". A path with
   // no last segment has none: '' for all of them, and the caller says what to show.
   test("a photo's file name, either separator", () => {

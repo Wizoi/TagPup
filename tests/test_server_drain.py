@@ -367,8 +367,8 @@ class OnlyTheLauncher(Base):
 
 class WhichVersionAnswers(Base):
     def test_both_apps_say_it_with_or_without_a_library(self):
-        tuner = web.create_app(startup=self.library, runtime=self.runtime, lifecycle=self.lifecycle)
-        for app in (self.app, tuner):
+        faces = web.create_app(startup=self.library, runtime=self.runtime, lifecycle=self.lifecycle)
+        for app in (self.app, faces):
             for url in ("/api/server", "/harbour/api/server"):
                 status = app.test_client().get(url).get_json()
                 self.assertEqual("20260926-101500-abc1234", status["version"])

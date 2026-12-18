@@ -83,7 +83,7 @@ describe("the tag vocabulary is used, not reinvented", () => {
     );
   });
 
-  test("TagTuner's page keeps the same rule, with the same helpers", () => {
+  test("the Faces page's page keeps the same rule, with the same helpers", () => {
     // It converted a keyword to a name by hand in the photo panel, and the rule
     // above only read TagPup's page.
     const offenders = handSplits("faces");

@@ -9,7 +9,7 @@
  * removal still goes. A removal and a save around it go in the order clicked and neither undoes the other; another photo
  * chosen meanwhile shows only its own tags; a pill taken off by the keyboard leaves the focus on the next pill, or on the
  * add box when it was the last; the photo's Delete waits for its removal (#3203); a library photo renamed since the page read it
- * (a title saved in TagTuner, another tab's Smart Rename) is refused 409 `changed_on_disk`, read again by its id and the
+ * (a title saved in the Faces page, another tab's Smart Rename) is refused 409 `changed_on_disk`, read again by its id and the
  * removal sent again where it is now (photo-write.js readMoved, #3290), its Retry naming the photo as the click held it, even
  * after the owner moved on to another photo; one deleted elsewhere (another tab, the phone) since is read again, answered
  * 404, and settled as gone, as #3289 said it: its row says the photo is no longer in the library and offers no Retry, which
@@ -405,7 +405,7 @@ describe("V20: a library photo renamed since the page read it (#3289, #3290)", (
     const ctx = await view(t);
     await ctx.takeOff("Cross Country");
     assert.deepEqual(Object.keys(ctx.sent()[0].changes), [OLD]);
-    ctx.moved.set(11, RENAMED);   // a title saved in TagTuner, meanwhile
+    ctx.moved.set(11, RENAMED);   // a title saved in the Faces page, meanwhile
     const reads = ctx.reads(11);
     await ctx.refuseWrite();
     assert.equal(ctx.reads(11), reads + 1, "the photo was not read again by its id");

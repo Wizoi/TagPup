@@ -477,7 +477,7 @@ class TestTaxonomyRename(TaxonomyTestBase):
         self.assertIn("Jane Smith", people)
 
     def test_renaming_a_person_renames_their_faces_whatever_the_case(self):
-        """docs/findings.md, #38: TagTuner's rename of a person caught a face named in
+        """docs/findings.md, #38: the Faces page's rename of a person caught a face named in
         another case and this one did not, so the two renames of one person disagreed."""
         people_id, _ = self.create_tag("People", has_face=1)
         person_id, _ = self.create_tag("Jane Doe", parent_id=people_id)

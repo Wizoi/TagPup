@@ -47,7 +47,7 @@ function listing(roots, extra = {}) {
            sees_only_its_own: SEES_ONLY_ITS_OWN, roots, ...extra };
 }
 
-async function tuner(t, { roots = [entry()], server = new FakeServer(), extra = {} } = {}) {
+async function faces(t, { roots = [entry()], server = new FakeServer(), extra = {} } = {}) {
   server
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
@@ -91,7 +91,7 @@ const text = (element) => element.textContent.replace(/\s+/g, " ").trim();
 
 describe("the Roots dialog", () => {
   test("opened, a root says where it is kept and where writes go", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const dialog = await openOver(ctx);
     assert.ok(dialog && !dialog.classList.contains("hidden"));
     assert.ok(dialog.matches(OPEN_DIALOG), "the page's shortcuts would act behind it");
@@ -106,7 +106,7 @@ describe("the Roots dialog", () => {
   });
 
   test("it carries no line about other programs scanning the files, and asks nothing about them", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const dialog = await openOver(ctx);
     assert.equal(dialog.querySelector(".file-access-note"), null);
     assert.equal(dialog.querySelector('a[href*="file-access"]'), null);
@@ -115,7 +115,7 @@ describe("the Roots dialog", () => {
 
   test("after a Change location the root names its place once, the earlier place stays in the open, the rest is folded (#915)", async (t) => {
     // The shape the server makes after a move: the new place first, the old kept, writes to the first.
-    const ctx = await tuner(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD,
+    const ctx = await faces(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD,
       writes_to: `Tags and renames are written to files at ${NEW}.` })] });
     const row = (await openOver(ctx)).querySelector(".roots-root");
     const more = row.querySelector("details.roots-more");
@@ -131,13 +131,13 @@ describe("the Roots dialog", () => {
   });
 
   test("the fold compares the server's two places as paths, not as text", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ writes_to_place: "d:\\photos\\" })] });
+    const ctx = await faces(t, { roots: [entry({ writes_to_place: "d:\\photos\\" })] });
     const more = (await openOver(ctx)).querySelector(".roots-root details.roots-more");
     assert.equal(more.hasAttribute("open"), false, "the same folder in another spelling is the same place");
   });
 
   test("the fold opens when the server says files are written elsewhere than the root is kept", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ writes_to_place: NEW,
+    const ctx = await faces(t, { roots: [entry({ writes_to_place: NEW,
       writes_to: `Tags and renames are written to files at ${NEW}.` })] });
     const more = (await openOver(ctx)).querySelector(".roots-root details.roots-more");
     assert.equal(more.hasAttribute("open"), true);
@@ -150,7 +150,7 @@ describe("the Roots dialog", () => {
   });
 
   test("a root with an earlier place says it is a separate copy", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD,
+    const ctx = await faces(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD,
       writes_to: `Tags and renames are written to files at ${NEW}.` })] });
     const dialog = await openOver(ctx);
     const row = dialog.querySelector(".roots-root");
@@ -158,13 +158,13 @@ describe("the Roots dialog", () => {
   });
 
   test("a root another library uses too says that moving it moves it for them", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ shared_with: ["ridge-track"] })] });
+    const ctx = await faces(t, { roots: [entry({ shared_with: ["ridge-track"] })] });
     const row = (await openOver(ctx)).querySelector(".roots-root");
     assert.equal(text(row.querySelector(".roots-shared")), "ridge-track also uses this root: moving it moves it for them too.");
   });
 
   test("a library with no roots says so, and offers the form that sets one", async (t) => {
-    const ctx = await tuner(t, { roots: [] });
+    const ctx = await faces(t, { roots: [] });
     const dialog = await openOver(ctx);
     assert.match(text(dialog.querySelector(".roots-empty")), /has no root: it holds each photo by its path/);
     assert.equal(dialog.querySelectorAll(".roots-root").length, 0);
@@ -173,14 +173,14 @@ describe("the Roots dialog", () => {
   });
 
   test("a root this computer does not place offers Change location", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ places: [], active: null, mapped: false, writes_to: null, rows: null })] });
+    const ctx = await faces(t, { roots: [entry({ places: [], active: null, mapped: false, writes_to: null, rows: null })] });
     const row = (await openOver(ctx)).querySelector(".roots-root");
     assert.match(text(row.querySelector(".roots-place")), /does not place this root yet/);
     assert.equal(row.querySelector(".roots-move").disabled, false);
   });
 
   test("a map that cannot be read is a sentence above the roots, not a traceback", async (t) => {
-    const ctx = await tuner(t, { extra: { problem: "C:/TagPup/machine_roots.json: it holds an object with version and roots" } });
+    const ctx = await faces(t, { extra: { problem: "C:/TagPup/machine_roots.json: it holds an object with version and roots" } });
     const dialog = await openOver(ctx);
     assert.match(text(dialog.querySelector(".validation-error")), /machine_roots\.json/);
     assert.ok(dialog.querySelector(".roots-root"));
@@ -189,7 +189,7 @@ describe("the Roots dialog", () => {
 
 describe("what the owner is told before a move (#467, #472)", () => {
   test("the panel says what the server cannot see, and that only two places are kept", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const dialog = await openOver(ctx);
     click(ctx.window, dialog.querySelector(".roots-move"));
     const note = text(dialog.querySelector(".roots-root .roots-note"));
@@ -199,7 +199,7 @@ describe("what the owner is told before a move (#467, #472)", () => {
   });
 
   test("a root with an earlier place says moving again forgets it", async (t) => {
-    const ctx = await tuner(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD })] });
+    const ctx = await faces(t, { roots: [entry({ places: [NEW, OLD], active: NEW, previous: OLD })] });
     const row = (await openOver(ctx)).querySelector(".roots-root");
     assert.match(text(row.querySelector(".roots-previous")), /Moving again forgets it/);
   });
@@ -207,7 +207,7 @@ describe("what the owner is told before a move (#467, #472)", () => {
 
 describe("Change location", () => {
   async function panelOn(t, options = {}) {
-    const ctx = await tuner(t, options);
+    const ctx = await faces(t, options);
     const dialog = await openOver(ctx);
     click(ctx.window, dialog.querySelector(".roots-move"));
     const type = (value) => {
@@ -394,7 +394,7 @@ describe("setting a root and removing one, on both pages", () => {
     }
   }
 
-  for (const [app, load] of [["tagpup", tagpup], ["faces", tuner]]) {
+  for (const [app, load] of [["tagpup", tagpup], ["faces", faces]]) {
     test(`${app}: the empty state sets a root -- checked first with the server's counts, then set once, the roots read again`, async (t) => {
       const ctx = await load(t, { roots: [] });
       let applied = 0;

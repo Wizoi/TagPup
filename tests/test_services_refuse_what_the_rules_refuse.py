@@ -209,7 +209,7 @@ class TheTree(unittest.TestCase):
     def test_an_empty_tag_is_refused_in_the_rules_words(self):
         self.assertEqual(tags.create(self.lib.library, "  ").refused, "A tag cannot be empty.")
 
-    def test_a_person_renamed_to_one_of_tagtuners_lists(self):
+    def test_a_person_renamed_to_one_of_the_faces_page_lists(self):
         result = tags.rename_person(self.lib.library, "Rowan Thackeray", "Unmatched", field_values.opened())
         self.assertEqual(result.refused, "'Unmatched' is the name of one of the Faces page's lists, not a person's.")
 

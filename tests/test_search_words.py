@@ -169,7 +169,7 @@ class TheWordsFollowTheWrites(Library):
         self.assertEqual([], self.found("harbour"))
 
     def test_a_tag_renamed_in_the_tree_is_found_by_the_words_the_file_holds(self):
-        # The words are the keyword as the file spells it: until TagTuner rewrites the files the old words find the
+        # The words are the keyword as the file spells it: until the Faces page rewrites the files the old words find the
         # photo and the new do not; the photo's keyword rows (photo_tags) name no node meanwhile, as the navigator shows.
         with people.tree_edit(self.vl.conn):
             taxonomy.move_branch(self.vl.conn, "Trips/Coast", "Trips/Shore")

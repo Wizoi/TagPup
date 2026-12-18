@@ -175,7 +175,7 @@ describe("a folder just added, in the Folders tab", () => {
     // A keyword's view open: the navigator shows its tab, and nothing of the Folders tab has been read.
     const ctx = await pageAt(t, () => now, "?view=keyword&value=Trips");
     assert.equal(ctx.foldersAsked(), 0, "fixture: the Folders tab was read before it was shown");
-    now = "queued";   // TagTuner, or the watcher's sync, queues it
+    now = "queued";   // The Faces page, or the watcher's sync, queues it
     await ctx.nextRead();
     await ctx.openTab("folders");
     assert.deepEqual(ctx.said(ctx.rowByLabel("folders", "Season")), ["", "2"], "fixture: the tab was not read");

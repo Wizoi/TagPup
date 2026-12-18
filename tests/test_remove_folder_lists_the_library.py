@@ -1,6 +1,6 @@
 """Manage folders removes a folder picked from the library's folders, not the disk's (#47).
 
-TagTuner's Remove Folder chose with the system folder dialog, which lists what is on disk,
+the Faces page's Remove Folder chose with the system folder dialog, which lists what is on disk,
 so a folder gone from disk -- the usual reason to remove one -- could not be chosen: a
 deleted training folder's rows stayed with no way to pick it. GET /api/folder/indexed lists
 each folder the library holds photos directly in, as the library spells it, with every

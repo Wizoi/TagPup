@@ -55,7 +55,7 @@ SCENARIOS = {
     "D10": ("data", "A folder removed from either app takes its rows and faces and leaves its files; it is refused while it, a folder above it or a folder below it waits or is indexed in that library, never in another library holding it."),
     "D8": ("data", "A library kept at the baseline meets an additive and a destructive step: interrupted, two openers, a failing check, a backup, an older app, undoable; one below the baseline is refused untouched; the owner's library at 32 meets the real 33, at 33 the real 34, at 34 the real 35, at 35 the real 36, at 36 the real 37, and at 37 the real 38."),
     "D11": ("data", "The write audit's files read back whole after a kill cut a record short, a byte gone bad (that record passed over and said, the next ones read) and a newer format refused; a review's record read back beside the writes', what is owed a review by time and path, never by change id, and a record of a kind a newer TagPup wrote read and left out, never raised; two processes keep one library's at once, none interleaved; an audit folder that cannot be written raises nothing; the library's cap, lowered by a journaled change and undone, removes the oldest files at the next new file, never the one being written; years of saves hold only each path's stamps since its newest trusted record."),
-    "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, TagTuner, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
+    "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, the Faces page, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
     "D13": ("data", "Signing in: any case of the login, one sentence and one hash for every failure, five guesses a login and twenty an address before a lock, two at once one guess; a session as long as the role allows, sliding, seen at most once a minute, never stretched by a clock gone back; a grant taken away gone at the next look; an older hash rehashed; an accounts file away or unreadable never open."),
     "D14": ("data", "Inviting a person: the first admin made once; a family member added, invited, signs in on their phone and is disabled, gone at the next look; an invite works once, for seven days, only the newest, two presses one password; an identity add-on finds only an account the admin made."),
     "D15": ("data", "The admin publishes a collection as an album and family see it on shelves, by day: a viewer without "
@@ -78,7 +78,7 @@ SCENARIOS = {
     "P12": ("people", "A face in the background of its picture (under 2% of the shorter side the photo's row stores) is hidden by the strip and offered or named by none of Organize, Suggest, Name faces from tags and cluster-faces; on a photo of no stored size it is in the background nowhere."),
     "P14": ("people", "Editing the tags on their page (the workbench's #tags): reached by the rail on either app's port, Name "
             "faces from tags pressed twice starts one job, an edit under way goes on while another view is shown and leaving "
-            "asks, and TagPup and TagTuner read their tag lists again when looked at again (a tab shown, a window beside it focused), never with no edit made, nor in a browser keeping no cookies."),
+            "asks, and TagPup and the Faces page read their tag lists again when looked at again (a tab shown, a window beside it focused), never with no edit made, nor in a browser keeping no cookies."),
     "P15": ("people", "The Faces page in four tabs (Suggestions, Unknown faces, People, Folders): each opened from a fresh load, a saved "
             "?mode= link or the keyboard, clicked in a row while grids load (the last tab's grid alone is drawn, none stays under "
             "another tab), and Unknown faces opened while its grid is still being built: the server builds it ahead of the click, "
@@ -219,7 +219,7 @@ SCENARIOS = {
             "again only a folder the index holds, a scan out at the end reads again as it lands, a reply for the library "
             "left is dropped, the open folder second in line is read again at its own end only, an index that starts and "
             "ends between two reads is seen to end by its run, a cancelled index reads nothing again, and what runs refused "
-            "mid-index says nothing wrong and the end is seen at the next answer; TagTuner reads its list again and keeps "
+            "mid-index says nothing wrong and the end is seen at the next answer; the Faces page reads its list again and keeps "
             "the closing sentence with its Re-examine. The Folders tab names the folder at once, under the folder above it, marked queued "
             "with 0, then indexing with its count filling while the tab is on screen, then its count alone on the same "
             "row; a cancel takes it off, another library's queue never shows, and the filter and a click find it as any "
@@ -375,7 +375,7 @@ SCENARIOS = {
             "or scratch in the way is a miss; two processes at once, an entry cut off by a kill, the cache deleted "
             "mid-run each end with one whole entry; a file's dates are never kept; the kept answers stay within a cap; "
             "TagPup itself never replays."),
-    "I17": ("apps", "Light chosen in one page's Settings holds on every page of this browser: TagTuner on the other port, "
+    "I17": ("apps", "Light chosen in one page's Settings holds on every page of this browser: The Faces page on the other port, "
             "the Activity page and the page loaded again open light, a tab already open keeps its look until loaded "
             "again, the phone's host keeps its own; no cookie or any other value is dark, the system never asked."),
     "I18": ("apps", "Switching library from the header's pill: rapid clicks open one list and one read, a read that fails "
@@ -389,10 +389,10 @@ SCENARIOS = {
             "a hash or a library naming nothing says so, an address naming no library goes to the page that chooses "
             "one, the page's files are never kept so a reload after an update is the new version's, whose banner says "
             "so; no library may be called workbench."),
-    "I21": ("apps", "Moving between pages by the rail: TagPup, TagTuner and Status show the pages there are, the one shown "
+    "I21": ("apps", "Moving between pages by the rail: TagPup, the Faces page and Status show the pages there are, the one shown "
             "current, each app where the server says; a move to another page asks what the pill asks, No stays, rapid clicks "
             "and a click while it asks make one navigation to the last; Home (On This Day) is the first entry, opens over "
-            "TagPup's page by its address, and is TagPup's from TagTuner and Status; the phone has no rail."),
+            "TagPup's page by its address, and is TagPup's from the Faces page and Status; the phone has no rail."),
     "I22": ("apps", "Changing a library's settings on its Settings page: every group of the library on either port, "
             "a locked group opened by ticking each consequence, rapid saves post once, a read that fails says so with "
             "Try again and a late reply is dropped; leaving with a change not saved (another library, the rail, Back) "

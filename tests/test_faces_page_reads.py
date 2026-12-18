@@ -1,4 +1,4 @@
-"""What TagTuner's read routes answer, called in-process against a scratch library.
+"""What the Faces page's read routes answer, called in-process against a scratch library.
 
 The reads moved into tagpup.store in phase 3, and into tagpup.services.identify and
 people in phase 5. These pin what they answer, and the two things wrong with them found
@@ -30,9 +30,9 @@ def vector(*values):
     return v.tobytes()
 
 
-class TunerReads(unittest.TestCase):
+class FacesReads(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="tuner_reads_")
+        self.dir = tempfile.mkdtemp(prefix="faces_reads_")
         self.db_path = os.path.join(self.dir, "library.db")
         index = PhotoIndex(self.db_path)
         index.load()
@@ -68,7 +68,7 @@ class TunerReads(unittest.TestCase):
         self.conn.commit()
 
 
-class PersonFaces(TunerReads):
+class PersonFaces(FacesReads):
     def person_faces(self, name):
         return self.requests.get("/api/person-faces?name=" + urllib.parse.quote(name))
 
@@ -89,7 +89,7 @@ class PersonFaces(TunerReads):
         self.assertFalse(answer["has_more"])
 
 
-class TheIdentifyQueue(TunerReads):
+class TheIdentifyQueue(FacesReads):
     def groups(self):
         return {group["name"] for group in self.requests.get("/api/unmatched-faces/people")}
 
@@ -111,7 +111,7 @@ class TheIdentifyQueue(TunerReads):
         self.assertNotIn("Wren Halloway", groups)
 
 
-class PeopleWithCounts(TunerReads):
+class PeopleWithCounts(FacesReads):
     def test_reads_the_tree_once_whoever_is_named(self):
         # Each person's nodes were looked up with a query of their own (#50).
         for n, name in enumerate(("Wren Halloway", "Ansel Ditmore", "Cora Ingersoll", "Pell Varga")):

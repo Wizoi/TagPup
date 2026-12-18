@@ -184,11 +184,11 @@ class TestTagPupCrossDatabaseReads(CrossDatabaseReadIsolationMixin, unittest.Tes
     READ_ENDPOINTS = ("/api/people", "/api/tags", "/api/taxonomy/tree")
 
 
-class TestTunerCrossDatabaseReads(CrossDatabaseReadIsolationMixin, unittest.TestCase):
-    KIND = "tuner"
-    STARTUP_NAME = "test_axis_tuner_startup.db"
-    OTHER_NAME = "test_axis_tuner_other.db"
-    OTHER_URL_NAME = "axis_tuner_other"
+class TestFacesCrossDatabaseReads(CrossDatabaseReadIsolationMixin, unittest.TestCase):
+    KIND = "faces"
+    STARTUP_NAME = "test_axis_faces_startup.db"
+    OTHER_NAME = "test_axis_faces_other.db"
+    OTHER_URL_NAME = "axis_faces_other"
     READ_ENDPOINTS = ("/api/people", "/api/people-with-counts")
 
 

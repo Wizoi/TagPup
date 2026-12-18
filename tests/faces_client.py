@@ -1,4 +1,4 @@
-"""A TagTuner app for a test, over Flask's test client: no server, no port, no sleeps
+"""The Faces page app for a test, over Flask's test client: no server, no port, no sleeps
 (docs/ARCHITECTURE.md, phase 5).
 
 The old tests started a socket server per class on a free port and slept a second for
@@ -28,7 +28,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 
 
 def app_on(db_path, runtime=None):
-    """The TagTuner app started on the library at `db_path`, given `runtime` (tagpup.runtime.Runtime), or one of its own. In
+    """The Faces page app started on the library at `db_path`, given `runtime` (tagpup.runtime.Runtime), or one of its own. In
     testing mode: a route that raises, raises."""
     app = web.create_app(startup=Library(db_path), runtime=runtime or Runtime())
     app.testing = True

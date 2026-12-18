@@ -137,9 +137,9 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
 
     def card(self, face_id, person):
         """The face's card in Identify's grid of `person`."""
-        tuner = web.create_app(startup=self.library, runtime=Runtime())
-        tuner.testing = True
-        answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
+        faces = web.create_app(startup=self.library, runtime=Runtime())
+        faces.testing = True
+        answer = faces.test_client().get("/api/unmatched-faces/person-matches",
                                           query_string={"person_id": self.node(person)}).get_json()
         return next(card for card in answer["faces"] if card["id"] == face_id)
 
@@ -180,9 +180,9 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         alike = self.face(self.photo("harbour/pier.jpg", 2020, ["People/" + WREN]), 60)
         child_like = self.face(self.photo("harbour/jetty.jpg", 2020, ["People/" + WREN]), 2)
         with mock.patch.object(identify, "UNCLUSTERED_LIMIT", 1):
-            tuner = web.create_app(startup=self.library, runtime=Runtime())
-            tuner.testing = True
-            answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
+            faces = web.create_app(startup=self.library, runtime=Runtime())
+            faces.testing = True
+            answer = faces.test_client().get("/api/unmatched-faces/person-matches",
                                               query_string={"person_id": self.node(WREN)}).get_json()
         shown = [card["id"] for card in answer["faces"]]
         self.assertEqual(2, answer["unclustered_total"])
@@ -218,9 +218,9 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         child_like = self.face(self.photo("harbour/jetty.jpg", 2020), -10)
         alike = self.face(self.photo("harbour/pier.jpg", 2020), 75)
         with mock.patch.object(identify, "UNCLUSTERED_LIMIT", 1):
-            tuner = web.create_app(startup=self.library, runtime=Runtime())
-            tuner.testing = True
-            answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
+            faces = web.create_app(startup=self.library, runtime=Runtime())
+            faces.testing = True
+            answer = faces.test_client().get("/api/unmatched-faces/person-matches",
                                               query_string={"name": "Unknown Faces"}).get_json()
         shown = [card["id"] for card in answer["faces"]]
         self.assertEqual(2, answer["unclustered_total"])

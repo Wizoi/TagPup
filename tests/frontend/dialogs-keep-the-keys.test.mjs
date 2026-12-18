@@ -2,7 +2,7 @@
  * While a dialog is open, the page's shortcuts do not act on the page behind it.
  *
  * TagPup steps its photos on the arrows and acts on Ctrl+D (carry tags forward), Ctrl+Z
- * (undo) and Ctrl+S (save); TagTuner moves its sidebar on ArrowUp and ArrowDown. They
+ * (undo) and Ctrl+S (save); the Faces page moves its sidebar on ArrowUp and ArrowDown. They
  * listen on the document, so a key pressed in a dialog, or on its background, went on
  * to the page: only the tag editor kept them, with a guard of its own. Each handler
  * now asks web/common/dialog.js's dialogOpen() first, whichever dialog it is.
@@ -348,12 +348,12 @@ describe("TagPup: every dialog keeps the keyboard -- Escape cancels, Tab goes ro
   });
 });
 
-/** TagTuner's views, opened as the owner opens them: the sidebar's first item active in each. */
-const TUNER_PHOTOS = ["a.jpg", "b.jpg"].map((filename) => ({
+/** the Faces page's views, opened as the owner opens them: the sidebar's first item active in each. */
+const FACES_PHOTOS = ["a.jpg", "b.jpg"].map((filename) => ({
   path: `D:/Library/2020/${filename}`, filename, folder: "D:/Library/2020", year: "2020", unmatched_count: 1,
 }));
 
-function tunerServer() {
+function facesServer() {
   return new FakeServer()
     .on("/api/taxonomy/tree", TREE)
     .on("/api/folder/indexed", { folders: [{ path: "D:/Library/2020", photos: 2, own_photos: 2 }] })
@@ -361,7 +361,7 @@ function tunerServer() {
     .on("/api/databases", { databases: ["photo_index"] })
     .on("/api/people-with-counts", [])
     .on("/api/people", [])
-    .on("/api/photos", TUNER_PHOTOS)
+    .on("/api/photos", FACES_PHOTOS)
     .on("/api/photo-details", (url) => ({
       path: decodeURIComponent(url.split("path=")[1]), filename: "a.jpg", year: "2020", caption: "",
       tags: [], people: [],
@@ -386,7 +386,7 @@ function tunerServer() {
 
 /** The folder view, its first photo shown (the sidebar's first item active). */
 async function folderView(t) {
-  const server = tunerServer();
+  const server = facesServer();
   const ctx = await loadApp("faces", { t, server, url: "http://localhost:8090/photo_index/faces/?mode=folder-match" });
   ctx.server = server;
   await flush(ctx.window, 6);
@@ -398,7 +398,7 @@ async function folderView(t) {
 
 /** Identify Faces on its first person (the sidebar's first item active). */
 async function identifyView(t) {
-  const server = tunerServer();
+  const server = facesServer();
   const ctx = await loadApp("faces", {
     t, server,
     url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`,
@@ -417,7 +417,7 @@ const clusterButton = (ctx, words) => [...ctx.document.querySelectorAll("#matchi
 /** The POSTs sent to a route. */
 const posted = (ctx, route) => ctx.server.calls.filter((c) => c.method === "POST" && c.url.includes(route));
 
-describe("TagTuner: the sidebar does not move behind a dialog", () => {
+describe("The Faces page: the sidebar does not move behind a dialog", () => {
 
   // Each opened the way the page opens it -- its own button -- and closed by its own Cancel.
   const DIALOGS = {
@@ -494,7 +494,7 @@ describe("TagTuner: the sidebar does not move behind a dialog", () => {
   });
 });
 
-/** Each TagTuner dialog opened from the control the owner would be on; `cancelled` checks Escape wrote nothing. */
+/** Each Faces page dialog opened from the control the owner would be on; `cancelled` checks Escape wrote nothing. */
 
 /** Face 1 of the cluster ticked, as the owner ticks it before Exclude. */
 async function tickFirstFace(ctx) {
@@ -509,7 +509,7 @@ async function moreOnFirstFace(ctx) {
   await flush(ctx.window, 2);
 }
 
-const TUNER_DIALOGS = {
+const FACES_DIALOGS = {
   // web/common/new-library.js, one dialog for both pages, from the header's pill (web/common/chrome.js).
   "New library": {
     view: folderView,
@@ -580,8 +580,8 @@ const TUNER_DIALOGS = {
   },
 };
 
-describe("TagTuner: every dialog keeps the keyboard -- Escape cancels, Tab goes round, the focus goes back", () => {
-  for (const [label, how] of Object.entries(TUNER_DIALOGS)) {
+describe("The Faces page: every dialog keeps the keyboard -- Escape cancels, Tab goes round, the focus goes back", () => {
+  for (const [label, how] of Object.entries(FACES_DIALOGS)) {
     test(label, async (t) => {
       const ctx = await how.view(t);
       const { window, document } = ctx;

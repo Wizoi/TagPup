@@ -110,7 +110,7 @@ class ASleepingShare(unittest.TestCase):
 
     def test_a_tag_write_to_its_photos_reads_none_of_them_and_says_the_share_is_away(self):
         """#1492: the one place that leaves a photo of a share asleep out of a write is file_changes.write_fields, so a
-        TagTuner face write (face_people.write_tags, which lost its own 60 s deadline), a bulk tag write and a library
+        The Faces page face write (face_people.write_tags, which lost its own 60 s deadline), a bulk tag write and a library
         view's edit each get the error at once, not ExifTool's 300 s with the lock held."""
         from tagpup.services import face_people
         done = face_people.write_tags(self.vl.library, {path: (["Trips/Coast"], ()) for path in self.photo_paths},
@@ -684,7 +684,7 @@ class AServerThatSaysNotFoundAtOnce(unittest.TestCase):
                              "a file of the server found away by a folder look was asked")
 
     def test_a_tag_write_to_its_photos_stats_once_reads_none_and_touches_no_row_or_journal(self):
-        """The journaled write (file_changes.write_fields; here a TagTuner face write, face_people.write_tags, the path
+        """The journaled write (file_changes.write_fields; here the Faces page face write, face_people.write_tags, the path
         a bulk tag, rename, rotate and delete share): each photo of the server that said not found at once is left out
         with AWAY_WHY after ONE stat for the whole selection -- no ExifTool read, no row touched, no change journaled.
         Break: stamp_of answering CANNOT_READ for it (the trunk before #1543: each photo stat'ed and read)."""
@@ -904,7 +904,7 @@ class APageAskingOfAShareThatHangs(unittest.TestCase):
                                           query_string={"path": self.folder}).get_json()["could_not_check"])
 
     def test_the_folder_pickers_subfolders_on_it_answer_within_the_moment(self):
-        client = self.app("tuner")
+        client = self.app("faces")
         self.the_share_hangs()
         reply, took = self.answered(lambda: client.get("/library/api/folder/subfolders",
                                                        query_string={"path": self.share}))
@@ -915,7 +915,7 @@ class APageAskingOfAShareThatHangs(unittest.TestCase):
 
 class AFolderOnAShareThatDoesNotAnswerIsRefusedAsAway(unittest.TestCase):
     """#2129: the owner opens, adds, Suggests in or renames in a folder on the NAS while it has stopped answering
-    (the library's one network root; #2101, #2109), or lists it in TagTuner's folder picker: every route that refuses the
+    (the library's one network root; #2101, #2109), or lists it in the Faces page's folder picker: every route that refuses the
     folder says the SHARE is not answering, by its server and share and never the folder's path (which names people),
     503 (try again later), in one sentence from one place (tagpup.files.shares.folder_refusal); a folder that is really
     not there is still 400 "not a valid directory". A Time Shift names its photos, not the folder (POST
@@ -938,8 +938,8 @@ class AFolderOnAShareThatDoesNotAnswerIsRefusedAsAway(unittest.TestCase):
         # The Smart Rename of one photo, from the box beside its name.
         ("tagpup", "post", "/api/photo/smart-rename", lambda folder: {"path": folder + "\\IMG_0001.jpg", "grouping": "Coast"}),
         ("tagpup", "post", "/api/sync/review/include", lambda folder: {"folder": folder}),
-        ("tuner", "get", "/api/folder/subfolders", lambda folder: {"path": folder}),
-        ("tuner", "post", "/api/folder/index-start", lambda folder: {"folder_paths": [folder]}),
+        ("faces", "get", "/api/folder/subfolders", lambda folder: {"path": folder}),
+        ("faces", "post", "/api/folder/index-start", lambda folder: {"folder_paths": [folder]}),
     )
 
     def setUp(self):

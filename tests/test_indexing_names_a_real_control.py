@@ -1,7 +1,7 @@
 """Adding a folder names the control that names faces from tags, and that control exists.
 
 The messages told the owner to "run Recluster". No page has had a Recluster button since
-TagTuner lost the route no page called (docs/findings.md, #8 and #22). Nor has any page had the
+The Faces page lost the route no page called (docs/findings.md, #8 and #22). Nor has any page had the
 button "Name faces from tags" since the owner took it off (DECISIONS 2026-12-11): the messages name
 `cluster-faces` in the CLI.
 

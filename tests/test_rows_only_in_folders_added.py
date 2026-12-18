@@ -227,8 +227,8 @@ class TheSuggestRoute(Folders, unittest.TestCase):
         self.assertEqual(1, all_rows(self.library.path))
 
 
-class TagTunersAddFolder(Folders, unittest.TestCase):
-    """TagTuner's Add Folder adds as TagPup's Add does: recorded, then indexed."""
+class FacesPageAddFolder(Folders, unittest.TestCase):
+    """The Faces page's Add Folder adds as TagPup's Add does: recorded, then indexed."""
 
     def test_records_and_queues_the_folder(self):
         runtime = Runtime()

@@ -1,6 +1,6 @@
 """docs/findings.md, #789: the routes of "Name faces from tags", which both apps serve alike.
 
-TagTuner's Folder Matches header, the Tags page's header and TagPup's folder from the disk start the same job
+the Faces page's Folder Matches header, the Tags page's header and TagPup's folder from the disk start the same job
 (tagpup.jobs.naming_faces) through /api/name-faces/. These tests drive both apps over one library, with Flask's test
 client (no port; the job's thread is joined): the question is a plan and writes nothing, Yes writes, a click while one runs
 is told so, the work is refused while the library is indexed, and a name given through one app is read through the other.
@@ -24,7 +24,7 @@ from tagpup.web import name_faces_routes, faces_page_routes  # noqa: E402
 START, STATUS, CONFIRM, CANCEL, CURRENT = ("/harbour/api/name-faces/" + name
                                            for name in ("start", "status", "confirm", "cancel", "current"))
 SCOPE = "/harbour/api/name-faces/scope"
-#: The writes of faces' names outside name_faces_routes.GUARDED: refused by TagTuner's blueprint, TagPup's photo_face_routes and
+#: The writes of faces' names outside name_faces_routes.GUARDED: refused by the Faces page's blueprint, TagPup's photo_face_routes and
 #: the tree's routes themselves (faces_page_routes.naming_refusal).
 NAMES_WRITTEN = ("/harbour/api/face/match", "/harbour/api/taxonomy/rename", "/harbour/api/taxonomy/delete-confirm")
 
@@ -45,7 +45,7 @@ class RoutesCase(Case):
         self.addCleanup(naming_faces.forget, self.library)
         self.apps = {}
         self.runtime = Runtime()      # both apps', as the server's
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             app = web.create_app(startup=self.library, runtime=self.runtime)
             app.testing = True
             self.apps[kind] = app.test_client()
@@ -56,7 +56,7 @@ class RoutesCase(Case):
         job.thread.join(60)
         self.assertFalse(job.thread.is_alive())
 
-    def start(self, kind="tuner", **body):
+    def start(self, kind="faces", **body):
         answer = self.apps[kind].post(START, json=body)
         if answer.status_code == 200:
             self.join(answer.get_json()["status"]["job"])
@@ -78,14 +78,14 @@ class StartingAndAnswering(RoutesCase):
                 self.assertIsNone(look(self.path, "SELECT name FROM faces WHERE id = ?", (self.single_face,))[0][0])
 
     def test_yes_writes_and_the_other_app_reads_the_name(self):
-        started = self.start("tuner").get_json()["status"]
-        # TagPup, on the same library, sees the job TagTuner started and answers it.
+        started = self.start("faces").get_json()["status"]
+        # TagPup, on the same library, sees the job the Faces page started and answers it.
         seen = self.apps["tagpup"].get(CURRENT).get_json()["status"]
         self.assertEqual(started["job"], seen["job"])
         answered = self.apps["tagpup"].post(CONFIRM, json={"job": started["job"]})
         self.assertEqual(200, answered.status_code, answered.get_json())
         self.join(started["job"])
-        done = self.apps["tuner"].get(STATUS, query_string={"job": started["job"]}).get_json()["status"]
+        done = self.apps["faces"].get(STATUS, query_string={"job": started["job"]}).get_json()["status"]
         self.assertEqual("done", done["state"], done["message"])
         self.assertEqual(1, done["applied"]["changed"])
         faces = self.apps["tagpup"].get("/harbour/api/photo-faces", query_string={"path": self.single}).get_json()["faces"]
@@ -100,16 +100,16 @@ class StartingAndAnswering(RoutesCase):
         self.assertEqual({"named": 2, "unnamed": 1}, done["in_folder"]["after"])
 
     def test_no_to_the_question_writes_nothing(self):
-        started = self.start("tuner").get_json()["status"]
-        cancelled = self.apps["tuner"].post(CANCEL, json={"job": started["job"]}).get_json()
+        started = self.start("faces").get_json()["status"]
+        cancelled = self.apps["faces"].post(CANCEL, json={"job": started["job"]}).get_json()
         self.assertEqual("cancelled", cancelled["status"]["state"])
         self.assertIsNone(look(self.path, "SELECT name FROM faces WHERE id = ?", (self.single_face,))[0][0])
-        self.assertEqual(409, self.apps["tuner"].post(CONFIRM, json={"job": started["job"]}).status_code)
+        self.assertEqual(409, self.apps["faces"].post(CONFIRM, json={"job": started["job"]}).status_code)
 
     def test_an_answer_for_a_job_nobody_started_is_a_404_and_a_bad_number_a_400(self):
-        self.assertEqual(404, self.apps["tuner"].post(CONFIRM, json={"job": 9999}).status_code)
-        self.assertEqual(400, self.apps["tuner"].post(CONFIRM, json={"job": "x"}).status_code)
-        self.assertEqual(404, self.apps["tuner"].get(STATUS, query_string={"job": 9999}).status_code)
+        self.assertEqual(404, self.apps["faces"].post(CONFIRM, json={"job": 9999}).status_code)
+        self.assertEqual(400, self.apps["faces"].post(CONFIRM, json={"job": "x"}).status_code)
+        self.assertEqual(404, self.apps["faces"].get(STATUS, query_string={"job": 9999}).status_code)
 
 
 class TwoClicksAndBusyLibraries(RoutesCase):
@@ -125,7 +125,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
             gate.wait(30)
             return real(library, on_step=on_step)
         with mock.patch.object(faces_from_tags, "plan", slow):
-            first = self.apps["tuner"].post(START, json={}).get_json()["status"]
+            first = self.apps["faces"].post(START, json={}).get_json()["status"]
             self.assertTrue(reached.wait(30))
             second = self.apps["tagpup"].post(START, json={})
             self.assertEqual(409, second.status_code)
@@ -136,7 +136,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
 
     def test_a_library_being_indexed_refuses_it(self):
         with mock.patch.object(self.runtime.index_queues.of(self.library), "busy", return_value=True):
-            answer = self.apps["tuner"].post(START, json={})
+            answer = self.apps["faces"].post(START, json={})
         self.assertEqual(409, answer.status_code)
         self.assertIn("index run", answer.get_json()["error"])
 
@@ -156,9 +156,9 @@ class TwoClicksAndBusyLibraries(RoutesCase):
                 reached.set()
                 gate.wait(30)
                 return real(*args, **more)
-            started = self.start("tuner").get_json()["status"]
+            started = self.start("faces").get_json()["status"]
             with mock.patch.object(faces_from_tags, "faces_from_tags", slow):
-                self.apps["tuner"].post(CONFIRM, json={"job": started["job"]})
+                self.apps["faces"].post(CONFIRM, json={"job": started["job"]})
                 self.assertTrue(reached.wait(30))
                 try:
                     yield started["job"]
@@ -181,11 +181,11 @@ class TwoClicksAndBusyLibraries(RoutesCase):
                         self.assertEqual(409, answer.status_code, url)
                         self.assertEqual(faces_page_routes.NAMING_REFUSAL, answer.get_json()["error"])
             # Reads are not refused: a sync's rehearsal, a photo's faces, the status of the job itself.
-            self.assertNotEqual(409, self.apps["tuner"].post("/harbour/api/sync", json={}).status_code)
-            self.assertNotEqual(409, self.apps["tuner"].post("/harbour/api/history/1/undo", json={}).status_code, "a rehearsal")
+            self.assertNotEqual(409, self.apps["faces"].post("/harbour/api/sync", json={}).status_code)
+            self.assertNotEqual(409, self.apps["faces"].post("/harbour/api/history/1/undo", json={}).status_code, "a rehearsal")
             self.assertEqual(200, self.apps["tagpup"].get("/harbour/api/photo-faces", query_string={"path": self.single}).status_code)
-            self.assertEqual(200, self.apps["tuner"].get(CURRENT).status_code)
-            # A face named by hand meanwhile, in either app (TagTuner's own writes, TagPup's face on the open photo), and the
+            self.assertEqual(200, self.apps["faces"].get(CURRENT).status_code)
+            # A face named by hand meanwhile, in either app (the Faces page's own writes, TagPup's face on the open photo), and the
             # tree's rename and delete, which write faces' names: refused in the same words. A node made names no face.
             for kind, client in self.apps.items():
                 for url in NAMES_WRITTEN:
@@ -250,7 +250,7 @@ class FolderRoutes(RoutesCase):
     def name_of(self, face_id):
         return look(self.path, "SELECT name FROM faces WHERE id = ?", (face_id,))[0][0]
 
-    def asking(self, kind="tuner", **body):
+    def asking(self, kind="faces", **body):
         """Start a job, wait for its plan and give its status: the question as the page reads it."""
         answer = self.start(kind, **body)
         self.assertEqual(200, answer.status_code, answer.get_json())
@@ -269,31 +269,31 @@ class StartingForAFolder(FolderRoutes):
         self.assertEqual((WREN, WREN), (self.name_of(self.inside), self.name_of(self.deeper)))
         self.assertIsNone(self.name_of(self.single_face), "outside the folder")
 
-    def test_tagtuner_asks_about_the_folder_and_yes_writes_only_there(self):
-        self.yes_for_a_folder("tuner")
+    def test_faces_page_asks_about_the_folder_and_yes_writes_only_there(self):
+        self.yes_for_a_folder("faces")
 
     def test_tagpup_asks_about_the_folder_and_yes_writes_only_there(self):
         self.yes_for_a_folder("tagpup")
 
     def test_a_whole_library_start_is_as_before(self):
-        status = self.asking("tuner", folder=self.run)
+        status = self.asking("faces", folder=self.run)
         self.assertFalse(status["only_folder"])
         self.assertEqual(3, status["plan"]["faces"])
 
     def test_a_folder_with_no_photo_is_refused_with_the_sentence(self):
-        answer = self.start("tuner", folder=os.path.join(self.folder, "Nowhere"), only_folder=True)
+        answer = self.start("faces", folder=os.path.join(self.folder, "Nowhere"), only_folder=True)
         self.assertEqual(400, answer.status_code)
         self.assertIn("holds no photo", answer.get_json()["error"])
 
     def test_only_this_folder_without_a_folder_is_refused(self):
-        self.assertEqual(400, self.start("tuner", only_folder=True).status_code)
+        self.assertEqual(400, self.start("faces", only_folder=True).status_code)
 
     def test_only_this_folder_must_be_exactly_true(self):
-        status = self.asking("tuner", folder=self.run, only_folder="yes")
+        status = self.asking("faces", folder=self.run, only_folder="yes")
         self.assertFalse(status["only_folder"], "anything but true is the whole library")
 
     def test_a_question_for_the_other_scope_is_told_so_with_that_question(self):
-        whole = self.asking("tuner")
+        whole = self.asking("faces")
         answer = self.apps["tagpup"].post(START, json={"folder": self.run, "only_folder": True})
         self.assertEqual(409, answer.status_code)
         self.assertEqual(whole["job"], answer.get_json()["job"]["job"])
@@ -311,13 +311,13 @@ class TheChoicesCounts(FolderRoutes):
                 self.assertIsNone(found["job"])
 
     def test_a_folder_with_no_photo_says_why(self):
-        found = self.apps["tuner"].get(SCOPE, query_string={"folder": os.path.join(self.folder, "Nowhere")}).get_json()
+        found = self.apps["faces"].get(SCOPE, query_string={"folder": os.path.join(self.folder, "Nowhere")}).get_json()
         self.assertIsNone(found["folder"])
         self.assertIn("holds no photo", found["why"])
         self.assertIsNotNone(found["library"])
 
     def test_the_job_to_pick_up_comes_with_the_counts(self):
-        status = self.asking("tuner", folder=self.run, only_folder=True)
+        status = self.asking("faces", folder=self.run, only_folder=True)
         found = self.apps["tagpup"].get(SCOPE, query_string={"folder": self.run}).get_json()
         self.assertEqual(status["job"], found["job"]["job"])
 

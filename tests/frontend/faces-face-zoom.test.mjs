@@ -1,5 +1,5 @@
 /**
- * TagTuner: click the photo in Face Crop Details to see it as large as the window allows,
+ * The Faces page: click the photo in Face Crop Details to see it as large as the window allows,
  * the face boxed where it sits.
  *
  * The pane's photo is a 512px copy, 220px tall. The zoom is the one TagPup uses

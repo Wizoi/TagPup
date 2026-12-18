@@ -94,7 +94,7 @@ class IgnoreAssignRestoreUndo(InStep):
             conn.close()
 
     def write(self, route, face_ids, **body):
-        reply = self.tuner_post(route, dict(body, face_ids=face_ids))
+        reply = self.faces_post(route, dict(body, face_ids=face_ids))
         self.assertEqual(200, reply.status_code, reply.get_json())
         return reply.get_json()
 

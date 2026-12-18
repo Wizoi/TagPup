@@ -9,7 +9,7 @@ Three ways it did not:
 * The row kept the file's old mtime and size. Writing keywords changes both, and the
   folder scan only trusts a row whose mtime and size match the file, so every photo
   tagged in bulk was re-read with ExifTool on every scan afterwards.
-* TagTuner's bulk writers wrote the files and never told the index at all.
+* the Faces page's bulk writers wrote the files and never told the index at all.
 
 And the copy it reads: XMP's when the file holds keywords or a caption there, IPTC's only when XMP holds none
 (DECISIONS 2026-11-03, XMP IS THE COPY THE INDEX READS; fields.KEYWORD_COPIES, CAPTION_COPIES), on real JPEGs
@@ -165,7 +165,7 @@ class TestTheRowKeepsTheFilesNewStat(IndexCase):
 
 
 class TestBulkWritersTellTheIndex(IndexCase):
-    # These ran against TagTuner's copies of the two routes, which its page never
+    # These ran against the Faces page's copies of the two routes, which its page never
     # called and which are gone; the same checks now hold TagPup's to them.
     def test_bulk_tags(self):
         stored = self.photo()
@@ -189,7 +189,7 @@ class TestBulkWritersTellTheIndex(IndexCase):
         self.assertEqual(["Beach"], keywords_of(stored))
         self.assertRowMatchesTheFile(stored)
 
-    def test_no_tuner_handler_writes_keyword_fields_its_own_way(self):
+    def test_no_faces_handler_writes_keyword_fields_its_own_way(self):
         # The guard. Each of these built its own ExifTool parameters, and each went
         # wrong in its own way; the journaled write is the one writer.
         for relative in (os.path.join("tagpup", "web", "faces_page_routes.py"), os.path.join("tagpup", "services", "faces.py")):

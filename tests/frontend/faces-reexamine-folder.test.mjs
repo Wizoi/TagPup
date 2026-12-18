@@ -1,5 +1,5 @@
 /**
- * Re-examine this folder, in TagTuner's Folder Matches list (web/faces/reexamine.js).
+ * Re-examine this folder, in the Faces page's Folder Matches list (web/faces/reexamine.js).
  *
  * The folder's button named faces at once, with no word of how many or whose. Now it
  * asks the server for a dry run, puts what it found to the owner -- how many faces, in
@@ -8,9 +8,9 @@
  * one is under way asks nothing.
  *
  * An index whose status offers Re-examine (`reexamine`: some new faces have a likely name, or
- * their matching failed) keeps its sentence on TagTuner's index line, its Re-examine a button
+ * their matching failed) keeps its sentence on the Faces page's index line, its Re-examine a button
  * that runs Re-examine on that folder, until the next index -- the same folder's rerun too
- * (#3422); TagPup's status line links to TagTuner opened onto it (`?reexamine=<folder>`).
+ * (#3422); TagPup's status line links to the Faces page opened onto it (`?reexamine=<folder>`).
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -113,7 +113,7 @@ async function nextAnswer(ctx) {
 describe("Re-examine from an index's closing sentence", () => {
   afterEach(() => closeAllApps());
 
-  test("TagTuner's index line keeps the sentence, and its Re-examine runs on the index's folder", async (t) => {
+  test("the Faces page's index line keeps the sentence, and its Re-examine runs on the index's folder", async (t) => {
     const ctx = await open(t, { server: endingIndex(LIKELY, MEET) });
     await nextAnswer(ctx);
     const line = ctx.document.getElementById("index-ending");
@@ -269,7 +269,7 @@ describe("Re-examine from an index's closing sentence", () => {
     });
   }
 
-  test("TagTuner opened from TagPup's link asks about that folder, names on Yes, reads the list again", async (t) => {
+  test("The Faces page opened from TagPup's link asks about that folder, names on Yes, reads the list again", async (t) => {
     const ctx = await openedOnto(t, MEET, true);
     const sent = posts(ctx.server);
     assert.deepEqual(sent.map((c) => [c.body.folder_path, c.body.dry_run]), [[MEET, true], [MEET, false]]);
@@ -278,7 +278,7 @@ describe("Re-examine from an index's closing sentence", () => {
     assert.equal(ctx.window.location.search, "?mode=folder-match", "a reload would ask again");
   });
 
-  test("TagTuner opened from the link and the question declined: nothing is written", async (t) => {
+  test("The Faces page opened from the link and the question declined: nothing is written", async (t) => {
     const ctx = await openedOnto(t, MEET, false);
     assert.deepEqual(posts(ctx.server).map((c) => c.body.dry_run), [true]);
     assert.equal(ctx.questions.length, 1);
