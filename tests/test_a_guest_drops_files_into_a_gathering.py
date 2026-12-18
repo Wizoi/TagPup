@@ -116,6 +116,7 @@ def soon(days=7):
 class AGuestDrops(RemoteDoor):
     def setUp(self):
         super().setUp()
+        fetch_job.FETCHER.start()   # as the server starts it: a server a test before ran (tagpup_web.main) stopped it
         self.addCleanup(fetch_job.FETCHER.wait)   # each whole file asks the fetch job to settle it: ended before the home
         self.public = self.app(public=True).test_client()
         self.local = self.app(door=security.LOCAL_DOOR).test_client()

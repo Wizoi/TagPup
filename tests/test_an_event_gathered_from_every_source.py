@@ -111,6 +111,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         os.makedirs(self.folder)
         photo_rows.hold(self.vl.conn, self.folder)
         self.vl.conn.commit()
+        fetch_job.FETCHER.start()   # as the server starts it: a server a test before ran (tagpup_web.main) stopped it
         self.addCleanup(fetch_job.FETCHER.wait)   # a settle a drop asked for ends before the home goes
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": HOST}))
         self.enterContext(accounts.cheap_hashing_for_tests())
