@@ -19,8 +19,8 @@ byte to the file in the event folder.
   OneDrive's same file is a duplicate of it, and the import files the larger once with both senders credited, the
   kept copy's the photographer; the smaller copy waits in the stack for the owner (a near copy may be another frame:
   gather_duplicates); the library's photo is not imported again and its sender is credited on it.
-- A Google Takeout zip (JSON sidecars; the file's own date wins over its JSON's) into a backfill gathering: its photos
-  and video are grouped by time into suggested folders, an afternoon inside an existing folder's day offered to it and
+- A relative's OneDrive folder (the file's own date wins over the service's) into a backfill gathering: its photos
+  are grouped by time into suggested folders, an afternoon inside an existing folder's day offered to it and
   imported there, another day offered a new folder.
 - The event folder renamed outside the app while its gathering is open: the import is refused in one sentence, nothing
   moves, and once the folder is where the gathering keeps it again the import lands.
@@ -34,14 +34,12 @@ over tests/test_connecting_accounts.FakeServices, at tagpup.services.https_json)
 tests/test_a_guest_drops_files_into_a_gathering's own requests. Each in a home of its own through Flask's test client;
 fictional names and example.org only.
 """
-import datetime
 import logging
 import os
 import shutil
 import sys
 import threading
 import unittest
-import zipfile
 from unittest import mock
 
 from PIL import Image
@@ -49,7 +47,6 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
 import test_a_gathering_fetched_reviewed_and_imported as fetched  # noqa: E402
-import test_a_google_takeout_read_with_its_sidecars as takeout_export  # noqa: E402
 import test_a_guest_drops_files_into_a_gathering as drops  # noqa: E402
 from test_gathered_files_imported_into_the_event_folder import preserved  # noqa: E402
 from test_the_remote_door import HOST, REMOTE  # noqa: E402
@@ -462,39 +459,25 @@ def exif_photo(shade, taken):
     return fetched.exif_jpeg(shade, taken)
 
 
-def seconds(instant):
-    """A UTC instant as a Takeout JSON's photoTakenTime holds it: seconds since 1970."""
-    return int(datetime.datetime.strptime(instant, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=datetime.timezone.utc).timestamp())
-
-
-class ATakeoutBackfill(fetched.AGathering):
+class ABackfill(fetched.AGathering):
     """The library `harbour` holding `Harbour Day`, its one photo taken on 2026-11-22, and a backfill gathering (no
-    folder) given a Google Takeout zip."""
+    folder) given a relative's OneDrive folder."""
 
-    def export(self):
-        """The zip: Nov 22's afternoon (the test library's photo, whose JSON is wrong and whose EXIF wins; its video; its
-        PNG, dated by its JSON alone; five more) and Aug 15's (eight photos), each beside its JSON sidecar."""
-        year = "Takeout/Google Photos/Photos from 2026/"
-        items = [("IMG_3101.jpg", sent("IMG_3101.jpg"), seconds("2025-06-01T09:00:00Z")),   # wrong: EXIF wins
-                 ("VID_3103.mp4", sent("VID_3103.mp4"), seconds("2026-11-22T12:45:00Z")),
-                 ("pier.png", sent("pier.png"), seconds("2026-11-22T13:40:00Z"))]           # the PNG's only date
-        for n in range(5):   # 12:50 to 13:30, London's winter time being UTC
-            minutes = 12 * 60 + 50 + 10 * n
-            taken = "2026:11:22 %02d:%02d:00" % divmod(minutes, 60)
-            items.append(("IMG_32%02d.jpg" % n, exif_photo(20 + 25 * n, taken),
-                          seconds("2026-11-22T%02d:%02d:00Z" % divmod(minutes, 60))))
+    def shared_folder(self):
+        """The folder: Nov 22's afternoon (the test library's photo, whose date at the service is wrong and whose EXIF
+        wins; its PNG, dated by the service alone; six more) and Aug 15's (eight photos)."""
+        self.services.add("folder", "od-3101", "IMG_3101.jpg", sent("IMG_3101.jpg"), "2025-06-01T09:00:00Z")  # wrong
+        self.services.add("folder", "od-pier", "pier.png", sent("pier.png"), "2026-11-22T13:40:00Z")   # its only date
+        for n in range(6):   # 12:50 to 13:35, London's winter time being UTC
+            minutes = 12 * 60 + 50 + 9 * n
+            self.services.add("folder", "od-32%02d" % n, "IMG_32%02d.jpg" % n,
+                              exif_photo(20 + 25 * n, "2026:11:22 %02d:%02d:00" % divmod(minutes, 60)),
+                              "2026-11-22T%02d:%02d:00Z" % divmod(minutes, 60))
         for n in range(8):   # 14:00 to 15:45 British Summer Time, an hour ahead of UTC
             minutes = 14 * 60 + 15 * n
-            items.append(("IMG_08%02d.jpg" % n, exif_photo(33 + 15 * n, "2026:08:15 %02d:%02d:00" % divmod(minutes, 60)),
-                          seconds("2026-08-15T%02d:%02d:00Z" % divmod(minutes - 60, 60))))
-        path = os.path.join(self.home.root, "takeout", "takeout-20261201T000000Z-001.zip")
-        os.makedirs(os.path.dirname(path))
-        with zipfile.ZipFile(path, "w") as archive:
-            for name, data, taken in items:
-                archive.writestr(year + name, data)
-                archive.writestr(year + name + ".supplemental-metadata.json", takeout_export.sidecar(name, taken))
-        return path
+            self.services.add("folder", "od-08%02d" % n, "IMG_08%02d.jpg" % n,
+                              exif_photo(33 + 15 * n, "2026:08:15 %02d:%02d:00" % divmod(minutes, 60)),
+                              "2026-08-15T%02d:%02d:00Z" % divmod(minutes - 60, 60))
 
     def test_its_afternoons_are_offered_folders_and_one_is_imported_into_the_folder_of_its_day(self):
         shutil.copyfile(os.path.join(LIBRARY_FILES, "IMG_3102.jpg"), os.path.join(self.folder, "IMG_3102.jpg"))
@@ -503,17 +486,18 @@ class ATakeoutBackfill(fetched.AGathering):
         self.vl.conn.commit()
         backfill = self.post("create", folder=None, window_start="2026-01-01T00:00:00Z",
                              window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
-        self.check(self.client.post("/harbour/api/gather/sources/takeout", base_url=LOCAL, headers=SIGNED, json={
-            "id": backfill, "parts": [self.export()], "name": "Wren Ashby"}))
+        self.shared_folder()
+        relative = self.connect("microsoft", "m-7", "theo@example.org", for_name="Theo Brannock")
+        self.post("sources/add", id=backfill, source="onedrive", account=relative, folder="folder-1")
         self.wait()
 
         found = {c["original_name"]: c for c in self.get("candidates", id=backfill, limit=50)["candidates"]}
         self.assertEqual(16, len(found))
-        self.assertEqual("2026-11-22T12:30:00Z", found["IMG_3101.jpg"]["taken_at"], "the file's own date, not its JSON's")
-        self.assertEqual("2026-11-22T13:40:00Z", found["pier.png"]["taken_at"], "dated by its JSON where it holds none")
+        self.assertEqual("2026-11-22T12:30:00Z", found["IMG_3101.jpg"]["taken_at"], "the file's own date, not the service's")
+        self.assertEqual("2026-11-22T13:40:00Z", found["pier.png"]["taken_at"], "dated by the service where it holds none")
         suggestions = self.get("suggestions", id=backfill)["suggestions"]
         self.assertEqual([("Aug 15, 2:00 to 3:45 PM: 8 photos, from 1 person. Create folder?", None, 8),
-                          ("Nov 22, 12:30 to 1:40 PM: 7 photos, 1 video, from 1 person. Add to Harbour Day?",
+                          ("Nov 22, 12:30 to 1:40 PM: 8 photos, from 1 person. Add to Harbour Day?",
                            paths.stored(self.folder), 8)],
                          [(s["sentence"], s["folder"], len(s["candidates"])) for s in suggestions])
 
@@ -525,8 +509,8 @@ class ATakeoutBackfill(fetched.AGathering):
             self.assertEqual(gather_import.NAME_A_FOLDER, refused["error"], "a backfill names the folder it files into")
             imported = self.post("import", id=backfill, folder=harbour["folder"])
         self.assertEqual(8, imported["changed"], imported)
-        self.assertEqual(sorted(["IMG_3101.jpg", "IMG_3102.jpg", "VID_3103.mp4", "pier.png"]
-                                + ["IMG_32%02d.jpg" % n for n in range(5)]), sorted(os.listdir(self.folder)))
+        self.assertEqual(sorted(["IMG_3101.jpg", "IMG_3102.jpg", "pier.png"]
+                                + ["IMG_32%02d.jpg" % n for n in range(6)]), sorted(os.listdir(self.folder)))
         self.assertEqual("IMG_3101.jpg", preserved(os.path.join(self.folder, "IMG_3101.jpg")))
         left = self.get("suggestions", id=backfill)["suggestions"]
         self.assertEqual([suggestions[0]["sentence"]], [s["sentence"] for s in left],

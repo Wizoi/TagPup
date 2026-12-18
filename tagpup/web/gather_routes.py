@@ -1,12 +1,11 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
-caption, the import, the suggested folders, the months of its candidates (T2), and the sources added, removed and fetched again; a candidate's picture;
+caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
 a OneDrive connection's folders, for the owner to choose one (tagpup.services.sources.onedrive.folders); a Google
 Picker session made for a gathering (G2).
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
-names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
-this PC: that route is this PC's alone (security.THIS_PC_ONLY). A fetch runs on the fetch job's thread
+names: never the public door, which this blueprint is not registered on (tagpup.web.app). A fetch runs on the fetch job's thread
 (tagpup.jobs.gather_fetch), never the request's; the import is refused while names are given from tags
 (name_faces_routes.GUARDED) and queues the folder's index after.
 """
@@ -98,9 +97,7 @@ def gather_candidates():
         total, found = gatherings.candidates(
             state.require(), _data(), _int(request.args.get("id")), request.args.get("status") or None,
             _int(request.args.get("stack")), None if out not in ("0", "1") else out == "1",
-            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST),
-            request.args.get("taken_from") or None, request.args.get("taken_before") or None,
-            request.args.get("undated") == "1")
+            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST))
         return {"candidates": found, "total": total, "offset": offset}
     return _answered(read)
 
@@ -183,13 +180,6 @@ def gather_suggestions():
                                                      _int(request.args.get("id"))))
 
 
-@routes.get("/api/gather/months")
-def gather_months():
-    """How many candidates the gathering holds in each month, in its zone, and undated (gather_clusters.months)."""
-    return _answered(lambda: gather_clusters.months(state.require(), gatherings.gather_path(_data()),
-                                                    _int(request.args.get("id"))))
-
-
 @routes.get("/api/gather/onedrive/folders")
 def gather_onedrive_folders():
     """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
@@ -222,17 +212,6 @@ def gather_google_session():
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
                                          _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
     return _answered(made)
-
-
-@routes.post("/api/gather/sources/takeout")
-def gather_source_takeout():
-    def added():
-        body, library = _body(), state.require()
-        gathering_id = _int(body.get("id"))
-        shown = gatherings.add_source(library, _data(), gathering_id, "takeout", parts=body.get("parts"),
-                                      name=body.get("name"), fetching=fetch_job.FETCHER.fetching)
-        return dict(_fetch(library, gathering_id), source=shown)
-    return _answered(added)
 
 
 @routes.post("/api/gather/sources/remove")

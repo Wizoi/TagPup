@@ -21,7 +21,7 @@ What each table holds (wave 2 adds functions over them, never tables):
   compares paths); the library keeps no folder id that outlives a rename (its `folders` rows are derived and
   renumbered), so a renamed folder is not followed: an import finding the folder gone refuses with a sentence, and the
   owner points the gathering at the folder again (main session, 2026-12-15). A gathering of no folder (`folder` NULL)
-  is a backfill, a Takeout archive's: its window is the archive's span, and its keepers go to the suggested folders of
+  is a backfill: its window is the span it covers, and its keepers go to the suggested folders of
   the time clusters (F4). The window is two UTC instants and the zone it was set in (an IANA name); the sources
   switched on are `gathering_sources`; the drop link's token is kept only as its SHA-256, its passcode only as a hash.
   `created_by` is the accounts file's people.id.
@@ -75,7 +75,7 @@ SCHEMA_VERSION = 3
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
-SOURCES = ("drop", "google_picker", "onedrive", "takeout")
+SOURCES = ("drop", "google_picker", "onedrive")
 #: A candidate's states.
 PENDING, APPROVED, REJECTED, IMPORTED, DUPLICATE = "pending", "approved", "rejected", "imported", "duplicate"
 #: The states a settle checks a candidate in (tagpup.services.gather_duplicates.check): one approved before its settle

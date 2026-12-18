@@ -91,8 +91,6 @@ THIS_PC_ONLY = (
     # Before /api/connected, which the remote door's admin reaches: a service's client is set on this PC only.
     ("/api/connected/clients", "A service's client is set on this PC only"),
     ("/api/connected", _CONNECTED),
-    # Before /api/gather: a Takeout's parts are paths of this PC.
-    ("/api/gather/sources/takeout", "A Takeout is read from this PC's own folders, named on this PC only"),
     ("/api/gather", _GATHER),
     ("/api/drop", _DROP),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),

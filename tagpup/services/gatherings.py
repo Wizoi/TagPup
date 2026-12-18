@@ -33,8 +33,6 @@ NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
 NO_STATUS = "A candidate is approved, rejected or pending."
-NAME_IT = "Say whose Takeout this is: their name is its sender's."
-NO_PART = "A Takeout part is not there: %s"
 FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
 NO_CANDIDATE = "That candidate is not there any more."
 NOT_HELD_NOW = "This candidate's file is no longer held: it was imported or let go."
@@ -210,19 +208,15 @@ def _source_shown(source, account_id, cursor):
 
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
-               offset=0, limit=200, taken_from=None, taken_before=None, undated=False):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates); `taken_from` and
-    `taken_before` UTC instants, a month's (gather_clusters.months), Refused when either is not one."""
+               offset=0, limit=200):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
-    if any(at is not None and not (isinstance(at, str) and _instant(at)) for at in (taken_from, taken_before)):
-        raise Refused("A month's start and end are UTC instants, as /api/gather/months gives them.")
 
     def work(conn):
         owned(conn, library, gathering_id)
-        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit,
-                                taken_from, taken_before, undated)
+        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
     found = gather.read(gather.file_in(data_folder), work)
     if found is None:
         raise NotFound(NO_SUCH)
@@ -410,36 +404,26 @@ def _folder_name(where, folder_name):
     return folder_name.strip()
 
 
-def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
+def add_source(library, data_folder, gathering_id, source, account_id=0, where=None,
                fetching=lambda gathering_id: False, folder_name=""):
     """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`; "" its
-    Camera Roll by date, tagpup.services.sources.onedrive), or a Takeout's `parts` sent by `name`. Its sender made; the
+    Camera Roll by date, tagpup.services.sources.onedrive). Its sender made; the
     Source shown. A Picker session started over is deleted at Google, best effort (end_session). Conflict while that
     source is being fetched:
     its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
     starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
     gather_path = gather.file_in(data_folder)
-    if source in PICKS:
-        if source == "onedrive":
-            where = onedrive.checked(where)   # "": by date (tagpup.services.sources.onedrive)
-        elif not isinstance(where, str) or not where:
-            raise Refused("Name the Picker session to fetch.")
-        elif not google_picker.is_session(where):   # it goes into Google's addresses
-            raise Refused(NOT_A_SESSION)
-        shown = _connection(data_folder, source, account_id)
-        named = {"folder_name": _folder_name(where, folder_name)} if source == "onedrive" else {}
-        who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where, **named}
-    elif source == "takeout":
-        if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
-            raise Refused(NO_PART % "name at least one")
-        if not isinstance(name, str) or not name.strip():
-            raise Refused(NAME_IT)
-        missing = [part for part in parts if shares.there(part) is not True]
-        if missing:
-            raise Refused(NO_PART % os.path.basename(missing[0]))
-        account_id, who, person_id, cursor = 0, name.strip(), None, {"parts": parts}
-    else:
+    if source not in PICKS:
         raise Refused(NO_SOURCE)
+    if source == "onedrive":
+        where = onedrive.checked(where)   # "": by date (tagpup.services.sources.onedrive)
+    elif not isinstance(where, str) or not where:
+        raise Refused("Name the Picker session to fetch.")
+    elif not google_picker.is_session(where):   # it goes into Google's addresses
+        raise Refused(NOT_A_SESSION)
+    shown = _connection(data_folder, source, account_id)
+    named = {"folder_name": _folder_name(where, folder_name)} if source == "onedrive" else {}
+    who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where, **named}
 
     replaced = []   # the Picker session this start replaces, ended at Google after the write
 
@@ -451,7 +435,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
             raise Conflict(FETCHING_NOW)
         if source == "google_picker" and now is not None and now.get("session") not in (None, where):
             replaced.append(now["session"])
-        contributor = store.contributor_of(conn, gathering_id, source, account_id or None, who, person_id, _now())
+        contributor = store.contributor_of(conn, gathering_id, source, account_id, who, person_id, _now())
         store.switch_on(conn, gathering_id, source)
         kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)
         store.put_source(conn, gathering_id, source, account_id, kept, _now(), place)

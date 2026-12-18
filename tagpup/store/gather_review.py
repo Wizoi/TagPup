@@ -3,8 +3,8 @@ F5): the gatherings of a library, one with its senders and sources, its review q
 cursor. Each function is handed a connection of gather.read or gather.write, never opens one.
 
 A source added to a gathering is its row of `source_cursors`, by source and gathering, the connection it reads
-through (0: a Takeout) and its place (a OneDrive folder's reference; "" its Camera Roll by date and every other's): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
-OneDrive folder and its next link, a Takeout's parts), its sender (`contributor`), its state and counts. Removing the
+through and its place (a OneDrive folder's reference; "" its Camera Roll by date and every other's): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
+OneDrive folder and its next link), its sender (`contributor`), its state and counts. Removing the
 source deletes the row; the fetch reads the row before each item, so one removed stops there.
 """
 import json
@@ -75,8 +75,7 @@ def contributors(conn, gathering_id):
 
 
 def contributor_of(conn, gathering_id, source, account_id, display_name, person_id, at):
-    """The sender of `gathering_id` through `source` and the connection `account_id` (None: a Takeout's, by its name),
-    made the first time."""
+    """The sender of `gathering_id` through `source` and the connection `account_id`, made the first time."""
     found = conn.execute("SELECT id FROM contributors WHERE gathering_id = ? AND source = ? AND account_id IS ?"
                          " AND display_name = ? ORDER BY id LIMIT 1",
                          (gathering_id, source, account_id, display_name)).fetchone()
@@ -86,21 +85,10 @@ def contributor_of(conn, gathering_id, source, account_id, display_name, person_
                                   account_id=account_id)
 
 
-def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, contributor=None, offset=0, limit=200,
-               taken_from=None, taken_before=None, undated=False):
+def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, contributor=None, offset=0, limit=200):
     """(total, [tuples of CANDIDATE_KEYS]) of the gathering's queue as filtered: those in the window first, each part by
-    time taken (the undated first), then id. `taken_from` and `taken_before` (UTC instants) keep those taken from the
-    first up to, not at, the second (a month of the gathering's: tagpup.services.gather_clusters.months); `undated`
-    those with no time taken."""
+    time taken (the undated first), then id."""
     where, args = ["c.gathering_id = ?"], [gathering_id]
-    if undated:
-        where.append("c.taken_at IS NULL")
-    if taken_from is not None:
-        where.append("c.taken_at >= ?")
-        args.append(taken_from)
-    if taken_before is not None:
-        where.append("c.taken_at < ?")
-        args.append(taken_before)
     if status is not None:
         where.append("c.status = ?")
         args.append(status)
@@ -118,12 +106,6 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     total = conn.execute("SELECT COUNT(*)" + joined, args).fetchone()[0]
     order = " ORDER BY COALESCE(%s, 0), c.taken_at, c.id LIMIT ? OFFSET ?" % gather._OUT_OF_WINDOW
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
-
-
-def taken_and_status(conn, gathering_id):
-    """[(taken_at or None, status)] of every candidate of the gathering: what its months are counted from
-    (tagpup.services.gather_clusters.months), read from the queue's covering index."""
-    return conn.execute("SELECT taken_at, status FROM candidates WHERE gathering_id = ?", (gathering_id,)).fetchall()
 
 
 def describe(conn, gathering_id, candidate_id, tags, title, caption):

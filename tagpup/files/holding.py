@@ -3,7 +3,7 @@
 tagpup.services.gather_import), never under a root: the index, sync and the watcher never see it.
 
 A file is held under its content's SHA-256, lower-case hex, and nothing else: the name IS the claim. Every source -- a
-drop upload, Google, OneDrive, a Takeout archive -- hands its bytes to `receive` as a stream (anything with
+drop upload, Google, OneDrive -- hands its bytes to `receive` as a stream (anything with
 `read(size)`; a chunked upload hands one that reads its chunks in turn). They are written to a part file of their own
 in `parts/`, hashed as they are written and flushed to the disk; `claim` then renames the part to its hash, whole. So
 nothing is in holding until it is whole: an arrival cut off part way leaves only its part, which the next arrival

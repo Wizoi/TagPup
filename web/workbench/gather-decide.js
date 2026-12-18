@@ -18,7 +18,7 @@
 import { api, failureSaid } from './common/api.js';
 import { state } from './state.js';
 
-/** The most a read of the queue gives (gather_routes.MOST): the page's one copy, gather.js's and gather-months.js's too. */
+/** The most a read of the queue gives (gather_routes.MOST): the page's one copy, gather.js's too. */
 export const READ_MOST = 1000;
 
 const DECIDED_WORDS = Object.freeze({ approved: 'approved', rejected: 'rejected', pending: 'back to pending' });

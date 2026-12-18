@@ -1,6 +1,6 @@
 """A gathering's sources fetched into the holding area (docs/plans/event-gathering.md, F5): a Picker session's media
 items, a OneDrive folder's children or its Camera Roll's taken in the window (a folder's too on an event's gathering:
-_Run._near), a Takeout read one item at a time. Run by the fetch job (tagpup.jobs.gather_fetch),
+_Run._near). Run by the fetch job (tagpup.jobs.gather_fetch),
 never on a request's thread.
 
 Each item: asked `seen` first (its remote id sent to the library before: not downloaded), else taken in
@@ -16,14 +16,12 @@ job's thread (tagpup.jobs.gather_fetch: the drop asks it once a file is whole), 
 gathering is never fetched. A held file's name is its hash, so it is read as the kind its candidate keeps.
 
 Which sources give a compressed copy the original's taken_at: a Picker "storage saver" photo and a Picker video
-(re-encoded, kept in its Exif and QuickTime date), a Takeout's item (Exif wins, else its JSON's photoTakenTime), and a
-OneDrive file (as uploaded). A messenger's copy (sent through a chat app, then dropped) has its Exif stripped: no taken_at,
+(re-encoded, kept in its Exif and QuickTime date), and a OneDrive file (as uploaded). A messenger's copy (sent through a chat app, then dropped) has its Exif stripped: no taken_at,
 never stacked, found again only by its same bytes.
 
 How it fails. Stopped (an update's drain, the server closed) or killed between items: each source's cursor (its row of
-source_cursors) keeps the page under way, so Fetch again lists that page again and skips what it took in by `seen`; a
-Takeout is read again from its start, every item taken in before skipped by `seen` or, with no remote id, by its bytes
-(take_in: one sender's same file is one candidate). Killed between an arrival and its settle, or between a drop and
+source_cursors) keeps the page under way, so Fetch again lists that page again and skips what it took in by `seen`.
+Killed between an arrival and its settle, or between a drop and
 its: the candidate is pending with no signature, and the next settle of the gathering settles it (`_settled`:
 a fetch's first step, the next drop's, the server's start: `left_unsettled`); stopped (a drain), a settle stops
 between candidates. A Finish lets go of the held files of a settle's candidates only once the read of each under way
@@ -49,13 +47,12 @@ drain waits for nothing of it): one left so runs out at Google by itself.
 """
 import contextlib
 import logging
-import os
 
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
 from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json, share_links
-from tagpup.services.sources import google_picker, onedrive, takeout
+from tagpup.services.sources import google_picker, onedrive
 from tagpup.store import gather
 from tagpup.store import gather_review as store
 
@@ -65,8 +62,6 @@ logger = logging.getLogger(__name__)
 LISTERS = {"google_picker": google_picker, "onedrive": onedrive}
 #: Where the file's date came from, and the service's.
 FROM_FILE, FROM_SERVICE = "file", "service"
-#: The work folder a Takeout's items are copied out into, one at a time, beside the holding area.
-READING = "reading"
 
 STOPPED_HERE = "Stopped part way: Fetch again goes on from here."
 GONE = "This source was removed."
@@ -258,12 +253,8 @@ class _Run:
             return False
         self.cursor = cursor
         try:
-            if self.source == "takeout":
-                self._takeout()
-                state, said = store.DONE, None
-            else:
-                missed = self._pages()
-                state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, None)
+            missed = self._pages()
+            state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, None)
         except Exception as e:
             state, said = _stopped_by(e)
         self.cursor.update(state=state, said=said)
@@ -406,19 +397,3 @@ class _Run:
                     self.cursor.update(page=None, **({"at": None, "walk": []} if by_date else {}))
                 return missed
             self.keep(page=following, **({"walk": walk} if by_date else {}))
-
-    def _takeout(self):
-        work = os.path.join(os.path.dirname(self.gather_path), READING)
-        os.makedirs(work, exist_ok=True)
-        reading = takeout.read(self.cursor["parts"], work, self.zone)
-        for item in reading:
-            self._still()
-            if self._seen(item.remote_id):
-                self.cursor["seen"] = self.cursor.get("seen", 0) + 1
-                self.result.details["seen"] += 1
-                continue
-            with open(item.path, "rb") as stream:
-                self._take(stream, item.original_name, item.kind, item.remote_id, item.taken_at, False)
-            self.keep()
-        if reading.problems:
-            self.cursor["problems"] = reading.problems[:20]

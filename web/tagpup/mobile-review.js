@@ -37,7 +37,7 @@ export const REVIEW_PAGE = 50;
 const READ_MORE_AT = 3;
 
 /** Where each source's candidates came from, as the card says it. */
-const FROM = { drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive', takeout: 'a Google Takeout' };
+const FROM = { drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive' };
 
 const reviewEl = (id) => document.getElementById(id);
 
@@ -55,7 +55,7 @@ const askReview = (reading, draw, failed, onFail = null) => askNewest(state.revi
 const readJson = (path, failed) => api.fetch(path).then(res => api.answered(res, failed));
 
 /** The gathering's name: its folder's, or a backfill's. */
-const gatheringName = (gathering) => gathering.folder_name || 'Takeout backfill';
+const gatheringName = (gathering) => gathering.folder_name || 'A backfill';
 
 /** How many wait in the open gathering: the server's pending, less what the page decided since it said so. */
 export const waitingCount = () => Math.max(0, state.review.total - state.review.moved);
