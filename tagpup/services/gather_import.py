@@ -272,11 +272,12 @@ class _Settled(Exception):
     """This candidate was imported, or is no longer approved, by another hand: nothing is done to it."""
 
 
-def import_approved(library, fields, gather_path, gathering_id, folder=None, indexing=None):
+def import_approved(library, fields, gather_path, gathering_id, folder=None, indexing=None, candidates=None):
     """Import the approved candidates of `gathering_id` into its event folder in `library` (the module's three steps).
-    `fields` is the operation's Fields (field_values.opened); `folder`, the folder a backfill's (a gathering of no
-    folder) are imported into, a path; `indexing`, the library's index queue of this process (a folder it covers is
-    refused). A Result: `changed` the candidates imported, the rest each an error named by its candidate's id (or a
+    `fields` is the operation's Fields (field_values.opened); `folder`, a path: the folder named in the request wins,
+    else the gathering's own (a backfill, a gathering of no folder, names one: a suggested folder's, or one Create folder
+    made); `indexing`, the library's index queue of this process (a folder it covers is refused); `candidates`, ids:
+    only the approved among them (a suggested folder's cluster), every approved one when None. A Result: `changed` the candidates imported, the rest each an error named by its candidate's id (or a
     skip: a caption not written), or refused whole (the module). details: `imported` {candidate id: photo id},
     `folder` the folder imported into (the index reads the new rows: tagpup.jobs.indexing, without subfolders),
     `files_written` the files whose fields the write changed, `not_imported` the ids left approved."""
@@ -290,7 +291,11 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     if owner[0] != library.file_key:
         result.refuse(OTHER_LIBRARY)
         return result
-    folder = _folder_of(library, owner[1]) if owner[1] is not None else folder
+    if not folder and owner[1] is not None:
+        folder = _folder_of(library, owner[1])
+    if candidates is not None:
+        wanted = set(candidates)
+        rows = [row for row in rows if row[0] in wanted]
     refused = _refusal(library, folder, indexing)
     if refused is not None:
         return refused
