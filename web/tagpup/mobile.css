@@ -574,6 +574,50 @@ body:has(> main > .grid-screen:not(.hidden)) > main {
     overflow-y: auto;
 }
 
+/* The date strip (date-strip.js; docs/plans/timeline-scrubber.md): a 24 px rail over the Grid's right edge, beside its section
+   in main, not in what scrolls; years labelled, months as ticks, a bubble naming the month under the finger. It takes the
+   touches on it alone (touch-action), so a drag on it never scrolls the grid; the Grid's section leaves room for it. */
+body:has(> main > .grid-screen:not(.hidden)) > main {
+    position: relative;
+}
+.grid-screen:has(+ .date-strip:not(.hidden)) {
+    padding-right: calc(24px + 0.5rem);
+}
+.grid-screen.hidden + .date-strip {
+    display: none;
+}
+.date-strip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.date-strip-track { position: absolute; inset: 12px 0; }
+.date-strip-marks { position: absolute; inset: 0; }
+.date-strip-year, .date-strip-tick, .date-strip-undated, .date-strip-here, .date-strip-bubble {
+    position: absolute;
+    transform: translateY(-50%);
+}
+.date-strip-year { right: 1px; font-size: 9px; line-height: 1; color: var(--text-secondary); }
+.date-strip-tick { right: 0; width: 5px; height: 1px; background: var(--border-color); }
+.date-strip-undated { right: 2px; width: 5px; height: 5px; border-radius: var(--radius-pill); background: var(--text-muted); }
+.date-strip-here { left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.date-strip-bubble {
+    right: calc(100% + 8px);
+    white-space: nowrap;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: max(14px, var(--text-small));
+    pointer-events: none;
+}
+
 .grid-heading {
     font-size: max(16px, var(--text-title));
     font-weight: var(--weight-strong);

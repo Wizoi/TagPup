@@ -25,7 +25,8 @@ import { filterFileList, leaveForLibrary, openFolder, renderFileList, wireSideba
 import { followChangesElsewhere } from './follow.js';
 import { manageFolders } from './manage-folders.js';
 import {
-    indexEnded, leaveLibraryView, libraryChanged, openLibraryView, openViewFromAddress, photosDeleted, wireLibraryView
+    indexEnded, leaveLibraryView, libraryChanged, openLibraryView, openViewFromAddress, photosDeleted, wireDateStrip,
+    wireLibraryView
 } from './library-view.js';
 import { wireSelectionPanel } from './selection-panel.js';
 import { wireDetailsPanel } from './details-panel.js';
@@ -232,6 +233,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The strip of the batches of photo files; it asks once, so a reload shows one still going. Dismiss leaves the focus on the grid.
     wireBatchStrip({ restoreFocus: () => thumbnailsGrid && thumbnailsGrid.focus({ preventScroll: true }) });
+
+    // The date strip on the grid's edge: a view's months by Date Taken, a jump to one (date-strip.js, library-view.js).
+    wireDateStrip();
 
     // ---- Start ------------------------------------------------------------
     //

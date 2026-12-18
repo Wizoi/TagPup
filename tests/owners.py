@@ -349,6 +349,10 @@ SCENARIOS = {
             "goes on from the server's offset, an upload removed after an idle quarter hour is begun again, a pass "
             "a day old asks the passcode again; a file refused is said by name with the server's sentence; a link "
             "closed mid-upload stops it, said; an unknown or closed link's page is the plain 404."),
+    "V58": ("views", "The owner jumps a view to a month by the date strip on the grid's edge: each month's count is its run "
+            "of the view's own id list, in the list's order either way, the undated after them; equal dates across a "
+            "month's edge; the Videos filter and a viewer's withheld photos counted out; a cut list's months sum to the "
+            "ids sent; no strip in another order; a photo dated afterwards is in the next read."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -720,6 +724,7 @@ _SCENARIO_FILES = {
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
     "V57": "test_a_backfill_reviewed_month_by_month scenario-reviewing-a-backfill-by-month",
+    "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

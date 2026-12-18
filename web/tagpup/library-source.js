@@ -22,6 +22,7 @@ import { leafOf } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
+import { dropFromMonths } from './date-strip.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -409,12 +410,7 @@ export function viewLabel(spec) {
     }
     if (spec.kind === 'keyword_only') return `Keyword ${spec.value}, without the keywords under it`;
     if (spec.kind === 'year_other') return `Photos of ${spec.value} whose date names no month`;
-    if (spec.kind === 'year') return `Photos of ${spec.value}`;
-    if (spec.kind === 'day') return `Photos of ${dayLabel(spec.value)}`;
-    if (spec.kind === 'month') {
-        const [year, month] = String(spec.value).split('-');
-        return `Photos of ${MONTHS[Number(month) - 1] || month} ${year}`;
-    }
+    if (['year', 'month', 'day'].includes(spec.kind)) return `Photos of ${memberLabel(spec)}`;
     if (spec.kind === 'keyword') return `Keyword ${spec.value}, and everything under it`;
     if (spec.kind === 'person') return `Photos of ${spec.value}`;
     return `Folder ${spec.value}${spec.recursive ? ', and its subfolders' : ''}`;
@@ -542,6 +538,7 @@ export function newLibrary(spec, host = DESKTOP) {
         ids: [], total: 0, complete: true,
         of: 0,                        // how many the source holds of either kind: `total` itself when it shows both
         videos: new Set(),            // the ids of the view's clips, as the server read them with its ids (#2569)
+        months: [], undated: 0,       // by Date Taken, the runs of the ids' months in their order, the undated after (date-strip.js)
         loading: false, controller: null,
         cards: new Map(),             // id -> card, least recently used first
         tries: new Map(),             // id -> failed batches
@@ -596,6 +593,8 @@ export function loadLibraryIds(lib, refreshing = false) {
             lib.of = body.of;   // the server's, always sent (tagpup.services.library_view.ids)
             lib.complete = body.complete !== false;
             lib.videos = new Set(body.videos);
+            lib.months = Array.isArray(body.months) ? body.months : [];
+            lib.undated = Number(body.undated) || 0;
             lib.status = lib.ids.length === 0 ? 'empty' : 'ready';
             lib.message = lib.ids.length === 0 ? emptySentence(lib) : '';
             lib.notice = '';
@@ -854,6 +853,7 @@ function cardsFailed(lib, asked, err) {
 /** Take photos out of the order and the total: deleted, or no longer in the library. One pass. */
 export function dropPhotos(lib, ids) {
     const gone = new Set(ids);
+    dropFromMonths(lib, gone);
     lib.ids = lib.ids.filter(id => !gone.has(id));
     lib.total = Math.max(0, lib.total - gone.size);
     lib.of = Math.max(0, lib.of - gone.size);
