@@ -79,8 +79,12 @@ function importApproved(hooks, cluster = null) {
     hooks.said('Importing...', { act });
     const body = cluster ? { id: gathering.id, ...cluster.body }
         : gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
+    let gone = false;
     const keep = reply => {
-        if (reply && reply.folder_gone && !cluster) g.folderGone.add(gathering.id);
+        if (reply && reply.folder_gone && !cluster) {
+            g.folderGone.add(gathering.id);
+            gone = true;
+        }
         if (reply && reply.new_folder && cluster) g.made.set(cluster.key, reply.new_folder);
     };
     decisionsSent()
@@ -92,7 +96,7 @@ function importApproved(hooks, cluster = null) {
             if (shown()) hooks.said('', { act });
         }, err => {
             const said = failureSaid(err, 'The server did not answer: some may have been imported. The queue is read again.');
-            g.results.set(gathering.id, { summary: said, lines: [] });
+            g.results.set(gathering.id, { summary: said, lines: [], gone });
             if (shown()) hooks.said(said, { problem: true });
         })
         .finally(() => {
@@ -155,6 +159,7 @@ function pointAt(hooks, folder) {
         .then(res => api.answered(res, 'The server did not answer.'))
         .then(answer => {
             g.folderGone.delete(gathering);
+            if ((g.results.get(gathering) || {}).gone) g.results.delete(gathering);   // its sentence said the folder was gone
             if (g.id !== gathering) return;
             g.chooser = null;
             hooks.said(`The gathering's folder is ${answer.gathering.folder_name || answer.gathering.folder} now: import again.`, { act });

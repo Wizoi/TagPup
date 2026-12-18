@@ -389,6 +389,8 @@ describe("reviewing a gathering on the desktop", () => {
     assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/folder")).map((c) => c.body),
       [{ id: 1, folder: "D:\\Pictures\\Harbour Day (old)" }]);
     assert.equal(chooser(), null, "the chooser goes once the folder is chosen");
+    assert.doesNotMatch(ctx.document.querySelector(".gather-results").textContent, /not where it was/,
+      "and so does the import's sentence that the folder was gone");
     assert.match(ctx.document.querySelector(".gather-into").textContent, /Into Harbour Day \(old\)\./);
     click(ctx.window, ctx.document.querySelector(".gather-import"));
     await flush(ctx.window, 12);
