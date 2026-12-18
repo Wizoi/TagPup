@@ -45,8 +45,8 @@ import { forgetBanner } from './library-banner.js';
 import { clearSyncInfo, loadSyncInfo } from './sync-state.js';
 import { createDateStrip } from './date-strip.js';
 import {
-    destroyLibrary, forgetCards, loadLibraryIds, newLibrary, sameView, viewCountSaid, viewHeading, viewLabel, viewSearch,
-    viewSpecFromSearch
+    destroyLibrary, forgetCards, loadLibraryIds, memberLabel, newLibrary, sameView, viewCountSaid, viewHeading, viewLabel,
+    viewSearch, viewSpecFromSearch
 } from './library-source.js';
 
 /** Is this the view that is open (the same source in the same order)? */
@@ -141,6 +141,7 @@ function folderChanged() {
 export function wireDateStrip() {
     state.dateStrip = createDateStrip({
         rail: document.getElementById('date-strip'), scroller: folderViewMain, grid: () => state.grid, lib: () => state.library,
+        label: month => memberLabel({ kind: 'month', value: month }),
     });
     state.dateStrip.follow();
 }

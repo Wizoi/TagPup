@@ -4,8 +4,9 @@
  * pointer. The desktop's library grid and the phone's Grid, in the two Date Taken orders, when the view holds two months
  * or more.
  *
- * Its months are the server's (GET /api/library/ids `months` and `undated`, kept by library-source.js): the runs of the
- * view's own id list, in the list's order, the undated after them. A month lands at the sum of the counts before it, into the
+ * Its months are the server's (GET /api/library/ids `months` and `undated`, kept in the view by library-source.js, a photo
+ * dropped from the view taken off its month here: dropFromMonths): the runs of the view's own id list, in the list's order,
+ * the undated after them. A month lands at the sum of the counts before it, into the
  * id list the page holds (vgrid.js scrollToIndex): no request of its own, no count of its own, no direction rule (newest
  * first, the server sends the newest run first). Pointer moves are drawn one jump an animation frame; the cards are asked
  * as any scroll asks them (library-source.js).
@@ -15,9 +16,9 @@
  *   scroller   the grid's scroller: the strip marks where the view is as it scrolls
  *   grid()     the grid (vgrid.js), or null
  *   lib()      the view shown (library-source.js newLibrary), or null: no strip
+ *   label(m)   a month's words, "June 2019" for "2019-06" (library-source.js memberLabel)
  */
 import { buildElement } from './common/dom.js';
-import { memberLabel } from './library-source.js';
 
 /** A year's label is drawn only this far below the last one drawn, in pixels of the rail; a month's tick, this far. */
 const LABEL_GAP_PX = 16;
@@ -30,18 +31,39 @@ const MONTHS_A_PAGE = 12;
  * photo in the view's ids; the undated last as "No date (N)", `month` null. None when the view is not ready or holds fewer than
  * two months (another order: the server sends none).
  */
-export function stripEntries(lib) {
+export function stripEntries(lib, label) {
     if (!lib || lib.status !== 'ready' || lib.months.length < 2) return [];
     const entries = [];
     let from = 0;
     for (const { month, count } of lib.months) {
-        entries.push({ month, year: month.slice(0, 4), label: memberLabel({ kind: 'month', value: month }), from, count });
+        entries.push({ month, year: month.slice(0, 4), label: label(month), from, count });
         from += count;
     }
     if (lib.undated > 0) {
         entries.push({ month: null, year: null, label: `No date (${lib.undated.toLocaleString()})`, from, count: lib.undated });
     }
     return entries;
+}
+
+/**
+ * Take one off the month (or the undated) holding each photo of `gone` in the view's ids, before they leave the list
+ * (library-source.js dropPhotos): the strip, like the list, is of the list as read, less what left it, until Refresh view.
+ * A new array: the strip draws again.
+ */
+export function dropFromMonths(lib, gone) {
+    const months = lib.months.map(month => ({ ...month }));
+    let run = 0;
+    let end = months.length ? lib.months[0].count : 0;
+    lib.ids.forEach((id, index) => {
+        while (run < months.length && index >= end) {
+            run += 1;
+            end += run < months.length ? lib.months[run].count : 0;
+        }
+        if (!gone.has(id)) return;
+        if (run < months.length) months[run].count -= 1;
+        else lib.undated = Math.max(0, lib.undated - 1);
+    });
+    lib.months = months.filter(month => month.count > 0);
 }
 
 /** The place of `entries` holding the photo at `index` of the view's ids. */
@@ -113,7 +135,7 @@ export function createDateStrip(host) {
 
     function follow() {
         const lib = host.lib();
-        const entries = stripEntries(lib);
+        const entries = stripEntries(lib, host.label);
         if (entries.length && lib.months === drawn.months && lib.undated === drawn.undated) {
             if (marks.getBoundingClientRect().height !== drawn.height) paint();
             markHere();

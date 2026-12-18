@@ -19,7 +19,7 @@ import { usage } from './common/usage.js';
 import { buildElement } from './common/dom.js';
 import {
     LIBRARY_MEDIA, LIBRARY_ORDERS, cardAt, destroyLibrary, forgetCards, indexOfCardKey, libraryCardKey,
-    loadLibraryIds, mediaLabel, newLibrary, orderLabel, staleText, viewCountSaid, viewHeading
+    loadLibraryIds, mediaLabel, memberLabel, newLibrary, orderLabel, staleText, viewCountSaid, viewHeading
 } from './library-source.js';
 import { createVGrid } from './vgrid.js';
 import { createDateStrip } from './date-strip.js';
@@ -178,6 +178,6 @@ export function wireGrid() {
     // A view's months on the Grid's right edge, a drag jumps to one (docs/plans/timeline-scrubber.md): the Grid's own grid.
     state.dateStrip = createDateStrip({
         rail: byId('date-strip'), scroller: document.querySelector('[data-screen="grid"]'), grid: () => state.grid,
-        lib: () => state.photos,
+        lib: () => state.photos, label: month => memberLabel({ kind: 'month', value: month }),
     });
 }
