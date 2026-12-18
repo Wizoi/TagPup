@@ -10,6 +10,7 @@ logs it. No environment value is read (owner, 2026-12-12: the environment does n
 import json
 import logging
 import os
+import re
 import threading
 
 from tagpup.core.result import Unavailable
@@ -26,6 +27,13 @@ NO_SERVICE = "Only Google and Microsoft clients are kept."
 NO_CLIENT_ID = "Paste the client ID %s gave you."
 NO_SECRET = "Paste the client secret %s gave you."
 NOT_A_VALUE = "That is not a client ID or secret: one line, no spaces."
+NOT_A_GUID = ("The application (client) ID is a GUID like 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b, shown on the "
+              "app's Overview page in Azure. A long value without dashes is the client secret: paste it in the "
+              "secret field, not here.")
+
+#: A Microsoft application (client) id is always a GUID. Google's has a shape of its own and is not checked here:
+#: Google answers a wrong one in words, and no user action has pasted a wrong one.
+_GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 _file_lock = threading.Lock()
 
@@ -100,6 +108,8 @@ def save(folder, name, client_id, client_secret):
         return 0, NOT_A_VALUE
     if not client_id:
         return 0, NO_CLIENT_ID % LABELS[name]
+    if name == "microsoft" and not _GUID.fullmatch(client_id):
+        return 0, NOT_A_GUID
     with _file_lock:
         providers = _read(folder)
         was = providers.get(name)

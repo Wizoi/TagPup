@@ -211,6 +211,19 @@ class Connecting(unittest.TestCase):
 
 
 class TheOwnerConnectsAccounts(Connecting):
+    def test_a_wrong_microsoft_client_id_is_refused_then_the_right_one_saves(self):
+        value, guid = "ms~" + "x" * 37, "0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b"
+        refused = self.check(self.local.post("/api/connected/clients", base_url=LOCAL, json={
+            "service": "microsoft", "client_id": value, "client_secret": CLIENTS["microsoft"][1]}), 400)
+        self.assertIn("GUID", refused["error"])
+        self.assertIn("secret", refused["error"])
+        kept = self.check(self.local.get("/api/connected/clients", base_url=LOCAL))
+        self.assertEqual(CLIENTS["microsoft"][0], kept["clients"]["microsoft"]["client_id"], "the old one is kept")
+        saved = self.check(self.local.post("/api/connected/clients", base_url=LOCAL, json={
+            "service": "microsoft", "client_id": " %s\n" % guid.upper(), "client_secret": ""}))
+        self.assertEqual(1, saved["changed"])
+        self.assertEqual(guid.upper(), saved["clients"]["microsoft"]["client_id"])
+
     def test_two_google_accounts_of_one_admin_are_two_connections(self):
         url, asked = self.start(self.local, service="google")
         self.assertTrue(url.startswith(ENDPOINTS["google"]["authorize"] + "?"))
