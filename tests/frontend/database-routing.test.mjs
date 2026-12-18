@@ -201,3 +201,20 @@ describe("tagpup: routing with no database segment", () => {
     }
   });
 });
+
+describe("the server's sentence, else ours, is said in one place", () => {
+  test("no page spells `err.said ? err.message : fallback`: failureSaid (web/common/api.js) does", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const found = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const at = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(at);
+        else if (entry.name.endsWith(".js") && !at.endsWith(path.join("common", "api.js"))
+                 && /\b(err|error|e)\s*(&&\s*\w+\.said|\.said)\s*\?\s*\w+\.message\b/.test(readFileSync(at, "utf8"))) found.push(at);
+      }
+    };
+    walk(path.join(REPO_ROOT, "web"));
+    assert.deepEqual(found, [], "use failureSaid(err, fallback) from web/common/api.js");
+  });
+});

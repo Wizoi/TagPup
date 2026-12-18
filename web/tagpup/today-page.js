@@ -17,7 +17,7 @@
  * day hidden from Today and the toast's Undo (today-hiding.js), and what is hidden, inside Today (today-hidden.js). Share
  * (the bar's, the window; the print shown large's, that photo) opens the image export (web/common/today-export.js).
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { stillNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { cssOf, treatmentFor } from './common/today-treatment.js';
@@ -205,7 +205,7 @@ export function askToday() {
             if (!wanted()) return;
             state.today.reply = null;
             state.today.restore = null;
-            state.today.failed = err && err.said ? err.message : 'Today could not be read: the server did not answer.';
+            state.today.failed = failureSaid(err, 'Today could not be read: the server did not answer.');
             drawToday();
         });
 }

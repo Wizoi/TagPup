@@ -1,6 +1,6 @@
 // A photo's details and the strip of its faces.
 import { icon, withIcon } from './common/icons.js';
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -381,7 +381,7 @@ function renderPhotoDetails(details) {
                 .catch(err => {
                     console.error('Error fetching face matches:', err);
                     replaceContent(suggestionsList, buildElement('span', {
-                        style: 'font-size:11px;color:var(--danger);', text: err && err.said ? err.message : 'Failed to load',
+                        style: 'font-size:11px;color:var(--danger);', text: failureSaid(err, 'Failed to load'),
                     }));
                 });
         });

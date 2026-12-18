@@ -1,5 +1,5 @@
 // The New Person dialog.
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { nameProblem, personFields, rootOf } from './common/vocabulary.js';
 import { state } from './state.js';
@@ -95,7 +95,7 @@ export function openNewPersonModal(seedFaceId) {
         .catch(err => {
             console.error(err);
             if (modalMatchesLoading) {
-                modalMatchesLoading.textContent = err && err.said ? err.message : 'Error finding similar faces.';
+                modalMatchesLoading.textContent = failureSaid(err, 'Error finding similar faces.');
             }
         });
 }

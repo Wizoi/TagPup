@@ -9,7 +9,7 @@
  * one answered for a library left since, or after Today was closed, is dropped. A second hide while the first is out is
  * sent at once: the server makes each on the list as it is then (#3935), and the toast offers the Undo of the last.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
@@ -63,7 +63,7 @@ function change(route, kind, key, said, undo) {
             return true;
         }, err => {
             if (!stillOn(library)) return false;
-            toast(err && err.said ? err.message : `TagPup did not answer: nothing was ${route === 'hide' ? 'hidden' : 'shown again'}.`,
+            toast(failureSaid(err, `TagPup did not answer: nothing was ${route === 'hide' ? 'hidden' : 'shown again'}.`),
                 { problem: true });
             return false;
         });

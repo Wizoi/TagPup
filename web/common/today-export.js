@@ -21,7 +21,7 @@
  * Share hands over a file already made (the share sheet needs the press itself). A picture that cannot be read or opened
  * says which, and no file is made; a share cancelled is not an error; one share at a time.
  */
-import { api } from './api.js';
+import { api, failureSaid } from './api.js';
 import { buildElement, replaceContent } from './dom.js';
 import { holdFocus, releaseFocus } from './dialog.js';
 import { photoFileUrl } from './file-addresses.js';
@@ -404,7 +404,7 @@ async function exportRender(session) {
     } catch (err) {
         if (!current()) return;
         replaceContent(session.sheet.querySelector('.today-export-preview'));
-        exportSay(session, err.said ? err.message : `This browser would not make the picture (${err.name || err.message}): nothing was saved.`, true);
+        exportSay(session, failureSaid(err, `This browser would not make the picture (${err.name || err.message}): nothing was saved.`), true);
     }
     exportButton(session);
 }

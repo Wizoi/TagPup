@@ -16,7 +16,7 @@
  * the Roots dialog does; the page is still told what was written. A second press while a write is on its way does
  * nothing (`busy`). A library change reloads both pages, so the dialog never outlives its library.
  */
-import { api } from './api.js';
+import { api, failureSaid } from './api.js';
 import { askOwner, holdFocus, releaseFocus } from './dialog.js';
 import { buildElement, replaceContent } from './dom.js';
 import { baseName } from './paths.js';
@@ -320,7 +320,7 @@ function removeAsked(chosen, token) {
         })
         .catch(err => {
             // The server's own sentence: "Not removed: ... is being indexed ..." among them.
-            if (!stale(token)) say(err.said ? err.message : 'Not removed: ' + err.message);
+            if (!stale(token)) say(failureSaid(err, 'Not removed: ' + err.message));
         })
         .finally(() => setBusy(false));
 }

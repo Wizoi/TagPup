@@ -21,7 +21,7 @@
  * Each frame drawn is a photo opened (web/common/usage.js), for as long as it stays; closing the show closes the view. A
  * frame drawn while the tab is hidden is not counted (usage.js opens only the one shown when the tab is shown again).
  */
-import { api } from './api.js';
+import { api, failureSaid } from './api.js';
 import { buildElement, replaceContent } from './dom.js';
 import { holdFocus, releaseFocus } from './dialog.js';
 import { icon } from './icons.js';
@@ -222,7 +222,7 @@ function showAt(show, at) {
         readAround(show, show.at, turn);
         if (show.playing) playOn(show, turn);
     }, err => {
-        if (shown === show && turn === show.turn) replaceContent(part('said'), err && err.said ? err.message : 'The photos could not be read.');
+        if (shown === show && turn === show.turn) replaceContent(part('said'), failureSaid(err, 'The photos could not be read.'));
     });
 }
 
