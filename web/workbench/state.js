@@ -132,6 +132,11 @@ export const state = {
         /** The suggested folders of the gathering shown, and why they could not be read (or ''). */
         suggestions: [],
         suggestionsProblem: '',
+        /** The gatherings whose import found their event folder gone, by id, and Choose the folder's chooser while it is
+         * shown, `{ gathering, input, row }`, and whether its choice is being sent (gather-import.js). */
+        folderGone: new Set(),
+        chooser: null,
+        pointing: false,
         /** The folder a backfill imports into, picked from a suggestion, or ''. */
         folder: '',
         /** The months of the gathering shown (gather-months.js): the last read, `{ months, undated }`, or null; the read

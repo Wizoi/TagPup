@@ -76,6 +76,32 @@
   },
   "status": 409
  },
+ "folder": {
+  "reply": {
+   "changed": 0,
+   "gathering": {
+    "counts": null,
+    "created_at": null,
+    "finished_at": null,
+    "folder": null,
+    "folder_name": null,
+    "id": null,
+    "sources": null,
+    "window_end": null,
+    "window_start": null,
+    "zone": null
+   },
+   "success": true
+  },
+  "status": 200
+ },
+ "folder_refused": {
+  "reply": {
+   "error": "The folder is not one of the library's: add it to the library first.",
+   "success": false
+  },
+  "status": 400
+ },
  "import_cut_off": {
   "reply": {
    "changed": 1,
@@ -97,6 +123,14 @@
    "success": true
   },
   "status": 200
+ },
+ "import_folder_gone": {
+  "reply": {
+   "error": "The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the folder where it is now, then import.",
+   "folder_gone": true,
+   "success": false
+  },
+  "status": 400
  },
  "import_indexed": {
   "reply": {

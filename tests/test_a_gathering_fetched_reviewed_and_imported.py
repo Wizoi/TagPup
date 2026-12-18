@@ -671,6 +671,13 @@ class TheReviewPageReadsTheseReplies(AGathering):
         queue = self.runtime.index_queues.of(self.vl.library)
         with mock.patch.object(type(queue), "covering", return_value=True):
             held("import_indexed", "import", 409, id=self.gathering)
+        moved = self.folder + " (old)"   # renamed outside TagPup: the import says so, and Choose the folder is refused
+        os.rename(self.folder, moved)    # a folder the library does not hold
+        held("import_folder_gone", "import", 400, id=self.gathering)
+        held("folder_refused", "folder", 400, id=self.gathering, folder=moved)
+        os.rename(moved, self.folder)
+        pointed = held("folder", "folder", id=self.gathering, folder=self.folder)
+        pointed["gathering"] = dict.fromkeys(pointed["gathering"])   # its shape: its folder and times are this run's
         real_place = gather_import._place
 
         def cut_off(library, gather_path, folder, candidate, indexing):

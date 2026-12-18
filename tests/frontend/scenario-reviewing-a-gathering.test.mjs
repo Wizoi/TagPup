@@ -349,6 +349,49 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.document.querySelector(".gather-details").textContent, /finished elsewhere: what is typed here is not saved/);
   });
 
+  test("an import that finds the event folder gone offers Choose the folder, and the import lands in the folder chosen", async (t) => {
+    const rows = [candidate(1, { status: "approved" })];
+    const g = { folder_name: "Harbour Day", rows };
+    const server = gatherServer({ 1: g });
+    server.on("/api/folder/indexed", { success: true, folders: [{ path: "D:\\Pictures\\Harbour Day (old)", own_photos: 3 }] });
+    const gone = "The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the folder where it is now, then import.";
+    server.first(/\/api\/gather\/import$/, (_url, body) => (body && g.folder === "D:\\Pictures\\Harbour Day (old)"
+      ? (rows[0].status = "imported", { success: true, changed: 1, imported: { 1: 50 }, not_imported: [], files_written: 1, skipped: [], errors: [], indexing: true })
+      : answer(400, { success: false, error: gone, folder_gone: true })));
+    let pointing = 0;
+    server.first(/\/api\/gather\/folder$/, (_url, body) => {
+      pointing += 1;
+      g.folder = body.folder;
+      g.folder_name = "Harbour Day (old)";
+      return { success: true, changed: 1, gathering: gatheringOf(1, g) };
+    });
+    const ctx = await gatherPage(t, server);
+    const chooser = () => ctx.document.querySelector(".gather-choose-folder");
+    assert.equal(chooser(), null, "nothing to choose before an import says the folder is gone");
+    click(ctx.window, ctx.document.querySelector(".gather-import"));
+    await flush(ctx.window, 12);
+    assert.equal(ctx.said(), gone);
+    assert.ok(chooser(), "Choose the folder is offered where the import said the folder is gone");
+    assert.deepEqual([...chooser().querySelectorAll("datalist option")].map((o) => o.value), ["D:\\Pictures\\Harbour Day (old)"],
+      "the library's folders offered, as the New gathering form offers them");
+    click(ctx.window, chooser().querySelector(".gather-choose"));
+    await flush(ctx.window, 4);
+    assert.equal(ctx.said(), "Choose the folder where the event folder is now.");
+    chooser().querySelector("input").value = "D:\\Pictures\\Harbour Day (old)";
+    click(ctx.window, chooser().querySelector(".gather-choose"));
+    click(ctx.window, chooser().querySelector(".gather-choose"));
+    assert.equal(ctx.said(), "The folder chosen is being sent: wait for it.");
+    await flush(ctx.window, 12);
+    assert.equal(pointing, 1, "a second press while the choice is sent sends nothing");
+    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/folder")).map((c) => c.body),
+      [{ id: 1, folder: "D:\\Pictures\\Harbour Day (old)" }]);
+    assert.equal(chooser(), null, "the chooser goes once the folder is chosen");
+    assert.match(ctx.document.querySelector(".gather-into").textContent, /Into Harbour Day \(old\)\./);
+    click(ctx.window, ctx.document.querySelector(".gather-import"));
+    await flush(ctx.window, 12);
+    assert.match(ctx.document.querySelector(".gather-results").textContent, /Imported 1\./);
+  });
+
   test("an import cut off half way says what happened to each photo, and that Import again carries on", async (t) => {
     const rows = [candidate(1, { status: "approved" }), candidate(2, { status: "approved" }), candidate(3, { status: "approved" })];
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });

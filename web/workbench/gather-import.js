@@ -6,7 +6,8 @@
  * each, by its name: imported, skipped with why, not imported with the server's sentence. An import cut off half way
  * (a share that stopped answering, an index that began on the folder) leaves the rest approved, and says so: Import
  * again carries on where it stopped. A refusal of the whole (no folder, the folder gone, being indexed, the share away)
- * is the server's sentence. One import at a time in a gathering: a press while its import is sent is told to wait; an
+ * is the server's sentence; the folder gone (renamed or moved outside TagPup) offers Choose the folder, the folder where it is
+ * now, which points the gathering at it (POST /api/gather/folder) for Import again. One import at a time in a gathering: a press while its import is sent is told to wait; an
  * import waits for the decisions pressed before it to be sent and answered. What an import said is kept with its
  * gathering, shown whenever it is open, and the queue is read again after, whatever the answer.
  *
@@ -17,6 +18,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { decisionsSent } from './gather-decide.js';
+import { folderChooser } from './gather-new.js';
 import { inMonth, openApproved } from './gather-months.js';
 import { state } from './state.js';
 
@@ -71,7 +73,10 @@ function importApproved(hooks) {
     const body = gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
     decisionsSent()
         .then(() => api.fetch('/api/gather/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
-        .then(res => api.answered(res, 'The server did not answer.'))
+        .then(res => (res.status !== 400 ? api.answered(res, 'The server did not answer.')
+            : res.clone().json().then(reply => {
+                if (reply && reply.folder_gone) g.folderGone.add(gathering.id);
+            }, () => null).then(() => api.answered(res, 'The server did not answer.'))))
         .then(answer => {
             g.results.set(gathering.id, resultsOf(answer, names));
             if (shown()) hooks.said('', { act });
@@ -86,6 +91,52 @@ function importApproved(hooks) {
             drawImport(hooks);
             hooks.reread();
         });
+}
+
+/** Choose the folder: the gathering shown pointed at the folder typed or picked; one choice sent at a time. */
+function pointAt(hooks, folder) {
+    const g = state.gather;
+    const gathering = g.gathering.id;
+    if (!folder) {
+        hooks.said('Choose the folder where the event folder is now.', { problem: true });
+        return;
+    }
+    if (g.pointing) {
+        hooks.said('The folder chosen is being sent: wait for it.', { problem: true });
+        return;
+    }
+    const act = hooks.act();
+    g.pointing = true;
+    hooks.said('Choosing the folder...', { act });
+    api.fetch('/api/gather/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gathering, folder }) })
+        .then(res => api.answered(res, 'The server did not answer.'))
+        .then(answer => {
+            g.folderGone.delete(gathering);
+            if (g.id !== gathering) return;
+            g.chooser = null;
+            hooks.said(`The gathering's folder is ${answer.gathering.folder_name || answer.gathering.folder} now: import again.`, { act });
+            hooks.reread();
+        }, err => {
+            if (g.id === gathering) hooks.said(failureSaid(err, 'The server did not answer: the folder may not be chosen.'), { problem: true });
+        })
+        .finally(() => { g.pointing = false; });
+}
+
+/** Choose the folder, shown while the gathering's import found its event folder gone: drawn once while it is shown. */
+function chooseFolder(hooks) {
+    const g = state.gather;
+    const gathering = g.gathering.id;
+    if (!g.folderGone.has(gathering)) return null;
+    if (!g.chooser || g.chooser.gathering !== gathering) {
+        const chooser = folderChooser({ listId: 'gather-choose-folders', value: '', label: 'The event folder where it is now',
+            shown: () => g.id === gathering, said: text => hooks.said(text, { problem: true }) });
+        const choose = buildElement('button', { className: 'btn btn-secondary gather-choose', text: 'Choose the folder', attrs: { type: 'button' } });
+        choose.addEventListener('click', () => pointAt(hooks, chooser.input.value.trim()));
+        g.chooser = { gathering, row: buildElement('div', { className: 'gather-choose-folder' }, [
+            buildElement('p', { text: 'The event folder is not where it was. Choose the folder where it is now, then import again.' }),
+            chooser.row, choose]) };
+    }
+    return g.chooser.row;
 }
 
 function suggestionRow(suggestion, hooks) {
@@ -126,7 +177,7 @@ export function drawImport(hooks) {
     const others = open ? approved - open.approved : 0;
     const spans = others > 0 ? ` ${others.toLocaleString()} of them ${others === 1 ? 'is' : 'are'} of other months than ${open.said}: Import takes every month's approved.` : '';
     replaceContent(g.parts.importing, button, buildElement('span', { className: 'gather-muted gather-into', text: ` ${into}${spans}` }),
-        g.suggestionsProblem ? buildElement('p', { className: 'gather-problem', text: g.suggestionsProblem }) : null,
+        chooseFolder(hooks), g.suggestionsProblem ? buildElement('p', { className: 'gather-problem', text: g.suggestionsProblem }) : null,
         suggestions.length ? buildElement('h3', { text: 'Out of the window: suggested folders' }) : null,
         suggestions.length ? buildElement('ul', { className: 'gather-suggestions' }, suggestions.map(each => suggestionRow(each, hooks))) : null);
 }
