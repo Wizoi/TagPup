@@ -301,9 +301,26 @@ def _month_runs(rows):
     """[{"month": "YYYY-MM", "count"}] of (photo id, the first seven characters of its `taken`) rows, in their order: one
     entry for each run of photos of one month (month_of). The rows are a list in an order by Date Taken, so each month is
     one run and the counts are the list's own, summing to its length: what the date strip jumps by, landing a month at the
-    sum of the counts before it (docs/plans/timeline-scrubber.md)."""
-    return [{"month": month_of(key), "count": sum(1 for _row in run)}
-            for key, run in itertools.groupby(rows, key=lambda row: row[1])]
+    sum of the counts before it (docs/plans/timeline-scrubber.md). A run whose text names no month (a bare year, dashes)
+    is counted in the run before it, or in the one after it when it is first: the reply never names a None month, and the
+    months still sum to the rows, so every offset is right."""
+    runs = []
+    unread = 0
+    for key, run in itertools.groupby(rows, key=lambda row: row[1]):
+        count = sum(1 for _row in run)
+        month = month_of(key)
+        if month is None:
+            if runs:
+                runs[-1]["count"] += count
+            else:
+                unread += count
+        elif runs and runs[-1]["month"] == month:
+            runs[-1]["count"] += count + unread
+            unread = 0
+        else:
+            runs.append({"month": month, "count": count + unread})
+            unread = 0
+    return runs
 
 
 #: The photos a source holds, for the statements that read them: `from_` and `where` (the photos table is `p`),
@@ -761,11 +778,12 @@ def all_ids(conn, source, cap, order=TAKEN):
     return _ids_of(conn, scope, cap, order)[:2]
 
 
-def _ids_of(conn, scope, cap, order):
+def _ids_of(conn, scope, cap, order, with_months=False):
     """(ids, total, months, undated): all_ids of a source's Scope, and in the two orders by Date Taken the months of the ids
     listed, in their order (_month_runs), and how many of them are undated (after every dated); `[]` and 0 in another
-    order. The months are read beside the ids in the dated statement, so they are of the list itself: a viewer's, the one
-    kind's, a cut list's of the ids it holds (docs/plans/timeline-scrubber.md)."""
+    order, and unless `with_months` (view_ids alone: all_ids' other callers keep the statement of ids alone). The months
+    are read beside the ids in the dated statement, so they are of the list itself: a viewer's, the one kind's, a cut
+    list's of the ids it holds (docs/plans/timeline-scrubber.md)."""
     months, undated = [], 0
     if order in _KEYED:
         key, index, nullable = _KEYED[order]
@@ -786,10 +804,12 @@ def _ids_of(conn, scope, cap, order):
     else:
         way = " DESC" if order == TAKEN_DESC else ""
         dated = conn.execute(
-            "SELECT p.id, substr(p.taken, 1, 7) FROM %s WHERE (%s) AND p.taken IS NOT NULL ORDER BY p.taken%s, p.id%s LIMIT ?"
-            % (scope.from_, scope.where, way, way), list(scope.params) + [cap + 1]).fetchall()
-        ids = [photo_id for photo_id, _month in dated]
-        months = _month_runs(dated[:cap])
+            "SELECT p.id%s FROM %s WHERE (%s) AND p.taken IS NOT NULL ORDER BY p.taken%s, p.id%s LIMIT ?"
+            % (", substr(p.taken, 1, 7)" if with_months else "", scope.from_, scope.where, way, way),
+            list(scope.params) + [cap + 1]).fetchall()
+        ids = [row[0] for row in dated]
+        if with_months:
+            months = _month_runs(dated[:cap])
         if len(ids) <= cap and not scope.dated:
             ids += [photo_id for (photo_id,) in conn.execute(
                 "SELECT p.id FROM %s WHERE (%s) AND p.taken IS NULL ORDER BY p.id%s LIMIT ?" % (scope.from_, scope.where, way),
@@ -825,7 +845,7 @@ def view_ids(conn, source, cap, order=TAKEN):
     scope = _of_kind(whole, source.only)
     if scope is None:
         return [], 0, [], 0, [], 0
-    ids, total, months, undated = _ids_of(conn, scope, cap, order)
+    ids, total, months, undated = _ids_of(conn, scope, cap, order, with_months=True)
     videos = [photo_id for (photo_id,) in conn.execute(
         "SELECT p.id FROM %s WHERE (%s) AND p.kind = ? ORDER BY p.id" % (scope.from_, scope.where),
         list(scope.params) + [VIDEO])]

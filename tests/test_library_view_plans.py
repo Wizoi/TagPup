@@ -110,6 +110,12 @@ class Plans(unittest.TestCase):
                         self.assertIn("COVERING INDEX idx_photos_taken", "\n".join(dated[0]))
                         self.assertNotIn("TEMP B-TREE", "\n".join(dated[0]))
 
+    def test_the_other_callers_of_the_id_list_do_not_read_the_months(self):
+        """Select all over All photos and a collection's cover read the ids alone: no `substr(p.taken, 1, 7)` beside them."""
+        for order in (store.TAKEN, store.TAKEN_DESC):
+            found = self.plan_of(lambda conn: store.all_ids(conn, store.Source(store.ALL), 200000, order))
+            self.assertFalse([statement for statement, _lines in found if "substr(" in statement])
+
     def test_a_window_across_the_years_seeks_each_years_range_of_the_date_index(self):
         """On This Day's window (store.DAY, docs/plans/on-this-day.md): its years read from idx_photos_year, then one range of
         idx_photos_taken a year, each sought (MULTI-INDEX OR), never the date index walked from the first year's range to

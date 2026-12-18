@@ -432,6 +432,18 @@ class JumpingByDate(Views):
         self.assertEqual(([("2024-06", 7)], 0), self.strip(self.ids(kind="month", value="2024-06")))
         self.assertEqual(([("2024-05", 5), ("2023-01", 1)], 0), self.strip(self.ids(kind="keyword", value="Trips")))
 
+    def test_a_date_naming_no_month_is_counted_in_the_run_beside_it_and_the_months_still_sum_to_the_ids(self):
+        """A bare year (an XMP date passes through as written) or a date written with dashes names no month: its run is
+        counted in the run before it, the first one in the run after it, and no month of the reply is None."""
+        self.vl.photo("Misc", "bare year.jpg", "2019")
+        self.vl.photo("Misc", "dashes.jpg", "2024-06-01")   # sorts between 2023 and 2024:05
+        for order, wanted in (("taken", [("2023-01", 3), ("2024-05", 5), ("2024-06", 7)]),
+                              ("taken-desc", [("2024-06", 7), ("2024-05", 6), ("2023-01", 2)])):
+            with self.subTest(order=order):
+                reply = self.ids(kind="all", order=order)
+                self.assertEqual((wanted, 2), ([(month["month"], month["count"]) for month in reply["months"]], reply["undated"]))
+                self.assertEqual(len(reply["ids"]), sum(month["count"] for month in reply["months"]) + reply["undated"])
+
     def test_a_jump_lands_on_the_first_photo_of_its_month(self):
         for order, newest in (("taken", False), ("taken-desc", True)):
             with self.subTest(order=order):

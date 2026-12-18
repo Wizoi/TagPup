@@ -124,11 +124,23 @@ describe("the date strip: a view's months on the grid's edge, a jump to one", ()
     assert.ok(asked.flat().includes(stoppedAt + 1), "the photos of the month it stopped at");
   });
 
-  test("another order, a view of one month, and a folder read from the disk have no strip", async (t) => {
+  test("another order and a view of one month have no strip", async (t) => {
     const ctx = await view(t, "?view=all&order=name");
     assert.equal(ctx.rail.classList.contains("hidden"), true, "by name: the server sends no months");
     const one = await view(t, "?view=month&value=2020-06", idsReply({ months: 1, undated: 0 }));
     assert.equal(one.rail.classList.contains("hidden"), true, "a view of one month: nowhere to jump");
+  });
+
+  test("a view closed onto a folder read from the disk takes its strip down", async (t) => {
+    const ctx = await view(t);
+    assert.equal(ctx.rail.classList.contains("hidden"), false, "All photos has its strip");
+    // The Folders tab opens a folder the library holds nothing in from the disk (navigator.js openFromDisk).
+    ctx.module("library-view.js").closeViewOntoFolder("D:\\Elsewhere\\Scans");
+    await ctx.settle(50);
+    assert.equal(ctx.state.library, null, "the view is closed");
+    assert.notEqual(ctx.state.scannedFolder, null, "the folder is read from the disk");
+    assert.equal(ctx.rail.classList.contains("hidden"), true, "no strip for a folder of the disk");
+    assert.equal(years(ctx).length, 0, "no year drawn");
   });
 
   test("a view replaced while its ids load leaves the strip of the one shown; deleted photos take their month down", async (t) => {
