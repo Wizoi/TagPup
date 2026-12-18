@@ -19,9 +19,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import corpus  # noqa: E402
 import photo_rows  # noqa: E402
-from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 from test_file_journal import write_outside  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
@@ -29,8 +27,7 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.files import field_values, holding, names, shares  # noqa: E402
 from tagpup.services import gather_import  # noqa: E402
-from tagpup.services import settings  # noqa: E402
-from tagpup.store import gather, gather_imports, photo_fingerprints, photos  # noqa: E402
+from tagpup.store import gather, gather_imports, photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
@@ -111,42 +108,8 @@ class AGathering(unittest.TestCase):
 
 class APhotoAndAVideoLandInTheEventFolder(AGathering):
 
-    def test_each_lands_with_its_tags_caption_and_provenance(self):
-        photo = self.take_in(self.sent_photo("IMG_0412.jpg", title="Boats at noon"))
-        clip_path = corpus.clip(os.path.join(self.sources, "VID_0007.mp4"), [
-            "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "1",
-            "-pix_fmt", "yuv420p"], TOOLS.ffmpeg)
-        clip = self.take_in(clip_path)
-        self.approve(photo, ["Trips/Harbour", "People/Wren Ashby"], "The boats coming in")
-        self.approve(clip, ["Trips/Harbour"], "Waves")
-
-        result = self.import_now()
-
-        self.assertEqual(2, result.changed, result)
-        self.assertEqual(["IMG_0412.jpg", "VID_0007.mp4"], self.in_folder())
-        # The video's caption is said, not written: TagPup writes no video's caption.
-        self.assertEqual([("candidate %d" % clip, gather_import.CAPTION_OF_A_CLIP)], result.skipped)
-        photo_path, clip_target = (os.path.join(self.folder, name) for name in self.in_folder())
-        photo_read, clip_read = photo_rows.read_whole([photo_path, clip_target])
-        self.assertEqual(["People/Wren Ashby", "Trips/Harbour"], sorted(photo_read["tags"]))
-        self.assertEqual("The boats coming in", core_fields.caption_of(photo_read["raw_metadata"]))
-        self.assertEqual("IMG_0412.jpg", preserved(photo_path))
-        self.assertEqual(["Trips/Harbour"], clip_read["tags"])
-        self.assertEqual("VID_0007.mp4", preserved(clip_target))
-        for candidate_id in (photo, clip):
-            status, photo_id, _held = self.candidate(candidate_id)
-            self.assertEqual(gather.IMPORTED, status)
-            self.assertEqual(result.details["imported"][candidate_id], photo_id)
-            senders = gather.read(self.gather_path, lambda conn, photo_id=photo_id: gather_imports.provenance_of(
-                conn, self.vl.library.file_key, photo_id))
-            self.assertEqual([(self.sender, "drop", os.path.basename(photos.path_and_kind(
-                self.vl.conn, photo_id)[0]), 1)], senders)
-        # The rows are the library's, and the index owes each its vector (and the photo its look for faces).
-        on_disk = {paths.key(path): (path,) + shares.known_stamp(path) for path in (photo_path, clip_target)}
-        owed = photo_fingerprints.owed(self.vl.conn, settings.photo_key_on(self.vl.conn), None, on_disk)
-        self.assertEqual(set(result.details["imported"].values()), set(owed))
-        self.assertEqual([], self.held(), "an imported file is taken out of holding")
-        self.assertEqual(0, self.import_now().changed, "a second import finds nothing approved")
+    # A photo and a video landing with their tags, caption, sent name and provenance, the index owing each
+    # its vector: the guest's whole journey, tests/test_an_event_gathered_from_every_source.py (I42).
 
     def test_a_caption_on_a_photo_with_no_title_is_said_and_kept(self):
         photo = self.take_in(self.sent_photo("IMG_0500.jpg"))
