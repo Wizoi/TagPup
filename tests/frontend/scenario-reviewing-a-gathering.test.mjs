@@ -485,6 +485,33 @@ describe("reviewing a gathering on the desktop", () => {
     assert.deepEqual([...ctx.document.querySelectorAll(".gather-selected")].map((c) => c.dataset.candidate), ["7", "8"]);
   });
 
+  test("an event's afternoon offered to another folder is imported into it alone, once however often pressed", async (t) => {
+    const ids = [21, 22, 23, 24, 25, 26, 27, 28];
+    const rows = [candidate(1, { status: "approved" }), ...ids.map((id) => candidate(id, { status: "approved", out_of_window: true }))];
+    const suggestion = { first: "2026-11-23T13:00:00Z", last: "2026-11-23T14:45:00Z", candidates: ids, photos: 8, videos: 0, people: 1,
+      folder: "D:\\Pictures\\Pier Walk", folder_name: "Pier Walk", sentence: "Nov 23, 1:00 to 2:45 PM: 8 photos, from 1 person. Add to Pier Walk?",
+      new_name: null, parent: null };
+    const g = { folder_name: "Harbour Day", rows, suggestions: [suggestion] };
+    const server = gatherServer({ 1: g });
+    server.first(/\/api\/gather\/import$/, () => {
+      rows.slice(1).forEach((row) => { row.status = "imported"; });
+      g.suggestions = [];
+      return { success: true, changed: 8, imported: Object.fromEntries(ids.map((id) => [id, id + 100])), not_imported: [], files_written: 8, skipped: [], errors: [], indexing: true };
+    });
+    const ctx = await gatherPage(t, server);
+    const row = () => ctx.document.querySelector(".gather-suggestion");
+    const into = row().querySelector(".gather-into-folder");
+    assert.equal(into.textContent, "Import into Pier Walk");
+    click(ctx.window, into);
+    click(ctx.window, into);
+    assert.equal(ctx.said(), "An import is under way: wait for it to finish.");
+    await flush(ctx.window, 16);
+    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/import")).map((c) => c.body),
+      [{ id: 1, folder: "D:\\Pictures\\Pier Walk", candidates: ids }], "the cluster alone, into its folder; two presses send one");
+    assert.match(ctx.document.querySelector(".gather-results").textContent, /^Imported 8\./);
+    assert.equal(row(), null, "the suggestions read again: the afternoon is filed");
+  });
+
   test("Create folder makes the suggested folder and files its cluster, once however often pressed; one made elsewhere is imported into", async (t) => {
     const ids = [9, 10, 11, 12, 13, 14, 15, 16];
     const rows = ids.map((id) => candidate(id, { status: "approved", out_of_window: true }));
@@ -513,7 +540,7 @@ describe("reviewing a gathering on the desktop", () => {
     await flush(ctx.window, 12);
     assert.deepEqual(posts(), [{ id: 1, folder: "D:\\Pictures", new_folder: "2026-08-15", candidates: ids }], "two presses send one");
     assert.equal(ctx.said(), NEW_FOLDER.taken.reply.error);
-    const into = row().querySelector(".gather-into-made");
+    const into = row().querySelector(".gather-into-folder");
     assert.equal(into.textContent, "Import into 2026-08-15", "the folder there, from another tab, offered");
     click(ctx.window, into);
     await flush(ctx.window, 16);

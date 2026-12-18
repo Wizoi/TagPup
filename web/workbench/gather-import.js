@@ -13,7 +13,8 @@
  *
  * The out-of-window shots are offered as suggested folders, each the server's sentence: Select these selects its
  * candidates in the queue (to approve, reject or look at); a backfill (a gathering of no folder) picks the folder it
- * imports into from them.
+ * imports into from them; an event's gathering files a cluster offered to another folder into it alone (Import into
+ * it, the cluster's approved, as Create folder's).
  *
  * A suggested new folder offers Create folder: its name (the server's, its day) and where it is made (the server's
  * place, or one chosen) editable, and one press makes the folder, adds it to the library and imports that cluster's
@@ -108,6 +109,14 @@ function importApproved(hooks, cluster = null) {
         });
 }
 
+/** Import into `folder`: the suggestion's cluster alone, its approved, filed there (a folder offered, or one made). */
+function importInto(suggestion, folder, hooks) {
+    const key = `${state.gather.gathering.id}:${suggestion.candidates[0]}`;
+    const into = buildElement('button', { className: 'btn btn-secondary gather-into-folder', text: `Import into ${baseName(folder)}`, attrs: { type: 'button' } });
+    into.addEventListener('click', () => importApproved(hooks, { key, body: { folder, candidates: suggestion.candidates } }));
+    return into;
+}
+
 /** Create folder of a suggested new folder, or Import into the folder made for it: drawn once a suggestion, kept. */
 function createFolder(suggestion, hooks) {
     const g = state.gather;
@@ -122,11 +131,7 @@ function createFolder(suggestion, hooks) {
     const { name, chooser } = g.newFolders.get(key);
     const made = g.made.get(key);
     const candidates = suggestion.candidates;
-    if (made) {
-        const into = buildElement('button', { className: 'btn btn-secondary gather-into-made', text: `Import into ${baseName(made)}`, attrs: { type: 'button' } });
-        into.addEventListener('click', () => importApproved(hooks, { key, body: { folder: made, candidates } }));
-        return into;
-    }
+    if (made) return importInto(suggestion, made, hooks);
     const create = buildElement('button', { className: 'btn btn-secondary gather-create-folder', text: 'Create folder', attrs: { type: 'button' } });
     create.addEventListener('click', () => {
         const folder = chooser.input.value.trim();
@@ -201,7 +206,8 @@ function suggestionRow(suggestion, hooks) {
             drawImport(hooks);
         });
     }
-    const make = suggestion.folder ? null : createFolder(suggestion, hooks);
+    const make = !suggestion.folder ? createFolder(suggestion, hooks)
+        : g.gathering.folder ? importInto(suggestion, suggestion.folder, hooks) : null;
     return buildElement('li', { className: 'gather-suggestion' }, [buildElement('span', { text: suggestion.sentence }), select, pick, make]);
 }
 
