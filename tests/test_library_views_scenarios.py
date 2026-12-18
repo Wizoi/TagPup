@@ -30,6 +30,9 @@ person and a month among the sources; TheOrder's dated-then-undated order), and 
           counter (tagpup.web.tagpup_routes.FolderCache), which the indexer's rows move; scan_stamp reading no
           counter fails a_folder_the_queue_indexed_has_no_cached_scan_whoever_queued_it.
 
+V57: the date strip's months are the runs of the listed ids' months, in the list's order, beside how many are undated
+(JumpingByDate, docs/plans/timeline-scrubber.md).
+
 Photos are rows as the indexer records them (tests/view_library.py); fictional names only.
 """
 import datetime
@@ -370,6 +373,107 @@ class AViewCountsItsClips(Views):
         self.clips.add(late)
         self.assertEqual((3, 4), self.counted(self.ids(kind="all")), "the index added a clip: the next read counts it")
         self.assertIn(late, self.ids(kind="all")["videos"])
+
+
+class JumpingByDate(Views):
+    """V57 (docs/plans/timeline-scrubber.md): the owner drags the date strip on the grid's edge to a month. The reply of the id
+    list says, in the two Date Taken orders, the months of the listed ids in the list's own order -- one entry for each run of
+    photos of one month -- and how many of them are undated: the page lands a month at the sum of the counts before it, into
+    the list it holds, and the undated after them. Equal dates on both sides of a month's edge, inside a window of cards; the
+    undated last either way; the Videos filter; a viewer's withheld photos; a cut list. New: on the code before it the reply
+    has no `months` and every test here fails."""
+
+    def setUp(self):
+        super().setUp()
+        self.vl.tree("Private")
+        photo = self.vl.photo
+        self.january = photo("Coast", "new year.jpg", "2023:01:01 00:00:00", tags=["Trips/Coast"])
+        # Five photos in the last second of May and five in the first of June, added in turn, so that the month's edge is
+        # between equal dates and inside a window of five cards whichever way the list runs.
+        self.may, self.june = [], []
+        for number in range(5):
+            self.may.append(photo("Coast", "may %d.jpg" % number, "2024:05:31 23:59:59", tags=["Trips/Coast"]))
+            self.june.append(photo("Lake", "june %d.jpg" % number, "2024:06:01 00:00:00"))
+        self.clip = photo("Lake", "Swim.mov", fields={"QuickTime:CreateDate": "2024:06:15 12:00:00"})
+        self.private = photo("Lake", "diary.jpg", "2024:06:20 10:00:00", tags=["Private"])
+        self.june += [self.clip, self.private]
+        self.undated = [photo("Misc", "u1.jpg"), self.vl.unread("Misc", "never read.jpg")]
+
+    def runs(self, ids):
+        """([{"month", "count"}] of each run of one month in `ids`, how many are undated), read from the rows by the test."""
+        taken = dict(self.vl.rows("SELECT id, taken FROM photos"))
+        months, undated = [], 0
+        for photo_id in ids:
+            if taken[photo_id] is None:
+                undated += 1
+            elif months and months[-1]["month"] == taken[photo_id][:7].replace(":", "-"):
+                months[-1]["count"] += 1
+            else:
+                months.append({"month": taken[photo_id][:7].replace(":", "-"), "count": 1})
+        return months, undated
+
+    def strip(self, reply):
+        """(months, undated) of a reply, after checking them against its own list."""
+        self.assertEqual(self.runs(reply["ids"]), (reply["months"], reply["undated"]), "the runs of the list itself")
+        self.assertEqual(len(reply["ids"]), sum(month["count"] for month in reply["months"]) + reply["undated"])
+        return [(month["month"], month["count"]) for month in reply["months"]], reply["undated"]
+
+    def test_a_month_is_its_run_of_the_list_either_way_in_every_view_and_the_undated_come_last(self):
+        sources = (dict(kind="all"), dict(kind="keyword", value="Trips"), dict(kind="year", value="2024"),
+                   dict(kind="month", value="2024-06"), dict(kind="folder", folder=self.vl.pictures, recursive="1"),
+                   dict(kind="folder", folder=os.path.join(self.vl.pictures, "Lake")))
+        for query in sources:
+            for order in ("taken", "taken-desc"):
+                with self.subTest(query=query, order=order):
+                    self.strip(self.ids(order=order, **query))
+        oldest = [("2023-01", 1), ("2024-05", 5), ("2024-06", 7)]
+        self.assertEqual((oldest, 2), self.strip(self.ids(kind="all", order="taken")))
+        self.assertEqual((oldest[::-1], 2), self.strip(self.ids(kind="all")), "newest first: the runs in the list's order")
+        self.assertEqual(([("2024-06", 7)], 0), self.strip(self.ids(kind="month", value="2024-06")))
+        self.assertEqual(([("2024-05", 5), ("2023-01", 1)], 0), self.strip(self.ids(kind="keyword", value="Trips")))
+
+    def test_a_jump_lands_on_the_first_photo_of_its_month(self):
+        for order, newest in (("taken", False), ("taken-desc", True)):
+            with self.subTest(order=order):
+                reply = self.ids(kind="all", order=order)
+                at, landed = 0, {}
+                for month in reply["months"]:
+                    # The page asks the cards of the window it lands in, which starts where the month starts.
+                    window = [card["id"] for card in self.cards(reply["ids"][at:at + WINDOW])]
+                    landed[month["month"]] = window[:month["count"]]
+                    at += month["count"]
+                self.assertEqual(sorted(self.may, reverse=newest), landed["2024-05"], "May's equal dates, by id, whole")
+                self.assertEqual(sorted(self.june[:5], reverse=newest) if not newest else
+                                 [self.private, self.clip] + sorted(self.june[:5], reverse=True)[:3], landed["2024-06"])
+                self.assertEqual([self.january], landed["2023-01"])
+                self.assertEqual(sorted(self.undated, reverse=newest), reply["ids"][at:], "No date: after every dated")
+
+    def test_another_order_has_no_strip(self):
+        for order in ("name", "name-desc", "caption", "caption-desc", "size", "size-desc"):
+            with self.subTest(order=order):
+                reply = self.ids(kind="all", order=order)
+                self.assertEqual(([], 0), (reply["months"], reply["undated"]))
+
+    def test_the_videos_filter_and_a_viewer_count_their_own_list(self):
+        self.assertEqual(([("2024-06", 1)], 0), self.strip(self.ids(kind="all", media="video")))
+        self.assertEqual(([("2024-06", 6), ("2024-05", 5), ("2023-01", 1)], 2), self.strip(self.ids(kind="all", media="photo")))
+        # A viewer at the remote door is not shown the photos of the hidden tag, nor a row never read (V43): nor are they
+        # counted in a month or among the undated.
+        seen = library_view.ids(self.vl.library, "all", withheld="Private")
+        self.assertEqual(set(), {self.private, self.undated[1]} & set(seen["ids"]))
+        self.assertEqual(([("2024-06", 6), ("2024-05", 5), ("2023-01", 1)], 1), self.strip(seen))
+
+    def test_a_cut_list_counts_the_ids_sent_and_a_photo_dated_afterwards_is_in_the_next_read(self):
+        for cap, wanted in ((8, ([("2023-01", 1), ("2024-05", 5), ("2024-06", 2)], 0)),
+                            (14, ([("2023-01", 1), ("2024-05", 5), ("2024-06", 7)], 1))):
+            with self.subTest(cap=cap):
+                with mock.patch.object(library_view, "MAX_IDS", cap):
+                    cut = self.ids(kind="all", order="taken")
+                self.assertEqual((cap, 15, False), (len(cut["ids"]), cut["total"], cut["complete"]))
+                self.assertEqual(wanted, self.strip(cut))
+        self.vl.photo("Misc", "u1.jpg", "2025:02:03 10:00:00")   # the undated photo read again, dated now
+        self.assertEqual(([("2025-02", 1), ("2024-06", 7), ("2024-05", 5), ("2023-01", 1)], 1),
+                         self.strip(self.ids(kind="all")))
 
 
 class AViewReadAgainKeepsItsTitles(Views):
