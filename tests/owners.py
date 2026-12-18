@@ -708,7 +708,7 @@ _SCENARIO_FILES = {
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
-    "V57": "test_library_views_scenarios scenario-jumping-by-date",
+    "V57": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

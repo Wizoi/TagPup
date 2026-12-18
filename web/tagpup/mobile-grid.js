@@ -22,6 +22,7 @@ import {
     loadLibraryIds, mediaLabel, newLibrary, orderLabel, staleText, viewCountSaid, viewHeading
 } from './library-source.js';
 import { createVGrid } from './vgrid.js';
+import { createDateStrip } from './date-strip.js';
 import { faceMark } from './face-mark.js';
 import { state } from './mobile-state.js';
 import { openScreen, replacePlace, samePlace } from './mobile-screens.js';
@@ -39,9 +40,14 @@ const HOST = {
     dropped: () => {},
 };
 
+/** The date strip on the Grid's right edge follows the view held (date-strip.js): its months, or none. */
+function followStrip() {
+    if (state.dateStrip) state.dateStrip.follow();
+}
+
 /**
  * The count line, and the problem with Try again when the ids or a window's cards could not be read; and what the read says
- * to the filter (mobile-filter.js). Marks that find none count "0 photos", the filter's words under it; any other view that
+ * to the filter (mobile-filter.js); and the date strip. Marks that find none count "0 photos", the filter's words under it; any other view that
  * holds none says why.
  */
 function drawStatus() {
@@ -54,6 +60,7 @@ function drawStatus() {
     byId('grid-problem-text').textContent = lib.status === 'error' ? `Could not load photos. ${lib.message}`.trim()
         : 'Could not load photos.';
     byId('grid-problem').classList.toggle('hidden', !failed);
+    followStrip();
 }
 
 /** Read the view's photos afresh, from the top: what was held for another view, or for this one, is let go. */
@@ -93,6 +100,7 @@ export function showGrid() {
 export function forgetGrid() {
     destroyLibrary(state.photos);
     state.photos = null;
+    followStrip();
 }
 
 /** Try again: the ids when they could not be read, else the cards that could not. */
@@ -167,4 +175,9 @@ export function wireGrid() {
         openScreen('photo', { id: Number(card.dataset.id), at: Number(card.dataset.at) });
     });
     byId('grid-retry').addEventListener('click', tryAgain);
+    // A view's months on the Grid's right edge, a drag jumps to one (docs/plans/timeline-scrubber.md): the Grid's own grid.
+    state.dateStrip = createDateStrip({
+        rail: byId('date-strip'), scroller: document.querySelector('[data-screen="grid"]'), grid: () => state.grid,
+        lib: () => state.photos,
+    });
 }

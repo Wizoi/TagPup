@@ -12,12 +12,15 @@
  *   two quick taps, and Back is the grid where it was left, its ids not asked again.
  * - The ids or a window's cards that could not be read say "Could not load photos" with a Try again that works; an empty
  *   view says why.
+ * - V57: by Date Taken, the date strip on the Grid's right edge holds the view's months (the server's runs of its ids): a
+ *   drag lands the month under the finger at the sum of the counts before it, a bubble naming it while the finger is down;
+ *   another order, or Browse, has none (web/tagpup/date-strip.js; docs/plans/timeline-scrubber.md).
  *
  * Names hold spaces and apostrophes, as the live libraries' do. Every name here is made up.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, click, closeAllApps, testClock } from "./harness.mjs";
+import { loadApp, FakeServer, click, closeAllApps, frame, testClock } from "./harness.mjs";
 import { PHONE_PAGE, el, shown, pageState, settle, phoneLayout, pill, tab, loadOnLibrary } from "./phone-page.mjs";
 
 beforeEach((t) => testClock(t));   // the page's timers run when a test advances them
@@ -40,24 +43,26 @@ async function back(ctx) {
 }
 
 /** A view's ids, by the order and the media the request names (in its address, or a search's in its body). */
-function idsOf(url, body, { count = VIEW, videos = [] } = {}) {
+function idsOf(url, body, { count = VIEW, videos = [], months = null } = {}) {
   const descending = /order=name-desc/.test(url) || (body && body.order) === "name-desc";
   const ids = Array.from({ length: count }, (_, i) => (descending ? 100000 + i : i + 1));
   if (/media=video/.test(url) || (body && body.media) === "video") return { ids: videos, total: videos.length, of: count, videos };
-  return { ids, total: ids.length, of: count, videos };
+  // By Date Taken (newest first when no order is named) the server's runs of the list's months, the undated after them.
+  const dated = !/order=(name|caption|size)/.test(url) && !/^(name|caption|size)/.test((body && body.order) || "");
+  return { ids, total: ids.length, of: count, videos, ...(months ? { months: dated ? months : [], undated: 0 } : {}) };
 }
 
 /**
  * The page on a library whose keyword holds `count` photos, opened at Browse, the Grid's section given a phone's layout
  * (jsdom has none): 3 columns, 600 px of view. `cardsReply(ids)` answers the cards; `hold` keeps each reply until released.
  */
-async function phone(t, { count = VIEW, videos = [], cardsReply, hold = false } = {}) {
+async function phone(t, { count = VIEW, videos = [], cardsReply, hold = false, months = null } = {}) {
   const asked = [];
   const held = [];
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/library/navigator?section=keywords", KEYWORDS)
-    .on("/api/library/ids", (url, body) => idsOf(url, body, { count, videos }))
+    .on("/api/library/ids", (url, body) => idsOf(url, body, { count, videos, months }))
     .on("/api/library/cards", (url) => {
       const ids = decodeURIComponent((url.match(/ids=([^&]+)/) || [])[1] || "").split(",").map(Number);
       asked.push(ids);
@@ -278,6 +283,47 @@ describe("looking through a view's photos on the phone", () => {
     await settle(ctx, 100);
     assert.ok(el(ctx, "grid-problem").classList.contains("hidden"));
     assert.equal(names(ctx).length, 3);
+  });
+
+  test("V57: the date strip on the Grid's edge: a drag lands the month under the finger; another order and Browse have none", async (t) => {
+    // 40,000 photos in 80 months of 500, newest first: 2025-12 down to 2019-05.
+    const months = Array.from({ length: 80 }, (_, i) => {
+      const n = 2025 * 12 + 11 - i;
+      return { month: `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`, count: 500 };
+    });
+    const ctx = await phone(t, { months });
+    await openEvents(ctx);
+    const rail = el(ctx, "date-strip");
+    assert.equal(rail.classList.contains("hidden"), false, "the strip beside the Grid");
+    const marks = rail.querySelector(".date-strip-marks");
+    marks.getBoundingClientRect = () => ({ top: 0, height: 700, bottom: 700, left: 366, right: 390, width: 24 });
+    pageState(ctx).dateStrip.follow();
+    const years = [...rail.querySelectorAll(".date-strip-year")].map((each) => each.textContent);
+    assert.deepEqual(years, ["2025", "2024", "2023", "2022", "2021", "2020", "2019"]);
+    const touch = (type, y) => {
+      const event = new ctx.window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { clientY: y, pointerId: 7, button: 0 });
+      rail.dispatchEvent(event);
+    };
+    // A finger down a quarter of the rail: index 10,000, the 21st month newest first (2024-04), which starts at 10,000.
+    touch("pointerdown", 175);
+    touch("pointermove", 175.01);
+    const bubble = rail.querySelector(".date-strip-bubble");
+    assert.equal(bubble.classList.contains("hidden"), false);
+    assert.equal(bubble.textContent, "April 2024");
+    await frame(ctx.window);
+    touch("pointerup", 175.01);
+    assert.equal(bubble.classList.contains("hidden"), true, "the bubble goes with the finger");
+    assert.ok(ctx.here.scrollTop > 0, "the grid jumped");
+    await settle(ctx, 400);
+    assert.ok(ctx.asked.at(-1).includes(10001), "the cards of the month landed on are asked");
+    assert.equal(rail.getAttribute("aria-valuetext"), "April 2024");
+
+    await choose(ctx, "grid-order", "name");
+    assert.equal(rail.classList.contains("hidden"), true, "by name: no strip");
+    await back(ctx);
+    await back(ctx);
+    assert.equal(rail.classList.contains("hidden"), true, "Browse: the view let go, no strip");
   });
 
   test("an empty view says why and asks for no cards", async (t) => {
