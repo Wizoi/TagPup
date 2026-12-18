@@ -1,7 +1,7 @@
 """tagpup.services.faces: naming faces, and taking them out of identity work.
 
 Called directly on a temporary library. What the routes add -- parsing, and taking the
-faces a write removed off TagTuner's cached grids -- is in test_faces_page_server_api.py and
+faces a write removed off the Faces page's cached grids -- is in test_faces_page_server_api.py and
 test_identify_ignore_assign_restore_undo.py.
 """
 import json
@@ -157,7 +157,7 @@ class Automatching(FacesCase):
         super().setUp()
         self.wren, self.ada = vector(1), vector(2)
         self.asked = []
-        # The matrix TagTuner keeps is made of named faces; the names it offers are on
+        # The matrix the Faces page keeps is made of named faces; the names it offers are on
         # faces in the library, as here. Automatch names nobody whose name no face has.
         known = self.photo("known.jpg")
         self.face(known, name="Wren Halloway", embedding=self.wren)
@@ -254,7 +254,7 @@ class RemovingAFolder(FacesCase):
 
 
 class AFaceActionWhileAnotherProcessWrites(FacesCase):
-    """The CLI's index (another process) holds the library's write lock when the owner names or excludes a face in TagTuner.
+    """The CLI's index (another process) holds the library's write lock when the owner names or excludes a face in the Faces page.
     The action waits its turn and is run again, as every other write is (db.write_with_connection), rather than failing
     "database is locked"; its fingerprints are read inside its own transaction, so the cached grid is re-stamped with
     this write alone."""

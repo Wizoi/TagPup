@@ -130,7 +130,7 @@ class TheIndexRecordsAPhoto(WithALibrary):
         self.conn.execute("DELETE FROM tag_taxonomy WHERE tag = 'Trips/Coast/Harbour'")   # a node gone since
         self.conn.commit()
         self.assertEqual([], self.tags_of(one))
-        taxonomy.add_node(self.conn, "Trips/Coast/Harbour")   # TagTuner's New Tag, or the indexer's tree save
+        taxonomy.add_node(self.conn, "Trips/Coast/Harbour")   # the Faces page's New Tag, or the indexer's tree save
         self.conn.commit()
         self.assertEqual(["Trips/Coast/Harbour"], self.tags_of(one))
         self.agrees()
@@ -364,7 +364,7 @@ class TheTreeEdited(WithALibrary):
         self.agrees()
 
 
-class RenamingATagInTagTuner(TreeCase):
+class RenamingATagInFaces(TreeCase):
     """services.tags.rename: the tree first, then the photos' keywords, each its own transaction
     (the rewrite of the files is stood in for, as TreeCase does, by what the journaled write records of it).
     A photo holds a tag and its sibling: a tag beside its own parent is no tag a read or a write leaves

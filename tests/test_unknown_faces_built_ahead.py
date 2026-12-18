@@ -198,11 +198,11 @@ class UnknownFacesBuiltAhead(InStep):
         faces = self.faces_of("a", 5, group=100)
         ahead, _thread = self.ahead()
         self.assertTrue(self.ends.acquire(timeout=WAIT), "the build ahead never ended")
-        reply = self.tuner_post("faces/exclude", {"face_ids": faces[:2], "reason": "not a person", "bulk": True})
+        reply = self.faces_post("faces/exclude", {"face_ids": faces[:2], "reason": "not a person", "bulk": True})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertTrue(self.ends.acquire(timeout=WAIT), "an exclusion did not ask")    # in step: nothing built
         self.assertEqual(1, len(self.builds), "an exclusion, which the grid follows, built it again")
-        reply = self.tuner_post("faces/restore", {"face_ids": faces[:2]})
+        reply = self.faces_post("faces/restore", {"face_ids": faces[:2]})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertTrue(self.ends.acquire(timeout=WAIT), "a restore did not ask for the grid")
         self.assertEqual(["BuildAheadThread", "BuildAheadThread"], self.builds, "the restore was not built ahead")
@@ -225,7 +225,7 @@ class UnknownFacesBuiltAhead(InStep):
         self.ahead()
         self.assertTrue(self.read.wait(WAIT), "the build ahead never started")
         # The build has read the table; the owner names two faces before it caches what it read.
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": cluster[:2], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": cluster[:2], "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.go_on.set()
         self.assertTrue(self.done.wait(WAIT), "the build ahead never ended")
@@ -275,7 +275,7 @@ class UnknownFacesBuiltAhead(InStep):
 
     def test_ranking_reports_as_it_goes_so_a_stop_is_heard_in_it(self):
         named = self.faces_of("named", 1, group=300)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": named, "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": named, "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.faces_of("loose", 600)        # more than one block of 512 to rank, none of them a group
         said = []

@@ -1,4 +1,4 @@
-"""A TagPup or TagTuner app for a test: a home of its own, a library made in it, and
+"""A TagPup or the Faces page app for a test: a home of its own, a library made in it, and
 Flask's test client -- no server, no port, no sleeps (docs/ARCHITECTURE.md, phase 5).
 
     app, home = web_client.app_for(self)

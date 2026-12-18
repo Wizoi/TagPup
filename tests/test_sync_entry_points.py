@@ -114,7 +114,7 @@ class TheRoutes(Drifted, unittest.TestCase):
         app, home = web_client.app_for(self, runtime=runtime)
         client = app.test_client()
         library = Library(home.library("library.db"))
-        self.drift(os.path.join(home.root, "tuner"), library.path)
+        self.drift(os.path.join(home.root, "faces"), library.path)
         # The owner sets the regatta's folder as the library's root; folders made after it
         # are the ones offered.
         from tagpup.services import settings as settings_service
@@ -146,12 +146,12 @@ class TheRoutes(Drifted, unittest.TestCase):
 class AFolderIsChecked(Drifted, unittest.TestCase):
     """A folder is checked as the index routes check one (tagpup.core.validation), and one
     the library holds no photo under is refused with a message saying so: sync keeps
-    indexed folders in step; indexing a folder is TagTuner's Add Folder."""
+    indexed folders in step; indexing a folder is the Faces page's Add Folder."""
 
     def test_the_route_refuses_a_folder_that_is_no_full_path_or_holds_no_indexed_photo(self):
         app, home = web_client.app_for(self, runtime=Runtime())
         client = app.test_client()
-        self.drift(os.path.join(home.root, "tuner"), home.library("library.db"))
+        self.drift(os.path.join(home.root, "faces"), home.library("library.db"))
         elsewhere = os.path.join(home.root, "Elsewhere")
         os.makedirs(elsewhere)
         for folder, says in (("Harbourview Regatta", "full path"), (elsewhere, "no photo")):

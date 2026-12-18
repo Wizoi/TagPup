@@ -117,7 +117,7 @@ class ATakenOffPersonIsNobodyOnTheirFace(Case):
 
         def read_then_somebody_renames(library, removed):
             found = real(library, removed)
-            faces_service.name_face(library, face, ODA)       # in TagTuner, at that moment
+            faces_service.name_face(library, face, ODA)       # in the Faces page, at that moment
             return found
 
         with mock.patch.object(face_people, "_faces_to_unname", read_then_somebody_renames):
@@ -128,7 +128,7 @@ class ATakenOffPersonIsNobodyOnTheirFace(Case):
     def test_history_undoing_an_add_the_file_has_since_changed_unnames_nothing(self):
         photo = self.held("hist_003.jpg")
         face = self.face(photo)
-        self.tuner_post("face/match", {"face_id": face, "person_name": WREN})
+        self.faces_post("face/match", {"face_id": face, "person_name": WREN})
         added = self.change_ids("person added for a named face")[0]
         self.files.keep_tags(photo, [PEOPLE + WREN, "Added since, elsewhere"])     # another program changed the file
         journal_service.undo(self.library, added, apply=True, fields=field_values.opened())
@@ -167,10 +167,10 @@ class APersonPutBackNamesNoFaceByItself(Case):
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual([(None, "manual"), (WREN, "manual")], [self.row(wren)[:2], self.row(other)[:2]])
 
-    def test_tagtuners_order_the_server_writes_the_tag_then_names_the_face(self):
+    def test_faces_page_orders_the_server_writes_the_tag_then_names_the_face(self):
         photo, wren, other = self.two_faces()
         self.save(photo, ["Regatta"])
-        reply = self.tuner_post("face/match", {"face_id": other, "person_name": WREN})
+        reply = self.faces_post("face/match", {"face_id": other, "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual([(None, "manual"), (WREN, "manual")], [self.row(wren)[:2], self.row(other)[:2]])
 
@@ -285,7 +285,7 @@ class AnUndoStoppedPartWayFollowsTheFilesItPutBack(Case):
     def test_a_person_put_back_on_the_first_photo_before_the_settle_stays_on_its_face(self):
         put, left = self.ctrl_z_stopping_after_the_first_file()
         self.away(self.second if left == self.on_second else self.first)
-        named = self.tuner_post("face/match", {"face_id": put, "person_name": WREN})   # the owner, in TagTuner
+        named = self.faces_post("face/match", {"face_id": put, "person_name": WREN})   # the owner, in the Faces page
         self.assertEqual(200, named.status_code, named.get_json())
         self.assertEqual(WREN, self.row(put)[0])
         self.assertEqual("planned", file_journal.change(self.path, self.change).status, "the undo was finished meanwhile")

@@ -184,7 +184,7 @@ class TheFolderRoutesNameTheTwoPlaces(AfterAMove):
         self.assert_two_places(self.get("/api/folder/membership", query_string={"path": later}), later)
         self.assert_two_places(self.get("/api/folder/subfolders", query_string={"path": later}), later)
 
-    def test_the_tuner_says_it_too(self):                                                    # #490
+    def test_the_faces_page_says_it_too(self):                                                    # #490
         self.app = web.create_app(startup=self.library, runtime=Runtime())
         self.app.testing = True
         self.client = self.app.test_client()
@@ -313,8 +313,8 @@ class AFolderToAdd(AfterAMove):
         self.assertEqual([os.path.join(self.first, "Both")], [each["folder"] for each in queue.active()["queued"]])
 
 
-class TheTunerToo(AfterAMove):
-    KIND = "tuner"
+class TheFacesPageToo(AfterAMove):
+    KIND = "faces"
 
     def test_its_folder_routes_resolve_the_same_way(self):                                 # #482, #485
         self.move()

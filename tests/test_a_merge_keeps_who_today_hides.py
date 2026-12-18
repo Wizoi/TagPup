@@ -1,4 +1,4 @@
-"""The owner hides a person from Today and then merges them into another person, in the tag tree or in TagTuner (#3937): Today
+"""The owner hides a person from Today and then merges them into another person, in the tag tree or in the Faces page (#3937): Today
 still hides that set of photos, since the list of hidden people now names the person kept, once, written in the transaction
 of the tree edit that joins the two (tagpup.services.tags._retag, tagpup.services.today.follow_merge). Its History line
 undoes as any change of the settings does: the list as it was, and refused, nothing written, when a later hide changed the
@@ -76,10 +76,10 @@ class AMergeKeepsWhoTodayHides(unittest.TestCase):
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertTrue(reply.get_json()["success"], reply.get_json())
 
-    def merge_in_tagtuner(self, source, target):
-        tuner = web.create_app(startup=Library(self.vl.path), runtime=Runtime())
-        tuner.testing = True
-        reply = tuner.test_client().post("/library/api/tags/merge", json={"from": source, "into": target, "apply": True})
+    def merge_in_faces_page(self, source, target):
+        faces = web.create_app(startup=Library(self.vl.path), runtime=Runtime())
+        faces.testing = True
+        reply = faces.test_client().post("/library/api/tags/merge", json={"from": source, "into": target, "apply": True})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertTrue(reply.get_json()["applied"], reply.get_json())
 
@@ -101,18 +101,18 @@ class AMergeKeepsWhoTodayHides(unittest.TestCase):
         self.assertEqual(200, undone.status_code, undone.get_json())
         self.assertEqual(str(self.ro), self.listed(), "undone from History, the list is as it was")
 
-    def test_merged_in_tagtuner_into_a_person_already_hidden_they_are_listed_once(self):
+    def test_merged_in_faces_page_into_a_person_already_hidden_they_are_listed_once(self):
         self.hide(self.ro)
         self.hide(self.ivy)
         self.hide(self.rowan)
-        self.merge_in_tagtuner(RO, ROWAN)
+        self.merge_in_faces_page(RO, ROWAN)
         self.assertEqual("%d,%d" % (self.ivy, self.rowan), self.listed(), "the person kept once, where they were")
         self.assertEqual({self.beach}, self.shown())
 
     def test_a_merge_of_a_person_nobody_hid_writes_nothing_to_the_list(self):
         self.hide(self.ivy)
         before = len(self.lines())
-        self.merge_in_tagtuner(RO, ROWAN)
+        self.merge_in_faces_page(RO, ROWAN)
         self.assertEqual((str(self.ivy), before), (self.listed(), len(self.lines())), "no History line, the list untouched")
 
     def test_the_undo_is_refused_once_a_later_hide_changed_the_list(self):

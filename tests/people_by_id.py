@@ -1,7 +1,7 @@
 """A library with two people called alike, for the tests of People by id, stage 2 (docs/ARCHITECTURE.md): the cousins
 Sam Thackeray-side and Sam Ingersoll-side, a dog and a friend called Max, and a group.
 
-The tree is made as TagTuner's tree view makes it (taxonomy.add_path inside people.tree_edit); a photo is what the indexer
+The tree is made as the Faces page's tree view makes it (taxonomy.add_path inside people.tree_edit); a photo is what the indexer
 records of a read (tests/photo_rows.py); a face is what the store inserts (tagpup.store.faces.insert). Nothing here is
 seeded through the helper under test.
 """

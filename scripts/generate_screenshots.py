@@ -155,9 +155,9 @@ def run_screenshot_flow():
             time.sleep(1.5)
             
             # Capture clean workspace screenshot showing face overlay highlighted on the main image
-            tuner_path = os.path.join(PROJECT_ROOT, "docs", "images", "tagtuner_workspace.png")
-            page.screenshot(path=tuner_path)
-            print(f"Captured: {tuner_path}")
+            faces_path = os.path.join(PROJECT_ROOT, "docs", "images", "tagtuner_workspace.png")
+            page.screenshot(path=faces_path)
+            print(f"Captured: {faces_path}")
             
             browser.close()
             print("\nSuccessfully regenerated all 4 screenshots for docs/TUTORIAL.md!")

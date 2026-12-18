@@ -134,7 +134,7 @@ def unit_vector(seed):
 
 
 class MatchingTestBase(unittest.TestCase):
-    """The TagTuner app over a throwaway library, through Flask's test client
+    """The Faces page app over a throwaway library, through Flask's test client
     (tests/faces_client.py)."""
 
     DB_NAME = "test_identify_hot_paths.db"   # in a home of the class's own

@@ -3,7 +3,7 @@
  *
  * TagPup has always run face recognition -- the suggester needs it to propose people --
  * but showed only a name pill, so an unrecognised face was invisible until you opened
- * TagTuner later. This strip puts the crops in front of you while tagging.
+ * The Faces page later. This strip puts the crops in front of you while tagging.
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";

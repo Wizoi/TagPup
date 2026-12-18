@@ -267,7 +267,7 @@ const GEAR_MENU = /gear-menu|gear-version|gear-by-app|btn-gear|(?:open|via|wire)
 
 describe("the rail is the one way to every page (cut 3f, DECISIONS 2026-12-08, THE GEAR IS DELETED)", () => {
   test("the guard names the deleted menu and lets camera gear be", () => {
-    assert.ok(["gear-menu", "btn-gear", "openFromGear(x)", "wireTunerGear", "gearItems", "x.gear.js"].every((text) => GEAR_MENU.test(text)));
+    assert.ok(["gear-menu", "btn-gear", "openFromGear(x)", "wireFacesGear", "gearItems", "x.gear.js"].every((text) => GEAR_MENU.test(text)));
     assert.ok(!["a photographer's camera gear", "Gear", "gears"].some((text) => GEAR_MENU.test(text)));
   });
 

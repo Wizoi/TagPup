@@ -1,5 +1,5 @@
 /**
- * TagTuner's main.js wires the page, then starts it at the very end (CLAUDE.md; findings #287); and the workbench page's.
+ * the Faces page's main.js wires the page, then starts it at the very end (CLAUDE.md; findings #287); and the workbench page's.
  *
  * Its start-up handler called fetchPhotos(), fetchKnownPeople() and the follower of the index queue
  * before wireSidebar() ... wireReview(): the first requests ran without the listeners
@@ -16,7 +16,7 @@ const LINES = fs.readFileSync(path.join(REPO_ROOT, "web", "faces", "main.js"), "
 const indexOf = (re) => LINES.findIndex((l) => re.test(l));
 const lastIndexOf = (re) => LINES.length - 1 - [...LINES].reverse().findIndex((l) => re.test(l));
 
-describe("TagTuner starts itself last", () => {
+describe("The Faces page starts itself last", () => {
   const STARTS = [/^ {4}fetchPhotos\(\);/, /^ {4}fetchKnownPeople\(\);/, /^ {4}reexamineFromAddress\(\);/];
 
   test("the start-up calls are still where this guard expects them", () => {

@@ -154,8 +154,8 @@ class ANewTagIsWrittenInItsOneSpelling(TagPupCase):
         self.assertEqual(["Places/Harbour"], subjects_of(self.photo))
 
 
-class TunerCase(unittest.TestCase):
-    """The same rules asked of TagTuner's app, on the same scratch library."""
+class FacesPageCase(unittest.TestCase):
+    """The same rules asked of the Faces page's app, on the same scratch library."""
 
     def setUp(self):
         self.lib = Library(self, "rules")
@@ -177,14 +177,14 @@ class TunerCase(unittest.TestCase):
         return self.lib.rows(sql, params)
 
 
-class ANewTagIsWrittenInItsOneSpellingByTagTuner(TunerCase):
+class ANewTagIsWrittenInItsOneSpellingByFaces(FacesPageCase):
     def test_merging_into_a_tag(self):
         status, plan = self.call("/api/tags/merge", {"from": "Fernwick", "into": "School / Fernwick"})
         self.assertEqual(status, 200, plan)
         self.assertEqual(plan["into"], "School/Fernwick")
 
 
-class TagTunerRefuses(TunerCase):
+class FacesRefuses(FacesPageCase):
     def seed_face(self, name=None):
         conn = tagpup_db.connect(self.db_path)
         try:

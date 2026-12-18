@@ -4,7 +4,7 @@ person is worked out in one place too, clustering.margins: no service ranks the 
 (TheMarginIsWorkedOutOnce).
 
 A face was compared with a person's mean face in clustering, their geometric median in
-TagTuner's grid, and a mean with no years in the suggester, each against a value of its
+the Faces page's grid, and a mean with no years in the suggester, each against a value of its
 own; the grid flagged half of every correctly named face (docs/findings.md, #71, #75).
 """
 import os

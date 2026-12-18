@@ -1,5 +1,5 @@
 """A hand-run cluster-faces reads the faces at its start and writes their names at its end (53 minutes on the
-68,000-photo library). A person who names a face in TagTuner in between keeps that name: the clustering's guess does not
+68,000-photo library). A person who names a face in the Faces page in between keeps that name: the clustering's guess does not
 overwrite it, the photo's keyword and the face stay in step, and the run says how many faces it left (docs/findings.md, #832).
 A photo whose keywords name two people nobody's face is known for keeps its two faces unnamed, whether the two would be paired
 by elimination (#1374) or one face given the first of a tie of votes (#1454), and the run says how many earlier guesses it took
@@ -343,7 +343,7 @@ class ClusteringMeetsNaming(FaceClusteringTestBase):
         """Ivo and Ines Marsh look alike: a solo photo of each, tagged with them alone, and a photo tagged with both whose first
         face is closer to Ines -- by more than the margin of naming unasked (0.205; AFaceBetweenTwoCousins for one closer
         by less: here 0.996 like Ines, 0.755 like Ivo) -- and whose second is like neither. The two solo faces (0.809 alike)
-        and the first face of the pair group into one cluster. `by_hand`: the owner also names each solo face in TagTuner."""
+        and the first face of the pair group into one cluster. `by_hand`: the owner also names each solo face in the Faces page."""
         ivo = at(36)
         ines = at(0)
         solos = [self.add_face(self.photo_tagged("ivo.jpg", ["Ivo Marsh"]), ivo),
@@ -491,7 +491,7 @@ class ARunRewritesTheGuessesOfAPhoto(FaceClusteringTestBase):
         self.assertEqual((mara, pell), (self.carried()[first], self.carried()[second]))
 
     def test_a_merge_the_owner_makes_as_the_write_reads_the_tree_waits_for_it_and_no_guess_is_lost(self):
-        """The owner merges Tobin into Pell in TagTuner just as the run's write reads the People tree. The write reads the tree
+        """The owner merges Tobin into Pell in the Faces page just as the run's write reads the People tree. The write reads the tree
         inside its own transaction, so the merge cannot land between that read and the first UPDATE: it waits (here: is
         refused at once and made after), and the faces end as a merge after the run leaves them. Before, the merge landed in
         the gap: the write still took Tobin for a person, took Mara off the first face and was then refused Tobin, so the face

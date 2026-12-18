@@ -1,4 +1,4 @@
-"""Coverage for the TagTuner face-tuning endpoints: the read paths the UI is actually built on --
+"""Coverage for the Faces page face-tuning endpoints: the read paths the UI is actually built on --
 photo details, face crops, similarity ranking, the unmatched queue -- plus the unmatch and
 person-rename writes. (The matching and clustering rules are test_face_clustering_rules.)
 
@@ -48,11 +48,11 @@ def blend(a, b, weight):
     return (vec / np.linalg.norm(vec)).astype(np.float32)
 
 
-class TunerAPITestBase(unittest.TestCase):
-    """The TagTuner app over one library per class, through Flask's test client
+class FacesAPITestBase(unittest.TestCase):
+    """The Faces page app over one library per class, through Flask's test client
     (tests/faces_client.py): no server, no port, no sleeps."""
 
-    DB_NAME = "test_tuner_api.db"   # in a home of the class's own
+    DB_NAME = "test_faces_api.db"   # in a home of the class's own
 
     @classmethod
     def setUpClass(cls):
@@ -67,7 +67,7 @@ class TunerAPITestBase(unittest.TestCase):
         cls.app = faces_client.app_on(cls.TEST_DB, runtime=cls.runtime)
 
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="tagtuner_api_")
+        self.tmpdir = tempfile.mkdtemp(prefix="faces_page_api_")
         self.addCleanup(shutil.rmtree, self.tmpdir, True)
         # What the server keeps of the library outlives the rows: a cached grid or the
         # index queue an earlier test left would be served to this one.
@@ -171,7 +171,7 @@ class TunerAPITestBase(unittest.TestCase):
         return listed
 
 
-class TestShowMatched(TunerAPITestBase):
+class TestShowMatched(FacesAPITestBase):
     """Folder-match's Show matched toggle: a photo whose faces are all named is listed
     only when the page asks for it. The toggle was sent and never read."""
 
@@ -190,7 +190,7 @@ class TestShowMatched(TunerAPITestBase):
         self.assertEqual(0, listed["finished.jpg"]["unmatched_count"])
 
 
-class TestPhotoDetails(TunerAPITestBase):
+class TestPhotoDetails(FacesAPITestBase):
     def test_returns_metadata_and_faces(self):
         photo = self.make_photo_file("a.jpg")
         self.add_photo(photo, people=["Jane Doe"], tags=["Trips/Texas"], caption="A trip")
@@ -236,7 +236,7 @@ class TestPhotoDetails(TunerAPITestBase):
         self.assertEqual(data.get("faces", []), [])
 
 
-class TestPhotoFile(TunerAPITestBase):
+class TestPhotoFile(FacesAPITestBase):
     def test_serves_the_image_bytes(self):
         photo = self.make_photo_file("a.jpg")
         self.add_photo(photo)
@@ -273,7 +273,7 @@ class TestPhotoFile(TunerAPITestBase):
         self.assertEqual(status, 404)
 
 
-class TestFaceCrop(TunerAPITestBase):
+class TestFaceCrop(FacesAPITestBase):
     def test_crops_the_face_region_from_the_photo(self):
         photo = self.make_photo_file("a.jpg", size=(200, 200))
         self.add_photo(photo)
@@ -307,7 +307,7 @@ class TestFaceCrop(TunerAPITestBase):
         self.assertEqual(status, 400)
 
 
-class TestFaceMatches(TunerAPITestBase):
+class TestFaceMatches(FacesAPITestBase):
     def test_ranks_the_most_similar_identity_first(self):
         jane, bob = unit_vector(10), unit_vector(20)
         p1 = self.add_photo(self.make_photo_file("jane.jpg"), people=["Jane Doe"])
@@ -346,7 +346,7 @@ class TestFaceMatches(TunerAPITestBase):
         self.assertEqual(status, 404)
 
 
-class TestFaceMatchesUnmatched(TunerAPITestBase):
+class TestFaceMatchesUnmatched(FacesAPITestBase):
     def test_returns_similar_unmatched_faces_only(self):
         base = unit_vector(50)
         seed_photo = self.add_photo(self.make_photo_file("seed.jpg"))
@@ -385,7 +385,7 @@ class TestFaceMatchesUnmatched(TunerAPITestBase):
         self.assertEqual(status, 404)
 
 
-class TestUnmatch(TunerAPITestBase):
+class TestUnmatch(FacesAPITestBase):
     def test_clears_the_face_name(self):
         photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
         face_id = self.add_face(photo, unit_vector(60), name="Jane Doe")
@@ -433,7 +433,7 @@ class TestUnmatch(TunerAPITestBase):
         self.assertEqual(status, 404)
 
 
-class TestMatchBulkListsThePerson(TunerAPITestBase):
+class TestMatchBulkListsThePerson(FacesAPITestBase):
     def test_naming_unnamed_faces_lists_the_person_on_their_photo(self):
         """docs/findings.md, #42: the photo's people were written only when the
         assignment also displaced another name."""
@@ -453,7 +453,7 @@ class TestMatchBulkListsThePerson(TunerAPITestBase):
         self.assertEqual(self.photo_people(photo), ["Bob", "Jane"])
 
 
-class TestMatchValidation(TunerAPITestBase):
+class TestMatchValidation(FacesAPITestBase):
     """Lifted: test_stability's malformed-JSON and missing-parameter tests. Mutation: face_match not refusing a body
     with no face or no person."""
 
@@ -464,7 +464,7 @@ class TestMatchValidation(TunerAPITestBase):
         self.assertEqual(400, status)
 
 
-class TestUnmatchBulk(TunerAPITestBase):
+class TestUnmatchBulk(FacesAPITestBase):
     def test_clears_every_listed_face(self):
         photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane", "Bob"])
         a = self.add_face(photo, unit_vector(70), name="Jane")
@@ -489,7 +489,7 @@ class TestUnmatchBulk(TunerAPITestBase):
         self.assertEqual(status, 400)
 
 
-class TestUnmatchAll(TunerAPITestBase):
+class TestUnmatchAll(FacesAPITestBase):
     def test_clears_every_face_in_the_photo(self):
         photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane", "Bob"])
         a = self.add_face(photo, unit_vector(80), name="Jane")
@@ -515,7 +515,7 @@ class TestUnmatchAll(TunerAPITestBase):
         self.assertEqual(status, 400)
 
 
-class TestPersonRename(TunerAPITestBase):
+class TestPersonRename(FacesAPITestBase):
     def test_a_name_no_person_is_called_is_refused_and_nothing_changes(self):
         photo = self.add_photo(self.make_photo_file("a.jpg"))
         face_id = self.add_face(photo, unit_vector(90), name="Jane Doe")
@@ -599,7 +599,7 @@ class TestPersonRename(TunerAPITestBase):
         self.assertIn("Places/Jane Doe", tags, "a non-person keyword tag was renamed")
 
 
-class TestUnmatchedFacesQueue(TunerAPITestBase):
+class TestUnmatchedFacesQueue(FacesAPITestBase):
     def test_people_queue_lists_names_with_a_cluster_of_unmatched_faces(self):
         """The queue needs a DBSCAN cluster, so a name needs two similar faces."""
         base = unit_vector(95)
@@ -640,7 +640,7 @@ class TestUnmatchedFacesQueue(TunerAPITestBase):
         self.assertIsInstance(result["faces"], list)
 
 
-class TestPhotosListing(TunerAPITestBase):
+class TestPhotosListing(FacesAPITestBase):
     def test_lists_photos_that_still_have_unmatched_faces(self):
         photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
         self.add_face(photo, unit_vector(110), name=None)
@@ -660,7 +660,7 @@ class TestPhotosListing(TunerAPITestBase):
 
 
 
-class TestIdentifyFacesQueue(TunerAPITestBase):
+class TestIdentifyFacesQueue(FacesAPITestBase):
     """The queue that groups nameless faces by the name their photo's tags suggest."""
 
     def test_review_people_no_longer_lists_an_unmatched_pseudo_person(self):
@@ -745,7 +745,7 @@ class TestIdentifyFacesQueue(TunerAPITestBase):
         self.assertNotEqual(before, after, "the queue served a stale answer after a match")
 
 
-class TestFolderQueue(TunerAPITestBase):
+class TestFolderQueue(FacesAPITestBase):
     """Several folders can be asked for at once; they are worked through in turn.
 
     Indexing is GPU-bound, so folders still run one at a time -- but choosing a
@@ -758,7 +758,7 @@ class TestFolderQueue(TunerAPITestBase):
 
     def make_folders(self, n):
         import tempfile
-        folders = [tempfile.mkdtemp(prefix="tuner_q%d_" % i) for i in range(n)]
+        folders = [tempfile.mkdtemp(prefix="faces_q%d_" % i) for i in range(n)]
         for folder in folders:
             self.addCleanup(shutil.rmtree, folder, True)
         return folders
@@ -926,13 +926,13 @@ class TestQueueRunner(TestFolderQueue):
                          ["completed"] * 3)
 
 
-class TestSubfolderListing(TunerAPITestBase):
+class TestSubfolderListing(FacesAPITestBase):
     """Expanding a parent into its children is what lets each be queued on its own."""
 
     def setUp(self):
         super().setUp()
         import tempfile
-        self.parent = tempfile.mkdtemp(prefix="tuner_parent_")
+        self.parent = tempfile.mkdtemp(prefix="faces_parent_")
         self.addCleanup(shutil.rmtree, self.parent, True)
 
     def make_child(self, name, images=0, ext=".jpg"):
@@ -1012,12 +1012,12 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestTunerFolderIndexing(TunerAPITestBase):
-    """TagTuner owns identity work, so it can bring folders in and take them out."""
+class TestFacesFolderIndexing(FacesAPITestBase):
+    """The Faces page owns identity work, so it can bring folders in and take them out."""
 
     def test_status_for_an_unindexed_folder_reads_ready(self):
         import tempfile
-        folder = tempfile.mkdtemp(prefix="tuner_idx_")
+        folder = tempfile.mkdtemp(prefix="faces_idx_")
         body = self.get(
             f"/api/folder/index-status?path={urllib.parse.quote(folder)}"
         )
@@ -1033,7 +1033,7 @@ class TestTunerFolderIndexing(TunerAPITestBase):
         from unittest.mock import patch, MagicMock
         import tempfile
 
-        folder = tempfile.mkdtemp(prefix="tuner_idx_")
+        folder = tempfile.mkdtemp(prefix="faces_idx_")
         proc = MagicMock()
         proc.returncode = 0
         proc.stdout.readline.side_effect = ["Indexing photos: 100%\n", ""]
@@ -1052,10 +1052,10 @@ class TestTunerFolderIndexing(TunerAPITestBase):
         self.assertTrue(popen.called, "the indexer subprocess never started")
 
 
-class TestTunerFolderRemoval(TunerAPITestBase):
+class TestFacesFolderRemoval(FacesAPITestBase):
     def seed_folder(self, name="removeme"):
         import tempfile
-        folder = tempfile.mkdtemp(prefix=f"tuner_{name}_")
+        folder = tempfile.mkdtemp(prefix=f"faces_{name}_")
         photo = os.path.abspath(os.path.join(folder, "a.jpg"))
         from PIL import Image
         Image.new("RGB", (16, 16)).save(photo, "JPEG")
@@ -1124,7 +1124,7 @@ class TestTunerFolderRemoval(TunerAPITestBase):
         self.assertEqual(status, 400)
 
 
-class TestSingleIndexJob(TunerAPITestBase):
+class TestSingleIndexJob(FacesAPITestBase):
     """Only one index runs at a time, and a page can find out that one is running."""
 
     def tearDown(self):
@@ -1141,7 +1141,7 @@ class TestSingleIndexJob(TunerAPITestBase):
         return folder
 
     def test_a_running_job_is_reported(self):
-        folder = self.folder("tuner_active_")
+        folder = self.folder("faces_active_")
         self.plant_status(folder, status="running", percent=42,
                           message="Generating embeddings: 42% (21/50)")
 
@@ -1160,8 +1160,8 @@ class TestSingleIndexJob(TunerAPITestBase):
         """
         from unittest.mock import patch
 
-        busy_folder = self.folder("tuner_busy_")
-        other_folder = self.folder("tuner_other_")
+        busy_folder = self.folder("faces_busy_")
+        other_folder = self.folder("faces_other_")
         self.plant_status(busy_folder, status="running", percent=10, message="working")
 
         with patch("tagpup.jobs.indexing.IndexQueue._ensure_runner"):
@@ -1179,7 +1179,7 @@ class TestSingleIndexJob(TunerAPITestBase):
 
     def test_restarting_the_same_folder_is_still_accepted(self):
         """Asking again for the folder already running is harmless, not an error."""
-        folder = self.folder("tuner_same_")
+        folder = self.folder("faces_same_")
         self.plant_status(folder, status="running", percent=10, message="working")
 
         status, body = self.post("/api/folder/index-start", {"folder_path": folder})
@@ -1189,8 +1189,8 @@ class TestSingleIndexJob(TunerAPITestBase):
     def test_a_finished_job_does_not_block_the_next_one(self):
         from unittest.mock import patch, MagicMock
 
-        done_folder = self.folder("tuner_done_")
-        next_folder = self.folder("tuner_next_")
+        done_folder = self.folder("faces_done_")
+        next_folder = self.folder("faces_next_")
         self.plant_status(done_folder, status="completed", percent=100, message="done")
 
         proc = MagicMock()
@@ -1217,7 +1217,7 @@ def other_spelling(path):
     return spelled.swapcase() if paths.CASE_INSENSITIVE else spelled
 
 
-class TestPathsMatchTheRowsTheIndexerWrote(TunerAPITestBase):
+class TestPathsMatchTheRowsTheIndexerWrote(FacesAPITestBase):
     """Every fixture here is seeded as the indexer writes it: absolute and native.
 
     The lookups used to go through `= ?` and then `LIKE ?`: the equality missed any
@@ -1258,10 +1258,10 @@ class TestPathsMatchTheRowsTheIndexerWrote(TunerAPITestBase):
         self.assertIn("Rowan Thackeray", data["people"])
 
 
-class TestFolderRemovalBySpelling(TunerAPITestBase):
+class TestFolderRemovalBySpelling(FacesAPITestBase):
     def seed(self):
         import tempfile
-        folder = tempfile.mkdtemp(prefix="tuner_spelling_")
+        folder = tempfile.mkdtemp(prefix="faces_spelling_")
         self.addCleanup(shutil.rmtree, folder, True)
         os.makedirs(os.path.join(folder, "Day_2"))
         photo = self.add_photo(os.path.join(folder, "Day_2", "IMG_0001.jpg"))

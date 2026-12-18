@@ -1,5 +1,5 @@
 /**
- * Folders to review, in TagTuner (web/faces/review.js; docs/ARCHITECTURE.md, phase 8).
+ * Folders to review, in the Faces page (web/faces/review.js; docs/ARCHITECTURE.md, phase 8).
  *
  * Sync walks the library's roots and never indexes a folder that holds no indexed photo
  * on its own: it lists it to review. A notice in the header says how many there are, as
@@ -19,7 +19,7 @@ const LIBRARY = "ridge-track";
 const LIGHTS = "D:/Pictures/2025-12 Harbour Lights";
 const SCANS = "D:/Pictures/Scans";
 
-async function tuner(t, { reviewFolders = 2 } = {}) {
+async function faces(t, { reviewFolders = 2 } = {}) {
   const server = new FakeServer()
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
@@ -48,18 +48,18 @@ async function openFromItsButton(ctx) {
   return document.getElementById("review-modal");
 }
 
-describe("TagTuner's folders to review", () => {
+describe("the Faces page's folders to review", () => {
   test("a notice says how many the last sync found, and none says nothing", async (t) => {
-    const { notice } = await tuner(t);
+    const { notice } = await faces(t);
     assert.ok(!notice.classList.contains("hidden"));
     assert.equal(notice.textContent, "2 folders to review");
     closeAllApps();
-    const quiet = await tuner(t, { reviewFolders: null });
+    const quiet = await faces(t, { reviewFolders: null });
     assert.ok(quiet.notice.classList.contains("hidden"));
   });
 
   test("its button in the header opens a dialog listing each folder with its photos", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const dialog = await openFromItsButton(ctx);
     assert.ok(dialog && !dialog.classList.contains("hidden"));
     assert.ok(dialog.matches(OPEN_DIALOG), "the page's shortcuts would act behind it");
@@ -69,7 +69,7 @@ describe("TagTuner's folders to review", () => {
   });
 
   test("Include queues a folder and Ignore ignores one; each leaves the list", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const { window, notice } = ctx;
     const dialog = await openFromItsButton(ctx);
     click(window, dialog.querySelector(`.review-folder[data-path="${LIGHTS}"] .review-include`));
@@ -85,7 +85,7 @@ describe("TagTuner's folders to review", () => {
   });
 
   test("an Ignore the server refuses is not offered, its sentence on the button", async (t) => {
-    const ctx = await tuner(t);
+    const ctx = await faces(t);
     const refused = "ignoring D:/Pictures would hide D:/Pictures/Scans/2025, which the library holds: "
         + "remove it from the library first.";
     ctx.server.first("/api/sync/review", { library: LIBRARY, count: 1, photos: 1,
@@ -100,7 +100,7 @@ describe("TagTuner's folders to review", () => {
   });
 
   test("the notice opens the same dialog", async (t) => {
-    const { window, notice, document } = await tuner(t);
+    const { window, notice, document } = await faces(t);
     click(window, notice);
     await flush(window, 6);
     assert.ok(!document.getElementById("review-modal").classList.contains("hidden"));

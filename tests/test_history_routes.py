@@ -30,7 +30,7 @@ from tagpup.web import tagpup_routes  # noqa: E402
 
 class HistoryCase(unittest.TestCase):
     def apps(self):
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             app, home = web_client.app_for(self)
             yield kind, app.test_client(), home, Library(home.library("library.db"))
 

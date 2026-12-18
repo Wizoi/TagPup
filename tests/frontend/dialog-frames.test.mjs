@@ -1,8 +1,8 @@
 /**
  * Each dialog the pages share frames itself (review of pass/journal, item 4).
  *
- * The shared dialogs are TagTuner `.modal`s (web/common/dialog.js reads that class), and
- * only TagTuner's page styles `.modal`: TagPup's dialogs are `.modal-overlay`s. The
+ * The shared dialogs are Faces page `.modal`s (web/common/dialog.js reads that class), and
+ * only the Faces page's page styles `.modal`: TagPup's dialogs are `.modal-overlay`s. The
  * settings dialog, built as div.modal > .modal-content, opened in TagPup with no overlay,
  * no panel and no padding, at the end of the page. Each shared dialog's own stylesheet
  * gives it its frame, and both pages link it, so it looks the same in both apps.

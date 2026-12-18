@@ -2,7 +2,7 @@
 
 The library a URL names, the picker every page shares, each page's own files (Browse's and the Faces page's), the
 refusal of a request from anywhere but this machine, one process answering each door on its port, and the requests
-log. Each was a copy in each of the two old servers, and then in each of two apps, TagPup's and TagTuner's, until the
+log. Each was a copy in each of the two old servers, and then in each of two apps, TagPup's and the Faces page's, until the
 Faces page joined TagPup (DECISIONS 2026-12-11).
 
 Lifted: test_a_mistyped_library_is_not_created and test_multiple_databases (the library a URL names, made by Create,

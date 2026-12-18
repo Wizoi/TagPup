@@ -356,7 +356,7 @@ class AViewerAndTheHiddenTag(RemoteDoor):
             conn.close()
 
     def test_a_branch_holding_hidden_photos_is_not_renamed_moved_or_merged(self):
-        """The admin renames the Private tag (or a tag under it, or above it), moves it on delete, or merges it in TagTuner,
+        """The admin renames the Private tag (or a tag under it, or above it), moves it on delete, or merges it in the Faces page,
         while photos carry it: refused before any file is written, the sentence saying to change the hidden tag first. Made,
         each photo already rewritten spelled a tag with no node yet, under no node of the hidden tag, and a viewer was shown
         it -- for good after a stopped rename. A branch holding none of them is renamed as any other."""
@@ -387,7 +387,7 @@ class AViewerAndTheHiddenTag(RemoteDoor):
         self.assertEqual(2, coast.details["photos_rewritten"], "a branch holding no hidden photo is renamed")
 
     def test_a_tag_in_the_hidden_branch_deleted_or_retired_is_refused(self):
-        """The admin deletes Private/Garden in the tree, or retires Private in TagTuner, while photos carry it: refused, nothing
+        """The admin deletes Private/Garden in the tree, or retires Private in the Faces page, while photos carry it: refused, nothing
         written. Made, the tag was taken off the files and out of the tree, and the photos it held were shown to viewers."""
         shown = self.everyone - self.hidden
         before = self.files_and_tree()
@@ -409,7 +409,7 @@ class AViewerAndTheHiddenTag(RemoteDoor):
     def test_a_branch_holding_a_person_named_on_a_face_only_is_not_moved(self):
         """The admin files a person under Private/Kin and names their face on the coast photo, the file not keyworded, then
         moves Kin out from under Private: refused, as for a photo keyworded. Made, the person was no longer under the hidden
-        tag and the coast photo was shown to viewers, their name with it (TagTuner's merge into Family/Kin)."""
+        tag and the coast photo was shown to viewers, their name with it (the Faces page's merge into Family/Kin)."""
         coast = os.path.join(self.home.root, "coast.jpg")
         for made in (tag_actions.set_flags(self.library, self.node("Private"), has_face=1, hidden=None),
                      tag_actions.create(self.library, "Private/Kin/Tamsin Orrell")):

@@ -2,7 +2,7 @@
 its photos patches each clip's XMP as a tag save does (file_changes.leave_out_clips lets a keyword write of a clip
 through), and the tree moves once every file is rewritten.
 
-What the owner lives through: a tag is renamed in the tag tree, merged into another in TagTuner, or retired, and a clip
+What the owner lives through: a tag is renamed in the tag tree, merged into another in the Faces page, or retired, and a clip
 of the library holds it. The clip is rewritten with the photos, its row follows and the tree
 moves.
 

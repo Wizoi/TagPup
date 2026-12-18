@@ -2,7 +2,7 @@
 
 The page draws a box over each face from `/api/photo-faces` (which says the pixel size the boxes are
 in, and each box on the picture as it is shown, turned by its Orientation), suggests people from `/api/face-matches` and names, takes a
-name off or rules out a face through TagTuner's own views of one face (`/api/face/match`, `/api/face/unmatch`,
+name off or rules out a face through the Faces page's own views of one face (`/api/face/match`, `/api/face/unmatch`,
 `/api/faces/exclude`), served by TagPup too. The photo's tag is written by the page's own save of its
 keywords; these tests stand in for that with the index record a save leaves (photos.record_tags), and check
 that the tag and the faces agree in both apps. A face's name and the photo's person tag are one decision (#861,
@@ -109,7 +109,7 @@ class Case(unittest.TestCase):
     def row(self, face_id):
         return self.look("SELECT name, name_source, excluded, tag_id FROM faces WHERE id = ?", (face_id,))[0]
 
-    def tuner(self):
+    def faces(self):
         app = web.create_app(startup=self.library, runtime=Runtime())
         app.testing = True
         return app.test_client()
@@ -189,7 +189,7 @@ class ABoxSitsOnItsFaceInATurnedPhoto(Case):
                 answer = self.client.get("/library/api/photo-faces", query_string={"path": photo}).get_json()
                 shown = self.served(photo)
                 self.assertEqual(list(shown.size), answer["shown_size"])
-                self.assertEqual(list(self.STORED), answer["size"], "the stored size stays, for TagTuner")
+                self.assertEqual(list(self.STORED), answer["size"], "the stored size stays, for the Faces page")
                 self.assertEqual(sorted(self.FACES), sorted(face["box"] for face in answer["faces"]))
                 for face in answer["faces"]:
                     x1, y1, x2, y2 = face["shown_box"]
@@ -229,7 +229,7 @@ class TheFileIsLookedAtOnceAndNotForeverOnAShare(Case):
         with unittest.mock.patch.object(photo_service.shares, "on_a_network_drive", return_value=True), \
                 unittest.mock.patch.object(photo_service.shares, "bounded", return_value=("away", None)) as asked:
             answer = self.client.get("/library/api/photo-faces", query_string={"path": photo}).get_json()
-            details = self.tuner().get("/library/api/photo-details", query_string={"path": photo}).get_json()
+            details = self.faces().get("/library/api/photo-details", query_string={"path": photo}).get_json()
         self.assertIsNone(answer["size"])
         self.assertIsNone(answer["faces"][0]["shown_box"])
         self.assertEqual(1, len(answer["faces"]), "the faces are still there, to be named")
@@ -286,14 +286,14 @@ class NamingFromABox(Case):
         for route in ("face/match", "face/unmatch", "faces/exclude"):
             self.assertNotEqual(404, self.post(route, {}).status_code, route)
 
-    def test_suggestions_are_the_ones_tagtuner_gives(self):
+    def test_suggestions_are_the_ones_the_faces_page_gives(self):
         # The same matrix and the same call: the percentages on the photo are the grid's.
         first = self.photo("regatta_003.jpg")
         named = self.face(first, degrees=0, name=WREN, name_source="manual")
         second = self.photo("regatta_004.jpg")
         unnamed = self.face(second, degrees=20)
         mine = self.client.get("/library/api/face-matches", query_string={"id": unnamed}).get_json()
-        theirs = self.tuner().get("/library/api/face-matches", query_string={"id": unnamed}).get_json()
+        theirs = self.faces().get("/library/api/face-matches", query_string={"id": unnamed}).get_json()
         self.assertEqual(theirs, mine)
         self.assertEqual(WREN, mine[0]["name"])
         self.assertAlmostEqual(math.cos(math.radians(20)), mine[0]["similarity"], places=3)
@@ -313,8 +313,8 @@ class NamingFromABox(Case):
         self.assertIsNotNone(self.row(second)[3], "the face carries the person's id beside the name")
         self.assertEqual([(WREN, "keyword")], self.look("SELECT name, source FROM photo_people"),
                          "the person stays the photo's keyword person: the tag and the face agree")
-        # TagTuner's panel on the same photo.
-        details = self.tuner().get("/library/api/photo-details", query_string={"path": photo}).get_json()
+        # the Faces page's panel on the same photo.
+        details = self.faces().get("/library/api/photo-details", query_string={"path": photo}).get_json()
         self.assertEqual([None, WREN, None], [f["name"] for f in details["faces"]])
         self.assertEqual([WREN], details["people"])
         self.assertTrue(first and third)

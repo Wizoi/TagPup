@@ -1,4 +1,4 @@
-"""TagTuner's people list by face: the one face most like each person (/api/people-faces).
+"""The Faces page's people list by face: the one face most like each person (/api/people-faces).
 
 The decided face (named by hand, or borne out by its photo's keyword: #640) nearest the mean
 of the person's decided faces; a guess only when the person has nothing decided; never an

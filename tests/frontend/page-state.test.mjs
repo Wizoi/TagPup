@@ -57,7 +57,7 @@ describe(`${app}'s page as modules`, () => {
     assert.deepEqual(listed, called, "hooks.js should list exactly the names the modules call through upper");
 
     // Filled by main.js: at its top level (TagPup), or first in its start-up handler
-    // (TagTuner). Either runs before anything the page does.
+    // (The Faces page). Either runs before anything the page does.
     const main = codeOf(fs.readFileSync(path.join(PAGE_DIR, "main.js"), "utf8"));
     const fill = main.match(/^\s*Object\.assign\(upper, \{([^}]*)\}\);$/m);
     assert.ok(fill, "main.js no longer fills in upper");

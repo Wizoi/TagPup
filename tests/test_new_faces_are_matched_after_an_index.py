@@ -1,7 +1,7 @@
 """An index is followed by matching the faces it made, from every entry point, and nothing is written (owner, DECISIONS
 2026-10-23; it was a full clustering, DECISIONS 2026-10-16, #1544).
 
-The CLI's `index` decides, the one place every entry point reaches -- TagPup's Add and its index route, TagTuner's
+The CLI's `index` decides, the one place every entry point reaches -- TagPup's Add and its index route, the Faces page's
 index route and sync's new files all run that command through tagpup.services.indexing.index_folder, and the owner runs
 it by hand for long indexes:
 
@@ -99,7 +99,7 @@ NOTHING_NEW = ["All images are up to date! Index is current.\n"]
 
 
 class EveryEntryPointOfTheServer(unittest.TestCase):
-    """TagPup's Add and index route, TagTuner's index route, and sync's new files: the CLI's index, which ends with
+    """TagPup's Add and index route, the Faces page's index route, and sync's new files: the CLI's index, which ends with
     what its new faces matched, and writes of faces taken from both apps meanwhile."""
 
     def setUp(self):
@@ -108,7 +108,7 @@ class EveryEntryPointOfTheServer(unittest.TestCase):
         library_actions.create(self.library.path)
         self.apps = {}
         self.runtime = Runtime()      # both apps', as the server's
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             app = web.create_app(startup=self.library, runtime=self.runtime)
             app.testing = True
             self.apps[kind] = app.test_client()
@@ -128,8 +128,8 @@ class EveryEntryPointOfTheServer(unittest.TestCase):
     ENTRY_POINTS = (
         ("TagPup's Add", "tagpup", "/harbour/api/folder/add", "folder_path"),
         ("TagPup's index route", "tagpup", "/harbour/api/folder/index-start", "folder_path"),
-        ("TagTuner's index route", "tuner", "/harbour/api/folder/index-start", "folder_paths"),
-        ("sync's new files", "tuner", "/harbour/api/sync", None),
+        ("the Faces page's index route", "faces", "/harbour/api/folder/index-start", "folder_paths"),
+        ("sync's new files", "faces", "/harbour/api/sync", None),
     )
 
     def ask(self, kind, route, key):
@@ -142,9 +142,9 @@ class EveryEntryPointOfTheServer(unittest.TestCase):
         return queue.status(self.folder)
 
     def writes_of_faces_meanwhile(self, seen):
-        """TagTuner's and TagPup's answers to a write of a face, as each line is read."""
+        """The Faces page's and TagPup's answers to a write of a face, as each line is read."""
         def during():
-            seen.append((self.apps["tuner"].post("/harbour/api/face/unmatch", json={"face_id": 1}).status_code,
+            seen.append((self.apps["faces"].post("/harbour/api/face/unmatch", json={"face_id": 1}).status_code,
                          self.apps["tagpup"].post("/harbour/api/face/unmatch", json={"face_id": 1}).status_code))
         return during
 
@@ -168,14 +168,14 @@ class EveryEntryPointOfTheServer(unittest.TestCase):
 
     def test_an_index_that_recorded_nothing_says_nothing_of_faces(self):
         with mock.patch("subprocess.Popen", side_effect=_TheCli(NOTHING_NEW)):
-            status = self.ask("tuner", "/harbour/api/folder/index-start", "folder_paths")
+            status = self.ask("faces", "/harbour/api/folder/index-start", "folder_paths")
         self.assertEqual("completed", status["status"], status)
         self.assertEqual("Up to date: no new or changed photos.", status["message"])
 
     def test_the_roots_changed_while_it_indexes_is_the_one_roots_stop(self):
         with mock.patch("subprocess.Popen", side_effect=_TheCli(INDEXED[:1] + [roots.STOPPED + "\n"],
                                                                code=roots.EXIT_ROOTS_CHANGED)):
-            status = self.ask("tuner", "/harbour/api/folder/index-start", "folder_paths")
+            status = self.ask("faces", "/harbour/api/folder/index-start", "folder_paths")
         self.assertEqual("failed", status["status"], status)
         self.assertEqual(roots.STOPPED, status["message"])
 

@@ -1,7 +1,7 @@
-"""Re-examine this folder: TagTuner names a folder's unnamed faces that now clearly match
+"""Re-examine this folder: The Faces page names a folder's unnamed faces that now clearly match
 somebody already named (tagpup.services.faces.automatch_folder, POST /api/folder/automatch).
 
-The owner adds a folder, tags people in TagPup, and asks TagTuner to name the faces left.
+The owner adds a folder, tags people in TagPup, and asks the Faces page to name the faces left.
 The page asks first -- "Name 3 faces in 3 photos (Rowan Thackeray 2, ...)?" -- from a
 dry run that writes nothing, and the apply decides again. What these pin:
 

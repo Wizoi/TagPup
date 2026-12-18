@@ -209,7 +209,7 @@ class Renaming(TreeCase):
 
 
 class Merging(TreeCase):
-    """TagTuner's Rename, Merge and Retire (docs/findings.md, #38)."""
+    """The Faces page's Rename, Merge and Retire (docs/findings.md, #38)."""
 
     def setUp(self):
         super().setUp()

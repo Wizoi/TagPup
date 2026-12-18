@@ -62,7 +62,7 @@ class AssigningMany(Bulk):
             order.append(row[0])
 
         self.files.on_write = watching
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         body = reply.get_json()
         self.assertEqual(30, body["matched"])
@@ -80,7 +80,7 @@ class AssigningMany(Bulk):
     def test_a_photo_that_cannot_be_written_keeps_its_face_unnamed_and_the_rest_are_named(self):
         made = self.many(4)
         self.files.fails.add(paths.key(made[1][0]))
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         body = reply.get_json()
         self.assertEqual(3, body["matched"], "what was named, not what was asked")
@@ -96,7 +96,7 @@ class AssigningMany(Bulk):
         lacks = self.held("lacks.jpg")
         on_has, on_lacks = self.face(has, box=(10, 10, 60, 60)), self.face(lacks)
         self.face(has, box=(70, 10, 110, 60), name=ODA, name_source="manual")     # the tag alone names neither
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [on_has, on_lacks], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [on_has, on_lacks], "person_name": WREN})
         body = reply.get_json()
         self.assertEqual((2, 1), (body["matched"], body["tags_written"]), body)
         self.assertEqual(1, self.files.writes, "the photo that held the person was not written")
@@ -106,7 +106,7 @@ class AssigningMany(Bulk):
     def test_a_refusal_is_made_before_any_file_is_written(self):
         photo = self.held("two.jpg")
         first, second = self.face(photo), self.face(photo, box=(70, 10, 110, 60))
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [first, second], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [first, second], "person_name": WREN})
         self.assertEqual(400, reply.status_code)
         self.assertEqual(0, self.files.writes)
         self.assertEqual([], self.operations(ASSIGN), "no change for a refusal")
@@ -119,7 +119,7 @@ class AssigningMany(Bulk):
         self.face(holder, name=WREN, name_source="manual")
         other = self.face(holder, box=(70, 10, 110, 60))
         (_photo, plain), = self.many(1)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [other, plain], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [other, plain], "person_name": WREN})
         self.assertEqual(400, reply.status_code)
         self.assertIn("already tagged on another face", reply.get_json()["error"])
         self.assertEqual([None, None], [self.row(other)[0], self.row(plain)[0]])
@@ -132,7 +132,7 @@ class AssigningMany(Bulk):
                 taxonomy.add_path(conn, "People/Pairs/Cleo")
         db.write_with_connection(self.path, branch)
         made = self.many(1)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [made[0][1]], "person_name": "Pairs"})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [made[0][1]], "person_name": "Pairs"})
         self.assertEqual(400, reply.status_code)
         self.assertIn("group of people, not a person", reply.get_json()["error"])
         self.assertEqual(0, self.files.writes)
@@ -144,7 +144,7 @@ class AssigningMany(Bulk):
                 taxonomy.add_path(conn, "People/Others/" + ODA)
         db.write_with_connection(self.path, two_places)
         made = self.many(2)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": ODA})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": ODA})
         self.assertEqual(400, reply.status_code, reply.get_json())
         self.assertEqual([None, None], [self.row(face)[0] for _p, face in made])
 
@@ -153,7 +153,7 @@ class AssigningMany(Bulk):
         excluded = self.face(self.held("ruled.jpg"), excluded=1)
         done_photo = self.held("done.jpg", [PEOPLE + WREN])
         done = self.face(done_photo, name=WREN, name_source="manual")
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [f for _p, f in made] + [excluded, done], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [f for _p, f in made] + [excluded, done], "person_name": WREN})
         body = reply.get_json()
         self.assertEqual(3, body["matched"])
         self.assertEqual([excluded], body["skipped_excluded"])
@@ -163,7 +163,7 @@ class AssigningMany(Bulk):
         photo = self.held("rename.jpg", [PEOPLE + ODA])
         chosen = self.face(photo, name=ODA, name_source="manual")
         other = self.face(photo, box=(70, 10, 110, 60))
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [chosen], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [chosen], "person_name": WREN})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual((WREN, "manual"), self.row(chosen)[:2])
         self.assertEqual((None, None), self.row(other)[:2], "the one-face rule named the face that was not chosen")
@@ -171,13 +171,13 @@ class AssigningMany(Bulk):
     def test_a_face_the_tag_itself_guessed_is_the_choice_made(self):
         photo = self.held("only.jpg")
         only = self.face(photo)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [only], "person_name": WREN})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [only], "person_name": WREN})
         self.assertEqual(1, reply.get_json()["matched"], reply.get_json())
         self.assertEqual((WREN, "manual"), self.row(only)[:2], "the guess the rule made was left a guess")
 
     def test_a_person_the_tree_does_not_have_yet_is_made_and_linked(self):
         made = self.many(2)
-        reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": "Zelda Pike"})
+        reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": "Zelda Pike"})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual(2, reply.get_json()["matched"])
         node = self.look("SELECT id FROM tag_taxonomy WHERE tag = ?", (PEOPLE + "Zelda Pike",))   # the tag first, where the filer files them
@@ -191,7 +191,7 @@ class AssigningMany(Bulk):
     def test_more_photos_than_the_cap_are_refused_whole_saying_so(self):
         made = self.many(4)
         with mock.patch.object(batches, "MAX_BATCH", 3):
-            reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
+            reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
         self.assertEqual(400, reply.status_code)
         self.assertEqual("Select up to 3 photos at a time (4 hold these faces). Nothing was changed: do it in parts.",
                          reply.get_json()["error"])
@@ -200,7 +200,7 @@ class AssigningMany(Bulk):
     def test_a_queue_that_is_full_refuses_and_changes_nothing(self):
         made = self.many(30)
         with mock.patch.object(batches, "MOST_WAITING", -1):
-            reply = self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
+            reply = self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
         self.assertEqual(409, reply.status_code, reply.get_json())
         self.assertEqual((0, [None] * 30), (self.files.writes, [self.row(f)[0] for _p, f in made]))
 
@@ -210,7 +210,7 @@ class TakingNamesOffMany(Bulk):
         made = self.many(3, [PEOPLE + WREN, "Regatta"], name=WREN, name_source="manual")
         shared = self.held("shared.jpg", [PEOPLE + WREN])
         gone, kept = self.face(shared, name=WREN, name_source="manual"), self.face(shared, box=(70, 10, 110, 60), name=WREN)
-        reply = self.tuner_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made] + [gone]})
+        reply = self.faces_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made] + [gone]})
         self.assertEqual(200, reply.status_code, reply.get_json())
         for photo, face in made:
             self.assertEqual(["Regatta"], self.tags(photo))
@@ -224,7 +224,7 @@ class TakingNamesOffMany(Bulk):
     def test_an_assignment_is_taken_back_by_historys_undo_of_its_change(self):
         made = self.many(2)
         ids = [face for _p, face in made]
-        change = self.tuner_post("faces/match-bulk", {"face_ids": ids, "person_name": WREN}).get_json()["change"]
+        change = self.faces_post("faces/match-bulk", {"face_ids": ids, "person_name": WREN}).get_json()["change"]
         self.undo(change)
         for photo, face in made:
             self.assertEqual([], self.tags(photo))
@@ -237,7 +237,7 @@ class TakingNamesOffMany(Bulk):
         for n in range(3):
             photo = self.held("unname_%02d.jpg" % n, [PEOPLE + WREN, "Regatta"])
             made.append((photo, self.face(photo, name=WREN, name_source="manual" if n % 2 == 0 else None)))
-        reply = self.tuner_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made]})
+        reply = self.faces_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made]})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual(3, reply.get_json()["tags_removed"])
         for photo, face in made:
@@ -251,7 +251,7 @@ class TakingNamesOffMany(Bulk):
     def test_a_photo_that_cannot_be_written_keeps_its_tag_and_its_face_named(self):
         made = self.many(2, [PEOPLE + WREN, "Regatta"], name=WREN, name_source="manual")
         self.files.fails.add(paths.key(made[0][0]))
-        reply = self.tuner_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made]})
+        reply = self.faces_post("faces/unmatch-bulk", {"face_ids": [f for _p, f in made]})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertIn("warning", reply.get_json())
         self.assertEqual([WREN, None], [self.row(f)[0] for _p, f in made], "the face and its photo disagree")
@@ -262,7 +262,7 @@ class TakingNamesOffMany(Bulk):
         named = self.many(2, [PEOPLE + WREN], name=WREN, name_source="manual")
         unnamed = [self.held("n_%d.jpg" % n) for n in range(40)]
         nameless = [self.face(photo) for photo in unnamed]
-        reply = self.tuner_post("faces/exclude", {"face_ids": [f for _p, f in named] + nameless, "reason": "ignored cluster",
+        reply = self.faces_post("faces/exclude", {"face_ids": [f for _p, f in named] + nameless, "reason": "ignored cluster",
                                                    "bulk": True})
         self.assertEqual(200, reply.status_code, reply.get_json())
         self.assertEqual(42, reply.get_json()["excluded"])
@@ -280,7 +280,7 @@ class TakingNamesOffMany(Bulk):
         for n in range(30):
             photo = self.held("job_%02d.jpg" % n, [PEOPLE + WREN, "Regatta"])
             made.append((photo, self.face(photo, name=WREN, name_source="manual" if n % 2 == 0 else None)))
-        reply = self.tuner_post("faces/exclude", {"face_ids": [f for _p, f in made], "reason": "ignored cluster", "bulk": True})
+        reply = self.faces_post("faces/exclude", {"face_ids": [f for _p, f in made], "reason": "ignored cluster", "bulk": True})
         self.assertEqual(30, reply.get_json()["excluded"])
         self.assertEqual(["Regatta"], self.tags(made[0][0]))
         self.undo(reply.get_json()["change"])
@@ -290,7 +290,7 @@ class TakingNamesOffMany(Bulk):
 
     def test_a_face_named_since_is_left_by_the_undo_and_the_rest_is_put_back(self):
         made = self.many(3, [PEOPLE + WREN], name=WREN, name_source="manual")
-        change = self.tuner_post("faces/exclude", {"face_ids": [f for _p, f in made], "bulk": True}).get_json()["change"]
+        change = self.faces_post("faces/exclude", {"face_ids": [f for _p, f in made], "bulk": True}).get_json()["change"]
         def restored_and_named(conn):
             """The owner brings the face back and names it Oda by hand (the store's writers: restore, then name by the id)."""
             store_faces.restore(conn, [made[1][1]])
@@ -304,14 +304,14 @@ class TakingNamesOffMany(Bulk):
         """Free text got in before and needed a script to fold (#53); lifted with test_faces_and_tags_in_step.py's single-face leg
         from test_service_faces.py. Break that fails this: face_assignment no longer validates the reason (line 120)."""
         made = self.many(1, [PEOPLE + WREN], name=WREN, name_source="manual")
-        reply = self.tuner_post("faces/exclude", {"face_ids": [made[0][1]], "reason": "because", "bulk": True})
+        reply = self.faces_post("faces/exclude", {"face_ids": [made[0][1]], "reason": "because", "bulk": True})
         self.assertEqual(400, reply.status_code)
         self.assertEqual(WREN, self.row(made[0][1])[0])
 
     def test_faces_that_carry_no_name_are_marked_nobody_without_reading_a_photo(self):
         nameless = [self.face(self.held("p_%d.jpg" % n)) for n in range(5)]
         reads = dict(self.files.reads)
-        reply = self.tuner_post("faces/unmatch-bulk", {"face_ids": nameless})
+        reply = self.faces_post("faces/unmatch-bulk", {"face_ids": nameless})
         self.assertEqual((200, 5, None), (reply.status_code, reply.get_json()["changed"], reply.get_json()["change"]))
         self.assertEqual(reads, self.files.reads)
         self.assertEqual([(None, "manual")] * 5, [self.row(f)[:2] for f in nameless])
@@ -329,10 +329,10 @@ class ReExamine(Bulk):
 
     def test_the_dry_run_writes_nothing_and_applying_names_the_faces_and_tags_the_photos(self):
         made = self.folder_with_a_reference(3)
-        dry = self.tuner_post("folder/automatch", {"folder_path": self.folder, "dry_run": True})
+        dry = self.faces_post("folder/automatch", {"folder_path": self.folder, "dry_run": True})
         self.assertEqual(3, dry.get_json()["faces"])
         self.assertEqual(0, self.files.writes)
-        applied = self.tuner_post("folder/automatch", {"folder_path": self.folder, "dry_run": False})
+        applied = self.faces_post("folder/automatch", {"folder_path": self.folder, "dry_run": False})
         body = applied.get_json()
         self.assertEqual(200, applied.status_code, body)
         self.assertEqual(3, body["matched_count"])
@@ -348,7 +348,7 @@ class ReExamine(Bulk):
     def test_a_photo_that_cannot_be_tagged_has_no_guess_made(self):
         made = self.folder_with_a_reference(2)
         self.files.fails.add(paths.key(made[0][0]))
-        body = self.tuner_post("folder/automatch", {"folder_path": self.folder, "dry_run": False}).get_json()
+        body = self.faces_post("folder/automatch", {"folder_path": self.folder, "dry_run": False}).get_json()
         self.assertEqual(1, body["matched_count"], "the faces still named, not the guesses made")
         self.assertEqual((None, None), self.row(made[0][1])[:2], "no face is left named that its photo does not carry")
         self.assertEqual(WREN, self.row(made[1][1])[0])
@@ -357,7 +357,7 @@ class ReExamine(Bulk):
 
 class InterruptedAndAtOnce(Bulk):
     def assign(self, made):
-        return self.tuner_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
+        return self.faces_post("faces/match-bulk", {"face_ids": [face for _p, face in made], "person_name": WREN})
 
     def settle(self):
         return file_changes.settle(self.library, field_values.opened())
@@ -494,7 +494,7 @@ class InterruptedAndAtOnce(Bulk):
         cache = face_routes.identify_cache.of(self.library)
         cache.put("matches:Unknown Faces", identify.fingerprint(self.library),
                   {"faces": [{"id": face, "cluster_id": -1} for _p, face in made], "unclustered_total": 3})
-        body = self.tuner_post("faces/match-bulk", {"face_ids": [made[0][1]], "person_name": WREN}).get_json()
+        body = self.faces_post("faces/match-bulk", {"face_ids": [made[0][1]], "person_name": WREN}).get_json()
         self.assertEqual(1, body["matched"])
         entry = cache.entry("matches:Unknown Faces")
         self.assertEqual([made[1][1], made[2][1]], [each["id"] for each in entry["value"]["faces"]],
@@ -548,12 +548,12 @@ class TheKeptPool(Bulk):
         alone = self.face(first)
         second = self.held("pool_02.jpg", [PEOPLE + ODA])
         taken_off, other = self.face(second), self.face(second, box=(70, 10, 110, 60))
-        self.assertEqual(200, self.tuner_post("face/match", {"face_id": taken_off, "person_name": WREN}).status_code)
+        self.assertEqual(200, self.faces_post("face/match", {"face_id": taken_off, "person_name": WREN}).status_code)
         reply = self.client.post("/library/api/photos/write", json=page_writes.save(self.library, **{"path": second, "title": "", "tags": [PEOPLE + ODA]}))
         self.assertEqual((200, True), (reply.status_code, reply.get_json()["success"]), reply.get_json())
         self.assertEqual([(None, None), (None, "manual"), (None, None)], [self.row(f)[:2] for f in (alone, taken_off, other)])
         self.open_new_person(alone)
-        body = self.tuner_post("faces/match-bulk", {"face_ids": [alone, taken_off], "person_name": WREN}).get_json()
+        body = self.faces_post("faces/match-bulk", {"face_ids": [alone, taken_off], "person_name": WREN}).get_json()
         self.assertEqual({alone, taken_off}, set(body["matched_ids"]), body)
         self.assertEqual((ODA, None), self.row(other)[:2], "the second record guessed Oda on the other face")
         stamp, kept = self.kept()
@@ -587,7 +587,7 @@ class TheKeptPool(Bulk):
             return stamp
 
         with mock.patch.object(store_faces, "fingerprint", side_effect=meddling):
-            body = self.tuner_post("faces/match-bulk", {"face_ids": [chosen], "person_name": WREN}).get_json()
+            body = self.faces_post("faces/match-bulk", {"face_ids": [chosen], "person_name": WREN}).get_json()
         self.assertEqual([chosen], body["matched_ids"], body)
         self.assertTrue(meddled, "the other writer was never tried")
         stamp, kept = self.kept()

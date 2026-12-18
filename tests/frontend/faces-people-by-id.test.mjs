@@ -1,5 +1,5 @@
 /**
- * TagTuner with two people called alike (identity by id, stage 2, part C, phase 6): the owner's real case is one shared leaf, a pet
+ * The Faces page with two people called alike (identity by id, stage 2, part C, phase 6): the owner's real case is one shared leaf, a pet
  * and a friend both called Sam, so the library here has a Sam under Friends and a Sam under Pets beside a Wren nobody shares a
  * name with. The answers are the server's shapes (/api/people, /api/people-with-counts with `person`, the Identify
  * queue's `person_id`, a face's `suggested_person_id`); names are made up.

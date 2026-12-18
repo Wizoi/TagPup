@@ -1,5 +1,5 @@
 /**
- * TagTuner's people list: a name and its count on one line, and a By name / By face choice (remembered per
+ * the Faces page's people list: a name and its count on one line, and a By name / By face choice (remembered per
  * browser) that draws the same people as a grid of the face most like each (/api/people-faces). Records are
  * shaped as the routes answer; names are made up.
  */

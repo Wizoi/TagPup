@@ -33,19 +33,19 @@ function site(files, html = '<html><body><script type="module" src="main.js"></s
 
 const names = (modules) => modules.map((m) => path.basename(path.dirname(m.file)) + "/" + path.basename(m.file));
 
-describe("TagTuner's elements.js holds what more than one feature reaches (#160)", () => {
+describe("the Faces page's elements.js holds what more than one feature reaches (#160)", () => {
   // Its header says so. tagViewContent stayed there, used by sidebar.js alone, with the
   // old page's comment on why it was declared early -- a hazard of one closure's `const`
   // that modules do not have.
-  const tuner = path.join(REPO_ROOT, "web", "faces");
-  const elements = path.join(tuner, "elements.js");
+  const faces = path.join(REPO_ROOT, "web", "faces");
+  const elements = path.join(faces, "elements.js");
 
   test("every element it exports is imported by two modules or more", () => {
     const source = fs.readFileSync(elements, "utf8");
     const exported = [...source.matchAll(/^export const (\w+)/gm)].map((m) => m[1]);
     assert.ok(exported.length > 5, "found too few exports to be reading the right file");
     const importers = new Map(exported.map((name) => [name, []]));
-    for (const module of pageModules(tuner)) {
+    for (const module of pageModules(faces)) {
       if (path.resolve(module.file) === path.resolve(elements)) continue;
       const text = fs.readFileSync(module.file, "utf8");
       const block = text.match(/import\s*\{([^}]*)\}\s*from\s*['"]\.\/elements\.js['"]/);

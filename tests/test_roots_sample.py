@@ -1,5 +1,5 @@
 """A sample of a place: how well it holds the files a root's rows describe (tagpup.services.roots_sample;
-docs/ARCHITECTURE.md, "Roots and machines", TagTuner's Roots).
+docs/ARCHITECTURE.md, "Roots and machines", the Faces page's Roots).
 
 The library is made as the roots tests make it (tests/roots_library.py: rows the indexer's code
 makes, adopted by the explicit command, so the rows are `@pictures/...`), and the places are real

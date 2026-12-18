@@ -148,7 +148,7 @@ def sql_equals(column, path, roots=None):
         clause, params = paths.sql_equals("path", photo)
         cursor.execute("SELECT id FROM photos WHERE " + clause, params)
 
-    Not LIKE, which the tuner used for case-insensitivity: LIKE reads "_" -- in
+    Not LIKE, which the Faces page used for case-insensitivity: LIKE reads "_" -- in
     most camera filenames -- as any character, and cannot use the index. Given `roots`, the
     argument is converted to the row form (to_row).
     """

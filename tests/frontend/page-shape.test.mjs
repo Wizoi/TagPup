@@ -23,14 +23,14 @@ export function bodyOf(text, name) {
 }
 
 /** Copies between two pages' functions, by what they do and not what they are called (#289): [[nameA, nameB]]. */
-export function copiesBetween(tagpup, tuner) {
+export function copiesBetween(tagpup, faces) {
   const byBody = new Map();
-  for (const [name, f] of tuner) byBody.set(bodyOf(f.text, name), name);
+  for (const [name, f] of faces) byBody.set(bodyOf(f.text, name), name);
   return [...tagpup].filter(([name, f]) => byBody.has(bodyOf(f.text, name)))
     .map(([name]) => [name, byBody.get(bodyOf(tagpup.get(name).text, name))]);
 }
 
-/** Pairs that read alike by what they are, not by copying: [TagPup's name, TagTuner's name] and why. */
+/** Pairs that read alike by what they are, not by copying: [TagPup's name, the Faces page's name] and why. */
 const KNOWN_PAIRS = [];
 
 /** Each top-level function of a page's own modules, by name, as written; `html` the page's file, `leftOut` modules not counted. */
@@ -91,9 +91,9 @@ describe("the pages' shape", () => {
 
   test("no function is written in both pages; a shared one belongs in web/common/", () => {
     const tagpup = functionsOf(PAGES.tagpup);
-    const tuner = functionsOf(PAGES.faces);
+    const faces = functionsOf(PAGES.faces);
     const known = (a, b) => KNOWN_PAIRS.some(([x, y]) => x === a && y === b);
-    const twice = copiesBetween(tagpup, tuner).filter(([a, b]) => !known(a, b)).map(([a, b]) => `${a}: ${tagpup.get(a).where} and ${b}: ${tuner.get(b).where}`);
+    const twice = copiesBetween(tagpup, faces).filter(([a, b]) => !known(a, b)).map(([a, b]) => `${a}: ${tagpup.get(a).where} and ${b}: ${faces.get(b).where}`);
     assert.deepEqual(twice, []);
   });
 
@@ -109,7 +109,7 @@ describe("the pages' shape", () => {
   });
 
   test("the check finds a copy, reformatted or under another name", () => {
-    // Worthless if it matches nothing. #146: TagPup's baseName and TagTuner's basename were one function twice.
+    // Worthless if it matches nothing. #146: TagPup's baseName and the Faces page's basename were one function twice.
     const make = (name, text) => new Map([[name, { text, where: name }]]);
     const a = make("baseName", "function baseName(t) {\n  return t.split('/').pop();\n}");
     const b = make("basename", "export function basename(t) {\n    return t.split('/').pop();\n}");
