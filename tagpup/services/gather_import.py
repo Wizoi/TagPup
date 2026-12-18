@@ -21,11 +21,14 @@ off:
    (store.photos.ensure_row: the index reads it whole, its vectors and faces too), and the candidate recorded placed
    with that row's id (gather_imports.placed). An import cut off at any step is carried on at the recorded name: a file
    there holding the held bytes is its own, adopted with its row or without one (an index made one meanwhile), never
-   copied again to `name (2)`. A placed candidate whose file is gone (the shares owner says so) is placed again at its
+   copied again to `name (2)`; so is one written since (step 2) whose folder was renamed and chosen again, when it holds
+   the stamp its write left in its row (a file edited since is another's: NAME_HELD). A placed candidate whose file is gone (the shares owner says so) is placed again at its
    recorded name; one whose file cannot be looked at (a share that does not answer, a file that cannot be read) is
    never taken as gone: it stays approved, said. When another import recorded it placed first, its own copy is
    removed.
-2. Its fields written, through the one write path (file_changes.write_fields, journaled as a save: undone as one): the
+2. Its fields written, through the one write path (file_changes.write_fields, journaled as a save: undone as one, and
+   read back whole as a save is, so its row holds what the file holds and the file's stamp: the stamp that tells its
+   file, moved with its folder, from another's after an import cut off before its end): the
    approved tags added to those it holds, the approved title, the caption -- into a photo whose title, approved or its own, is not empty; a caption on a photo
    with none would be shown as its title (tagging.CAPTION_NEEDS_TITLE), and a clip's caption is not written
    (fields.CLIP_WRITES): either is said, kept in the candidate -- and its sent name as the name it had before
@@ -408,6 +411,13 @@ def _placed_at(library, gather_path, candidate):
         return found[0]
     if stamp is shares.UNANSWERED:
         raise _Stopped(NOT_LOOKED_AT % "its share did not answer")
+    if stamp is None:   # gone from where its row says: its folder renamed, it may be at its name in the folder chosen
+        conn = db.connect(db.readonly_uri(library.path), uri=True)
+        try:
+            row = photos.stamps_of(conn, [found[0]]).get(paths.key(found[0]))
+        finally:
+            conn.close()
+        candidate.written = (row[2], row[3]) if row and row[2] is not None and row[3] is not None else None
     if stamp is shares.CANNOT_READ:
         raise _NotNow(NOT_LOOKED_AT % "it cannot be read")
     return None
@@ -418,7 +428,7 @@ def _placed_now(library, gather_path, folder, candidate):
     target, mine = None, False
     if candidate.import_name:
         target = os.path.join(paths.stored(folder), candidate.import_name)
-        mine = _at(target, candidate, renamed=candidate.copied)
+        mine = _at(target, candidate, renamed=candidate.copied, written=getattr(candidate, "written", None))
         if mine is None and candidate.photo_id is None:
             target = None   # another file came to a name nothing was placed at: a free name instead
         elif mine is None:
@@ -472,14 +482,15 @@ def _copy(gather_path, target, candidate):
     return True
 
 
-def _at(target, candidate, renamed=False):
+def _at(target, candidate, renamed=False, written=None):
     """What is at `target`: False for nothing, True for a file of the candidate's held bytes -- or any file, when its
-    import `renamed` its copy there (written since by another program, it is still its own) -- None for another file.
+    import `renamed` its copy there (written since by another program, it is still its own), or a file holding the stamp
+    `written` (mtime, size) its import's write left in its row, which a folder's rename keeps -- None for another file.
     Raises _Stopped for a share that did not answer, _NotNow for a file that could not be read: neither is nothing."""
     stamp = shares.stamp_of(target)
     if stamp is None:
         return False
-    if renamed and isinstance(stamp, tuple):
+    if isinstance(stamp, tuple) and (renamed or (written is not None and photos.describes(written[0], written[1], stamp))):
         return True
     if stamp is shares.UNANSWERED:
         raise _Stopped(COPY_FAILED % "the share did not answer")
@@ -553,7 +564,7 @@ def _write_and_end(library, fields, gather_path, gathering_id, group, clips, res
         return set()
     paths_in = [path for path, _candidate in group.values()]
     written = file_changes.write_fields(library, OPERATION, fields, paths_in, list(CLIP_READ if clips else PHOTO_READ),
-                                        plan_one, summary={"photos": len(paths_in)}, unreadable="fail")
+                                        plan_one, summary={"photos": len(paths_in)}, unreadable="fail", whole=True)
     result.details["files_written"] += written.changed
     done = {paths.key(path) for path in written.details.get("written", {})}
     done |= {paths.key(path) for path, _why in written.skipped}
