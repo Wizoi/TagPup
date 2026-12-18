@@ -96,8 +96,17 @@ test("this repository's merges are judged: its core.hooksPath is .githooks", () 
             `core.hooksPath is ${JSON.stringify(set)}; set it once in the main checkout: git config core.hooksPath .githooks`);
 });
 
-/** A clone of this repository's history, judged by this tree's hook, at `commit`. */
+/**
+ * A clone of this repository's history, judged by this tree's hook, at `commit`; null (the test skipped) on GitHub's
+ * runner when the commit is not in the public history: the three merges replayed here are the private repository's
+ * (no branch of the public one holds them), so there the replays cannot run. On any other machine a commit that is gone
+ * fails the test: it means the history was lost.
+ */
 function cloneAt(t, commit) {
+  if (process.env.GITHUB_ACTIONS && gitIn(ROOT, ["cat-file", "-e", `${commit}^{commit}`]).status !== 0) {
+    t.skip(`${commit} is not in the public repository's history`);
+    return null;
+  }
   const dir = scratch(t);
   const cloned = spawnSync("git", ["clone", "-q", "--shared", "--no-checkout", ROOT, dir], { encoding: "utf8" });
   assert.equal(cloned.status, 0, cloned.stderr);
@@ -113,6 +122,7 @@ const tree = (dir, commit) => gitIn(dir, ["rev-parse", `${commit}^{tree}`]).stdo
 
 test("85aaa017 replayed: a merge stopped at its conflicts is refused at the git commit that finishes it", (t) => {
   const dir = cloneAt(t, "3ac69df1");
+  if (!dir) return;
   const stopped = gitIn(dir, ["merge", "--no-ff", "31e75b1d", "-m", "Merge: Workbench cut 3c, Settings is a page"]);
   assert.equal(stopped.status, 1, "the merge stops at its conflicts");
   const conflicted = gitIn(dir, ["diff", "--name-only", "--diff-filter=U"]).stdout.split("\n").filter(Boolean);
@@ -142,6 +152,7 @@ for (const { merge, first, branch, subject, added } of [
 ]) {
   test(`${merge} replayed: a merge whose output is piped is refused, though the pipe says it went well`, (t) => {
     const dir = cloneAt(t, first);
+    if (!dir) return;
     const piped = shell(dir, `git merge --no-ff ${branch} -m "${subject}" ${PIPE}`);
     assert.equal(piped.status, 0, "the pipe's status is its last command's");
     assert.match(piped.stdout, new RegExp(`adds ${added} lines, over the budget of 1200`));
