@@ -923,7 +923,7 @@ button.detail-value.clickable {
 }
 .date-strip-year { right: 6px; font-size: 0.7rem; line-height: 1; color: var(--text-secondary); }
 .date-strip-tick { right: 0; width: 6px; height: 1px; background: var(--border-color); }
-.date-strip-undated { right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+.date-strip-undated { right: 2px; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--text-muted); }
 .date-strip-here { left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .date-strip:hover .date-strip-year, .date-strip.dragging .date-strip-year { color: var(--text-primary); }
 .date-strip-bubble {
@@ -931,9 +931,8 @@ button.detail-value.clickable {
     white-space: nowrap;
     padding: 4px 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: var(--bg-secondary);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
     pointer-events: none;
     z-index: 10;
 }

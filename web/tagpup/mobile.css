@@ -604,18 +604,17 @@ body:has(> main > .grid-screen:not(.hidden)) > main {
 }
 .date-strip-year { right: 1px; font-size: 9px; line-height: 1; color: var(--text-secondary); }
 .date-strip-tick { right: 0; width: 5px; height: 1px; background: var(--border-color); }
-.date-strip-undated { right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--text-muted); }
+.date-strip-undated { right: 2px; width: 5px; height: 5px; border-radius: var(--radius-pill); background: var(--text-muted); }
 .date-strip-here { left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .date-strip-bubble {
     right: calc(100% + 8px);
     white-space: nowrap;
     padding: 0.4rem 0.75rem;
     border: 1px solid var(--border-color);
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
     background: var(--bg-secondary);
     color: var(--text-primary);
     font-size: max(14px, var(--text-small));
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
     pointer-events: none;
 }
 
