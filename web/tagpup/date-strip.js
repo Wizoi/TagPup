@@ -23,7 +23,7 @@ import { memberLabel } from './library-source.js';
 const LABEL_GAP_PX = 16;
 const TICK_GAP_PX = 4;
 /** The months a Page Up or Page Down moves by. */
-const PAGE = 12;
+const MONTHS_A_PAGE = 12;
 
 /**
  * The places of a view's strip, in the list's order: `{ month, year, label, from, count }`, `from` the index of the month's first
@@ -197,8 +197,8 @@ export function createDateStrip(host) {
         if (!drawn.entries.length) return;
         const last = drawn.entries.length - 1;
         const from = Math.max(0, drawn.at);
-        const to = { ArrowDown: from + 1, ArrowRight: from + 1, ArrowUp: from - 1, ArrowLeft: from - 1, PageDown: from + PAGE,
-            PageUp: from - PAGE, Home: 0, End: last }[event.key];
+        const to = { ArrowDown: from + 1, ArrowRight: from + 1, ArrowUp: from - 1, ArrowLeft: from - 1, PageDown: from + MONTHS_A_PAGE,
+            PageUp: from - MONTHS_A_PAGE, Home: 0, End: last }[event.key];
         if (to === undefined) return;
         event.preventDefault();
         land(Math.min(last, Math.max(0, to)));
