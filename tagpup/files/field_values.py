@@ -198,7 +198,7 @@ def _held(row, wanted):
     return {field: _value(row, field) for field in wanted}
 
 
-def _read(photo_paths, wanted, also=(), records=None, stop=None):
+def _read(photo_paths, wanted, also=(), records=None, stop=None, kinds=None):
     """{paths.key(path): {field: its values}} of each photo in `photo_paths`, for the fields in `wanted`; an Unreadable in
     place of the fields of a photo that could not be read (_own_row: NOT_A_PHOTO_READ of a file of no format the library
     reads), a NotAnswered of one whose share did not answer, and of every photo after it, unopened (one read waits one
@@ -206,7 +206,7 @@ def _read(photo_paths, wanted, also=(), records=None, stop=None):
     file opened once by the library's own reader. `also` are fields asked as well, answered only in `records`, when
     given: {paths.key(path): the row read} of each photo read (in ExifTool's shape: _own_row). `stop`, a threading.Event:
     once it is set nothing more is read, and the photos not reached are left out of the answer (a batch asked to stop
-    while it plans, tagpup.services.file_changes)."""
+    while it plans, tagpup.services.file_changes). `kinds`: Fields.whole's."""
     wanted = list(dict.fromkeys(wanted))
     if records is None:
         records = {}
@@ -220,7 +220,7 @@ def _read(photo_paths, wanted, also=(), records=None, stop=None):
             found[key] = away
             continue
         try:
-            row = _own_row(path, asked)
+            row = _own_row(path, asked, (kinds or {}).get(path))
             found[key], records[key] = _held(row, wanted), row
         except NotAnswered as error:
             away = found[key] = error
@@ -338,7 +338,7 @@ class Fields:
             return {}
         return self._unless_away(photo_paths, lambda: _read(photo_paths, wanted, stop=stop))
 
-    def whole(self, photo_paths, *, people=None, bakes=False):
+    def whole(self, photo_paths, *, people=None, bakes=False, kinds=None):
         """A record of each of `photo_paths`, in order, as the index records it (tagpup.files.metadata.structure), read
         through the one batch reader (_read).
 
@@ -352,7 +352,11 @@ class Fields:
         once for the batch; without it, only the usual face roots name anybody.
 
         `bakes` (the indexer's read) asks BAKE_FIELDS as well, in the same command, and puts what the file answers of them
-        in the record's "baked" ({} for a file holding none), never in its raw_metadata."""
+        in the record's "baked" ({} for a file holding none), never in its raw_metadata.
+
+        `kinds`, {path: 'photo' or 'video'}: the kind of a file of `photo_paths` whose name says none, as its own record
+        keeps it (a held file of a gathering's holding area, named by its hash: its candidate's kind); every other file's
+        is its name's (images.kind_of)."""
         photo_paths = list(photo_paths)
         if not photo_paths:
             return []
@@ -360,7 +364,7 @@ class Fields:
         stamps = [metadata.stamp_before_read(path) for path in photo_paths]
         records = {}
         found = self._unless_away(photo_paths, lambda: _read(
-            photo_paths, [], list(fields.METADATA_FIELDS) + list(BAKE_FIELDS if bakes else ()), records))
+            photo_paths, [], list(fields.METADATA_FIELDS) + list(BAKE_FIELDS if bakes else ()), records, kinds=kinds))
         results = []
         for path, stamp in zip(photo_paths, stamps):
             held = found[paths.key(path)]
@@ -422,7 +426,7 @@ NOT_A_CLIP_NAMED = "TagPup reads no metadata from this file; it is not a clip or
 NOT_A_PHOTO_READ = "It is no JPEG, PNG, TIFF or clip: it starts with none of their marks; nothing was read from it."
 
 
-def _own_row(photo_path, wanted):
+def _own_row(photo_path, wanted, kind=None):
     """The row of the JPEG, PNG, TIFF or clip at `photo_path` for the fields of `wanted`, in the shape ExifTool's read
     answers ({"SourceFile": its spelling, fields.read_key(field): value}; _read keeps it in `records`), read by the
     library's own reader in one open (in_place.header_held): a JPEG's header by segment_edits.held, a PNG's or a TIFF's
@@ -434,21 +438,23 @@ def _own_row(photo_path, wanted):
     refuses, with the clip reader's sentences for boxes it did not read (clip_fields.Held.unread: a header whose time it
     does not read, boxes cut short or not fitting their parent, two XMP boxes, an Xtra it does not read), or NOT_OPENED
     and the OS's words for a file it could not open or read (gone, held open by another program); NotAnswered for one
-    whose share does not answer: never fields that hold less than the file."""
+    whose share does not answer: never fields that hold less than the file. `kind`: the file's ('photo' or 'video') when
+    its name says none (Fields.whole's `kinds`), else asked of its name (images.is_clip)."""
     try:
-        kind, layout, header = in_place.header_held(photo_path)
+        found, layout, header = in_place.header_held(photo_path)
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its fields in %d s" % in_place.SECONDS) from None
     except OSError as error:
         raise Unreadable(NOT_OPENED % (error.strerror or error)) from error
+    clip = images.is_clip(photo_path) if kind is None else kind == "video"
     if layout is None:
-        if images.is_clip(photo_path):
+        if clip:
             raise OldFormat(NOT_READ_OLD_FORMAT)
         raise Unreadable(NOT_A_PHOTO_READ)
     if isinstance(layout, containers.Unreadable):
         raise Unreadable(layout.reason)
-    if kind == "clip":
-        if not images.is_clip(photo_path):
+    if found == "clip":
+        if not clip:
             raise Unreadable(NOT_A_CLIP_NAMED)
         if header.unread:
             raise Unreadable(" ".join(header.unread))
@@ -456,7 +462,7 @@ def _own_row(photo_path, wanted):
             row = clip_fields.row(header, fields.asked_of_a_clip(wanted))
         except ValueError as error:
             raise Unreadable(str(error)) from error
-    elif kind == "jpeg":
+    elif found == "jpeg":
         row = segment_edits.held(layout, header, wanted)
     else:
         row = segment_edits.held_in(layout.blocks(), wanted)

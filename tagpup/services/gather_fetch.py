@@ -119,7 +119,7 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
     """Date, check and settle the candidate just taken in (the module): (Verdict, Resolved). A library that cannot be read
     raises (in_library), its candidate left unsettled for the next fetch."""
     path = holding.path_of(gather_import.holding_folder(gather_path), held_name)
-    record = reader.whole([path])[0]
+    record = reader.whole([path], kinds={path: kind})[0]   # its held name says no kind: its candidate's
     raw = {} if record.get("read_error") or record.get("unread") else record.get("raw_metadata") or {}
     own = dates.instant_taken(raw, kind, dates.zone_named(zone))   # the gathering's zone is kept by its IANA name
     gather.write(gather_path, lambda conn: store.arrived(
