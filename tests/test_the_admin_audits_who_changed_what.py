@@ -232,7 +232,7 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         """At the internet's door the admin signs in as a contributor (owner, 2026-12-12): History lists their own
         changes alone -- those made at this PC are theirs too, this PC acting as them -- offers no one's name, and a
         photo another changed says nothing."""
-        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        capped = self.capped_admin()
         answer = self.history(capped, "by=tern")
         self.assertEqual([self.this_pcs, self.wardens], [change["id"] for change in answer["changes"]])
         self.assertEqual([], answer["people"])

@@ -176,7 +176,7 @@ class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
                            json={"apply": True})
 
     def test_the_capped_admin_undoes_this_pcs_tag_but_not_its_root(self):
-        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        capped = self.capped_admin()
         for admins in (self.this_pcs_root, self.this_pcs_shift):
             with self.subTest(change=self.operation_of(admins)):
                 refused = self.undo(capped, admins)

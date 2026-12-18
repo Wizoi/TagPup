@@ -264,8 +264,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
   `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
   answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
-  `security.PUBLIC_DOOR`; its name, what a public link's address is made of, declared in `TAGPUP_PUBLIC_HOST`,
-  `security.public_host`), for a proxy open to the internet, is the remote door with the admin a contributor: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
+  `accounts.PUBLIC_DOOR`; its name, what a public link's address is made of, declared in `TAGPUP_PUBLIC_HOST`,
+  `security.public_host`), for a proxy open to the internet, is the remote door with the admin a contributor, signed in there by a passkey alone: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
   `security.guard`), its sign-in pages `web/signin/` (and the person's own account, `/account`,
   `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (no header add-on yet; `oidc.py`, "Continue with Google": OpenID Connect run by TagPup itself, its client the one `services/oauth_clients.py` keeps in `data/accounts/sign-in-providers.json`, set on this PC in the Users view). Connected accounts (`services/connected_accounts.py`, its SQL `store/connected_accounts.py` over the gather file, routes `web/connected_routes.py`; docs/plans/event-gathering.md, G1): an admin's OAuth connections to Google Photos (the Picker) and OneDrive, several a person, at this PC and the private door only, never the public door; tokens sealed by Windows DPAPI (`core/dpapi.py`); remove revokes at Google. Also served: the Activity page (`/activity/`, the

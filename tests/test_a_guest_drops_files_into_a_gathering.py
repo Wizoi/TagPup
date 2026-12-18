@@ -711,7 +711,7 @@ class AGuestDrops(RemoteDoor):
         self.assertNotEqual(200, stranger.get("/api/drop", base_url=REMOTE).status_code)
         self.assertNotEqual(200, stranger.post("/api/drop/make", base_url=REMOTE, headers=SIGNED,
                                                json={"gathering": self.gathering, "closes_at": soon()}).status_code)
-        admin_there, _reply = self.signed_in("warden", app=self.app(public=True))
+        admin_there = self.capped_admin()
         for method, path in (("GET", "/api/drop"), ("POST", "/api/drop/make"), ("POST", "/api/drop/close"),
                              ("POST", "/api/drop/reopen")):
             reply = admin_there.open(path, method=method, base_url=REMOTE, headers=SIGNED,

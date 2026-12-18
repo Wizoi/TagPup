@@ -33,6 +33,7 @@ from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import connected_routes, security  # noqa: E402
+from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
 
 NAME = "photos.example.org:8443"
 REMOTE = "https://" + NAME
@@ -170,11 +171,13 @@ class Connecting(unittest.TestCase):
         return reply.get_json()
 
     def signed_in_remote(self, public=False):
-        browser = self.client(security.REMOTE_DOOR, public=public)
+        """The admin signed in at the private door, or at the public one by a passkey (the one way the admin is
+        there), added at the private door under the public door's name (each door admits every configured name)."""
+        browser = self.client(security.REMOTE_DOOR)
         base = PUBLIC if public else REMOTE
         self.check(browser.post("/api/signin", base_url=base, headers=SIGNED,
                                 json={"login": "warden", "password": PASSWORD}))
-        return browser
+        return admin_by_passkey(browser, self.client(security.REMOTE_DOOR, public=True), base) if public else browser
 
     def start(self, browser, base=LOCAL, **body):
         """The page's Add account: where the browser is sent, and the authorization request's query."""
