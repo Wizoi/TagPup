@@ -10,6 +10,10 @@ asked for the same picture (gather_duplicates.in_library) and the candidate sett
 createTime of a photo whose Exif holds no zone is Google's guess of it, hours from the same file's date read in the
 gathering's zone, and F3 stacks a near copy only within 2 s.
 
+A guest's drop (tagpup.services.sources.drop) is taken in by the drop's request and settled by `settle` on the fetch
+job's thread (tagpup.jobs.gather_fetch: the drop asks it once a file is whole), never in the request: a drop-only
+gathering is never fetched. A held file's name is its hash, so it is read as the kind its candidate keeps.
+
 Which sources give a compressed copy the original's taken_at: a Picker "storage saver" photo and a Picker video
 (re-encoded, kept in its Exif and QuickTime date), a Takeout's item (Exif wins, else its JSON's photoTakenTime), and a
 OneDrive file (as uploaded). A messenger's copy (sent through a chat app, then dropped) has its Exif stripped: no taken_at,
@@ -18,8 +22,11 @@ never stacked, found again only by its same bytes.
 How it fails. Stopped (an update's drain, the server closed) or killed between items: each source's cursor (its row of
 source_cursors) keeps the page under way, so Fetch again lists that page again and skips what it took in by `seen`; a
 Takeout is read again from its start, every item taken in before skipped by `seen` or, with no remote id, by its bytes
-(take_in: one sender's same file is one candidate). Killed between an arrival and its settle: the candidate is pending
-with no signature, and the next fetch of the gathering settles it first (`settle_unsettled`). A source removed
+(take_in: one sender's same file is one candidate). Killed between an arrival and its settle, or between a drop and
+its: the candidate is pending with no signature, and the next settle of the gathering settles it (`settle_unsettled`:
+a fetch's first step, the next drop's, the server's start: `left_unsettled`); stopped (a drain), a settle stops
+between candidates. A Finish lets go of the held files of a settle's candidates only once the read of each under way
+has ended (holding.reading): one let go is not settled. A source removed
 meanwhile, or removed and added again (a new session): its row is read before each item, and gone or started
 over it stops; what it took in stays, and no write of its cursor lands over the new start (its STARTED stamp,
 gather_review.move_source). A connection's token is asked
@@ -46,7 +53,7 @@ import os
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
-from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json
+from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json, share_links
 from tagpup.services.sources import google_picker, onedrive, takeout
 from tagpup.store import gather
 from tagpup.store import gather_review as store
@@ -116,49 +123,97 @@ def picture_of(gather_path):
 
 
 def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, zone, compressed, reader):
-    """Date, check and settle the candidate just taken in (the module): (Verdict, Resolved). A library that cannot be read
-    raises (in_library), its candidate left unsettled for the next fetch."""
-    path = holding.path_of(gather_import.holding_folder(gather_path), held_name)
-    record = reader.whole([path], kinds={path: kind})[0]   # its held name says no kind: its candidate's
-    raw = {} if record.get("read_error") or record.get("unread") else record.get("raw_metadata") or {}
-    own = dates.instant_taken(raw, kind, dates.zone_named(zone))   # the gathering's zone is kept by its IANA name
-    gather.write(gather_path, lambda conn: store.arrived(
-        conn, candidate_id, own or service_taken, FROM_FILE if own else FROM_SERVICE if service_taken else None,
-        compressed))
-    its_picture = picture_of(gather_path)({candidate_id: held_name})[candidate_id] if kind == "photo" else None
-    library_photo = gather_duplicates.in_library(library.path, its_picture.fingerprint if its_picture else None,
-                                                 dates.date_taken(raw, None, kind))
-    return gather_duplicates.settle(gather_path, candidate_id, its_picture, library_photo, picture_of(gather_path))
+    """Date, check and settle the candidate just taken in (the module): (Verdict, Resolved); None when its file is not
+    held, a Finish letting it go (holding.reading, which the Finish waits for while this reads and writes). Its held
+    name says no kind: it is read as `kind`, its candidate's. A library that cannot be read raises (in_library), its
+    candidate left unsettled for the next settle."""
+    folder = gather_import.holding_folder(gather_path)
+    with holding.reading(folder, held_name) as held:
+        if held is None:
+            return None
+        path = holding.path_of(folder, held_name)
+        record = reader.whole([path], kinds={path: kind})[0]
+        raw = {} if record.get("read_error") or record.get("unread") else record.get("raw_metadata") or {}
+        own = dates.instant_taken(raw, kind, dates.zone_named(zone))   # the gathering's zone is kept by its IANA name
+        gather.write(gather_path, lambda conn: store.arrived(
+            conn, candidate_id, own or service_taken, FROM_FILE if own else FROM_SERVICE if service_taken else None,
+            compressed))
+        its_picture = picture_of(gather_path)({candidate_id: held_name})[candidate_id] if kind == "photo" else None
+        library_photo = gather_duplicates.in_library(library.path, its_picture.fingerprint if its_picture else None,
+                                                     dates.date_taken(raw, None, kind))
+        return gather_duplicates.settle(gather_path, candidate_id, its_picture, library_photo, picture_of(gather_path))
 
 
-def settle_unsettled(library, gather_path, gathering_id, zone, reader):
-    """Arrive again each candidate of the gathering a fetch took in and never settled: how many."""
+def settle_unsettled(library, gather_path, gathering_id, zone, reader, stopping):
+    """Arrive again each candidate of the gathering taken in and never settled (store.unsettled), until `stopping()` says
+    stop: how many were settled."""
     rows = gather.read(gather_path, lambda conn: store.unsettled(conn, gathering_id), [])
+    settled = 0
     for candidate_id, held_name, kind, taken_at, compressed in rows:
-        arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed, reader)
-    return len(rows)
+        if stopping():
+            break
+        settled += arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed,
+                          reader) is not None
+    return settled
 
 
-def fetch(library, data_folder, gathering_id, stopping):
-    """Fetch every source of the gathering not done, each from where it stopped, until `stopping()` says stop. A Result:
-    `changed` the files taken in, details `seen` (skipped, sent before) and `sources` {"source/account": its state}."""
-    gather_path = gather_path_of(data_folder)
-    result = Result()
-    try:   # the one question "is this gathering there, and not finished" (gatherings.open_row), said once
+def _open_row(library, gather_path, gathering_id, result):
+    """The gathering's row, or None with `result` refused: the one question "is this gathering there, and not finished"
+    (gatherings.open_row), said once, a fetch's and a settle's."""
+    try:
         row = gather.read(gather_path, lambda conn: gatherings.open_row(conn, library, gathering_id))
     except (NotFound, Refused) as e:
         result.refuse(str(e))
-        return result
+        return None
     if row is None:   # no gather file yet: nothing gathered
         result.refuse(gatherings.NO_SUCH)
+    return row
+
+
+def _settled(result, library, gather_path, gathering_id, zone, reader, stopping):
+    """settle_unsettled: how many; 0 with UNCHECKED said in `result` when the library cannot be read (each waits for
+    the next settle)."""
+    try:
+        return settle_unsettled(library, gather_path, gathering_id, zone, reader, stopping)
+    except Exception as e:   # the library away; a fetch's sources go on
+        result.fail(UNCHECKED, _stopped_by(e)[1])
+        return 0
+
+
+def settle(data_folder, gathering_id, stopping):
+    """Settle the gathering's candidates taken in and never settled, until `stopping()` says stop: run by the fetch job
+    (a guest's drop asks it, and the server's start for `left_unsettled`'s), in the library the gathering's row names
+    (share_links.library_of). A Result: `changed` the candidates settled; refused for a gathering finished."""
+    gather_path = gather_path_of(data_folder)
+    result = Result()
+    library = share_links.library_of(data_folder, gather.read(
+        gather_path, lambda conn: store.gathering(conn, gathering_id)[1]))
+    row = _open_row(library, gather_path, gathering_id, result)
+    if row is not None:
+        with field_values.opened() as reader:
+            result.changed = _settled(result, library, gather_path, gathering_id, row[5], reader, stopping)
+    return result
+
+
+def left_unsettled(data_folder, library):
+    """The ids of `library`'s open gatherings holding candidates taken in and never settled: a drain or a crash between
+    a guest's drop and its settle, settled as the server starts (tagpup.jobs.gather_fetch.Fetcher.settle_left)."""
+    return gather.read(gather_path_of(data_folder), lambda conn: store.with_unsettled(conn, library.file_key), [])
+
+
+def fetch(library, data_folder, gathering_id, stopping):
+    """Fetch every source of the gathering not done, each from where it stopped, until `stopping()` says stop, its
+    candidates never settled settled first (`settle`'s). A Result: `changed` the files taken in, details `seen`
+    (skipped, sent before) and `sources` {"source/account": its state}."""
+    gather_path = gather_path_of(data_folder)
+    result = Result()
+    row = _open_row(library, gather_path, gathering_id, result)
+    if row is None:
         return result
     window, zone = (row[3], row[4]), row[5]
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
-        try:
-            settle_unsettled(library, gather_path, gathering_id, zone, reader)
-        except Exception as e:   # the library away: each is checked by the next fetch; the sources go on
-            result.fail(UNCHECKED, _stopped_by(e)[1])
+        _settled(result, library, gather_path, gathering_id, zone, reader, stopping)
         added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
         for source, account_id, place in added:
             if stopping():

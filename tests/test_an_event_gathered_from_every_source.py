@@ -6,7 +6,9 @@ byte to the file in the event folder.
   way and resumed), a video and a PNG in chunks; the owner, at this PC, sees them in the queue under the guest's name,
   tags and captions them, approves two and turns one down, and imports: each lands in the event folder with its tags,
   the photo's caption, the name it was sent under (PreservedFileName) and the guest credited; Finish closes the link
-  (410) and lets the held files go.
+  (410) and lets the held files go. Each file is dated by its own (the clip by its QuickTime time) as it lands, with no
+  fetch run, as are a second guest's smaller copy of the photo, which stacks with the first's, and a guest's copy of a
+  photo the library has, which is matched to it and never imported again.
 - The owner's Google holds a photo and a messenger's smaller copy of it, a relative's OneDrive the same photo, and
   Google a copy of a photo the library has: the two sizes stack with the larger kept though it came second, the
   OneDrive's same file is a duplicate of it, and the import files the larger once with both senders credited, the
@@ -50,8 +52,9 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, gather_import, settings  # noqa: E402
+from tagpup.services import accounts, gather_import, job_runs, settings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather, gather_imports, photo_fingerprints, photos  # noqa: E402
 from tagpup.web import app as web, security  # noqa: E402
@@ -69,9 +72,10 @@ def sent(name):
 
 
 def held_files(gather_path):
-    """The files the holding area holds, its part files' folder aside."""
+    """The files the holding area holds, its folders of part files and of what is made of them aside."""
     folder = gather_import.holding_folder(gather_path)
-    return sorted(name for name in os.listdir(folder) if name != holding.PARTS) if os.path.isdir(folder) else []
+    return sorted(name for name in os.listdir(folder)
+                  if name not in (holding.PARTS, holding.MADE)) if os.path.isdir(folder) else []
 
 
 def stopped_indexing():
@@ -99,6 +103,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         os.makedirs(self.folder)
         photo_rows.hold(self.vl.conn, self.folder)
         self.vl.conn.commit()
+        self.addCleanup(fetch_job.FETCHER.wait)   # a settle a drop asked for ends before the home goes
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": HOST}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         accounts.forget_limits()
@@ -151,11 +156,16 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.assertTrue(told["done"])
         self.send(token, guest, "VID_3103.mp4", clip)
         self.send(token, guest, "pier.png", png)
+        self.assertTrue(fetch_job.FETCHER.wait(30), "each whole file settled on the fetch job's thread")
 
-        # The owner's queue: each under the guest's name, by the drop link, waiting.
+        # The owner's queue: each under the guest's name, by the drop link, waiting, dated by its own file.
         queue = {c["original_name"]: c for c in self.get("candidates", id=self.gathering)["candidates"]}
         self.assertEqual({"IMG_3101.jpg": ("photo", len(photo)), "VID_3103.mp4": ("video", len(clip)),
                           "pier.png": ("photo", len(png))}, {name: (c["kind"], c["size"]) for name, c in queue.items()})
+        self.assertEqual({"IMG_3101.jpg": "2026-11-22T12:30:00Z", "VID_3103.mp4": "2026-11-22T12:45:00Z",
+                          "pier.png": None}, {name: c["taken_at"] for name, c in queue.items()},
+                         "the photo's Exif read in the gathering's zone, the clip's QuickTime time; the PNG holds none")
+        self.assertEqual([], job_runs.runs(self.vl.library, fetch_job.JOB, 5), "no fetch ran")
         self.assertEqual({("Marta Quillfeather", "drop", "pending", False)},
                          {(c["contributor"], c["source"], c["status"], c["out_of_window"]) for c in queue.values()})
         photo_id, clip_id, png_id = (queue[name]["id"] for name in ("IMG_3101.jpg", "VID_3103.mp4", "pier.png"))
@@ -200,6 +210,46 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.assertEqual(410, self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_3104.jpg",
                                                                       "size": len(photo)})[0])
         self.assertEqual(["IMG_3101.jpg", "VID_3103.mp4"], sorted(os.listdir(self.folder)), "Finish moves no file")
+
+    def test_a_file_dropped_while_the_server_is_updated_is_settled_when_the_next_one_starts(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        self.addCleanup(fetch_job.FETCHER.start)
+        self.assertTrue(fetch_job.FETCHER.stop(30))   # the drain: the settle the file asks for is let go
+        self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))
+        (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
+        self.assertIsNone(dropped["taken_at"], "taken in, not settled")
+
+        fetch_job.FETCHER.start()   # the next server, once the library is brought up to date (tagpup_web)
+        fetch_job.FETCHER.settle_left(self.home.data, self.vl.library)
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+        (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
+        self.assertEqual("2026-11-22T12:30:00Z", dropped["taken_at"])
+
+    def test_two_guests_copies_of_one_photo_stack_and_a_copy_of_the_librarys_is_matched_with_no_fetch(self):
+        library_copy = os.path.join(self.folder, "IMG_3102.jpg")
+        shutil.copyfile(os.path.join(LIBRARY_FILES, "IMG_3102.jpg"), library_copy)
+        library_photo = photo_rows.add_indexed(self.vl.conn, library_copy, {"EXIF:DateTimeOriginal": "2026:11:22 13:05:00"})
+        self.vl.conn.commit()
+        token = self.link()
+        first, second = self.guest(token, "Marta Quillfeather"), self.guest(token, "Osric Tallowmere")
+        # The second guest's messenger copy, smaller, lands first; the first guest's full-size photo after it.
+        self.send(token, second, "IMG_3101.jpg", sent("IMG_3101_small.jpg"))
+        self.send(token, first, "IMG_3101.jpg", sent("IMG_3101.jpg"))
+        self.send(token, second, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+
+        queue = {(c["contributor"], c["original_name"]): c for c in self.get("candidates", id=self.gathering)["candidates"]}
+        full, small, again = (queue[key] for key in (("Marta Quillfeather", "IMG_3101.jpg"),
+                                                     ("Osric Tallowmere", "IMG_3101.jpg"),
+                                                     ("Osric Tallowmere", "IMG_3102.jpg")))
+        self.assertEqual(("2026-11-22T12:30:00Z", "2026-11-22T12:30:00Z"), (full["taken_at"], small["taken_at"]))
+        self.assertEqual((full["id"], full["id"]), (full["stack"], small["stack"]),
+                         "one stack, kept by the larger though it came second")
+        self.assertEqual(("pending", "pending"), (full["status"], small["status"]), "each waits with its own review")
+        self.assertEqual(("duplicate", library_photo), (again["status"], again["duplicate_of_photo_id"]),
+                         "the library's photo is not offered again")
+        self.assertEqual([], job_runs.runs(self.vl.library, fetch_job.JOB, 5), "no fetch ran")
 
 
 class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):

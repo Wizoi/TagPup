@@ -28,6 +28,7 @@ from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import holding  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_import, gatherings, link_tokens, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
@@ -115,6 +116,7 @@ def soon(days=7):
 class AGuestDrops(RemoteDoor):
     def setUp(self):
         super().setUp()
+        self.addCleanup(fetch_job.FETCHER.wait)   # each whole file asks the fetch job to settle it: ended before the home
         self.public = self.app(public=True).test_client()
         self.local = self.app(door=security.LOCAL_DOOR).test_client()
         self.gather_path = gather.file_in(self.home.data)
