@@ -14,9 +14,16 @@
  * The out-of-window shots are offered as suggested folders, each the server's sentence: Select these selects its
  * candidates in the queue (to approve, reject or look at); a backfill (a gathering of no folder) picks the folder it
  * imports into from them. With a month open (gather-months.js) only the folders of its days are offered.
+ *
+ * A suggested new folder offers Create folder: its name (the server's, its day) and where it is made (the server's
+ * place, or one chosen) editable, and one press makes the folder, adds it to the library and imports that cluster's
+ * approved into it (POST /api/gather/import with `new_folder`), one import at a time as Import. A reply naming the
+ * folder (made, or there already from another tab) keeps it for the suggestion, which then offers Import into it: an
+ * import refused after the folder was made carries on there.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { baseName } from './common/paths.js';
 import { decisionsSent } from './gather-decide.js';
 import { folderChooser } from './gather-new.js';
 import { inMonth, openApproved } from './gather-months.js';
@@ -53,14 +60,15 @@ function drawResults() {
         buildElement('ul', {}, results.lines.map(text => buildElement('li', { text })))] : []));
 }
 
-function importApproved(hooks) {
+/** Import; `cluster` `{ key, body }` files a suggested folder's alone (Create folder, Import into it). */
+function importApproved(hooks, cluster = null) {
     const g = state.gather;
     const gathering = g.gathering;
     if (g.importing.has(gathering.id)) {
         hooks.said('An import is under way: wait for it to finish.', { problem: true });
         return;
     }
-    if (!gathering.folder && !g.folder) {
+    if (!cluster && !gathering.folder && !g.folder) {
         hooks.said('Pick the folder this backfill is imported into, from the suggested folders below.', { problem: true });
         return;
     }
@@ -70,13 +78,16 @@ function importApproved(hooks) {
     g.importing.add(gathering.id);
     drawImport(hooks);
     hooks.said('Importing...', { act });
-    const body = gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
+    const body = cluster ? { id: gathering.id, ...cluster.body }
+        : gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
+    const keep = reply => {
+        if (reply && reply.folder_gone && !cluster) g.folderGone.add(gathering.id);
+        if (reply && reply.new_folder && cluster) g.made.set(cluster.key, reply.new_folder);
+    };
     decisionsSent()
         .then(() => api.fetch('/api/gather/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
-        .then(res => (res.status !== 400 ? api.answered(res, 'The server did not answer.')
-            : res.clone().json().then(reply => {
-                if (reply && reply.folder_gone) g.folderGone.add(gathering.id);
-            }, () => null).then(() => api.answered(res, 'The server did not answer.'))))
+        .then(res => (res.ok ? api.answered(res, 'The server did not answer.').then(answer => (keep(answer), answer))
+            : res.clone().json().then(keep, () => null).then(() => api.answered(res, 'The server did not answer.'))))
         .then(answer => {
             g.results.set(gathering.id, resultsOf(answer, names));
             if (shown()) hooks.said('', { act });
@@ -90,7 +101,40 @@ function importApproved(hooks) {
             if (!shown()) return;
             drawImport(hooks);
             hooks.reread();
+            if (cluster) readSuggestions(hooks);
         });
+}
+
+/** Create folder of a suggested new folder, or Import into the folder made for it: drawn once a suggestion, kept. */
+function createFolder(suggestion, hooks) {
+    const g = state.gather;
+    const gathering = g.gathering.id;
+    const key = `${gathering}:${suggestion.candidates[0]}`;
+    if (!g.newFolders.has(key)) {
+        const name = buildElement('input', { attrs: { type: 'text', value: suggestion.new_name || '', 'aria-label': 'The new folder\'s name' } });
+        const chooser = folderChooser({ listId: `gather-new-parent-${suggestion.candidates[0]}`, value: suggestion.parent || '',
+            label: 'Where the new folder is made', shown: () => g.id === gathering, said: text => hooks.said(text, { problem: true }) });
+        g.newFolders.set(key, { name, chooser });
+    }
+    const { name, chooser } = g.newFolders.get(key);
+    const made = g.made.get(key);
+    const candidates = suggestion.candidates;
+    if (made) {
+        const into = buildElement('button', { className: 'btn btn-secondary gather-into-made', text: `Import into ${baseName(made)}`, attrs: { type: 'button' } });
+        into.addEventListener('click', () => importApproved(hooks, { key, body: { folder: made, candidates } }));
+        return into;
+    }
+    const create = buildElement('button', { className: 'btn btn-secondary gather-create-folder', text: 'Create folder', attrs: { type: 'button' } });
+    create.addEventListener('click', () => {
+        const folder = chooser.input.value.trim();
+        const named = name.value.trim();
+        if (!named || !folder) {
+            hooks.said(!named ? 'Name the new folder.' : 'Choose where the new folder is made.', { problem: true });
+            return;
+        }
+        importApproved(hooks, { key, body: { folder, new_folder: named, candidates } });
+    });
+    return buildElement('span', { className: 'gather-new-folder' }, [name, buildElement('span', { text: ' in ' }), chooser.row, create]);
 }
 
 /** Choose the folder: the gathering shown pointed at the folder typed or picked; one choice sent at a time. */
@@ -153,7 +197,8 @@ function suggestionRow(suggestion, hooks) {
             drawImport(hooks);
         });
     }
-    return buildElement('li', { className: 'gather-suggestion' }, [buildElement('span', { text: suggestion.sentence }), select, pick]);
+    const make = suggestion.folder ? null : createFolder(suggestion, hooks);
+    return buildElement('li', { className: 'gather-suggestion' }, [buildElement('span', { text: suggestion.sentence }), select, pick, make]);
 }
 
 /** Draw the import's button, where it imports into, and the suggested folders. `hooks`: `said`, `reread`, `select`. */

@@ -21,6 +21,8 @@ import { loadApp, FakeServer, flush, click, closeAllApps, answer, testClock, adv
 
 /** The keys of the reads the real routes answer (gather_replies.json, read_keys; tests/test_a_gathering_fetched_reviewed_and_imported.py). */
 const READ_KEYS = JSON.parse(fs.readFileSync(new URL("./fixtures/gather_replies.json", import.meta.url), "utf8")).read_keys;
+/** Create folder's replies as the real route made them (tests/test_an_event_gathered_from_every_source.py). */
+const NEW_FOLDER = JSON.parse(fs.readFileSync(new URL("./fixtures/gather_new_folder_replies.json", import.meta.url), "utf8"));
 
 afterEach(() => closeAllApps());
 
@@ -69,7 +71,8 @@ function candidatesRead(rows, asked) {
  * one) given instead of the route's, or null for the route's.
  */
 function gatherServer(gatherings, { placed = new Set(), hold = null, instead = () => null } = {}) {
-  const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] });
+  const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] })
+    .on("/api/folder/indexed", { success: true, folders: [] });
   const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
   const shown = (id) => gatheringOf(id, gatherings[id]);
   const later = (url, reply, body = null) => {
@@ -353,7 +356,7 @@ describe("reviewing a gathering on the desktop", () => {
     const rows = [candidate(1, { status: "approved" })];
     const g = { folder_name: "Harbour Day", rows };
     const server = gatherServer({ 1: g });
-    server.on("/api/folder/indexed", { success: true, folders: [{ path: "D:\\Pictures\\Harbour Day (old)", own_photos: 3 }] });
+    server.first("/api/folder/indexed", () => ({ success: true, folders: [{ path: "D:\\Pictures\\Harbour Day (old)", own_photos: 3 }] }));
     const gone = "The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the folder where it is now, then import.";
     server.first(/\/api\/gather\/import$/, (_url, body) => (body && g.folder === "D:\\Pictures\\Harbour Day (old)"
       ? (rows[0].status = "imported", { success: true, changed: 1, imported: { 1: 50 }, not_imported: [], files_written: 1, skipped: [], errors: [], indexing: true })
@@ -478,6 +481,43 @@ describe("reviewing a gathering on the desktop", () => {
     click(ctx.window, [...offered.querySelectorAll("button")].find((b) => b.textContent === "Select these 2"));
     await flush(ctx.window, 2);
     assert.deepEqual([...ctx.document.querySelectorAll(".gather-selected")].map((c) => c.dataset.candidate), ["7", "8"]);
+  });
+
+  test("Create folder makes the suggested folder and files its cluster, once however often pressed; one made elsewhere is imported into", async (t) => {
+    const ids = [9, 10, 11, 12, 13, 14, 15, 16];
+    const rows = ids.map((id) => candidate(id, { status: "approved", out_of_window: true }));
+    const suggestion = { first: "2026-08-15T13:00:00Z", last: "2026-08-15T14:45:00Z", candidates: ids, photos: 8, videos: 0, people: 1,
+      folder: null, folder_name: null, sentence: "Aug 15, 2:00 to 3:45 PM: 8 photos, from 1 person. Create folder?",
+      new_name: "2026-08-15", parent: null };
+    const g = { folder: null, folder_name: null, rows, suggestions: [suggestion] };
+    const server = gatherServer({ 1: g });
+    let replies = [NEW_FOLDER.taken, NEW_FOLDER.made];
+    server.first(/\/api\/gather\/import$/, () => {
+      const { status, reply } = replies.shift();
+      if (status !== 200) return answer(status, structuredClone(reply));
+      rows.forEach((row) => { row.status = "imported"; });
+      g.suggestions = [];
+      return structuredClone(reply);
+    });
+    const ctx = await gatherPage(t, server);
+    const row = () => ctx.document.querySelector(".gather-suggestion");
+    const posts = () => server.calls.filter((c) => c.url.endsWith("/api/gather/import")).map((c) => c.body);
+    assert.equal(row().querySelector("input").value, "2026-08-15", "named for its day");
+    click(ctx.window, row().querySelector(".gather-create-folder"));
+    assert.equal(ctx.said(), "Choose where the new folder is made.", "a backfill of a library with no root: the owner picks");
+    row().querySelector(".gather-field-row input").value = "D:\\Pictures";
+    click(ctx.window, row().querySelector(".gather-create-folder"));
+    click(ctx.window, row().querySelector(".gather-create-folder"));
+    await flush(ctx.window, 12);
+    assert.deepEqual(posts(), [{ id: 1, folder: "D:\\Pictures", new_folder: "2026-08-15", candidates: ids }], "two presses send one");
+    assert.equal(ctx.said(), NEW_FOLDER.taken.reply.error);
+    const into = row().querySelector(".gather-into-made");
+    assert.equal(into.textContent, "Import into 2026-08-15", "the folder there, from another tab, offered");
+    click(ctx.window, into);
+    await flush(ctx.window, 16);
+    assert.deepEqual(posts()[1], { id: 1, folder: "D:\\Pictures\\2026-08-15", candidates: ids }, "nothing made the second time");
+    assert.match(ctx.document.querySelector(".gather-results").textContent, /^Imported 8\./);
+    assert.equal(row(), null, "the suggestions read again: the afternoon is filed");
   });
 
   test("another gathering opened while the first loads shows only its own", async (t) => {

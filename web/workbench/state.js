@@ -137,6 +137,10 @@ export const state = {
         folderGone: new Set(),
         chooser: null,
         pointing: false,
+        /** Create folder of each suggested new folder, by `gathering:first candidate`: its name and place typed, kept
+         * across draws, `{ name, chooser }`; and the folder made (or found there) for it, which it imports into next. */
+        newFolders: new Map(),
+        made: new Map(),
         /** The folder a backfill imports into, picked from a suggestion, or ''. */
         folder: '',
         /** The months of the gathering shown (gather-months.js): the last read, `{ months, undated }`, or null; the read

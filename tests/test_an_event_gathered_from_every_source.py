@@ -32,6 +32,7 @@ tests/test_a_guest_drops_files_into_a_gathering's own requests. Each in a home o
 fictional names and example.org only.
 """
 import datetime
+import json
 import os
 import shutil
 import sys
@@ -42,6 +43,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import page_fixtures  # noqa: E402
 import photo_rows  # noqa: E402
 import test_a_gathering_fetched_reviewed_and_imported as fetched  # noqa: E402
 import test_a_google_takeout_read_with_its_sidecars as takeout_export  # noqa: E402
@@ -261,6 +263,25 @@ class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):
                          {c["display_name"] for c in self.get("one", id=self.gathering)["gathering"]["contributors"]})
 
 
+#: The replies of Create folder the Gather view's page test answers from (tests/frontend/write-replies.mjs).
+NEW_FOLDER_REPLIES = page_fixtures.path_of("gather_new_folder_replies.json")
+
+
+def hold_replies(test, pictures, replies):
+    """Hold `replies` {name: (status, reply)} in NEW_FOLDER_REPLIES beside the other test's (page_fixtures.hold_to), the
+    home's `pictures` folder spelled as the page test's library spells it: the shape is the route's, the values the
+    test's."""
+    here = json.dumps(paths.stored(pictures))[1:-1]
+    held = {}
+    if os.path.exists(NEW_FOLDER_REPLIES):
+        with open(NEW_FOLDER_REPLIES, encoding="utf-8") as handle:
+            held = json.load(handle)
+    for name, (status, reply) in replies.items():
+        held[name] = {"status": status, "reply": json.loads(json.dumps(reply).replace(here, "D:\\\\Pictures"))}
+    page_fixtures.hold_to(test, NEW_FOLDER_REPLIES, json.dumps(held, indent=1, sort_keys=True) + "\n",
+                          "tests.test_an_event_gathered_from_every_source", "the Gather view's Create folder")
+
+
 def exif_photo(shade, taken):
     """A photo of its own colour holding an EXIF DateTimeOriginal `taken`, as a camera writes it."""
     return fetched.exif_jpeg(shade, taken)
@@ -351,6 +372,7 @@ class ATakeoutBackfill(fetched.AGathering):
         self.assertEqual(["IMG_08%02d.jpg" % n for n in range(8)], sorted(os.listdir(new)))
         self.assertTrue(folders.holds(self.vl.conn, paths.stored(new)), "added to the library")
         self.assertEqual(gatherings.NONE_APPROVED, again["error"], "pressed again once filed: nothing more is made")
+        hold_replies(self, self.vl.pictures, {"made": (200, filed)})
         self.assertEqual([], self.get("suggestions", id=backfill)["suggestions"])
 
     def test_create_folder_whose_import_finds_the_share_away_leaves_the_folder_and_importing_into_it_carries_on(self):
@@ -374,6 +396,7 @@ class ATakeoutBackfill(fetched.AGathering):
                           candidates=august["candidates"])
         self.assertEqual((photo_actions.FOLDER_TAKEN % ("2026-08-15", paths.stored(self.vl.pictures)), new),
                          (again["error"], again["new_folder"]), "asked again (another tab): none made, the one there named")
+        hold_replies(self, self.vl.pictures, {"away": (503, away.get_json()), "taken": (409, again)})
         with stopped_indexing():
             carried = self.post("import", id=backfill, folder=new, candidates=august["candidates"])
         self.assertEqual(8, carried["changed"])
