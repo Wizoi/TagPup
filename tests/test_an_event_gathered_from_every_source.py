@@ -122,7 +122,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
                             ("CHUNKS_PER_ADDRESS", drop.accounts.Limit(10 ** 6, 1.0, 0.0)),
                             ("CHUNKS_PER_LINK", drop.accounts.Limit(10 ** 6, 1.0, 0.0))):
             self.enterContext(mock.patch.object(drop, name, value))
-        runtime = Runtime()
+        self.runtime = runtime = Runtime()
         apps = [web.create_app(startup=self.vl.library, runtime=runtime, door=door, public=public)
                 for door, public in ((security.LOCAL_DOOR, False), (security.REMOTE_DOOR, True))]
         for made in apps:
@@ -209,6 +209,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         owed = photo_fingerprints.owed(self.vl.conn, settings.photo_key_on(self.vl.conn), None, on_disk)
         self.assertEqual(set(imported["imported"].values()), set(owed))
         self.assertEqual(1, len(held_files(self.gather_path)), "the imported files left holding; the PNG waits")
+        self.runtime.index_queues.of(self.vl.library).wait()   # the import's index (none here) ends: else INDEXED_NOW
         with stopped_indexing():
             self.assertEqual(0, self.post("import", id=self.gathering)["changed"], "nothing approved is left")
 
