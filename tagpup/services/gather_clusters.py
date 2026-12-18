@@ -33,7 +33,7 @@ import datetime
 
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused
-from tagpup.services import library_view
+from tagpup.services import gatherings, library_view
 from tagpup.store import gather
 from tagpup.store import gather_review
 from tagpup.store import library_view as view_store
@@ -64,14 +64,15 @@ def suggest(library, gather_path, gathering_id):
     "folder_name", "sentence"}]} of the gathering `gathering_id` in the gather file at `gather_path`, of `library` (a
     Library): each cluster offered, oldest first: its first and last time taken (UTC instants), its candidates' ids in
     time order, how many photos, videos and contributors, and the folder it is offered to (as the library holds its
-    path, and its name), None for a new folder. NotFound for a gathering that is not there; Refused for one of another
-    library, or whose zone this PC does not know."""
-    found = gather.read(gather_path, lambda cur: gather.to_cluster(cur, gathering_id))
+    path, and its name), None for a new folder. NotFound for a gathering that is not there or of another library
+    (gatherings.owned); Refused for one whose zone this PC does not know."""
+    def read(conn):
+        gatherings.owned(conn, library, gathering_id)
+        return gather.to_cluster(conn, gathering_id)
+    found = gather.read(gather_path, read)
     if found is None:
-        raise NotFound("That gathering is not there any more.")
-    (of_library, _folder, window_start, window_end, zone_name), candidates = found
-    if of_library != library.file_key:
-        raise Refused("That gathering is another library's: open %s to see its suggestions." % of_library)
+        raise NotFound(gatherings.NO_SUCH)
+    (_library, _folder, window_start, window_end, zone_name), candidates = found
     zone = _zone(zone_name)
     window = {_local(window_start, zone).year, _local(window_end, zone).year}
     clusters = [cluster for cluster in _clusters(candidates)
@@ -100,14 +101,11 @@ def months(library, gather_path, gathering_id):
     reads it, `from` and `before` its first instant and the next month's (UTC), `counts` {status: how many}, every status
     named; the undated apart. One read of the gather file. NotFound and Refused as `suggest`'s."""
     def read(conn):
-        row = gather_review.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
-        return None if row is None else (row, gather_review.taken_and_status(conn, gathering_id))
+        return gatherings.owned(conn, library, gathering_id), gather_review.taken_and_status(conn, gathering_id)
     found = gather.read(gather_path, read)
     if found is None:
-        raise NotFound("That gathering is not there any more.")
+        raise NotFound(gatherings.NO_SUCH)
     row, taken = found
-    if row[1] != library.file_key:
-        raise Refused("That gathering is another library's: open %s to see its months." % row[1])
     zone = _zone(row[5])
     counted, undated = collections.defaultdict(collections.Counter), collections.Counter()
     for taken_at, status in taken:

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.core.result import NotFound, Refused  # noqa: E402
+from tagpup.core.result import NotFound  # noqa: E402
 from tagpup.services import gather_clusters  # noqa: E402
 from tagpup.store import db, gather  # noqa: E402
 
@@ -159,11 +159,12 @@ class AWedding(Gathering):
         self.assertEqual(["Nov 24, 9:00 to 9:40 AM: 3 photos, from 2 people. Create folder?"],
                          [each["sentence"] for each in found])
 
-    def test_another_librarys_gathering_or_one_gone_is_refused_with_a_sentence(self):
+    def test_another_librarys_gathering_or_one_gone_is_not_found(self):
         other = ViewLibrary(self, "lighthouse", home=self.vl.home)
-        with self.assertRaises(Refused) as refused:
+        with self.assertRaises(NotFound):   # the same answer as every gather route's (gatherings.owned)
             gather_clusters.suggest(other.library, self.gather_path, self.id)
-        self.assertIn("another library", str(refused.exception))
+        with self.assertRaises(NotFound):
+            gather_clusters.months(other.library, self.gather_path, self.id)
         with self.assertRaises(NotFound):
             gather_clusters.suggest(self.vl.library, self.gather_path, self.id + 1)
 
