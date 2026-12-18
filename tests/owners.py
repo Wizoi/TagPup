@@ -710,7 +710,7 @@ _SCENARIO_FILES = {
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
-    "V57": "test_a_backfill_reviewed_month_by_month",
+    "V57": "test_a_backfill_reviewed_month_by_month scenario-reviewing-a-backfill-by-month",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

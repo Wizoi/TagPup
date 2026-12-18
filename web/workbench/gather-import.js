@@ -12,11 +12,12 @@
  *
  * The out-of-window shots are offered as suggested folders, each the server's sentence: Select these selects its
  * candidates in the queue (to approve, reject or look at); a backfill (a gathering of no folder) picks the folder it
- * imports into from them.
+ * imports into from them. With a month open (gather-months.js) only the folders of its days are offered.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { decisionsSent } from './gather-decide.js';
+import { inMonth } from './gather-months.js';
 import { state } from './state.js';
 
 /**
@@ -120,7 +121,7 @@ export function drawImport(hooks) {
     button.addEventListener('click', () => importApproved(hooks));
     const into = g.gathering.folder ? `Into ${g.gathering.folder_name || g.gathering.folder}.`
         : g.folder ? `Into ${g.folder}.` : 'A backfill: pick its folder from the suggested folders.';
-    const suggestions = g.suggestions || [];
+    const suggestions = (g.suggestions || []).filter(inMonth);
     replaceContent(g.parts.importing, button, buildElement('span', { className: 'gather-muted', text: ` ${into}` }),
         g.suggestionsProblem ? buildElement('p', { className: 'gather-problem', text: g.suggestionsProblem }) : null,
         suggestions.length ? buildElement('h3', { text: 'Out of the window: suggested folders' }) : null,

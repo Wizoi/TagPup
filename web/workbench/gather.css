@@ -58,6 +58,27 @@
     color: var(--text-secondary);
 }
 
+.gather-months .gather-year {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem;
+}
+
+.gather-months .gather-year-label {
+    min-width: 3rem;
+    font-weight: 600;
+}
+
+.gather-months .gather-month[aria-pressed="true"] {
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+.gather-months .gather-month-done {
+    opacity: 0.6;
+}
+
 .gather-suggestion {
     display: flex;
     flex-wrap: wrap;
