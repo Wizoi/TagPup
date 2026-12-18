@@ -22,7 +22,8 @@ the disk (NO_ROOM, its part kept): sent again.
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
 - POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}; the name kept without unshown characters.
 - POST /s/<token>/drop/chunk?upload=&offset=: the body, raw, the file's bytes at `offset` (its Content-Type ignored):
-  {offset, size, done}, and `new` once whole and taken in.
+  {offset, size, done}, and `new` once whole and taken in; then the gathering's settle is asked of the fetch job
+  (tagpup.jobs.gather_fetch: dated and checked on its thread, not this request's).
 - GET /s/<token>/drop/chunk?upload=: {offset, size, done}, where an upload stands.
 A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
 
@@ -35,6 +36,7 @@ from flask import Blueprint, jsonify, request
 
 from tagpup import config as tagpup_config
 from tagpup.core.result import Refused
+from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import share_links
 from tagpup.services.sources import drop
 from tagpup.web import responses, share_routes
@@ -153,7 +155,10 @@ def drop_chunk(token):
         link = _link(token)
         offset = _offset()
         data = request.stream.read(drop.MOST_CHUNK + 1)
-        return drop.receive(_data_folder(), link, request.args.get("upload"), offset, data, share_routes.asker())
+        told = drop.receive(_data_folder(), link, request.args.get("upload"), offset, data, share_routes.asker())
+        if told["done"]:
+            fetch_job.FETCHER.settle(_data_folder(), link.gathering_id)
+        return told
     return _answered(received)
 
 

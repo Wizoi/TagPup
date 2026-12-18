@@ -244,7 +244,7 @@ def make(data_folder, gathering_id, closes_at):
         link = gather_drop.link_of(conn, gathering_id)
         if link is None:
             return 0
-        if link[4] is not None:
+        if not gather.is_open(link[4]):
             raise Refused(FINISHED)
         return gather_drop.set_link(conn, gathering_id, link_tokens.hash_of(token), passcode_hash, closes, _now())
     if not gather.write(_gather_path(data_folder), made):
@@ -289,7 +289,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
         link = gather_drop.link_of(conn, gathering_id)
         if not (link or (False,))[0]:
             raise NotFound(NO_LINK)
-        if link[4] is not None:
+        if not gather.is_open(link[4]):
             raise Refused(FINISHED)
         until = closes or link[2]
         if until <= _now():

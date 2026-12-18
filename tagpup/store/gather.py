@@ -78,6 +78,9 @@ SCHEMA_VERSION = 3
 SOURCES = ("drop", "google_picker", "onedrive", "takeout")
 #: A candidate's states.
 PENDING, APPROVED, REJECTED, IMPORTED, DUPLICATE = "pending", "approved", "rejected", "imported", "duplicate"
+#: The states a settle checks a candidate in (tagpup.services.gather_duplicates.check): one approved before its settle
+#: is checked too, against the library's photos alone (its file is there until it is imported).
+CHECKED = (PENDING, APPROVED)
 #: A connection's states.
 CONNECTED, NEEDS_SIGN_IN, REMOVED = "connected", "needs_sign_in", "removed"
 
@@ -255,6 +258,16 @@ def write(path, work):
 #: A candidate its import has not yet copied into its folder nor placed there: the review may still change it (set_status,
 #: gather_review.describe); once copied or placed only its import ends it.
 _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
+
+#: A gathering not finished (its finished_at is set once, by gather_review.finish, and never cleared): the one spelling
+#: of the rule, composed by every query of the gatherings (its table's alias before it where it joins); `is_open` asks
+#: it of a row read.
+OPEN = "finished_at IS NULL"
+
+
+def is_open(finished_at):
+    """Is a gathering whose row was read with `finished_at` not finished (OPEN, of a value read)?"""
+    return finished_at is None
 
 
 def set_status(conn, candidate_id, new, *, by_import=False):

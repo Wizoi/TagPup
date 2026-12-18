@@ -65,7 +65,7 @@ def let_go(conn, gathering_id):
 
 def finish(conn, gathering_id, at):
     """Mark the gathering finished at `at`: True, or False when it was already."""
-    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND finished_at IS NULL",
+    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND " + gather.OPEN,
                         (at, at, gathering_id)).rowcount == 1
 
 
@@ -151,13 +151,26 @@ def statuses(conn, gathering_id, candidate_ids):
         % marks, [gathering_id] + list(candidate_ids))}
 
 
+#: A candidate a settle checks (gather.CHECKED) and never checked for duplicates (a settle keeps a signature,
+#: gather_duplicates.NO_PICTURE for none), gather.CHECKED after it: `unsettled`, `with_unsettled`.
+_UNSETTLED = "status IN (?, ?) AND signature IS NULL"
+
+
 def unsettled(conn, gathering_id):
     """[(id, held_name, kind, taken_at, compressed)] of the gathering's pending or approved candidates never checked for
-    duplicates (a settle keeps a signature, gather_duplicates.NO_PICTURE for none): a fetch cut off between an arrival
-    and its check, the owner perhaps approving it meanwhile (its picture kept for the arrivals after it)."""
+    duplicates: a guest's drop not settled yet, a fetch cut off between an arrival and its check, the owner perhaps
+    approving it meanwhile (its picture kept for the arrivals after it)."""
     return conn.execute("SELECT id, held_name, kind, taken_at, compressed FROM candidates WHERE gathering_id = ?"
-                        " AND status IN (?, ?) AND signature IS NULL ORDER BY id",
-                        (gathering_id, gather.PENDING, gather.APPROVED)).fetchall()
+                        " AND " + _UNSETTLED + " ORDER BY id",
+                        (gathering_id,) + gather.CHECKED).fetchall()
+
+
+def with_unsettled(conn, library):
+    """The ids of the gatherings of `library` (a Library.file_key) not finished that hold candidates `unsettled` gives."""
+    return [row[0] for row in conn.execute(
+        "SELECT id FROM gatherings WHERE library = ? AND " + gather.OPEN + " AND EXISTS (SELECT 1 FROM candidates"
+        " WHERE gathering_id = gatherings.id AND " + _UNSETTLED + ") ORDER BY id",
+        (library,) + gather.CHECKED)]
 
 
 def arrived(conn, candidate_id, taken_at, taken_from, compressed):
@@ -173,8 +186,8 @@ STARTED = "started"
 
 def open_of_folder(conn, library, folder):
     """The id of the library's unfinished gathering of `folder` (its row form), or None."""
-    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND finished_at IS NULL"
-                       " ORDER BY id LIMIT 1", (library, folder)).fetchone()
+    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND " + gather.OPEN
+                       + " ORDER BY id LIMIT 1", (library, folder)).fetchone()
     return row[0] if row else None
 
 
