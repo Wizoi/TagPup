@@ -51,7 +51,7 @@ PORT = 8090
 #: The remote door's port (docs/plans/logins-roles-and-public-access.md, "Two doors"): bound on this PC's loopback only,
 #: for a proxy on this PC, and only when TAGPUP_REMOTE_HOSTS names the hosts it is reached by.
 REMOTE_PORT = 8091
-#: The public door's port: the remote door with the admin a contributor (tagpup.web.security.PUBLIC_DOOR), for a proxy open to
+#: The public door's port: the remote door with the admin a contributor (tagpup.services.accounts.PUBLIC_DOOR), for a proxy open to
 #: the internet (Tailscale Funnel, a tunnel); bound with the remote door, on this PC's loopback only.
 PUBLIC_PORT = 8092
 
