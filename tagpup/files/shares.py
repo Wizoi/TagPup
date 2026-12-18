@@ -278,6 +278,31 @@ def folder_state(folder, seconds=None):
     return {"ok": "there", "away": "unanswered"}.get(state, "gone")
 
 
+def _made(folder):
+    os.mkdir(folder)
+    return "made"
+
+
+def make_folder(folder):
+    """Make `folder`, one level (its parent must be there): "made"; "taken" when something is at that name already (a
+    folder or a file; Windows compares names without case), so a second ask makes none; "unanswered" when it is on a
+    network share that did not answer within SHARE_WAIT, or is taken as away -- an ask that timed out may still make it
+    when the share answers, so the next ask may find it taken --; "gone" when its parent is not there. Raises the OSError
+    of any other refusal (access denied). Bounded as every look (_look). The one maker of a folder in a library
+    (tagpup.services.photos.make_folder)."""
+    folder = paths.stored(folder)
+    state, found = _look(folder, lambda: _made(folder), SHARE_WAIT)
+    if state == "ok":
+        return "made"
+    if state == "away":
+        return "unanswered"
+    if isinstance(found, FileExistsError):
+        return "taken"
+    if isinstance(found, (FileNotFoundError, NotADirectoryError)):
+        return "gone"
+    raise found
+
+
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or
 #: its drive letter), never the folder, whose path names people; the owner is told to try again, not that the folder is
 #: wrong (#2129).
