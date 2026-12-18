@@ -31,6 +31,13 @@ function candidate(id, taken_at, own = {}) {
 const rowsOf = () => [candidate(1, "2018-12-24T18:00:00Z"), candidate(2, "2019-01-01T05:30:00Z"), candidate(3, "2019-01-02T18:00:00Z"),
   candidate(4, "2019-03-09T18:00:00Z"), candidate(5, null)];
 
+/** {status: how many} of `rows`. */
+function countsOf(rows) {
+  const made = { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 };
+  rows.forEach((row) => { made[row.status] += 1; });
+  return made;
+}
+
 /** The fixture's months with `rows` counted into them, as the route counts them. */
 function monthsOf(rows) {
   const counts = (found) => {
@@ -58,10 +65,10 @@ function read(rows, asked) {
 function backfillServer(rows, { finished = false, hold = () => null } = {}) {
   const server = new FakeServer().on("/api/databases", { databases: ["harbour"] });
   const gathering = () => ({ id: 1, folder: null, folder_name: null, window_start: "2017-01-01T06:00:00Z", window_end: "2020-01-01T06:00:00Z",
-    zone: "America/Chicago", sources: ["takeout"], counts: monthsOf(rows).undated.counts, created_at: "2026-12-18T00:00:00Z",
+    zone: "America/Chicago", sources: ["takeout"], counts: countsOf(rows), created_at: "2026-12-18T00:00:00Z",
     finished_at: finished ? "2026-12-18T01:00:00Z" : null, contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "takeout", account_id: null }], added: [] });
   const suggestions = [
-    { first: "2018-12-24T18:00:00Z", last: "2019-01-01T05:30:00Z", candidates: [1, 2], photos: 2, videos: 0, people: 1, folder: null, folder_name: null, sentence: "Dec 24, 2018: the holidays. Create folder?" },
+    { first: "2018-12-24T18:00:00Z", last: "2019-01-01T05:30:00Z", candidates: [1, 2], photos: 2, videos: 0, people: 1, sentence: "Dec 24, 2018: the holidays. Add to Holidays?", folder: "D:\\Pictures\\Holidays", folder_name: "Holidays" },
     { first: "2019-03-09T18:00:00Z", last: "2019-03-09T18:00:00Z", candidates: [4], photos: 1, videos: 0, people: 1, folder: null, folder_name: null, sentence: "Mar 9, 2019: a walk. Create folder?" }];
   server
     .on(/\/api\/gather\/one\?/, () => ({ success: true, gathering: gathering(), fetching: false }))
@@ -108,7 +115,7 @@ describe("reviewing a backfill month by month", () => {
     const asked = ctx.asked().at(-1);
     assert.deepEqual([asked.get("taken_from"), asked.get("taken_before")], ["2018-12-01T06:00:00Z", "2019-01-01T06:00:00Z"]);
     assert.deepEqual(ctx.ids(), [1, 2], "the shot late on New Year's Eve in Chicago is December's");
-    assert.deepEqual(ctx.suggested(), ["Dec 24, 2018: the holidays. Create folder?"]);
+    assert.deepEqual(ctx.suggested(), ["Dec 24, 2018: the holidays. Add to Holidays?"]);
     assert.match(ctx.document.querySelector(".gather-month-open").textContent, /Dec 2018.*2 in all, 2 pending/);
     const selected = () => ctx.document.querySelector(".gather-card[data-candidate=\"1\"]").getAttribute("aria-selected");
     click(ctx.window, ctx.document.querySelector(".gather-card[data-candidate=\"1\"]"));
@@ -169,6 +176,27 @@ describe("reviewing a backfill month by month", () => {
     await flush(ctx.window, 10);
     assert.deepEqual(ctx.ids(), [4], "December's late page dropped");
     assert.equal(ctx.document.querySelector(".gather-month[aria-pressed=\"true\"]").dataset.month, "2019-03");
+  });
+
+  test("a folder picked from a month's suggestions is forgotten by the next month; the Import line says it is every month's", async (t) => {
+    const rows = rowsOf();
+    rows[0].status = "approved";
+    rows[3].status = "approved";
+    const server = backfillServer(rows);
+    const ctx = await backfillPage(t, server);
+    const into = () => ctx.document.querySelector(".gather-into").textContent;
+    ctx.month("2018-12");
+    await flush(ctx.window, 10);
+    click(ctx.window, [...ctx.document.querySelectorAll(".gather-suggestion button")].find((b) => b.textContent === "Import into this folder"));
+    await flush(ctx.window, 5);
+    assert.match(into(), /Into D:\\Pictures\\Holidays\. 1 of them is of other months than Dec 2018: Import takes every month's approved\./);
+    ctx.button("Next: Jan 2019");
+    await flush(ctx.window, 10);
+    assert.match(into(), /A backfill: pick its folder from the suggested folders\. 2 of them are of other months than Jan 2019/);
+    click(ctx.window, ctx.document.querySelector(".gather-import"));
+    await flush(ctx.window, 10);
+    assert.equal(server.calls.filter((c) => c.url.endsWith("/api/gather/import")).length, 0, "nothing imported into December's folder");
+    assert.match(ctx.document.querySelector(".gather-status-line").textContent, /Pick the folder this backfill is imported into/);
   });
 
   test("a finished gathering keeps its months to look at, with nothing to select", async (t) => {

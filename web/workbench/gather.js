@@ -257,7 +257,7 @@ function readGathering() {
             ...shown.contributors.map(each => buildElement('option', { text: each.display_name, attrs: { value: each.id } })));
         from.value = chosen;
         drawImport(hooks);
-        readMonths(hooks);
+        readMonths(hooks).then(() => drawImport(hooks));
         return readQueue();
     }, err => {
         if (read !== g.oneReads || gathering !== g.id || !g.parts) return;

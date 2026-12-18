@@ -5,8 +5,10 @@
  * it holds and how many wait, by year, and the undated apart. A month opened filters the queue to it (its `from` and
  * `before`, or `undated`, asked of /api/gather/candidates with the queue's own filters), read a page at a time as ever,
  * and the suggested folders (gather-import.js) to those of its days; Previous and Next go month by month, All months
- * shows the whole queue again. Opening another month clears the selection: a month is what is decided, so Approve never
- * moves a month no longer shown. Select the month's pending reads the ids of the month's pending candidates, the
+ * shows the whole queue again. Opening another month clears the selection and the folder picked from a month's
+ * suggested folders: a month is what is decided, so Approve never moves a month no longer shown, nor Import files the
+ * next month into the last one's folder. Import is every month's approved: its line says so when they are more than the
+ * month open's (gather-import.js, `openApproved`). Select the month's pending reads the ids of the month's pending candidates, the
  * route's most a read, and selects them for Approve or Reject.
  *
  * The months are read with each read of the gathering (after every decision, and while it is fetched), each read
@@ -43,6 +45,14 @@ export function inMonth(suggestion) {
     return month.key !== UNDATED && suggestion.last >= month.from && suggestion.first < month.before;
 }
 
+/** The month open, as said, and how many of it are approved, by the last months read; null when every month is shown. */
+export function openApproved() {
+    const month = state.gather.month;
+    if (!month) return null;
+    const shown = listed().find(each => each.key === month.key);
+    return { said: monthSaid(month.key), approved: shown ? shown.counts.approved || 0 : 0 };
+}
+
 /** The months as listed: each month read, then the undated when there are any. */
 function listed() {
     const read = state.gather.months;
@@ -65,6 +75,7 @@ function openMonth(month, hooks) {
     g.month = month ? { key: month.key, from: month.from, before: month.before } : null;
     g.monthSelects += 1;
     g.selected = new Set();
+    g.folder = '';
     drawMonths(hooks);
     hooks.refilter();
 }
