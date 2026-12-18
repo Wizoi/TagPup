@@ -1,6 +1,6 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
-caption, the import, the suggested folders, the months of its candidates (T2), and the sources added, removed and fetched again; a candidate's picture;
+caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
 a OneDrive connection's folders, for the owner to choose one (tagpup.services.sources.onedrive.folders); a Google
 Picker session made for a gathering (G2).
 
@@ -98,9 +98,7 @@ def gather_candidates():
         total, found = gatherings.candidates(
             state.require(), _data(), _int(request.args.get("id")), request.args.get("status") or None,
             _int(request.args.get("stack")), None if out not in ("0", "1") else out == "1",
-            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST),
-            request.args.get("taken_from") or None, request.args.get("taken_before") or None,
-            request.args.get("undated") == "1")
+            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST))
         return {"candidates": found, "total": total, "offset": offset}
     return _answered(read)
 
@@ -181,13 +179,6 @@ def gather_import_approved():
 def gather_suggestions():
     return _answered(lambda: gather_clusters.suggest(state.require(), gatherings.gather_path(_data()),
                                                      _int(request.args.get("id"))))
-
-
-@routes.get("/api/gather/months")
-def gather_months():
-    """How many candidates the gathering holds in each month, in its zone, and undated (gather_clusters.months)."""
-    return _answered(lambda: gather_clusters.months(state.require(), gatherings.gather_path(_data()),
-                                                    _int(request.args.get("id"))))
 
 
 @routes.get("/api/gather/onedrive/folders")

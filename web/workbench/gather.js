@@ -9,7 +9,7 @@
  * (gather-details.js: who sent it, its tags, title and caption); Approve, Reject and Back to pending act on those
  * selected, and each card has its own Approve, Reject and, in a stack, Keep this one (gather-decide.js). Import and the
  * suggested folders are gather-import.js's; each source's state, Fetch again and Finish this gathering
- * gather-sources.js's; By month, a month at a time of a gathering of many (a Takeout backfill), gather-months.js's. While the gathering is fetched it is read again every few seconds, while it is shown; a read that
+ * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown; a read that
  * fails keeps the cards, says the problem and is tried again later, each wait longer, up to half a minute.
  *
  * New gathering on the list, and a folder's Gather photos for this folder (`#gather?folder=<path>`, from TagPup's page),
@@ -33,7 +33,6 @@ import { decide, keepOne, READ_MOST } from './gather-decide.js';
 import { drawDetails, lockEditor } from './gather-details.js';
 import { drawAdding } from './gather-add.js';
 import { drawImport, readSuggestions } from './gather-import.js';
-import { monthAsks, readMonths } from './gather-months.js';
 import { showNew } from './gather-new.js';
 import { drawSources } from './gather-sources.js';
 import { state } from './state.js';
@@ -67,11 +66,7 @@ function pressed() {
     return state.gather.acts;
 }
 
-const hooks = Object.freeze({ said: sayGather, act: pressed, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids),
-    refilter: () => {
-        refilter();
-        drawImport(hooks);
-    } });
+const hooks = Object.freeze({ said: sayGather, act: pressed, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids) });
 
 function askGather(path) {
     return api.fetch(path).then(res => api.answered(res, 'The server did not answer.'));
@@ -154,7 +149,7 @@ function drawQueue() {
 function askQueue(offset, limit) {
     const g = state.gather;
     const [, , asks] = QUEUE_FILTERS.find(([name]) => name === g.filter.status) || QUEUE_FILTERS[0];
-    const query = new URLSearchParams({ id: g.id, ...asks, ...monthAsks(), offset, limit });
+    const query = new URLSearchParams({ id: g.id, ...asks, offset, limit });
     if (g.filter.contributor) query.set('contributor', g.filter.contributor);
     return askGather(`/api/gather/candidates?${query}`);
 }
@@ -257,7 +252,6 @@ function readGathering() {
             ...shown.contributors.map(each => buildElement('option', { text: each.display_name, attrs: { value: each.id } })));
         from.value = chosen;
         drawImport(hooks);
-        readMonths(hooks).then(() => drawImport(hooks));
         return readQueue();
     }, err => {
         if (read !== g.oneReads || gathering !== g.id || !g.parts) return;
@@ -342,7 +336,6 @@ function showOne(main) {
         status: buildElement('p', { className: 'gather-status-line', attrs: { role: 'status' } }),
         importing: buildElement('div', { className: 'gather-importing' }),
         results: buildElement('div', { className: 'gather-results' }),
-        months: buildElement('div', { className: 'gather-months-part' }),
         grid: buildElement('div', { className: 'gather-grid', attrs: { role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Candidates' } },
             [buildElement('p', { text: 'Reading the gathering...' })]),
         more: toolButton('Show more', () => readMore()),
@@ -367,7 +360,7 @@ function showOne(main) {
     g.parts = parts;
     main.append(buildElement('div', { className: 'gather-page' }, [
         buildElement('a', { className: 'gather-back', text: 'All gatherings', attrs: { href: '#gather' } }),
-        parts.title, parts.facts, parts.sources, parts.adding, parts.importing, parts.results, parts.months,
+        parts.title, parts.facts, parts.sources, parts.adding, parts.importing, parts.results,
         buildElement('div', { className: 'gather-toolbar' }, [
             buildElement('label', {}, ['Show ', show]), buildElement('label', {}, ['From ', from]),
             toolButton('Select all shown', () => selectOnly(g.candidates.map(each => each.id))),
@@ -413,7 +406,7 @@ function showGather(main) {
     if (id !== g.id) {
         Object.assign(g, { id, gathering: null, candidates: [], total: 0, selected: new Set(), open: 0, folder: '',
             suggestions: [], suggestionsProblem: '', filter: { status: '', contributor: '' }, moreOut: false, fetching: false,
-            readWait: FETCHING_READ_MS, readProblem: '', adding: null, months: null, monthsProblem: '', month: null });
+            readWait: FETCHING_READ_MS, readProblem: '', adding: null });
     }
     g.dirty = false;
     g.creating = null;

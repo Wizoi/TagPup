@@ -164,8 +164,6 @@ class AWedding(Gathering):
         with self.assertRaises(NotFound):   # the same answer as every gather route's (gatherings.owned)
             gather_clusters.suggest(other.library, self.gather_path, self.id)
         with self.assertRaises(NotFound):
-            gather_clusters.months(other.library, self.gather_path, self.id)
-        with self.assertRaises(NotFound):
             gather_clusters.suggest(self.vl.library, self.gather_path, self.id + 1)
 
 
