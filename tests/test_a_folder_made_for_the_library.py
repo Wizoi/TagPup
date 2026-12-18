@@ -15,7 +15,8 @@ from view_library import ViewLibrary  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import CONFLICT, SHARE_AWAY  # noqa: E402
 from tagpup.files import shares  # noqa: E402
-from tagpup.services import photos  # noqa: E402
+from tagpup.services import libraries, photos  # noqa: E402
+from tagpup.services import settings as settings_service  # noqa: E402
 
 
 class AFolderMadeBesideTheEventFolders(unittest.TestCase):
@@ -61,6 +62,19 @@ class AFolderMadeBesideTheEventFolders(unittest.TestCase):
         self.assertEqual([], os.listdir(elsewhere))
         made = self.make(self.event, "Afternoon")
         self.assertEqual(1, made.changed, "a folder the library holds may hold a new one")
+
+    def test_a_parent_the_owner_ignored_is_refused_and_the_ignore_stays(self):
+        scans = os.path.join(self.vl.pictures, "Scans")
+        os.makedirs(scans)
+        ignored = settings_service.ignore_folder(self.vl.library, scans)
+        self.assertEqual((1, None), (ignored.changed, ignored.refused))
+        os.makedirs(os.path.join(scans, "Old"))
+        libraries.record_added(self.vl.library, [os.path.join(scans, "Old")])   # held under it, as photo_index has
+        refused = self.make(scans, "2026-11-22")
+        self.assertEqual((0, photos.PARENT_IGNORED % paths.stored(scans)), (refused.changed, refused.refused))
+        self.assertEqual(["Old"], os.listdir(scans), "nothing made")
+        self.assertEqual([paths.stored(scans)], settings_service.of(self.vl.library).ignored, "the ignore was kept")
+        self.assertEqual(1, self.make(os.path.join(self.vl.pictures, "Harbour Day"), "Dusk").changed)
 
     def test_a_parent_gone_and_a_share_that_does_not_answer_make_nothing_and_say_which(self):
         inner = os.path.join(self.vl.pictures, "Gone", "Inner")

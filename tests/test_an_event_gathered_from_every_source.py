@@ -559,6 +559,27 @@ class ABackfill(fetched.AGathering):
         hold_replies(self, self.vl.pictures, {"made": (200, filed)})
         self.assertEqual([], self.get("suggestions", id=backfill)["suggestions"])
 
+    def test_create_folder_on_a_folder_made_by_hand_holds_it_and_importing_into_it_files_the_cluster(self):
+        backfill = self.post("create", folder=None, window_start="2026-01-01T00:00:00Z",
+                             window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.shared_folder()
+        relative = self.connect("microsoft", "m-7", "theo@example.org", for_name="Theo Brannock")
+        self.post("sources/add", id=backfill, source="onedrive", account=relative, folder="folder-1")
+        self.wait()
+        august = self.get("suggestions", id=backfill)["suggestions"][0]
+        self.post("decide", id=backfill, candidates=august["candidates"], status="approved")
+        new = os.path.join(self.vl.pictures, "2026-08-15")
+        os.makedirs(new)   # made in Explorer
+        self.assertFalse(folders.holds(self.vl.conn, paths.stored(new)))
+        with stopped_indexing():
+            taken = self.post("import", 409, id=backfill, folder=self.vl.pictures, new_folder="2026-08-15",
+                              candidates=august["candidates"])
+            self.assertEqual(paths.stored(new), taken["new_folder"])
+            self.assertTrue(folders.holds(self.vl.conn, paths.stored(new)), "the folder the reply names is held")
+            filed = self.post("import", id=backfill, folder=taken["new_folder"], candidates=august["candidates"])
+        self.assertEqual(8, filed["changed"], filed)
+        self.assertEqual(["IMG_08%02d.jpg" % n for n in range(8)], sorted(os.listdir(new)))
+
     def test_create_folder_whose_import_finds_the_share_away_leaves_the_folder_and_importing_into_it_carries_on(self):
         backfill = self.post("create", folder=None, window_start="2026-01-01T00:00:00Z",
                              window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]

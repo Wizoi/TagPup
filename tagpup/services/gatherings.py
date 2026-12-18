@@ -14,7 +14,7 @@ import os
 from typing import NamedTuple, Optional
 
 from tagpup.core import dates, paths, validation
-from tagpup.core.result import Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
+from tagpup.core.result import CONFLICT, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
 from tagpup.services.sources import drop, google_picker, onedrive
@@ -195,9 +195,10 @@ def new_folder(library, data_folder, gathering_id, parent, name, candidates):
     if not found:
         raise Refused(NONE_APPROVED)
     made = photos.make_folder(library, parent, name)
-    if made.refused:
-        return made
-    added = libraries.add(library, [made.details["folder"]], _not_indexed)
+    if made.refused and not (made.refused_kind == CONFLICT and made.details.get("folder")
+                             and not libraries.holds(library, made.details["folder"])):
+        return made   # a folder taken and held already is the page's to import into, as it is
+    added = libraries.add(library, [made.details["folder"]], _not_indexed)   # a folder stood there not held: held as a made one
     if added.refused or not libraries.holds(library, made.details["folder"]):   # what it did, not what it asked
         made.changed = 0
         made.refuse(NOT_ADDED % (os.path.basename(made.details["folder"]),

@@ -126,6 +126,8 @@ NOT_THE_LIBRARYS = "A folder is made only where the library holds folders: choos
 FOLDER_TAKEN = "There is a folder named %s in %s already: choose another name, or import into that one."
 PARENT_GONE = "%s is not there: choose the folder to make the new one in."
 NOT_MADE = "The folder could not be made: %s"
+PARENT_IGNORED = ("%s is one of the library's ignored folders: add it to the library from the Library page first, "
+                  "or choose another folder to make the new one in.")
 
 
 def make_folder(library, parent, name):
@@ -151,10 +153,14 @@ def make_folder(library, parent, name):
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         within = store_folders.holds_within(conn, parent)
+        ignored = within and store_folders.is_ignored(parent, store_folders.ignored(conn))
     finally:
         conn.close()
     if not within:
         result.refuse(NOT_THE_LIBRARYS)
+        return result
+    if ignored:   # the add would take the ignore off and walk its subtree: the owner's to do, from the Library
+        result.refuse(PARENT_IGNORED % parent)
         return result
     folder = paths.stored(os.path.join(parent, name))
     try:
