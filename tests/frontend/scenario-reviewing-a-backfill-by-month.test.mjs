@@ -63,7 +63,8 @@ function read(rows, asked) {
 
 /** A backfill of `rows`; `hold(asked)` a promise a candidates reply waits for, or null. */
 function backfillServer(rows, { finished = false, hold = () => null } = {}) {
-  const server = new FakeServer().on("/api/databases", { databases: ["harbour"] });
+  const server = new FakeServer().on("/api/databases", { databases: ["harbour"] })
+    .on("/api/folder/indexed", { success: true, folders: [] });   // Create folder's place offers the library's folders
   const gathering = () => ({ id: 1, folder: null, folder_name: null, window_start: "2017-01-01T06:00:00Z", window_end: "2020-01-01T06:00:00Z",
     zone: "America/Chicago", sources: ["takeout"], counts: countsOf(rows), created_at: "2026-12-18T00:00:00Z",
     finished_at: finished ? "2026-12-18T01:00:00Z" : null, contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "takeout", account_id: null }], added: [] });
