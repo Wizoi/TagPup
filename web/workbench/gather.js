@@ -29,7 +29,7 @@ import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { candidateCard, stacked } from './gather-card.js';
-import { decide, keepOne } from './gather-decide.js';
+import { decide, keepOne, READ_MOST } from './gather-decide.js';
 import { drawDetails, lockEditor } from './gather-details.js';
 import { drawAdding } from './gather-add.js';
 import { drawImport, readSuggestions } from './gather-import.js';
@@ -45,8 +45,6 @@ const QUEUE_FILTERS = Object.freeze([
     ['out', 'Out of the window', { out_of_window: 1 }], ['imported', 'Imported', { status: 'imported' }],
 ]);
 const QUEUE_PAGE = 200;
-/** The most a read of the queue gives (gather_routes.MOST). */
-const QUEUE_MOST = 1000;
 /** How often a gathering being fetched is read again, and the longest wait between reads that fail. */
 export const FETCHING_READ_MS = 5000;
 export const FETCHING_READ_MOST_MS = 30000;
@@ -170,7 +168,7 @@ function readQueue() {
     const gathering = g.id;
     const read = ++g.reads;
     const wanted = Math.max(QUEUE_PAGE, g.candidates.length + (g.moreOut ? QUEUE_PAGE : 0));
-    const step = got => askQueue(got.length, Math.min(QUEUE_MOST, wanted - got.length)).then(answer => {
+    const step = got => askQueue(got.length, Math.min(READ_MOST, wanted - got.length)).then(answer => {
         const all = [...got, ...answer.candidates];
         return all.length < Math.min(wanted, answer.total) && answer.candidates.length ? step(all) : { all, total: answer.total };
     });

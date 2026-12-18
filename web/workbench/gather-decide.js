@@ -18,6 +18,9 @@
 import { api, failureSaid } from './common/api.js';
 import { state } from './state.js';
 
+/** The most a read of the queue gives (gather_routes.MOST): the page's one copy, gather.js's and gather-months.js's too. */
+export const READ_MOST = 1000;
+
 const DECIDED_WORDS = Object.freeze({ approved: 'approved', rejected: 'rejected', pending: 'back to pending' });
 
 function postDecision(path, body) {
@@ -107,7 +110,7 @@ export function decisionsSent() {
 export function keepOne(candidate, hooks) {
     const gathering = state.gather.id;
     const act = state.gather.acts;
-    const query = new URLSearchParams({ id: gathering, stack: candidate.stack, limit: 1000 });
+    const query = new URLSearchParams({ id: gathering, stack: candidate.stack, limit: READ_MOST });
     return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, 'The server did not answer.'))
         .then(({ candidates }) => {
             const others = candidates.filter(each => each.id !== candidate.id

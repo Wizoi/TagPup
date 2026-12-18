@@ -16,10 +16,9 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { READ_MOST } from './gather-decide.js';
 import { state } from './state.js';
 
-/** The most a read of the queue gives (gather_routes.MOST). */
-const READ_MOST = 1000;
 const MONTH_NAMES = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 const UNDATED = 'undated';
 
