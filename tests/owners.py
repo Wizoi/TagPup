@@ -127,6 +127,10 @@ SCENARIOS = {
             "once, with the library's DocumentID; a clip or a file cut short is not decoded again; an item picked again "
             "later is not fetched; two arrivals settled in either order make one stack; a library unreadable stops the "
             "check."),
+    "F20": ("files", "The owner makes a folder for the library (an event gathering's Create folder): one level, beside "
+            "the folders it holds; asked twice it makes one, the second told it is there and which; a name Windows would "
+            "change, none, or a place the library holds nothing under is refused, nothing made; a parent gone and a "
+            "share that does not answer each say which, never taken as the other."),
     "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
     "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
     "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
@@ -579,6 +583,7 @@ _SCENARIO_FILES = {
     "F16": "scenario-writing-a-caption-beside-the-title",
     "F17": "test_gathered_files_imported_into_the_event_folder",
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
+    "F20": "test_a_folder_made_for_the_library",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
@@ -915,7 +920,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
-        "test_out_of_window_shots_are_offered_a_folder "
+        "test_out_of_window_shots_are_offered_a_folder test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "

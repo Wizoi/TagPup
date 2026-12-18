@@ -132,6 +132,15 @@ export const state = {
         /** The suggested folders of the gathering shown, and why they could not be read (or ''). */
         suggestions: [],
         suggestionsProblem: '',
+        /** The gatherings whose import found their event folder gone, by id, and Choose the folder's chooser while it is
+         * shown, `{ gathering, input, row }`, and whether its choice is being sent (gather-import.js). */
+        folderGone: new Set(),
+        chooser: null,
+        pointing: false,
+        /** Create folder of each suggested new folder, by `gathering:first candidate`: its name and place typed, kept
+         * across draws, `{ name, chooser }`; and the folder made (or found there) for it, which it imports into next. */
+        newFolders: new Map(),
+        made: new Map(),
         /** The folder a backfill imports into, picked from a suggestion, or ''. */
         folder: '',
         /** The new gathering's form while it is shown (gather-new.js): { parts, busy, typed, spanReads }, or null. */

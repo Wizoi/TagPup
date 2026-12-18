@@ -9,7 +9,7 @@ import zipfile
 import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
-from tagpup.core.result import SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
+from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, video_frames
 from tagpup.services import batches, file_changes, file_only, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
@@ -117,6 +117,68 @@ def file_refusal(path):
     """None when there is a file at `path` now; else a Result refused with the one sentence of why, 503's for a share
     that did not answer, never "not there" (tagpup.files.shares.file_refusal): the refusal of one photo for the routes."""
     return shares.file_refusal(path)
+
+
+#: make_folder's refusals.
+NO_FOLDER_NAME = "Name the new folder."
+NOT_A_FOLDER_NAME = "%s is not a name Windows takes for a folder: try %s."
+NOT_THE_LIBRARYS = "A folder is made only where the library holds folders: choose a folder it holds, or one above them."
+FOLDER_TAKEN = "There is a folder named %s in %s already: choose another name, or import into that one."
+PARENT_GONE = "%s is not there: choose the folder to make the new one in."
+NOT_MADE = "The folder could not be made: %s"
+PARENT_IGNORED = ("%s is one of the library's ignored folders: add it to the library from the Library page first, "
+                  "or choose another folder to make the new one in.")
+
+
+def make_folder(library, parent, name):
+    """Make the folder `name` in `parent` (a path) for `library`: one level, nothing else made (tagpup.files.shares
+    .make_folder, bounded as every look). A Result: `changed` 1 with details `folder` (as stored) when made; refused,
+    nothing made, for a name Windows would change (renaming.safe_file_name: its characters, a trailing dot or space, a
+    device's name) or none, a parent under which the library holds nothing (store.folders.holds_within), a parent not
+    there, its share not answering (SHARE_AWAY, 503), any other refusal of the disk's -- and for a name taken (CONFLICT,
+    409), details `folder` that one, so two asks make one folder and the page may import into it."""
+    result = Result(attempted=1)
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or not name.strip(" ."):
+        result.refuse(NO_FOLDER_NAME)
+        return result
+    safe = renaming.safe_file_name(name)
+    if safe != name:
+        result.refuse(NOT_A_FOLDER_NAME % (name, safe or "another"))
+        return result
+    if not isinstance(parent, str) or validation.problem("folder", parent):
+        result.refuse(PARENT_GONE % parent if isinstance(parent, str) and parent else NOT_THE_LIBRARYS)
+        return result
+    parent = paths.stored(parent)
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        within = store_folders.holds_within(conn, parent)
+        ignored = within and store_folders.is_ignored(parent, store_folders.ignored(conn))
+    finally:
+        conn.close()
+    if not within:
+        result.refuse(NOT_THE_LIBRARYS)
+        return result
+    if ignored:   # the add would take the ignore off and walk its subtree: the owner's to do, from the Library
+        result.refuse(PARENT_IGNORED % parent)
+        return result
+    folder = paths.stored(os.path.join(parent, name))
+    try:
+        made = shares.make_folder(folder)
+    except OSError as e:
+        result.refuse(NOT_MADE % (e.strerror or e))
+        return result
+    if made == "unanswered":
+        return shares.folder_refusal(parent, "unanswered")
+    if made == "gone":
+        result.refuse(PARENT_GONE % parent)
+        return result
+    result.details["folder"] = folder
+    if made == "taken":
+        result.refuse(FOLDER_TAKEN % (name, parent), CONFLICT)
+        return result
+    result.changed = 1
+    return result
 
 
 def subfolders(folder):

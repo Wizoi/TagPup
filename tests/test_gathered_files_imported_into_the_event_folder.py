@@ -2,7 +2,10 @@
 event-gathering.md, F2): a photo and a video land in the folder with their approved tags, the photo's caption and the
 name each was sent under, each with its provenance; the same file arriving twice at once is held once and is one
 candidate, and one sent again after its import is not held again; a share that stops answering part way leaves the
-rest approved and nothing half written; a folder renamed away is refused in one sentence; a name taken gets a suffix.
+rest approved and nothing half written; a folder renamed away is refused in one sentence, and an import cut off before
+it was renamed carries on in it once the owner chooses it again, its copy adopted, never copied twice (cut off after
+its write, by the stamp its write left in its row; a file edited meanwhile is another's, refused); a name taken gets a
+suffix.
 An import cut off at any step, two imports at once, a placed file gone, a share that misses one look and an index that
 begins to cover the folder part way each end in one file at one name, never a second copy at `name (2)`; a name
 Windows refuses is made one it takes, the name as sent kept. A held file a release left behind (held open by another
@@ -532,6 +535,94 @@ class TheFolderRenamedAway(AGathering):
         self.assertEqual(0, result.changed)
         self.assertEqual((gather.APPROVED, None), self.candidate(photo)[:2])
         self.assertEqual(1, len(self.held()))
+
+    def test_a_folder_named_and_gone_is_said_as_not_there_and_choose_the_folder_is_not_offered(self):
+        photo = self.take_in(self.sent_photo("IMG_0902.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        named = os.path.join(self.vl.pictures, "2026-08-15")   # a suggested folder, or one Create folder made
+        os.makedirs(named)
+        photo_rows.hold(self.vl.conn, named)
+        self.vl.conn.commit()
+        os.rename(named, named + " (old)")
+        with field_values.opened() as fields:
+            result = gather_import.import_approved(self.vl.library, fields, self.gather_path, self.gathering, folder=named)
+        self.assertEqual(gather_import.NAMED_GONE % named, result.refused,
+                         "the event folder is where it was: Choose the folder would point it at another")
+        self.assertEqual((gather.APPROVED, None), self.candidate(photo)[:2])
+
+    def renamed_and_chosen_again(self, indexed):
+        """The event folder renamed in Explorer, added to the library (its file indexed, `indexed`, or not yet) and
+        chosen for the gathering again (Choose the folder's one write, store.gather.point_at)."""
+        renamed = self.folder + " (old)"
+        os.rename(self.folder, renamed)
+        self.folder = renamed
+        photo_rows.hold(self.vl.conn, renamed)
+        if indexed:
+            for name in os.listdir(renamed):
+                photo_rows.add_read(self.vl.conn, os.path.join(renamed, name), {})
+        self.vl.conn.commit()
+        row_folder = store_roots.to_row(self.vl.conn, renamed)
+        self.assertEqual(1, gather.write(self.gather_path, lambda conn: gather.point_at(conn, self.gathering, row_folder, AT)))
+
+    def assert_imported_once(self, photo, name):
+        self.assertEqual([name], self.in_folder(), "one copy, the one the cut-off import made")
+        status, photo_id, _held = self.candidate(photo)
+        self.assertEqual(gather.IMPORTED, status)
+        self.assertEqual(os.path.join(self.folder, name), photos.path_and_kind(self.vl.conn, photo_id)[0])
+        self.assertEqual(["Trips/Harbour"], photo_rows.read_whole([os.path.join(self.folder, name)])[0]["tags"])
+        self.assertEqual([(photo_id, photo)], self.provenance())
+
+    def cut_off_between_its_copy_and_its_write_then_renamed(self, name, indexed):
+        photo = self.take_in(self.sent_photo(name))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("write_fields", gather_import.file_changes)
+        self.assertEqual([name], self.in_folder())
+        self.renamed_and_chosen_again(indexed)
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assert_imported_once(photo, name)
+
+    def test_cut_off_between_its_copy_and_its_write_then_renamed_it_is_imported_once_in_the_folder_chosen(self):
+        self.cut_off_between_its_copy_and_its_write_then_renamed("IMG_0911.jpg", indexed=False)
+
+    def test_the_same_when_the_renamed_folder_was_indexed_before_the_import_again(self):
+        self.cut_off_between_its_copy_and_its_write_then_renamed("IMG_0912.jpg", indexed=True)
+
+    def test_cut_off_after_its_write_before_its_end_then_renamed_it_is_imported_once_in_the_folder_chosen(self):
+        photo = self.take_in(self.sent_photo("IMG_0913.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("imported", gather_imports)
+        placed_as = self.candidate(photo)[1]
+        self.assertIsNotNone(photos.stamps_of(self.vl.conn, [os.path.join(self.folder, "IMG_0913.jpg")]).popitem()[1][2],
+                             "the write left the file's stamp in its row")
+        for indexed in (False, True):
+            with self.subTest(indexed=indexed):
+                if indexed:   # a second photo cut off alike, the renamed folder indexed before the import again
+                    photo = self.take_in(self.sent_photo("IMG_0914.jpg", shade=(160, 40, 70)))
+                    self.approve(photo, ["Trips/Harbour"])
+                    self.cut_off("imported", gather_imports)
+                else:
+                    self.assertIsNotNone(placed_as)
+                self.renamed_and_chosen_again(indexed)
+                again = self.import_now()
+                self.assertEqual(1, again.changed, again)
+                name = "IMG_0914.jpg" if indexed else "IMG_0913.jpg"
+                self.assertIn(name, self.in_folder())
+                self.assertEqual(gather.IMPORTED, self.candidate(photo)[0])
+                self.assertEqual(os.path.join(self.folder, name),
+                                 photos.path_and_kind(self.vl.conn, self.candidate(photo)[1])[0])
+        self.assertEqual(["IMG_0913.jpg", "IMG_0914.jpg"], self.in_folder(), "each once, never at a (2)")
+
+    def test_cut_off_after_its_write_then_edited_and_renamed_it_is_refused_as_another_file(self):
+        photo = self.take_in(self.sent_photo("IMG_0915.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("imported", gather_imports)
+        write_outside(os.path.join(self.folder, "IMG_0915.jpg"), {"XMP:Title": "Edited meanwhile"})
+        self.renamed_and_chosen_again(indexed=False)
+        again = self.import_now()
+        self.assertEqual((0, [("candidate %d" % photo, gather_import.NAME_HELD)]), (again.changed, again.errors))
+        self.assertEqual(["IMG_0915.jpg"], self.in_folder(), "nothing copied beside it")
+        self.assertEqual(gather.APPROVED, self.candidate(photo)[0])
 
 
 class ANameTaken(AGathering):

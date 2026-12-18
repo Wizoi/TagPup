@@ -73,6 +73,18 @@ def holds(conn, folder, ignored_folders=None):
     return added_folders.covers(conn, folder)
 
 
+def holds_within(conn, folder):
+    """Does the library hold `folder`, or anything under it: a photo's row, or a folder added? Where a folder may be made
+    for the library (tagpup.services.photos.make_folder): beside the folders it holds, under the folder they share,
+    which the library itself seldom holds (event folders are added one by one). One point query on the path index, then
+    the added folders, a handful."""
+    where, params = store_roots.sql_under(conn, "path", folder)
+    if conn.execute("SELECT 1 FROM photos WHERE " + where + " LIMIT 1", params).fetchone() is not None:
+        return True
+    return any(paths.same(path, folder) or paths.is_under(path, folder) for path, _subfolders in added_folders.every(conn)) \
+        or holds(conn, folder)
+
+
 def with_rows(conn):
     """[(folder, photos the library holds directly in it)], the folder spelled as the
     library stores it, so it can be sent back to name the folder. Spellings differing only

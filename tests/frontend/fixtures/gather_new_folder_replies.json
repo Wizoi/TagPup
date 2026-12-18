@@ -1,0 +1,41 @@
+{
+ "away": {
+  "reply": {
+   "error": "The network share C: is not answering just now. Try again when it is back.",
+   "new_folder": "D:\\Pictures\\2026-08-15",
+   "success": false
+  },
+  "status": 503
+ },
+ "made": {
+  "reply": {
+   "changed": 8,
+   "errors": [],
+   "files_written": 8,
+   "imported": {
+    "10": 12,
+    "11": 13,
+    "12": 14,
+    "13": 15,
+    "14": 16,
+    "15": 17,
+    "16": 18,
+    "9": 11
+   },
+   "indexing": true,
+   "new_folder": "D:\\Pictures\\2026-08-15",
+   "not_imported": [],
+   "skipped": [],
+   "success": true
+  },
+  "status": 200
+ },
+ "taken": {
+  "reply": {
+   "error": "There is a folder named 2026-08-15 in D:\\Pictures already: choose another name, or import into that one.",
+   "new_folder": "D:\\Pictures\\2026-08-15",
+   "success": false
+  },
+  "status": 409
+ }
+}

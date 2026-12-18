@@ -108,13 +108,29 @@ function readSpan(form, folder) {
     });
 }
 
-/** The library's folders, offered as the folder is typed. */
-function offerFolders(form) {
-    api.fetch('/api/folder/indexed').then(res => api.answered(res, '')).then(({ folders }) => {
-        if (!shown(form)) return;
-        replaceContent(form.parts.folders, ...folders.filter(each => each.own_photos > 0)
+/**
+ * A folder chooser: a path typed, one of the library's folders offered as it is typed (/api/folder/indexed), or
+ * Browse... at this PC. The New gathering form's event folder, and Choose the folder where an import found it gone
+ * (gather-import.js). `{ input, row }`; `listId` names its list of folders, `value` is typed in it, `shown()` says
+ * whether it is still on the page (a pick after it was left is dropped), `said(text)` says a picker that did not open.
+ */
+export function folderChooser({ listId, value, label, shown, said }) {
+    const input = buildElement('input', { attrs: { type: 'text', list: listId, value, placeholder: 'D:\\Photos\\2026\\An event', 'aria-label': label } });
+    const folders = buildElement('datalist', { attrs: { id: listId } });
+    const browse = can('this-pc') ? buildElement('button', { className: 'btn btn-secondary', text: 'Browse...', attrs: { type: 'button' } }) : null;
+    if (browse) {
+        browse.addEventListener('click', () => api.json('/api/browse-folder', { method: 'POST' }).then(data => {
+            if (!shown() || !data || !data.path) return;
+            input.value = data.path;
+            input.dispatchEvent(new Event('change'));
+        }, err => said(failureSaid(err, 'The folder picker did not open.'))));
+    }
+    api.fetch('/api/folder/indexed').then(res => api.answered(res, '')).then(reply => {
+        if (!shown()) return;
+        replaceContent(folders, ...reply.folders.filter(each => each.own_photos > 0)
             .map(each => buildElement('option', { attrs: { value: each.path } })));
     }, () => null);   // the field still takes a typed path
+    return { input, row: buildElement('span', { className: 'gather-field-row' }, [input, browse, folders]) };
 }
 
 /** What the form asks the server for, or a sentence saying what is missing. */
@@ -162,9 +178,10 @@ function field(label, input) {
 /** The form, with `folder` chosen ('' none). */
 function drawForm(main, form, folder) {
     const input = (attrs) => buildElement('input', { attrs });
+    const chooser = folderChooser({ listId: 'gather-new-folders', value: folder, label: 'Event folder', shown: () => shown(form),
+        said: text => say(form, text, true) });
     const parts = {
-        folder: input({ type: 'text', list: 'gather-new-folders', value: folder, placeholder: 'D:\\Photos\\2026\\An event', 'aria-label': 'Event folder' }),
-        folders: buildElement('datalist', { attrs: { id: 'gather-new-folders' } }),
+        folder: chooser.input,
         backfill: input({ type: 'checkbox' }),
         start: input({ type: 'datetime-local', 'aria-label': 'Start' }),
         end: input({ type: 'datetime-local', 'aria-label': 'End' }),
@@ -175,14 +192,6 @@ function drawForm(main, form, folder) {
     };
     form.parts = parts;
     const zones = Intl.supportedValuesOf('timeZone');
-    const browse = can('this-pc') ? buildElement('button', { className: 'btn btn-secondary', text: 'Browse...', attrs: { type: 'button' } }) : null;
-    if (browse) {
-        browse.addEventListener('click', () => api.json('/api/browse-folder', { method: 'POST' }).then(data => {
-            if (!shown(form) || !data || !data.path) return;
-            parts.folder.value = data.path;
-            parts.folder.dispatchEvent(new Event('change'));
-        }, err => say(form, failureSaid(err, 'The folder picker did not open.'), true)));
-    }
     parts.folder.addEventListener('change', () => readSpan(form, parts.folder.value.trim()));
     parts.backfill.addEventListener('change', () => { parts.folder.disabled = parts.backfill.checked; });
     for (const typed of [parts.start, parts.end]) typed.addEventListener('input', () => { form.typed = true; });
@@ -192,7 +201,7 @@ function drawForm(main, form, folder) {
         buildElement('h2', { text: 'New gathering' }),
         buildElement('p', { className: 'gather-muted', text: "Gather an event's photos and videos from Google Photos, OneDrive "
             + 'and guests into one review, then file the keepers into its folder.' }),
-        field('Event folder', buildElement('span', { className: 'gather-field-row' }, [parts.folder, browse, parts.folders])),
+        field('Event folder', chooser.row),
         buildElement('label', { className: 'gather-check' }, [parts.backfill, ' No folder: a backfill, filed into folders later']),
         field('From', parts.start), field('To', parts.end), parts.span,
         field('Time zone', buildElement('span', {}, [parts.zone, buildElement('datalist', { attrs: { id: 'gather-new-zones' } },
@@ -200,7 +209,6 @@ function drawForm(main, form, folder) {
         buildElement('div', { className: 'gather-toolbar' }, [parts.create]),
         parts.status,
     ]));
-    offerFolders(form);
     if (folder) readSpan(form, folder);
 }
 

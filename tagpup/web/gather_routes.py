@@ -51,6 +51,16 @@ def _int(value, default=None):
     return default
 
 
+def _ids(value):
+    """The candidate ids a request names, or None when it names none; Refused for anything but a list of ids."""
+    if value is None:
+        return None
+    ids = [_int(each) for each in value] if isinstance(value, list) else [None]
+    if None in ids:
+        raise Refused("Send the candidates as a list of ids.")
+    return ids
+
+
 def _data():
     return tagpup_config.data_dir()
 
@@ -152,18 +162,31 @@ def gather_picture():
 
 @routes.post("/api/gather/import")
 def gather_import_approved():
+    """The approved candidates imported (gather_import.import_approved): every one, or a suggested folder's alone
+    (`candidates`), into the folder named (`folder`) or the gathering's own; with `new_folder`, a name, Create folder:
+    that folder made in `folder` and added first (gatherings.new_folder), every reply after it naming it (`new_folder`),
+    as a refusal of one taken does, so the page offers to import into the one there."""
     library = state.require()
+    made = {}
     try:
         body = _body()
         gathering_id = _int(body.get("id"))
-    except Refused as why:
+        candidates, folder = _ids(body.get("candidates")), body.get("folder")
+        if "new_folder" in body:
+            new = gatherings.new_folder(library, _data(), gathering_id, folder, body.get("new_folder"), candidates)
+            made = {"new_folder": new.details["folder"]} if "folder" in new.details else {}
+            if new.refused:
+                return responses.refused(new, **made)
+            folder = new.details["folder"]
+    except responses.ANSWERED as why:
         return responses.of(why)
     queue = state.runtime().index_queues.of(library)
     with state.fields(library) as fields:
         result = gather_import.import_approved(library, fields, gatherings.gather_path(_data()), gathering_id,
-                                               folder=body.get("folder"), indexing=queue)
-    if result.refused:
-        return responses.refused(result)
+                                               folder=folder, indexing=queue, candidates=candidates)
+    if result.refused:   # the folder gone: the page offers Choose the folder (gatherings.point_at, /api/gather/folder)
+        return responses.refused(result, **made,
+                                 **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}))
     indexing = False
     if result.changed:
         queue.start([result.details["folder"]], runtimes.index_folder(library, subfolders=False), new=True)
@@ -171,7 +194,17 @@ def gather_import_approved():
     return jsonify({"success": True, "changed": result.changed, "imported": result.details.get("imported", {}),
                     "not_imported": result.details.get("not_imported", []),
                     "files_written": result.details.get("files_written", 0), "skipped": result.skipped,
-                    "errors": result.errors, "indexing": indexing})
+                    "errors": result.errors, "indexing": indexing, **made})
+
+
+@routes.post("/api/gather/folder")
+def gather_point_at():
+    """The gathering pointed at its event folder where it is now, after a rename or move outside TagPup
+    (gatherings.point_at)."""
+    def pointed():
+        body = _body()
+        return gatherings.point_at(state.require(), _data(), _int(body.get("id")), body.get("folder"))
+    return _answered(pointed)
 
 
 @routes.get("/api/gather/suggestions")

@@ -14,9 +14,9 @@ import os
 from typing import NamedTuple, Optional
 
 from tagpup.core import dates, paths, validation
-from tagpup.core.result import Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
+from tagpup.core.result import CONFLICT, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
-from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
 from tagpup.services.sources import drop, google_picker, onedrive
 from tagpup.store import db, folders, gather, gather_drop, gather_imports
 from tagpup.store import gather_review as store
@@ -29,6 +29,8 @@ ONE_OPEN = "This folder is being gathered already: that gathering is opened inst
 MOST_FOLDER_NAME = 255
 NO_FOLDER_NAME = "Send the OneDrive folder's name as the folder chooser showed it, up to 255 characters."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
+NO_EVENT_FOLDER = "A backfill has no event folder: it names the folder each import files into."
+GATHERED_ALREADY = "That folder has a gathering of its own not finished: open that one, or choose another folder."
 NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
@@ -136,6 +138,72 @@ def create(library, data_folder, folder, window_start, window_end, zone, sources
                                             sorted(set(sources)), created_by or 0, _now())
         return _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)
     return gather.write(gather_path, work)
+
+
+def point_at(library, data_folder, gathering_id, folder):
+    """The gathering `gathering_id` pointed at the folder `folder` (a path) after its event folder was renamed or moved
+    outside TagPup (gather_import.FOLDER_GONE): the folder keyed as `create` keys it, one the library holds and is
+    there. {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none or another library's; Refused for a
+    finished one, a backfill's, or a folder not held; Conflict when that folder has another gathering not finished (the
+    one-a-folder rule `create` keeps, asked in the write); Unavailable when its share does not answer."""
+    row_folder = _folder_row(library, folder) if isinstance(folder, str) and folder else None
+    if row_folder is None:
+        raise Refused(NOT_HELD)
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+
+    def work(conn):
+        row = open_row(conn, library, gathering_id)
+        if row[2] is None:
+            raise Refused(NO_EVENT_FOLDER)
+        already = store.open_of_folder(conn, library.file_key, row_folder)
+        if already not in (None, gathering_id):
+            raise Conflict(GATHERED_ALREADY)
+        changed = gather.point_at(conn, gathering_id, row_folder, _now())
+        return {"changed": changed, "gathering": _shown(library, gather_path, store.gathering(conn, gathering_id), conn,
+                                                        to_paths)}
+    return gather.write(gather_path, work)
+
+
+#: new_folder's refusals.
+NONE_APPROVED = "None of these is approved: approve the ones to file, then Create folder."
+NOT_ADDED = "The folder %s was made, but not added to the library: %s Add it, then import into it."
+
+
+def _not_indexed(_folders):
+    """Add's queue for a folder Create folder made: no index now. It is empty; an index queued on it would make the
+    import that follows refuse it as being indexed, and the import queues the folder's own index after it."""
+    return Result()
+
+
+def new_folder(library, data_folder, gathering_id, parent, name, candidates):
+    """Create folder: the folder `name` made in `parent` (photos.make_folder: one level, where the library holds folders)
+    and added to the library as TagPup's Add adds one (libraries.add, which takes it off the ignored list), not
+    indexed (_not_indexed): the folder a suggested folder's `candidates` are imported into next
+    (gather_import.import_approved). A Result: `changed` 1 and details `folder` once made and added; refused, details
+    `folder` when one stands at that name (CONFLICT: taken, two asks make one; made but not added), none otherwise.
+    Nothing is made for a gathering finished (Refused), not there or another library's (NotFound), or when none of
+    `candidates` is approved (Refused): an empty folder would be all it made."""
+    wanted = set(candidates or ())
+
+    def read(conn):
+        open_row(conn, library, gathering_id)
+        return any(row[0] in wanted for row in gather_imports.approved(conn, gathering_id))
+    found = gather.read(gather.file_in(data_folder), read)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    if not found:
+        raise Refused(NONE_APPROVED)
+    made = photos.make_folder(library, parent, name)
+    if made.refused and not (made.refused_kind == CONFLICT and made.details.get("folder")
+                             and not libraries.holds(library, made.details["folder"])):
+        return made   # a folder taken and held already is the page's to import into, as it is
+    added = libraries.add(library, [made.details["folder"]], _not_indexed)   # a folder stood there not held: held as a made one
+    if added.refused or not libraries.holds(library, made.details["folder"]):   # what it did, not what it asked
+        made.changed = 0
+        made.refuse(NOT_ADDED % (os.path.basename(made.details["folder"]),
+                                 added.refused or "the library does not hold it (its share may not have answered)."))
+    return made
 
 
 def _instant(text):
