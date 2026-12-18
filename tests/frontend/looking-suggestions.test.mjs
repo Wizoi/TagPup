@@ -39,7 +39,9 @@ function server(state) {
     .on("/api/activity/now", nowOfQueue(() => {
       if (!state.held) return { active: [], queued: [] };
       state.indexPolls = (state.indexPolls || 0) + 1;
-      return state.indexPolls < 2
+      // A test that asks what the status line says of the folder's Suggest holds the run: its closing sentence is the
+      // line's too, and which of the two came last depended on the load (the header polls every 3 s, Suggest's status every 1 s).
+      return state.indexPolls < 2 || state.holdIndex
         ? { active: [{ folder: FOLDER, name: "Lighthouse Trip", percent: 40, message: "Indexing..." }], queued: [] }
         : { active: [], queued: [] };
     }, "ridge-track"))
@@ -128,7 +130,7 @@ describe("a folder looked at, then added", () => {
 
 describe("a folder added while its Suggest is going", () => {
   test("the page says the folder was added, not that the analysis was let go after a while", async (t) => {
-    const state = { held: false, look: null, saved: null };
+    const state = { held: false, look: null, saved: null, holdIndex: true };
     const ctx = await open(t, state);
     const polls = { count: 0 };
     ctx.s.first("/api/folder/suggest-status", () => {

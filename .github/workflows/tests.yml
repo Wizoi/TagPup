@@ -66,6 +66,10 @@ jobs:
       - name: The owner's time zone
         run: tzutil //s "Pacific Standard Time" && tzutil //g
 
+      # tests/frontend/merge-budget.test.mjs checks the checkout is judged by .githooks, as the owner's PC sets it once.
+      - name: The checkout's merges are judged by .githooks
+        run: git config core.hooksPath .githooks
+
       - name: A git identity for the tests that commit in a repository of their own
         run: |
           git config --global user.name "TagPup tests"
