@@ -84,8 +84,8 @@ NO_GATHERING = "There is no such gathering."
 OTHER_LIBRARY = "This gathering belongs to another library: open that library to import it."
 NAME_A_FOLDER = "Choose the folder to import into: this gathering has no event folder."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
-FOLDER_GONE = ("The event folder is not where it was: it may have been renamed or moved outside TagPup. Point the "
-               "gathering at the folder again, then import.")
+FOLDER_GONE = ("The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the "
+               "folder where it is now, then import.")
 INDEXED_NOW = "The folder is being indexed: import again when the index has finished."
 NOT_A_KIND = "Only photos and videos can be taken in."
 #: A clip whose first bytes are no MP4 or MOV's (an .avi, .wmv, .mpg): the field writer cannot write it (field_values'

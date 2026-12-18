@@ -20,7 +20,7 @@ What each table holds (wave 2 adds functions over them, never tables):
   as the library holds the folder's row (`folder`, its row form, tagpup.store.roots.to_row, compared as the library
   compares paths); the library keeps no folder id that outlives a rename (its `folders` rows are derived and
   renumbered), so a renamed folder is not followed: an import finding the folder gone refuses with a sentence, and the
-  owner points the gathering at the folder again (main session, 2026-12-15). A gathering of no folder (`folder` NULL)
+  owner points the gathering at the folder again (main session, 2026-12-15; point_at). A gathering of no folder (`folder` NULL)
   is a backfill, a Takeout archive's: its window is the archive's span, and its keepers go to the suggested folders of
   the time clusters (F4). The window is two UTC instants and the zone it was set in (an IANA name); the sources
   switched on are `gathering_sources`; the drop link's token is kept only as its SHA-256, its passcode only as a hash.
@@ -282,6 +282,14 @@ def add_gathering(conn, library, folder, window_start, window_end, zone, sources
     conn.executemany("INSERT INTO gathering_sources (gathering_id, source) VALUES (?, ?)",
                      [(gathering_id, source) for source in sources])
     return gathering_id
+
+
+def point_at(conn, gathering_id, folder, at):
+    """The gathering `gathering_id`, of a folder and not finished, now of the folder `folder` (its row form): the one
+    write of a gathering's folder, after its folder was renamed or moved outside TagPup (gatherings.point_at). 1 when it
+    changed, else 0 (a backfill's, a finished one, none, or that folder already)."""
+    return conn.execute("UPDATE gatherings SET folder = ?, updated_at = ? WHERE id = ? AND folder IS NOT NULL"
+                        " AND folder != ? AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
 
 
 def gatherings_of(conn, library, folder):

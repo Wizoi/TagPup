@@ -16,7 +16,9 @@ byte to the file in the event folder.
   and video are grouped by time into suggested folders, an afternoon inside an existing folder's day offered to it and
   imported there, another day offered a new folder.
 - The event folder renamed outside the app while its gathering is open: the import is refused in one sentence, nothing
-  moves, and once the folder is where the gathering keeps it again the import lands.
+  moves; the owner adds the renamed folder to the library, chooses it for the gathering (Choose the folder, which a
+  folder not held, a finished gathering and a backfill are refused) and the import lands there. Renamed once more
+  between the choice and the import, the import is refused again, saying the folder is gone.
 
 The files are the committed test library, tests/gathering_library/ (made once, 2026-12-18, with Pillow and ffmpeg, as
 the other fixtures make theirs: IMG_3101.jpg, a 480x360 scene with an EXIF DateTimeOriginal of 2026:11:22 12:30:00;
@@ -51,7 +53,7 @@ from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, gather_import, settings  # noqa: E402
+from tagpup.services import accounts, gather_import, gatherings, settings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather, gather_imports, photo_fingerprints, photos  # noqa: E402
 from tagpup.web import app as web, security  # noqa: E402
@@ -337,7 +339,7 @@ class TheEventFolderRenamedOutsideTheApp(fetched.AGathering):
     """The library `harbour` holding `Harbour Day`, its gathering fed by the owner's Google; the folder renamed in
     Explorer between the approval and the import."""
 
-    def test_the_import_is_refused_in_a_sentence_and_lands_once_the_folder_is_where_the_gathering_keeps_it(self):
+    def test_the_import_is_refused_in_a_sentence_and_lands_once_the_owner_chooses_the_folder_again(self):
         self.services.add("picker", "pick-1", "IMG_3101.jpg", sent("IMG_3101.jpg"), "2026-11-22T12:30:00.000Z")
         self.add_picker(self.connect("google", "g-1", "wren@example.org"))
         self.wait()
@@ -348,17 +350,60 @@ class TheEventFolderRenamedOutsideTheApp(fetched.AGathering):
 
         with stopped_indexing():
             refused = self.post("import", 400, id=self.gathering)
-        self.assertEqual(gather_import.FOLDER_GONE, refused["error"])
+        self.assertEqual((gather_import.FOLDER_GONE, True), (refused["error"], refused.get("folder_gone")))
         self.assertEqual([], os.listdir(away), "nothing moved")
         self.assertFalse(os.path.exists(self.folder), "no folder made at the old name")
         self.assertEqual(("approved", None), (self.queue()[0]["status"], self.queue()[0]["imported_photo_id"]))
         self.assertEqual(1, len(held_files(gather.file_in(self.home.data))), "the file still held")
 
-        os.rename(away, self.folder)
+        self.assertEqual(gatherings.NOT_HELD, self.post("folder", 400, id=self.gathering, folder=away)["error"],
+                         "a folder the library does not hold is refused: it is added first")
+        with stopped_indexing():
+            self.check(self.client.post("/harbour/api/folder/index-start", base_url=LOCAL, headers=SIGNED,
+                                        json={"folder_path": away}))
+        pointed = self.post("folder", id=self.gathering, folder=away)
+        self.assertEqual((1, paths.stored(away), "Harbour Day (old)"),
+                         (pointed["changed"], pointed["gathering"]["folder"], pointed["gathering"]["folder_name"]))
+        self.assertEqual(0, self.post("folder", id=self.gathering, folder=away)["changed"], "chosen twice: one change")
         with stopped_indexing():
             self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
-        self.assertEqual(["IMG_3101.jpg"], os.listdir(self.folder))
+        self.assertEqual(["IMG_3101.jpg"], os.listdir(away))
         self.assertEqual([], held_files(gather.file_in(self.home.data)))
+        self.assertEqual(paths.stored(away), self.get("one", id=self.gathering)["gathering"]["folder"],
+                         "the gathering keeps the folder chosen")
+
+    def test_choose_the_folder_refuses_a_backfill_a_finished_gathering_and_a_folder_gathered_already(self):
+        other = os.path.join(self.vl.pictures, "Harbour Night")
+        os.makedirs(other)
+        photo_rows.hold(self.vl.conn, other)
+        self.vl.conn.commit()
+        night = self.post("create", folder=other, window_start="2026-11-22T00:00:00Z", window_end="2026-11-23T00:00:00Z",
+                          zone="Europe/London", sources=[])["gathering"]["id"]
+        self.assertEqual(gatherings.GATHERED_ALREADY,
+                         self.post("folder", 409, id=self.gathering, folder=other)["error"])
+        backfill = self.post("create", folder=None, window_start="2026-01-01T00:00:00Z",
+                             window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.assertEqual(gatherings.NO_EVENT_FOLDER, self.post("folder", 400, id=backfill, folder=self.folder)["error"])
+        self.post("finish", id=night)
+        self.assertEqual(gatherings.FINISHED, self.post("folder", 400, id=night, folder=self.folder)["error"])
+        self.assertEqual(1, self.post("folder", id=self.gathering, folder=other)["changed"],
+                         "a folder whose gathering is finished may be chosen")
+
+    def test_the_folder_renamed_again_between_the_choice_and_the_import_is_refused_again(self):
+        self.services.add("picker", "pick-1", "IMG_3101.jpg", sent("IMG_3101.jpg"), "2026-11-22T12:30:00.000Z")
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        self.post("decide", id=self.gathering, candidates=[self.queue()[0]["id"]], status="approved")
+        away = self.folder + " (old)"
+        os.rename(self.folder, away)
+        photo_rows.hold(self.vl.conn, away)
+        self.vl.conn.commit()
+        self.post("folder", id=self.gathering, folder=away)
+        os.rename(away, away + " again")
+        with stopped_indexing():
+            refused = self.post("import", 400, id=self.gathering)
+        self.assertEqual((gather_import.FOLDER_GONE, True), (refused["error"], refused.get("folder_gone")))
+        self.assertEqual([], os.listdir(away + " again"), "nothing moved")
 
 
 if __name__ == "__main__":

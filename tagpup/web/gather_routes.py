@@ -165,8 +165,8 @@ def gather_import_approved():
     with state.fields(library) as fields:
         result = gather_import.import_approved(library, fields, gatherings.gather_path(_data()), gathering_id,
                                                folder=body.get("folder"), indexing=queue)
-    if result.refused:
-        return responses.refused(result)
+    if result.refused:   # the folder gone: the page offers Choose the folder (gatherings.point_at, /api/gather/folder)
+        return responses.refused(result, **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}))
     indexing = False
     if result.changed:
         queue.start([result.details["folder"]], runtimes.index_folder(library, subfolders=False), new=True)
@@ -175,6 +175,16 @@ def gather_import_approved():
                     "not_imported": result.details.get("not_imported", []),
                     "files_written": result.details.get("files_written", 0), "skipped": result.skipped,
                     "errors": result.errors, "indexing": indexing})
+
+
+@routes.post("/api/gather/folder")
+def gather_point_at():
+    """The gathering pointed at its event folder where it is now, after a rename or move outside TagPup
+    (gatherings.point_at)."""
+    def pointed():
+        body = _body()
+        return gatherings.point_at(state.require(), _data(), _int(body.get("id")), body.get("folder"))
+    return _answered(pointed)
 
 
 @routes.get("/api/gather/suggestions")

@@ -218,7 +218,7 @@ NEEDS = {
     **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/months "
                    "/api/gather/picture "
                    "/api/gather/onedrive/folders"),
-    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/sources/add "
+    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/folder /api/gather/sources/add "
                    "/api/gather/sources/remove /api/gather/fetch /api/gather/google/session", "POST"),
     # Drop links (tagpup.web.drop_routes; docs/plans/event-gathering.md, D1): the admin's at the private door, never the
     # public one (not registered there, and the admin is capped there).

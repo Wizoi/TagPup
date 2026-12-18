@@ -29,6 +29,8 @@ ONE_OPEN = "This folder is being gathered already: that gathering is opened inst
 MOST_FOLDER_NAME = 255
 NO_FOLDER_NAME = "Send the OneDrive folder's name as the folder chooser showed it, up to 255 characters."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
+NO_EVENT_FOLDER = "A backfill has no event folder: it names the folder each import files into."
+GATHERED_ALREADY = "That folder has a gathering of its own not finished: open that one, or choose another folder."
 NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
@@ -137,6 +139,31 @@ def create(library, data_folder, folder, window_start, window_end, zone, sources
         gathering_id = gather.add_gathering(conn, library.file_key, row_folder, window_start, window_end, zone,
                                             sorted(set(sources)), created_by or 0, _now())
         return _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)
+    return gather.write(gather_path, work)
+
+
+def point_at(library, data_folder, gathering_id, folder):
+    """The gathering `gathering_id` pointed at the folder `folder` (a path) after its event folder was renamed or moved
+    outside TagPup (gather_import.FOLDER_GONE): the folder keyed as `create` keys it, one the library holds and is
+    there. {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none or another library's; Refused for a
+    finished one, a backfill's, or a folder not held; Conflict when that folder has another gathering not finished (the
+    one-a-folder rule `create` keeps, asked in the write); Unavailable when its share does not answer."""
+    row_folder = _folder_row(library, folder) if isinstance(folder, str) and folder else None
+    if row_folder is None:
+        raise Refused(NOT_HELD)
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+
+    def work(conn):
+        row = open_row(conn, library, gathering_id)
+        if row[2] is None:
+            raise Refused(NO_EVENT_FOLDER)
+        already = store.open_of_folder(conn, library.file_key, row_folder)
+        if already not in (None, gathering_id):
+            raise Conflict(GATHERED_ALREADY)
+        changed = gather.point_at(conn, gathering_id, row_folder, _now())
+        return {"changed": changed, "gathering": _shown(library, gather_path, store.gathering(conn, gathering_id), conn,
+                                                        to_paths)}
     return gather.write(gather_path, work)
 
 
