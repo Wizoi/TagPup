@@ -27,7 +27,7 @@ const NO_ANSWER = 'The server did not answer.';
 const GLYPH = Object.freeze({ approved: '✓', rejected: '✕' });
 
 /** The cards of the gathering's candidates `ids` (their ids negated), asked a batch at a time. */
-function readCards(gathering, ids) {
+function frameCards(gathering, ids) {
     const asks = [];
     for (let at = 0; at < ids.length; at += BATCH) {
         asks.push(api.fetch(`/api/library/cards?${cardsWhose({ kind: 'gathering', value: String(gathering) })}ids=${ids.slice(at, at + BATCH).join(',')}`)
@@ -40,7 +40,7 @@ function readCards(gathering, ids) {
 function readPairs(gathering, order) {
     const spec = { kind: 'gathering', value: String(gathering), recursive: false, order, media: 'both', show: 'all', aside: 'near' };
     return api.fetch(...idsRequest(spec)).then(res => api.answered(res, NO_ANSWER))
-        .then(({ ids }) => readCards(gathering, ids.filter(isCandidate)))
+        .then(({ ids }) => frameCards(gathering, ids.filter(isCandidate)))
         .then(cards => stacked(cards, card => card.candidate).filter(group => group.members.length > 1));
 }
 
@@ -142,7 +142,7 @@ function readAgain() {
     const c = state.gatherCompare;
     if (!c.open) return null;
     const gathering = c.gathering;
-    return readCards(gathering, c.pairs.flatMap(group => group.members.map(card => card.id))).then((cards) => {
+    return frameCards(gathering, c.pairs.flatMap(group => group.members.map(card => card.id))).then((cards) => {
         if (!c.open || c.gathering !== gathering) return;
         const now = new Map(cards.map(card => [card.id, card]));
         c.pairs.forEach((group) => { group.members = group.members.map(card => now.get(card.id) || card); });
