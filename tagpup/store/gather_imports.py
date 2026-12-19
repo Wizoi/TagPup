@@ -33,12 +33,6 @@ _APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original
                      " title, caption, imported_library, imported_photo_id, import_name, created_at")
 
 
-def gathering(conn, gathering_id):
-    """(library, folder) of the gathering: its library's file key and its folder's row form (None for a backfill's);
-    None when there is no such gathering."""
-    return conn.execute("SELECT library, folder FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
-
-
 def finished(cursor, gathering_id):
     """Is `gathering_id` a finished gathering (its finished_at set)? False for no such gathering."""
     row = cursor.execute("SELECT NOT (" + gather.OPEN + ") FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()

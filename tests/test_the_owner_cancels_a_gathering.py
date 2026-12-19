@@ -4,7 +4,8 @@ gathering; photos already saved stay. A backfill holding one kept, pending, turn
 gathering's shape) is cancelled whole; a cancel while its fetch runs writes the end and lets go once the fetch stops,
 taking in nothing after; two presses at once end it once and let nothing go twice; Cancel then Finish and Finish then
 Cancel are each told how it ended; Save in one tab and Cancel in another at once, either order, saves or lets go
-each kept photo whole, never both (a Cancel waits for a save under way, a save after a Cancel places nothing); an update cut off
+each kept photo whole, never both (a Cancel waits for a save under way, a save after a Cancel places nothing and is told
+it was cancelled); an update cut off
 after the end lets go on the next end asked or the next start (a guest's chunk arriving as the link closes: the I41 file,
 tests/test_a_guest_drops_files_into_a_gathering.py).
 
@@ -161,9 +162,17 @@ class ACancelWhileItsFetchRuns(ABackfillCancelled):
 class SaveAndCancelAtOnce(ABackfillCancelled):
     """Save pressed in one tab (the phone, a second tab) and Cancel on the desktop at the same moment."""
 
-    def save(self):
+    def save(self, expect=200):
         with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            return self.post("import", id=self.gathering, folder=self.folder)
+            return self.post("import", expect, id=self.gathering, folder=self.folder)
+
+    def told_cancelled(self, saved, kept):
+        """The save refused whole with the Cancel's sentence: no kept photo shown as settled, nothing placed."""
+        self.assertEqual(gatherings.CANCELLED, saved["error"], saved)
+        self.assertNotIn("skipped", saved, "no kept photo shown as settled")
+        self.assertEqual([], os.listdir(self.folder), "nothing copied from a cancelled gathering's candidate")
+        self.assertEqual([("approved", None, None)],
+                         self.rows("SELECT status, imported_photo_id, import_name FROM candidates WHERE id = ?", kept))
 
     def test_a_save_under_way_holds_the_cancel_off_until_it_ends(self):
         kept, _pending = self.fetched(2)
@@ -182,7 +191,7 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
         self.assertEqual(1, cancelled["files"], "the one not saved let go; the saved one stays in the folder")
         self.assertEqual([], self.held())
 
-    def test_a_cancel_first_leaves_the_save_nothing_to_copy(self):
+    def test_a_cancel_landing_after_the_save_read_its_kept_ones_is_told_as_cancelled_and_nothing_copied(self):
         kept, _pending = self.fetched(2)
         self.post("decide", id=self.gathering, candidates=[kept], status="approved")
         real, cancelled = gather_import._free_name, []
@@ -191,10 +200,9 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
             cancelled.append(self.cancel())
             return real(*args, **kwargs)
         with mock.patch.object(gather_import, "_free_name", cancel_first):
-            saved = self.save()
-        self.assertEqual((2, 0), (cancelled[0]["files"], saved["changed"]), (cancelled, saved))
-        self.assertEqual([], os.listdir(self.folder), "nothing placed from a file the cancel let go")
-        self.assertIsNone(self.rows("SELECT import_name FROM candidates WHERE id = ?", kept)[0][0])
+            saved = self.save(400)
+        self.assertEqual(2, cancelled[0]["files"], cancelled)
+        self.told_cancelled(saved, kept)
 
     def test_a_cancel_landing_before_a_save_that_shares_its_bytes_with_an_open_gathering_places_nothing(self):
         kept, _pending = self.fetched(2)
@@ -211,13 +219,10 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
             cancelled.append(self.cancel())
             return real(*args, **kwargs)
         with mock.patch.object(gather_import, "_free_name", cancel_first):
-            saved = self.save()
+            saved = self.save(400)
         self.assertEqual(1, cancelled[0]["files"], "the other gathering's candidate keeps the shared held file")
         self.assertIn(held_name, self.held())
-        self.assertEqual(0, saved["changed"], saved)
-        self.assertEqual([], os.listdir(self.folder), "nothing copied from a cancelled gathering's candidate")
-        self.assertEqual([("approved", None, None)],
-                         self.rows("SELECT status, imported_photo_id, import_name FROM candidates WHERE id = ?", kept))
+        self.told_cancelled(saved, kept)
 
     def test_a_save_pressed_in_a_tab_opened_before_the_cancel_is_told_it_was_cancelled(self):
         kept, _pending = self.fetched(2)
@@ -225,9 +230,7 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
         self.cancel()
         with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             told = self.post("import", 400, id=self.gathering, folder=self.folder)
-        self.assertEqual(gatherings.CANCELLED, told["error"])
-        self.assertNotIn("skipped", told, "no kept photo shown as settled")
-        self.assertEqual([], os.listdir(self.folder))
+        self.told_cancelled(told, kept)
 
 
 class AnUpdateMidCancel(ABackfillCancelled):

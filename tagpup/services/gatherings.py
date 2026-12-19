@@ -273,11 +273,21 @@ def open_row(conn, library, gathering_id):
     return row
 
 
-def require_open(library, data_folder, gathering_id):
-    """Nothing, for a gathering of `library` not ended; NotFound for one not there, Refused saying how an ended one
-    ended (open_row). Save asks it first: a tab opened before a Cancel is told so, not shown each kept photo as settled."""
-    if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
+def save(library, data_folder, gathering_id, fields, folder=None, indexing=None, candidates=None):
+    """Save: the gathering's approved candidates imported (gather_import.import_approved: `fields`, `folder`,
+    `indexing` and `candidates` are its; its Result). The one place a Save asks whether the gathering may be imported,
+    open_row: in the one read that finds its approved candidates, and again in the write that records each one's name
+    before its copy (gather_imports.placing), so a Cancel or Finish landing before a name is recorded is raised as how it
+    ended (Refused), never shown as each kept photo settled, and nothing is placed; one landing after is refused itself
+    (end's SAVING). NotFound for a gathering not there or of another library."""
+    def asked(conn):
+        return open_row(conn, library, gathering_id)[2]
+    gather_path = gather.file_in(data_folder)
+    kept = gather.read(gather_path, lambda conn: (asked(conn), gather_imports.approved(conn, gathering_id)))
+    if kept is None:
         raise NotFound(NO_SUCH)
+    return gather_import.import_approved(library, fields, gather_path, gathering_id, kept, asked, folder=folder,
+                                         indexing=indexing, candidates=candidates)
 
 
 def one(library, data_folder, gathering_id):

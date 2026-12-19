@@ -173,7 +173,7 @@ def gather_picture():
 
 @routes.post("/api/gather/import")
 def gather_import_approved():
-    """The approved candidates imported (gather_import.import_approved): every one, or a suggested folder's alone
+    """The approved candidates imported (gatherings.save): every one, or a suggested folder's alone
     (`candidates`), into the folder named (`folder`) or the gathering's own; with `new_folder`, a name, Create folder:
     that folder made in `folder` and added first (gatherings.new_folder), every reply after it naming it (`new_folder`),
     as a refusal of one taken does, so the page offers to import into the one there."""
@@ -183,19 +183,18 @@ def gather_import_approved():
         body = _body()
         gathering_id = _int(body.get("id"))
         candidates, folder = _ids(body.get("candidates")), body.get("folder")
-        gatherings.require_open(library, _data(), gathering_id)   # an ended one is said so, before any name is scanned
         if "new_folder" in body:
             new = gatherings.new_folder(library, _data(), gathering_id, folder, body.get("new_folder"), candidates)
             made = {"new_folder": new.details["folder"]} if "folder" in new.details else {}
             if new.refused:
                 return responses.refused(new, **made)
             folder = new.details["folder"]
-    except responses.ANSWERED as why:
-        return responses.of(why)
-    queue = state.runtime().index_queues.of(library)
-    with state.fields(library) as fields:
-        result = gather_import.import_approved(library, fields, gatherings.gather_path(_data()), gathering_id,
-                                               folder=folder, indexing=queue, candidates=candidates)
+        queue = state.runtime().index_queues.of(library)
+        with state.fields(library) as fields:
+            result = gatherings.save(library, _data(), gathering_id, fields, folder=folder, indexing=queue,
+                                     candidates=candidates)
+    except responses.ANSWERED as why:   # an ended gathering said as it ended, nothing scanned; one not there, 404
+        return responses.of(why, **made)
     if result.refused:   # the folder gone: the page offers Choose the folder (gatherings.point_at, /api/gather/folder)
         return responses.refused(result, **made,
                                  **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}))

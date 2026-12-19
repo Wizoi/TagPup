@@ -29,7 +29,7 @@ from view_library import ViewLibrary, make_jpeg  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.files import field_values, holding, names, shares  # noqa: E402
-from tagpup.services import gather_import  # noqa: E402
+from tagpup.services import gather_import, gatherings  # noqa: E402
 from tagpup.store import gather, gather_imports, photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 
@@ -80,8 +80,7 @@ class AGathering(unittest.TestCase):
 
     def import_now(self, indexing=None):
         with field_values.opened() as fields:
-            return gather_import.import_approved(self.vl.library, fields, self.gather_path, self.gathering,
-                                                 indexing=indexing)
+            return gatherings.save(self.vl.library, self.vl.home.data, self.gathering, fields, indexing=indexing)
 
     def cut_off(self, where, owner):
         """An import cut off (a crash, the app closed) where `owner.where` is called."""
@@ -545,7 +544,7 @@ class TheFolderRenamedAway(AGathering):
         self.vl.conn.commit()
         os.rename(named, named + " (old)")
         with field_values.opened() as fields:
-            result = gather_import.import_approved(self.vl.library, fields, self.gather_path, self.gathering, folder=named)
+            result = gatherings.save(self.vl.library, self.vl.home.data, self.gathering, fields, folder=named)
         self.assertEqual(gather_import.NAMED_GONE % named, result.refused,
                          "the event folder is where it was: Choose the folder would point it at another")
         self.assertEqual((gather.APPROVED, None), self.candidate(photo)[:2])
