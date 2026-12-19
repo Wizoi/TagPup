@@ -1,7 +1,8 @@
 """The replies the Gather view's way in answers from (tests/frontend/fixtures/gather_start_replies.json; Views, V55;
 docs/plans/event-gathering.md, N1), made here by the real routes: a gathering created, a second Create of a folder
 that has one not finished (409 with its id), a Create refused; a planned folder's first Save finding a folder at its
-name (409 `folder`); OneDrive added by the gathering's dates and by a chosen
+name (409 `folder`), and that folder, made in Explorer and held by nothing, chosen as the gathering's (Choose the folder:
+added to the library and pointed at); OneDrive added by the gathering's dates and by a chosen
 folder; a Google Picker session made, and refused for a connection to sign in again (409 `sign_in_again`); a drop link
 made. Held to the file by tests/page_fixtures.py; the times, the tokens and the folder's path are the only parts made
 the same each run. Fictional names and example.org only.
@@ -68,6 +69,10 @@ class TheGatherViewsWayInReplies(AGathering):
         taken = self.held(replies, "save_planned_there", "/harbour/api/gather/import", 409, id=planned["id"])
         self.assertEqual(os.path.normcase(os.path.join(os.path.dirname(night), "Regatta Morning")),
                          os.path.normcase(taken["folder"]), "the folder standing at the planned name offered, by its path")
+        chosen = self.held(replies, "choose_planned_there", "/harbour/api/gather/folder", id=planned["id"],
+                           folder=taken["folder"])
+        self.assertEqual((1, taken["folder"], None), (chosen["changed"], chosen["gathering"]["folder"],
+                                                      chosen["gathering"]["planned"]), "the offer taken, not refused")
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         google = self.connect("google", "g-1", "wren@example.org")
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies

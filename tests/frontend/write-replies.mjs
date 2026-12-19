@@ -87,7 +87,7 @@ export const WRITE_ROUTES = [
     replies: [...gather("import_cut_off", "import_indexed", "import_folder_gone"), ...start("save_planned_there"),
       ...named(read("gather_new_folder_replies.json"))] },
   { route: "a gathering's Choose the folder (POST /api/gather/folder)", is: at("api/gather/folder", "POST"),
-    replies: gather("folder", "folder_refused") },
+    replies: [...gather("folder", "folder_refused"), ...start("choose_planned_there")] },
   { route: "a gathering's Fetch again (POST /api/gather/fetch)", is: at("api/gather/fetch", "POST"), replies: gather("fetch") },
   { route: "a gathering's Finish (POST /api/gather/finish)", is: at("api/gather/finish", "POST"),
     replies: gather("finish", "finish_approved", "finish_fetching") },

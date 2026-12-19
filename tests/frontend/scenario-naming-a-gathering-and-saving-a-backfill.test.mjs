@@ -8,10 +8,12 @@
  * Name step lists B's folders. A backfill's Save shows its suggested folders: one the library has takes its cluster alone;
  * Create folder pressed twice fast sends one, and a reply naming the folder (taken by another tab) offers Save into it. An
  * event's Save that found its folder gone offers Choose the folder (#5168), as a planned folder's first Save finding a folder
- * made at its name offers that one. Every name is fictional.
+ * made at its name offers that one, answered by the real routes' replies (gather_start_replies.json: the 409 and Choose
+ * the folder taking it). Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { click, closeAllApps, answer, testClock, pageExports } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
@@ -21,6 +23,8 @@ afterEach(() => {
   assert.deepEqual(pageErrors(), []);
 });
 
+/** The real routes' replies to a planned folder's first Save and its Choose the folder (tests/test_the_gathering_start_replies.py). */
+const START = JSON.parse(fs.readFileSync(new URL("./fixtures/gather_start_replies.json", import.meta.url), "utf8"));
 const FOLDERS = { success: true, folders: [{ path: "D:\\Pictures\\2026", own_photos: 0 }, { path: "D:\\Pictures\\2026\\2026-11-27 Harvest Supper", own_photos: 212 }] };
 
 async function naming(t, { library = "photo_index", folders = () => FOLDERS } = {}) {
@@ -242,21 +246,21 @@ describe("saving a backfill into folders", () => {
   });
 
   test("a planned folder's first Save finding a folder made at its name offers that folder to choose", async (t) => {
-    const ctx = await backfill(t, gathering(3, { approved: 2 }, { folder_name: "2026-11-08 Cup Final", planned: "D:\\Pictures\\2026\\2026-11-08 Cup Final" }));
-    ctx.server.first("/api/gather/import", answer(409, { success: false, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final",
-      error: "A folder 2026-11-08 Cup Final stands in D:\\Pictures\\2026 already: choose it as the gathering's folder, or name another." }));
+    const there = START.save_planned_there, chosen = START.choose_planned_there;
+    const ctx = await backfill(t, gathering(3, { approved: 2 }, { folder_name: "Regatta Morning", planned: there.reply.folder }));
+    ctx.server.first("/api/gather/import", answer(there.status, there.reply));
     click(ctx.window, ctx.el("btn-gather-save"));
     await ctx.settle(200);
     assert.deepEqual(ctx.posts("/api/gather/import")[0].body, { id: 3 });
-    assert.match(ctx.statusLine(), /stands in D:\\Pictures\\2026 already/);
+    assert.match(ctx.statusLine(), /stands in D:\\Pictures already/);
     const field = ctx.el("gather-save").querySelector('[aria-label="The gathering\'s folder"]');
     assert.ok(field, "Choose the folder is offered, not a dead end");
-    assert.equal(field.value, "D:\\Pictures\\2026\\2026-11-08 Cup Final", "the folder standing there, filled in");
-    ctx.server.first("/api/gather/folder", { success: true, changed: 1, gathering: { ...ctx.held, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", planned: null } });
+    assert.equal(field.value, there.reply.folder, "the folder standing there, filled in");
+    ctx.server.first("/api/gather/folder", answer(chosen.status, chosen.reply));
     click(ctx.window, ctx.button("Choose the folder"));
     await ctx.settle(200);
-    assert.deepEqual(ctx.posts("/api/gather/folder")[0].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final" });
-    assert.match(ctx.statusLine(), /The gathering's folder is 2026-11-08 Cup Final now: Save again\./);
+    assert.deepEqual(ctx.posts("/api/gather/folder")[0].body, { id: 3, folder: there.reply.folder });
+    assert.match(ctx.statusLine(), /The gathering's folder is Regatta Morning now: Save again\./);
     assert.ok(ctx.el("gather-save").classList.contains("hidden"));
   });
 });

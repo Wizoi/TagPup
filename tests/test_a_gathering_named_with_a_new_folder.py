@@ -5,8 +5,9 @@ gathering naming the same new folder is refused at its start, and one naming a f
 offered that folder; Cancel before any Save leaves nothing to remove. The first Save makes the folder, adds it to the
 library and files the kept photos into it; an update cutting a Save off between making the folder and pointing the
 gathering at it, the Save replayed once, still makes one folder and files each photo once, and so do two Saves at once;
-a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it; the
-parent's share away at Save is said and nothing is made. Before its first Save it is an event's gathering, not a
+a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it, and
+Choose the folder takes it as it stands (added to the library, held by nothing before); the parent's share away at
+Save is said and nothing is made. Before its first Save it is an event's gathering, not a
 backfill's: its name is the new folder's, its suggestions are only the photos out of its dates, a new one offered beside
 it, and a family's OneDrive folder brings only the photos near its dates.
 
@@ -20,7 +21,6 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import photo_rows  # noqa: E402
 import test_a_gathering_fetched_reviewed_and_imported as i39  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
 
@@ -227,11 +227,11 @@ class TheFolderIsNotThereToMake(ANewFolderNamed):
                          (refused["folder"], refused["error"]))
         self.assertEqual([], os.listdir(self.planned), "never filed into unasked")
         self.assertEqual((0, 1), self.row())
-        photo_rows.hold(self.vl.conn, self.planned)   # the owner adds it to the library and chooses it
-        self.vl.conn.commit()
-        chosen = self.post("folder", id=self.gathering, folder=self.planned)
+        self.assertFalse(libraries.holds(self.vl.library, self.planned), "made in Explorer: no row, not added")
+        chosen = self.post("folder", id=self.gathering, folder=self.planned)   # the offer, as the page fills it in
         self.assertEqual((1, self.planned, None), (chosen["changed"], chosen["gathering"]["folder"],
                                                    chosen["gathering"]["planned"]))
+        self.assertTrue(libraries.holds(self.vl.library, self.planned), "added as a first Save adds the folder it made")
         self.assertEqual(1, self.save()["changed"])
         self.assertEqual(["IMG_0000.jpg"], os.listdir(self.planned))
 
