@@ -125,6 +125,12 @@ rows). Units, each one concern under the branch budget (Views):
 - **Y5**: the gathering view shows no Selection details panel; the grid takes the width.
 - **Y6**: the select-all checkbox always carries a visible label ("Select all" / "N selected") in every library view.
 - **Y8**: a candidate card shows its source's logo and an info button opening its details in page (after Y1).
+- **Y9 (Files)**: an extended-XMP part's GUID and digest compare without case (Pixel Motion Photos through Google Photos
+  name them in lowercase); a row read empty is re-read by the steady-state writer; a failed Save placed again once fixed.
+- **Y10 (Views, Integration)**: step 4, Finish: what was saved, what waits, what is let go; one button, "Save N and finish"
+  or "Finish", one server entry (after Y4 and Y9).
+- **Y11 (Views)**: the Name step's kind as three option cards with their icons, the icon also in the header and the open
+  list (after Y1).
 
 Decision for Y1: the owner's words, 2026-12-19: "Dropdowns are off the screen".
 Decision for Y2: DECISIONS 2026-12-19, "A GATHERING'S CANDIDATE OPENS IN THE LIBRARY'S PHOTO VIEWER, NEVER A NEW TAB".
@@ -135,3 +141,7 @@ Decision for Y5: DECISIONS 2026-12-19, "THE GATHERING VIEW HAS NO SELECTION DETA
 Decision for Y6: the owner's words, 2026-12-19: "That box by itself is confusing, what is it for?"; main session, 2026-12-19:
 the select-all checkbox always carries a visible label.
 Decision for Y8: DECISIONS 2026-12-19, "A CANDIDATE'S CARD SHOWS ITS SOURCE AND AN INFO BUTTON".
+Decision for Y9: the main session's Files investigation, 2026-12-19, finding #5314 (wrong): the extended-XMP case
+comparison refuses 31 live rows.
+Decision for Y10: DECISIONS 2026-12-19, "A GATHERING ENDS AT ITS STEP 4, FINISH, WITH ONE BUTTON".
+Decision for Y11: DECISIONS 2026-12-19, "A NEW GATHERING'S KIND IS CHOSEN FROM THREE CARDS, EACH WITH ITS ICON".
