@@ -8,7 +8,7 @@
  * its poster (the poster alone, and said, while its playable copy is being made): the arrows step to the shown
  * candidates either side, the folder's photos stepped over and nothing past either end, one decided out of the Show while it
  * is open stepped from its place, a clip stopped as it is stepped from; Escape, Close or leaving the view put it away; the
- * open photo's zoom is as before -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
+ * open photo's zoom is as before (F hearts the photo under it) -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
  * while candidates are selected, and K, X, U) and a press of a mark are sent in the order pressed, the last press winning and
  * none lost, and the view is read again from the server after: a selection of 30 kept while a fetch adds candidates keeps the
  * 30; a refusal says the server's sentence and shows the cards as the server holds them; a finished gathering's cards are
@@ -380,6 +380,14 @@ describe("approving a gathering in its own grid", () => {
     assert.match(ctx.zoomed(), /id=101&/, "the arrows do not step under the open photo's zoom");
     assert.equal(ctx.state.library.activeId, 101);
     assert.equal(ctx.state.candidateLarge, null);
+    // F hearts the photo shown large, as before the zoom held the keys that move or decide.
+    ctx.server.first(/\/api\/collections\/favorite$/, { success: true, changed: 1, hearted: [101] });
+    ctx.key(ctx.document.body, "f");
+    await ctx.settle(60);
+    const hearts = ctx.server.calls.filter((call) => /\/api\/collections\/favorite$/.test(call.url));
+    assert.equal(hearts.length, 1, "F under the open photo's zoom hearts it");
+    assert.deepEqual(hearts[0].body.ids, [101]);
+    assert.match(ctx.zoomed(), /id=101&/, "and the zoom stays");
     ctx.key(ctx.document.body, "Escape");
     assert.equal(ctx.zoomed(), null);
   });

@@ -2,7 +2,8 @@
 import { can } from './common/me.js';
 import { state } from './state.js';
 import { pathKey } from './common/paths.js';
-import { somethingOver } from './common/dialog.js';
+import { dialogOpen } from './common/dialog.js';
+import { imageZoomOpen } from './common/image-zoom.js';
 import { btnDeletePhoto, btnDeleteSelection, inputAddPerson, inputAddTag, mainVideo, photoList, photoSearch } from './elements.js';
 import { hasUnsavedEdits, leavePhotoThen, letHeldMoveGo, openPhotoWrite } from './edits.js';
 import { carryTagsForward, openLibraryPhoto, selectPhoto } from './photo.js';
@@ -115,8 +116,7 @@ function pressDelete(e) {
 export function wireKeyboard() {
     document.addEventListener('keydown', (e) => {
         if (state.leavePrompt) return;   // "Save changes?" is open; its keys are its own
-        // so are any other dialog's, the enlarged photo's (it closes on Escape before this hears it) and an open menu's (web/common/dialog.js)
-        if (somethingOver()) return;
+        if (dialogOpen()) return;        // so are any other dialog's (web/common/dialog.js)
         // Escape lets a move waiting for the photo's save go, before it means anything else (edits.js).
         if (e.key === 'Escape' && state.faceBoxes.open === null && !keystrokeBelongsToField(e.target) && letHeldMoveGo()) {
             e.preventDefault();
@@ -139,6 +139,14 @@ export function wireKeyboard() {
             return;
         }
         if (e.ctrlKey || e.metaKey || e.altKey) return;
+        // F hearts the open photo, else the grid's card the keys are on (favorite.js): under the open photo's zoom too.
+        if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
+            if (heartByKey()) e.preventDefault();
+            return;
+        }
+        // The zoom hears Escape and the arrows before this does; under it the keys that move the page or decide wait: Delete,
+        // Escape's Back, and K, X and U, which would decide the selection, not a candidate shown large (image-zoom.js).
+        if (imageZoomOpen()) return;
         if (e.key === 'Delete') {
             if (!e.shiftKey && can('admin')) pressDelete(e);
             return;
@@ -156,11 +164,6 @@ export function wireKeyboard() {
             return;
         }
 
-        // F hearts the open photo, else the grid's card the keys are on (favorite.js).
-        if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
-            if (heartByKey()) e.preventDefault();
-            return;
-        }
         // K, X and U keep, reject and undo a gathering's candidates selected (gathering-decide.js), while that row is shown.
         if (!e.repeat && decideByKey(e.key)) {
             e.preventDefault();
