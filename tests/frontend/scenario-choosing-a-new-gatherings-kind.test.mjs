@@ -181,8 +181,10 @@ describe("choosing a new gathering's kind", () => {
     assert.deepEqual(rows.map((row) => [kindSaid(row.querySelector(".gather-kind")), row.querySelector("a").textContent]), [
       [["img", "A new folder", "folder-new"], "Regatta Morning"],
       [["img", "A folder you have", "folder"], "Harbour Night"],
-      [["img", "A backfill", "calendar-back"], "A backfill"],
-    ], "the finished one is not listed");
+      [[null, null, "calendar-back"], "A backfill"],
+    ], "the finished one is not listed; a backfill's mark names nothing, its name beside it does");
+    assert.equal(rows[2].querySelector(".gather-kind").getAttribute("aria-hidden"), "true", "a screen reader hears A backfill once");
+    assert.equal(rows[2].querySelector(".gather-kind").getAttribute("title"), null);
     assert.equal(rows[0].querySelector(".gather-kind").getAttribute("title"), "A new folder", "said on hover too");
 
     ctx.held = PLANNED;
@@ -201,8 +203,24 @@ describe("choosing a new gathering's kind", () => {
     assert.deepEqual(await read(PLANNED), [["img", "A new folder", "folder-new"], "Regatta Morning"]);
     assert.deepEqual(await read(START.choose_planned_there.reply.gathering), [["img", "A folder you have", "folder"], "Regatta Morning"],
       "named with a new folder, a folder once it stands: as the reply is now");
-    assert.deepEqual(await read(BACKFILL), [["img", "A backfill", "calendar-back"], "A backfill"]);
+    assert.deepEqual(await read(BACKFILL), [[null, null, "calendar-back"], "A backfill"]);
+    assert.equal(head.querySelector(".gather-kind").getAttribute("aria-hidden"), "true", "said once to a screen reader");
     assert.equal(head.querySelectorAll(".gather-kind").length, 1, "one icon, however often the head is drawn");
+  });
+
+  test("no page decides a gathering's kind itself: common/gather-kinds.js does, the phone's review and the TagPup page alike", () => {
+    const web = path.join(HERE, "..", "..", "web");
+    const own = [];
+    for (const dir of ["tagpup", "faces"]) {
+      for (const name of fs.readdirSync(path.join(web, dir)).filter((file) => file.endsWith(".js"))) {
+        const text = fs.readFileSync(path.join(web, dir, name), "utf8");
+        if (/folder_name\s*\|\||!\s*\w+\.folder_name|\w+\.folder_name\s*\?|\.planned\b/.test(text)) own.push(`${dir}/${name}`);
+      }
+    }
+    assert.deepEqual(own.filter((file) => file !== "tagpup/gathering-name.js"), [], "a page asks kindOf / isBackfill / kindName");
+    for (const name of ["gathering-head.js", "mobile-review.js", "gathering-save.js", "gathering-sources.js"]) {
+      assert.match(fs.readFileSync(path.join(web, "tagpup", name), "utf8"), /gather-kinds\.js/, `${name} asks the one module`);
+    }
   });
 
   test("a library switched on the Name step: its step is its own, A new folder chosen; a folder's step has A folder you have", async (t) => {

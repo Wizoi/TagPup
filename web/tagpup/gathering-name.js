@@ -28,7 +28,7 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
-import { icon } from './common/icons.js';
+import { KINDS, kindMark, kindName, kindOf } from './common/gather-kinds.js';
 import { browserZone, datesSaid, dayWindow } from './common/gather-dates.js';
 import { can } from './common/me.js';
 import { folderOf } from './common/paths.js';
@@ -39,29 +39,6 @@ import { parseExifDateToLocalDate } from './format.js';
 import { viewSearch } from './library-source.js';
 import { gatheringOf } from './gathering-view.js';
 import { gatherName } from './elements.js';
-
-/**
- * The three kinds of a gathering, in the owner's words, each with its icon: the one table the Name step's cards, a
- * gathering's head (gathering-head.js, through kindMark) and the list of gatherings not finished read. The keys are the Name step's choice.
- */
-const KINDS = {
-    new: { title: 'A new folder', glyph: () => icon('folder-new'),
-        text: 'For one event. Name the folder; TagPup makes it when you save the first photo, and everything you keep goes into it.' },
-    have: { title: 'A folder you have', glyph: () => icon('folder'),
-        text: 'Add more photos to a folder already in your library. Sources bring in photos from around its dates.' },
-    backfill: { title: 'A backfill', glyph: () => icon('calendar-back'),
-        text: 'Catch up on a stretch of time. Pick a rough date range, choose the photos, and name the folder each batch goes into as you save.' },
-};
-
-/** The kind of gathering `g`, of its reply as it is now (gatherings._shown, whose `folder` is null while `planned` is set):
- * named with a new folder not yet made, a folder, or neither. */
-const kindOf = g => (g.planned ? 'new' : g.folder ? 'have' : 'backfill');
-
-/** The icon of gathering `g`'s kind, the kind named to a screen reader and on hover: beside its name. */
-export function kindMark(g) {
-    const kind = KINDS[kindOf(g)];
-    return buildElement('span', { className: 'gather-kind', title: kind.title, attrs: { role: 'img', 'aria-label': kind.title } }, [kind.glyph()]);
-}
 
 /** A folder whose photos span more days than this is said under its days, to check: an event is a few days. */
 const SPAN_CHECKED_DAYS = 3;
@@ -295,7 +272,7 @@ function nameFolder(form, folder) {
 /** A gathering not finished as a link to its view: a plain click opens it in this page, a modified one is the browser's. */
 function gatheringLink(g) {
     const spec = gatheringNumbered(g.id);
-    const link = buildElement('a', { text: g.folder_name || 'A backfill', attrs: { href: viewSearch(spec) } });
+    const link = buildElement('a', { text: kindName(g), attrs: { href: viewSearch(spec) } });
     link.addEventListener('click', (event) => {
         if (!isPlainClick(event)) return;
         event.preventDefault();
@@ -318,8 +295,9 @@ function listOpen(form) {
 
 /** What the gathering `g` was named with, said on its Name step. */
 function namedSaid(g) {
-    if (g.planned) return `${g.folder_name}: a new folder in ${folderOf(g.planned)}, made by its first Save.`;
-    if (g.folder) return `Saves into ${g.folder}.`;
+    const kind = kindOf(g);
+    if (kind === 'new') return `${g.folder_name}: a new folder in ${folderOf(g.planned)}, made by its first Save.`;
+    if (kind === 'have') return `Saves into ${g.folder}.`;
     return 'A backfill: its kept photos are saved into folders from its suggested folders.';
 }
 
