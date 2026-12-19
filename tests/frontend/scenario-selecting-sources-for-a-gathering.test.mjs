@@ -74,7 +74,7 @@ async function open(t, { library = "photo_index", id = 3, held, links = [] } = {
 }
 
 describe("selecting a gathering's sources", () => {
-  test("a gathering with none opens on Select: the cards with their logos and the summary; Approve and + Add more", async (t) => {
+  test("a gathering with none opens on Select: the cards with their logos and the summary; Approve, and the strip's Select back", async (t) => {
     const ctx = await open(t, { held: gathering(3) });
     assert.ok(ctx.selectShown(), "Select first for a gathering with no candidates");
     assert.equal(ctx.document.getElementById("btn-gather-step-select").getAttribute("aria-current"), "true");
@@ -84,10 +84,11 @@ describe("selecting a gathering's sources", () => {
     assert.match(ctx.document.getElementById("gather-select-summary").textContent, /0 gathered0 new0 already in your library, set aside/);
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
     assert.ok(!ctx.selectShown());
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));
-    assert.ok(ctx.selectShown(), "+ Add more shows Select");
+    assert.equal(ctx.document.getElementById("btn-gather-add"), null, "no + Add more: the strip is the one way in (#5310)");
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
+    assert.ok(ctx.selectShown(), "the strip's Select shows Select");
     await ctx.settle(60);
-    assert.equal(ctx.server.calls.filter((call) => /\/api\/drop$/.test(call.url)).length, 2, "the guest link read again on + Add more");
+    assert.equal(ctx.server.calls.filter((call) => /\/api\/drop$/.test(call.url)).length, 2, "the guest link read again on the strip's Select");
   });
 
   test("Google: one named window, its poller never sends again, a window closed with nothing picked stops it", async (t) => {
@@ -259,7 +260,7 @@ describe("selecting a gathering's sources", () => {
     assert.ok(!ctx.button("drop", "Show QR"), "no QR of a bare path");
     links[0] = link(3, { closes_at: "2026-06-30T10:00:00Z" });   // made again on the workbench's Gather view
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
     await ctx.settle(100);
     assert.doesNotMatch(ctx.card("drop").textContent, /t0k3n/, "the earlier make's address is not the live link's");
     assert.ok(ctx.button("drop", "Make a new link") && !ctx.button("drop", "Copy link"));
@@ -282,7 +283,7 @@ describe("selecting a gathering's sources", () => {
       return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
         passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null };
     });
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));   // the guest link read again: held
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));   // the guest link read again: held
     await ctx.settle(20);
     click(ctx.window, ctx.button("drop", "Make a new link"));
     await ctx.settle(100);

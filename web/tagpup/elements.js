@@ -55,8 +55,7 @@ export const btnGatherKeepAll = document.getElementById('btn-gather-keep-all');
 export const btnGatherDates = document.getElementById('btn-gather-dates');
 export const btnGatherFinish = document.getElementById('btn-gather-finish');
 export const btnGatherCancel = document.getElementById('btn-gather-cancel');
-// A gathering's steps and its Select step (gathering-select.js): + Add more, the strip, the source cards, the summary.
-export const btnGatherAdd = document.getElementById('btn-gather-add');
+// A gathering's steps and its Select step (gathering-select.js): the strip, the source cards, the summary.
 export const gatherSteps = document.getElementById('gather-steps');
 export const btnGatherStepName = document.getElementById('btn-gather-step-name');
 export const gatherName = document.getElementById('gather-name');

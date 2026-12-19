@@ -5,8 +5,8 @@
  * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
  * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
- * and stays while its sources bring the first ones in (the step changes only at the owner's press); + Add more or the
- * strip's Select shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
+ * and stays while its sources bring the first ones in (the step changes only at the owner's press); the strip's Select,
+ * its one way in (DECISIONS 2026-12-19), shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
  * read (gathering-head.js readHead calls drawSelect), so a gathering ended in another tab shows no Select. While one of its
  * sources is fetched the gathering is read again every FETCHING_READ_MS (the grid's new cards and the cards' counts), one
  * reader at a time: while Google's poller asks for picks its rounds read it, and once it stops it draws the step, which
@@ -29,7 +29,7 @@ import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
 import {
-    btnGatherAdd, btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
+    btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
     gatherSelectSummary, gatherSteps
 } from './elements.js';
 
@@ -78,7 +78,6 @@ export function drawSelect() {
     const open = Boolean(g && g.open && g.id === id);
     const naming = Boolean(state.library && state.library.naming);
     gatherSteps.hidden = !open && !naming;
-    btnGatherAdd.hidden = !open;
     btnGatherStepName.classList.toggle('gather-step-done', !naming);
     btnGatherStepName.firstElementChild.textContent = naming ? '1' : '\u2713';
     btnGatherStepSelect.disabled = naming;
@@ -107,7 +106,7 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The owner's step: Name (the strip's: what the gathering was named with), Select (+ Add more, the strip's Select; the
+/** The owner's step: Name (the strip's: what the gathering was named with), Select (the strip's Select; the
  * accounts asked again after a failed read, the guest link read again, made on another page perhaps) or Approve (the
  * strip's, Next). */
 function stepTo(step) {
@@ -119,7 +118,6 @@ function stepTo(step) {
 }
 
 export function wireGatheringSelect() {
-    btnGatherAdd.addEventListener('click', () => stepTo('select'));
     btnGatherStepName.addEventListener('click', () => { if (!state.library || !state.library.naming) stepTo('name'); });
     btnGatherStepSelect.addEventListener('click', () => stepTo('select'));
     btnGatherStepApprove.addEventListener('click', () => stepTo('approve'));
