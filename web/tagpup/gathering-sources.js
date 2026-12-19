@@ -224,10 +224,11 @@ function closeBrowse() {
     upper.drawSelect();
 }
 
-/** Use this folder: the folder added as a source of its own (nothing fetched), then counted. */
+/** Use this folder: the folder added as a source of its own (nothing fetched), then counted. Its name goes as OneDrive gave
+ * it: the server's is the one cap (gatherings.MOST_FOLDER_NAME), its refusal said. */
 function useFolder(g, account, here) {
     return pressOnce(g.id, `onedrive|${account.id}|${here.id}`, () => sourcesAsk('/api/gather/sources/add',
-        { id: g.id, source: 'onedrive', account: account.id, folder: here.id, folder_name: (here.name || '').slice(0, 255) })
+        { id: g.id, source: 'onedrive', account: account.id, folder: here.id, folder_name: here.name || '' })
         .then(() => {
             if (stillShown(g.id)) state.gatherSelect.browse = null;
             sayStep(g.id, `${here.name || 'The folder'} is added: its count follows. Nothing is copied until you press Bring in.`);
