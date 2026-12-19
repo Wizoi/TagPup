@@ -80,6 +80,7 @@
       "here": 0,
       "library": 0
      },
+     "past": false,
      "said": null,
      "seen": 0,
      "source": "google_picker",
