@@ -418,6 +418,11 @@ SCENARIOS = {
             "width; presses fast on several cards' (i) leave one open, the same (i), a press outside or Escape closes it, "
             "never opening or deciding the candidate; K, X and U while it is open decide nothing and close it; a card drawn "
             "again keeps it, the view left takes it away."),
+    "V73": ("views", "The owner approves a gathering in TagPup's grid in a real browser, on the desktop and on a phone that "
+            "chose the desktop page: no two marks of one card lie one over the other at a real card's size, each within its "
+            "picture (the select box, Near match, the source's logo and its (i), the decision, a clip's play mark, the "
+            "pencil); the play mark and Near match show; the (i) of the card by the right edge opens its details whole on "
+            "screen, two (i) pressed in quick succession leave the last one's open, Escape or a press outside puts them away."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -848,6 +853,7 @@ _SCENARIO_FILES = {
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
     "V69": "scenario-a-menu-stays-on-screen",
     "V70": "scenario-a-candidates-source-and-details",
+    "V73": "test_a_gathering_s_cards_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1094,6 +1100,7 @@ _SIZES = {
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
+        "test_a_gathering_s_cards_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

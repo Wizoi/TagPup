@@ -1590,7 +1590,8 @@ button.detail-value.clickable {
     border: 1px solid var(--line-soft);
 }
 
-.thumbnail-img-wrapper img {
+/* The card's picture, the wrapper's own img: never an img a mark holds (a candidate's source logo, decision-mark.js). */
+.thumbnail-img-wrapper > img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -1719,8 +1720,8 @@ button.detail-value.clickable {
 .decision-mark.decision-approved { background: var(--ok); border-color: var(--ok); color: var(--bg-primary); }
 .decision-mark.decision-rejected { background: var(--danger); border-color: var(--danger); color: var(--bg-primary); }
 .decision-mark.saving { opacity: 0.6; border-style: dashed; }
-.thumbnail-card.decided-rejected .thumbnail-img-wrapper img { opacity: 0.4; }
-.thumbnail-card.in-folder .thumbnail-img-wrapper img { filter: grayscale(1); opacity: 0.6; }
+.thumbnail-card.decided-rejected .thumbnail-img-wrapper > img { opacity: 0.4; }
+.thumbnail-card.in-folder .thumbnail-img-wrapper > img { filter: grayscale(1); opacity: 0.6; }
 .in-folder-mark {
     padding: 2px 8px;
     border-radius: var(--radius-pill);
@@ -3263,7 +3264,7 @@ button.detail-value.clickable {
     opacity: 0.6;
 }
 
-.thumbnail-img-wrapper img.failed {
+.thumbnail-img-wrapper > img.failed {
     visibility: hidden;
 }
 
