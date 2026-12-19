@@ -9,23 +9,27 @@ import { buildElement } from './common/dom.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
 import { fileSizeSaid } from './format.js';
 
-/** Each decision as the owner reads it; a status of no decision (imported, duplicate) is said as the server names it. */
-export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided' });
+/**
+ * Each status a candidate of a gathering's view has, as the owner reads it: a duplicate of a library photo is listed under Set
+ * aside "Already in the library" (library_view.gathering_ids; an imported one is shown as its library photo, a duplicate of
+ * another candidate nowhere).
+ */
+export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided', duplicate: 'Already in the library' });
 
 const GLYPH = Object.freeze({ approved: 0x2713, rejected: 0x2715 });
 
 /** What a candidate's card says on hover: who sent it and from where, when it was taken, its size, its decision. */
 export function candidateSaid(photo, takenSaid) {
-    const from = SOURCE_SAID[photo.source] || photo.source || 'somewhere';
+    const from = SOURCE_SAID[photo.source];
     const sent = photo.contributor ? `Sent by ${photo.contributor} from ${from}` : `From ${from}`;
     const size = [photo.width && photo.height ? `${photo.width} x ${photo.height}` : '', fileSizeSaid(photo.size)].filter(Boolean).join(', ');
-    return [photo.name, sent, `Taken ${takenSaid || 'at an unknown time'}`, size, DECISION_SAID[photo.status] || photo.status]
+    return [photo.name, sent, `Taken ${takenSaid || 'at an unknown time'}`, size, DECISION_SAID[photo.status]]
         .filter(Boolean).join('\n');
 }
 
 /** Draw `mark` (a decision mark) and its card as `status`, `saving` while the press is not answered. */
 function paint(card, mark, status, saving) {
-    const said = DECISION_SAID[status] || status;
+    const said = DECISION_SAID[status];
     mark.className = `decision-mark decision-${status}${saving ? ' saving' : ''}`;
     mark.textContent = GLYPH[status] ? String.fromCodePoint(GLYPH[status]) : '';
     mark.title = `${said}${saving ? ' (saving...)' : ''}: click to change`;

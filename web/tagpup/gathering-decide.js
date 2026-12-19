@@ -23,8 +23,8 @@ import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.
 import { repaintMark } from './decision-mark.js';
 import { ON, offered } from './verbs.js';
 
-/** What a press of a card's mark makes of the status it shows. */
-const NEXT = Object.freeze({ pending: 'approved', approved: 'rejected', rejected: 'pending' });
+/** What a press of a card's mark makes of the status it shows: a duplicate of a library photo pressed is kept anyway. */
+const NEXT = Object.freeze({ pending: 'approved', approved: 'rejected', rejected: 'pending', duplicate: 'approved' });
 /** The keys of the row's three verbs. */
 const KEYS = Object.freeze({ k: 'approved', x: 'rejected', u: 'pending' });
 
@@ -91,7 +91,7 @@ export function decideSelected(status) {
 /** A card's mark pressed: its candidate stepped from the status it shows to the next. */
 export function decideByMark(photo) {
     if (!state.gatherDecide.id) return;
-    decideCandidates(state.gatherDecide, [photo.candidate], NEXT[wantedOf(photo) || photo.status] || 'approved', HOOKS);
+    decideCandidates(state.gatherDecide, [photo.candidate], NEXT[wantedOf(photo) || photo.status], HOOKS);
 }
 
 /** K, X or U: the row's verb, while it is offered. Whether the key was one of them. */

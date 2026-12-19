@@ -145,6 +145,19 @@ describe("approving a gathering in its own grid", () => {
     assert.deepEqual(ctx.libraryRoutesClean(), []);
   });
 
+  test("a duplicate of a library photo: said Already in the library, and a press of its mark keeps it anyway", async (t) => {
+    const g = gathering();
+    g.held.set(5, "duplicate");
+    const ctx = await open(t, g);
+    assert.ok(ctx.mark(5).classList.contains("decision-duplicate"));
+    assert.equal(ctx.mark(5).title, "Already in the library: click to change");
+    assert.match(ctx.candidate(5).querySelector(".thumbnail-img-wrapper").title, /Already in the library$/);
+    click(ctx.window, ctx.mark(5));
+    await ctx.settle(300);
+    assert.deepEqual(g.decided.map((body) => [body.candidates, body.status]), [[[5], "approved"]]);
+    assert.ok(ctx.mark(5).classList.contains("decision-approved"));
+  });
+
   test("a selection of 30 kept while a fetch adds more: the ids read again, the selection the 30", async (t) => {
     const g = gathering({ candidates: 30 });
     const ctx = await open(t, g);
