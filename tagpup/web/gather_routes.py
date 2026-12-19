@@ -15,7 +15,7 @@ from tagpup import config as tagpup_config
 from tagpup import runtime as runtimes
 from tagpup.core.result import Refused
 from tagpup.jobs import gather_fetch as fetch_job
-from tagpup.services import gather_clusters, gather_import, gatherings
+from tagpup.services import gather_clusters, gather_fetch, gather_import, gatherings
 from tagpup.services import photos as photo_actions
 from tagpup.services.sources import onedrive
 from tagpup.web import auth, responses, state
@@ -263,7 +263,8 @@ def gather_source_remove():
 @routes.post("/api/gather/fetch")
 def gather_fetch_again():
     """The one source the body names fetched on the job's thread (its own press: no other source begun); a done one is
-    not queued (gatherings.added_source)."""
+    not queued (gatherings.added_source), the gathering's candidates never checked settled instead, as a fetch checks
+    them first."""
     def again():
         library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
@@ -271,5 +272,7 @@ def gather_fetch_again():
                                                   _int(body.get("account"), 0), body.get("folder", ""))
         if to_fetch:
             fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
+        elif gathering_id in gather_fetch.left_unsettled(_data(), library):
+            fetch_job.FETCHER.settle(_data(), gathering_id)
         return {"fetching": to_fetch}
     return _answered(again)
