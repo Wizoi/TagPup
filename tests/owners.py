@@ -508,6 +508,12 @@ SCENARIOS = {
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
             "family it answers 410; a passcode album asks one, its door's cover a few pixels, a new passcode the same "
             "address; Download is one ZIP of stripped pictures named by number, one at a time from one address."),
+    "I44": ("apps", "Each source of a gathering is fetched only when its own Fetch is pressed: Look in on one source "
+            "while another runs begins and restarts no other, two presses while it waits are one run; Pick from Google "
+            "pressed again while the first picks arrive starts the source over, never refused, the first run writing "
+            "nothing over the new session, and the source says one state at a time (#5063); a press while an update "
+            "drains the job is refused, and the press it forgot shows the source's own state after; a source TagPup "
+            "closed under says it stopped."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "
@@ -647,6 +653,7 @@ _SCENARIO_FILES = {
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
     "I38": "test_connecting_accounts scenario-connecting-accounts",
+    "I44": "test_each_gathering_source_fetched_on_its_own_press",
     "I39": "test_a_gathering_fetched_reviewed_and_imported",
     "I40": "test_a_gathering_fetch_stops_and_says_why",
     "I41": "test_a_guest_drops_files_into_a_gathering",
@@ -1056,6 +1063,7 @@ _SIZES = {
         "test_the_oracles_exiftool_answers_or_is_ended test_the_pages_wear_one_theme "
         "test_the_runtime_reaches_suggest test_the_today_cloud_opens_its_grid test_thumbnail_routes "
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
+        "test_each_gathering_source_fetched_on_its_own_press "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
