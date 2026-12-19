@@ -531,6 +531,56 @@ class AGuestDrops(RemoteDoor):
             self.assertEqual((200, True), (status, told.get("done")), told)
         self.assertEqual([("IMG_5401.jpg", 0), ("IMG_5402.jpg", 1)], self.lateness())
 
+    def test_a_close_or_a_new_link_landing_while_a_chunk_is_written_refuses_the_file_and_keeps_none_of_it(self):
+        """Past the link's date the owner's Close is the one stop (DECISIONS 2026-12-18): one pressed while a guest's
+        chunk is being written, or while the last chunk of a large clip is copied into holding, refuses the file and
+        keeps none of it, and the owner's list counts what it counted when Close was pressed. Making the link again does
+        the same to the old link's file under way: its address opens nothing more, and nothing of it is taken."""
+        real_take_in, real_append = drop.gather_import.take_in, drop._append
+        for how, during in (("close", "take_in"), ("make", "take_in"), ("close", "append"), ("make", "append")):
+            with self.subTest(how=how, during=during):
+                self.gathering = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+                    conn, "library.db", "Events/Harbour day %s %s" % (how, during), "2026-07-04T15:00:00Z",
+                    "2026-07-04T23:00:00Z", "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+                closes = soon()
+                token = self.link(closes_at=closes)
+                guest = self.guest(token, "Wren Halloway")
+                photo = jpeg(7, 300)
+                folder = gather_import.holding_folder(self.gather_path)
+                held = (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))
+                        if os.path.isdir(os.path.join(folder, holding.PARTS)) else [])
+                landed = []
+
+                def owner_acts():
+                    if how == "close":
+                        landed.append(drop.close(self.home.data, self.gathering)["changed"])
+                    else:
+                        landed.append(bool(drop.make(self.home.data, self.gathering, soon(2))["token"]))
+
+                def take_in(*args, **kwargs):   # the part streamed into holding: the owner acts before its write
+                    owner_acts()
+                    return real_take_in(*args, **kwargs)
+
+                def append(*args, **kwargs):   # a chunk being written: the owner acts before it lands
+                    owner_acts()
+                    return real_append(*args, **kwargs)
+                with self.clock(closes, 3600):
+                    upload = self.begin(token, guest, "IMG_5401.jpg", photo)
+                    offset = self.send_all_but_the_last(token, upload, photo) if during == "take_in" else 0
+                    patched = (mock.patch.object(drop.gather_import, "take_in", take_in) if during == "take_in"
+                               else mock.patch.object(drop, "_append", append))
+                    with patched:
+                        status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+                    self.assertEqual([True], [bool(changed) for changed in landed])
+                    self.assertEqual((410, link_tokens.ENDED), (status, told.get("error")), told)
+                    self.assertEqual([], self.lateness(), "a file taken in after the owner's %s" % how)
+                    self.assertEqual([], self.unfinished(), "the refused file's part left behind")
+                    self.assertEqual(held, (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))),
+                                     "nothing held of it, nor left for the sweep")
+                    link = [row for row in self.local.get("/api/drop", base_url=LOCAL).get_json()["links"]
+                            if row["gathering"] == self.gathering][0]
+                    self.assertEqual((how == "make", 0), (link["live"], link["files"]), link)
+
     def test_past_its_date_a_link_still_asks_its_passcode_and_locks_out_a_guesser(self):
         closes = soon()
         token = self.link(unlocked=False, closes_at=closes)

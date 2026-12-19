@@ -240,6 +240,12 @@ def _open(closed_at):
     return closed_at is None
 
 
+def _still_open(row, link):
+    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the live `link` a request came by: open,
+    and not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
+    return row is not None and bool(row[0]) and row[1] == link.passcode_hash and _open(row[3])
+
+
 # ---- the admin's ----
 
 def make(data_folder, gathering_id, closes_at):
@@ -283,8 +289,9 @@ def listed(data_folder):
 
 
 def close(data_folder, gathering_id):
-    """Close the gathering's drop link now: from the next request its every route answers 410, and its unfinished
-    uploads are removed. {changed: 0 or 1, removed: the unfinished uploads removed}. NotFound for no link."""
+    """Close the gathering's drop link now: from the next request its every route answers 410, a file whose last chunk is
+    being taken in meanwhile is refused (receive asks the link in take_in's write), and its unfinished uploads are
+    removed. {changed: 0 or 1, removed: the unfinished uploads removed}. NotFound for no link."""
     gathering_id = _gathering(gathering_id)
     def closed(conn):
         if not (gather_drop.link_of(conn, gathering_id) or (False,))[0]:
@@ -527,11 +534,11 @@ def _base(data_folder, link, upload):
     return os.path.join(_folder(data_folder, link.gathering_id), upload)
 
 
-def _open_until(data_folder, gathering_id):
-    """The closing instant of the gathering's drop link, read now, while the link is open (past that instant too); None
-    once it is closed (the owner's Close, or the gathering's end) or gone."""
-    link = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, gathering_id))
-    return link[2] if link is not None and link[0] and _open(link[3]) else None
+def _open_until(data_folder, link):
+    """The closing instant of the live `link`, read now, while it is still the gathering's open link (past that instant
+    too); None once it is closed (the owner's Close, or the gathering's end), made again (`make`) or gone."""
+    row = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, link.gathering_id))
+    return row[2] if _still_open(row, link) else None
 
 
 def receive(data_folder, link, upload, offset, data, address):
@@ -541,7 +548,8 @@ def receive(data_folder, link, upload, offset, data, address):
     while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a whole
     file of no kind the library takes (removed); Unavailable (503: sent again) for no ROOM left on the disk once every
     upload open is whole and copied (NO_ROOM: the part kept, to go on from); NotFound for no such upload; Ended for a link closed meanwhile (the upload
-    removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK."""
+    removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK. A link closed or made again while the last chunk
+    is taken in is asked in take_in's write (`admit`): Ended, nothing taken."""
     base = _base(data_folder, link, upload)
     if len(data) > MOST_CHUNK:
         raise Refused(CHUNK)
@@ -549,7 +557,7 @@ def receive(data_folder, link, upload, offset, data, address):
     if not _take(upload):
         raise Behind(_held(base + PART))
     try:
-        if _open_until(data_folder, link.gathering_id) is None:
+        if _open_until(data_folder, link) is None:
             _remove(base)
             raise share_links.Ended(link_tokens.ENDED)
         meta = _read_meta(base + META)
@@ -567,7 +575,7 @@ def receive(data_folder, link, upload, offset, data, address):
                 _append(part, held, data)
             except OSError as problem:
                 raise Unavailable(NOT_KEPT) from problem
-        closes_at = _open_until(data_folder, link.gathering_id)
+        closes_at = _open_until(data_folder, link)
         if closes_at is None:
             _remove(base)
             raise share_links.Ended(link_tokens.ENDED)
@@ -747,17 +755,24 @@ def _finish(data_folder, link, base, meta, late):
     try:
         with open(part, "rb") as stream:   # unbounded: the home's own folder, not a photo's
             taken = gather_import.take_in(_gather_path(data_folder), link.gathering_id, meta["contributor"],
-                                          gather_drop.SOURCE, stream, name, kind, late=late)
+                                          gather_drop.SOURCE, stream, name, kind, late=late,
+                                          admit=lambda conn: _admitted(conn, link))
     except OSError as problem:   # the holding area's write: the whole part stays, and its last part sent again ends it
         raise Unavailable(NOT_KEPT) from problem
     if taken.refused:
         _remove(base)
-        if taken.refused == gather_import.FINISHED:   # finished while it was copied in: ended, as a closed link is
+        if taken.refused in (gather_import.FINISHED, link_tokens.ENDED):   # ended while it was copied in
             raise share_links.Ended(link_tokens.ENDED)
         raise Refused(taken.refused)
     _write_whole(base + DONE, {"gathering": link.gathering_id, "size": meta["size"]})
     _remove(base, keep_done=True)
     return {"offset": meta["size"], "size": meta["size"], "done": True, "new": taken.details["new"]}
+
+
+def _admitted(conn, link):
+    """take_in's `admit` for a guest's file: None while `link` is still the gathering's open link, in the write that adds
+    the candidate, so a Close or a make that lands while the file is copied into holding takes nothing; else ENDED."""
+    return None if _still_open(gather_drop.link_of(conn, link.gathering_id), link) else link_tokens.ENDED
 
 
 def _remove(base, keep_done=False):

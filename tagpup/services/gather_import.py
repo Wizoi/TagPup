@@ -130,7 +130,7 @@ def now():
 # ---- taking in ----
 
 def take_in(gather_path, gathering_id, contributor_id, source, stream, original_name, kind=None, remote_id=None,
-            account_id=0, taken_at=None, at=None, late=False):
+            account_id=0, taken_at=None, at=None, late=False, admit=None):
     """Take the bytes of `stream` into holding as a candidate of `gathering_id` sent by `contributor_id` through `source`
     under `original_name` (its kind, 'photo' or 'video', by its safe name unless given); `late`, a guest's file a drop
     link took past its closing instant (tagpup.services.sources.drop), kept in the candidate's write, and of a new
@@ -139,8 +139,10 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     Refused, nothing held, for a name of no photo or clip, for a clip the field writer cannot write (an older format by
     its first bytes: NOT_A_KEPT_CLIP), for a remote id the gathering has from that source and
     account already (SEEN), and for a finished gathering, asked in the write that adds the candidate (FINISHED: every
-    source's one write of a candidate, so a Finish that lands while the bytes are copied in takes nothing). Raises the OSError of a write to the holding area that failed, and whatever the stream
-    raised."""
+    source's one write of a candidate, so a Finish that lands while the bytes are copied in takes nothing), and for what
+    `admit(conn)`, the source's own question asked in that write, refuses (None to take it; the drop's: its link still
+    open, tagpup.services.sources.drop). Raises the OSError of a write to the holding area that failed, and whatever the
+    stream raised."""
     result = Result(attempted=1)
     file_name = renaming.safe_file_name(os.path.basename(original_name or ""), spare=NAME_ROOM)
     if not file_name:
@@ -162,7 +164,10 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
 
     def work(conn):
         if gather_imports.finished(conn, gathering_id):
-            raise _Finished()
+            raise _NotTaken(FINISHED)
+        refusal = admit(conn) if admit else None
+        if refusal:
+            raise _NotTaken(refusal)
         found = gather_imports.taken_in(conn, gathering_id, contributor_id, part.sha256)
         if found is not None:
             return found, False
@@ -180,17 +185,18 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
         release(gather_path, [part.sha256])
         result.refuse(SEEN)
         return result
-    except _Finished:
+    except _NotTaken as stop:
         holding.drop(part.path)   # nothing claimed: the part alone, nothing left for the sweep
-        result.refuse(FINISHED)
+        result.refuse(stop.args[0])
         return result
     result.changed = int(new)
     result.details.update(candidate=candidate_id, new=new, sha256=part.sha256, size=part.size)
     return result
 
 
-class _Finished(Exception):
-    """take_in's write found the gathering finished: nothing is added, the part is removed."""
+class _NotTaken(Exception):
+    """take_in's write found the gathering finished, or its source refused the file (`admit`): its refusal; nothing is
+    added, the part is removed."""
 
 
 def release(gather_path, held_names):
