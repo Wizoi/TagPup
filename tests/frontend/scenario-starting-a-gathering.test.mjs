@@ -300,17 +300,25 @@ describe("starting a gathering", () => {
     const g = gatheringOf(4);
     const google = (own) => ({ source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
       updated_at: "2026-12-16T00:00:00Z", ...own });
-    let fetches = 0;
+    let runs = 0;
+    let ran = null;
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
         return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
-        fetches += 1;
-        // the read after a fetch: fetching (_begin), fetching again, then waiting (NOT_READY), then done once picked
-        g.added = [fetches <= 2 ? google({ state: "fetching" }) : fetches === 3 ? google() : google({ state: "done", fetched: 9 })];
-        return GATHER.fetch.reply;
+        // as the server answers: a press queued is held by the job, so the read right after it says fetching and the
+        // run's end shows by the next press (waiting, Google's picks not finished, twice; then done); a press on a done
+        // source gets the server's own reply to it (fetching false: not queued), the source read as it is
+        if (ran) [g.added, ran] = [[ran], null];
+        const done = g.added[0].state === "done";
+        const reply = done ? GATHER.fetch_done.reply : GATHER.fetch.reply;
+        if (reply.fetching) {
+          ran = done ? g.added[0] : ++runs < 3 ? google() : google({ state: "done", fetched: 9 });
+          g.added = [google({ state: "fetching" })];
+        }
+        return reply;
       }
       return null;
     } });

@@ -262,12 +262,14 @@ def gather_source_remove():
 
 @routes.post("/api/gather/fetch")
 def gather_fetch_again():
-    """The one source the body names fetched on the job's thread (its own press: no other source begun)."""
+    """The one source the body names fetched on the job's thread (its own press: no other source begun); a done one is
+    not queued (gatherings.added_source)."""
     def again():
         library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
-        keyed = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
-                                        _int(body.get("account"), 0), body.get("folder", ""))
-        fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
-        return {"fetching": True}
+        keyed, to_fetch = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
+                                                  _int(body.get("account"), 0), body.get("folder", ""))
+        if to_fetch:
+            fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
+        return {"fetching": to_fetch}
     return _answered(again)

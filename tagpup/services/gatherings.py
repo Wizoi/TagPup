@@ -286,7 +286,7 @@ def one(library, data_folder, gathering_id, held=lambda gathering_id: frozenset(
                                  for row in store.contributors(conn, gathering_id)]
         added = store.sources(conn, gathering_id)
         running = before | held(gathering_id)
-        shown["added"] = [_source_shown(source, account_id, cursor, keyed in running)
+        shown["added"] = [_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor))
                           for keyed, cursor in added.items() for source, account_id, _place in (keyed,)]
         return shown
     found = gather.read(gather_path, work)
@@ -302,8 +302,8 @@ CUT_OFF = "Stopped part way when TagPup closed: Fetch again goes on from here."
 
 def _source_shown(source, account_id, cursor, running=False):
     """The Source as the contract shows it: one state at a time with its own sentence. A source whose fetch runs or
-    waits (`running`) is fetching, saying nothing of an earlier run (Google's "not finished", a refusal); one whose row
-    says fetching that no run holds is stopped, CUT_OFF."""
+    waits (`running`, never a done one: store.to_fetch) is fetching, saying nothing of an earlier run (Google's "not
+    finished", a refusal); one whose row says fetching that no run holds is stopped, CUT_OFF."""
     state, said = cursor.get("state", store.WAITING), cursor.get("said")
     if running:
         state, said = store.FETCHING, None
@@ -651,16 +651,18 @@ NO_SUCH_SOURCE = "That source is not one of this gathering's any more."
 
 
 def added_source(library, data_folder, gathering_id, source, account_id=0, folder=""):
-    """The key (source_key) of a source added to the gathering, which a press names (its Fetch, its count): NotFound
-    for a gathering not there or of another library, or a source not added to it."""
+    """(The key (source_key) of a source added to the gathering, which a press names (its Fetch, its count), and
+    whether a press fetches it now: store.to_fetch, False for a done one). NotFound for a gathering not there or of
+    another library, or a source not added to it."""
     keyed = source_key(source, account_id, folder)
 
     def work(conn):
         owned(conn, library, gathering_id)
-        return store.source(conn, gathering_id, *keyed) is not None
-    if not gather.read(gather.file_in(data_folder), work):
+        return store.source(conn, gathering_id, *keyed)
+    cursor = gather.read(gather.file_in(data_folder), work)
+    if cursor is None:
         raise NotFound(NO_SUCH_SOURCE)
-    return keyed
+    return keyed, store.to_fetch(cursor)
 
 
 def remove_source(library, data_folder, gathering_id, source, account_id, folder=""):

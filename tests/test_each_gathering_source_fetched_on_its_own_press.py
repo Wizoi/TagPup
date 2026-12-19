@@ -4,7 +4,8 @@ run; Pick from Google pressed again while the first picks arrive starts the sour
 refused, the first run stopping at its next item and writing nothing over it (#5063), and the source says one state at
 a time: fetching with nothing else said while the job holds it, Google's "not finished" only once no run does; a press
 while an update drains the job is refused in a sentence, and after the update the source pressed and forgotten shows
-its own state until it is pressed again; a source TagPup closed under says it stopped.
+its own state until it is pressed again; a source TagPup closed under says it stopped; the page's asking for Google's
+picks pressing a source that is done queues nothing, records no run and reads it done at once, so the asking stops.
 
 Google and Microsoft are faked at tagpup.services.https_json as in tests/test_a_gathering_fetched_reviewed_and_imported
 (AGathering); a run is held part way by its _take, on the job's own thread. A library in a home of its own, Flask's test
@@ -21,7 +22,7 @@ import waiting  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import AGathering, jpeg  # noqa: E402
 
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
-from tagpup.services import gather_fetch, gatherings  # noqa: E402
+from tagpup.services import gather_fetch, gatherings, job_runs  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
 
 
@@ -112,6 +113,30 @@ class PickingAgainWhileThePicksArrive(AHeldRun):
         self.assertEqual(({"google_picker": ("done", None)}, False), self.shown())
         self.assertEqual(3, len(self.queue()), "the one taken in before not taken in twice")
         self.assertEqual(["picker-1", "picker-2"], self.services.ended)
+
+
+class AskingForPicksAfterTheyAllCameIn(AHeldRun):
+
+    def runs(self):
+        return len(job_runs.runs_of(self.vl.library, fetch_job.JOB, self.vl.library.name))
+
+    def test_a_press_on_a_done_source_queues_nothing_records_no_run_and_reads_done_at_once(self):
+        self.picks(2)
+        self.post("sources/add", id=self.gathering, source="google_picker", account=self.google, session="sess-1")
+        self.fetch_source("google_picker", self.google)
+        self.wait()
+        self.assertEqual(({"google_picker": ("done", None)}, False), self.shown())
+        recorded = self.runs()
+        for _ in range(3):   # the page's asking, every 5 s, pressing each account it asked for and reading at once
+            self.assertEqual({"success": True, "fetching": False}, self.fetch_source("google_picker", self.google))
+            self.assertEqual(({"google_picker": ("done", None)}, False), self.shown(), "read done: the asking stops")
+        self.wait()
+        self.assertEqual(recorded, self.runs(), "no run recorded for a press that had nothing to fetch")
+        self.assertEqual(["sess-1"], self.services.sessions, "Google not asked again")
+
+        keyed = self.sources()[0]   # a press taken while the source still ran, waiting once it is done
+        with mock.patch.object(fetch_job.FETCHER, "held", return_value=frozenset({keyed})):
+            self.assertEqual("done", self.shown()[0]["google_picker"][0], "a done source is never shown fetching")
 
 
 class APressWhileAnUpdateDrainsTheJob(AHeldRun):

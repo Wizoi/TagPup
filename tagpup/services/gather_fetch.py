@@ -234,7 +234,7 @@ class _Run:
         """The source's cursor as it is now, marked fetching in this one write; None when it is done or gone. Read here,
         not when the run began: a source started over meanwhile (gatherings.add_source) is fetched from its new start."""
         cursor = store.source(conn, self.gathering_id, self.source, self.account_id, self.place)
-        if cursor is None or cursor.get("state") == store.DONE:
+        if not store.to_fetch(cursor):
             return None
         cursor.update(state=store.FETCHING, said=None)
         store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now(),

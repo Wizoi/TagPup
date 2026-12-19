@@ -722,7 +722,11 @@ class TheReviewPageReadsTheseReplies(AGathering):
         self.post("decide", id=self.gathering, candidates=[second], status="rejected")
         skipped = held("describe_skipped", "describe", id=self.gathering, candidate=first, tags=[])
         self.assertEqual(0, skipped["changed"])
-        held("fetch", "fetch", id=self.gathering, source="google_picker", account=self.sources()[0][1])
+        account = self.sources()[0][1]
+        held("fetch_done", "fetch", id=self.gathering, source="google_picker", account=account)   # done: not queued
+        self.post("sources/add", id=self.gathering, source="google_picker", account=account, session="sess-2")
+        with mock.patch.object(fetch_job.Fetcher, "ask"):   # picked again: started over, its press queued
+            held("fetch", "fetch", id=self.gathering, source="google_picker", account=account)
         self.wait()
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
             held("finish_fetching", "finish", 409, id=self.gathering)
