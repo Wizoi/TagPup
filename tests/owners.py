@@ -508,6 +508,12 @@ SCENARIOS = {
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
             "family it answers 410; a passcode album asks one, its door's cover a few pixels, a new passcode the same "
             "address; Download is one ZIP of stripped pictures named by number, one at a time from one address."),
+    "I44": ("apps", "The owner changes a gathering's dates: changed while a OneDrive folder is fetched, the running fetch "
+            "keeps the dates and zone it began with and the next Look in reads the new ones; narrowed, the photos "
+            "gathered already sit outside the dates, none deleted, a kept one still kept, and widened back they are "
+            "inside again, no candidate rewritten; a decide or an import at the same moment lands beside it; a zone "
+            "change moves a photo across the day's edge; two tabs, the last written wins and each reply says the "
+            "dates it wrote; a finished gathering is refused with a sentence."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "
@@ -647,6 +653,7 @@ _SCENARIO_FILES = {
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
     "I38": "test_connecting_accounts scenario-connecting-accounts",
+    "I44": "test_the_owner_changes_a_gatherings_dates",
     "I39": "test_a_gathering_fetched_reviewed_and_imported",
     "I40": "test_a_gathering_fetch_stops_and_says_why",
     "I41": "test_a_guest_drops_files_into_a_gathering",
@@ -964,6 +971,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
