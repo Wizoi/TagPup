@@ -126,6 +126,8 @@ NOT_THE_LIBRARYS = "A folder is made only where the library holds folders: choos
 FOLDER_TAKEN = "There is a folder named %s in %s already: choose another name, or import into that one."
 PARENT_GONE = "%s is not there: choose the folder to make the new one in."
 NOT_MADE = "The folder could not be made: %s"
+PARENT_IS_A_GALLERY = ("%s holds photos of its own: a new folder is made inside a folder that holds none (a year folder), "
+                       "never inside a gallery.")
 PARENT_IGNORED = ("%s is one of the library's ignored folders: add it to the library from the Library page first, "
                   "or choose another folder to make the new one in.")
 
@@ -135,7 +137,7 @@ def folder_to_make(library, parent, name):
     alone: nothing looked at on the disk, nothing made. A Result with details `folder` (as stored), the folder
     make_folder would make; refused for a name Windows would change (renaming.safe_file_name: its characters, a trailing
     dot or space, a device's name) or none, a parent under which the library holds nothing (store.folders.holds_within)
-    or one it ignores. What a gathering named with a new folder is checked by (gatherings.create) before its first Save
+    or one it ignores, or one holding photos or clips directly (a gallery: store.folders.of_one). What a gathering named with a new folder is checked by (gatherings.create) before its first Save
     makes it."""
     result = Result(attempted=1)
     name = name.strip() if isinstance(name, str) else ""
@@ -154,10 +156,14 @@ def folder_to_make(library, parent, name):
     try:
         within = store_folders.holds_within(conn, parent)
         ignored = within and store_folders.is_ignored(parent, store_folders.ignored(conn))
+        gallery = within and bool(store_folders.of_one(conn, parent).rows)   # a clip counts as a photo
     finally:
         conn.close()
     if not within:
         result.refuse(NOT_THE_LIBRARYS)
+        return result
+    if gallery:   # a gallery inside a gallery breaks the library's layout (DECISIONS 2026-12-19)
+        result.refuse(PARENT_IS_A_GALLERY % parent)
         return result
     if ignored:   # the add would take the ignore off and walk its subtree: the owner's to do, from the Library
         result.refuse(PARENT_IGNORED % parent)

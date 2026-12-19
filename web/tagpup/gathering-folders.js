@@ -3,7 +3,7 @@
  * the workbench's New gathering folder chooser, whose page is gone: V4): a path typed, one of the library's folders offered as it is typed (GET
  * /api/folder/indexed, read again each time the Name step or the suggested folders are drawn, so a folder made or added
  * since is offered; another library is another page), or Browse... at this PC. A new folder's place (the Name step's Inside,
- * Create folder's) offers every folder the library holds photos under, as photos.folder_to_make takes (a year folder too);
+ * Create folder's) offers the folders holding no photos of their own (a year folder, never a gallery), as photos.folder_to_make takes;
  * the gathering's own folder (A folder you have, Choose the folder) those holding photos of their own. A list that cannot be
  * read offers nothing and says why: the field still takes a path typed.
  */
@@ -30,7 +30,7 @@ export function forgetFolders() {
 
 /**
  * A folder field: `{ input, row }`. `listId` names its list, `value` is typed in it, `place` offers a new folder's place
- * (every folder listed) rather than the gathering's folder, `shown()` says whether it is still on the page (a pick or a list
+ * (the folders holding none of their own) rather than the gathering's folder, `shown()` says whether it is still on the page (a pick or a list
  * after it was left is dropped), `said(text)` says a picker that did not open or a list unread.
  */
 export function folderField({ listId, value = '', label, place = false, shown, said }) {
@@ -47,7 +47,7 @@ export function folderField({ listId, value = '', label, place = false, shown, s
     }
     libraryFolders().then((listed) => {
         if (shown()) {
-            replaceContent(folders, ...listed.filter(each => place || each.own_photos > 0)
+            replaceContent(folders, ...listed.filter(each => (place ? each.own_photos === 0 : each.own_photos > 0))
                 .map(each => buildElement('option', { attrs: { value: each.path } })));
         }
     }, (err) => {
