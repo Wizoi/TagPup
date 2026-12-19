@@ -73,7 +73,7 @@ export function drawFinish(g, toApprove) {
     const backfillWaits = Boolean(kept && !g.folder_name);
     if (backfillWaits) parts.push(line('A backfill’s kept ones are saved into folders from Save above first.', 'gather-muted'));
     const finishSaid = state.gatherSelect.finishSaid;
-    if (finishSaid) parts.push(line(finishSaid, 'gather-problem'));
+    if (finishSaid) parts.push(line(finishSaid, 'gather-card-text gather-problem'));
     const button = buildElement('button', { className: 'btn btn-accent btn-sm', text: kept ? `Save ${kept.toLocaleString()} and finish` : 'Finish',
         attrs: { type: 'button', 'data-needs': 'admin', id: 'btn-gather-finish-now' } });
     button.disabled = Boolean(state.gatherHead.out) || backfillWaits;

@@ -603,6 +603,11 @@ SCENARIOS = {
             "share does not answer finishes nothing; two presses at once save once and finish once; the server stopping "
             "between the Save and the end leaves it open, never finished half; the guest link open, closed and said; "
             "nothing kept, a plain Finish; a finished gathering read-only."),
+    "I52": ("apps", "The owner finishes a gathering at its step 4 in a real browser, on the desktop and on the phone: the "
+            "strip shows 4 Finish current, laid out whole within the head (two rows of two on the phone), \"Save 2 and "
+            "finish\" names the kept ones, Back to Approve shows step 3; pressed it ends, said with no error; two quick "
+            "presses send one finish and save each once; a Save cut short says what waits and why, and the next press "
+            "finishes."),
     "I44": ("apps", "The owner changes a gathering's dates: changed while a OneDrive folder is fetched, the running fetch "
             "keeps the dates and zone it began with and the next Look in reads the new ones; narrowed, the photos "
             "gathered already sit outside the dates, none deleted, a kept one still kept, and widened back they are "
@@ -763,6 +768,7 @@ _SCENARIO_FILES = {
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
     "I47": "test_a_gathering_named_with_a_new_folder",
     "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
+    "I52": "test_finishing_a_gathering_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1099,6 +1105,7 @@ _SIZES = {
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
+        "test_finishing_a_gathering_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
