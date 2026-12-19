@@ -111,3 +111,27 @@ Decision for W3b: DECISIONS 2026-12-19, "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT" 
 Decision for W4: DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER, LOCKED WHEN IT IS ADDED, WITH ONE ACTION".
 Decision for X1: the owner, 2026-12-19, on #5251: an event gathering's out-of-the-dates photos are not grouped into suggested folders; they are
 kept or rejected under the Outside the dates filter. A backfill's folder suggestions at Save stay.
+
+## Owner sweep 2 (2026-12-19)
+
+The owner tried the installed page (e64186619) and sent a second sweep; findings recorded 2026-12-19 (owner sweep 2
+rows). Units, each one concern under the branch budget (Views):
+
+- **Y1**: every menu on the gathering page stays fully on screen (the Showing dropdown, the header's "..." menu),
+  positioned in one place.
+- **Y2**: a candidate opens large in the library's photo viewer (Esc / Close, arrows), never a new tab.
+- **Y3**: "+ Add more" removed; the step strip's Select is the way back to the source cards.
+- **Y4**: step 2 shows done and step 3 is pressable once a Google Photos or OneDrive source has brought in photos.
+- **Y5**: the gathering view shows no Selection details panel; the grid takes the width.
+- **Y6**: the select-all checkbox always carries a visible label ("Select all" / "N selected") in every library view.
+- **Y8**: a candidate card shows its source's logo and an info button opening its details in page (after Y1).
+
+Decision for Y1: the owner's words, 2026-12-19: "Dropdowns are off the screen".
+Decision for Y2: DECISIONS 2026-12-19, "A GATHERING'S CANDIDATE OPENS IN THE LIBRARY'S PHOTO VIEWER, NEVER A NEW TAB".
+Decision for Y3: DECISIONS 2026-12-19, "A GATHERING'S SELECT STEP HAS ONE WAY IN: THE STEP STRIP".
+Decision for Y4: DECISIONS 2026-12-19, "A GATHERING'S STEP 2 IS DONE ONCE A GOOGLE PHOTOS OR ONEDRIVE SOURCE HAS BROUGHT IN
+PHOTOS".
+Decision for Y5: DECISIONS 2026-12-19, "THE GATHERING VIEW HAS NO SELECTION DETAILS PANEL".
+Decision for Y6: the owner's words, 2026-12-19: "That box by itself is confusing, what is it for?"; main session, 2026-12-19:
+the select-all checkbox always carries a visible label.
+Decision for Y8: DECISIONS 2026-12-19, "A CANDIDATE'S CARD SHOWS ITS SOURCE AND AN INFO BUTTON".
