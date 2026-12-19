@@ -18,7 +18,8 @@ import { replaceContent, buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { reread } from './gathering-decide.js';
 import { count, heldOnes, newOnes } from './gathering-view.js';
-import { driveCard, readAccounts, stillShown } from './gathering-sources.js';
+import { readAccounts, stillShown } from './gathering-sources.js';
+import { driveCards } from './gathering-onedrive.js';
 import { googleCard } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
@@ -93,7 +94,7 @@ export function drawSelect() {
     gatherSelect.classList.toggle('hidden', step !== 'select');
     if (step !== 'select') return;
     if (sel.accounts === null) readAccounts();
-    replaceContent(gatherSelectCards, googleCard(g), driveCard(g), dropCard(g));
+    replaceContent(gatherSelectCards, googleCard(g), ...driveCards(g), dropCard(g));
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
