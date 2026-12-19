@@ -5,12 +5,13 @@
  * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
  * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
- * and stays while its sources bring the first ones in (the step changes only at the owner's press); + Add more or the
- * strip's Select shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
+ * and stays while its sources bring the first ones in (the step changes only at the owner's press); the strip's Select,
+ * its one way in (DECISIONS 2026-12-19), shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
  * read (gathering-head.js readHead calls drawSelect), so a gathering ended in another tab shows no Select. While one of its
  * sources is fetched the gathering is read again every FETCHING_READ_MS (the grid's new cards and the cards' counts), one
  * reader at a time: while Google's poller asks for picks its rounds read it, and once it stops it draws the step, which
- * sets this read again.
+ * sets this read again. Step 2 shows done, like step 1, once a Google Photos or OneDrive source of the gathering has
+ * brought photos in (selectDone, from the reply's sources; DECISIONS 2026-12-19); the step still changes only at a press.
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it. The page
  * given the focus back while the step is shown reads the connected accounts again: one connected or removed in another
@@ -29,7 +30,7 @@ import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
 import {
-    btnGatherAdd, btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
+    btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
     gatherSelectSummary, gatherSteps
 } from './elements.js';
 
@@ -69,6 +70,14 @@ function readWhileFetched(g) {
     }, FETCHING_READ_MS);
 }
 
+/** Is step 2 done for the gathering `g` (DECISIONS 2026-12-19)? Once a Google Photos or OneDrive source of it has
+ * brought photos in: a source's `fetched` in the reply's `added`, as its card's "Brought in N" says. A drop link's
+ * uploads are not in `added`, so never count; a source removed is no longer in the reply, so what it brought no longer counts. The one
+ * place the rule is asked. */
+function selectDone(g) {
+    return (g.added || []).some(each => each.fetched > 0);
+}
+
 /** Draw the strip and the Select step for the gathering the head read (state.gatherHead.shown). */
 export function drawSelect() {
     const g = state.gatherHead.shown;
@@ -78,11 +87,13 @@ export function drawSelect() {
     const open = Boolean(g && g.open && g.id === id);
     const naming = Boolean(state.library && state.library.naming);
     gatherSteps.hidden = !open && !naming;
-    btnGatherAdd.hidden = !open;
     btnGatherStepName.classList.toggle('gather-step-done', !naming);
     btnGatherStepName.firstElementChild.textContent = naming ? '1' : '\u2713';
     btnGatherStepSelect.disabled = naming;
     btnGatherStepApprove.disabled = naming;
+    const done = open && selectDone(g);
+    btnGatherStepSelect.classList.toggle('gather-step-done', done);
+    btnGatherStepSelect.firstElementChild.textContent = done ? '\u2713' : '2';
     if (!open) {
         gatherSelect.classList.add('hidden');
         btnGatherStepName.setAttribute('aria-current', String(naming));
@@ -107,7 +118,7 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The owner's step: Name (the strip's: what the gathering was named with), Select (+ Add more, the strip's Select; the
+/** The owner's step: Name (the strip's: what the gathering was named with), Select (the strip's Select; the
  * accounts asked again after a failed read, the guest link read again, made on another page perhaps) or Approve (the
  * strip's, Next). */
 function stepTo(step) {
@@ -119,7 +130,6 @@ function stepTo(step) {
 }
 
 export function wireGatheringSelect() {
-    btnGatherAdd.addEventListener('click', () => stepTo('select'));
     btnGatherStepName.addEventListener('click', () => { if (!state.library || !state.library.naming) stepTo('name'); });
     btnGatherStepSelect.addEventListener('click', () => stepTo('select'));
     btnGatherStepApprove.addEventListener('click', () => stepTo('approve'));

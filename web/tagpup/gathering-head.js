@@ -10,7 +10,7 @@
  * longer open in the view is dropped. Another library is another page (common/library.js goToLibrary): nothing of this
  * one is sent once it is chosen.
  *
- * + Add more, the step strip and the Select step under them are gathering-select.js's, drawn with the head; a backfill's Save
+ * The step strip and the Select step under it are gathering-select.js's, drawn with the head; a backfill's Save
  * (its suggested folders) and Choose the folder after a Save found the folder gone are gathering-save.js's, the one sender
  * of a Save.
  */

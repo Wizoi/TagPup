@@ -8,7 +8,8 @@
  * nothing of library A's sources, presses or drop link reaches B; another gathering opened mid-press says nothing of the
  * first's.
  * While a source is fetched the gathering is read every 4 s, on after Google's poller stops, and the step stays where the
- * owner is when the first candidates land. A guest link is made for the days chosen; one with no public name says so; a
+ * owner is when the first candidates land; step 2 shows done once a Google Photos or OneDrive source has brought photos
+ * in, never for a drop link's uploads alone, and the step changes only at a press. A guest link is made for the days chosen; one with no public name says so; a
  * link made again on another page shows none of this page's earlier address; a read sent before a make never drops the make's address; the 30 days keep a minute's margin. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
@@ -74,7 +75,7 @@ async function open(t, { library = "photo_index", id = 3, held, links = [] } = {
 }
 
 describe("selecting a gathering's sources", () => {
-  test("a gathering with none opens on Select: the cards with their logos and the summary; Approve and + Add more", async (t) => {
+  test("a gathering with none opens on Select: the cards with their logos and the summary; Approve, and the strip's Select back", async (t) => {
     const ctx = await open(t, { held: gathering(3) });
     assert.ok(ctx.selectShown(), "Select first for a gathering with no candidates");
     assert.equal(ctx.document.getElementById("btn-gather-step-select").getAttribute("aria-current"), "true");
@@ -84,10 +85,49 @@ describe("selecting a gathering's sources", () => {
     assert.match(ctx.document.getElementById("gather-select-summary").textContent, /0 gathered0 new0 already in your library, set aside/);
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
     assert.ok(!ctx.selectShown());
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));
-    assert.ok(ctx.selectShown(), "+ Add more shows Select");
+    assert.equal(ctx.document.getElementById("btn-gather-add"), null, "no + Add more: the strip is the one way in (#5310)");
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
+    assert.ok(ctx.selectShown(), "the strip's Select shows Select");
     await ctx.settle(60);
-    assert.equal(ctx.server.calls.filter((call) => /\/api\/drop$/.test(call.url)).length, 2, "the guest link read again on + Add more");
+    assert.equal(ctx.server.calls.filter((call) => /\/api\/drop$/.test(call.url)).length, 2, "the guest link read again on the strip's Select");
+  });
+
+  test("step 2 shows done once a Google Photos or OneDrive source has brought photos in, never for a drop link's uploads", async (t) => {
+    const ctx = await open(t, { held: gathering(3, {}, { added: [drive("done", { fetched: 0 })] }), links: [link(3)] });
+    const step2 = ctx.document.getElementById("btn-gather-step-select");
+    const approve = ctx.document.getElementById("btn-gather-step-approve");
+    const done = () => step2.classList.contains("gather-step-done");
+    const read = async (held) => {   // the gathering read again, as a fetch's 4 s read does while the owner is on Select
+      ctx.g.held = held;
+      await ctx.module("gathering-head.js").readHead();
+      await ctx.settle(20);
+    };
+    assert.ok(!done(), "a source with nothing brought in: step 2 not done");
+    assert.equal(step2.firstElementChild.textContent, "2");
+    assert.ok(!approve.disabled, "Approve as before");
+    await read(gathering(3, { pending: 28 }, { added: [drive("done", { fetched: 0 })] }));
+    assert.match(ctx.card("drop").textContent, /3 people sent 28/);
+    assert.ok(!done(), "a drop link's uploads alone do not count");
+    await read(gathering(3, { pending: 33 }, { added: [drive("done", { fetched: 5 })] }));
+    assert.ok(done(), "a OneDrive source that brought photos in: step 2 done");
+    assert.equal(step2.firstElementChild.textContent, "\u2713", "the green check, like step 1");
+    assert.ok(!approve.disabled, "Approve pressable");
+    assert.ok(ctx.selectShown() && step2.getAttribute("aria-current") === "true", "no jump: the owner is still on Select");
+    click(ctx.window, approve);
+    assert.ok(!ctx.selectShown(), "Approve pressed: the grid");
+    assert.ok(done() && !step2.disabled, "step 2 still done, and pressable to go back");
+    click(ctx.window, step2);
+    assert.ok(ctx.selectShown(), "back on Select");
+    await read(gathering(3, { pending: 33 }, { added: [] }));
+    assert.ok(!done(), "the source removed: the reply says nothing brought in");
+    await read(gathering(3, { pending: 36 }, { added: [{ ...picker("done"), fetched: 3 }] }));
+    assert.ok(done(), "a Google Photos source that brought photos in: step 2 done");
+    await ctx.popTo("?view=gathering&value=8");   // another gathering opened: the green state is the one shown's
+    ctx.g.held = gathering(8, {}, { id: 8 });
+    await ctx.module("gathering-head.js").readHead();
+    await ctx.settle(20);
+    assert.ok(!done(), "gathering 8 has brought nothing in");
+    assert.equal(step2.firstElementChild.textContent, "2");
   });
 
   test("Google: one named window, its poller never sends again, a window closed with nothing picked stops it", async (t) => {
@@ -259,7 +299,7 @@ describe("selecting a gathering's sources", () => {
     assert.ok(!ctx.button("drop", "Show QR"), "no QR of a bare path");
     links[0] = link(3, { closes_at: "2026-06-30T10:00:00Z" });   // made again on the workbench's Gather view
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
     await ctx.settle(100);
     assert.doesNotMatch(ctx.card("drop").textContent, /t0k3n/, "the earlier make's address is not the live link's");
     assert.ok(ctx.button("drop", "Make a new link") && !ctx.button("drop", "Copy link"));
@@ -282,7 +322,7 @@ describe("selecting a gathering's sources", () => {
       return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
         passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null };
     });
-    click(ctx.window, ctx.document.getElementById("btn-gather-add"));   // the guest link read again: held
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));   // the guest link read again: held
     await ctx.settle(20);
     click(ctx.window, ctx.button("drop", "Make a new link"));
     await ctx.settle(100);

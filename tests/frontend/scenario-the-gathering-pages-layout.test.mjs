@@ -145,7 +145,7 @@ describe("the gathering page's layout", () => {
     assert.equal(ctx.el("gather-strip-count").textContent, "16 shown, 1 outside the dates", "the shown ones, the one set aside named");
     assert.equal(ctx.el("library-strip-total").textContent, "", "no second count beside the heading");
     // A source pressed on Select: its line stays in sight on Approve.
-    click(ctx.window, ctx.el("btn-gather-add"));
+    click(ctx.window, ctx.el("btn-gather-step-select"));
     await ctx.settle(100);
     click(ctx.window, [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Bring in new photos"));
     await ctx.settle(60);
