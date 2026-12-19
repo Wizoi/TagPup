@@ -90,6 +90,15 @@ def gather_create():
     return _answered(made)
 
 
+@routes.post("/api/gather/dates")
+def gather_dates():
+    def redated():
+        body = _body()
+        return gatherings.redate(state.require(), _data(), _int(body.get("id")), body.get("window_start"),
+                                 body.get("window_end"), body.get("zone"))
+    return _answered(redated)
+
+
 @routes.get("/api/gather/one")
 def gather_one():
     def read():
