@@ -19,7 +19,7 @@ import { reread } from './gathering-decide.js';
 import { count, heldOnes, newOnes } from './gathering-view.js';
 import { driveCard, readAccounts, stillShown } from './gathering-sources.js';
 import { googleCard } from './gathering-google.js';
-import { dropCard } from './gathering-drop.js';
+import { dropCard, readDropLink } from './gathering-drop.js';
 import {
     btnGatherAdd, btnGatherNext, btnGatherStepApprove, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
     gatherSelectSummary, gatherSteps
@@ -86,12 +86,13 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The owner's step: Select (+ Add more, the strip's Select; the accounts asked again after a failed read) or Approve
- * (the strip's, Next). */
+/** The owner's step: Select (+ Add more, the strip's Select; the accounts asked again after a failed read, the guest link
+ * read again, made on another page perhaps) or Approve (the strip's, Next). */
 function stepTo(step) {
     const sel = state.gatherSelect;
     sel.step = step;
     if (step === 'select' && sel.accounts && sel.accounts.problem) sel.accounts = null;
+    if (step === 'select' && sel.drop && !sel.drop.reading) readDropLink(sel.for);
     drawSelect();
 }
 

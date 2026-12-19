@@ -87,6 +87,8 @@ describe("selecting a gathering's sources", () => {
     assert.ok(!ctx.selectShown());
     click(ctx.window, ctx.document.getElementById("btn-gather-add"));
     assert.ok(ctx.selectShown(), "+ Add more shows Select");
+    await ctx.settle(60);
+    assert.equal(ctx.server.calls.filter((call) => /\/api\/drop$/.test(call.url)).length, 2, "the guest link read again on + Add more");
   });
 
   test("OneDrive: found N before copying; Bring in pressed fast sends one fetch; a done source pressed sends again", async (t) => {
@@ -238,6 +240,35 @@ describe("selecting a gathering's sources", () => {
     assert.match(ctx.document.getElementById("gather-select-summary").textContent, /12 gathered12 new/);
     click(ctx.window, ctx.document.getElementById("btn-gather-next"));
     assert.ok(!ctx.selectShown(), "Next: approve goes to the grid");
+  });
+
+  test("a guest link: open the days chosen; no public name said; one made again elsewhere hides this page's address", async (t) => {
+    const links = [];
+    const ctx = await open(t, { held: gathering(3), links });
+    const days = ctx.card("drop").querySelector("select");
+    assert.deepEqual([...days.options].map((option) => option.value), ["1", "3", "7", "14", "30"]);
+    assert.equal(days.value, "7");
+    days.value = "14";
+    days.dispatchEvent(new ctx.window.Event("change"));
+    ctx.server.first("/api/drop/make", (url, body) => {
+      links[0] = link(3, { closes_at: body.closes_at });
+      return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
+        passcode: "K7mPq9RsTv2W", address: null, note: "No public address is set: put the public door's address before it." };
+    });
+    click(ctx.window, ctx.button("drop", "Make a guest link"));
+    await ctx.settle(100);
+    const asked = ctx.posts("/api/drop/make")[0].body;
+    const open14 = Date.parse(asked.closes_at) - ctx.window.Date.now();
+    assert.ok(Math.abs(open14 - 14 * 24 * 3600 * 1000) < 60000, "open the 14 days chosen");
+    assert.match(ctx.card("drop").textContent, /\/s\/t0k3n\/drop · passcode K7mPq9RsTv2W/);
+    assert.match(ctx.card("drop").textContent, /No public address is set: put the public door's address before it\./);
+    assert.ok(!ctx.button("drop", "Show QR"), "no QR of a bare path");
+    links[0] = link(3, { closes_at: "2026-06-30T10:00:00Z" });   // made again on the workbench's Gather view
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
+    click(ctx.window, ctx.document.getElementById("btn-gather-add"));
+    await ctx.settle(100);
+    assert.doesNotMatch(ctx.card("drop").textContent, /t0k3n/, "the earlier make's address is not the live link's");
+    assert.ok(ctx.button("drop", "Make a new link") && !ctx.button("drop", "Copy link"));
   });
 
   test("switching library mid-gathering on Select: nothing of A's sources, counts or drop link reaches B", async (t) => {

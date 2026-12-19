@@ -275,9 +275,10 @@ export const state = {
     // service, `counts` OneDrive's count by source and window ({counting} | {count} | {problem}), `out` the presses out (a
     // source's key, 'google', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks` Google's
     // poller ({accounts, until, wait, timer, asking, again, closed}), `window` Google's one window and `held` its address when
-    // the browser held it back, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave}), else null.
+    // the browser held it back, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave, while the link
+    // listed is that make's}), else null, and `linkDays` the days a new link is open (the owner's, kept for the page).
     gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
-        picks: null, window: null, held: '', drop: null },
+        picks: null, window: null, held: '', drop: null, linkDays: 7 },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and
