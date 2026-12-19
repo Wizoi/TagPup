@@ -3,8 +3,9 @@
  * GET /api/gather/one's `added`, POST /api/gather/fetch and POST /api/gather/finish (docs/SPEC_TAGPUP_GUI.md).
  *
  * Each source says its state as the server keeps it: waiting, fetching, done, or stopped with the server's sentence
- * (a stop or an update, a connection that needs signing in, Google's links run out), and how many came in. Fetch again
- * goes on from where each stopped; it is offered while a source is not done and nothing is being fetched. While the
+ * (a stop or an update, a connection that needs signing in, Google's links run out), and how many came in. Each source
+ * not done and not fetching offers its own Fetch again, which fetches it alone from where it stopped (POST
+ * /api/gather/fetch naming it: no other source is begun by it). While the
  * gathering is fetched the view reads it again every few seconds (gather.js), so what comes in is seen.
  *
  * Finish this gathering asks first, then lets go of the held files of its rejected, duplicate and pending photos: the
@@ -38,8 +39,9 @@ function sourceName(source) {
     return `${name} · ${source.folder ? `folder ${source.folder_name}` : 'photos from these dates'}`;
 }
 
-/** A source of `gathering` in a line: "Google Photos, from Wren Ashby: Stopped. 12 taken in, 3 sent before. <why>" */
-function sourceLine(source, gathering) {
+/** A source of `gathering` in a line: "Google Photos, from Wren Ashby: Stopped. 12 taken in, 3 sent before. <why>", and its
+ * own Fetch again while it is neither done nor fetching. */
+function sourceLine(source, gathering, hooks) {
     const sender = (gathering.contributors || []).find(each => each.source === source.source && (each.account_id || 0) === source.account_id);
     const counts = [`${source.fetched.toLocaleString()} taken in`, source.seen ? `${source.seen.toLocaleString()} sent before` : '',
         source.failed ? `${source.failed.toLocaleString()} could not be read` : ''].filter(Boolean).join(', ');
@@ -47,6 +49,7 @@ function sourceLine(source, gathering) {
         `${sourceName(source)}${sender ? `, from ${sender.display_name}` : ''}: `,
         buildElement('strong', { text: STATE_WORDS[source.state] || source.state }), `. ${counts}.`,
         source.said ? buildElement('span', { className: 'gather-source-said', text: ` ${source.said}` }) : null,
+        source.state !== 'done' && source.state !== 'fetching' ? button('Fetch again', () => fetchAgain(hooks, source)) : null,
     ]);
 }
 
@@ -55,7 +58,7 @@ function send(path, body) {
         .then(res => api.answered(res, 'The server did not answer.'));
 }
 
-function fetchAgain(hooks) {
+function fetchAgain(hooks, source) {
     const g = state.gather;
     if (g.asking) {
         hooks.said('Wait for the last request to be answered.', { problem: true });
@@ -63,8 +66,8 @@ function fetchAgain(hooks) {
     }
     const act = hooks.act();
     g.asking = true;
-    send('/api/gather/fetch', { id: g.gathering.id })
-        .then(() => hooks.said('Fetching again: each source goes on from where it stopped.', { act }),
+    send('/api/gather/fetch', { id: g.gathering.id, source: source.source, account: source.account_id, folder: source.folder || '' })
+        .then(() => hooks.said('Fetching again: the source goes on from where it stopped.', { act }),
             err => hooks.said(failureSaid(err, 'The server did not answer: nothing was fetched.'), { problem: true }))
         .finally(() => {
             g.asking = false;
@@ -102,8 +105,8 @@ function button(text, onClick, className = 'btn btn-secondary') {
     return made;
 }
 
-/** Draw the sources of the gathering shown, Fetch again and Finish, into `container`. `hooks`: `said`, `reread`. */
-export function drawSources(container, fetching, hooks) {
+/** Draw the sources of the gathering shown, each one's Fetch again and Finish, into `container`. `hooks`: `said`, `reread`. */
+export function drawSources(container, _fetching, hooks) {
     const g = state.gather;
     const gathering = g.gathering;
     if (!container || !gathering) return;
@@ -114,12 +117,10 @@ export function drawSources(container, fetching, hooks) {
         return;
     }
     const added = gathering.added || [];
-    const unfinished = added.some(each => each.state !== 'done');
     replaceContent(container,
-        added.length ? buildElement('ul', { className: 'gather-sources' }, added.map(each => sourceLine(each, gathering)))
+        added.length ? buildElement('ul', { className: 'gather-sources' }, added.map(each => sourceLine(each, gathering, hooks)))
             : buildElement('p', { className: 'gather-muted', text: 'No source is fetched into this gathering.' }),
         buildElement('div', { className: 'gather-toolbar' }, [
-            !fetching && unfinished ? button('Fetch again', () => fetchAgain(hooks)) : null,
             button('Finish this gathering', () => finish(hooks)),
         ]));
 }

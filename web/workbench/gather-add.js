@@ -3,12 +3,13 @@
  * G3's buttons and O2's panel): Google Photos, OneDrive and the guest drop link (gather-drop.js), over the routes of docs/SPEC_TAGPUP_GUI.md (`/api/gather/...`, `/api/connected`).
  *
  * Google Photos: one of the connected Google accounts, then POST /api/gather/google/session; its `picker_uri` opens in a
- * tab of its own (opened at the press, so the browser lets it open; a link to press when it is held back), and the fetch
- * starts (POST /api/gather/fetch): the sources say "has not finished picking" until the owner presses Done there. Google's
+ * tab of its own (opened at the press, so the browser lets it open; a link to press when it is held back), and that
+ * source's fetch is pressed (POST /api/gather/fetch naming it): it says "has not finished picking" until the owner presses
+ * Done there. Google's
  * picker is searched by date: the gathering's days are given to type there, with Copy.
  * OneDrive: one of the connected Microsoft accounts, then Photos from these dates (the gathering's window across its
  * Camera Roll: `folder` ''), or Choose a folder... a level at a time (GET /api/gather/onedrive/folders) and Use this
- * folder; POST /api/gather/sources/add, whose fetch the server begins.
+ * folder; POST /api/gather/sources/add, then that source's own fetch (POST /api/gather/fetch naming it).
  * A service with no connected account says so, with the way to Settings, Connected accounts; an account that needs
  * signing in again is offered no button, the same way pointed to. A connection the service turned away meanwhile is
  * answered 409 with `sign_in_again` (never 401: that is TagPup's own sign-out, api.js): its sentence is said with the
@@ -175,6 +176,7 @@ function pickFromGoogle(panel, account) {
                 buildElement('a', { text: "open Google's picker", attrs: { href: uri, target: '_blank', rel: 'noopener' } }), '.']));
             sayStarted(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.", 'google_picker', account.id,
                 null, source && source.updated_at);
+            panel.pickAccounts = new Set([...(panel.pickAccounts || []), account.id]);
             return askForPicks(panel, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
         }, err => {
             if (tab) tab.close();
@@ -183,8 +185,8 @@ function pickFromGoogle(panel, account) {
 }
 
 /**
- * The gathering's one poller for Google's picks, shared by every press: it asks `/api/gather/fetch` (one fetch serves every
- * source), reads the gathering, and asks again after `wait` ms while any google_picker source is `waiting` (Google has not
+ * The gathering's one poller for Google's picks, shared by every press: it asks `/api/gather/fetch` for each Google account
+ * pressed (`pickAccounts`: each source is fetched by its own press, a done one fetching nothing), reads the gathering, and asks again after `wait` ms while any google_picker source is `waiting` (Google has not
  * finished the picks) or `fetching` (the job marks it so before it asks Google, and puts it back to waiting), the panel is
  * shown, the gathering not finished and the latest press's `until` not passed. A press while it asks only moves `until`.
  */
@@ -197,7 +199,8 @@ function askForPicks(panel, until, wait) {
     }
     clearTimeout(panel.picking);
     panel.asking = true;
-    return send('/api/gather/fetch', { id: panel.gathering }).then(() => panel.hooks.reread()).then(() => {
+    return Promise.all([...panel.pickAccounts].map(account => send('/api/gather/fetch',
+        { id: panel.gathering, source: 'google_picker', account, folder: '' }))).then(() => panel.hooks.reread()).then(() => {
         panel.asking = false;
         if (panel.again && current(panel)) {
             panel.again = false;
@@ -233,6 +236,7 @@ function googlePart(panel, account) {
 function addOneDrive(panel, account, folder, said, folderName = '') {
     oneAtATime(panel, () => send('/api/gather/sources/add', { id: panel.gathering, source: 'onedrive', account: account.id, folder,
         folder_name: folderName.slice(0, 255) })
+        .then(reply => send('/api/gather/fetch', { id: panel.gathering, source: 'onedrive', account: account.id, folder }).then(() => reply))
         .then(reply => {
             sayStarted(panel, `Fetching ${said} from OneDrive (${account.account_name}).`, 'onedrive', account.id, folder,
                 reply && reply.source && reply.source.updated_at);
