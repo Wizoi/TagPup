@@ -148,6 +148,17 @@ describe("a menu stays on screen", () => {
     onScreen(ctx, layout, "gather-showing-menu", "btn-gather-showing", "Showing after the grid scrolled");
   });
 
+  test("the grid wheeled until the button has left the room above: the open menu stays whole in the room", async (t) => {
+    const ctx = await openGathering(t);
+    const layout = gatheringLayout();
+    drawn(ctx, layout);
+    press(ctx, ctx.document.getElementById("btn-gather-showing"));
+    layout.buttons["btn-gather-showing"] = box(212, -120, 110, 28);   // the grid scrolled 300 up, the button with it
+    ctx.document.getElementById("folder-view-main").dispatchEvent(new ctx.window.Event("scroll"));
+    const menu = ctx.document.getElementById("gather-showing-menu").getBoundingClientRect();
+    assert.ok(menu.top >= 0 && menu.bottom <= layout.window.height, `the menu at [${menu.top}, ${menu.bottom}] runs off the window`);
+  });
+
   test("the two menus opened and closed fast: the open one beside its own button, the closed one left alone", async (t) => {
     const ctx = await openGathering(t);
     const layout = gatheringLayout();

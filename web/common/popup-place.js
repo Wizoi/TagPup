@@ -1,7 +1,8 @@
-// Any page: a popup -- a menu, a panel, a tooltip -- placed beside what opened it and whole on screen: the one place a popup
-// is placed (#5308: the gathering's Showing menu and its head's menu were cut off by the grid's scroller and lay under the
+// Any page: a popup -- a menu, a panel, a tooltip -- placed beside what opened it and whole on screen: the one place the popups
+// listed below are placed (#5308: the gathering's Showing menu and its head's menu were cut off by the grid's scroller and lay under the
 // details panel). The menus of a view's header and strip (radio-menu.js, actions-menu.js, gathering-head.js), the grid's
-// right-click menu, a face's panel and a person's faces all come here.
+// right-click menu, a face's panel and a person's faces all come here (a popup placed by CSS, as the photo menu's, does not). A popup
+// whose opener has scrolled out of its room stays at the room's edge, whole.
 //
 // The popup's CSS makes it `position: fixed`, so no scroller around it cuts it off; this gives it its left and top. It lies
 // in its room: the window, narrowed to the box of the nearest element around it marked `data-popup-room` (the grid's column:
@@ -53,17 +54,22 @@ function placePopupNow(popup, { anchor, align }) {
     const below = near.bottom + gap;
     const above = near.top - gap - size.height;
     let top = below;
-    if (below + size.height > floor) top = above >= ceiling ? above : Math.max(ceiling, floor - size.height);
+    if (below + size.height > floor) top = above >= ceiling ? above : floor - size.height;
+    top = Math.max(ceiling, Math.min(top, floor - size.height));   // its opener scrolled out of the room: the popup stays in it
     if (size.height > floor - ceiling) popup.style.maxHeight = `${Math.max(0, floor - ceiling)}px`;
     popup.style.left = `${left}px`;
     popup.style.top = `${top}px`;
 }
 
+function forgetThoseHidden() {
+    for (const popup of popupsShown.keys()) if (!popupShowing(popup)) popupsShown.delete(popup);
+}
+
 /** The page moved under the popups shown (`event`: the window resized, or something scrolled): each placed again. */
 function followThePage(event) {
+    forgetThoseHidden();
     for (const [popup, how] of popupsShown) {
-        if (!popupShowing(popup)) popupsShown.delete(popup);
-        else if (!(event && event.type === 'scroll' && popup.contains(event.target))) placePopupNow(popup, how);   // its own list scrolled
+        if (!(event && event.type === 'scroll' && popup.contains(event.target))) placePopupNow(popup, how);   // its own list scrolled
     }
 }
 
@@ -73,6 +79,7 @@ function followThePage(event) {
  */
 export function placeBeside(popup, anchor, { align = 'start' } = {}) {
     const how = { anchor, align };
+    forgetThoseHidden();
     popupsShown.set(popup, how);
     if (!popupsFollowed) {
         popupsFollowed = true;
