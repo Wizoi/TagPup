@@ -18,7 +18,7 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { accountChoice, cardButton, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown } from './gathering-sources.js';
+import { accountChoice, broughtLine, cardButton, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown } from './gathering-sources.js';
 
 /** How long the page asks for Google's picks: a picking session lasts about this long. */
 export const PICKING_MOST_MS = 30 * 60 * 1000;
@@ -120,7 +120,7 @@ function googleLine(source) {
     if (source.state === 'waiting') return 'Waiting for your picks';
     if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far`;
     if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : ''}`;
-    return `Brought in ${source.fetched.toLocaleString()}${source.seen ? `, ${source.seen.toLocaleString()} sent before` : ''}`;
+    return broughtLine(source, 'Pick more in Google Photos');
 }
 
 /** The Google Photos card of the gathering `g`. */

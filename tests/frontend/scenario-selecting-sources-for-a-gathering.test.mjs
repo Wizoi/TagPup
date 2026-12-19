@@ -138,7 +138,8 @@ describe("selecting a gathering's sources", () => {
     ctx.g.held = gathering(3, { pending: 48 }, { added: [drive("done", { fetched: 46, seen: 2 })] });
     await ctx.module("gathering-head.js").readHead();
     await ctx.settle(60);
-    assert.match(ctx.card("onedrive").textContent, /Brought in 46, 2 sent before\./);
+    assert.match(ctx.card("onedrive").textContent, /Brought in 46; 2 skipped\. Look again brings only the new ones\./,
+      "a source fetched before holders were kept: what it skipped, never \"sent before\"");
     click(ctx.window, ctx.button("onedrive", "Look again"));
     await ctx.settle(100);
     assert.deepEqual(ctx.posts("/api/gather/fetch")[1].body, { id: 3, source: "onedrive", account: 7, folder: "", again: true });
