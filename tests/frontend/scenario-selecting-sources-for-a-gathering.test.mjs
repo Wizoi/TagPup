@@ -237,6 +237,33 @@ describe("selecting a gathering's sources", () => {
     assert.ok(ctx.posts("/api/gather/fetch").every((call) => !("again" in call.body)), "no read nor round sends again");
   });
 
+  test("a read of the gathering that fails while a source is fetched: its cards stay and the head says why", async (t) => {
+    const ctx = await open(t, { held: gathering(3, {}, { added: [drive("fetching", { fetched: 12 })] }) });
+    const cards = ctx.document.querySelectorAll("#thumbnails-grid .thumbnail").length;
+    ctx.server.first("/api/gather/one", () => answer(500, { success: false, error: "The gather file could not be read: it is locked by another program." }));
+    await ctx.settle(4100);
+    assert.match(ctx.document.getElementById("gather-head-counts").textContent, /The gather file could not be read: it is locked by another program\./);
+    assert.equal(ctx.document.querySelectorAll("#thumbnails-grid .thumbnail").length, cards, "the grid's cards stay");
+  });
+
+  test("a gathering left before Google's session is answered: its window closed, nothing fetched", async (t) => {
+    const ctx = await open(t, { held: gathering(3) });
+    let answerSession;
+    ctx.server.first("/api/gather/google/session", () => new Promise((resolve) => { answerSession = () => resolve(
+      { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: picker("waiting") }); }));
+    click(ctx.window, ctx.button("google", "Look in Google Photos"));
+    await ctx.settle(20);
+    assert.equal(ctx.windows.length, 1, "opened at the press");
+    await ctx.popTo("?view=all");   // Back to the library before Google's session is made
+    await ctx.settle(60);
+    answerSession();
+    await ctx.settle(100);
+    assert.ok(ctx.windows[0].closed, "Google's window closed again");
+    assert.equal(ctx.windows[0].location.href, "", "never pointed at the picker");
+    await ctx.settle(11000);
+    assert.equal(ctx.posts("/api/gather/fetch").length, 0, "nothing fetched for the gathering left");
+  });
+
   test("a connection to sign in again is said and the accounts read once again; a failed read is asked again on Select", async (t) => {
     let refused = 0;
     const ctx = await open(t, { held: gathering(3, {}, { added: [drive("waiting")] }) });

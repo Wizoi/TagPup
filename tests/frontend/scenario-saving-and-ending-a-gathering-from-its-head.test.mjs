@@ -13,6 +13,8 @@
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { click, closeAllApps, answer, testClock, pageExports, LEAVE_OPEN } from "./harness.mjs";
 import { loadViewPage, cardOf, pageErrors } from "./view-page.mjs";
 
@@ -21,6 +23,9 @@ afterEach(() => {
   closeAllApps();
   assert.deepEqual(pageErrors(), []);
 });
+
+/** The write replies as the real routes made them (fixtures/gather_replies.json, tests/test_a_gathering_fetched_reviewed_and_imported.py). */
+const REPLIES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures", "gather_replies.json"), "utf8"));
 
 /** A gathering as GET /api/gather/one answers it (gatherings._shown): `counts` by status. */
 const gathering = (id, counts, extra = {}) => ({
@@ -94,6 +99,28 @@ describe("saving and ending a gathering from its head", () => {
     await ctx.settle(200);
     assert.equal(ctx.head().save.textContent, "Save 0 more");
     assert.ok(ctx.head().save.disabled, "nothing kept to save");
+  });
+
+  test("an import cut off half way: what was saved and what is left kept said, with why it stopped; Save again carries on", async (t) => {
+    const ctx = await open(t, { held: gathering(3, { approved: 2 }) });
+    ctx.server.first("/api/gather/import", () => {
+      ctx.g.held = gathering(3, { approved: 1, imported: 1 });
+      return REPLIES.import_cut_off.reply;   // the real route's, its share stopping after the first photo
+    });
+    click(ctx.window, ctx.head().save);
+    await ctx.settle(200);
+    assert.equal(ctx.statusLine(), "Saved 1. 1 left kept: Save again carries on where it stopped. "
+      + "Its share stopped answering: the import stopped here. The folder is being indexed.");
+    assert.equal(ctx.head().counts, "1 new \u00b7 1 kept \u00b7 0 rejected \u00b7 1 saved", "the gathering read again: the one left is still kept");
+    assert.equal(ctx.head().save.textContent, "Save 1 more");
+    ctx.server.first("/api/gather/import", () => {
+      ctx.g.held = gathering(3, { imported: 2 });
+      return { ...REPLIES.import_cut_off.reply, changed: 1, imported: { 2: 3 }, not_imported: [], errors: [] };
+    });
+    click(ctx.window, ctx.head().save);
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/import").map((call) => call.body), [{ id: 3 }, { id: 3 }], "Save again sends the same Save");
+    assert.match(ctx.statusLine(), /^Saved 1\. The folder is being indexed\.$/);
   });
 
   test("Cancel asks with the dialog's words; Keep working sends nothing; Cancel gathering sends one; ended elsewhere is said", async (t) => {
