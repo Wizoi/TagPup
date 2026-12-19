@@ -50,7 +50,7 @@ function gatheringOf(id, g) {
     window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
     contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
       { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
-    finished_at: g.finished_at || null, open: g.open ?? !g.finished_at };
+    finished_at: g.finished_at || null, cancelled_at: g.cancelled_at || null, open: g.open ?? !g.finished_at };
 }
 
 /** GET /api/gather/candidates of `rows` as `asked` (URLSearchParams) filters and pages them; the route gives at most 1000. */
@@ -647,10 +647,10 @@ describe("reviewing a gathering on the desktop", () => {
     const server = gatherServer({ 1: g });
     server.on(/\/api\/gather\/finish$/, () => {
       if (g.rows.some((row) => row.status === "approved")) {
-        return answer(400, { success: false, error: "1 approved ones are not imported yet: import them, or move them back, then finish the gathering." });
+        return answer(409, { success: false, still_approved: 1, error: "1 approved ones are not imported yet: import them, or move them back, then finish the gathering." });
       }
       g.finished_at = "2026-11-25T10:00:00Z";
-      return { success: true, changed: 1, files: 1, bytes: 1572864, link_closed: 1, uploads: 0 };
+      return { success: true, changed: 1, files: 1, bytes: 1572864, link_closed: 1, uploads: 0, fetching: false };
     });
     const ctx = await gatherPage(t, server);
     const finishButton = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Finish this gathering");

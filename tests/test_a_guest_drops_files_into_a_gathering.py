@@ -2,7 +2,8 @@
 for an event's gathering at this PC, and guests open it at the public door on their phones, give their names and send
 photos and a video in chunks. A file cut off part way goes on from where it stopped; two guests send at once; a link
 closed while a file is under way refuses its next chunk and keeps none of it; the owner finishing the gathering ends
-its link the same way, a link finished before that fix too, and it is neither made nor reopened after; a file named
+its link the same way, a link finished before that fix too, and it is neither made nor reopened after; the owner
+cancelling it as a chunk arrives refuses the next and keeps none of it (I43); a file named
 .jpg that is no photo is
 refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too often locks the guesser out, and nothing
 is sent without it; the admin's routes are not served at the public door, and a gathering's view in the
@@ -361,6 +362,22 @@ class AGuestDrops(RemoteDoor):
         listed = self.local.get("/api/drop", base_url=LOCAL).get_json()
         self.assertIs(False, listed["links"][0]["live"])
 
+    def test_a_gathering_cancelled_mid_upload_refuses_the_next_chunk_and_keeps_none_of_it(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        self.send(token, guest, "IMG_4101.jpg", jpeg(1, 200))
+        photo = jpeg(4, 300)
+        upload = self.begin(token, guest, "IMG_4102.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+        status, cancelled = self.admin_post("/library/api/gather/cancel", {"id": self.gathering})
+        self.assertEqual(200, status, cancelled)
+        self.assertEqual((1, 1, 1), (cancelled["files"], cancelled["link_closed"], cancelled["uploads"]), cancelled)
+        status, told = self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])
+        self.assertEqual(410, status, told)
+        self.assertEqual([], self.unfinished())
+        self.assertEqual([], holding.held_names(gather_import.holding_folder(self.gather_path)))
+
     def test_a_finish_landing_while_the_last_chunk_is_taken_in_takes_nothing_and_says_ended(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
@@ -374,7 +391,7 @@ class AGuestDrops(RemoteDoor):
         real, finished = drop.gather_import.take_in, []
 
         def finish_lands_first(*args, **kwargs):   # after the chunk's last _still_open, before take_in's write
-            finished.append(gatherings.finish(self.library, self.home.data, self.gathering))
+            finished.append(gatherings.end(self.library, self.home.data, self.gathering, gatherings.FINISH))
             return real(*args, **kwargs)
         with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
             status, told = self.chunk(token, upload, offset, photo[offset:])

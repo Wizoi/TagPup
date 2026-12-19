@@ -55,6 +55,7 @@
   "reply": {
    "bytes": 0,
    "changed": 2,
+   "fetching": false,
    "files": 2,
    "link_closed": 0,
    "success": true,
@@ -65,9 +66,10 @@
  "finish_approved": {
   "reply": {
    "error": "2 approved ones are not imported yet: import them, or move them back, then finish the gathering.",
+   "still_approved": 2,
    "success": false
   },
-  "status": 400
+  "status": 409
  },
  "finish_fetching": {
   "reply": {
@@ -80,6 +82,7 @@
   "reply": {
    "changed": 0,
    "gathering": {
+    "cancelled_at": null,
     "counts": null,
     "created_at": null,
     "finished_at": null,
@@ -178,6 +181,7 @@
   ],
   "gathering": [
    "added",
+   "cancelled_at",
    "contributors",
    "counts",
    "created_at",
