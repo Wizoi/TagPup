@@ -61,8 +61,8 @@ export function setThumbnailSize(size) {
         thumbnailsGrid.classList.add('size-larger');
     }
     localStorage.setItem('tagpup_thumbnail_size', size);
-    // A card's width is a new one, so its height is: read again, the same photos kept in view.
-    if (state.grid && state.shownPhotos.length) state.grid.relayout();
+    // A card's width is a new one, so its height is: read again, the same photos kept in view (a library view has no shownPhotos, a grid with nothing to show draws its empty note).
+    if (state.grid) state.grid.relayout();
 }
 
 export function wireThumbnailSize() {

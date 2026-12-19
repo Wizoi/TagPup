@@ -784,3 +784,32 @@ describe("another library", () => {
     assert.deepEqual(calls, ["/other/?path=D%3A%5CX", "/other/"]);
   });
 });
+
+describe("the size of the cards in a view", () => {
+  // The layout the grid measures is a fiction; its card height follows the size class the page put on the grid.
+  const HEIGHTS = { large: 300, medium: 200, small: 120 };
+  async function sized(t) {
+    const ctx = await load(t);
+    const grid = ctx.document.getElementById("thumbnails-grid");
+    const sizeNow = () => (grid.classList.contains("size-larger") ? "large" : grid.classList.contains("size-smaller") ? "small" : "medium");
+    ctx.state.grid.setMeasure(() => ({ ...ctx.here, cardHeight: HEIGHTS[sizeNow()] }));
+    ctx.state.grid.refresh();
+    await flush(ctx.window, 4);
+    return { ctx, grid, press: async (id) => { ctx.document.getElementById(id).click(); await flush(ctx.window, 4); } };
+  }
+
+  test("L, M, S and L again each give the cards their size's height, in a library view (#5260)", async (t) => {
+    const { grid, press } = await sized(t);
+    for (const [button, size] of [["btn-size-large", "large"], ["btn-size-medium", "medium"], ["btn-size-small", "small"], ["btn-size-large", "large"]]) {
+      await press(button);
+      assert.equal(grid.style.gridAutoRows, `${HEIGHTS[size]}px`, `after ${size}`);
+    }
+  });
+
+  test("rapid presses L M S L end at L's height", async (t) => {
+    const { ctx, grid } = await sized(t);
+    for (const id of ["btn-size-large", "btn-size-medium", "btn-size-small", "btn-size-large"]) ctx.document.getElementById(id).click();
+    await flush(ctx.window, 4);
+    assert.equal(grid.style.gridAutoRows, `${HEIGHTS.large}px`);
+  });
+});
