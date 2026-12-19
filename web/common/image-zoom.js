@@ -25,12 +25,15 @@
  * not close the zoom; a click or Escape elsewhere asks the page first (onImageZoomDismiss), so a panel open over the
  * picture goes before the zoom does.
  *
- * Click or Escape closes it, and the focus goes back to what opened it. While it is
+ * Click, Close or Escape closes it, and the focus goes back to what opened it. While it is
  * open the keys that move around the page behind it do nothing, rather than change the
  * photo underneath. It shows what it was opened with: a selection that changes behind
  * it does not change it, and nothing the owner can reach changes the selection while it
- * covers the window.
+ * covers the window. An opener that shows a list one at a time (a gathering's candidates:
+ * TagPup's gathering-decide.js; DECISIONS 2026-12-19) passes `step`, and the left and right
+ * arrows then ask it for the one before or after, which it opens again.
  */
+import { icon } from './icons.js';
 
 const zoom = {
     overlay: null,
@@ -45,6 +48,10 @@ const zoom = {
     box: null,
     /** The preview has replaced an original that would not load. */
     fellBack: false,
+    /** The Close button. */
+    close: null,
+    /** What the left and right arrows ask, `step(-1)` or `step(1)`, while it is open; null: they do nothing. */
+    step: null,
 };
 
 /** What a page asked to hear: `change` when the picture may have moved, `dismiss` before a click or Escape closes the zoom. */
@@ -170,13 +177,15 @@ function placeBox() {
 /**
  * Open the zoom on `src`, the original. `preview` is the copy the page already shows,
  * `box` the face's [x1, y1, x2, y2] in the original's pixels, `opener` what gets the
- * focus back (the focused element when omitted). Opening it again replaces what it shows.
+ * focus back (the focused element when omitted), `step` what the arrows ask (none: they
+ * do nothing). Opening it again replaces what it shows, and what the arrows ask.
  */
-export function openImageZoom(src, { preview = '', box = null, opener = null } = {}) {
+export function openImageZoom(src, { preview = '', box = null, opener = null, step = null } = {}) {
     if (!zoom.overlay || !src) return;
     if (!imageZoomOpen()) zoom.opener = opener || document.activeElement;
     zoom.preview = preview;
     zoom.box = box;
+    zoom.step = step;
     zoom.fellBack = false;
     say('');
     zoom.boxEl.classList.add('hidden');
@@ -198,6 +207,7 @@ export function closeImageZoom() {
     const opener = zoom.opener;
     zoom.opener = null;
     zoom.box = null;
+    zoom.step = null;
     zoomChanged();
     if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') {
         opener.focus({ preventScroll: true });
@@ -227,9 +237,16 @@ export function wireImageZoom() {
     layer.className = 'image-zoom-layer';
     // What is drawn in it is the page's own, and a click in it is not a click on the backdrop.
     layer.addEventListener('click', (e) => e.stopPropagation());
-    overlay.replaceChildren(image, boxEl, note, layer);
+    // Close is a click on the backdrop, said: its click is the overlay's (dismissZoom), a panel over the picture first.
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'image-zoom-close';
+    close.setAttribute('aria-label', 'Close');
+    close.title = 'Close (Escape)';
+    close.append(icon('close'));
+    overlay.replaceChildren(image, boxEl, note, layer, close);
     if (!overlay.isConnected) document.body.append(overlay);
-    Object.assign(zoom, { overlay, image, boxEl, note, layer });
+    Object.assign(zoom, { overlay, image, boxEl, note, layer, close });
 
     overlay.addEventListener('click', dismissZoom);
     image.addEventListener('load', () => {
@@ -273,7 +290,15 @@ export function wireImageZoom() {
             return;
         }
         // A name typed in a field over the picture (a face's panel) keeps its keys: Space and Enter are the field's.
-        if (PAGE_KEYS.includes(e.key) && !isTypingField(e.target)) {
+        if (isTypingField(e.target)) return;
+        if (zoom.step && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+            e.preventDefault();
+            e.stopPropagation();
+            zoom.step(e.key === 'ArrowLeft' ? -1 : 1);
+            return;
+        }
+        // Enter and Space on Close are its press.
+        if (PAGE_KEYS.includes(e.key) && !(e.target === zoom.close && (e.key === 'Enter' || e.key === ' '))) {
             e.preventDefault();
             e.stopPropagation();
         }

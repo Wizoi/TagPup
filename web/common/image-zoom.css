@@ -64,6 +64,23 @@
     pointer-events: none;
 }
 
+/* Close, in the top right corner, over the picture: a click on it is a click on the backdrop. */
+.image-zoom-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    cursor: pointer;
+}
+
 /* Something that opens the zoom when clicked. */
 .zoomable {
     cursor: zoom-in;
