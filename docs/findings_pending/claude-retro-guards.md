@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-18 retro guards | low: a plan names a unit's owner decision in one line, `Decision for <unit>[, <unit>...]: <evidence>` whose evidence holds a date (a DECISIONS row's, or the owner's quoted words with theirs), and a brief names its unit as `Unit: <id>`; a brief citing a plan it read with no `Unit:` line is refused, and a plan's whole-plan approval (a `Status: approved` line) is not a unit's decision, since the Takeout reader was a unit of a plan approved whole. user action: launch a worker citing `Plan:` (docs/plans/README.md). | decided: the grammar in docs/plans/README.md, checked by plan-first.mjs; the main session may add a DECISIONS row for it |
+| B-2 | 2026-12-18 retro guards | low: none of the 57 plans in docs/plans holds a `Decision for` line, so the next worker launch citing any of them (event-gathering, faces-four-tabs, ask-to-join-with-google, public-share-links and the other in-flight plans) is refused until the main session writes the unit's dated line from the owner's decision. live: 57 plans, 0 with the line (counted 2026-12-18). | decided: the gate as the retro chose it (DECISIONS 2026-12-18); the rule is per unit, so only a unit about to be launched needs its line, and no old plan is rewritten |
+| B-3 | 2026-12-18 retro guards | low: CLAUDE.md's budget line ("Keeping the project small") still says a merge over 1,200 lines passes with an `Over budget: <reason>` line, and `tools/retro_metrics.py --allow-over` prints that line alone; the commit-msg hook now also wants the branch to remove at least what it adds, or `Plan:` and `Unit:` lines citing the plan's `Uncuttable for <unit>: <reason>`. Neither file was this branch's. user action: merge a branch over budget. | open |
+| B-4 | 2026-12-18 retro guards | low: a main session is refused a worker launch above 250k of context (plan-first.mjs), but context-budget.mjs tells it to hand over only above 300k (LIMIT), so between 250k and 300k the first word it gets is the refusal. user action: a main session at 260k launches a worker. | open |
