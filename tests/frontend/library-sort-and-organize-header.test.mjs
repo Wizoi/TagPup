@@ -65,7 +65,7 @@ describe("#713: one floating header for a library view", () => {
       assert.ok(toolbar.contains(el(ctx, id)) && !strip.contains(el(ctx, id)), `${id} is on the toolbar`);
     }
     assert.ok(!el(ctx, "select-all-thumbnails").checked);
-    assert.equal(el(ctx, "selected-thumbnails-count").textContent, "", "nothing selected: no count");
+    assert.equal(el(ctx, "selected-thumbnails-count").textContent, "Select all", "nothing selected: what the box is for");
     assert.ok(el(ctx, "btn-delete-selection").classList.contains("hidden"), "nothing selected: no Delete");
 
     const menu = el(ctx, "view-actions-menu");

@@ -427,7 +427,7 @@ describe("selecting in a view", () => {
     assert.match(ctx.label(), /68,000/);
     assert.ok(ctx.real().every((card) => card.classList.contains("selected")));
     ctx.document.getElementById("select-all-thumbnails").click();
-    assert.equal(ctx.label(), "", "nothing selected: the head says no count");
+    assert.equal(ctx.label(), "Select all", "nothing selected: the head says what its box is for");
     assert.ok(ctx.real().every((card) => !card.classList.contains("selected")));
   });
 
@@ -445,6 +445,9 @@ describe("selecting in a view", () => {
     click(ctx.window, ctx.cardById(IDS[0]).querySelector(".thumbnail-checkbox"));
     assert.equal(ctx.document.getElementById("btn-apply-rename").disabled, false);
     assert.equal(ctx.document.getElementById("btn-toggle-rename").disabled, false);
+    // Deselected again: the verbs that need a selection go off with it (Time shift: "Select the photos to shift first").
+    click(ctx.window, ctx.cardById(IDS[0]).querySelector(".thumbnail-checkbox"));
+    assert.equal(ctx.document.getElementById("btn-toggle-timeshift").disabled, true);
   });
 
   test("a selection survives Refresh view", async (t) => {

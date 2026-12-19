@@ -28,8 +28,10 @@ export const folderViewContent = document.getElementById('folder-view-content');
 export const folderViewMain = document.getElementById('folder-view-main');
 export const btnDetailsToggle = document.getElementById('btn-details-toggle');
 export const btnDetailsClose = document.getElementById('btn-details-close');
-// The head's one checkbox: all selected, some, or none (grid.js selectAllOrNone, paintSelectAll).
+// The head's one checkbox: all selected, some, or none, and its label, "Select all" or "N selected" (grid.js
+// selectAllOrNone, paintSelectAll).
 export const selectAllBox = document.getElementById('select-all-thumbnails');
+export const selectedThumbnailsCount = document.getElementById('selected-thumbnails-count');
 export const selectAllLabel = document.getElementById('select-all-box');
 // The head's Actions menu (actions-menu.js): Suggest, Show in library, Smart Rename.
 export const btnViewActions = document.getElementById('btn-view-actions');
@@ -69,7 +71,6 @@ export const gatherSelectSaid = document.getElementById('gather-select-said');
 export const btnGatherNext = document.getElementById('btn-gather-next');
 // The photo panel's way back to the grid of a library view (view-left.js, #780)
 export const btnPhotoBack = document.getElementById('btn-photo-back');
-export const selectedThumbnailsCount = document.getElementById('selected-thumbnails-count');
 export const btnFolderAutoApply = document.getElementById('btn-folder-auto-apply');
 export const facesStrip = document.getElementById('faces-strip');
 export const btnAddAllFaces = document.getElementById('btn-add-all-faces');

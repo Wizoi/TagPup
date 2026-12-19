@@ -370,8 +370,9 @@ function selectTab(name, { focus = false, load = true } = {}) {
 /**
  * The view that is open (or none) is the source highlighted, in the tab it belongs to, with the branches to it
  * open, and the tab shown read if it is not. Called as a view opens, as one closes, and as the page starts with none.
- * A gathering's view, its Name step too, has no navigator (DECISIONS 2026-12-19): the body's `gathering-open`, under which
- * the stylesheet hides the sidebar and its resizer; leaving the gathering brings them back.
+ * A gathering's view, its Name step too, has no navigator and no Selection details panel (DECISIONS 2026-12-19, two rows):
+ * the body's `gathering-open`, under which the stylesheet hides the sidebar, its resizer, the panel and its Details
+ * button; leaving the gathering brings them back as they were.
  */
 export function navigatorFollows() {
     const nav = state.nav;
