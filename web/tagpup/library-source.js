@@ -23,6 +23,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
+import { cardsWhose, gatheringOf, gatheringParts } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -31,16 +32,10 @@ import { dropFromMonths } from './date-strip.js';
  * "12-27..01-02,1990..2025", the server's services.library_view.day_of) -- and `any_of`, the
  * union of a list of them (the rows selected together, #672; its value is the list, each { kind, value, recursive }) -- and
  * `search` (phase 9e): its value { all_of, any_of, none_of, words }, three lists of sources and the words typed (search.js) --
- * and `gathering` (docs/plans/gather-redesign.md, V1): its value a gathering's id, its candidates (each by its id negated) and
- * its folder's photos, narrowed by the server by `show` and `aside` (GATHERING_SHOWS, GATHERING_ASIDE); shown by itself, never
- * in a union or a search.
- */
+ * and `gathering`, a gathering's id, shown by itself (gathering-view.js). */
 export const LIBRARY_KINDS = ['all', 'folder', 'keyword', 'person', 'year', 'month', 'keyword_only', 'year_other', 'untagged', 'day', 'any_of', 'search', 'gathering'];
 /** The kinds a union holds. */
 export const MEMBER_KINDS = LIBRARY_KINDS.filter(kind => kind !== 'any_of' && kind !== 'search' && kind !== 'gathering');
-/** What a gathering's view shows (Show), and which set aside it shows alone (Set aside): services.library_view.SHOWS, ASIDE. */
-export const GATHERING_SHOWS = ['all', 'undecided', 'kept', 'rejected'];
-export const GATHERING_ASIDE = ['library', 'dates', 'near'];
 /** The kinds that name no value: the whole library, and the photos with no keyword. */
 const VALUELESS = ['all', 'untagged'];
 /** How the page names the photos with no keyword, said once: the navigator's row, the picker's entry, the chip, the view's label. */
@@ -179,19 +174,6 @@ export function viewSpecFromSearch(search) {
     if (kind === 'gathering') return gatheringOf(params, order, media);
     const found = memberOf(kind, params.get('value'), ['1', 'true', 'yes'].includes((params.get('recursive') || '').toLowerCase()));
     return found.error ? found : { ...found, order, media };
-}
-
-/** A gathering's view as its address names it, or { error }: its id, and what it shows (GATHERING_SHOWS, GATHERING_ASIDE). */
-function gatheringOf(params, order, media) {
-    const value = (params.get('value') || '').trim();
-    if (!/^[1-9][0-9]{0,17}$/.test(value)) return { error: 'This address names a gathering without saying which.' };
-    if (order !== 'taken' && order !== 'taken-desc') return { error: 'A gathering is shown by Date Taken.' };
-    const show = params.get('show') || 'all';
-    const aside = params.get('aside') || '';
-    if (!GATHERING_SHOWS.includes(show) || (aside && !GATHERING_ASIDE.includes(aside))) {
-        return { error: 'This address shows a part of a gathering that TagPup does not know.' };
-    }
-    return { kind: 'gathering', value, recursive: false, order, media, show, aside };
 }
 
 /** One source as an address or a union names it: { kind, value, recursive }, or { error } saying why it is none. */
@@ -350,12 +332,6 @@ export function viewSearch(spec) {
     if (spec.media && spec.media !== DEFAULT_MEDIA) params.set('media', spec.media);
     gatheringParts(spec).forEach(([name, value]) => params.set(name, value));
     return `?${params.toString()}`;
-}
-
-/** What a gathering's view shows, as its address and its ids request name it: [[name, value]], none at the defaults. */
-function gatheringParts(spec) {
-    if (spec.kind !== 'gathering') return [];
-    return [['show', spec.show && spec.show !== 'all' ? spec.show : ''], ['aside', spec.aside || '']].filter(([, value]) => value);
 }
 
 /** Are these the same view: the same source, read in the same order, showing the same? */
@@ -796,9 +772,7 @@ function sendBatch(lib, indexes) {
         if (lib.inflight.get(number) === batch) lib.inflight.delete(number);
         ids.forEach(id => lib.requested.delete(id));
     };
-    // A gathering's cards are its own (its candidates by their ids negated): the server is told whose.
-    const whose = lib.kind === 'gathering' ? `kind=gathering&value=${encodeURIComponent(lib.value)}&` : '';
-    api.fetch(`/api/library/cards?${whose}ids=${ids.join(',')}`, { signal: controller.signal })
+    api.fetch(`/api/library/cards?${cardsWhose(lib)}ids=${ids.join(',')}`, { signal: controller.signal })
         .then(res => res.json().catch(() => ({})).then(body => {
             if (!res.ok) throw new Error((body && body.error) || `The library answered ${res.status}`);
             return body;

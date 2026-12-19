@@ -1,0 +1,31 @@
+// TagPup's page: a gathering's view in the library's grid (docs/plans/gather-redesign.md, V1), the parts library-source.js
+// asks of it: its address, what it shows (Show and Set aside, which the server narrows by: services.library_view.SHOWS,
+// ASIDE) and whose its cards are. Its candidates are their ids negated; it is shown by itself, never in a union or a search.
+
+/** What a gathering's view shows (Show), and which set aside it shows alone (Set aside). */
+export const GATHERING_SHOWS = ['all', 'undecided', 'kept', 'rejected'];
+export const GATHERING_ASIDE = ['library', 'dates', 'near'];
+
+/** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows. */
+export function gatheringOf(params, order, media) {
+    const value = (params.get('value') || '').trim();
+    if (!/^[1-9][0-9]{0,17}$/.test(value)) return { error: 'This address names a gathering without saying which.' };
+    if (order !== 'taken' && order !== 'taken-desc') return { error: 'A gathering is shown by Date Taken.' };
+    const show = params.get('show') || 'all';
+    const aside = params.get('aside') || '';
+    if (!GATHERING_SHOWS.includes(show) || (aside && !GATHERING_ASIDE.includes(aside))) {
+        return { error: 'This address shows a part of a gathering that TagPup does not know.' };
+    }
+    return { kind: 'gathering', value, recursive: false, order, media, show, aside };
+}
+
+/** What a gathering's view shows, as its address and its ids request name it: [[name, value]], none at the defaults. */
+export function gatheringParts(spec) {
+    if (spec.kind !== 'gathering') return [];
+    return [['show', spec.show && spec.show !== 'all' ? spec.show : ''], ['aside', spec.aside || '']].filter(([, value]) => value);
+}
+
+/** Whose cards a view's batch asks for: a gathering's are its own (its candidates by their ids negated), '' for the library's. */
+export function cardsWhose(lib) {
+    return lib.kind === 'gathering' ? `kind=gathering&value=${encodeURIComponent(lib.value)}&` : '';
+}
