@@ -1256,7 +1256,8 @@ class TheOwnerCountsAOneDriveSourceBeforeFetchingIt(AOneDrive):
         self.press_fetch()
         self.wait()
         self.assertEqual(5, len(self.queue()), "Fetch brought what the counts said")
-        self.assertEqual((3, 2), (self.count("")["count"], self.count(shared)["count"]), "those sent before counted too")
+        self.assertEqual([(0, 3), (0, 2)], [(c["count"], c["held"]["here"]) for c in (self.count(""), self.count(shared))],
+                         "those it brought are not offered again: said as this gathering's")
 
     def test_a_by_date_count_walks_as_its_fetch_does_no_camera_roll_said_and_a_folder_deleted_meanwhile_passed_over(self):
         drive = self.services

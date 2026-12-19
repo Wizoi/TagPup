@@ -3,7 +3,8 @@ items, a OneDrive folder's children or its Camera Roll's taken in the window (a 
 _Run._near). Run by the fetch job (tagpup.jobs.gather_fetch),
 never on a request's thread.
 
-Each item: asked `seen` first (its remote id sent to the library before: not downloaded), else taken in
+Each item: asked `seen` first (its remote id sent to the library before, or held by an open gathering: not
+downloaded, counted in the source's cursor by who holds it, `held`), else taken in
 (gather_import.take_in), then arrived (`arrive`): its time taken read from the held file -- the file's own Date Taken,
 read in the gathering's zone, wins; the service's only where the file holds none -- its picture decoded, the library
 asked for the same picture (gather_duplicates.in_library) and the candidate settled (gather_duplicates.settle, its
@@ -40,7 +41,9 @@ Fetch again lists it from the start and tries the missed ones again. Google's 40
 FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
 its start again, once a run. A OneDrive walk by date keeps the folders still to list in its cursor beside the page
 (`at`, `walk`): a stop goes on in the folder it stopped in; one that ended with items missed walks again from the Camera
-Roll. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
+Roll. A page listed again (a stop, a kill, a next page's link that ran out) counts its skipped items again from the
+counts its page began with (COUNTED), so the counts kept say each item skipped once. Whatever else stops a source
+stops it alone (_stopped_by). Nothing is changed at Google or
 Microsoft, but a Picker session fetched whole, its done kept in its row, is deleted at Google (gatherings.end_session),
 best effort, within google_picker.END_SECONDS and said in the log only; not when the fetch was told to stop (an update's
 drain waits for nothing of it): one left so runs out at Google by itself.
@@ -62,6 +65,13 @@ logger = logging.getLogger(__name__)
 LISTERS = {"google_picker": google_picker, "onedrive": onedrive}
 #: Where the file's date came from, and the service's.
 FROM_FILE, FROM_SERVICE = "file", "service"
+#: A cursor's counts of the items it skipped, by who holds each (`held_by`): {"library" or a gathering's id: n}.
+HELD = "held"
+#: Of a skipped item: it reached the library (a candidate imported, or a duplicate of a library photo).
+IN_LIBRARY = "library"
+#: A cursor's counts as its page under way and its folder began ({"page": counts, "folder": counts}, each
+#: {"seen": n, HELD: {...}}): a page listed again counts from them.
+COUNTED = "counted_from"
 
 STOPPED_HERE = "Stopped part way: Fetch again goes on from here."
 GONE = "This source was removed."
@@ -98,6 +108,12 @@ def _stopped_by(error):
         return store.STOPPED, str(error)
     logger.error("A gathering's fetch stopped: %s", type(error).__name__, exc_info=error)
     return store.STOPPED, BROKE
+
+
+def held_by(holder):
+    """The key `holder` (gather_duplicates.seen's answer) is counted under in a cursor's HELD: IN_LIBRARY, or the id of
+    the open gathering holding it, as text (a JSON key). The fetch's and the count's one rule."""
+    return IN_LIBRARY if holder.in_library else str(holder.gathering_id)
 
 
 def gather_path_of(data_folder):
@@ -196,8 +212,8 @@ def fetch(library, data_folder, gathering_id, stopping, only):
     """Fetch the gathering's source `only`, (source, account_id, place) as store.sources keys it, from where it stopped,
     until `stopping()` says stop, the gathering's candidates never settled settled first (`settle`'s): the one source
     pressed, no other begun or started again (the owner presses each source's own Fetch). A source done or gone
-    fetches nothing. A Result: `changed` the files taken in, details `seen` (skipped, sent before) and `sources`
-    {"source/account": its state}."""
+    fetches nothing. A Result: `changed` the files taken in, details `seen` (skipped: reached the library or held by an
+    open gathering, its cursor's HELD saying which) and `sources` {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
     row = _open_row(library, gather_path, gathering_id, result)
@@ -233,17 +249,26 @@ def near(window, by_date, event):
 
 
 def count(library, data_folder, gathering_id, only):
-    """How many photos and videos the OneDrive source `only` (source, account_id, place) holds that its Fetch would
-    list, before any is copied (plan gather-redesign, S4): its listing walked whole, narrowed as the fetch's (`near`);
-    nothing downloaded, nothing written. The ones sent before are counted too (the fetch skips them as seen). Refused
-    for a source that is not OneDrive's; NotFound for a gathering not there or another library's; the listing's
-    refusals as onedrive.folders'."""
+    """How many photos and videos the OneDrive source `only` (source, account_id, place) would bring in, before any is
+    copied (plan gather-redesign, S4): its listing walked whole, narrowed as the fetch's (`near`), less those the fetch
+    would skip (gather_duplicates.seen's rule, asked once for the listing): {"count": the ones that would come in,
+    "held": who holds the rest, as a Source's (gatherings.held_shown)}. Nothing downloaded, nothing written. Refused for
+    a source that is not OneDrive's; NotFound for a gathering not there or another library's; the listing's refusals
+    as onedrive.folders'."""
     source, account_id, place = only
     if source != "onedrive":
         raise Refused(NOT_COUNTED)
-    row = gather.read(gather_path_of(data_folder), lambda conn: gatherings.owned(conn, library, gathering_id))
+    gather_path = gather_path_of(data_folder)
+    row = gather.read(gather_path, lambda conn: gatherings.owned(conn, library, gathering_id))
     event = row[10] is not None   # an event folder, made or planned (gather.EVENT_FOLDER): the fetch's rule
-    return onedrive.count(data_folder, account_id, place, near((row[3], row[4]), place == "", event))
+    listed = onedrive.listed_ids(data_folder, account_id, place, near((row[3], row[4]), place == "", event))
+    held = gather.read(gather_path, lambda conn: gather_duplicates.holders(conn, library.file_key, source, account_id,
+                                                                            listed), {})
+    counts = {}
+    for holder in held.values():
+        counts[held_by(holder)] = counts.get(held_by(holder), 0) + 1
+    return {"count": sum(1 for remote_id in listed if remote_id not in held),
+            "held": gatherings.held_shown(library, data_folder, gathering_id, counts)}
 
 
 class _Run:
@@ -308,9 +333,36 @@ class _Run:
         except NotFound:
             raise _SourceStopped(NO_CONNECTION) from None
 
-    def _seen(self, remote_id):
-        return remote_id is not None and gather.read(self.gather_path, lambda conn: gather_duplicates.seen(
-            conn, self.library.file_key, self.source, self.account_id, remote_id)) is not None
+    def _holder(self, remote_id):
+        """Who holds the item `remote_id` (held_by's key), or None: it is fetched."""
+        found = remote_id is not None and gather.read(self.gather_path, lambda conn: gather_duplicates.seen(
+            conn, self.library.file_key, self.source, self.account_id, remote_id))
+        return held_by(found) if found else None
+
+    def _skipped(self, holder):
+        """One item skipped, counted by who holds it (`holder`, held_by's key; None: refused by its take-in, a name
+        or a kind it does not take, counted as seen alone)."""
+        self.cursor["seen"] = self.cursor.get("seen", 0) + 1
+        self.result.details["seen"] += 1
+        if holder is not None:
+            held = self.cursor.setdefault(HELD, {})
+            held[holder] = held.get(holder, 0) + 1
+
+    def _mark(self, *which):
+        """The counts now kept as where the page (and the folder) under way begins to count from (COUNTED)."""
+        marks = dict(self.cursor.get(COUNTED) or {})
+        marks.update({each: {"seen": self.cursor.get("seen", 0), HELD: dict(self.cursor.get(HELD) or {})}
+                      for each in which})
+        return {COUNTED: marks}
+
+    def _recount(self):
+        """The page about to be listed counts from where it began (COUNTED), what a listing of it before skipped not
+        counted twice; a cursor with no marks (its start, or one kept before they were) marks the counts it has."""
+        marks = self.cursor.get(COUNTED) or {}
+        if "page" not in marks:
+            self.cursor.update(self._mark("page", "folder"))
+            return
+        self.cursor.update(seen=marks["page"]["seen"], **{HELD: dict(marks["page"][HELD])})
 
     def _take(self, stream, name, kind, remote_id, taken, compressed):
         taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self.cursor["contributor"], self.source,
@@ -318,13 +370,9 @@ class _Run:
                                          taken_at=taken)
         if taken_in.refused == gather_import.FINISHED:
             raise _SourceStopped(gather_import.FINISHED)
-        if taken_in.refused:
-            self.cursor["seen"] = self.cursor.get("seen", 0) + 1
-            self.result.details["seen"] += 1
-            return
-        if not taken_in.details["new"]:
-            self.cursor["seen"] = self.cursor.get("seen", 0) + 1
-            self.result.details["seen"] += 1
+        if taken_in.refused or not taken_in.details["new"]:   # SEEN or the same bytes: this gathering holds it
+            here = taken_in.refused in (None, gather_import.SEEN)
+            self._skipped(str(self.gathering_id) if here else None)
             return
         candidate_id = taken_in.details["candidate"]
         arrive(self.library, self.gather_path, candidate_id, taken_in.details["sha256"], kind, taken, self.zone,
@@ -364,6 +412,7 @@ class _Run:
         missed, listed_again = 0, False
         while True:
             self._still()
+            self._recount()
             if by_date:
                 url = onedrive.walk_url(self.cursor.get("at"), self.cursor.get("page"))
             else:
@@ -378,7 +427,8 @@ class _Run:
             if (self.source == "onedrive" and status in onedrive.STALE_PAGE and self.cursor.get("page")
                     and not listed_again):
                 listed_again = True   # the next page's link ran out: the folder from its start, once
-                self.keep(page=None)
+                marks = self.cursor.get(COUNTED) or {}
+                self.keep(page=None, **{COUNTED: dict(marks, page=marks.get("folder"))})
                 continue
             try:
                 gone = onedrive.gone(by_date, self.cursor.get("at"), status)   # a folder deleted since it was listed
@@ -398,9 +448,9 @@ class _Run:
                 walk = walk + [folder for folder in below if folder not in walk]
             for remote_id, name, kind, taken, url, compressed in found:
                 self._still()
-                if self._seen(remote_id):
-                    self.cursor["seen"] = self.cursor.get("seen", 0) + 1
-                    self.result.details["seen"] += 1
+                holder = self._holder(remote_id)
+                if holder is not None:
+                    self._skipped(holder)
                     continue
                 bearer = self._token() if self.source == "google_picker" else None
                 status, _taken = self._asked(lambda token: https_json.download(
@@ -415,10 +465,11 @@ class _Run:
                     self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
                 self.keep()
             if following is None and walk:   # this folder done: the next under the Camera Roll
-                self.keep(at=walk[0], walk=walk[1:], page=None)
+                self.keep(at=walk[0], walk=walk[1:], page=None, **self._mark("page", "folder"))
                 continue
             if following is None:
-                if missed:   # Fetch again lists from the start: the missed ones again
-                    self.cursor.update(page=None, **({"at": None, "walk": []} if by_date else {}))
+                if missed:   # Fetch again lists from the start: the missed ones again, counted from none
+                    self.cursor.update(page=None, **({"at": None, "walk": []} if by_date else {}),
+                                       **{COUNTED: dict.fromkeys(("page", "folder"), {"seen": 0, HELD: {}})})
                 return missed
-            self.keep(page=following, **({"walk": walk} if by_date else {}))
+            self.keep(page=following, **({"walk": walk} if by_date else {}), **self._mark("page"))

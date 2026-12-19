@@ -70,6 +70,11 @@ RULES = (
     # rename of the tree, not to withhold it.
     ("what family are not shown is settings.family_withheld", os.path.join("tagpup", "services", "settings.py"),
      r"\[\s*(?:\w+\.)?HIDDEN_TAG\s*\]", (os.path.join("tagpup", "services", "tags.py"),)),
+    # What holds a fetched item (it reached the library, or an open gathering holds it) and which gathering: the fetch
+    # kept a bare count of what it skipped and the card said "sent before" of photos an open backfill held (#5153,
+    # #5257). gather_duplicates.seen answers it; the fetch, the count and the card carry its answer.
+    ("what holds a gathered item is gather_duplicates.seen's", os.path.join("tagpup", "store", "gather_duplicates.py"),
+     r"duplicate_of_photo_id\s+IS\s+NOT\s+NULL", ()),
 )
 
 

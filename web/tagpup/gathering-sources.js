@@ -129,6 +129,31 @@ export function accountChoice(service) {
     return [picked, parts];
 }
 
+/**
+ * Who holds what a source skipped or a count left out (`held`, the server's: gather_duplicates.seen's answer), each said; `seen`, the
+ * source's skipped count, says what no holder names (a source fetched before holders were kept) as skipped; `again`, the card's press
+ * that brings in what a gathering ended since let go.
+ */
+function heldSaid(held, seen, again) {
+    const h = held || { library: 0, here: 0, gatherings: [] };
+    const n = count => count.toLocaleString();
+    const said = h.gatherings.map((each) => {
+        const name = each.folder_name ? `the ${each.open ? 'open ' : ''}gathering “${each.folder_name}”` : `${each.open ? 'an open' : 'a'} backfill`;
+        return each.open ? `${n(each.count)} ${each.count === 1 ? 'is' : 'are'} held by ${name}`
+            : `${n(each.count)} ${each.count === 1 ? 'was' : 'were'} held by ${name}, ended since: ${again} brings in any it let go`;
+    });
+    if (h.library) said.push(`${n(h.library)} already in the library`);
+    if (h.here) said.push(`${n(h.here)} already in this gathering`);
+    const named = h.library + h.here + h.gatherings.reduce((sum, each) => sum + each.count, 0);
+    if (seen > named) said.push(`${n(seen - named)} skipped`);
+    return said;
+}
+
+/** A source's line once its fetch is done, Google's card's and OneDrive's: "Brought in 0; 24 are held by an open backfill". */
+export function broughtLine(source, again) {
+    return [`Brought in ${source.fetched.toLocaleString()}`, ...heldSaid(source.held, source.seen, again)].join('; ');
+}
+
 /** A OneDrive source's own key: its account and place ('' its Camera Roll by date). */
 const driveKey = source => `onedrive|${source.account_id}|${source.folder || ''}`;
 
@@ -142,7 +167,7 @@ function countSource(g, source, asked = false) {
     if (sel.counts.has(key) && !asked) return;
     sel.counts.set(key, { counting: true });
     const query = new URLSearchParams({ id: g.id, source: 'onedrive', account: source.account_id, folder: source.folder || '' });
-    sourcesAsk(`/api/gather/sources/count?${query}`).then(({ count }) => ({ count }),
+    sourcesAsk(`/api/gather/sources/count?${query}`).then(({ count, held }) => ({ count, held }),
         err => ({ problem: failureSaid(err, 'the server did not answer') })).then((counted) => {
         if (!stillShown(g.id)) return;
         sel.counts.set(key, counted);
@@ -155,11 +180,11 @@ function driveSaid(g, source) {
     const counted = state.gatherSelect.counts.get(countKey(g, source)) || {};
     const where = source.folder ? `in ${source.folder_name || 'the folder'}` : 'in the dates';
     const found = counted.counting ? 'Counting what is there...' : counted.problem ? `Could not count: ${counted.problem.replace(/\.$/, '')}. Bring in still works.`
-        : counted.count !== undefined ? `Found ${counted.count.toLocaleString()} ${where}. Nothing is copied until you press Bring in.` : '';
+        : counted.count !== undefined ? `${[`Found ${counted.count.toLocaleString()} ${where}`, ...heldSaid(counted.held, 0, 'Bring in')].join('; ')}. `
+            + 'Nothing is copied until you press Bring in.' : '';
     if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
     if (source.state === 'done') {
-        return `Brought in ${source.fetched.toLocaleString()}${source.seen ? `, ${source.seen.toLocaleString()} sent before` : ''}. `
-            + 'Look again brings only the new ones.';
+        return `${broughtLine(source, 'Look again')}. Look again brings only the new ones.`;
     }
     return [source.state === 'stopped' ? `Stopped${source.said ? `: ${source.said}` : '.'}` : '', found].filter(Boolean).join(' ');
 }
