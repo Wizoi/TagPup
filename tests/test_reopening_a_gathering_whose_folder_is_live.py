@@ -14,7 +14,7 @@ import photo_rows  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.store import gather, gather_duplicates, gather_imports, gather_review  # noqa: E402
+from tagpup.store import gather, gather_duplicates, gather_imports, gather_review, photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -142,6 +142,7 @@ class ReopeningAGathering(unittest.TestCase):
                          "the one taken outside the dates is set aside, not undecided")
         self.assertEqual([-c["kept"]], said(show="kept"))
         self.assertEqual([-c["rejected"]], said(show="rejected"))
+        self.assertEqual([self.saved], said(show="saved"), "the photo its import became: no candidate, no folder photo")
         self.assertEqual([-c["in_library"]], said(aside="library"))
         self.assertEqual([-c["outside"]], said(aside="dates"))
         self.assertEqual([-c["outside"]], said(show="undecided", aside="dates"))
@@ -160,6 +161,8 @@ class ReopeningAGathering(unittest.TestCase):
         reply = self.client.get("/harbour/api/library/ids", base_url=LOCAL,
                                 query_string={"kind": "folder", "folder": self.folder, "show": "kept"})
         self.assertEqual(400, reply.status_code, "Show is a gathering's alone")
+        photos.forget_photo(self.vl.path, self.vl.path_of(self.saved))   # deleted from the library since its Save
+        self.assertEqual([], said(show="saved"), "a saved photo the library no longer has is not listed")
 
     def test_a_copy_taken_outside_the_dates_is_set_aside_once(self):
         self.seed()

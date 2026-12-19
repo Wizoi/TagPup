@@ -47,7 +47,10 @@ PICKS = store.PICKS
 FINISHED = "This gathering is finished: its held files were let go."
 CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
-STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
+#: Finish while kept ones are not saved: kept in another tab since this Save read them, or another tab's Save of them
+#: still under way (each stays approved until its file is written).
+STILL_APPROVED = ("%d kept are not saved yet: kept, or being saved, in another tab meanwhile. Save them, or move them "
+                  "back, then finish the gathering.")
 #: Step 4's Save N and finish when its Save left kept ones (finish): the gathering stays open, what was saved and what is
 #: left said, and why the first one left was not saved.
 NOT_FINISHED = "Saved %d. %d kept are not saved yet, so the gathering is not finished: %s"

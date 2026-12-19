@@ -3,7 +3,9 @@ ITS STEP 4, FINISH, WITH ONE BUTTON"; docs/plans/gather-redesign.md, Y10): POST 
 not yet saved through the one Save, then finishes through the one end, only when every one was placed. Save 2 and
 finish with every write landing; one write refused (the share stops answering after the first), so it stays open, the
 count right, and the next press carries on and finishes; a Save the share does not answer at all, nothing finished; two
-presses at once, one Save and one finish; the server stopping between the Save and the end, never finished half; the
+presses at once, one Save and one finish; one kept in another tab between the Save and the end, stopped at
+`still_approved` with its held file kept; the server stopping between the Save and the end, never finished half; a
+gathering not there, 404 saying nothing saved; the
 guest link open, closed by the finish and said; nothing kept, a plain Finish; a finished gathering opened again is
 read-only. A library in a home of its own, Flask's test client; Google faked (the I39 file's AGathering). Fictional
 names only.
@@ -17,7 +19,7 @@ from test_a_gathering_fetched_reviewed_and_imported import AGathering  # noqa: E
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.files import shares  # noqa: E402
+from tagpup.files import holding, shares  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
 from tagpup.store import gather, gather_drop  # noqa: E402
 
@@ -102,6 +104,34 @@ class SaveAndFinish(AGatheringAtItsStep4):
         self.assertEqual(("finished", 2), (first["ended"], first["saved"]), "the first is told it ended, and what it saved")
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files(), "each kept one saved once")
         self.assertEqual({"imported": 2, "pending": 1}, self.counts())
+
+    def test_one_kept_in_another_tab_between_the_save_and_the_end_stops_it_and_lets_go_of_nothing(self):
+        gather_path = gather.file_in(self.home.data)
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        real_save = gatherings.save
+
+        def kept_meanwhile(*args, **kwargs):   # the other tab's Approve lands after this Save read its kept ones
+            saved = real_save(*args, **kwargs)
+            self.post("decide", id=self.gathering, candidates=[self.undecided], status="approved")
+            return saved
+        with mock.patch.object(gatherings, "save", kept_meanwhile):
+            refused = self.finish(409)
+        self.assertEqual((1, 2, True), (refused["still_approved"], refused["saved"], refused["indexing"]))
+        self.assertEqual("1 kept are not saved yet: kept, or being saved, in another tab meanwhile. Save them, or move "
+                         "them back, then finish the gathering.", refused["error"])
+        self.assertTrue(self.shown()["open"], "never finished with a kept one unsaved")
+        self.assertEqual({"imported": 2, "approved": 1}, self.counts())
+        self.assertTrue(os.path.isfile(holding.path_of(gather_import.holding_folder(gather_path), held[self.undecided])),
+                        "the kept one's held file is never let go")
+        again = self.finish()
+        self.assertEqual(1, again["saved"])
+        self.assertFalse(self.shown()["open"])
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0002.jpg"], self.saved_files())
+
+    def test_a_gathering_not_there_is_404_saying_nothing_was_saved(self):
+        told = self.post("finish", 404, id=self.gathering + 99)
+        self.assertEqual((0, False), (told["saved"], told["indexing"]))
+        self.assertEqual({"approved": 2, "pending": 1}, self.counts())
 
     def test_the_server_stopping_between_the_save_and_the_end_leaves_it_open_and_the_next_press_finishes(self):
         with mock.patch.object(gatherings, "end", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):

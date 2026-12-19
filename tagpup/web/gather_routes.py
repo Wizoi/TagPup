@@ -148,7 +148,9 @@ def gather_finish():
     """Step 4's one button (gatherings.finish): the kept ones not yet saved saved, the folder then queued to be indexed,
     and the gathering finished only when none is left kept. A Save refused whole is answered as the import's refusal;
     one leaving kept ones, 409 saying what was saved and what is left; end's refusal after a whole Save as it says it,
-    `saved` and `indexing` beside each."""
+    `saved` and `indexing` beside each. A refusal raised (not there; ended before the Save recorded a name, which no end
+    passes once one is recorded; its share away making its planned folder) comes before the Save placed anything:
+    `saved` 0, nothing queued."""
     library = state.require()
     try:
         body = _body()
@@ -157,7 +159,7 @@ def gather_finish():
         with state.fields(library) as fields:
             done = gatherings.finish(library, _data(), gathering_id, fields, fetch_job.FETCHER.fetching, indexing=queue)
     except responses.ANSWERED as why:
-        return responses.of(why)
+        return responses.of(why, saved=0, indexing=False)
     saved = done.saved
     said = {"saved": saved.changed if saved else 0, "indexing": saved is not None and _indexing(library, queue, saved)}
     if saved is not None and saved.refused:
