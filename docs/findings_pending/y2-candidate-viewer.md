@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-19 y2-candidate-viewer | low: a gathering's video candidate opened large shows its poster (/api/gather/picture view thumb) in the library's zoom, not the clip: the zoom (web/common/image-zoom.js) plays no clip (a library clip plays in the panel), where the new tab it replaces played the browser's copy once made (view full, a 202 while it is made). live: 13 video candidates pending or approved in the gather file (93 in all, 80 rejected). Question for the owner: play a candidate's clip over the zoom (the phone's review already polls the 202: mobile-review-picture.js), or is the poster enough to decide on? | open |
+| B-2 | 2026-12-19 y2-candidate-viewer | low: the library's zoom (web/common/image-zoom.js, Integration's file) now carries a Close button on every page that opens it (the open photo, the Faces page, the phone), not only over a candidate, so the one viewer has one look; its click is the backdrop's, a face panel over the picture going first, and Enter or Space on it presses it. user action: open any photo's zoom. | decided: one viewer, one look (DECISIONS 2026-12-19, Esc or Close); 7686ea924 |
+| B-3 | 2026-12-19 y2-candidate-viewer | low: a candidate shown large steps over the folder's own photos of a folder's gathering (In folder): those open in the panel, which steps over the candidates (#5129), so each viewer steps through what it opens; library-source.js openableFrom is now the one walk for both (`opens`). user action: in a folder's gathering, open a candidate large and press an arrow past an In folder photo. | decided: each viewer steps what it opens; abb2b3204 |
+| B-4 | 2026-12-19 y2-candidate-viewer | low: K, X and U were heard under the zoom (navigation.js asks no imageZoomOpen before decideByKey), so with one candidate selected and another shown large, K kept the selected one, not the one shown; gathering-decide.js decideByKey now decides nothing while the zoom covers the window. user action: select a candidate, open another large, press K. The scenario's K step failed (a decide sent) before the guard. | fixed: abb2b3204 |
