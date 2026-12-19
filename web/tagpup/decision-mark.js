@@ -6,13 +6,11 @@
  * (common/gather-decide.js `wanted`). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
+import { SOURCE_SAID } from './common/gather-decide.js';
 import { fileSizeSaid } from './format.js';
 
 /** Each decision as the owner reads it; a status of no decision (imported, duplicate) is said as the server names it. */
 export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided' });
-
-/** Each source as the owner reads it (the workbench's gather-card.js SOURCE_NAMES until V4 deletes that page). */
-const SOURCE_SAID = Object.freeze({ drop: 'the guest link', google_picker: 'Google Photos', onedrive: 'OneDrive' });
 
 const GLYPH = Object.freeze({ approved: 0x2713, rejected: 0x2715 });
 

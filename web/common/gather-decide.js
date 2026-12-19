@@ -25,6 +25,12 @@ import { api, failureSaid } from './api.js';
 /** The most a read of the queue gives (gather_routes.MOST): the page's one copy, gather.js's too. */
 export const READ_MOST = 1000;
 
+/**
+ * Each source of a gathering's candidates as the owner reads it, the one set of words: a candidate's card in TagPup's grid
+ * (decision-mark.js) and on the phone (mobile-review.js), the workbench's card and sources (gather-card.js, gather-sources.js).
+ */
+export const SOURCE_SAID = Object.freeze({ drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive' });
+
 const DECIDED_WORDS = Object.freeze({ approved: 'approved', rejected: 'rejected', pending: 'back to pending' });
 
 function postDecision(path, body) {

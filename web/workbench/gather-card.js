@@ -6,12 +6,8 @@
  * The picture is gather-picture.js's, the one module that asks for it (a video's thumb is its poster).
  */
 import { buildElement } from './common/dom.js';
+import { SOURCE_SAID } from './common/gather-decide.js';
 import { candidatePicture } from './gather-picture.js';
-
-/** Each source as the owner reads it. */
-export const SOURCE_NAMES = Object.freeze({
-    drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive',
-});
 
 const STATUS_WORDS = Object.freeze({
     pending: 'Pending', approved: 'Approved', rejected: 'Rejected', imported: 'Imported', duplicate: 'Duplicate',
@@ -24,7 +20,7 @@ export function takenWhen(candidate) {
 
 /** Who sent `candidate` and through what: "From Wren Ashby, by Google Photos". */
 export function sentBy(candidate) {
-    return `From ${candidate.contributor || 'someone unnamed'}, by ${SOURCE_NAMES[candidate.source] || candidate.source}`;
+    return `From ${candidate.contributor || 'someone unnamed'}, by ${SOURCE_SAID[candidate.source] || candidate.source}`;
 }
 
 /** The marks the owner reads a candidate by, as words. */

@@ -25,6 +25,7 @@
 import { api, failureSaid } from './common/api.js';
 import { askNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { SOURCE_SAID } from './common/gather-decide.js';
 import { enableSwipeNavigation } from './common/swipe.js';
 import { fileSizeSaid, several } from './format.js';
 import { state } from './mobile-state.js';
@@ -35,9 +36,6 @@ import { REVIEW_CHANGED, REVIEW_REFUSED, decide, decidedIds, lastAct, sendingSai
 /** How many candidates one read of the queue asks for, and how few left to show asks for more. */
 export const REVIEW_PAGE = 50;
 const READ_MORE_AT = 3;
-
-/** Where each source's candidates came from, as the card says it. */
-const FROM = { drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive' };
 
 const reviewEl = (id) => document.getElementById(id);
 
@@ -130,7 +128,7 @@ function cardOf(candidate) {
     return [
         candidatePicture(candidate),
         buildElement('b', { className: 'review-name', text: candidate.original_name }),
-        buildElement('span', { className: 'review-who', text: `Sent by ${candidate.contributor}, from ${FROM[candidate.source] || candidate.source}` }),
+        buildElement('span', { className: 'review-who', text: `Sent by ${candidate.contributor}, from ${SOURCE_SAID[candidate.source] || candidate.source}` }),
         buildElement('span', { text: takenSaid(candidate) }),
         buildElement('span', { text: size }),
         buildElement('span', { className: 'review-marks' }, marks),
