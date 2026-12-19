@@ -19,7 +19,7 @@ import { showHash } from './common/rail.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { can } from './common/me.js';
 import { state } from './state.js';
-import { browserZone, instantOf } from './common/gather-dates.js';
+import { browserZone, dayEdges, instantOf } from './common/gather-dates.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A folder whose photos span more days than this is said under the dates: an event is a few days (plan, S3). */
@@ -76,8 +76,9 @@ function readSpan(form, folder) {
             say(form, 'The folder holds no photo with a Date Taken: type the start and end.');
             return;
         }
-        form.parts.start.value = `${first}T00:00`;
-        form.parts.end.value = `${last || first}T23:59`;
+        const [from, to] = dayEdges(first, last || first);   // to the minute: the fields' own precision
+        form.parts.start.value = from.slice(0, 16);
+        form.parts.end.value = to.slice(0, 16);
         say(form, '');
         const days = Math.round((Date.parse(last || first) - Date.parse(first)) / DAY_MS) + 1;
         const shownDay = day => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'medium' });

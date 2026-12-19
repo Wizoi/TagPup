@@ -24,3 +24,14 @@ export function instantOf(wall, zone) {
     at = guess - (asUtc(wallOf(at, zone)) - at);
     return new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
+
+/** A window of whole days, the days "2026-07-12" `first` and `last`, as wall clocks: from the first's 00:00:00 to the last's
+ * 23:59:59 (DECISIONS 2026-12-18: a gathering's dates are days). */
+export const dayEdges = (first, last) => [`${first}T00:00:00`, `${last}T23:59:59`];
+
+/** That window in `zone` as the server takes it: { window_start, window_end }; a RangeError for a zone this browser does
+ * not know, or a day not given whole. */
+export function dayWindow(first, last, zone) {
+    const [start, end] = dayEdges(first, last);
+    return { window_start: instantOf(start, zone), window_end: instantOf(end, zone) };
+}
