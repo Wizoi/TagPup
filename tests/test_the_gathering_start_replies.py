@@ -35,8 +35,8 @@ class TheGatherViewsWayInReplies(AGathering):
                           else self.steady(value)) for key, value in reply.items()}
         if isinstance(reply, list):
             return [self.steady(each) for each in reply]
-        if isinstance(reply, str) and reply.startswith(self.vl.pictures):
-            return "D:\\Pictures" + reply[len(self.vl.pictures):]
+        if isinstance(reply, str) and self.vl.pictures in reply:   # a path, or a sentence naming one
+            return reply.replace(self.vl.pictures, "D:\\Pictures")
         if isinstance(reply, str) and "/s/" in reply and reply.endswith("/drop"):
             return reply[:reply.index("/s/")] + "/s/t0k3n/drop"
         return reply

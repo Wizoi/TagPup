@@ -64,7 +64,7 @@
  },
  "create_folder_there": {
   "reply": {
-   "error": "A folder Harbour Night stands in C:\\Users\\kidzi\\AppData\\Local\\Temp\\tagpup_home_onimit6j\\harbour\\Pictures already: choose it as the gathering's folder, or name another.",
+   "error": "A folder Harbour Night stands in D:\\Pictures already: choose it as the gathering's folder, or name another.",
    "folder": "D:\\Pictures\\Harbour Night",
    "success": false
   },
