@@ -1,0 +1,191 @@
+/**
+ * A gathering's Name step on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"; ported
+ * from web/workbench/gather-new.js), at the gathering view's address with no value (`?view=gathering`: gathering-view.js
+ * gatheringOf). The folder named first: a new folder (its name, inside which folder; made by its first Save:
+ * gatherings.create's `new_folder`, `planned`), a folder the library has (its dates from its photos' Date Taken, the
+ * selection tally's, until the owner types one), or none, a backfill. Then its days and zone, and Next: select photos makes it
+ * (POST /api/gather/create) and opens it, its address replacing the Name step's, so Back goes where the step was asked from.
+ *
+ * Next is held while its request is out, so presses sent fast make one; the server makes one gathering of a folder however
+ * many arrive, a planned one too: a folder (or a new folder) with a gathering not finished is answered 409 `gathering`, and
+ * that one opens. A new folder whose name a folder holds already is answered 409 `folder`, its path: the step offers Gather
+ * into that folder. An update's 503 is waited out by api.js; a request the page never heard back from may have made the
+ * gathering, said so: pressed again, a folder's opens, a backfill's would be a second. A reply after the step was left (another view, another library: another
+ * page) is dropped. The step of a gathering made, pressed on the strip, says what it was named with.
+ */
+import { api, failureSaid } from './common/api.js';
+import { buildElement, replaceContent } from './common/dom.js';
+import { browserZone, dayWindow } from './common/gather-dates.js';
+import { folderOf } from './common/paths.js';
+import { state } from './state.js';
+import { upper } from './hooks.js';
+import { folderField, forgetFolders } from './gathering-folders.js';
+import { parseExifDateToLocalDate } from './format.js';
+import { gatherName } from './elements.js';
+
+/** The day of a Date Taken as the index records it, read by format.js parseExifDateToLocalDate: "2026-07-12", or ''. */
+const dayOf = (taken) => {
+    const at = taken ? parseExifDateToLocalDate(taken) : null;
+    return at ? [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(n => String(n).padStart(2, '0')).join('-') : '';
+};
+
+const post = (path, body) => api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(res => api.answered(res, 'The server did not answer.'));
+
+/** The step still shown for the view it was drawn in: a reply for one left is dropped. */
+const shown = form => state.gatherName.form === form && state.library === form.lib;
+
+function say(form, text, problem = false, offer = null) {
+    replaceContent(form.parts.status, text, offer);
+    form.parts.status.classList.toggle('gather-problem', problem);
+}
+
+/** Open gathering `id` in the Name step's place. */
+const openMade = id => upper.openLibraryView({ kind: 'gathering', value: String(id), recursive: false, order: 'taken' }, { history: 'replace' });
+
+/** Fill From and To with the days of `folder`'s photos, unless the owner typed a date. */
+function readSpan(form, folder) {
+    const read = ++form.spanReads;
+    if (!folder) return;
+    post('/api/library/selection/tally', { selection: { source: { kind: 'folder', value: folder, recursive: false } } }).then(({ taken }) => {
+        if (!shown(form) || read !== form.spanReads || form.typed) return;
+        const first = dayOf(taken && taken.min);
+        if (!first) {
+            say(form, 'The folder holds no photo with a Date Taken: give its days.');
+            return;
+        }
+        form.parts.from.value = first;
+        form.parts.to.value = dayOf(taken.max) || first;
+        say(form, '');
+    }, (err) => {
+        if (shown(form) && read === form.spanReads) say(form, failureSaid(err, "The folder's days could not be read: give them."), true);
+    });
+}
+
+/** What Next asks the server for, or a sentence saying what is missing. */
+function asked(form) {
+    const { how, name, inside, have, from, to, zone } = form.parts;
+    const chosen = how.value === 'new' ? inside.value.trim() : how.value === 'have' ? have.value.trim() : null;
+    if (how.value === 'new' && !name.value.trim()) return { problem: 'Name the new folder.' };
+    if (chosen === '') return { problem: how.value === 'new' ? 'Choose the folder the new one is made in.' : 'Choose the folder.' };
+    let days;
+    try {
+        days = dayWindow(from.value, to.value, zone.value.trim());
+    } catch (_) {   // RangeError: a day not given whole, or a zone this browser does not know
+        return { problem: `Give both days and a time zone this browser knows, as “${browserZone()}”.` };
+    }
+    return { body: { folder: chosen, ...days, zone: zone.value.trim(), sources: [],
+        ...(how.value === 'new' ? { new_folder: name.value.trim() } : {}) } };
+}
+
+/** A 409's offer: a gathering not finished of that folder opened; a folder standing at the new one's name offered. A request
+ * never answered may have made it: pressed again, a folder's (`body.folder`) is opened, a backfill's would be a second. */
+function refusedCreate(form, err, body) {
+    const extra = err.extra || {};
+    if (extra.gathering) {
+        openMade(extra.gathering);
+        return;
+    }
+    if (!extra.folder) {
+        say(form, failureSaid(err, body.folder ? 'The server did not answer: the gathering may be made. Press again: a folder\'s gathering is opened, never made twice.'
+            : 'The server did not answer: the gathering may be made. Look in the list of gatherings before pressing again: a second backfill would be made.'), true);
+        return;
+    }
+    const into = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Gather into that folder', attrs: { type: 'button' } });
+    into.addEventListener('click', () => {
+        form.parts.how.value = 'have';
+        form.parts.have.value = extra.folder;
+        drawChoice(form);
+        say(form, 'Press Next to gather into it.');
+    });
+    say(form, `${failureSaid(err, 'A folder stands there already.')} `, true, into);
+}
+
+/** Next: select photos: the gathering made and opened, held while it is answered. */
+function create(form) {
+    if (form.busy) return;
+    const { body, problem } = asked(form);
+    if (problem) {
+        say(form, problem, true);
+        return;
+    }
+    form.busy = true;
+    form.parts.next.disabled = true;
+    say(form, 'Making the gathering...');
+    post('/api/gather/create', body).then(({ gathering }) => {
+        if (shown(form)) openMade(gathering.id);
+    }, (err) => {
+        if (shown(form)) refusedCreate(form, err, body);
+    }).finally(() => {
+        form.busy = false;
+        if (shown(form)) form.parts.next.disabled = false;
+    });
+}
+
+/** The fields of the choice made shown, the others hidden. */
+function drawChoice(form) {
+    const { how, newRow, haveRow, note } = form.parts;
+    newRow.hidden = how.value !== 'new';
+    haveRow.hidden = how.value !== 'have';
+    note.textContent = how.value === 'new' ? 'The folder is made when the first photo is saved.'
+        : how.value === 'have' ? 'Its days come from its photos; change them on the next step.'
+            : 'A backfill is saved into folders from its suggested folders. Give the whole stretch it covers.';
+}
+
+const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
+
+function drawForm(form) {
+    const input = attrs => buildElement('input', { className: 'gather-name-input', attrs });
+    const keep = { shown: () => shown(form), said: text => say(form, text, true) };
+    forgetFolders();   // a folder made or added since the last step is offered
+    const inside = folderField({ listId: 'gather-name-inside', label: 'Inside', place: true, ...keep });
+    const have = folderField({ listId: 'gather-name-have', label: 'A folder you have', ...keep });
+    const how = buildElement('select', { attrs: { 'aria-label': 'The folder' } }, [['new', 'A new folder'], ['have', 'A folder you have'],
+        ['backfill', 'No folder: a backfill']].map(([value, text]) => buildElement('option', { text, attrs: { value } })));
+    const parts = {
+        how, inside: inside.input, have: have.input,
+        name: input({ type: 'text', 'aria-label': 'Folder name', placeholder: '2026-12-13 Winter Concert' }),
+        from: input({ type: 'date', 'aria-label': 'From' }), to: input({ type: 'date', 'aria-label': 'To' }),
+        zone: input({ type: 'text', list: 'gather-name-zones', value: browserZone(), 'aria-label': 'Time zone' }),
+        note: buildElement('p', { className: 'gather-muted' }),
+        status: buildElement('p', { className: 'gather-select-said', attrs: { role: 'status' } }),
+        next: buildElement('button', { className: 'btn btn-accent btn-sm', text: 'Next: select photos', attrs: { type: 'button', 'data-needs': 'admin' } }),
+    };
+    parts.newRow = buildElement('div', { className: 'gather-name-row' }, [field('Folder name', parts.name), field('Inside', inside.row)]);
+    parts.haveRow = buildElement('div', { className: 'gather-name-row' }, [field('Folder', have.row)]);
+    form.parts = parts;
+    how.addEventListener('change', () => drawChoice(form));
+    parts.have.addEventListener('change', () => readSpan(form, parts.have.value.trim()));
+    for (const typed of [parts.from, parts.to]) typed.addEventListener('input', () => { form.typed = true; });
+    parts.next.addEventListener('click', () => create(form));
+    replaceContent(gatherName, field('The folder', how), parts.newRow, parts.haveRow,
+        buildElement('div', { className: 'gather-name-row' }, [field('From', parts.from), field('To', parts.to),
+            field('Time zone', parts.zone), buildElement('datalist', { attrs: { id: 'gather-name-zones' } },
+                Intl.supportedValuesOf('timeZone').map(zone => buildElement('option', { attrs: { value: zone } })))]),
+        parts.note, buildElement('div', { className: 'gather-card-buttons' }, [parts.next]), parts.status);
+    drawChoice(form);
+}
+
+/** What the gathering `g` was named with, said on its Name step. */
+function namedSaid(g) {
+    if (g.planned) return `${g.folder_name}: a new folder in ${folderOf(g.planned)}, made by its first Save.`;
+    if (g.folder) return `Saves into ${g.folder}.`;
+    return 'A backfill: its kept photos are saved into folders from its suggested folders.';
+}
+
+/**
+ * The Name step: `form` on the gathering view with no value (drawn once a view: what is typed stays while the head is drawn
+ * again), `summary` for the gathering shown, '' hidden.
+ */
+export function drawName(mode) {
+    const n = state.gatherName;
+    gatherName.classList.toggle('hidden', !mode);
+    if (mode !== 'form') n.form = null;
+    if (mode === 'summary') {
+        replaceContent(gatherName, buildElement('p', { className: 'gather-card-text', text: namedSaid(state.gatherHead.shown) }),
+            buildElement('p', { className: 'gather-muted', text: 'Its days are changed from the ⋯ menu: Change dates.' }));
+    } else if (mode === 'form' && !(n.form && n.form.lib === state.library)) {
+        n.form = { lib: state.library, parts: null, busy: false, typed: false, spanReads: 0 };
+        drawForm(n.form);
+    }
+}

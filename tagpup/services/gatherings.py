@@ -105,13 +105,20 @@ def _library_conn(library):
     return db.connect(db.readonly_uri(library.path), uri=True)
 
 
-def _folder_row(library, folder):
-    """The folder `folder` (a path) in its row form; Refused when the library does not hold it or it is not there."""
+def _folder_row(library, folder, planned=None):
+    """The folder `folder` (a path) in its row form; Refused when the library does not hold it or it is not there.
+    `planned`, the path a gathering not yet saved was named with (point_at): a folder standing at it is held as its first
+    Save holds the folder it made (_held_as_made: added, not indexed), the offer PLANNED_THERE makes; a folder not there
+    is refused before anything is added, never made."""
     state = shares.folder_state(folder)
     if state == "gone":
         raise Refused(NOT_HELD)
     if state != "there":
         raise Unavailable(shares.folder_refusal(folder, state).refused)
+    if planned is not None and paths.same(folder, planned):
+        held = _held_as_made(library, Result(details={"folder": folder}), CHOOSE_AGAIN)
+        if held.refused:
+            raise Refused(held.refused)
     conn = _library_conn(library)
     try:
         if not folders.holds(conn, paths.stored(folder)):
@@ -219,15 +226,20 @@ def point_at(library, data_folder, gathering_id, folder):
     """The gathering `gathering_id` pointed at the folder `folder` (a path) after its event folder was renamed or moved
     outside TagPup (gather_import.FOLDER_GONE): the folder keyed as `create` keys it, one the library holds and is
     there; or a gathering named with a new folder pointed at a folder there instead (planned cleared: the page's
-    offer when a folder stood at the planned name). {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none
-    or another library's; Refused for a finished one, a backfill's, or a folder not held; Conflict when that folder has
-    another gathering not finished (the
-    one-a-folder rule `create` keeps, asked in the write); Unavailable when its share does not answer."""
-    row_folder = _folder_row(library, folder) if isinstance(folder, str) and folder else None
-    if row_folder is None:
-        raise Refused(NOT_HELD)
+    offer when a folder stood at the planned name). The folder at the gathering's own planned name is added to the
+    library first when it does not hold it (_folder_row: a folder just made in Explorer has no row); any other folder
+    must be held already. {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none or another library's;
+    Refused for a finished one, a backfill's, or a folder not held (or not there: nothing is made); Conflict when that
+    folder has another gathering not finished (the one-a-folder rule `create` keeps, asked in the write); Unavailable
+    when its share does not answer. Two at once add the folder once (libraries.add) and point once (the second's
+    changed 0); cut off after the add, the folder is the library's and the next Choose points at it."""
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
+    planned = gather.read(gather_path, lambda conn: _planned_open(conn, library, gathering_id))
+    row_folder = (_folder_row(library, folder, to_paths(planned[9]) if planned is not None else None)
+                  if isinstance(folder, str) and folder else None)
+    if row_folder is None:
+        raise Refused(NOT_HELD)
 
     def work(conn):
         row = open_row(conn, library, gathering_id)
@@ -271,6 +283,7 @@ NONE_APPROVED = "None of these is approved: approve the ones to file, then Creat
 NOT_ADDED = "The folder %s was made, but not added to the library: %s %s"
 ADD_THEN_IMPORT = "Add it, then import into it."   # Create folder's: the owner adds it
 SAVE_AGAIN = "Save again to add it."   # a planned gathering's first Save: the next Save adds it itself
+CHOOSE_AGAIN = "Choose it again to add it."   # Choose the folder at a planned name (point_at): the next Choose adds it
 
 
 def _not_indexed(_folders):
@@ -307,7 +320,8 @@ def _held_as_made(library, made, then):
     """`made`, photos.make_folder's Result with its folder standing (made, or taken: CONFLICT), the folder added to the
     library as Add adds one (libraries.add, which takes it off the ignored list), not indexed (_not_indexed), when the
     library does not hold it yet; refused NOT_ADDED, `changed` 0, when the library does not hold it after (what it did,
-    not what it asked), `then` the sentence's end for the case. Create folder's (new_folder) and a planned folder's first Save's (saved_into)."""
+    not what it asked), `then` the sentence's end for the case. Create folder's (new_folder), a planned folder's first
+    Save's (saved_into) and Choose the folder's at a planned name (point_at, through _folder_row)."""
     folder = made.details["folder"]
     if libraries.holds(library, folder):
         return made

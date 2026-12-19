@@ -296,6 +296,15 @@ describe("browsing a library on the phone", () => {
     assert.equal(asked(ctx, "/api/library/ids"), 0);
   });
 
+  test("the TagPup page's Name step address (a gathering with no value) says it is named there, asking nothing", async (t) => {
+    const ctx = await loadOnLibrary({ t, server: library(), url: `${PAGE}?view=gathering` });
+
+    assert.deepEqual(shown(ctx), ["browse"]);
+    assert.ok(!el(ctx, "browse-link-problem").classList.contains("hidden"));
+    assert.match(el(ctx, "browse-link-problem").textContent, /A new gathering is named on the TagPup page, not on the phone\./);
+    assert.equal(asked(ctx, "/api/library/ids"), 0, "no grid asking the server for a gathering it cannot name");
+  });
+
   test("a second tap on a row of a level already left opens nothing more, even on another row", async (t) => {
     const ctx = await loadOnLibrary({ t, server: library(), url: PAGE });
     await tap(ctx, section(ctx, "folders"));

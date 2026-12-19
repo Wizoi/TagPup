@@ -441,10 +441,12 @@
                                     </span>
                                 </span>
                                 <ol id="gather-steps" class="gather-steps" aria-label="Steps" hidden>
-                                    <li class="gather-step gather-step-done"><span class="gather-step-dot" aria-hidden="true">&#x2713;</span>Name the folder</li>
+                                    <li><button id="btn-gather-step-name" type="button" class="gather-step gather-step-done" aria-current="false"><span class="gather-step-dot" aria-hidden="true">&#x2713;</span>Name the folder</button></li>
                                     <li><button id="btn-gather-step-select" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">2</span>Select photos</button></li>
                                     <li><button id="btn-gather-step-approve" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">3</span>Approve</button></li>
                                 </ol>
+                                <section id="gather-name" class="gather-select gather-name hidden" aria-label="Name the folder"></section>
+                                <section id="gather-save" class="gather-select hidden" aria-label="Save into folders"></section>
                                 <section id="gather-select" class="gather-select hidden" aria-label="Select photos">
                                     <div id="gather-select-cards" class="gather-cards"></div>
                                     <div id="gather-select-summary" class="gather-select-summary"><button id="btn-gather-next" type="button" class="btn btn-accent btn-sm">Next: approve</button></div>

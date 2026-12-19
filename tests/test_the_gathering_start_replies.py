@@ -1,6 +1,8 @@
 """The replies the Gather view's way in answers from (tests/frontend/fixtures/gather_start_replies.json; Views, V55;
 docs/plans/event-gathering.md, N1), made here by the real routes: a gathering created, a second Create of a folder
-that has one not finished (409 with its id), a Create refused; OneDrive added by the gathering's dates and by a chosen
+that has one not finished (409 with its id), a Create refused; a planned folder's first Save finding a folder at its
+name (409 `folder`), and that folder, made in Explorer and held by nothing, chosen as the gathering's (Choose the folder:
+added to the library and pointed at); OneDrive added by the gathering's dates and by a chosen
 folder; a Google Picker session made, and refused for a connection to sign in again (409 `sign_in_again`); a drop link
 made. Held to the file by tests/page_fixtures.py; the times, the tokens and the folder's path are the only parts made
 the same each run. Fictional names and example.org only.
@@ -35,8 +37,8 @@ class TheGatherViewsWayInReplies(AGathering):
                           else self.steady(value)) for key, value in reply.items()}
         if isinstance(reply, list):
             return [self.steady(each) for each in reply]
-        if isinstance(reply, str) and reply.startswith(self.vl.pictures):
-            return "D:\\Pictures" + reply[len(self.vl.pictures):]
+        if isinstance(reply, str) and self.vl.pictures in reply:   # a path, or a sentence naming one
+            return reply.replace(self.vl.pictures, "D:\\Pictures")
         if isinstance(reply, str) and "/s/" in reply and reply.endswith("/drop"):
             return reply[:reply.index("/s/")] + "/s/t0k3n/drop"
         return reply
@@ -50,13 +52,27 @@ class TheGatherViewsWayInReplies(AGathering):
     def test_the_replies_the_way_in_answers_from(self):
         replies = {}
         window = {"window_start": "2026-12-01T00:00:00Z", "window_end": "2026-12-02T00:00:00Z", "zone": "Europe/London"}
-        made = self.held(replies, "create", "/harbour/api/gather/create", folder=self.held_folder("Harbour Night"),
-                         sources=[], **window)["gathering"]
+        night = self.held_folder("Harbour Night")
+        made = self.held(replies, "create", "/harbour/api/gather/create", folder=night, sources=[], **window)["gathering"]
         again = self.held(replies, "create_open", "/harbour/api/gather/create", 409, folder=self.folder, sources=[],
                           **window)
         self.assertEqual(self.gathering, again["gathering"], "the folder's gathering not finished, by its id")
         self.held(replies, "create_refused", "/harbour/api/gather/create", 400,
                   folder=os.path.join(self.home.root, "not held"), sources=[], **window)
+        there = self.held(replies, "create_folder_there", "/harbour/api/gather/create", 409, folder=os.path.dirname(night),
+                          new_folder="Harbour Night", sources=[], **window)
+        self.assertEqual(os.path.normcase(night), os.path.normcase(there["folder"]),
+                         "a new folder's name a folder holds already: that folder offered, by its path")
+        planned = self.held(replies, "create_planned", "/harbour/api/gather/create", folder=os.path.dirname(night),
+                            new_folder="Regatta Morning", sources=[], **window)["gathering"]
+        os.makedirs(os.path.join(os.path.dirname(night), "Regatta Morning"))   # made in Explorer before the first Save
+        taken = self.held(replies, "save_planned_there", "/harbour/api/gather/import", 409, id=planned["id"])
+        self.assertEqual(os.path.normcase(os.path.join(os.path.dirname(night), "Regatta Morning")),
+                         os.path.normcase(taken["folder"]), "the folder standing at the planned name offered, by its path")
+        chosen = self.held(replies, "choose_planned_there", "/harbour/api/gather/folder", id=planned["id"],
+                           folder=taken["folder"])
+        self.assertEqual((1, taken["folder"], None), (chosen["changed"], chosen["gathering"]["folder"],
+                                                      chosen["gathering"]["planned"]), "the offer taken, not refused")
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         google = self.connect("google", "g-1", "wren@example.org")
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies

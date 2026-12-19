@@ -75,6 +75,37 @@ async function open(t, { library = "photo_index", id = 3, held, links = [], coun
 }
 
 describe("selecting a gathering's sources", () => {
+  test("OneDrive's Choose a folder: a read for a folder left is dropped; Use this folder pressed fast adds it once", async (t) => {
+    const ctx = await open(t, { held: gathering(3) });
+    const reads = [];
+    ctx.server.first("/api/gather/onedrive/folders", (url) => new Promise((resolve) => { reads.push({ url, resolve }); }));
+    click(ctx.window, ctx.button("onedrive", "Choose a folder…"));
+    await ctx.settle(20);
+    reads[0].resolve({ success: true, folder: { id: "b!drive7:root", name: "", path: "" }, parent: null, photos: 0, more: false,
+      folders: [{ id: "b!drive7:f-shared", name: "Shared regatta", child_count: 48 }, { id: "b!drive7:f-old", name: "Old", child_count: 3 }] });
+    await ctx.settle(20);
+    click(ctx.window, ctx.button("onedrive", "Old (3)"));
+    click(ctx.window, ctx.button("onedrive", "Close"));   // closed while Old is read: that read is dropped
+    click(ctx.window, ctx.button("onedrive", "Choose a folder…"));
+    await ctx.settle(20);
+    reads[1].resolve({ success: true, folder: { id: "b!drive7:f-old", name: "Old", path: "Old" }, parent: "", photos: 3, more: false, folders: [] });
+    await ctx.settle(20);
+    assert.match(ctx.card("onedrive").textContent, /Reading the folder\.\.\./, "the read for the folder left draws nothing");
+    reads[2].resolve({ success: true, folder: { id: "b!drive7:f-shared", name: "Shared regatta", path: "Shared regatta" }, parent: "",
+      photos: 48, more: false, folders: [] });
+    await ctx.settle(20);
+    assert.match(ctx.card("onedrive").textContent, /Shared regatta holds 48 photos and videos\./);
+    ctx.server.first("/api/gather/sources/add", { success: true, source: { account_id: 7, failed: 0, fetched: 0, folder: "b!drive7:f-shared",
+      folder_name: "Shared regatta", said: null, seen: 0, source: "onedrive", state: "waiting", updated_at: "2026-12-16T09:30:00Z" } });
+    click(ctx.window, ctx.button("onedrive", "Use this folder"));
+    click(ctx.window, ctx.button("onedrive", "Use this folder"));
+    await ctx.settle(100);
+    assert.deepEqual(ctx.posts("/api/gather/sources/add").map((call) => call.body),
+      [{ id: 3, source: "onedrive", account: 7, folder: "b!drive7:f-shared", folder_name: "Shared regatta" }], "one add however fast");
+    assert.equal(ctx.asked("/api/gather/fetch").length, 0, "nothing is copied until Bring in");
+    assert.match(ctx.said(), /Shared regatta is added: its count follows/);
+  });
+
   test("a gathering with none opens on Select: the cards with their logos and the summary; Approve and + Add more", async (t) => {
     const ctx = await open(t, { held: gathering(3) });
     assert.ok(ctx.selectShown(), "Select first for a gathering with no candidates");

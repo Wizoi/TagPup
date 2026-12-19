@@ -5,8 +5,11 @@ gathering naming the same new folder is refused at its start, and one naming a f
 offered that folder; Cancel before any Save leaves nothing to remove. The first Save makes the folder, adds it to the
 library and files the kept photos into it; an update cutting a Save off between making the folder and pointing the
 gathering at it, the Save replayed once, still makes one folder and files each photo once, and so do two Saves at once;
-a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it; the
-parent's share away at Save is said and nothing is made. Before its first Save it is an event's gathering, not a
+a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it, and
+Choose the folder takes it as it stands (added to the library, held by nothing before), twice at once adding it once,
+while a folder elsewhere still has to be the library's, a folder at that name removed again before Choose is refused and
+never made, and another library's gathering adds nothing to this one; the parent's share away at Save is said and
+nothing is made. Before its first Save it is an event's gathering, not a
 backfill's: its name is the new folder's, its suggestions are only the photos out of its dates, a new one offered beside
 it, and a family's OneDrive folder brings only the photos near its dates.
 
@@ -20,7 +23,6 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import photo_rows  # noqa: E402
 import test_a_gathering_fetched_reviewed_and_imported as i39  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
 
@@ -30,6 +32,7 @@ from tagpup.files import shares  # noqa: E402
 from tagpup.services import gather_clusters, gatherings, libraries, photos  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
+from tagpup.store import roots as store_roots  # noqa: E402
 
 NIGHT = "Harbour Night"
 
@@ -227,13 +230,62 @@ class TheFolderIsNotThereToMake(ANewFolderNamed):
                          (refused["folder"], refused["error"]))
         self.assertEqual([], os.listdir(self.planned), "never filed into unasked")
         self.assertEqual((0, 1), self.row())
-        photo_rows.hold(self.vl.conn, self.planned)   # the owner adds it to the library and chooses it
-        self.vl.conn.commit()
-        chosen = self.post("folder", id=self.gathering, folder=self.planned)
+        self.assertFalse(libraries.holds(self.vl.library, self.planned), "made in Explorer: no row, not added")
+        chosen = self.post("folder", id=self.gathering, folder=self.planned)   # the offer, as the page fills it in
         self.assertEqual((1, self.planned, None), (chosen["changed"], chosen["gathering"]["folder"],
                                                    chosen["gathering"]["planned"]))
+        self.assertTrue(libraries.holds(self.vl.library, self.planned), "added as a first Save adds the folder it made")
         self.assertEqual(1, self.save()["changed"])
         self.assertEqual(["IMG_0000.jpg"], os.listdir(self.planned))
+
+    def test_two_chooses_at_once_add_the_folder_once_and_point_once(self):
+        self.kept(1)
+        os.makedirs(self.planned)
+        self.save(409)
+        real, beside = libraries.add, []
+
+        def second_choose_first(library, folders, queue):   # the other press adds it while this one is about to
+            if not beside:
+                beside.append(None)
+                beside[0] = gatherings.point_at(library, self.home.data, self.gathering, self.planned)
+            return real(library, folders, queue)
+        with mock.patch.object(libraries, "add", side_effect=second_choose_first):
+            chosen = self.post("folder", id=self.gathering, folder=self.planned)
+        self.assertEqual((1, 0), (beside[0]["changed"], chosen["changed"]), "pointed once, the second finds it so")
+        self.assertEqual((self.planned, None), (chosen["gathering"]["folder"], chosen["gathering"]["planned"]))
+        self.assertEqual(1, self.save()["changed"])
+        self.assertEqual(["IMG_0000.jpg"], os.listdir(self.planned))
+
+    def test_a_folder_at_that_name_removed_again_before_choose_is_refused_and_not_made(self):
+        self.kept(1)
+        os.makedirs(self.planned)
+        self.save(409)
+        os.rmdir(self.planned)   # removed in Explorer while the offer stood on the page
+        refused = self.post("folder", 400, id=self.gathering, folder=self.planned)
+        self.assertEqual(gatherings.NOT_HELD, refused["error"])
+        self.assertFalse(os.path.exists(self.planned), "never made by a Choose")
+        self.assertFalse(libraries.holds(self.vl.library, self.planned))
+        self.assertEqual((0, 1), self.row(), "still named with it: the next Save makes it")
+        self.assertEqual(1, self.save()["changed"])
+
+    def test_a_folder_elsewhere_must_still_be_the_librarys(self):
+        self.kept(1)
+        os.makedirs(self.planned)
+        elsewhere = os.path.join(self.vl.pictures, "Harbour Dawn")
+        os.makedirs(elsewhere)
+        refused = self.post("folder", 400, id=self.gathering, folder=elsewhere)
+        self.assertEqual(gatherings.NOT_HELD, refused["error"])
+        self.assertFalse(libraries.holds(self.vl.library, elsewhere), "only the gathering's own planned folder is added")
+        self.assertEqual((0, 1), self.row())
+
+    def test_another_librarys_gathering_named_with_it_adds_nothing_here(self):
+        os.makedirs(self.planned)
+        to_row = store_roots.to_row(self.vl.conn, self.planned)
+        other = gather.write(gather.file_in(self.home.data), lambda conn: gather.add_gathering(
+            conn, "other-library.db", None, "2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z", "Europe/London", [], 0,
+            "2026-12-15T00:00:00Z", planned=to_row))
+        self.post("folder", 400, id=other, folder=self.planned)
+        self.assertFalse(libraries.holds(self.vl.library, self.planned), "another library's name adds nothing here")
 
     def test_the_parents_share_away_at_save_is_said_and_nothing_is_made(self):
         self.kept(1)

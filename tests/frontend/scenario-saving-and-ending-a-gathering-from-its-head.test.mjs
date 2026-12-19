@@ -99,7 +99,7 @@ describe("saving and ending a gathering from its head", () => {
   test("Cancel asks with the dialog's words; Keep working sends nothing; Cancel gathering sends one; ended elsewhere is said", async (t) => {
     const ctx = await open(t, { held: gathering(3, { pending: 113, approved: 1, rejected: 8, duplicate: 1 }, { folder: null, folder_name: null }) });
     assert.equal(ctx.head().name, "A backfill");
-    assert.ok(ctx.head().save.disabled, "a backfill is saved from the suggested folders");
+    assert.equal(ctx.head().save.textContent, "Save 1 to folders", "a backfill is saved into folders from its suggested folders");
     const asked = [];
     ctx.dialogs.answer = (question) => { asked.push(question); return "keep"; };
     await ctx.menu("btn-gather-cancel");

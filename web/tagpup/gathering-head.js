@@ -10,7 +10,9 @@
  * longer open in the view is dropped. Another library is another page (common/library.js goToLibrary): nothing of this
  * one is sent once it is chosen.
  *
- * + Add more, the step strip and the Select step under them are gathering-select.js's, drawn with the head.
+ * + Add more, the step strip and the Select step under them are gathering-select.js's, drawn with the head; a backfill's Save
+ * (its suggested folders) and Choose the folder after a Save found the folder gone are gathering-save.js's, the one sender
+ * of a Save.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
@@ -23,6 +25,7 @@ import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js'
 import { idsRequest } from './library-source.js';
 import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
+import { drawSave, saveWith, toggleSuggestions } from './gathering-save.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -50,10 +53,11 @@ function drawHead() {
     const h = state.gatherHead;
     const g = h.shown;
     const open = Boolean(g && g.open);
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
+    const naming = Boolean(state.library && state.library.naming);
+    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : naming ? 'New gathering' : '';
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
-    if (!g) gatherHeadCounts.textContent = h.problem;
+    if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;
     else {
         gatherHeadCounts.textContent = [`${newOnes(g)} new`, `${count(g, 'approved')} kept`, `${count(g, 'rejected')} rejected`,
             count(g, 'imported') ? `${count(g, 'imported')} saved` : '', g.cancelled_at ? 'Cancelled' : open ? '' : 'Finished']
@@ -63,13 +67,15 @@ function drawHead() {
     btnGatherSave.hidden = !open;
     btnGatherMenu.hidden = !open;
     if (!open) closeMenu();
-    btnGatherSave.textContent = h.out === 'save' ? 'Saving...' : count(g, 'imported') ? `Save ${kept} more` : `Save ${kept} to the folder`;
-    btnGatherSave.disabled = Boolean(h.out) || !kept || !(g && g.folder_name);
+    btnGatherSave.textContent = h.out === 'save' ? 'Saving...' : g && !g.folder_name ? `Save ${kept} to folders`
+        : count(g, 'imported') ? `Save ${kept} more` : `Save ${kept} to the folder`;
+    btnGatherSave.disabled = Boolean(h.out) || !kept;
     btnGatherMenu.disabled = Boolean(h.out);
-    btnGatherSave.title = g && !g.folder_name ? 'A backfill is saved into folders from the suggested folders of the Gather page'
+    btnGatherSave.title = g && !g.folder_name ? 'A backfill is saved into folders from its suggested folders'
         : g && g.planned ? `Save the kept photos into ${g.folder_name}, a new folder the first Save makes` : 'Save the kept photos into the folder';
     btnGatherKeepAll.disabled = !count(g, 'pending');
     drawSelect();
+    drawSave(SAVE_HOOKS);
 }
 
 /** Read the gathering the view shows and draw the head; a reply after another view opened is dropped. */
@@ -107,21 +113,16 @@ function readAgain(gathering) {
     return state.gatherDecide.id === gathering ? reread() : Promise.resolve();
 }
 
-/** Save N to the folder: once the decisions pressed before it are answered, the kept ones copied into the folder, then the
- * view and its head read again. Resolves whether every kept one was saved. */
+/** Save N to the folder: the kept ones copied into the folder (gathering-save.js saveWith), then the view and its head read
+ * again. Resolves whether every kept one was saved. */
 function saveKept(g) {
-    said('Saving...');
-    return decisionsSent(state.gatherDecide).then(() => post('/api/gather/import', { id: g.id })).then((answer) => {
-        const left = (answer.not_imported || []).length;
-        const why = (answer.errors || []).map(([, sentence]) => sentence)[0];
-        said(`Saved ${answer.changed}.` + (left ? ` ${left} left kept: Save again carries on where it stopped.` : '')
-            + (why ? ` ${why}` : '') + (answer.indexing ? ' The folder is being indexed.' : ''), Boolean(left));
-        return !left;
-    }, (err) => {
-        said(failureSaid(err, 'The server did not answer: some may have been saved. The gathering is read again.'), true);
-        return false;
-    }).then(whole => readAgain(g.id).then(() => whole));
+    return saveWith(g, { id: g.id }).then(whole => readAgain(g.id).then(() => whole));
 }
+
+/** What gathering-save.js's presses ask of the head: each the one press out, the gathering read again after it. */
+const SAVE_HOOKS = Object.freeze({
+    press: (verb, work) => pressed(verb, g => Promise.resolve(work(g)).then(() => readAgain(g.id))),
+});
 
 /**
  * Keep all undecided: exactly the undecided ones the grid shows, asked of the grid's own rule (GET /api/library/ids,
@@ -256,7 +257,11 @@ function pressed(verb, work) {
 }
 
 export function wireGatheringHead() {
-    btnGatherSave.addEventListener('click', () => pressed('save', saveKept));
+    btnGatherSave.addEventListener('click', () => {
+        const g = state.gatherHead.shown;
+        if (g && g.open && !g.folder_name && !state.gatherHead.out) toggleSuggestions(g, SAVE_HOOKS);
+        else pressed('save', saveKept);
+    });
     btnGatherMenu.addEventListener('click', (event) => {
         event.stopPropagation();
         const opening = gatherMenu.classList.contains('hidden');

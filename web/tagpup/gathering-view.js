@@ -29,9 +29,11 @@ export const newOnes = gathering => count(gathering, 'pending') + count(gatherin
 /** Every candidate a gathering holds: new, saved, or one the library has: the Select step's "N gathered". */
 export const heldOnes = gathering => newOnes(gathering) + count(gathering, 'imported') + count(gathering, 'duplicate');
 
-/** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows. */
+/** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows; with no value
+ * the Name step of a new one (`naming`: gathering-name.js), which holds no candidate and asks the server for none. */
 export function gatheringOf(params, order, media) {
     const value = (params.get('value') || '').trim();
+    if (!value) return { kind: 'gathering', value: null, naming: true, recursive: false, order: 'taken', media, show: 'all', aside: '' };
     if (!/^[1-9][0-9]{0,17}$/.test(value)) return { error: 'This address names a gathering without saying which.' };
     if (order !== 'taken' && order !== 'taken-desc') return { error: 'A gathering is shown by Date Taken.' };
     const show = params.get('show') || 'all';

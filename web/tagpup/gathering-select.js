@@ -1,6 +1,7 @@
 /**
  * A gathering's steps on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"): the
- * step strip in its head (Name the folder, done here: the Name step is a later cut; Select photos; Approve) and the
+ * step strip in its head (Name the folder: gathering-name.js's, the step itself on the view with no value, what the
+ * gathering was named with once made; Select photos; Approve) and the
  * Select step under it: the source cards (gathering-sources.js's OneDrive, gathering-google.js's Google Photos,
  * gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
@@ -20,8 +21,9 @@ import { count, heldOnes, newOnes } from './gathering-view.js';
 import { driveCard, readAccounts, stillShown } from './gathering-sources.js';
 import { googleCard } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
+import { drawName } from './gathering-name.js';
 import {
-    btnGatherAdd, btnGatherNext, btnGatherStepApprove, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
+    btnGatherAdd, btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
     gatherSelectSummary, gatherSteps
 } from './elements.js';
 
@@ -33,7 +35,7 @@ function forgetFor(id) {
     const sel = state.gatherSelect;
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
-    Object.assign(sel, { for: id, step: '', counts: new Map(), out: new Set(), said: '', poll: null, picks: null, held: '', drop: null });
+    Object.assign(sel, { for: id, step: '', counts: new Map(), out: new Set(), said: '', poll: null, picks: null, held: '', drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 
@@ -67,14 +69,23 @@ export function drawSelect() {
     const sel = state.gatherSelect;
     if (sel.for !== id) forgetFor(id);
     const open = Boolean(g && g.open && g.id === id);
-    gatherSteps.hidden = !open;
+    const naming = Boolean(state.library && state.library.naming);
+    gatherSteps.hidden = !open && !naming;
     btnGatherAdd.hidden = !open;
+    btnGatherStepName.classList.toggle('gather-step-done', !naming);
+    btnGatherStepName.firstElementChild.textContent = naming ? '1' : '\u2713';
+    btnGatherStepSelect.disabled = naming;
+    btnGatherStepApprove.disabled = naming;
     if (!open) {
         gatherSelect.classList.add('hidden');
+        btnGatherStepName.setAttribute('aria-current', String(naming));
+        drawName(naming ? 'form' : '');
         return;
     }
     if (!sel.step) sel.step = heldOnes(g) ? 'approve' : 'select';
     const step = sel.step;
+    btnGatherStepName.setAttribute('aria-current', String(step === 'name'));
+    drawName(step === 'name' ? 'summary' : '');
     btnGatherStepSelect.setAttribute('aria-current', String(step === 'select'));
     btnGatherStepApprove.setAttribute('aria-current', String(step === 'approve'));
     btnGatherNext.textContent = `Next: approve ${newOnes(g).toLocaleString()}`;
@@ -86,8 +97,9 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The owner's step: Select (+ Add more, the strip's Select; the accounts asked again after a failed read, the guest link
- * read again, made on another page perhaps) or Approve (the strip's, Next). */
+/** The owner's step: Name (the strip's: what the gathering was named with), Select (+ Add more, the strip's Select; the
+ * accounts asked again after a failed read, the guest link read again, made on another page perhaps) or Approve (the
+ * strip's, Next). */
 function stepTo(step) {
     const sel = state.gatherSelect;
     sel.step = step;
@@ -98,6 +110,7 @@ function stepTo(step) {
 
 export function wireGatheringSelect() {
     btnGatherAdd.addEventListener('click', () => stepTo('select'));
+    btnGatherStepName.addEventListener('click', () => { if (!state.library || !state.library.naming) stepTo('name'); });
     btnGatherStepSelect.addEventListener('click', () => stepTo('select'));
     btnGatherStepApprove.addEventListener('click', () => stepTo('approve'));
     btnGatherNext.addEventListener('click', () => stepTo('approve'));

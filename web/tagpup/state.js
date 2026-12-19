@@ -276,9 +276,18 @@ export const state = {
     // source's key, 'google', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks` Google's
     // poller ({accounts, until, wait, timer, asking, again, closed}), `window` Google's one window and `held` its address when
     // the browser held it back, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave, while the link
-    // listed is that make's}), else null, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
+    // listed is that make's}), else null, `browse` OneDrive's Choose a folder ({account, reply: the folder read, null while read}) and `browseReads` its reads asked, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
     gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
-        picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0 },
+        picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0, browse: null, browseReads: 0 },
+    // A gathering's Name step (gathering-name.js): `form` the step drawn on the view with no value ({ lib, parts, busy, typed,
+    // spanReads }), null when none is shown; `folders` the library's folders read for the folder fields, read again
+    // each time the step or the suggested folders are drawn (gathering-folders.js).
+    gatherName: { form: null, folders: null },
+    // Saving where the head's Save alone cannot (gathering-save.js), of the gathering `for`: `open` while a backfill's suggested
+    // folders are shown, `suggestions` as read (null unread) or `problem`, `fields` each new folder's name and place by
+    // suggestion, `made` the folder a suggestion's Create folder made (by its key, kept for the page), `gone` the gatherings
+    // whose Save found the folder gone ('') or a folder at the planned name (its path), `chooser` Choose the folder's field.
+    gatherSave: { for: 0, open: false, suggestions: null, problem: '', fields: new Map(), made: new Map(), gone: new Map(), chooser: null },
     // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
     // name, title, caption } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
     gatherDescribe: { open: null, saving: false, parts: null },

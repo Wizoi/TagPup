@@ -60,13 +60,14 @@ function showPhotos(spec) {
 
 /**
  * The view the page's address names (`?view=`), to open as the page starts; null for none. An address naming no view
- * TagPup knows says why above the rows.
+ * TagPup knows says why above the rows, as does the TagPup page's Name step of a new gathering (`naming`), named there alone.
  */
 export function linkedView() {
     const spec = viewSpecFromSearch(window.location.search);
     if (!spec) return null;
-    if (spec.error) {
-        byId('browse-link-problem').textContent = spec.error;
+    const problem = spec.error || (spec.naming ? 'A new gathering is named on the TagPup page, not on the phone.' : '');
+    if (problem) {
+        byId('browse-link-problem').textContent = problem;
         byId('browse-link-problem').classList.remove('hidden');
         return null;
     }
