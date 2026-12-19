@@ -14,7 +14,7 @@ import os
 from typing import NamedTuple, Optional
 
 from tagpup.core import dates, paths, validation
-from tagpup.core.result import CONFLICT, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
+from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
 from tagpup.services.sources import drop, google_picker, onedrive
@@ -314,8 +314,9 @@ def saved_into(library, data_folder, gathering_id):
     Cut off part way (a crash, an update mid-Save): the folder is made only after the gathering is marked as making it
     (gather.making: folder set, planned kept), so a folder at the planned name of a marked gathering is its own and the
     next Save finds it, adds it if need be and points; unmarked, a folder there is another's. A make that made nothing
-    (its share, its parent) lets go of the mark this Save wrote (gather.unmarked), so no folder made there after is
-    taken as its own. Two Saves at once: the
+    for certain (its parent, a rule, the disk's refusal) lets go of the mark this Save wrote (gather.unmarked), so no
+    folder made there after is taken as its own; a share that did not answer keeps it (shares.make_folder: the ask may
+    still make the folder), so the next Save finds the folder its own. Two Saves at once: the
     mark is written in the gather file's write (once), the disk makes one folder (the second finds it taken: its own),
     and the pointing is asked again in its write, so neither undoes what the other chose."""
     gather_path = gather.file_in(data_folder)
@@ -339,7 +340,9 @@ def saved_into(library, data_folder, gathering_id):
             return result
     made = photos.make_folder(library, os.path.dirname(folder), os.path.basename(folder))
     if made.refused and made.refused_kind != CONFLICT:   # nothing made: its share, its parent, a rule
-        if marked:   # this Save's mark let go: the next looks again (a mark of a Save cut off is kept: its folder may stand)
+        # this Save's mark let go when nothing was made for certain: the next looks again. Kept for a share that did not
+        # answer (it may make the folder late) and for a mark of a Save cut off: its folder may stand
+        if marked and made.refused_kind != SHARE_AWAY:
             gather.write(gather_path, lambda conn: gather.unmarked(conn, gathering_id, _now()))
         return made
     made = _held_as_made(library, made, SAVE_AGAIN)   # taken: this gathering's own, made by a Save cut off or beside this one

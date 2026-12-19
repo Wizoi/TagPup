@@ -244,18 +244,35 @@ class TheFolderIsNotThereToMake(ANewFolderNamed):
         self.assertEqual((0, 1), self.row(), "nothing marked: the next Save begins again")
         self.assertEqual(1, self.save()["changed"])
 
-    def test_the_share_dropping_between_the_look_and_the_make_leaves_no_mark(self):
-        """The look finds no folder; the share stops answering before the make; then someone makes one at that name."""
+    def test_the_parent_removed_between_the_look_and_the_make_leaves_no_mark(self):
+        """The look finds no folder; the parent is gone before the make; then someone makes a folder at that name."""
         self.kept(1)
 
-        def away(library, parent, name):
-            return shares.folder_refusal(os.path.join(parent, name), "unanswered")
-        with mock.patch.object(photos, "make_folder", side_effect=away):
-            self.assertIn("not answering", self.save(503)["error"])
+        def gone(library, parent, name):
+            refused = Result()
+            refused.refuse("The parent folder is not there")
+            return refused
+        with mock.patch.object(photos, "make_folder", side_effect=gone):
+            self.assertIn("parent folder", self.save(400)["error"])
         self.assertEqual((0, 1), self.row(), "the mark let go with nothing made")
         os.makedirs(self.planned)
         self.assertEqual(self.planned, self.save(409)["folder"], "a folder made after is another's, said")
         self.assertEqual([], os.listdir(self.planned), "never filed into unasked")
+
+    def test_a_make_that_lands_late_on_a_slow_share_is_the_gatherings_own(self):
+        """The first Save's mkdir answers "unanswered" and the share makes the folder after: the mark stays, so the next
+        Save adds it, points the gathering at it and files into it (not a 409 for its own folder)."""
+        self.kept(1)
+
+        def late(library, parent, name):
+            os.makedirs(os.path.join(parent, name))   # the mkdir lands after SHARE_WAIT
+            return shares.folder_refusal(os.path.join(parent, name), "unanswered")
+        with mock.patch.object(photos, "make_folder", side_effect=late):
+            self.assertIn("not answering", self.save(503)["error"])
+        self.assertEqual((1, 1), self.row(), "marked still: the folder may stand")
+        self.assertEqual(1, self.save()["changed"], "the next Save adds it and files into it")
+        self.assertEqual((1, 0), self.row())
+        self.assertEqual(["IMG_0000.jpg"], os.listdir(self.planned))
 
 
 if __name__ == "__main__":
