@@ -36,6 +36,10 @@ import { viewSearch } from './library-source.js';
 import { gatheringOf } from './gathering-view.js';
 import { gatherName } from './elements.js';
 
+/** A folder whose photos span more days than this is said under its days, to check: an event is a few days. */
+const SPAN_CHECKED_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** The day of a Date Taken as the index records it, read by format.js parseExifDateToLocalDate: "2026-07-12", or ''. */
 const dayOf = (taken) => {
     const at = taken ? parseExifDateToLocalDate(taken) : null;
@@ -70,9 +74,11 @@ function readSpan(form, folder) {
             say(form, 'The folder holds no photo with a Date Taken: give its days.');
             return;
         }
+        const last = dayOf(taken.max) || first;
         form.parts.from.value = first;
-        form.parts.to.value = dayOf(taken.max) || first;
-        say(form, '');
+        form.parts.to.value = last;
+        const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
+        say(form, days > SPAN_CHECKED_DAYS ? `This folder's photos span ${days.toLocaleString()} days: check From and To.` : '');
     }, (err) => {
         if (shown(form) && read === form.spanReads) say(form, failureSaid(err, "The folder's days could not be read: give them."), true);
     });

@@ -378,7 +378,7 @@ SCENARIOS = {
             "elsewhere offered to save into; Choose the folder after a Save found it gone."),
     "V64": ("views", "The owner follows Gather photos for this folder and the rail's Gather on the TagPup page: the folder's "
             "Name step a step of history, its gathering not finished opened in its place, else the folder chosen with its "
-            "days, its gatherings unreadable said; the rail's Gather the Name step with the gatherings not finished, a "
+            "days (more than 3 said to check), its gatherings unreadable said; the rail's Gather the Name step with the gatherings not finished, a "
             "backfill too; a library switched on the folder's step takes none of it, another library holding the folder "
             "answers its own; the workbench's old Gather addresses go to the same place, a gathering oldest first as every "
             "way in opens it; a contributor told Gather is the admin's; the rail follows the view opened in the page, its "

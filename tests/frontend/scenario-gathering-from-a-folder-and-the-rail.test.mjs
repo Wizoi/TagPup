@@ -88,6 +88,16 @@ describe("the ways in to Gather", () => {
     assert.equal(ctx.rail("gather").getAttribute("href"), ctx.window.location.pathname + ctx.window.location.search, "pressed here: nothing to open");
   });
 
+  test("a folder whose photos span more than 3 days: its days filled in, and said to check", async (t) => {
+    const ctx = await page(t);
+    ctx.bulk.tally = { total: 90, tags: [], people: [], taken: { min: "2026:11:20 09:00:00", max: "2026:11:28 18:00:00" } };
+    ctx.el("btn-gather-folder").click();
+    await ctx.settle(100);
+    assert.equal(ctx.field("From").value, "2026-11-20");
+    assert.equal(ctx.field("To").value, "2026-11-28");
+    assert.match(ctx.el("gather-name").textContent, /This folder's photos span 9 days: check From and To\./);
+  });
+
   test("the folder's gatherings unreadable: said, and the step still offers the folder", async (t) => {
     const ctx = await page(t, { listed: () => new Promise((_, reject) => reject(new Error("The server did not answer."))) });
     ctx.bulk.tally = { total: 3, tags: [], people: [], taken: { min: "2026:11:27 09:00:00", max: "2026:11:28 18:00:00" } };
