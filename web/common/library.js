@@ -53,7 +53,7 @@ export function takeNewLibraryWelcome() {
  * The parameters of an address that name a view of a library (web/tagpup/library-source.js): its source, its order and what it
  * shows (`media`). The one list: leaving a view, and going to another library, take all of them away (findings #697).
  */
-export const VIEW_PARAMS = Object.freeze(['view', 'value', 'recursive', 'order', 'media']);
+export const VIEW_PARAMS = Object.freeze(['view', 'value', 'recursive', 'order', 'media', 'show', 'aside']);
 
 /** The parameter an address naming no library carries to say the page it was asked as (tagpup/web/workbench_routes.py),
  * and the pages it may name: the library chosen opens that page. */

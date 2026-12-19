@@ -43,7 +43,7 @@ export const upper = {
     searchFollows: null,
     searchVocabularyChanged: null,
     selectPhoto: null,
-    showGatheringChips: null,
+    showGathering: null,
     showMediaFilter: null,
     showSortOrder: null,
     suggestFollows: null,

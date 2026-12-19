@@ -730,10 +730,18 @@ class TheReviewPageReadsTheseReplies(AGathering):
         self.wait()
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
             held("finish_fetching", "finish", 409, id=self.gathering)
+        one = self.get("one", id=self.gathering)["gathering"]
+        dated = held("dates", "dates", id=self.gathering, window_start=one["window_start"], window_end=one["window_end"],
+                     zone=one["zone"])
+        dated["gathering"] = dict.fromkeys(dated["gathering"])   # its shape: its folder and times are this run's
+        held("dates_refused", "dates", 400, id=self.gathering, window_start=one["window_end"],
+             window_end=one["window_start"], zone=one["zone"])
         finished = held("finish", "finish", id=self.gathering)
         self.assertEqual(2, finished["files"])
         finished["bytes"] = 0   # the JPEG encoder's bytes, not the shape: the page test reads its own
         held("decide_finished", "decide", 400, id=self.gathering, candidates=[third], status="pending")
+        held("cancel_ended", "cancel", 409, id=self.gathering)   # ended already (another tab): said with how
+        found["cancel"] = found["finish"]   # a cancel answers what it changed as finish does (gatherings.end)
         text = json.dumps(found, indent=1, sort_keys=True) + "\n"
         page_fixtures.hold_to(self, page_fixtures.path_of("gather_replies.json"), text,
                               "tests.test_a_gathering_fetched_reviewed_and_imported", "the Gather view")

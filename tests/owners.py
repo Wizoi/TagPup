@@ -354,6 +354,11 @@ SCENARIOS = {
             "by their ids negated, no id twice, one total order across equal times either way; Show and Set aside narrow "
             "it on the server; finished while open it answers what it held; another library's gathering, a union or a "
             "search holding one refused; no gather file yet is an empty view."),
+    "V60": ("views", "The owner saves and ends a gathering from its head on the TagPup page: its counts and dates as the "
+            "server holds them; Save pressed fast makes one import; Cancel asks with the dialog's words and sends one "
+            "cancel, one ended in another tab said so; Change dates sends the dates typed in the zone typed and says how "
+            "many fall outside, nothing deleted; Finish with kept ones unsaved asks to save them first or let them go; a "
+            "library switched mid-gathering is another page: nothing of A reaches B, and B's head is B's own."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -755,6 +760,7 @@ _SCENARIO_FILES = {
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
     "V59": "test_reopening_a_gathering_whose_folder_is_live",
+    "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

@@ -15,7 +15,7 @@ import { isIdSelected, selectionCount } from './selected.js';
 import { isCandidate } from './gathering-view.js';
 import { albumsShown } from './common/features.js';
 import {
-    btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherChips, gatherDecideRow, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
+    btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherChips, gatherDecideRow, gatherHead, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
@@ -126,6 +126,11 @@ const ROWS = {
     // A gathering's Show and Set aside chips, and the selection's Keep, Reject and Undo (gathering-decide.js).
     gatherChips: {
         control: gatherChips, kind: 'part',
+        view: ABSENT, gathering: ON, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
+    },
+    // A gathering's head: its name, counts, dates, Save and menu (gathering-head.js).
+    gatherHead: {
+        control: gatherHead, kind: 'part',
         view: ABSENT, gathering: ON, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
     },
     decide: {

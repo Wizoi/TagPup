@@ -264,6 +264,10 @@ export const state = {
         get id() { const lib = state.library; return lib && !lib.invalid && lib.kind === 'gathering' ? Number(lib.value) : 0; },
         acts: 0, decisions: [], sending: [], wanted: new Map(), unmoved: [], waiting: [],
     },
+    // A gathering's head (gathering-head.js): `shown` the gathering as /api/gather/one last said it (null: none, or
+    // `problem` why not), `asked` the number of the read whose reply counts, `saving` while a Save is out, `busy` while
+    // a menu item's request is.
+    gatherHead: { shown: null, problem: '', asked: 0, saving: false, busy: false },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and

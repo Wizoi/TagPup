@@ -421,7 +421,26 @@
                                     <button id="btn-toggle-timeshift" data-needs="admin" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
                                 </span>
                             </div>
-                            <!-- Row three, a gathering's alone: Show (all, undecided, kept, rejected) and Set aside, each part the server narrows to (web/tagpup/gathering-decide.js). -->
+                            <!-- Row three, a gathering's alone: its name, counts and dates, Save and its menu (web/tagpup/gathering-head.js).
+                                 V3b's step strip and + Add more go before Save. -->
+                            <div id="gather-head" class="gather-head hidden">
+                                <span id="gather-head-name" class="gather-head-name"></span>
+                                <span id="gather-head-counts" class="gather-head-counts"></span>
+                                <span id="gather-head-dates" class="gather-chip gather-head-dates"></span>
+                                <span class="gather-head-actions">
+                                    <button id="btn-gather-save" type="button" data-needs="admin" class="btn btn-accent btn-sm">Save</button>
+                                    <span class="radio-menu-anchor">
+                                        <button id="btn-gather-menu" type="button" data-needs="admin" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="gather-menu" aria-label="More">&#x22EF;</button>
+                                        <div id="gather-menu" class="radio-menu actions-menu hidden" role="menu" aria-label="Gathering" data-own-keys>
+                                            <button id="btn-gather-keep-all" type="button" role="menuitem">Keep all undecided</button>
+                                            <button id="btn-gather-dates" type="button" role="menuitem">Change dates&hellip;</button>
+                                            <button id="btn-gather-finish" type="button" role="menuitem">Finish: save nothing more, close the link</button>
+                                            <button id="btn-gather-cancel" type="button" role="menuitem" class="gather-menu-danger">Cancel this gathering&hellip;</button>
+                                        </div>
+                                    </span>
+                                </span>
+                            </div>
+                            <!-- Row four, a gathering's alone: Show (all, undecided, kept, rejected) and Set aside, each part the server narrows to (web/tagpup/gathering-decide.js). -->
                             <div id="gather-chips" class="gather-chips hidden">
                                 <span id="gather-show-chips" class="gather-chip-group" role="group" aria-label="Show">
                                     <button type="button" class="gather-chip" data-show="all" aria-pressed="false">All</button>

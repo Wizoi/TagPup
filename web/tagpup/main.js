@@ -81,7 +81,8 @@ import { wireRecent } from './recent-page.js';
 import { wireCollections } from './collections-page.js';
 import { wireAlbums } from './albums-page.js';
 import { wireFavorites } from './favorite.js';
-import { showGatheringChips, wireGatheringDecide } from './gathering-decide.js';
+import { wireGatheringDecide } from './gathering-decide.js';
+import { showGathering, wireGatheringHead } from './gathering-head.js';
 import { wireOpenPhotoMenu } from './open-photo-menu.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
@@ -96,7 +97,7 @@ Object.assign(upper, {
     selectPhoto,
     leaveLibraryView, leaveTodayFor, libraryChanged, libraryViewPainted, manageFolders, narrowToday, navigatorCountsChanged, navigatorFollows,
     openLibraryPhoto, openLibraryView, restoreViewAsLeft,
-    photosDeleted, selectionWritten, reloadChangedPhoto, showGatheringChips, showMediaFilter, showSortOrder, suggestFollows, todayChanged,
+    photosDeleted, selectionWritten, reloadChangedPhoto, showGathering, showMediaFilter, showSortOrder, suggestFollows, todayChanged,
     updateCameraHighlights, updateCarryForwardState, updateFolderAutoApplyState,
     updateSelectedThumbnailsCount, updateSuggestButtonState
 });
@@ -216,6 +217,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireAlbums();
     wireFavorites();
     wireGatheringDecide();
+    wireGatheringHead();
     wireOpenPhotoMenu();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();
