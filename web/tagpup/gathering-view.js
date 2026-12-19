@@ -18,6 +18,17 @@ export const isCandidate = (id) => Number(id) < 0;
 /** A candidate's own picture, as large as it is shown (gather_routes /api/gather/picture, view full). */
 export const candidatePicture = (candidate) => `/api/gather/picture?candidate=${candidate}&view=full`;
 
+/** How many of a gathering's (GET /api/gather/one's) candidates hold `status` (pending, approved, rejected, imported,
+ * duplicate); 0 for none, or no gathering. */
+export const count = (gathering, status) => ((gathering && gathering.counts) || {})[status] || 0;
+
+/** The photos a gathering brought that are new to the library and not saved yet, set aside or not: the head's "N new",
+ * the Cancel dialog's and the Select step's. A duplicate is not new. */
+export const newOnes = gathering => count(gathering, 'pending') + count(gathering, 'approved') + count(gathering, 'rejected');
+
+/** Every candidate a gathering holds: new, saved, or one the library has: the Select step's "N gathered". */
+export const heldOnes = gathering => newOnes(gathering) + count(gathering, 'imported') + count(gathering, 'duplicate');
+
 /** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows. */
 export function gatheringOf(params, order, media) {
     const value = (params.get('value') || '').trim();

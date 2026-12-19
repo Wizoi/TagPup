@@ -293,7 +293,8 @@ function apiJson(path, options) {
 
 /**
  * A reply's JSON when the server answered 2xx; else a rejection whose message is the server's own sentence (its `error`,
- * marked `said`, for the page to show as it is), or `fallback` when it gave none.
+ * marked `said`, for the page to show as it is), or `fallback` when it gave none, and `extra` the refusal's whole body ({}
+ * when it was no JSON), for what the server said beside it (`sign_in_again`, `still_approved`, `ended`).
  */
 async function apiAnswered(res, fallback) {
     if (res.ok) return res.json();
@@ -305,6 +306,7 @@ async function apiAnswered(res, fallback) {
     }
     const failure = new Error((body && body.error) || fallback);
     failure.said = Boolean(body && body.error);
+    failure.extra = body || {};
     throw failure;
 }
 

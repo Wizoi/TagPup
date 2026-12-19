@@ -359,6 +359,15 @@ SCENARIOS = {
             "cancel, one ended in another tab said so; Change dates sends the dates typed in the zone typed and says how "
             "many fall outside, nothing deleted; Finish with kept ones unsaved asks to save them first or let them go; a "
             "library switched mid-gathering is another page: nothing of A reaches B, and B's head is B's own."),
+    "V61": ("views", "The owner selects a gathering's sources on its Select step on the TagPup page: a gathering with none opens "
+            "on Select, the cards with their services' logos and the summary; OneDrive's count said before anything is "
+            "copied, a count that fails said with Bring in still usable, Bring in pressed fast one fetch, a done source "
+            "pressed sends again; Google's picker in one named window, its poller never sending again, a window closed "
+            "with nothing picked stopping it; a source fetched read every 4 s, on after Google's poller stops; the step "
+            "staying on Select as the first candidates land; a connection to sign in again said, the accounts read once; "
+            "the drop link made here for the days chosen shown with Copy link and Show QR (its note with no public name), "
+            "none of it once the link is made again elsewhere, Close link asked then sent; a library switched "
+            "mid-gathering is another page: nothing of A's sources, counts or link reaches B."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -767,6 +776,7 @@ _SCENARIO_FILES = {
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
     "V59": "test_reopening_a_gathering_whose_folder_is_live",
     "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
+    "V61": "scenario-selecting-sources-for-a-gathering",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

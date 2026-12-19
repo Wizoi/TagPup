@@ -107,7 +107,8 @@ export function listLibraries() {
         .then((data) => data.databases);
 }
 
-/** Where a library just made opens: its Settings (web/workbench/settings.js), which opens Manage folders once. */
+/** A library's Settings in its workbench (web/workbench/settings.js): where a library just made opens (Manage folders
+ * once), and where a gathering's Select step sends the owner to connect an account. */
 export function madeLibraryAddress(name) {
     return '/' + name + '/workbench/#settings';
 }

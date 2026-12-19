@@ -421,13 +421,14 @@
                                     <button id="btn-toggle-timeshift" data-needs="admin" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
                                 </span>
                             </div>
-                            <!-- Row three, a gathering's alone: its name, counts and dates, Save and its menu (web/tagpup/gathering-head.js).
-                                 V3b's step strip and + Add more go before Save. -->
+                            <!-- Row three, a gathering's alone: its name, counts and dates, + Add more, Save and its menu (web/tagpup/gathering-head.js);
+                                 its steps and the Select step's source cards under them (web/tagpup/gathering-select.js). -->
                             <div id="gather-head" class="gather-head hidden">
                                 <span id="gather-head-name" class="gather-head-name"></span>
                                 <span id="gather-head-counts" class="gather-head-counts"></span>
                                 <span id="gather-head-dates" class="gather-chip gather-head-dates"></span>
                                 <span class="gather-head-actions">
+                                    <button id="btn-gather-add" type="button" data-needs="admin" class="btn btn-secondary btn-sm" hidden>+ Add more</button>
                                     <button id="btn-gather-save" type="button" data-needs="admin" class="btn btn-accent btn-sm">Save</button>
                                     <span class="radio-menu-anchor">
                                         <button id="btn-gather-menu" type="button" data-needs="admin" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="gather-menu" aria-label="More">&#x22EF;</button>
@@ -439,6 +440,16 @@
                                         </div>
                                     </span>
                                 </span>
+                                <ol id="gather-steps" class="gather-steps" aria-label="Steps" hidden>
+                                    <li class="gather-step gather-step-done"><span class="gather-step-dot" aria-hidden="true">&#x2713;</span>Name the folder</li>
+                                    <li><button id="btn-gather-step-select" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">2</span>Select photos</button></li>
+                                    <li><button id="btn-gather-step-approve" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">3</span>Approve</button></li>
+                                </ol>
+                                <section id="gather-select" class="gather-select hidden" aria-label="Select photos">
+                                    <div id="gather-select-cards" class="gather-cards"></div>
+                                    <div id="gather-select-summary" class="gather-select-summary"><button id="btn-gather-next" type="button" class="btn btn-accent btn-sm">Next: approve</button></div>
+                                    <p id="gather-select-said" class="gather-select-said" role="status"></p>
+                                </section>
                             </div>
                             <!-- Row four, a gathering's alone: Show (all, undecided, kept, rejected) and Set aside, each part the server narrows to (web/tagpup/gathering-decide.js). -->
                             <div id="gather-chips" class="gather-chips hidden">

@@ -83,6 +83,7 @@ import { wireAlbums } from './albums-page.js';
 import { wireFavorites } from './favorite.js';
 import { wireGatheringDecide } from './gathering-decide.js';
 import { showGathering, wireGatheringHead } from './gathering-head.js';
+import { drawSelect, wireGatheringSelect } from './gathering-select.js';
 import { wireOpenPhotoMenu } from './open-photo-menu.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
@@ -90,7 +91,7 @@ import { wireGatherFolder } from './gather-folder.js';
 
 // What a feature calls in a module above it (hooks.js).
 Object.assign(upper, {
-    addedFromView, applySuggestedTagsDirect, checkFolderMembership, checkSuggestionsStatus,
+    addedFromView, applySuggestedTagsDirect, checkFolderMembership, checkSuggestionsStatus, drawSelect,
     facesFollowReply, filterFollows, forgetFolderSuggestions, holdForWrite, indexEnded, resumeAfterWrite,
     populateCameraModelsDropdown, recordUndo, removePhotoTags,
     renderFileList, renderPhotoFaces, renderPhotoFacesHere, renderSuggestionsPanel, renderSyncInfo, renderTags, renderThumbnails, searchFollows, searchVocabularyChanged,
@@ -218,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireFavorites();
     wireGatheringDecide();
     wireGatheringHead();
+    wireGatheringSelect();
     wireOpenPhotoMenu();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();
