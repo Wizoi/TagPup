@@ -21,7 +21,7 @@ import { READ_MOST, decideCandidates, decisionsSent } from './common/gather-deci
 import { browserZone, datesSaid, dayWindow, wallOf } from './common/gather-dates.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
-import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
+import { DECIDE_HOOKS, reread, showGatheringFilter } from './gathering-decide.js';
 import { idsRequest } from './library-source.js';
 import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
@@ -98,9 +98,9 @@ export function readHead() {
     });
 }
 
-/** The view changed (library-view.js headerMenusFollow, gathering-decide.js reread): its chips and its head follow. */
+/** The view changed (library-view.js headerMenusFollow, gathering-decide.js reread): its filter and its head follow. */
 export function showGathering() {
-    showGatheringChips();
+    showGatheringFilter();
     return readHead();
 }
 

@@ -148,6 +148,10 @@ class ReopeningAGathering(unittest.TestCase):
         self.assertEqual([-c["kept"], -c["near"]], said(aside="near"))
         self.assertEqual([-c["near"]], said(show="undecided", aside="near"))
         self.assertEqual([-c["rejected"]], said(media="video"))
+        # What no Set aside leaves out is counted for the page to name, whatever the Show, of the kind shown.
+        for show in ("all", "kept"):
+            self.assertEqual({"library": 1, "dates": 1}, self.ids(order="taken", show=show)["set_aside"])
+        self.assertEqual({"library": 0, "dates": 0}, self.ids(order="taken", media="video")["set_aside"])
         for show in ("all", "undecided", "kept", "rejected"):
             for aside in ("", "library", "dates", "near"):
                 self.assertNotIn(-c["twin"], said(show=show, aside=aside), "a duplicate of a candidate shown is not")
@@ -187,7 +191,7 @@ class ReopeningAGathering(unittest.TestCase):
         self.gid = 1
         self.assertFalse(os.path.exists(self.gather_path))
         reply = self.ids()
-        self.assertEqual(([], 0), (reply["ids"], reply["total"]))
+        self.assertEqual(([], 0, {"library": 0, "dates": 0}), (reply["ids"], reply["total"], reply["set_aside"]))
         self.assertEqual([], self.cards([-1])["cards"])
 
 

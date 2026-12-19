@@ -1745,7 +1745,11 @@ button.detail-value.clickable {
     pointer-events: none;
 }
 .gather-decide-row { display: inline-flex; gap: 6px; }
-.gather-chips { display: flex; flex-wrap: wrap; gap: 16px; padding: 6px 0 2px; }
+/* A gathering's filter strip, under its header box and above its photos (gathering-decide.js): Showing, the count, a fetch's line. */
+.gather-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; padding: 6px 10px;
+    border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); }
+.gather-strip-count { color: var(--text-secondary); font-size: var(--text-small); }
+.gather-strip .gather-select-said { flex: 1; min-width: 12rem; }
 /* A gathering's head (gathering-head.js): its name, counts and dates chip, Save and its menu on the right. */
 .gather-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 0 2px; }
 .gather-head-name { font-size: 1.1rem; font-weight: 600; }
@@ -1792,7 +1796,6 @@ button.detail-value.clickable {
 .gather-save-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .gather-name .gather-muted { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
 .gather-dates-field { display: flex; flex-direction: column; gap: 4px; }
-.gather-chip-group { display: inline-flex; gap: 6px; }
 .gather-chip {
     padding: 3px 12px;
     border: 1px solid var(--border-color);
@@ -1801,7 +1804,6 @@ button.detail-value.clickable {
     color: var(--text-secondary);
     cursor: pointer;
 }
-.gather-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* A candidate's pencil (decision-mark.js), shown on hover or focus, and its title and caption row under the grid
    (gather-describe-row.js). */
 .gather-describe-pencil {

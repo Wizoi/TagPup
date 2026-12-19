@@ -2,7 +2,7 @@
  * Owner scenario: approving a gathering in TagPup's own grid (docs/plans/gather-redesign.md, V2; DECISIONS 2026-12-18, step
  * 3). `?view=gathering&value=3` opens gathering 3's view: each candidate card carries its decision mark (kept a check,
  * rejected an x and dimmed, undecided a ring) and says on hover who sent it, from where, when and its size; the folder's own
- * photos are greyed and marked In folder; the Show and Set aside chips are in the head, and Sort by offers Date Taken alone.
+ * photos are greyed and marked In folder; Showing is in the strip above the photos, and Sort by offers Date Taken alone.
  * A candidate is no photo of the library: its card has no path, no heart, no face mark, asks no /api/photo-file, and opened
  * it is its own picture -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
  * while candidates are selected, and K, X, U) and a press of a mark are sent in the order pressed, the last press winning and
@@ -99,8 +99,8 @@ describe("approving a gathering in its own grid", () => {
     assert.match(card.querySelector(".thumbnail-img-wrapper").title, /4032 x 3024/);
     const inFolder = ctx.cardById(101);
     assert.ok(inFolder.classList.contains("in-folder") && inFolder.querySelector(".in-folder-mark"), "the folder's own photo: In folder");
-    assert.ok(!ctx.document.getElementById("gather-chips").classList.contains("hidden"));
-    assert.equal(ctx.document.querySelector('#gather-show-chips [data-show="all"]').getAttribute("aria-pressed"), "true");
+    assert.ok(!ctx.document.getElementById("gather-strip").classList.contains("hidden"));
+    assert.equal(ctx.document.querySelector('#gather-showing-menu [data-show="all"]').getAttribute("aria-checked"), "true");
     assert.ok(ctx.decideRow().classList.contains("hidden"), "nothing selected: no Keep, Reject, Undo");
     click(ctx.window, ctx.document.getElementById("btn-sort-by"));
     await ctx.settle(20);
@@ -115,8 +115,9 @@ describe("approving a gathering in its own grid", () => {
     assert.deepEqual(ctx.photosAsked, []);
     assert.ok(!ctx.server.calls.some((call) => call.url.includes("/api/photo-file")), "no file of the library asked for a candidate");
     assert.deepEqual(ctx.libraryRoutesClean(), []);
-    // A Show chip reopens the gathering showing that part, asked of the server.
-    click(ctx.window, ctx.document.querySelector('#gather-show-chips [data-show="undecided"]'));
+    // Showing reopens the gathering showing that part, asked of the server.
+    click(ctx.window, ctx.document.getElementById("btn-gather-showing"));
+    click(ctx.window, ctx.document.querySelector('#gather-showing-menu [data-show="undecided"]'));
     await ctx.settle(100);
     assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=3&order=taken&show=undecided$/, "oldest first: its address names no order");
   });
@@ -277,7 +278,7 @@ describe("approving a gathering in its own grid", () => {
     await ctx.settle(200);
     assert.deepEqual(g.decided.map((body) => [body.id, body.candidates, body.status]), [[3, [1], "approved"]]);
     assert.ok(ctx.idsAsked.every((url, i, all) => i < all.length - 1 || !url.includes("kind=gathering")), "the year's view is not read as the gathering");
-    assert.ok(ctx.document.getElementById("gather-chips").classList.contains("hidden"));
+    assert.ok(ctx.document.getElementById("gather-strip").classList.contains("hidden"));
     ctx.key(ctx.document.body, "k");
     await ctx.settle(60);
     assert.equal(g.decided.length, 1, "K in another view decides nothing");

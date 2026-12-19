@@ -101,7 +101,8 @@ describe("comparing and describing a gathering's candidates", () => {
     const g = stacks(gathering());
     const ctx = await open(t, g);
     assert.ok(ctx.candidate(2).querySelector(".gather-near-mark") && !ctx.candidate(3).querySelector(".gather-near-mark"));
-    click(ctx.window, ctx.document.querySelector('#gather-aside-chips [data-aside="near"]'));
+    click(ctx.window, ctx.document.getElementById("btn-gather-showing"));
+    click(ctx.window, ctx.document.querySelector('#gather-showing-menu [data-aside="near"]'));
     await ctx.settle(200);
     assert.ok(ctx.overlay().classList.contains("active"));
     assert.equal(ctx.overlay().querySelector("h2").textContent, "Near match 1 of 2");
@@ -147,7 +148,8 @@ describe("comparing and describing a gathering's candidates", () => {
 
   test("no pair is said; a library switched mid-overlay: nothing of A lands on B", async (t) => {
     const plain = await open(t, gathering());
-    click(plain.window, plain.document.querySelector('#gather-aside-chips [data-aside="near"]'));
+    click(plain.window, plain.document.getElementById("btn-gather-showing"));
+    click(plain.window, plain.document.querySelector('#gather-showing-menu [data-aside="near"]'));
     await plain.settle(200);
     assert.equal(plain.statusLine(), "No near matches to check in this gathering.");
     assert.ok(!plain.overlay() || !plain.overlay().classList.contains("active"));

@@ -22,7 +22,7 @@ import { rowStatesFromSpec } from './navigator-model.js';
 import {
     btnApplyRename, btnFolderAutoApply, btnLibraryRefresh,
     folderStrip, folderViewMain, folderViewTop,
-    libraryStrip, libraryStripSource, libraryStripStatus, libraryStripTotal,
+    gatherStripCount, libraryStrip, libraryStripSource, libraryStripStatus, libraryStripTotal,
     photoList, statusText
 } from './elements.js';
 import { setStatus } from './status.js';
@@ -166,8 +166,11 @@ export function libraryChanged() {
         total = viewCountSaid(lib);
         if (!lib.complete) total += `, the first ${lib.ids.length.toLocaleString()} shown`;
     }
-    libraryStripTotal.textContent = total;
-    libraryStripTotal.classList.toggle('hidden', !total);
+    // A gathering's is said in its filter strip, beside what it shows (gathering-decide.js), not beside the heading.
+    const inStrip = !lib.invalid && lib.kind === 'gathering';
+    libraryStripTotal.textContent = inStrip ? '' : total;
+    libraryStripTotal.classList.toggle('hidden', inStrip || !total);
+    gatherStripCount.textContent = inStrip ? total : '';
     let status = lib.notice;
     if (lib.loading && lib.status !== 'loading') {
         status = 'Refreshing...';

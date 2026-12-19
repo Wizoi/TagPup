@@ -557,8 +557,10 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
     and with every one and no Set aside the library's photos of its folder (its own, not its subfolders') and those its
     imports became (an imported candidate is shown once, as the library photo it is). By Date Taken (`order`,
     GATHERING_ORDERS: the candidate's taken_at, the photo's taken read in the gathering's zone), then library photos before
-    candidates and each by its own id, all in the order's direction; the undated after. NotFound for a gathering not there
-    or of another library; no gather file (nothing gathered yet) is an empty view."""
+    candidates and each by its own id, all in the order's direction; the undated after. `set_aside` counts, whatever the
+    Show, the candidates of each Set aside but Near matches (ASIDE's "library" and "dates": what each would list, of the
+    kind shown), so the page names what no Set aside leaves out. NotFound for a gathering not there or of another
+    library; no gather file (nothing gathered yet) is an empty view."""
     if order not in GATHERING_ORDERS:
         raise Refused("A gathering is shown by Date Taken: order is taken or taken-desc.")
     show = show or "all"
@@ -571,15 +573,20 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
     found = gather.read(gather.file_in(data_folder), lambda conn: (gatherings.owned(conn, library, source.value),
                                                                    gather_review.viewed(conn, source.value)))
     if found is None:
-        return dict(reply, total=0, ids=[], complete=True, videos=[], of=0, months=[], undated=0)
+        return dict(reply, total=0, ids=[], complete=True, videos=[], of=0, months=[], undated=0,
+                    set_aside={"library": 0, "dates": 0})
     row, candidates = found
     zone = dates.zone_named(row[5])
     items, imported = [], {}
+    set_aside = {"library": 0, "dates": 0}
     for candidate_id, taken_at, kind, status, out, stack, in_library, imported_into, photo_id in candidates:
         if status == gather.IMPORTED:
             if imported_into == library.file_key and photo_id is not None:
                 imported[photo_id] = (taken_at, kind)
             continue
+        if not (status == gather.DUPLICATE and in_library is None) and source.only in (None, kind):
+            set_aside["library"] += in_library is not None
+            set_aside["dates"] += bool(out)
         if (status == gather.DUPLICATE and in_library is None) \
                 or SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
                 or (aside == "dates" and not out) or (aside == "near" and stack is None) \
@@ -598,7 +605,7 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
     return dict(reply, total=len(items), ids=[each[3] for each in listed], complete=len(listed) == len(items),
                 videos=sorted(each[3] for each in items if each[5] == store.VIDEO), of=of,
                 months=store.month_runs([(each[3], (each[4] or "")[:7]) for each in dated[:cap]]),
-                undated=len(listed) - min(len(dated), len(listed)))
+                undated=len(listed) - min(len(dated), len(listed)), set_aside=set_aside)
 
 
 def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None):

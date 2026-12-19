@@ -4,7 +4,12 @@
  * "New gathering" heading and no select-all box, and an index the status poll hears ending while it is open asks the
  * library for nothing (no "Could not refresh the view: A gathering source needs a value."); leaving it for a library view
  * brings the navigator and the box back. From anchors To, on the Name step and in Change dates: To's earliest day is From's,
- * and To takes From's day when it has none or an earlier one, so its picker opens at From's month. Every name is fictional.
+ * and To takes From's day when it has none or an earlier one, so its picker opens at From's month. A gathering opened while
+ * a source fetches (DECISIONS 2026-12-19, "A GATHERING'S FILTER IS ONE TITLED DROPDOWN IN A STRIP ABOVE THE PHOTOS") has one
+ * strip under its header box and above its photos: Showing (one choice), the count of what it shows with the candidate
+ * set aside outside the dates named (as the live gathering's 16 shown, 1 outside the dates), and the fetch's line, there on
+ * Approve as on Select. Choices made fast: the last wins, no grid of an earlier one; a reload keeps the choice; a folder's
+ * view after it has the navigator back and no strip. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -30,18 +35,35 @@ const gathering = (id, counts = {}, extra = {}) => ({
 });
 
 /** The TagPup page on gathering 3, `held` what its head reads; `ids(url)` what its view's ids answer. */
-async function openGathering(t, { held, ids, search = "?view=gathering&value=3" }) {
+async function openGathering(t, { held, ids, search = "?view=gathering&value=3", accounts = [] }) {
   const ctx = await loadViewPage(t, { search, onIds: (url) => ids(url), onCards: (asked) => ({ cards: asked.map((each) => cardOf(each)) }) });
   ctx.g = { held };
   ctx.server.first("/api/gather/one", () => ({ success: true, gathering: ctx.g.held, fetching: false }))
     .first(/\/api\/drop$/, { success: true, links: [] })
-    .first("/api/connected", { success: true, accounts: [], said: null, can_return: true, no_address: "" });
+    .first("/api/connected", { success: true, accounts, said: null, can_return: true, no_address: "" });
   ctx.el = (id) => ctx.document.getElementById(id);
   await ctx.settle(100);
   await ctx.module("gathering-head.js").readHead();
   await ctx.settle(100);
   return ctx;
 }
+
+/** Gathering 4's view as the server answers it: 17 candidates, the 17th taken outside the dates and so set aside; the
+ * undecided all but the kept first; two rejected among them; anything else of the library three photos. */
+const CANDIDATES = Array.from({ length: 17 }, (_, n) => -(n + 1));
+function gatheringIds(url) {
+  if (!url.includes("kind=gathering")) return { source: {}, total: 3, ids: [11, 12, 13], videos: [], complete: true, of: 3 };
+  const query = new URL(url, "http://localhost:8090").searchParams;
+  const show = query.get("show") || "all";
+  const aside = query.get("aside") || "";
+  const ids = aside === "dates" ? [-17] : aside ? [] : { all: CANDIDATES.slice(0, 16), undecided: CANDIDATES.slice(1, 16),
+    kept: [-1], rejected: [-2, -3] }[show];
+  return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0,
+    set_aside: { library: 0, dates: 1 } };
+}
+const FETCHING = gathering(4, { pending: 16, approved: 1 }, { added: [{ source: "onedrive", account_id: 7, folder: "", folder_name: "",
+  state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z" }] });
+const MICROSOFT = [{ id: 7, service: "microsoft", account_name: "wren.ashby@example.org", for_name: null, status: "connected" }];
 
 /** `input` given `value` as typed. */
 const typeInto = (ctx, input, value) => {
@@ -108,5 +130,65 @@ describe("the gathering page's layout", () => {
     await head.settle(60);
     assert.deepEqual(seen, [["2026-06-14", "2026-06-15", "2026-06-14"], ["2026-06-18", "2026-06-18", "2026-06-18"]],
       "Change dates' To is anchored to its From the same way");
+  });
+
+  test("the filter strip: Showing above the photos, what it shows counted, the fetch's line on every step", async (t) => {
+    const ctx = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4", accounts: MICROSOFT });
+    ctx.server.first("/api/gather/sources/count", { success: true, count: 46 })
+      .first("/api/gather/fetch", { success: true, fetching: true });   // the fetch goes on while the owner looks
+    const strip = ctx.el("gather-strip");
+    const grid = ctx.el("thumbnails-grid");
+    assert.ok(!strip.classList.contains("hidden"), "a gathering made has its filter strip");
+    assert.ok(!ctx.el("folder-view-top").contains(strip) && strip.nextElementSibling === grid, "under the header box, above the photos");
+    assert.ok(strip.contains(ctx.el("gather-showing-menu")) && strip.contains(ctx.el("gather-select-said")), "Showing and the fetch's line are in it");
+    assert.equal(ctx.el("btn-gather-showing").textContent.replace(/\s+/g, " ").trim(), "Showing: All \u25BE");
+    assert.equal(ctx.el("gather-strip-count").textContent, "16 shown, 1 outside the dates", "the shown ones, the one set aside named");
+    assert.equal(ctx.el("library-strip-total").textContent, "", "no second count beside the heading");
+    // A source pressed on Select: its line stays in sight on Approve.
+    click(ctx.window, ctx.el("btn-gather-add"));
+    await ctx.settle(100);
+    click(ctx.window, [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Bring in 46"));
+    await ctx.settle(60);
+    click(ctx.window, ctx.el("btn-gather-step-approve"));
+    await ctx.settle(60);
+    assert.ok(ctx.el("gather-select").classList.contains("hidden"), "on Approve");
+    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from OneDrive/, "the fetch's line on Approve too");
+    // One choice: its items, and a choice reopening the gathering showing that part.
+    const choose = (selector) => {
+      click(ctx.window, ctx.el("btn-gather-showing"));
+      click(ctx.window, ctx.document.querySelector(`#gather-showing-menu ${selector}`));
+    };
+    assert.deepEqual([...ctx.document.querySelectorAll("#gather-showing-menu [role=menuitemradio]")].map((item) => item.textContent),
+      ["All", "Undecided", "Kept", "Rejected", "Already in the library", "Outside the dates", "Near matches to check"]);
+    choose('[data-show="undecided"]');
+    await ctx.settle(100);
+    assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=4&order=taken&show=undecided$/);
+    assert.equal(ctx.el("gather-strip-count").textContent, "15 shown, 1 outside the dates");
+    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from OneDrive/, "the line stays through a choice");
+    // Rapid choices, their reads answered late: the last wins, no grid of an earlier one.
+    ctx.hold.ids = true;
+    choose('[data-show="kept"]');
+    choose('[data-aside="dates"]');
+    choose('[data-show="rejected"]');
+    await ctx.settle(20);
+    ctx.hold.ids = false;
+    await ctx.release("ids");
+    await ctx.settle(200);
+    assert.deepEqual(ctx.state.library.ids, [-2, -3], "the last choice's photos");
+    assert.equal(ctx.el("gather-showing-current").textContent, "Rejected");
+    assert.equal(ctx.el("gather-strip-count").textContent, "2 shown, 1 outside the dates");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=4&show=rejected");
+    choose('[data-aside="dates"]');
+    await ctx.settle(100);
+    assert.equal(ctx.window.location.search, "?view=gathering&value=4&aside=dates", "a Set aside keeps no Show beside it");
+    assert.equal(ctx.el("gather-strip-count").textContent, "1 shown", "what it shows is the one set aside");
+    // A folder's view after it: the navigator back, no strip, its count beside its heading.
+    await ctx.popTo("?view=year&value=2026");
+    assert.ok(strip.classList.contains("hidden") && !ctx.document.body.classList.contains("gathering-open"));
+    assert.equal(ctx.el("library-strip-total").textContent, "3 photos");
+
+    const reloaded = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4&aside=dates" });
+    assert.equal(reloaded.el("gather-showing-current").textContent, "Outside the dates", "a reload keeps the choice");
+    assert.equal(reloaded.document.querySelector('#gather-showing-menu [data-aside="dates"]').getAttribute("aria-checked"), "true");
   });
 });

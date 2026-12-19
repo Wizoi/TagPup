@@ -50,7 +50,7 @@ describe("naming a new gathering's folder", () => {
     const ctx = await naming(t);
     assert.equal(ctx.el("btn-gather-step-name").getAttribute("aria-current"), "true");
     assert.ok(ctx.el("btn-gather-step-select").disabled && ctx.el("btn-gather-step-approve").disabled);
-    assert.ok(ctx.el("gather-chips").hidden || ctx.el("gather-chips").classList.contains("hidden"), "no chips: nothing to show yet");
+    assert.ok(ctx.el("gather-strip").classList.contains("hidden"), "no filter strip: nothing to show yet");
     assert.deepEqual(ctx.idsAsked, [], "the Name step asks for no ids");
     assert.equal(ctx.server.calls.filter((call) => call.url.includes("/api/gather/")).length, 0);
     assert.deepEqual([...ctx.document.querySelectorAll("#gather-name-inside option")].map((o) => o.value),

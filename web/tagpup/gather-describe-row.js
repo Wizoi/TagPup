@@ -158,7 +158,7 @@ function saveDescribed() {
         });
 }
 
-/** The view changed (gathering-decide.js showGatheringChips): a row of a gathering no longer shown closes, said when typed in. */
+/** The view changed (gathering-decide.js showGatheringFilter): a row of a gathering no longer shown closes, said when typed in. */
 export function describeFollowsView() {
     const open = state.gatherDescribe.open;
     if (!open || open.gathering === state.gatherDecide.id) return;

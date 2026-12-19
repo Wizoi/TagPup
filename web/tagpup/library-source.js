@@ -568,6 +568,7 @@ export function loadLibraryIds(lib, refreshing = false) {
             lib.videos = new Set(body.videos);
             lib.months = Array.isArray(body.months) ? body.months : [];
             lib.undated = Number(body.undated) || 0;
+            lib.setAside = body.set_aside;   // a gathering's: what no Set aside leaves out (library_view.gathering_ids)
             lib.status = lib.ids.length === 0 ? 'empty' : 'ready';
             lib.message = lib.ids.length === 0 ? emptySentence(lib) : '';
             lib.notice = '';
@@ -621,9 +622,24 @@ export function kindsSaid({ photos, videos }) {
  * (filter-menu.js), what the source holds of either kind beside it once it is read: "3 videos (of 1,204)".
  */
 export function viewCountSaid(lib) {
-    const said = lib.media === 'video' && !lib.total ? '0 videos' : kindsSaid(libraryKinds(lib));
     const read = lib.status === 'ready' || lib.status === 'empty';
+    if (lib.kind === 'gathering') return gatheringCountSaid(lib, read);
+    const said = lib.media === 'video' && !lib.total ? '0 videos' : kindsSaid(libraryKinds(lib));
     return lib.media !== DEFAULT_MEDIA && read ? `${said} (of ${lib.of.toLocaleString()})` : said;
+}
+
+/**
+ * A gathering's count, in its filter strip: what its grid shows (its candidates are no photos of the library), and with no
+ * Set aside chosen what that leaves out, as the server counted it (gathering_ids `set_aside`): "16 shown, 1 outside the
+ * dates", so it is not read against the head's "17 new" (status counts) as one number.
+ */
+function gatheringCountSaid(lib, read) {
+    let said = `${lib.total.toLocaleString()} shown`;
+    if (lib.media !== DEFAULT_MEDIA && read) said += ` (of ${lib.of.toLocaleString()})`;
+    const aside = (!lib.aside && lib.setAside) || {};
+    if (aside.dates) said += `, ${aside.dates.toLocaleString()} outside the dates`;
+    if (aside.library) said += `, ${aside.library.toLocaleString()} already in the library`;
+    return said;
 }
 
 // ---- The grid's source ----------------------------------------------------------------

@@ -250,7 +250,7 @@ export function openCompare(hooks, stack = null) {
     }, err => hooks.said(failureSaid(err, 'The near matches could not be read: nothing was changed.'), { problem: true }));
 }
 
-/** The view changed (gathering-decide.js showGatheringChips): the overlay of a gathering no longer shown closes. */
+/** The view changed (gathering-decide.js showGatheringFilter): the overlay of a gathering no longer shown closes. */
 export function compareFollowsView() {
     if (state.gatherCompare.gathering !== state.gatherDecide.id) closeCompare();
 }
