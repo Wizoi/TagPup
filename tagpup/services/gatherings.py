@@ -199,8 +199,9 @@ def redate(library, data_folder, gathering_id, window_start, window_end, zone):
     as create checks them (_window_checked), written in one write of the gather file (gather.redate) and nothing else:
     whether a candidate is outside the dates is read against the window as it is now (gather._OUT_OF_WINDOW), so a
     narrowing deletes nothing (those outside it sit behind Set aside's "outside the dates", a kept one still kept, no
-    held file let go) and a widening fetches nothing until a source is looked in again; a fetch running keeps the window
-    and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
+    held file let go); after a widening a fetch skips a source walked to its end and resumes a stopped one with the new
+    window for the rest of its listing (gather_fetch._Run), and a source started over (sources/add) walks the new dates
+    from its start; a fetch running keeps the window and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
     dates already), "gathering": its shown dict, "inside", "outside": how many of its candidates are taken inside and
     outside the dates now, counted in that write (gather.window_counts)}. NotFound for none or another library's;
     Refused for an ended one, said as finished or cancelled (open_row)."""
