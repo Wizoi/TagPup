@@ -637,6 +637,7 @@ class TheEventFolderRenamedOutsideTheApp(fetched.AGathering):
         with stopped_indexing():
             self.check(self.client.post("/harbour/api/folder/index-start", base_url=LOCAL, headers=SIGNED,
                                         json={"folder_path": away}))
+            self.runtime.index_queues.of(self.vl.library).wait()   # its index ended, as the owner waits for it
         pointed = self.post("folder", id=self.gathering, folder=away)
         self.assertEqual((1, paths.stored(away), "Harbour Day (old)"),
                          (pointed["changed"], pointed["gathering"]["folder"], pointed["gathering"]["folder_name"]))
