@@ -682,26 +682,41 @@ def let_go_of_ended(data_folder, gathering_id):
     return removed, size
 
 
-def describe(library, data_folder, gathering_id, candidate_id, tags, title, caption):
+#: A field of describe its caller leaves out (absent from the request): the candidate keeps it as it is.
+UNCHANGED = object()
+#: The fields describe takes, the request's keys (store.DESCRIBED).
+DESCRIBED = store.DESCRIBED
+
+
+def describe(library, data_folder, gathering_id, candidate_id, tags=UNCHANGED, title=UNCHANGED, caption=UNCHANGED):
     """Give the candidate `candidate_id` the owner's `tags` (full tag paths), `title` and `caption`, each checked as the
-    import checks them (validation). A Result: `changed` 0 or 1; nothing changed, said, for one neither pending nor
-    approved and not yet copied or placed by its import (store.describe)."""
+    import checks them (validation); one left UNCHANGED is left as the candidate holds it, so a page sends only the fields
+    it edits and never another page's as it last read them. A Result: `changed` 0 or 1; nothing changed, said, for one
+    describe no longer takes (store.describe)."""
     if not isinstance(candidate_id, int) or isinstance(candidate_id, bool):
         raise Refused("Name the candidate by its id.")
-    if not isinstance(tags, list) or not all(isinstance(each, str) for each in tags):
-        raise Refused("A candidate's tags are a list of full tag paths.")
-    tags = list(dict.fromkeys(each.strip() for each in tags if each.strip()))
-    title, caption = (validation.trim(each) if isinstance(each, str) else "" for each in (title, caption))
-    problem = (validation.first_problem("tag", tags) or (validation.problem("title", title) if title else None)
-               or (validation.problem("caption", caption) if caption else None))
+    fields, problem = {}, None
+    if tags is not UNCHANGED:
+        if not isinstance(tags, list) or not all(isinstance(each, str) for each in tags):
+            raise Refused("A candidate's tags are a list of full tag paths.")
+        tags = list(dict.fromkeys(each.strip() for each in tags if each.strip()))
+        problem = validation.first_problem("tag", tags)
+        fields["tags"] = json.dumps(tags) if tags else None
+    for name, value in (("title", title), ("caption", caption)):
+        if value is UNCHANGED:
+            continue
+        value = validation.trim(value) if isinstance(value, str) else ""
+        problem = problem or (validation.problem(name, value) if value else None)
+        fields[name] = value or None
+    if not fields:
+        raise Refused("Name what to change: the candidate's tags, title or caption.")
     if problem:
         raise Refused(problem)
     result = Result(attempted=1)
 
     def work(conn):
         open_row(conn, library, gathering_id)
-        return store.describe(conn, gathering_id, candidate_id, json.dumps(tags) if tags else None, title or None,
-                              caption or None)
+        return store.describe(conn, gathering_id, candidate_id, fields)
     result.changed = gather.write(gather.file_in(data_folder), work)
     if not result.changed:
         result.skip("candidate %d" % candidate_id, NOT_PENDING)

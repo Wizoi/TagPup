@@ -151,7 +151,7 @@ def gather_describe():
     def described():
         body = _body()
         result = gatherings.describe(state.require(), _data(), _int(body.get("id")), _int(body.get("candidate")),
-                                     body.get("tags"), body.get("title"), body.get("caption"))
+                                     **{name: body[name] for name in gatherings.DESCRIBED if name in body})
         return {"changed": result.changed, "skipped": result.skipped}
     return _answered(described)
 
