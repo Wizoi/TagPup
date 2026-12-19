@@ -77,6 +77,7 @@ function readSpan(form, folder) {
         const last = dayOf(taken.max) || first;
         form.parts.from.value = first;
         form.parts.to.value = last;
+        form.parts.anchor();
         const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
         say(form, days > SPAN_CHECKED_DAYS ? `This folder's photos span ${days.toLocaleString()} days: check From and To.` : '');
     }, (err) => {
@@ -154,10 +155,34 @@ function drawChoice(form) {
             : 'A backfill is saved into folders from its suggested folders. Give the whole stretch it covers.';
 }
 
-const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
+/** The words `label` around `input`: a field of the Name step and of Change dates (gathering-head.js). */
+export const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
+
+/** To anchored to From: no day before From's, and From's day when it has none or an earlier one, so its picker opens at
+ * From's month (the owner, 2026-12-19). */
+function anchorTo(from, to) {
+    to.min = from.value;
+    if (from.value && (!to.value || to.value < from.value)) to.value = from.value;
+}
+
+/**
+ * The one From and To of a gathering's days ("YYYY-MM-DD"), the Name step's and Change dates' (gathering-head.js): two date
+ * inputs, To anchored to From as From is typed; `anchor` anchors it again after both were filled by the page.
+ */
+export function datePair({ first = '', last = '', className = '' } = {}) {
+    const day = (label, value) => buildElement('input', { className, attrs: { type: 'date', 'aria-label': label, ...(value ? { value } : {}) } });
+    const from = day('From', first);
+    const to = day('To', last);
+    const anchor = () => anchorTo(from, to);
+    from.addEventListener('input', anchor);
+    from.addEventListener('change', anchor);
+    anchor();
+    return { from, to, anchor };
+}
 
 function drawForm(form, folder = '') {
     const input = attrs => buildElement('input', { className: 'gather-name-input', attrs });
+    const days = datePair({ className: 'gather-name-input' });
     const keep = { shown: () => shown(form), said: text => say(form, text, true) };
     forgetFolders();   // a folder made or added since the last step is offered
     const inside = folderField({ listId: 'gather-name-inside', label: 'Inside', place: true, ...keep });
@@ -167,7 +192,7 @@ function drawForm(form, folder = '') {
     const parts = {
         how, inside: inside.input, have: have.input,
         name: input({ type: 'text', 'aria-label': 'Folder name', placeholder: '2026-12-13 Winter Concert' }),
-        from: input({ type: 'date', 'aria-label': 'From' }), to: input({ type: 'date', 'aria-label': 'To' }),
+        from: days.from, to: days.to, anchor: days.anchor,
         zone: input({ type: 'text', list: 'gather-name-zones', value: browserZone(), 'aria-label': 'Time zone' }),
         note: buildElement('p', { className: 'gather-muted' }),
         status: buildElement('p', { className: 'gather-select-said', attrs: { role: 'status' } }),

@@ -26,6 +26,7 @@ import { idsRequest } from './library-source.js';
 import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
 import { drawSave, saveWith, toggleSuggestions } from './gathering-save.js';
+import { datePair, field } from './gathering-name.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -140,14 +141,11 @@ function keepAll(g) {
     }, err => said(failureSaid(err, 'The undecided ones could not be read: nothing was kept.'), true));
 }
 
-/** The words of the dialog's field `label` around `input`. */
-const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
-
 /** Change dates...: From, To and a Time zone, sent once; what falls outside is said, and that nothing is deleted. */
 function changeDates(g) {
     const zone = g.zone || browserZone();
-    const from = buildElement('input', { attrs: { type: 'date', value: wallOf(Date.parse(g.window_start), zone).slice(0, 10) } });
-    const to = buildElement('input', { attrs: { type: 'date', value: wallOf(Date.parse(g.window_end), zone).slice(0, 10) } });
+    const { from, to } = datePair({ first: wallOf(Date.parse(g.window_start), zone).slice(0, 10),
+        last: wallOf(Date.parse(g.window_end), zone).slice(0, 10) });
     const zoneInput = buildElement('input', { attrs: { type: 'text', value: zone, list: 'gather-dates-zones', 'aria-label': 'Time zone' } });
     const zones = buildElement('datalist', { attrs: { id: 'gather-dates-zones' } },
         Intl.supportedValuesOf('timeZone').map(each => buildElement('option', { attrs: { value: each } })));
