@@ -3,7 +3,7 @@
  * decision mark in a corner -- kept a green check, rejected a red x and the card dimmed, undecided an empty ring -- and what
  * it says on hover (who sent it, from where, when taken, its size); a photo the folder holds already greyed and marked In
  * folder. The status drawn is the server's (the card's `status`), or the one pressed and not answered yet, marked saving
- * (common/gather-decide.js `wanted`). A pending or kept candidate's card carries a pencil that opens its title and caption
+ * (common/gather-decide.js `wanted`). A card the server says may be described (`describable`) carries a pencil that opens its title and caption
  * (gather-describe-row.js), and one in a near-match stack a mark that compares it with its pair (gather-compare.js). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
@@ -56,8 +56,8 @@ function cardButton(className, label, glyph, does) {
 
 /**
  * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
- * `press()`) and hover, `wanted` the status pressed and not answered or undefined, and, while it is pending or kept, the
- * pencil of its title and caption (`describe()`), and in a near-match stack its Near match mark (`compare()`); a folder
+ * `press()`) and hover, `wanted` the status pressed and not answered or undefined, and, while the server would take it
+ * (the card's `describable`, gather_review's one rule), the pencil of its title and caption (`describe()`), and in a near-match stack its Near match mark (`compare()`); a folder
  * photo's In folder mark.
  */
 export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe, compare }) {
@@ -73,7 +73,7 @@ export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, d
         press();
     });
     wrapper.appendChild(mark);
-    if (photo.status === 'pending' || photo.status === 'approved') {
+    if (photo.describable) {
         wrapper.appendChild(cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
     }
     if (photo.stack !== null && photo.stack !== undefined) {

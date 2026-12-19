@@ -269,7 +269,7 @@ export const state = {
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
     gatherHead: { shown: null, problem: '', asked: 0, out: '' },
     // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
-    // name, title, caption, tags } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
+    // name, title, caption } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
     gatherDescribe: { open: null, saving: false, parts: null },
     // The compare overlay of a gathering's near matches (gather-compare.js): `gathering` the one it is of, `pairs` its stacks
     // ({ stack, members: cards }, the larger first), `at` the pair shown, `focus` its frame chosen, `asked` the read whose

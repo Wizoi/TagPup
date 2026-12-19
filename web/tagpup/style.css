@@ -1781,7 +1781,11 @@ button.detail-value.clickable {
     opacity: 0;
 }
 .thumbnail-card:hover .gather-describe-pencil, .gather-describe-pencil:focus-visible { opacity: 1; }
+/* Kept at the foot of the grid's scroller while open, so a pencil near the top leaves its card in sight. */
 .gather-describe-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
     display: flex;
     align-items: flex-start;
     gap: 16px;
