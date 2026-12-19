@@ -272,10 +272,11 @@ def open_row(conn, library, gathering_id):
     return row
 
 
-def one(library, data_folder, gathering_id, held=lambda gathering_id: frozenset()):
+def one(library, data_folder, gathering_id, held):
     """The shown dict of the gathering with its `contributors` and `added` sources, those in `held(gathering_id)` (the
     keys of the sources whose fetch runs or waits: tagpup.jobs.gather_fetch.Fetcher.held, asked before and after the
-    read, so a run begun or ended during it is not missed) shown fetching (_source_shown)."""
+    read, so a run begun or ended during it is not missed) shown fetching (_source_shown). `held` has no default: a
+    caller that named no runs would show a source under way as stopped, CUT_OFF."""
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
     before = held(gathering_id)

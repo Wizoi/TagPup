@@ -70,6 +70,8 @@ class LookingInOnOneSourceWhileAnotherRuns(AHeldRun):
         self.assertTrue(self.inside.wait(30))
         self.assertEqual(({"google_picker": ("waiting", None), "onedrive": ("fetching", None)}, True), self.shown())
         self.assertEqual([], self.services.sessions, "Google was not asked: its source was not pressed")
+        with self.assertRaises(TypeError, msg="a reader that names no runs would say OneDrive stopped part way"):
+            gatherings.one(self.vl.library, self.home.data, self.gathering)
 
         self.fetch_source("google_picker", self.google)   # Look in on Google, twice, while OneDrive runs
         self.fetch_source("google_picker", self.google)
