@@ -1590,18 +1590,28 @@ button.detail-value.clickable {
     border: 1px solid var(--line-soft);
 }
 
-.thumbnail-img-wrapper img {
+/* The card's picture, the wrapper's own img: never an img a mark holds (a candidate's source logo, decision-mark.js). */
+.thumbnail-img-wrapper > img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
 }
 
+/* A card's marks (card-corners.js, the one table of which corner each takes): the four corners of its picture, each laying
+   its marks out from the corner along the picture's side, in the table's order. No mark places itself. */
+.card-corner { position: absolute; z-index: 2; display: flex; gap: 4px; }
+.corner-top-left { top: 6px; left: 6px; flex-direction: column; align-items: flex-start; }
+.corner-top-right { top: 6px; right: 6px; flex-direction: column; align-items: flex-end; }
+.corner-bottom-left { bottom: 6px; left: 6px; flex-direction: column-reverse; align-items: flex-start; }
+.corner-bottom-right { bottom: 6px; right: 6px; flex-direction: column-reverse; align-items: flex-end; }
+/* A lower left corner holding two marks (a clip's play mark above a folder photo's In folder or a candidate's decision)
+   reaches into the lower right's second row, where a folder clip changed on disk has its badge: there the lower right's
+   marks keep to the picture's width less the play mark's room (its 24px, the corners' insets, a gap), so on a narrow card
+   (S, a phone) "changed on disk" wraps beside the play mark, never over it. A wider card is untouched. */
+.thumbnail-img-wrapper:has(> .corner-bottom-left > :nth-child(2)) > .corner-bottom-right { max-width: calc(100% - 39px); }
+
 .thumbnail-checkbox-container {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    z-index: 2;
     background: var(--scrim);
     border-radius: var(--radius);
     padding: 2px;
@@ -1651,27 +1661,19 @@ button.detail-value.clickable {
     background: var(--text-muted);
 }
 
-/* A video's card (grid.js): the AI badge's look, at the other corner. */
+/* A video's card (grid.js). */
 .thumbnail-play-mark {
-    position: absolute;
-    bottom: 8px;
-    left: 8px;
     background-color: var(--accent);
     color: var(--on-accent);
     padding: 2px 6px;
     border-radius: var(--radius);
     font-size: 10px;
     font-weight: bold;
-    z-index: 2;
     pointer-events: none;
 }
 
-/* A library card's heart (favorite.js): at the picture's lower right, shown when hearted and on hover or focus when not. */
+/* A library card's heart (favorite.js): shown when hearted and on hover or focus when not. */
 .thumbnail-heart {
-    position: absolute;
-    bottom: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1706,13 +1708,9 @@ button.detail-value.clickable {
 
 /* A card's face mark (face-mark.js): a small people icon at the picture's upper right when every face is named, dotted when
    one still waits for a name. In place of the "AI" badge, which read as a picture made by AI (owner 2026-12-16). */
-/* A gathering's cards (decision-mark.js): the decision in the picture's lower left corner, a rejected card dimmed, a
-   photo the folder holds already greyed and marked In folder. */
+/* A gathering's cards (decision-mark.js): the decision, a rejected card dimmed, a photo the folder holds already greyed and
+   marked In folder. */
 .decision-mark {
-    position: absolute;
-    bottom: 6px;
-    left: 6px;
-    z-index: 2;
     width: 24px;
     height: 24px;
     padding: 0;
@@ -1727,13 +1725,9 @@ button.detail-value.clickable {
 .decision-mark.decision-approved { background: var(--ok); border-color: var(--ok); color: var(--bg-primary); }
 .decision-mark.decision-rejected { background: var(--danger); border-color: var(--danger); color: var(--bg-primary); }
 .decision-mark.saving { opacity: 0.6; border-style: dashed; }
-.thumbnail-card.decided-rejected .thumbnail-img-wrapper img { opacity: 0.4; }
-.thumbnail-card.in-folder .thumbnail-img-wrapper img { filter: grayscale(1); opacity: 0.6; }
+.thumbnail-card.decided-rejected .thumbnail-img-wrapper > img { opacity: 0.4; }
+.thumbnail-card.in-folder .thumbnail-img-wrapper > img { filter: grayscale(1); opacity: 0.6; }
 .in-folder-mark {
-    position: absolute;
-    bottom: 6px;
-    left: 6px;
-    z-index: 2;
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     background: var(--scrim);
@@ -1769,7 +1763,8 @@ button.detail-value.clickable {
 .gather-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); }
 .gather-card-top { display: flex; align-items: center; gap: 12px; }
 .gather-card-logo { width: 40px; height: 40px; flex: none; }
-.gather-card-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
+/* A gather card's glyph in its frame: a Select step's source card's and a candidate's guest link (decision-mark.js sourceLogo). */
+.gather-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
 .gather-card-name { font-weight: var(--weight-strong); }
 .gather-card-account { margin: 0; font-size: var(--text-small); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .gather-card-line { color: var(--text-muted); font-size: var(--text-caption); }
@@ -1805,10 +1800,6 @@ button.detail-value.clickable {
 /* A candidate's pencil (decision-mark.js), shown on hover or focus, and its title and caption row under the grid
    (gather-describe-row.js). */
 .gather-describe-pencil {
-    position: absolute;
-    bottom: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     padding: 4px;
     border: none;
@@ -1839,12 +1830,48 @@ button.detail-value.clickable {
 .gather-describe-field { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 0.85rem; }
 .gather-describe-note { color: var(--danger); font-size: 0.85rem; }
 .gather-describe-acts { display: flex; gap: 6px; align-self: flex-end; }
+/* A candidate's source (decision-mark.js): its logo and the (i) of its details, and the details beside the (i), fixed, placed
+   by common/popup-place.js. */
+.gather-source {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 2px 2px 4px;
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+}
+.gather-source-logo { display: block; width: 16px; height: 16px; flex: none; }
+.gather-source-logo.gather-glyph { display: inline-flex; font-size: 12px; }
+.gather-info {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--on-scrim);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--on-scrim);
+    font: italic 600 11px/1 Georgia, serif;
+    cursor: pointer;
+}
+.gather-info[aria-expanded="true"] { background: var(--on-scrim); color: var(--scrim); }
+.candidate-info {
+    position: fixed;
+    z-index: 900;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 16px));
+    overflow-y: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.candidate-info > :first-child { color: var(--text-primary); font-weight: 600; }
 /* A stacked candidate's Near match mark (decision-mark.js) and the compare overlay (gather-compare.js). */
 .gather-near-mark {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    z-index: 2;
     padding: 2px 8px;
     border: none;
     border-radius: var(--radius-pill);
@@ -1874,17 +1901,13 @@ button.detail-value.clickable {
 .gather-compare-one.decision-rejected img { opacity: 0.4; }
 .gather-compare-picture { position: relative; display: flex; justify-content: center; background: var(--bg-primary); min-height: 240px; }
 .gather-compare-picture img { max-width: 100%; max-height: 56vh; object-fit: contain; }
-.gather-compare-picture .decision-mark { top: 10px; right: 10px; bottom: auto; left: auto; width: 32px; height: 32px; pointer-events: none; }
+.gather-compare-picture .decision-mark { position: absolute; z-index: 2; top: 10px; right: 10px; width: 32px; height: 32px; pointer-events: none; }
 .gather-compare-suggested { position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 12px; }
 .gather-compare-name { margin-top: 6px; font-weight: 600; overflow-wrap: anywhere; }
 .gather-compare-field { display: flex; justify-content: space-between; color: var(--accent-text); font-size: 0.85rem; }
 .gather-compare-status { color: var(--text-secondary); font-size: 0.85rem; }
 
 .thumbnail-face-mark {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     padding: 3px;
     border-radius: var(--radius-pill);
@@ -3228,9 +3251,6 @@ button.detail-value.clickable {
 
 /* A card whose file is not as the library says, and a photo whose file is gone. */
 .thumbnail-stale {
-    position: absolute;
-    right: 6px;
-    bottom: 6px;
     padding: 1px 6px;
     border-radius: var(--radius);
     background: var(--accent);
@@ -3249,7 +3269,7 @@ button.detail-value.clickable {
     opacity: 0.6;
 }
 
-.thumbnail-img-wrapper img.failed {
+.thumbnail-img-wrapper > img.failed {
     visibility: hidden;
 }
 

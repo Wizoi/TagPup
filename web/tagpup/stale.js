@@ -19,6 +19,7 @@
 // clip is deleted as a photo is (recycle_bin, up to its MOST_CLIP_BYTES, a larger one for good once confirmed), and the
 // button is inert only while the file is missing.
 import { buildElement } from './common/dom.js';
+import { placeMark } from './card-corners.js';
 import { state } from './state.js';
 import { mainImage, photoMissingNote } from './elements.js';
 import { staleText } from './library-source.js';
@@ -33,7 +34,7 @@ export function markStale(card, photo) {
     if (!text) return;
     const wrapper = card.querySelector('.thumbnail-img-wrapper');
     if (!wrapper) return;
-    wrapper.appendChild(buildElement('span', {
+    placeMark(wrapper, buildElement('span', {
         className: 'thumbnail-stale', text,
         title: photo.stale === 'missing'
             ? 'The library holds this photo but its file is not where the library says it is. It is shown as the library holds it, and cannot be edited.'

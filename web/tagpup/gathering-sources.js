@@ -9,6 +9,7 @@ import { api, failureSaid, libraryIn } from './common/api.js';
 import { madeLibraryAddress } from './common/library.js';
 import { connectedRead } from './common/connected-back.js';
 import { buildElement } from './common/dom.js';
+import { sourceLogo } from './decision-mark.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
@@ -89,10 +90,9 @@ export function cardButton(text, onClick, { primary = false, disabled = false } 
     return made;
 }
 
-/** A card: its logo (its service's image file under common/icons/, or an icon element), its name, its state line, then `body`. */
-export function sourceCard(kind, logo, name, line, body, good = false) {
-    const mark = typeof logo === 'string' ? buildElement('img', { className: 'gather-card-logo', attrs: { src: `common/icons/${logo}`, alt: '' } })
-        : buildElement('span', { className: 'gather-card-logo gather-card-glyph' }, [logo]);
+/** A card: the logo of its `source` (common/gather-decide.js SOURCE_SAID, its candidates' too), its name, its state line, then `body`. */
+export function sourceCard(kind, source, name, line, body, good = false) {
+    const mark = sourceLogo(source, 'gather-card-logo');
     return buildElement('section', { className: `gather-card gather-card-${kind}`, attrs: { 'aria-label': name } }, [
         buildElement('div', { className: 'gather-card-top' }, [mark, buildElement('div', {}, [
             buildElement('div', { className: 'gather-card-name', text: name }),

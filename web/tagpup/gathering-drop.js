@@ -14,7 +14,6 @@
 import { failureSaid } from './common/api.js';
 import { askOwner, askYes } from './common/dialog.js';
 import { buildElement } from './common/dom.js';
-import { icon } from './common/icons.js';
 import { qrSvg } from './common/qr.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
@@ -131,5 +130,5 @@ export function dropCard(g) {
         body.push(buildElement('p', { className: 'gather-card-text', text: 'Guests open a link, type a passcode and their name, and send their photos and videos. What comes after its days still arrives, marked late, until you close it.' }),
             daysChoice(), buildElement('div', { className: 'gather-card-buttons' }, [cardButton(link ? 'Make a new link' : 'Make a guest link', () => makeLink(g), { primary: true, disabled: out })]));
     }
-    return sourceCard('drop', icon('link'), 'Guest drop link', dropLine(link), body, Boolean(link && link.live));
+    return sourceCard('drop', 'drop', 'Guest drop link', dropLine(link), body, Boolean(link && link.live));
 }

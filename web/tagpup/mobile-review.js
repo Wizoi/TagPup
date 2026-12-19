@@ -128,7 +128,7 @@ function cardOf(candidate) {
     return [
         candidatePicture(candidate),
         buildElement('b', { className: 'review-name', text: candidate.original_name }),
-        buildElement('span', { className: 'review-who', text: `Sent by ${candidate.contributor}, from ${SOURCE_SAID[candidate.source] || candidate.source}` }),
+        buildElement('span', { className: 'review-who', text: `Sent by ${candidate.contributor}, from ${SOURCE_SAID[candidate.source].name}` }),
         buildElement('span', { text: takenSaid(candidate) }),
         buildElement('span', { text: size }),
         buildElement('span', { className: 'review-marks' }, marks),

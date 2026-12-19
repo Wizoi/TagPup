@@ -412,6 +412,19 @@ SCENARIOS = {
             "the details panel, under their buttons; the window narrowed or the grid scrolled while one is open, it "
             "follows; the two opened and closed fast, the open one beside its own button; a library view's Sort by and "
             "Actions open as they did."),
+    "V70": ("views", "The owner reads where a gathering's candidate came from on its card in the TagPup grid: its source's "
+            "logo (Google Photos, OneDrive, the guest link) in a corner of its own and an (i) opening its details in the "
+            "page (who sent it, from where, taken, size, decision), whole on screen by the window's edge and at a phone's "
+            "width; presses fast on several cards' (i) leave one open, the same (i), a press outside or Escape closes it, "
+            "never opening or deciding the candidate; K, X and U while it is open decide nothing and close it; Enter on "
+            "another card opens it over them and puts them away, so one Escape closes it; a card drawn again keeps it, the "
+            "view left takes it away."),
+    "V73": ("views", "The owner approves a gathering in TagPup's grid in a real browser, on the desktop and on a phone that "
+            "chose the desktop page: no two marks of one card lie one over the other at each card size (S, M, L), each "
+            "within its picture (the select box, Near match, the source's logo and its (i), the decision, a clip's play "
+            "mark, the pencil; the folder's own clip changed on disk: In folder, its heart, \"changed on disk\"); the play "
+            "mark and Near match show; the (i) of the card by the right edge opens its details whole on "
+            "screen, two (i) pressed in quick succession leave the last one's open, Escape or a press outside puts them away."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -841,6 +854,8 @@ _SCENARIO_FILES = {
     "V67": "scenario-picking-from-two-google-accounts",
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
     "V69": "scenario-a-menu-stays-on-screen",
+    "V70": "scenario-a-candidates-source-and-details",
+    "V73": "test_a_gathering_s_cards_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1087,6 +1102,7 @@ _SIZES = {
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
+        "test_a_gathering_s_cards_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

@@ -4,7 +4,9 @@ The search page refuses, before it asks, a union of more than MAX_MEMBERS source
 an order the server does not know, and leaves out a typed term that says nothing (web/tagpup/library-source.js). Each is a
 copy of a server rule: tagpup.services.library_view, tagpup.store.library_view and tagpup.store.search_index.terms. The
 selection refuses a bulk write of more than batches.MAX_BATCH photos and a request listing more than selection.MAX_LISTED ids
-(web/tagpup/selected.js). This holds the table to the server; tests/frontend/search-page.test.mjs and
+(web/tagpup/selected.js). A gathering's candidate comes from one of gather.SOURCES, whose name and logo the page reads
+from web/common/gather-decide.js SOURCE_SAID (scenario-a-candidates-source-and-details.test.mjs holds its keys to the table),
+so a fourth source fails a test, not every card of its gathering. This holds the table to the server; tests/frontend/search-page.test.mjs and
 library-selection.test.mjs hold the page to the table, so a rule changed on one side fails a test until the other follows.
 """
 import json
@@ -16,7 +18,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tagpup.services import batches, library_view, photos, selection  # noqa: E402
 from tagpup.store import library_view as store  # noqa: E402
-from tagpup.store import search_index  # noqa: E402
+from tagpup.store import gather, search_index  # noqa: E402
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "view_rules.json"), encoding="utf-8") as _file:
     TABLE = json.load(_file)
@@ -36,6 +38,9 @@ class TheTableIsTheServers(unittest.TestCase):
     def test_the_selections_caps(self):
         self.assertEqual(batches.MAX_BATCH, TABLE["max_batch"])
         self.assertEqual(selection.MAX_LISTED, TABLE["max_listed"])
+
+    def test_the_sources_a_gatherings_candidate_comes_from(self):
+        self.assertEqual(list(gather.SOURCES), TABLE["gather_sources"])
 
     def test_a_typed_term_says_something_where_the_server_looks_for_it(self):
         said = [each for each in TABLE["terms"] if each["says_something"]]

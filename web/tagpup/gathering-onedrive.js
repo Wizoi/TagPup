@@ -147,12 +147,12 @@ function accountCard(g, account) {
     for (const past of added.filter(each => each.past)) {
         body.push(buildElement('p', { className: 'gather-muted', text: `Earlier, from ${past.folder_name}: ${broughtLine(past, VERB)}.` }));
     }
-    return sourceCard('onedrive', 'onedrive.svg', name, line, body, Boolean(source && source.state === 'done'));
+    return sourceCard('onedrive', 'onedrive', name, line, body, Boolean(source && source.state === 'done'));
 }
 
 /** A source whose connection was removed (goneSources): the folder it scanned and its result, no verb. */
 function goneCard(source) {
-    return sourceCard('onedrive', 'onedrive.svg', 'OneDrive', folderSaid(source), [goneNote('Microsoft'),
+    return sourceCard('onedrive', 'onedrive', 'OneDrive', folderSaid(source), [goneNote('Microsoft'),
         buildElement('p', { className: 'gather-card-text', text: lineOf(source, null) })], source.state === 'done');
 }
 
@@ -160,12 +160,12 @@ function goneCard(source) {
  * then Connect a OneDrive account. */
 export function driveCards(g) {
     const [mine, unknown] = connectedOf('microsoft');
-    if (!mine) return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', '', unknown)];
+    if (!mine) return [sourceCard('onedrive', 'onedrive', 'OneDrive', '', unknown)];
     const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
     const more = buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]);
     const cards = [...mine.map(account => accountCard(g, account)), ...goneSources(g, 'onedrive', mine).map(goneCard)];
     if (!mine.length) {
-        cards.push(sourceCard('onedrive', 'onedrive.svg', 'OneDrive', 'No account connected', [buildElement('p', {},
+        cards.push(sourceCard('onedrive', 'onedrive', 'OneDrive', 'No account connected', [buildElement('p', {},
             ['No Microsoft account is connected. Connect one here, or in ', toSettings(), '.'])]));
     }
     cards[cards.length - 1].append(more);
