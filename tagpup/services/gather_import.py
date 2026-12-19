@@ -203,32 +203,32 @@ def swept(gather_path, but=()):
     if not names:
         return 0
     unwanted = gather.read(gather_path, lambda cursor: gather_imports.unwanted(cursor, names), [])
-    return _removed(gather_path, unwanted, wait=0)[0]
+    return remove_unwanted(gather_path, unwanted, wait=0)[0]
 
 
 def _released(gather_path, names):
     """Remove the held files `names` that no candidate wants (gather_imports.unwanted), once their reads ended
     (holding.released), in a write transaction that asks it again (the module, Released); then the sweep (swept). The
     number removed."""
-    removed, left = _removed(gather_path, names)
+    removed, left, _size = remove_unwanted(gather_path, names)
     return removed + swept(gather_path, but=left)
 
 
-def _removed(gather_path, names, wait=None):
-    """_released's removal of `names`, their reads waited for `wait` seconds (holding.released): (how many were
-    removed, the names left in holding, said)."""
+def remove_unwanted(gather_path, names, wait=None):
+    """The one removal of held files: those of `names` no candidate wants (release_in, asked in its write), their
+    reads stopped and waited for `wait` seconds first (holding.released, outside the write): (how many were removed,
+    the names left in holding, said in the log, the removed ones' bytes). A release's, a sweep's and an ended
+    gathering's (tagpup.services.gatherings.let_go_of_ended)."""
     if not names:
-        return 0, []
+        return 0, [], 0
     folder = holding_folder(gather_path)
-
-    def work(conn, ended):
-        return release_in(conn, folder, ended)[:2]
     with holding.released(folder, names, wait) as ended:
-        removed, left = gather.write(gather_path, lambda conn: work(conn, ended)) if ended else (0, [])
+        removed, left, size = (gather.write(gather_path, lambda conn: release_in(conn, folder, ended)) if ended
+                               else (0, [], 0))
     left = sorted(set(names) - set(ended)) + left
     if left:
         logger.warning(STILL_READ, len(left))
-    return removed, left
+    return removed, left, size
 
 
 def release_in(conn, folder, held_names):

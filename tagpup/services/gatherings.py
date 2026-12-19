@@ -466,21 +466,15 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
 
 
 def let_go_of_ended(data_folder, gathering_id):
-    """The held files of the ended gathering `gathering_id` that no candidate wants any more (gather_import.release_in,
-    asked in its write) removed, their reads stopped first (holding.released): (files removed, their bytes); (0, 0)
+    """The held files of the ended gathering `gathering_id` that no candidate wants any more removed
+    (gather_import.remove_unwanted, which says in the log what it could not): (files removed, their bytes); (0, 0)
     for an open gathering or none. end's second step, and the fetch job's once the gathering's fetch has stopped
     (tagpup.jobs.gather_fetch). Cut off before it (a server update, a crash), the files are wanted by nothing, so the
     sweep as the server starts removes them (gather_import.swept), as does the next end asked of it."""
     gather_path = gather.file_in(data_folder)
     names = gather.read(gather_path, lambda conn: store.held_names(conn, gathering_id)
                         if store.how_ended(conn, gathering_id) is not None else [], [])
-    if not names:
-        return 0, 0
-    folder = gather_import.holding_folder(gather_path)
-    with holding.released(folder, names) as ended:   # outside the write: it waits for the reads to end
-        if not ended:
-            return 0, 0
-        removed, _left, size = gather.write(gather_path, lambda conn: gather_import.release_in(conn, folder, ended))
+    removed, _left, size = gather_import.remove_unwanted(gather_path, names)
     return removed, size
 
 
