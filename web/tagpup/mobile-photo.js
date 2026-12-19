@@ -23,6 +23,7 @@
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { letGoOfClip } from './common/clips.js';
 import { photoFileUrl, videoRoute } from './common/file-addresses.js';
 import { closeImageZoom, openImageZoom } from './common/image-zoom.js';
 import { folderOf } from './common/paths.js';
@@ -101,9 +102,7 @@ function stopClip() {
     const clip = byId('photo-clip');
     clip.classList.add('hidden');
     if (!clip.getAttribute('src')) return;
-    clip.pause();
-    clip.removeAttribute('src');
-    clip.load();
+    letGoOfClip(clip);
 }
 
 /** No picture and no clip: between a swipe and its card, or a photo that cannot be shown. */

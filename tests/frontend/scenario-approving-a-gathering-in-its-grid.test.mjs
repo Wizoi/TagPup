@@ -4,10 +4,11 @@
  * rejected an x and dimmed, undecided a ring) and says on hover who sent it, from where, when and its size; the folder's own
  * photos are greyed and marked In folder; Showing is in the strip above the photos, and Sort by offers Date Taken alone.
  * A candidate is no photo of the library: its card has no path, no heart, no face mark, asks no /api/photo-file, and opened
- * it is its own picture shown large in the library's zoom, never a tab (DECISIONS 2026-12-19): the arrows step to the shown
+ * it is its own picture shown large in the library's zoom, never a tab (DECISIONS 2026-12-19), a video's clip playing over
+ * its poster (the poster alone, and said, while its playable copy is being made): the arrows step to the shown
  * candidates either side, the folder's photos stepped over and nothing past either end, one decided out of the Show while it
- * is open stepped from its place; Escape, Close or leaving the view put it away; the open photo's zoom is as before -- no
- * negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
+ * is open stepped from its place, a clip stopped as it is stepped from; Escape, Close or leaving the view put it away; the
+ * open photo's zoom is as before -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
  * while candidates are selected, and K, X, U) and a press of a mark are sent in the order pressed, the last press winning and
  * none lost, and the view is read again from the server after: a selection of 30 kept while a fetch adds candidates keeps the
  * 30; a refusal says the server's sentence and shows the cards as the server holds them; a finished gathering's cards are
@@ -317,16 +318,53 @@ describe("approving a gathering in its own grid", () => {
     assert.equal(showing(), 4, "the candidate that followed the shown one, not the one after it");
   });
 
-  test("a video candidate whose poster is not made yet (202): the zoom says so, not that it could not be loaded", async (t) => {
+  test("a video candidate opened large plays its clip over its poster; an arrow steps on and stops it, Escape stops and closes it", async (t) => {
+    const g = gathering({ candidates: 3, folder: [] });
+    g.order = [-1, -2, -3];
+    g.videos = [-1, -3];
+    const ctx = await open(t, g);
+    const letGo = [];
+    ctx.window.HTMLMediaElement.prototype.pause = function () { letGo.push(this.getAttribute("src")); };   // jsdom plays nothing
+    ctx.window.HTMLMediaElement.prototype.load = () => {};
+    const player = () => ctx.document.querySelector("#image-zoom video");
+    const playing = () => (player() && !player().classList.contains("hidden") ? player().getAttribute("src") : null);
+    click(ctx.window, ctx.candidate(1).querySelector(".btn-thumbnail-detail"));
+    assert.match(playing() || "", /\/api\/gather\/picture\?candidate=1&view=full$/, "the clip plays, from the candidate's picture route");
+    assert.match(player().getAttribute("poster"), /candidate=1&view=thumb$/, "its poster the placeholder while it loads");
+    assert.match(ctx.zoomed(), /candidate=1&view=thumb$/, "the poster behind it");
+    click(ctx.window, player());
+    assert.ok(ctx.zoomed(), "a click on the clip is the player's: it does not close");
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.equal(playing(), null, "an arrow: the clip stops");
+    assert.match(letGo.join(" "), /candidate=1&view=full/, "paused and let go of");
+    assert.match(ctx.zoomed(), /candidate=2&view=full$/, "the next candidate, a photo, shown");
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.match(playing() || "", /candidate=3&view=full$/, "the next clip plays");
+    ctx.key(ctx.document.body, "Escape");
+    assert.equal(ctx.zoomed(), null, "Escape closes it");
+    assert.equal(playing(), null);
+    assert.equal(player().getAttribute("src"), null, "and lets go of the clip's stream");
+    assert.match(letGo.join(" "), /candidate=3&view=full/);
+    assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
+  test("a video candidate whose clip or poster is not made yet (202): its poster stays, the zoom says so, not that it could not be loaded", async (t) => {
     const g = gathering({ candidates: 2, folder: [] });
     g.videos = [-2];
     const ctx = await open(t, g);
+    ctx.window.HTMLMediaElement.prototype.pause = () => {};
+    ctx.window.HTMLMediaElement.prototype.load = () => {};
     click(ctx.window, ctx.candidate(2).querySelector(".btn-thumbnail-detail"));
-    const img = ctx.document.getElementById("image-zoom-img");
-    img.dispatchEvent(new ctx.window.Event("error"));
-    const said = ctx.document.querySelector("#image-zoom .image-zoom-note").textContent;
-    assert.match(said, /poster|being made/i);
-    assert.doesNotMatch(said, /could not be loaded/);
+    const note = ctx.document.querySelector("#image-zoom .image-zoom-note");
+    const player = ctx.document.querySelector("#image-zoom video");
+    player.dispatchEvent(new ctx.window.Event("error"));   // the playable copy answers 202 while it is made
+    assert.ok(player.classList.contains("hidden"), "the clip that cannot play yet is put away");
+    assert.match(ctx.zoomed(), /candidate=2&view=thumb$/, "its poster stays");
+    assert.match(note.textContent, /being made/i);
+    assert.doesNotMatch(note.textContent, /could not be loaded/);
+    ctx.document.getElementById("image-zoom-img").dispatchEvent(new ctx.window.Event("error"));   // its poster too
+    assert.match(note.textContent, /being made/i);
+    assert.doesNotMatch(note.textContent, /could not be loaded/);
   });
 
   test("the folder's own photo open in a gathering: its zoom is the open photo's original, as before, its arrows still", async (t) => {

@@ -32,8 +32,15 @@
  * covers the window. An opener that shows a list one at a time (a gathering's candidates:
  * TagPup's gathering-decide.js; DECISIONS 2026-12-19) passes `step`, and the left and right
  * arrows then ask it for the one before or after, which it opens again.
+ *
+ * An opener whose picture is a clip's poster (a gathering's video candidate; DECISIONS 2026-12-19) passes `clip`, its
+ * address: it plays over the poster in the browser's own player with its controls, as a clip plays in TagPup's panel, the
+ * poster its placeholder while it loads. A click on it is the player's (play, pause, seek), not a close; Close or Escape
+ * closes. It is let go of (common/clips.js) when the zoom closes or is opened on another. One the browser cannot play (its
+ * playable copy still being made answers 202) is put away, its poster left, and the zoom says `unavailable`.
  */
 import { icon } from './icons.js';
+import { letGoOfClip } from './clips.js';
 
 const zoom = {
     overlay: null,
@@ -52,6 +59,8 @@ const zoom = {
     fellBack: false,
     /** The Close button. */
     close: null,
+    /** The player a clip plays in over its poster (`clip`); hidden, and holding no src, when there is none. */
+    player: null,
     /** What the left and right arrows ask, `step(-1)` or `step(1)`, while it is open; null: they do nothing. */
     step: null,
 };
@@ -180,10 +189,12 @@ function placeBox() {
  * Open the zoom on `src`, the original. `preview` is the copy the page already shows,
  * `box` the face's [x1, y1, x2, y2] in the original's pixels, `opener` what gets the
  * focus back (the focused element when omitted), `step` what the arrows ask (none: they
- * do nothing), `unavailable` what it says when nothing loads (the default: the photo could not be loaded). Opening it again replaces what it shows, and what the arrows ask.
+ * do nothing), `unavailable` what it says when nothing loads (the default: the photo could not be loaded), `clip` the
+ * address of a clip that plays over `src`, its poster. Opening it again replaces what it shows, and what the arrows ask.
  */
-export function openImageZoom(src, { preview = '', box = null, opener = null, step = null, unavailable = '' } = {}) {
+export function openImageZoom(src, { preview = '', box = null, opener = null, step = null, unavailable = '', clip = '' } = {}) {
     if (!zoom.overlay || !src) return;
+    stopClip();
     if (!imageZoomOpen()) zoom.opener = opener || document.activeElement;
     zoom.preview = preview;
     zoom.box = box;
@@ -194,9 +205,24 @@ export function openImageZoom(src, { preview = '', box = null, opener = null, st
     zoom.boxEl.classList.add('hidden');
     zoom.image.style.backgroundImage = preview ? `url("${preview}")` : '';
     zoom.image.src = src;
+    if (clip) {
+        zoom.player.poster = src;
+        zoom.player.src = clip;
+        zoom.player.classList.remove('hidden');
+    }
     zoom.overlay.classList.remove('hidden');
     zoom.overlay.focus({ preventScroll: true });
     zoomChanged();
+}
+
+/** Is a clip shown over the picture? */
+const clipShown = () => Boolean(zoom.player) && !zoom.player.classList.contains('hidden');
+
+/** The clip put away and let go of, if one is shown. */
+function stopClip() {
+    if (!zoom.player) return;
+    zoom.player.classList.add('hidden');
+    if (zoom.player.getAttribute('src')) letGoOfClip(zoom.player);
 }
 
 /** Close it, and give the focus back. */
@@ -206,6 +232,7 @@ export function closeImageZoom() {
     zoom.image.removeAttribute('src');          // stop a large download nobody wants now
     zoom.image.style.backgroundImage = '';
     zoom.boxEl.classList.add('hidden');
+    stopClip();
     say('');
     const opener = zoom.opener;
     zoom.opener = null;
@@ -247,9 +274,24 @@ export function wireImageZoom() {
     close.setAttribute('aria-label', 'Close');
     close.title = 'Close (Escape)';
     close.append(icon('close'));
-    overlay.replaceChildren(image, boxEl, note, layer, close);
+    // A clip's player: the attributes of TagPup's panel's (index.html #main-video), and it plays when shown.
+    const player = document.createElement('video');
+    player.className = 'image-zoom-clip hidden';
+    player.controls = true;
+    player.autoplay = true;
+    player.playsInline = true;
+    player.preload = 'metadata';
+    player.setAttribute('disablepictureinpicture', '');
+    // Its clicks are its own (play, pause, seek), not the backdrop's.
+    player.addEventListener('click', (e) => e.stopPropagation());
+    player.addEventListener('error', () => {
+        if (!imageZoomOpen() || !player.getAttribute('src')) return;
+        stopClip();   // its poster stays behind it
+        say(zoom.unavailable || 'This clip could not be played.');
+    });
+    overlay.replaceChildren(image, player, boxEl, note, layer, close);
     if (!overlay.isConnected) document.body.append(overlay);
-    Object.assign(zoom, { overlay, image, boxEl, note, layer, close });
+    Object.assign(zoom, { overlay, image, boxEl, note, layer, close, player });
 
     overlay.addEventListener('click', dismissZoom);
     image.addEventListener('load', () => {
@@ -274,7 +316,7 @@ export function wireImageZoom() {
         image.removeAttribute('src');
         image.style.backgroundImage = '';
         zoom.boxEl.classList.add('hidden');
-        say(zoom.unavailable || 'This photo could not be loaded.');
+        if (!clipShown()) say(zoom.unavailable || 'This photo could not be loaded.');   // a clip playing over its poster says nothing of it
     });
     window.addEventListener('resize', () => {
         placeBox();
@@ -300,8 +342,9 @@ export function wireImageZoom() {
             zoom.step(e.key === 'ArrowLeft' ? -1 : 1);
             return;
         }
-        // Enter and Space on Close are its press.
-        if (PAGE_KEYS.includes(e.key) && !(e.target === zoom.close && (e.key === 'Enter' || e.key === ' '))) {
+        // Enter and Space on Close are its press, and on the clip's player its play and pause.
+        const pressed = (e.target === zoom.close || e.target === zoom.player) && (e.key === 'Enter' || e.key === ' ');
+        if (PAGE_KEYS.includes(e.key) && !pressed) {
             e.preventDefault();
             e.stopPropagation();
         }

@@ -29,6 +29,22 @@
     background-size: contain;
 }
 
+/* A clip's player, over its poster and scaled the same way (image-zoom.js `clip`). */
+.image-zoom-clip {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    object-fit: contain;
+    cursor: auto;
+}
+
+.image-zoom-clip.hidden {
+    display: none !important;
+}
+
 /* The face's box, over the original. It takes no clicks: a click anywhere closes. */
 .image-zoom-box {
     position: absolute;

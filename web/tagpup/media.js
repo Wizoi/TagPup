@@ -30,6 +30,7 @@
 // clip. Zoom stands down because there is no picture. Its Convert and Make smaller follow the clip shown, Convert offered
 // from the plan read here (clip-convert.js).
 import { api } from './common/api.js';
+import { letGoOfClip } from './common/clips.js';
 import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
 import { samePath } from './common/paths.js';
 import { clipActionsFollow, offerConvert } from './clip-convert.js';
@@ -74,13 +75,11 @@ export function showMedia(photo, pictureUrl) {
 export function stopVideo() {
     mainVideo.classList.add('hidden');
     if (!mainVideo.getAttribute('src')) return;
-    mainVideo.pause();
-    mainVideo.removeAttribute('src');
+    letGoOfClip(mainVideo);
     delete mainVideo.dataset.route;
     delete mainVideo.dataset.plan;
     delete mainVideo.dataset.clip;
     delete mainVideo.dataset.path;
-    mainVideo.load();
     clipActionsFollow();
 }
 
@@ -102,9 +101,7 @@ function sameClip(a, b) {
 export function holdForWrite() {
     if (state.heldForWrite || !mainVideo.getAttribute('src') || mainVideo.paused || mainVideo.ended) return;
     state.heldForWrite = { ...clipInPlayer(), time: mainVideo.currentTime };
-    mainVideo.pause();
-    mainVideo.removeAttribute('src');
-    mainVideo.load();
+    letGoOfClip(mainVideo);
 }
 
 /** The writes are done: the held clip plays on from where it stopped, when it is still the one shown (the file may have changed: its route is asked again). */

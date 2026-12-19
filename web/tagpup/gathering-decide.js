@@ -9,7 +9,7 @@
  * filter strip above the photos, reopens the gathering showing one part (gathering-view.js; DECISIONS 2026-12-19).
  *
  * A candidate is no photo of the library (gathering-view.js isCandidate): opened, it is its own picture (/api/gather/picture,
- * view full; a video's poster) shown large in the library's zoom, the one the open photo's click shows (common/image-zoom.js;
+ * view full; a video's clip playing over its poster, both the same route's) shown large in the library's zoom, the one the open photo's click shows (common/image-zoom.js;
  * DECISIONS 2026-12-19, never a new tab). Its arrows step to the shown candidates either side in the view's order now, the
  * folder's photos stepped over and nothing past either end; Escape or Close puts it away, as does leaving the view. Nothing
  * of the library is asked of it (no faces, tags or details: the zoom shows a picture alone), and while it covers the window
@@ -114,16 +114,18 @@ export function decideByKey(key) {
 }
 
 /** The candidate `id` of the view `lib`, at `at` in its ids, shown large: its picture the zoom's source, its card's thumbnail
- * behind it while it comes (a card not read yet: none); a video's poster, since the zoom plays no clip. */
+ * behind it while it comes (a card not read yet: none); a video's clip (view full: what a browser plays) over its poster
+ * (view thumb), the poster alone while the clip is made (DECISIONS 2026-12-19, the owner's). */
 function showLarge(lib, id, at) {
     const card = lib.cards.get(id);
     const clip = lib.videos.has(id);
     // `seen`: the ids as they were when it was shown, to find its neighbour when it is gone from them by the time an arrow is pressed.
     state.candidateLarge = { lib, id, at, seen: lib.ids.slice() };
-    // A clip's poster is made on first ask and answers 202 till then: the picture fails, and the zoom says why.
+    // A clip's poster and playable copy are made on first ask and answer 202 till then: it fails, and the zoom says why.
     openImageZoom(api.image(candidatePicture(-id, clip ? 'thumb' : 'full')), {
         preview: card && card.thumb ? api.image(card.thumb) : '', step: stepLarge,
-        unavailable: clip ? 'This clip\'s poster is still being made; close this and open it again in a moment.' : '',
+        clip: clip ? api.url(candidatePicture(-id, 'full')) : '',
+        unavailable: clip ? 'This clip is still being made ready to play; close this and open it again in a moment.' : '',
     });
 }
 
