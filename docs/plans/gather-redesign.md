@@ -109,3 +109,5 @@ did, but it did not show anything"; DECISIONS 2026-12-19, "A PHOTO SITS IN ONE O
 Decision for W3b: DECISIONS 2026-12-19, "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT" (built as drawn, no upgrade: main session,
 2026-12-19).
 Decision for W4: DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER, LOCKED WHEN IT IS ADDED, WITH ONE ACTION".
+X1 (owner 2026-12-19, #5251): an event gathering's out-of-the-dates photos are not grouped into suggested folders; they are
+kept or rejected under the Outside the dates filter. A backfill's folder suggestions at Save stay.
