@@ -2,7 +2,7 @@
 TagPup's own grid lists the gathering through /api/library/ids and /api/library/cards, kind `gathering`. The folder's
 photos are in it, marked `in_folder`, a candidate imported from it once, as the library photo it became; the new
 candidates beside them, each by its id negated; no id twice; one total order across equal times, either way; Show and
-Set aside narrow it on the server. A gathering finished while its view is open still answers what it held (no picture);
+Set aside narrow it on the server, a candidate the library has or taken outside the dates under its Set aside alone. A gathering finished while its view is open still answers what it held (no picture);
 another library's gathering, a union or a search holding one, and an order but Date Taken are refused; a home with no
 gather file yet is an empty view. A library in a home of its own, Flask's test client."""
 import os
@@ -100,8 +100,9 @@ class ReopeningAGathering(unittest.TestCase):
         c = self.c
         oldest = self.ids(order="taken")
         # By the time in UTC; at 16:00 the library photo first, then the candidates by id; the undated after.
+        # Not the candidate the library has nor the one taken outside the dates: they are set aside.
         dated = [self.saved, self.cake, -c["pending"], -c["pending_tie"], -c["kept"], -c["rejected"], self.boats,
-                 -c["in_library"], -c["near"], -c["outside"]]
+                 -c["near"]]
         # The folder's undated rows (holding the folder made one too), by id, then the undated candidate.
         undated = sorted(row[0] for row in self.vl.rows("SELECT id FROM photos WHERE taken IS NULL")) + [-c["undated"]]
         self.assertIn(self.undated_photo, undated)
@@ -111,7 +112,7 @@ class ReopeningAGathering(unittest.TestCase):
         total = len(dated) + len(undated)
         self.assertEqual((total, total, True, len(undated)),
                          (oldest["total"], oldest["of"], oldest["complete"], oldest["undated"]))
-        self.assertEqual([{"month": "2026-11", "count": 10}], oldest["months"])
+        self.assertEqual([{"month": "2026-11", "count": 8}], oldest["months"])
         self.assertEqual([-c["rejected"]], oldest["videos"])
         newest = self.ids()   # no order: newest first, the undated still after, each part the other way
         self.assertEqual(dated[::-1] + undated[::-1], newest["ids"])
@@ -132,12 +133,13 @@ class ReopeningAGathering(unittest.TestCase):
         self.seed()
         c = self.c
         said = lambda **query: self.ids(order="taken", **query)["ids"]   # noqa: E731
-        self.assertEqual([-c["pending"], -c["pending_tie"], -c["near"], -c["outside"], -c["undated"]],
-                         said(show="undecided"))
+        self.assertEqual([-c["pending"], -c["pending_tie"], -c["near"], -c["undated"]], said(show="undecided"),
+                         "the one taken outside the dates is set aside, not undecided")
         self.assertEqual([-c["kept"]], said(show="kept"))
         self.assertEqual([-c["rejected"]], said(show="rejected"))
         self.assertEqual([-c["in_library"]], said(aside="library"))
         self.assertEqual([-c["outside"]], said(aside="dates"))
+        self.assertEqual([-c["outside"]], said(show="undecided", aside="dates"))
         self.assertEqual([-c["kept"], -c["near"]], said(aside="near"))
         self.assertEqual([-c["near"]], said(show="undecided", aside="near"))
         self.assertEqual([-c["rejected"]], said(media="video"))

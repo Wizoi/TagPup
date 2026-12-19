@@ -511,6 +511,8 @@ def cards(library, photo_ids, check_disk=False, withheld=None):
 SHOWS = {"all": None, "undecided": gather.PENDING, "kept": gather.APPROVED, "rejected": gather.REJECTED}
 #: Which candidates set aside it shows (`aside`, the page's Set aside), alone: those a photo of the library has already
 #: (duplicate_of_photo_id), those taken outside the gathering's dates (out_of_window), the near matches to check (stacked).
+#: The first two are listed under their Set aside alone, never with no Set aside, whatever the Show; a near match is in
+#: both (the main session, 2026-12-18: the canvas's chips hold what is set aside, a near match is still to decide).
 ASIDE = ("library", "dates", "near")
 #: A gathering's view is read by Date Taken alone, either way.
 GATHERING_ORDERS = (store.TAKEN, store.TAKEN_DESC)
@@ -549,7 +551,8 @@ def _library_items(library, folder, imported, zone, withheld):
 
 def gathering_ids(library, data_folder, source, order, show, aside, cap, withheld=None):
     """`ids`' reply for a gathering's view, with its `show` and `aside`: the candidates of the gathering (each its id
-    NEGATED, so no candidate is taken for a library photo of the same number) that `show` (SHOWS) and `aside` (ASIDE) keep,
+    NEGATED, so no candidate is taken for a library photo of the same number) that `show` (SHOWS) and `aside` (ASIDE) keep
+    (with no Set aside, none a photo of the library has or taken outside the dates),
     and with every one and no Set aside the library's photos of its folder (its own, not its subfolders') and those its
     imports became (an imported candidate is shown once, as the library photo it is). By Date Taken (`order`,
     GATHERING_ORDERS: the candidate's taken_at, the photo's taken read in the gathering's zone), then library photos before
@@ -577,7 +580,8 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
                 imported[photo_id] = (taken_at, kind)
             continue
         if SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
-                or (aside == "dates" and not out) or (aside == "near" and stack is None):
+                or (aside == "dates" and not out) or (aside == "near" and stack is None) \
+                or (aside is None and (in_library is not None or out)):
             continue
         items.append((taken_at, 1, candidate_id, -candidate_id, _local_taken(taken_at, zone), kind))
     if show == "all" and aside is None:
