@@ -25,6 +25,7 @@
  * address names again when what the person may see of it changed.
  */
 import { buildElement } from './common/dom.js';
+import { viewAddress } from './common/library.js';
 import { can } from './common/me.js';
 import { RAIL_ENTRIES, pageAddress, showHash } from './common/rail.js';
 import { historyView } from './history.js';
@@ -68,11 +69,7 @@ function askedView() {
 export function gatherMovedTo(hash) {
     const words = new URLSearchParams(hash.split('?')[1] || '');
     const id = words.get('id');
-    const folder = words.get('folder');
-    const search = new URLSearchParams([['view', 'gathering']]);
-    if (id) search.set('value', id);
-    else if (folder) search.set('folder', folder);
-    return pageAddress('tagpup', `?${search.toString()}`);
+    return pageAddress('tagpup', viewAddress('gathering', id, id ? [] : [['folder', words.get('folder')]]));
 }
 
 /** Show the view the address names, in place of the one shown. */

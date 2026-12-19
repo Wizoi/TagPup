@@ -17,13 +17,14 @@
 // replaced is told apart from the one a reply was asked for by the object itself: a reply for a view its
 // page no longer shows is dropped.
 import { api } from './common/api.js';
+import { viewAddress } from './common/library.js';
 import { baseName, pathKey } from './common/paths.js';
 import { leafOf } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
-import { cardsWhose, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
+import { GATHERING_ORDER, cardsWhose, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -137,7 +138,7 @@ export function viewSpecFromSearch(search) {
         const value = searchFromText(params.get('value') || '');
         return value.error ? value : { kind, value, recursive: false, order, media };
     }
-    if (kind === 'gathering') return gatheringOf(params, order, media);
+    if (kind === 'gathering') return gatheringOf(params, media);
     const found = memberOf(kind, params.get('value'), ['1', 'true', 'yes'].includes((params.get('recursive') || '').toLowerCase()));
     return found.error ? found : { ...found, order, media };
 }
@@ -288,16 +289,12 @@ function searchFromText(text) {
 
 /** The query string that opens a view: the inverse of viewSpecFromSearch. */
 export function viewSearch(spec) {
-    const params = new URLSearchParams();
-    params.set('view', spec.kind);
-    if (spec.kind === 'any_of') params.set('value', unionText(spec.value));
-    else if (spec.kind === 'search') params.set('value', searchText(spec.value));
-    else if (!VALUELESS.includes(spec.kind) && spec.value !== null) params.set('value', spec.value);   // null: a gathering's Name step
-    if (spec.recursive) params.set('recursive', '1');
-    if (spec.order && spec.order !== DEFAULT_ORDER) params.set('order', spec.order);
-    if (spec.media && spec.media !== DEFAULT_MEDIA) params.set('media', spec.media);
-    gatheringParts(spec).forEach(([name, value]) => params.set(name, value));
-    return `?${params.toString()}`;
+    const value = spec.kind === 'any_of' ? unionText(spec.value) : spec.kind === 'search' ? searchText(spec.value)
+        : VALUELESS.includes(spec.kind) ? null : spec.value;   // null: a gathering's Name step
+    const unnamed = spec.kind === 'gathering' ? GATHERING_ORDER : DEFAULT_ORDER;   // the order an address naming none opens in
+    return viewAddress(spec.kind, value, [['recursive', spec.recursive ? '1' : ''],
+        ['order', spec.order && spec.order !== unnamed ? spec.order : ''],
+        ['media', spec.media && spec.media !== DEFAULT_MEDIA ? spec.media : ''], ...gatheringParts(spec)]);
 }
 
 /** Are these the same view: the same source, read in the same order, showing the same? */

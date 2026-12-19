@@ -5,13 +5,12 @@
 // (gathering-name.js). Unsaved edits of the photo open are asked about as any view left asks.
 import { btnGatherFolder } from './elements.js';
 import { upper } from './hooks.js';
-import { state } from './state.js';
 import { workFolder } from './looking.js';
 import { gatheringOf } from './gathering-view.js';
 
 export function wireGatherFolder() {
     btnGatherFolder.addEventListener('click', () => {
         const folder = workFolder();
-        if (folder) upper.openLibraryView(gatheringOf(new URLSearchParams([['folder', folder]]), 'taken', state.nav.media));
+        if (folder) upper.openLibraryView(gatheringOf(new URLSearchParams([['folder', folder]])));
     });
 }

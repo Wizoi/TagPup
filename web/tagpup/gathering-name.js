@@ -28,6 +28,7 @@ import { upper } from './hooks.js';
 import { folderField, forgetFolders } from './gathering-folders.js';
 import { parseExifDateToLocalDate } from './format.js';
 import { viewSearch } from './library-source.js';
+import { gatheringOf } from './gathering-view.js';
 import { gatherName } from './elements.js';
 
 /** The day of a Date Taken as the index records it, read by format.js parseExifDateToLocalDate: "2026-07-12", or ''. */
@@ -47,8 +48,11 @@ function say(form, text, problem = false, offer = null) {
     form.parts.status.classList.toggle('gather-problem', problem);
 }
 
+/** Gathering `id`'s view, as its address opens it. */
+const gatheringNumbered = id => gatheringOf(new URLSearchParams([['value', String(id)]]));
+
 /** Open gathering `id` in the Name step's place. */
-const openMade = id => upper.openLibraryView({ kind: 'gathering', value: String(id), recursive: false, order: 'taken' }, { history: 'replace' });
+const openMade = id => upper.openLibraryView(gatheringNumbered(id), { history: 'replace' });
 
 /** Fill From and To with the days of `folder`'s photos, unless the owner typed a date. */
 function readSpan(form, folder) {
@@ -198,7 +202,7 @@ function nameFolder(form, folder) {
 
 /** A gathering not finished as a link to its view: a plain click opens it in this page, a modified one is the browser's. */
 function gatheringLink(g) {
-    const spec = { kind: 'gathering', value: String(g.id), recursive: false, order: 'taken' };
+    const spec = gatheringNumbered(g.id);
     const link = buildElement('a', { text: g.folder_name || 'A backfill', attrs: { href: viewSearch(spec) } });
     link.addEventListener('click', (event) => {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

@@ -52,7 +52,8 @@ describe("the ways in to Gather", () => {
     await ctx.settle(100);
     assert.equal(ctx.lists().length, 1);
     assert.ok(ctx.lists()[0].url.startsWith(`/photo_index/api/gather?folder=${encodeURIComponent(FOLDER)}`), "asked of this library, for the folder");
-    assert.equal(ctx.window.location.search, "?view=gathering&value=4&order=taken", "the open one, not the finished one, in the step's place");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=4", "the open one, not the finished one, in the step's place");
+    assert.equal(ctx.state.library.order, "taken", "oldest first");
     assert.equal(ctx.window.history.length, before + 1, "one step of history: Back returns to the folder");
   });
 
@@ -91,11 +92,12 @@ describe("the ways in to Gather", () => {
     assert.equal(ctx.document.querySelector('.rail [data-rail="browse"]').getAttribute("aria-current"), null, "Browse is not current on a gathering");
     assert.equal(ctx.document.querySelector('.rail [data-rail="browse"]').getAttribute("href"), "/photo_index/", "Browse leaves the gathering");
     const links = [...ctx.el("gather-name").querySelectorAll(".gather-name-open a")];
-    assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute("href")]), [["A backfill", "?view=gathering&value=3&order=taken"]], "the finished ones are not listed");
+    assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute("href")]), [["A backfill", "?view=gathering&value=3"]], "the finished ones are not listed");
     assert.match(links[0].parentElement.textContent, /113 undecided/);
     click(ctx.window, links[0]);
     await ctx.settle(100);
-    assert.equal(ctx.window.location.search, "?view=gathering&value=3&order=taken");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=3");
+    assert.equal(ctx.state.library.order, "taken", "oldest first");
   });
 
   test("switching library on the step opened for a folder: none of it goes; another library holding the folder answers its own", async (t) => {
@@ -136,4 +138,10 @@ describe("the workbench's old Gather addresses", () => {
       assert.ok(ctx.consoleErrors.some((e) => /navigation/i.test(e && e.message ? e.message : String(e))), "the address is replaced");
     });
   }
+
+  test("#gather?id=3 opens the gathering oldest first, as every way in on the page opens it", async (t) => {
+    const ctx = await page(t, { search: "?view=gathering&value=3" });
+    assert.equal(ctx.state.library.order, "taken");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=3", "the order an address names none of is not written");
+  });
 });
