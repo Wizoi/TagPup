@@ -2,7 +2,7 @@
 //
 // The button opens a small menu of two sections, as Windows Live Photo Gallery's does: the field -- Date Taken, Title, File
 // name, File size -- and the direction -- Ascending, Descending; for File size, Smallest first, Largest first (the field's own
-// words, library-source.js directionLabel) -- each a group of radio items showing the current choice. A choice reads
+// words, view-order.js directionLabel) -- each a group of radio items showing the current choice. A choice reads
 // the view again in that order (library-view.js openLibraryView: a new place in the history, so Back returns to the order before,
 // and the address keeps `order`), and the views opened after it are read in it (state.nav.order, set as the view opens).
 // Choosing what is already chosen closes the menu and asks for nothing.
@@ -12,7 +12,7 @@
 import { state } from './state.js';
 import { btnSortBy, sortByCurrent, sortMenu } from './elements.js';
 import { openLibraryView } from './library-view.js';
-import { SORT_FIELDS, directionLabel, orderLabel, orderOf, orderParts } from './library-source.js';
+import { SORT_FIELDS, directionLabel, orderLabel, orderOf, orderParts } from './view-order.js';
 import { radioMenu } from './radio-menu.js';
 
 /** Each item checked or not, as `order` is read; the directions said as its field says them. */
