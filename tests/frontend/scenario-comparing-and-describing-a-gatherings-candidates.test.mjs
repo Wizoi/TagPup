@@ -3,10 +3,13 @@
  * grid (docs/plans/gather-redesign.md, V3). The Near matches chip opens the compare overlay of the gathering's stacks, a
  * pair at a time, the larger first: rapid K, X, B and arrow presses are sent in the order pressed, the last winning and none
  * lost; a frame saved in another tab meanwhile is named as not moved and shown settled, its press sending nothing; no pair
- * is said; Esc and Done give the grid back; a library switched mid-overlay is another page, nothing of A sent to B. The pencil on a pending or kept candidate's card opens its title and caption in
- * a row under the grid: Save sends POST /api/gather/describe with the card's tags as they are and says what the server did;
- * Close lets an unsaved edit go; a caption with no title is refused on the page (caption-box.js's rules); a save the server
- * refuses, or that fails, is said and its text kept. Every name is fictional.
+ * is said; Esc and Done give the grid back; a library switched mid-overlay is another page, nothing of A sent to B; K leaves a
+ * library duplicate of the pair alone (the one rule of Keep this one); a Near match mark whose stack is settled says so and
+ * opens no other pair. The pencil on a card the server says may be described opens its title and caption in a row under the
+ * grid: Save sends POST /api/gather/describe with the title and caption alone, so tags given in the workbench meanwhile
+ * stay, and says what the server did; the same pencil again keeps what was typed; Close lets an unsaved edit go; the tab
+ * closed with the row typed in is asked; a caption with no title is refused on the page (caption-box.js's rules); a save
+ * the server refuses, or that fails, is said and its text kept. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -30,14 +33,15 @@ function gathering(candidates = 6) {
   return { held, described: [], decided: [], hold: false, waiting: [] };
 }
 
-/** The card the server answers for a candidate (services.library_view.gathering_cards). */
+/** The card the server answers for a candidate (services.library_view.gathering_cards; `describable` its one rule, held
+ * to the server by tests/test_reopening_a_gathering_whose_folder_is_live.py). */
 const candidateCard = (g, n) => {
   const c = g.held.get(n);
   return {
     id: -n, candidate: n, name: `PXL_${n}.jpg`, path: "", taken: `2026:06:14 10:00:${String(n * 2).padStart(2, "0")}`,
-    thumb: `/api/gather/picture?candidate=${n}&view=thumb`, media: "photo", title: c.title, caption: c.caption, tags: c.tags,
-    status: c.status, source: n % 2 ? "google_picker" : "drop", contributor: SENDERS[n % 3], size: 1000000 * (7 - n),
-    width: 4032, height: 3024, stack: c.stack, out_of_window: false, duplicate_of_photo_id: null, late: false, in_folder: false,
+    thumb: `/api/gather/picture?candidate=${n}&view=thumb`, media: "photo", title: c.title, caption: c.caption,
+    describable: ["pending", "approved"].includes(c.status), status: c.status, source: n % 2 ? "google_picker" : "drop", contributor: SENDERS[n % 3], size: 1000000 * (7 - n),
+    width: 4032, height: 3024, stack: c.stack, out_of_window: false, duplicate_of_photo_id: c.status === "duplicate" ? 11 : null, late: false, in_folder: false,
   };
 };
 
@@ -47,7 +51,8 @@ async function open(t, g, { library = "photo_index" } = {}) {
     onIds: (url) => {
       if (!url.includes("kind=gathering")) return { source: {}, total: 1, ids: [11], videos: [], complete: true, of: 1 };
       const near = url.includes("aside=near");
-      const ids = [...g.held.keys()].filter((n) => !near || g.held.get(n).stack !== null).map((n) => -n);
+      // an imported candidate is listed as the library photo it became (library_view.gathering_ids)
+      const ids = [...g.held.keys()].filter((n) => g.held.get(n).status !== "imported" && (!near || g.held.get(n).stack !== null)).map((n) => -n);
       return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0 };
     },
     onCards: (asked) => ({ cards: asked.map((id) => (id < 0 && g.held.has(-id) ? candidateCard(g, -id) : id > 0 ? cardOf(id) : null)).filter(Boolean) }),
@@ -55,7 +60,7 @@ async function open(t, g, { library = "photo_index" } = {}) {
   ctx.server.first("/api/gather/describe", (url, body) => {
     g.described.push(body);
     if (g.describeReply) return g.describeReply;
-    Object.assign(g.held.get(body.candidate), { title: body.title, caption: body.caption, tags: body.tags });
+    for (const field of ["tags", "title", "caption"]) if (field in body) g.held.get(body.candidate)[field] = body[field];   // one left out is left
     return { success: true, changed: 1, skipped: [] };
   });
   ctx.server.first("/api/gather/decide", (url, body) => {
@@ -163,7 +168,7 @@ describe("comparing and describing a gathering's candidates", () => {
     assert.ok(a.server.calls.filter((call) => call.url.includes("/api/gather/")).every((call) => call.url.startsWith("/photo_index/")));
   });
 
-  test("a title saved from a card's pencil, the card's tags sent back as they are; Close lets an unsaved edit go", async (t) => {
+  test("a title saved from a card's pencil, its tags left as the server holds them; Close lets an unsaved edit go", async (t) => {
     const g = gathering();
     const ctx = await open(t, g);
     assert.ok(ctx.pencil(1) && ctx.pencil(2), "a pending candidate offers its title and caption");
@@ -174,9 +179,11 @@ describe("comparing and describing a gathering's candidates", () => {
     assert.equal(ctx.row().querySelector(".gather-describe-name").textContent, "PXL_1.jpg");
     assert.equal(ctx.state.selectedPhotos?.size ?? 0, 0);
     ctx.type(ctx.title(), "Encore, all three choirs");
+    g.held.get(1).tags = ["Events/Harbour Day", "People/Wren Ashby"];   // tagged in the workbench after the card was read
     click(ctx.window, ctx.button("Save"));
     await ctx.settle(200);
-    assert.deepEqual(g.described, [{ id: 3, candidate: 1, tags: ["Events/Harbour Day"], title: "Encore, all three choirs", caption: "" }]);
+    assert.deepEqual(g.described, [{ id: 3, candidate: 1, title: "Encore, all three choirs", caption: "" }], "the title and caption alone");
+    assert.deepEqual(g.held.get(1).tags, ["Events/Harbour Day", "People/Wren Ashby"], "the workbench's tags kept");
     assert.equal(ctx.statusLine(), "Saved the title and caption of PXL_1.jpg.");
     assert.ok(ctx.row().classList.contains("hidden"), "saved, the row gives the grid back");
     assert.equal(ctx.candidate(1).querySelector(".thumbnail-filename").textContent, "Encore, all three choirs", "the card read again");
@@ -194,6 +201,45 @@ describe("comparing and describing a gathering's candidates", () => {
     click(ctx.window, ctx.pencil(2));
     await ctx.settle(20);
     assert.deepEqual([ctx.title().value, ctx.caption().value], ["", ""], "what was typed and closed is gone");
+  });
+
+  test("the same pencil pressed again keeps what was typed; the tab closed with it typed in is asked", async (t) => {
+    const ctx = await open(t, gathering());
+    const leaving = () => !ctx.window.dispatchEvent(new ctx.window.Event("beforeunload", { cancelable: true }));
+    click(ctx.window, ctx.pencil(1));
+    await ctx.settle(20);
+    assert.equal(leaving(), false, "nothing typed: the tab goes unasked");
+    ctx.type(ctx.title(), "Encore");
+    ctx.type(ctx.caption(), "All three choirs");
+    click(ctx.window, ctx.pencil(1));
+    await ctx.settle(20);
+    assert.deepEqual([ctx.title().value, ctx.caption().value], ["Encore", "All three choirs"], "the second press resets nothing");
+    assert.equal(ctx.document.activeElement, ctx.title(), "the row takes the focus again");
+    assert.equal(leaving(), true, "typed and not saved: the tab asks before it goes, as the panel's typed text does");
+    click(ctx.window, ctx.button("Close"));
+    await ctx.settle(20);
+    assert.equal(leaving(), false);
+  });
+
+  test("K leaves a library duplicate of the pair alone; a Near match mark whose stack is settled says so", async (t) => {
+    const g = stacks(gathering());
+    g.held.get(6).status = "duplicate";      // the library holds it: set aside, still in its stack
+    const ctx = await open(t, g);
+    click(ctx.window, ctx.candidate(4).querySelector(".gather-near-mark"));
+    await ctx.settle(200);
+    assert.equal(ctx.frames().length, 3);
+    await ctx.press("k");
+    await ctx.settle(200);
+    assert.deepEqual(g.decided.map((b) => [b.candidates, b.status]), [[[4], "approved"], [[5], "rejected"]],
+      "the open frames settled; the duplicate left, as the workbench's and the phone's Keep this one leave it");
+    await ctx.press("Escape");
+
+    g.held.get(1).status = "imported";       // K and Save to the folder on the first pair, in another tab
+    g.held.get(2).status = "rejected";
+    click(ctx.window, ctx.candidate(2).querySelector(".gather-near-mark"));
+    await ctx.settle(200);
+    assert.ok(!ctx.overlay().classList.contains("active"), "no other pair opened in its place");
+    assert.equal(ctx.statusLine(), "This photo has no near match left to check: the rest of its stack is saved or set aside.");
   });
 
   test("a save refused, or failing, is said and its text kept; another card's pencil waits for it", async (t) => {
