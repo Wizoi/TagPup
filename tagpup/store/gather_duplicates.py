@@ -34,12 +34,10 @@ _IN_LIBRARY = "(c.status = ? OR c.duplicate_of_photo_id IS NOT NULL)"
 #: (tests/test_rules_have_one_owner.py): a finished gathering's rejected, pending or other duplicate candidate is let
 #: go, so its item comes again as a new candidate. Takes one parameter, gather.IMPORTED.
 _HOLDS_ITS_ITEM = "(" + _IN_LIBRARY + " OR g." + gather.OPEN + ")"
-#: Who holds a service's item (`seen`, `holders`): the first candidate holding it, its gathering, and whether it reached
+#: Who holds a service's item (`seen`): the first candidate holding it, its gathering, and whether it reached
 #: the library (else the open gathering `gathering_id` holds it). One that reached the library is named before one an
 #: open gathering holds.
 Holder = collections.namedtuple("Holder", "candidate_id gathering_id in_library")
-#: Remote ids asked in one statement by `holders`, under SQLite's limit of bound parameters.
-_ASKED_AT_ONCE = 500
 
 _STATUSES = (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED, gather.DUPLICATE)
 
@@ -50,24 +48,12 @@ def seen(cur, library, source, account_id, remote_id):
     A finished gathering's rejected, pending or duplicate candidate is let go, so its item can be fetched into a new
     gathering. Two open gatherings, of different folders, can each have brought the one remote id: the second skips it,
     the first holds it, and the Holder names it. Each call is its own read, so a gathering finishing while a fetch runs
-    frees its items for the next item's call."""
-    return holders(cur, library, source, account_id, [remote_id]).get(remote_id)
-
-
-def holders(cur, library, source, account_id, remote_ids):
-    """{remote id: Holder} of those of `remote_ids` that `seen` would skip, read in statements of _ASKED_AT_ONCE (a
-    count's: the whole listing at once). By candidates_by_remote_id (EXPLAIN QUERY PLAN, 2026-12-19)."""
-    found, asked = {}, list(dict.fromkeys(remote_ids))
-    for at in range(0, len(asked), _ASKED_AT_ONCE):
-        part = asked[at:at + _ASKED_AT_ONCE]
-        rows = cur.execute("SELECT c.remote_id, c.id, c.gathering_id, " + _IN_LIBRARY + " FROM candidates c"
-                           " JOIN gatherings g ON g.id = c.gathering_id WHERE c.source = ? AND c.account_id = ?"
-                           " AND c.remote_id IN (%s) AND g.library = ? AND " % ", ".join("?" * len(part))
-                           + _HOLDS_ITS_ITEM + " ORDER BY 4 DESC, c.id",
-                           (gather.IMPORTED, source, account_id, *part, library, gather.IMPORTED)).fetchall()
-        for remote_id, candidate_id, gathering_id, in_library in rows:
-            found.setdefault(remote_id, Holder(candidate_id, gathering_id, bool(in_library)))
-    return found
+    frees its items for the next item's call. By candidates_by_remote_id (EXPLAIN QUERY PLAN, 2026-12-19)."""
+    row = cur.execute("SELECT c.id, c.gathering_id, " + _IN_LIBRARY + " FROM candidates c"
+                      " JOIN gatherings g ON g.id = c.gathering_id WHERE c.source = ? AND c.account_id = ?"
+                      " AND c.remote_id = ? AND g.library = ? AND " + _HOLDS_ITS_ITEM + " ORDER BY 3 DESC, c.id LIMIT 1",
+                      (gather.IMPORTED, source, account_id, remote_id, library, gather.IMPORTED)).fetchone()
+    return None if row is None else Holder(row[0], row[1], bool(row[2]))
 
 
 def candidate(cur, candidate_id):
