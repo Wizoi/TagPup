@@ -11,7 +11,10 @@ folder scan's rule), and sorts what differs:
   queue the caller hands over (tagpup.jobs.indexing, which runs the CLI's `index`), not
   indexed here;
 - changed files -- a row whose stamp no longer describes its file: the row re-read from
-  the file (refresh_rows.reread, edits_for);
+  the file (refresh_rows.reread, edits_for); and a row read empty (store.photos.read_empty: the index's record of a
+  file its reader refused), re-read the same way, so a file a later reader reads gets its fields (#5314). One still
+  refused is counted (`read_empty`) and keeps its row; it does not count as unreadable, as it did not before (its
+  stamp describes its file);
 - moved files -- a row whose file is gone, and a new file that is the same photo: the
   row follows the file, and its faces with it, as relink does (relink_photos.edits_for).
   Most rows hold no DocumentID, so a file is first matched by its name, size and
@@ -578,7 +581,7 @@ def look(library, folder, fields, roots=(), ignored=()):
 
         not_looked_at = unanswered + unlisted
         missing, unseen = _unseen(by_key, on_disk, not_looked_at)
-        changed, never_stamped = {}, 0
+        changed, never_stamped, empty, read_empty = {}, 0, store_photos.read_empty(conn, folder), {}
         for key, (photo_id, path, mtime, size) in by_key.items():
             stamp = on_disk.get(key)
             if stamp is None:
@@ -586,6 +589,8 @@ def look(library, folder, fields, roots=(), ignored=()):
             if not store_photos.describes(mtime, size, stamp[1:]):
                 changed[path] = photo_id
                 never_stamped += mtime is None or size is None
+            elif photo_id in empty:
+                read_empty[path] = photo_id
         # The work the index owes: the one answer the index asks too (photo_fingerprints.owed). Nothing decoded.
         from tagpup.services import faces as face_records   # faces reaches file_changes, which reaches settings and sync
         held_settings = settings.on(conn)
@@ -629,16 +634,18 @@ def look(library, folder, fields, roots=(), ignored=()):
         removing.update(store_faces.counts_by_photo(conn, list(removing)) if removing else {})
 
         # Changed: re-read, each row held to what it was when read.
-        found = {}
-        for path in changed:
+        found, reread = {}, {**changed, **read_empty}
+        for path in reread:
             tags, _people, captions, raw, mtime, size, _doc = store_photos.row_as_recorded(conn, path)
             found[path] = {"mtime": mtime, "size": size, "tags": tags, "captions": captions, "raw_metadata": raw}
         records, to_write, differing, unreadable, identities = refresh_rows.reread(
-            conn, changed, fields, _Read())
+            conn, reread, fields, _Read())
     finally:
         conn.close()
+    # A row read empty whose file is refused still: as the index left it, stamped; not unreadable.
+    unreadable = [path for path in unreadable if path not in read_empty]
 
-    edits = refresh_rows.edits_for(records, to_write, found, identities, changed)
+    edits = refresh_rows.edits_for(records, to_write, found, identities, reread)
     moved_edits, occupied = relink_photos.edits_for(library, moves)
     # Each row removed as the plan read it, skippable: one another sync or Remove Folder took meanwhile is left out.
     removed_edits = [journal.delete("photos", (photo_id,),
@@ -667,7 +674,8 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "new": sum(queued.values()), "new_folders": len(queued),
                 "review_folders": len(review), "review_photos": sum(review.values()),
                 "ignored_files": ignored_files, "outside_roots_files": outside,
-                "changed": len(changed), "never_stamped": never_stamped, "to_write": len(to_write),
+                "changed": len(changed), "never_stamped": never_stamped, "read_empty": len(read_empty),
+                "to_write": len(to_write),
                 "to_check": len(to_check), "owed_no_vector": owed_by[photo_fingerprints.NO_VECTOR],
                 "owed_stale": owed_by[photo_fingerprints.STALE], "owed_unexamined": owed_by[photo_fingerprints.UNEXAMINED],
                 "owed_no_fingerprint": owed_by[photo_fingerprints.NO_FINGERPRINT],
@@ -683,8 +691,8 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "to_remove_named": sum(named for _faces, named in removing.values()),
                 "folders_gone": sum(1 for _f, _n, gone in by_folder if gone), "roots_gone": len(roots_gone),
                 "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at)},
-        ids={"changed": sorted(changed.values()), "to_write": sorted(changed[p] for p in to_write),
-             "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
+        ids={"changed": sorted(changed.values()), "read_empty": sorted(read_empty.values()),
+             "to_write": sorted(reread[p] for p in to_write), "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
              "moved": sorted(id_of[paths.key(m["from"])] for m in moves),
              "missing": sorted(photo_id for photo_id, _path in missing),
              "to_remove": sorted(removing),
