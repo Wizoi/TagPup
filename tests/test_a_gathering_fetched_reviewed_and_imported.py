@@ -363,7 +363,8 @@ class TheOwnerFinishesAGathering(AGathering):
         sizes = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, size FROM candidates").fetchall()))
         self.post("decide", id=self.gathering, candidates=[kept], status="approved")
         self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
-        self.assertIn("import them", self.post("finish", 400, id=self.gathering)["error"])
+        refused = self.post("finish", 409, id=self.gathering)
+        self.assertEqual(1, refused["still_approved"], refused)
         with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
@@ -377,7 +378,7 @@ class TheOwnerFinishesAGathering(AGathering):
         self.assertIsNotNone(shown["finished_at"])
         self.assertFalse(shown["open"])
         self.post("decide", 400, id=self.gathering, candidates=[rejected], status="pending")
-        self.post("finish", 400, id=self.gathering)
+        self.assertEqual("finished", self.post("finish", 409, id=self.gathering)["ended"])
         self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)
 
     def test_a_file_held_open_while_it_finishes_is_removed_by_the_next_sweep(self):
@@ -669,7 +670,7 @@ class TheReviewPageReadsTheseReplies(AGathering):
         held("decide", "decide", id=self.gathering, candidates=[first, second, 999], status="approved")
         held("describe", "describe", id=self.gathering, candidate=first, tags=["Events/Harbour Day"], title="", caption="")
         held("describe_refused", "describe", 400, id=self.gathering, candidate=first, tags=[], title="The boats" + chr(1))
-        held("finish_approved", "finish", 400, id=self.gathering)
+        held("finish_approved", "finish", 409, id=self.gathering)
         queue = self.runtime.index_queues.of(self.vl.library)
         with mock.patch.object(type(queue), "covering", return_value=True):
             held("import_indexed", "import", 409, id=self.gathering)

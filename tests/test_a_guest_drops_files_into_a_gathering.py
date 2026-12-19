@@ -374,7 +374,7 @@ class AGuestDrops(RemoteDoor):
         real, finished = drop.gather_import.take_in, []
 
         def finish_lands_first(*args, **kwargs):   # after the chunk's last _still_open, before take_in's write
-            finished.append(gatherings.finish(self.library, self.home.data, self.gathering))
+            finished.append(gatherings.end(self.library, self.home.data, self.gathering, gatherings.FINISH))
             return real(*args, **kwargs)
         with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
             status, told = self.chunk(token, upload, offset, photo[offset:])

@@ -7,8 +7,9 @@ file still wanted" is asked of candidates_by_hash, by hash, in the transaction t
 wanted while any candidate naming it, of a gathering not finished, is pending, approved, a duplicate (the owner may
 keep a duplicate after all) or rejected (a reject is undone by moving it back to pending, which must find its file).
 An imported one wants it no more; nor does a duplicate whose keeper (`duplicate_of`) is imported -- its file is let go
-with the keeper's, so the review moves it no more (let_go_with_keeper) -- nor any candidate of a finished gathering
-(tagpup.services.gatherings.finish): a file the finish could not remove is the sweep's.
+with the keeper's, so the review moves it no more (let_go_with_keeper) -- nor any candidate of an ended gathering
+(tagpup.services.gatherings.end: finished or cancelled) but an approved one whose import has begun (copied or placed,
+gather._NOT_COPIED's other side), which a Cancel leaves to that import: a file the end could not remove is the sweep's.
 
 An approved candidate with `import_name` set and no `imported_photo_id` is placing: its import chose that name in its
 folder and may have copied its file there, or not yet. One with `imported_photo_id` set is placed: its file is in the
@@ -140,8 +141,9 @@ def unwanted(conn, held_names):
         return []
     wanted = {name for name, in conn.execute(
         "SELECT DISTINCT c.sha256 FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.%s AND NOT %s"
-        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, _KEEPER_IMPORTED),
+        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND (g.%s OR NOT %s) AND NOT %s"
+        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, gather._NOT_COPIED,
+           _KEEPER_IMPORTED),
         names + list(_WANTING))}
     return [name for name in names if name not in wanted]
 
@@ -170,11 +172,3 @@ def duplicates_of(conn, candidate_id):
     return conn.execute("SELECT id, held_name FROM candidates WHERE duplicate_of = ? AND status = ?",
                         (candidate_id, gather.DUPLICATE)).fetchall()
 
-
-def held_names_of(conn, candidate_ids):
-    """The held names of the candidates `candidate_ids`."""
-    ids = list(candidate_ids)
-    if not ids:
-        return []
-    return [name for name, in conn.execute("SELECT held_name FROM candidates WHERE id IN (%s)"
-                                           % ",".join("?" * len(ids)), ids)]

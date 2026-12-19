@@ -48,6 +48,10 @@ PICKS = {"google_picker": "session", "onedrive": "folder"}
 FINISHED = "This gathering is finished: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
 STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
+#: How a gathering ends (end): the owner's Finish, or Cancel.
+FINISH, CANCEL = "finish", "cancel"
+NO_END = "A gathering ends by finish or cancel."
+ENDED = "This gathering is %s already."
 NOT_PENDING = ("This candidate's tags, title and caption no longer change: only a pending one, or an approved one "
                "not yet being imported, does.")
 #: The service of the connection each source reads through.
@@ -61,12 +65,27 @@ NOT_A_SESSION = "A Picker session is named by letters, digits, - and _ alone."
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
 
 
-class AlreadyGathering(Conflict):
+class Told(Conflict):
+    """A 409 whose reply says more beside its sentence, `extra` (the route puts it in beside), for the page to act on."""
+
+    def __init__(self, sentence, **extra):
+        super().__init__(sentence)
+        self.extra = extra
+
+
+class AlreadyGathering(Told):
     """The folder has an unfinished gathering already: `gathering` is its id, so the page opens that one."""
 
     def __init__(self, gathering_id):
-        super().__init__(ONE_OPEN)
-        self.gathering = gathering_id
+        super().__init__(ONE_OPEN, gathering=gathering_id)
+
+
+class _Ended(Exception):
+    """end's write found the gathering ended already, `how` (gather_review.FINISHED or CANCELLED)."""
+
+    def __init__(self, how):
+        super().__init__(how)
+        self.how = how
 
 
 def gather_path(data_folder):
@@ -365,7 +384,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     """Move each of `candidate_ids` to `status` (approved, rejected, pending) through gather.set_status; an imported one,
     one whose import has begun, and a duplicate whose keeper is imported (its file let go with the keeper's:
     gather_imports.let_go_with_keeper) are left; a rejected one keeps its held file, so moving it back to pending always
-    finds it (finish lets it go). A Result: `changed`, details `unchanged` [ids]. Refused for a finished gathering."""
+    finds it (end lets it go). A Result: `changed`, details `unchanged` [ids]. Refused for a finished gathering."""
     if status not in (gather.APPROVED, gather.REJECTED, gather.PENDING):
         raise Refused(NO_STATUS)
     if not isinstance(candidate_ids, list) or not all(isinstance(each, int) for each in candidate_ids):
@@ -391,50 +410,72 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     return result
 
 
-def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: False):
-    """The owner's "Finish this gathering": the gathering marked finished and, in that one write of the gather file, the
-    held files of its rejected, duplicate and pending candidates removed (gather_import.release_in, their reads stopped
-    first) but those another gathering's candidate still wants: a finished gathering's candidates want none, so one it
-    could not remove (held open) is the next sweep's. Its drop link is closed in that write too (a guest's file would
-    be wanted by nothing), and its unfinished uploads removed after it (drop.remove_unfinished, as drop.close does).
-    Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
-    write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
-    already. A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop
-    link closed) and `uploads` (the unfinished uploads removed)."""
+def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: False):
+    """The one way a gathering ends (`how`): the owner's Finish, or Cancel (DECISIONS 2026-12-18). In one write of the
+    gather file it is marked ended (gather_review.finish: finished_at, and cancelled_at for a cancel) and its drop link
+    closed (a guest's file would be wanted by nothing; take_in refuses an ended gathering in its own write, so nothing
+    arrives after it); then its unfinished uploads are removed (drop.remove_unfinished, as drop.close does) and its held
+    files let go (let_go_of_ended). Finish asks first: Conflict while `fetching(gathering_id)` (its fetch or settle runs
+    or waits, asked in that write), and Told with `still_approved` while it holds approved candidates. Cancel lets go of
+    every candidate not imported, approved ones too, but those whose import has begun (copied or placed: left approved
+    with their files to that import, said in `saving`) and a file another open gathering's candidate still wants
+    (gather_imports.unwanted, the one rule); while its fetch runs or waits the end is written and the files are let go
+    once it stops (the fetch job's let_go_of_ended), said by `fetching`. Told with `ended` for a gathering ended
+    already (another press, another tab), with what an end cut off part way had left and this one let go (`files`,
+    `bytes`). A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop
+    link closed), `uploads` (the unfinished uploads removed), `saving` [candidate ids] and `fetching`."""
+    if how not in (FINISH, CANCEL):
+        raise Refused(NO_END)
     gather_path = gather.file_in(data_folder)
-    folder = gather_import.holding_folder(gather_path)
+    if gather.read(gather_path, lambda conn: owned(conn, library, gathering_id)) is None:
+        raise NotFound(NO_SUCH)   # no gather file: nothing gathered, none made by asking
 
-    def checked(conn):
-        """The candidates this finish lets go of, once the gathering is open, not fetched and holds none approved."""
-        open_row(conn, library, gathering_id)
-        if fetching(gathering_id):
-            raise Conflict(STILL_FETCHING)
-        approved = store.counts(conn, gathering_id)[gather.APPROVED]
-        if approved:
-            raise Refused(STILL_APPROVED % approved)
-        return store.let_go(conn, gathering_id)
-
-    def asked(conn):
-        letting_go = checked(conn)
-        return letting_go, gather_imports.held_names_of(conn, letting_go)
-    found = gather.read(gather_path, asked)
-    if found is None:
-        raise NotFound(NO_SUCH)
-    names = found[1]
-
-    def work(conn, ended):   # asked again in the write: what changed since the read is checked, not trusted
-        checked(conn)
+    def work(conn):   # asked in the write: of two ends at once, the first ends it and the second is told
+        owned(conn, library, gathering_id)
+        ended = store.how_ended(conn, gathering_id)
+        if ended is not None:
+            raise _Ended(ended)
+        busy = fetching(gathering_id)
+        if how == FINISH:
+            if busy:
+                raise Conflict(STILL_FETCHING)
+            approved = store.counts(conn, gathering_id)[gather.APPROVED]
+            if approved:
+                raise Told(STILL_APPROVED % approved, still_approved=approved)
         at = _now()
-        store.finish(conn, gathering_id, at)
-        link_closed = gather_drop.close(conn, gathering_id, at)
-        removed, _left, size = gather_import.release_in(conn, folder, ended)
-        return removed, size, link_closed
-    with holding.released(folder, names) as ended:   # the reads of those files stopped, outside the write
-        files, size, link_closed = gather.write(gather_path, lambda conn: work(conn, ended))
+        store.finish(conn, gathering_id, at, cancelled=how == CANCEL)
+        return gather_drop.close(conn, gathering_id, at), store.saving(conn, gathering_id), busy
+    try:
+        link_closed, saving, busy = gather.write(gather_path, work)
+    except _Ended as why:
+        files, size = (0, 0) if fetching(gathering_id) else let_go_of_ended(data_folder, gathering_id)
+        raise Told(ENDED % why.how, ended=why.how, files=files, bytes=size) from None
     uploads = drop.remove_unfinished(data_folder, gathering_id)   # outside the write, as drop.close removes them
+    busy = busy and fetching(gathering_id)   # stopped since the write: its job may have looked before the end landed
+    files, size = (0, 0) if busy else let_go_of_ended(data_folder, gathering_id)
     result = Result(attempted=1, changed=files)
-    result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads)
+    result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads, saving=saving,
+                          fetching=busy)
     return result
+
+
+def let_go_of_ended(data_folder, gathering_id):
+    """The held files of the ended gathering `gathering_id` that no candidate wants any more (gather_import.release_in,
+    asked in its write) removed, their reads stopped first (holding.released): (files removed, their bytes); (0, 0)
+    for an open gathering or none. end's second step, and the fetch job's once the gathering's fetch has stopped
+    (tagpup.jobs.gather_fetch). Cut off before it (a server update, a crash), the files are wanted by nothing, so the
+    sweep as the server starts removes them (gather_import.swept), as does the next end asked of it."""
+    gather_path = gather.file_in(data_folder)
+    names = gather.read(gather_path, lambda conn: store.held_names(conn, gathering_id)
+                        if store.how_ended(conn, gathering_id) is not None else [], [])
+    if not names:
+        return 0, 0
+    folder = gather_import.holding_folder(gather_path)
+    with holding.released(folder, names) as ended:   # outside the write: it waits for the reads to end
+        if not ended:
+            return 0, 0
+        removed, _left, size = gather.write(gather_path, lambda conn: gather_import.release_in(conn, folder, ended))
+    return removed, size
 
 
 def describe(library, data_folder, gathering_id, candidate_id, tags, title, caption):

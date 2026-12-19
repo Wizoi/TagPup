@@ -56,17 +56,39 @@ def counts(conn, gathering_id):
     return found
 
 
-def let_go(conn, gathering_id):
-    """The ids of the gathering's candidates its finish lets go of: rejected, duplicate and pending ones."""
+def held_names(conn, gathering_id):
+    """The held names of the gathering's candidates not imported: what its end lets go of, those still wanted
+    (gather_imports.unwanted) kept."""
+    return [name for name, in conn.execute(
+        "SELECT DISTINCT held_name FROM candidates WHERE gathering_id = ? AND status != ?",
+        (gathering_id, gather.IMPORTED))]
+
+
+def saving(conn, gathering_id):
+    """The ids of the gathering's approved candidates whose import has begun (copied or placed: gather._NOT_COPIED's
+    other side): an end leaves them and their held files to that import."""
     return [row[0] for row in conn.execute(
-        "SELECT id FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?) ORDER BY id",
-        (gathering_id, gather.REJECTED, gather.DUPLICATE, gather.PENDING))]
+        "SELECT id FROM candidates WHERE gathering_id = ? AND status = ? AND NOT " + gather._NOT_COPIED + " ORDER BY id",
+        (gathering_id, gather.APPROVED))]
 
 
-def finish(conn, gathering_id, at):
-    """Mark the gathering finished at `at`: True, or False when it was already."""
-    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND " + gather.OPEN,
-                        (at, at, gathering_id)).rowcount == 1
+#: How a gathering ended (finish, how_ended).
+FINISHED, CANCELLED = "finished", "cancelled"
+
+
+def finish(conn, gathering_id, at, cancelled=False):
+    """End the gathering at `at`: finished_at, and cancelled_at too when `cancelled`, the one write of either. True, or
+    False when it was ended already."""
+    return conn.execute("UPDATE gatherings SET finished_at = ?, cancelled_at = ?, updated_at = ? WHERE id = ? AND "
+                        + gather.OPEN, (at, at if cancelled else None, at, gathering_id)).rowcount == 1
+
+
+def how_ended(conn, gathering_id):
+    """FINISHED or CANCELLED for an ended gathering, None for an open one or none."""
+    row = conn.execute("SELECT finished_at, cancelled_at FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+    if row is None or gather.is_open(row[0]):
+        return None
+    return CANCELLED if row[1] is not None else FINISHED
 
 
 def contributors(conn, gathering_id):
