@@ -10,13 +10,14 @@ export const GATHERING_FIELDS = ['taken'];
 
 /**
  * Is this id of a view a gathering's candidate (gathering_ids: its id negated)? A candidate is no photo of the library: no
- * library route is asked of it (grid.js gives its card no path, heart, face mark, usage or file; photo.js opens its own
- * picture; selected.js asks nothing of a selection in a gathering).
+ * library route is asked of it (grid.js gives its card no path, heart, face mark, usage or file; opened, it is its own
+ * picture in the library's zoom, gathering-decide.js; selected.js asks nothing of a selection in a gathering).
  */
 export const isCandidate = (id) => Number(id) < 0;
 
-/** A candidate's own picture, as large as it is shown (gather_routes /api/gather/picture, view full). */
-export const candidatePicture = (candidate) => `/api/gather/picture?candidate=${candidate}&view=full`;
+/** A candidate's own picture (gather_routes /api/gather/picture): as large as it is shown (view full), or a video's poster
+ * (view thumb; what a browser plays of it is its full). */
+export const candidatePicture = (candidate, view = 'full') => `/api/gather/picture?candidate=${candidate}&view=${view}`;
 
 /** How many of a gathering's (GET /api/gather/one's) candidates hold `status` (pending, approved, rejected, imported,
  * duplicate); 0 for none, or no gathering. */
