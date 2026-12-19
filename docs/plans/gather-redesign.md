@@ -54,7 +54,8 @@ The old workbench page serves until V4. S1 and V1 can be built at once (differen
   without a stale FETCHING_NOW (#5063). Scenario: Look in on one source restarts no other. ~500.
 - **S5 (Integration)**: `create` with a planned new folder and `saved_into` on the first Save; two Saves at once make one
   folder. Scenario: an update while the page is open mid-Save (503 waited, Save replayed once). ~300.
-- **S6 (Integration)**: late guest uploads, as the owner answers (below). ~150.
+- **S6 (Integration)**: late guest uploads: past the link's end a guest may still begin and finish uploads, each
+  candidate marked late, until the owner closes the link. Scenario: an upload begun after the end date. ~150.
 - **V3 (Views, page)**: the step strip (Name, Select with the source cards and their logos, Approve), Save N to the
   folder / Save N more, the menu (Keep all undecided, Change dates, Finish, Cancel), the title and caption row, the
   compare overlay; the Google picker in one window. Scenario: switching library mid-gathering. ~900, cut again if over.
@@ -66,5 +67,7 @@ Decision for S1, S2, S3, S4, S5, V1, V2, V3, V4: DECISIONS 2026-12-18, "GATHER I
 THREE STEPS" and "GATHER: NEW PHOTOS START UNDECIDED; NEAR MATCHES INCLUDE BURST FRAMES; CANCEL AND CHANGE DATES AS
 DRAWN; REAL LOGOS" (owner, 2026-12-18: "love it, lets build it").
 
-Open, the owner's: S6, whether a guest may begin a new upload after the link's end (or only finish one begun); whether
-the phone's review (mobile-review.js, `/api/gather/candidates`) moves onto the `gathering` kind now or stays until later.
+Decision for S6: DECISIONS 2026-12-18, "GATHER: A GUEST MAY BEGIN NEW UPLOADS AFTER THE LINK'S END" (owner,
+2026-12-18: "1 - b").
+
+Open, the owner's: whether the phone's review (mobile-review.js, `/api/gather/candidates`) moves onto the `gathering` kind now or stays until later.

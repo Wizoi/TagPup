@@ -79,7 +79,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [favorites.md](favorites.md) | cuts 1-3 built 2026-12-13 | cut 4 when asked |
 | [shared-collections.md](shared-collections.md) | built 2026-12-13 | cuts 1-2 |
 | [event-gathering.md](event-gathering.md) | approved 2026-12-15, building | all units |
-| [gather-redesign.md](gather-redesign.md) | approved 2026-12-18, building | S1-S6, V1-V4 (S6 waits on the owner) |
+| [gather-redesign.md](gather-redesign.md) | approved 2026-12-18, building | S1-S6, V1-V4 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
