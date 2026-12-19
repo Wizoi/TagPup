@@ -45,7 +45,7 @@ NOT_PLAYABLE = "This video cannot be played."
 #: A candidate's pictures (the contract's `view`) and their longest side: its thumbnail, as the library's are, and the
 #: full view, as large as a public link's picture.
 VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
-PICKS = {"google_picker": "session", "onedrive": "folder"}
+PICKS = store.PICKS
 FINISHED = "This gathering is finished: its held files were let go."
 CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."

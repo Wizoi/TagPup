@@ -52,7 +52,7 @@ The old workbench page serves until V4. S1 and V1 can be built at once (differen
   moved; grid.js's `data-path`, heart and face mark guarded on the kind in one place. Scenarios: rapid clicks on
   marks (last press wins, none lost); a selection of 30 kept while a fetch adds more. ~700.
 - **S4 (Integration)**: fetch one source on its press (`only=`), `GET /api/gather/sources/count`, Google start-over
-  without a stale FETCHING_NOW (#5063). Scenario: Look in on one source restarts no other. ~500.
+  without a stale FETCHING_NOW (#5063); the owner's `again` press runs a done OneDrive source over (#5138, I48). Scenario: Look in on one source restarts no other. ~500.
 - **S5 (Integration)**: `create` with a planned new folder and `saved_into` on the first Save; two Saves at once make one
   folder. Scenario: an update while the page is open mid-Save (503 waited, Save replayed once). ~300.
 - **S6 (Integration)**: late guest uploads: past the link's end a guest may still begin and finish uploads, each
