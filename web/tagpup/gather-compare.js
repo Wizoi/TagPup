@@ -20,11 +20,10 @@ import { TAKEN_DIGITS } from './common/photo-write.js';
 import { state } from './state.js';
 import { BATCH, idsRequest } from './library-source.js';
 import { cardsWhose, isCandidate } from './gathering-view.js';
-import { DECISION_SAID } from './decision-mark.js';
+import { DECISION_SAID, glyphOf } from './decision-mark.js';
 import { clockSaid, fileSizeSaid } from './format.js';
 
 const NO_ANSWER = 'The server did not answer.';
-const GLYPH = Object.freeze({ approved: '✓', rejected: '✕' });
 
 /** The cards of the gathering's candidates `ids` (their ids negated), asked a batch at a time. */
 function frameCards(gathering, ids) {
@@ -125,7 +124,7 @@ function paint() {
             attrs: { 'aria-current': at === c.focus ? 'true' : null } }, [
             buildElement('div', { className: 'gather-compare-picture' }, [
                 card.thumb ? buildElement('img', { attrs: { src: api.image(card.thumb), alt: '' } }) : null,
-                buildElement('span', { className: `decision-mark decision-${status}${saving ? ' saving' : ''}`, text: GLYPH[status] || '',
+                buildElement('span', { className: `decision-mark decision-${status}${saving ? ' saving' : ''}`, text: glyphOf(status),
                     title: `${DECISION_SAID[status] || status}${saving ? ' (saving...)' : ''}` }),
                 at === 0 ? buildElement('span', { className: 'gather-compare-suggested', text: 'Suggested: the larger file' }) : null,
             ]),

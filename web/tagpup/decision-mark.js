@@ -20,6 +20,9 @@ export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Reject
 
 const GLYPH = Object.freeze({ approved: 0x2713, rejected: 0x2715 });
 
+/** The glyph a decision mark shows for `status`: a check, an x, or none (the grid's cards and the compare overlay). */
+export const glyphOf = status => (GLYPH[status] ? String.fromCodePoint(GLYPH[status]) : '');
+
 /** What a candidate's card says on hover: who sent it and from where, when it was taken, its size, its decision. */
 export function candidateSaid(photo, takenSaid) {
     const from = SOURCE_SAID[photo.source];
@@ -33,7 +36,7 @@ export function candidateSaid(photo, takenSaid) {
 function paint(card, mark, status, saving) {
     const said = DECISION_SAID[status];
     mark.className = `decision-mark decision-${status}${saving ? ' saving' : ''}`;
-    mark.textContent = GLYPH[status] ? String.fromCodePoint(GLYPH[status]) : '';
+    mark.textContent = glyphOf(status);
     mark.title = `${said}${saving ? ' (saving...)' : ''}: click to change`;
     mark.setAttribute('aria-label', `${said}${saving ? ', saving' : ''}`);
     card.classList.toggle('decided-rejected', status === 'rejected');
