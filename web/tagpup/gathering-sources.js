@@ -10,6 +10,7 @@ import { madeLibraryAddress } from './common/library.js';
 import { connectedRead } from './common/connected-back.js';
 import { buildElement } from './common/dom.js';
 import { sourceLogo } from './decision-mark.js';
+import { isBackfill } from './common/gather-kinds.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
@@ -130,7 +131,7 @@ function heldSaid(held, seen, again) {
     const h = held || { library: 0, here: 0, gatherings: [] };
     const n = count => count.toLocaleString();
     const said = h.gatherings.map((each) => {
-        const name = each.folder_name ? `the ${each.open ? 'open ' : ''}gathering “${each.folder_name}”` : `${each.open ? 'an open' : 'a'} backfill`;
+        const name = !isBackfill(each) ? `the ${each.open ? 'open ' : ''}gathering “${each.folder_name}”` : `${each.open ? 'an open' : 'a'} backfill`;
         return each.open ? `${n(each.count)} ${each.count === 1 ? 'is' : 'are'} held by ${name}`
             : `${n(each.count)} ${each.count === 1 ? 'was' : 'were'} held by ${name}, ended since: ${again} brings in any it let go`;
     });

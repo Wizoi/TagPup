@@ -14,6 +14,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { decisionsSent } from './common/gather-decide.js';
+import { isBackfill } from './common/gather-kinds.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { upper } from './hooks.js';
@@ -57,7 +58,7 @@ export function drawFinish(g, toApprove) {
     const kept = count(g, 'approved');
     const undecided = count(g, 'pending');
     const line = (text, className = 'gather-card-text') => buildElement('p', { className, text });
-    const where = g.folder_name ? ` to “${g.folder_name}”` : ' into folders';
+    const where = !isBackfill(g) ? ` to “${g.folder_name}”` : ' into folders';
     const parts = [line(saved ? `${saved.toLocaleString()} saved${where}: the grid shows those the library has.` : 'Nothing saved yet.')];
     if (!g.open) {
         replaceContent(gatherFinish, line(g.cancelled_at ? 'Cancelled.' : 'Finished: nothing more is saved into it.'), ...parts);
@@ -70,7 +71,7 @@ export function drawFinish(g, toApprove) {
         parts.push(buildElement('p', { className: 'gather-card-text' }, [`${undecided.toLocaleString()} undecided will be let go. `, back]));
     }
     if (g.guest_link) parts.push(line(`Finishing closes the guest link (${g.guest_link.files.toLocaleString()} uploads so far).`));
-    const backfillWaits = Boolean(kept && !g.folder_name);
+    const backfillWaits = Boolean(kept && isBackfill(g));
     if (backfillWaits) parts.push(line('A backfill’s kept ones are saved into folders from Save above first.', 'gather-muted'));
     const finishSaid = state.gatherSelect.finishSaid;
     if (finishSaid) parts.push(line(finishSaid, 'gather-card-text gather-problem'));

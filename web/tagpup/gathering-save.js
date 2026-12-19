@@ -14,6 +14,7 @@ import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { baseName } from './common/paths.js';
 import { decisionsSent } from './common/gather-decide.js';
+import { isBackfill } from './common/gather-kinds.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { folderField, forgetFolders } from './gathering-folders.js';
@@ -129,7 +130,7 @@ function chooseRow(g, hooks) {
         hooks.press('choose', () => postSave('/api/gather/folder', { id: g.id, folder }).then((answer) => {
             s.gone.delete(g.id);
             s.chooser = null;
-            sayStatus(`The gathering's folder is ${answer.gathering.folder_name || answer.gathering.folder} now: Save again.`);
+            sayStatus(`The gathering's folder is ${answer.gathering.folder_name} now: Save again.`);
         }, err => sayStatus(failureSaid(err, 'The server did not answer: the folder may not be chosen.'), true)));
     });
     return buildElement('div', { className: 'gather-card-row' }, [buildElement('p', { className: 'gather-card-text',
@@ -151,7 +152,7 @@ export function drawSave(hooks) {
     const s = state.gatherSave;
     const id = g && g.open ? g.id : 0;
     if (s.for !== id) Object.assign(s, { for: id, open: false, suggestions: null, problem: '', fields: new Map(), chooser: null });
-    const backfill = Boolean(id && !g.folder_name && s.open);
+    const backfill = Boolean(id && isBackfill(g) && s.open);
     const gone = Boolean(id && s.gone.has(id));
     gatherSave.classList.toggle('hidden', !backfill && !gone);
     if (!backfill && !gone) return;

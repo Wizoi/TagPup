@@ -1794,6 +1794,20 @@ button.detail-value.clickable {
 .gather-name-row[hidden] { display: none; }
 .gather-field-row { display: inline-flex; gap: 6px; align-items: center; }
 .gather-name-input { min-width: 16rem; }
+/* The Name step's kind, three cards in a row, one radio group (gathering-name.js kindCards); stacked at phone width. */
+.gather-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.gather-kind-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border-color); border-radius: var(--radius);
+    background: var(--bg-secondary); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.gather-kind-card:hover { border-color: var(--text-muted); }
+.gather-kind-card[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.gather-kind-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+@media (max-width: 600px) {
+    .gather-kinds { grid-template-columns: 1fr; }
+    /* 16rem and Inside's Browse button were wider than a phone's step: the cards and fields ran off the screen. */
+    .gather-name-input { min-width: 0; }
+}
+/* A gathering's kind beside its name: in its head (gathering-head.js) and on the Name step's list of gatherings not finished. */
+.gather-kind { display: inline-flex; margin-right: 6px; color: var(--accent-text); vertical-align: middle; }
 .gather-save-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .gather-name .gather-muted { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
 .gather-dates-field { display: flex; flex-direction: column; gap: 4px; }

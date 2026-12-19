@@ -39,6 +39,9 @@ async function naming(t, { library = "photo_index", folders = () => FOLDERS } = 
     input.dispatchEvent(new ctx.window.Event(kind, { bubbles: true }));
   };
   ctx.next = () => [...ctx.el("gather-name").querySelectorAll("button")].find((b) => b.textContent === "Next: select photos");
+  ctx.chosen = () => ctx.el("gather-name").querySelector('[role="radio"][aria-checked="true"] .gather-card-name').textContent;
+  ctx.choose = (title) => click(ctx.window, [...ctx.el("gather-name").querySelectorAll('[role="radio"]')]
+    .find((card) => card.querySelector(".gather-card-name").textContent === title));
   ctx.said = () => ctx.el("gather-name").querySelector('[role="status"]').textContent;
   ctx.posts = (route) => ctx.server.calls.filter((call) => call.method === "POST" && call.url.includes(route));
   await ctx.settle(100);
@@ -88,7 +91,7 @@ describe("naming a new gathering's folder", () => {
     assert.match(ctx.said(), /A folder of that name is there already\./);
     const into = [...ctx.el("gather-name").querySelectorAll("button")].find((b) => b.textContent === "Gather into that folder");
     click(ctx.window, into);
-    assert.equal(ctx.field("The folder").value, "have");
+    assert.equal(ctx.chosen(), "A folder you have");
     assert.equal(ctx.field("A folder you have").value, "D:\\Pictures\\2026\\2026-11-27 Harvest Supper");
     ctx.server.first("/api/gather/create", answer(409, { success: false, error: "This folder has a gathering not finished.", gathering: 4 }));
     click(ctx.window, ctx.next());
@@ -102,7 +105,7 @@ describe("naming a new gathering's folder", () => {
     const ctx = await naming(t, { folders: () => answer(503, { success: false, error: "The library is busy." }) });
     assert.match(ctx.said(), /The library's folders could not be listed \(The library is busy\): type the folder's path\./);
     ctx.bulk.tally = { total: 3, tags: [], people: [], taken: { min: "2026:11:08 09:00:00", max: "2026:11:09 18:00:00" } };
-    ctx.type("The folder", "have");
+    ctx.choose("A folder you have");
     ctx.type("A folder you have", "D:\\Pictures\\2026\\2026-11-08 Cup Final");
     await ctx.settle(60);
     assert.equal(ctx.field("From").value, "2026-11-08");
@@ -131,7 +134,7 @@ describe("naming a new gathering's folder", () => {
     click(ctx.window, ctx.next());
     await ctx.settle(60);
     assert.match(ctx.said(), /may be made\. Press again: a folder's gathering is opened, never made twice\./);
-    ctx.type("The folder", "backfill");
+    ctx.choose("A backfill");
     ctx.server.first("/api/gather/create", () => Promise.reject(new TypeError("Failed to fetch")));
     click(ctx.window, ctx.next());
     await ctx.settle(60);
@@ -141,7 +144,7 @@ describe("naming a new gathering's folder", () => {
 
   test("switching library mid-step: a reply after the step was left draws nothing; B's step is B's own", async (t) => {
     const a = await naming(t);
-    a.type("The folder", "backfill");
+    a.choose("A backfill");
     a.type("From", "2026-11-01", "input");
     a.type("To", "2026-12-31", "input");
     let release;

@@ -26,6 +26,7 @@ import { api, failureSaid } from './common/api.js';
 import { askNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
+import { kindName } from './common/gather-kinds.js';
 import { enableSwipeNavigation } from './common/swipe.js';
 import { fileSizeSaid, several } from './format.js';
 import { state } from './mobile-state.js';
@@ -53,7 +54,7 @@ const askReview = (reading, draw, failed, onFail = null) => askNewest(state.revi
 const readJson = (path, failed) => api.fetch(path).then(res => api.answered(res, failed));
 
 /** The gathering's name: its folder's, or a backfill's. */
-const gatheringName = (gathering) => gathering.folder_name || 'A backfill';
+const gatheringName = kindName;
 
 /** How many wait in the open gathering: the server's pending, less what the page decided since it said so. */
 export const waitingCount = () => Math.max(0, state.review.total - state.review.moved);

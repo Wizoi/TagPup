@@ -1,5 +1,6 @@
 /**
- * A gathering's head in its grid (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, step 3): its name, how many it
+ * A gathering's head in its grid (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, step 3): its kind's icon and its
+ * name (gathering-name.js kindMark, Y11), how many it
  * brought that are new, kept and rejected, its dates, Save N to the folder (Save N more once it has saved into it), and the
  * menu: Keep all undecided, Change dates... and Cancel this gathering... (Finish is step 4's: gathering-finish.js). What it shows is the server's
  * (GET /api/gather/one), read as the view opens and after every press, so a gathering ended in another tab shows ended and
@@ -29,6 +30,7 @@ import { drawSelect } from './gathering-select.js';
 import { drawSave, saveWith, toggleSuggestions } from './gathering-save.js';
 import { datePair, field } from './gathering-name.js';
 import { linkSaid } from './gathering-finish.js';
+import { isBackfill, kindMark, kindName, kindOf } from './common/gather-kinds.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -48,8 +50,9 @@ function drawHead() {
     const g = h.shown;
     const open = Boolean(g && g.open);
     const naming = Boolean(state.library && state.library.naming);
-    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made.
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
+    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made,
+    // its kind's icon beside its name.
+    gatherHeadName.replaceChildren(...(g ? [kindMark(g), kindName(g)] : []));
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
     if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;
@@ -62,12 +65,12 @@ function drawHead() {
     btnGatherSave.hidden = !open;
     btnGatherMenu.hidden = !open;
     if (!open) closeMenu();
-    btnGatherSave.textContent = h.out === 'save' ? 'Saving...' : g && !g.folder_name ? `Save ${kept} to folders`
+    btnGatherSave.textContent = h.out === 'save' ? 'Saving...' : g && isBackfill(g) ? `Save ${kept} to folders`
         : count(g, 'imported') ? `Save ${kept} more` : `Save ${kept} to the folder`;
     btnGatherSave.disabled = Boolean(h.out) || !kept;
     btnGatherMenu.disabled = Boolean(h.out);
-    btnGatherSave.title = g && !g.folder_name ? 'A backfill is saved into folders from its suggested folders'
-        : g && g.planned ? `Save the kept photos into ${g.folder_name}, a new folder the first Save makes` : 'Save the kept photos into the folder';
+    btnGatherSave.title = g && isBackfill(g) ? 'A backfill is saved into folders from its suggested folders'
+        : g && kindOf(g) === 'new' ? `Save the kept photos into ${g.folder_name}, a new folder the first Save makes` : 'Save the kept photos into the folder';
     btnGatherKeepAll.disabled = !count(g, 'pending');
     drawSelect();
     drawSave(SAVE_HOOKS);
@@ -185,7 +188,7 @@ function endRefused(err, fallback) {
 function cancel(g) {
     const saved = count(g, 'imported');
     const lines = [`The ${newOnes(g)} new photos not saved yet are let go, the ${count(g, 'approved')} you kept among them. Nothing reaches your library.`,
-        `Its guest link closes, if it has one.${saved ? ` The ${saved} photos already saved${g.folder_name ? ` to “${g.folder_name}”` : ''} stay where they were saved.` : ''}`,
+        `Its guest link closes, if it has one.${saved ? ` The ${saved} photos already saved${!isBackfill(g) ? ` to “${g.folder_name}”` : ''} stay where they were saved.` : ''}`,
         'You can gather the same photos again later: a cancelled gathering does not count them as sent.'];
     return askOwner({ title: 'Cancel this gathering?', key: `gather-cancel-${g.id}`, className: 'gather-cancel-question',
         field: buildElement('div', {}, lines.map(text => buildElement('p', { className: 'page-question-text', text }))),
@@ -222,7 +225,7 @@ function pressed(verb, work) {
 export function wireGatheringHead() {
     btnGatherSave.addEventListener('click', () => {
         const g = state.gatherHead.shown;
-        if (g && g.open && !g.folder_name && !state.gatherHead.out) toggleSuggestions(g, SAVE_HOOKS);
+        if (g && g.open && isBackfill(g) && !state.gatherHead.out) toggleSuggestions(g, SAVE_HOOKS);
         else pressed('save', saveKept);
     });
     btnGatherMenu.addEventListener('click', (event) => {
