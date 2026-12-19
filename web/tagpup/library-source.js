@@ -857,7 +857,7 @@ export function forgetPhoto(id) {
 export function refetchCards(ids) {
     const lib = state.library;
     if (!lib || !ids.length) return Promise.resolve();
-    return api.json(`/api/library/cards?ids=${ids.join(',')}`).then(body => {
+    return api.json(`/api/library/cards?${cardsWhose(lib)}ids=${ids.join(',')}`).then(body => {
         if (lib !== state.library) return;
         const got = [];
         for (const card of (body && body.cards) || []) {

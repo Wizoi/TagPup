@@ -11,10 +11,10 @@
 // holds it off with why (cut 2c, Decided 1).
 import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
-import { selectionCount } from './selected.js';
+import { isIdSelected, selectionCount } from './selected.js';
 import { albumsShown } from './common/features.js';
 import {
-    btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
+    btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherChips, gatherDecideRow, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
@@ -25,11 +25,12 @@ export const ADD = 'add';
 export const ABSENT = 'absent';
 
 /**
- * Where the page stands: a view of the library ('view'), a folder from the disk the library does not hold ('looked'), or one
+ * Where the page stands: a view of the library ('view'), a gathering's ('gathering': its candidates are not the library's,
+ * so it offers only the verbs whose row names it), a folder from the disk the library does not hold ('looked'), or one
  * it does ('folder'), or nothing open ('nothing'). A folder being read while another is open stands at the one open.
  */
 export function standing() {
-    if (state.library) return 'view';
+    if (state.library) return state.library.kind === 'gathering' ? 'gathering' : 'view';
     if (!state.scannedFolder) return 'nothing';
     return isJustLooking() ? 'looked' : 'folder';
 }
@@ -57,6 +58,8 @@ const oneFolder = () => {
     const refused = state.tally.data ? state.tally.data.one_folder : null;
     return refused ? [OFF, () => refused] : ON;
 };
+/** Keep, Reject and Undo in a gathering: while a candidate (its id negated) is selected (docs/plans/gather-redesign.md, V2). */
+const candidatesSelected = () => (state.library.ids.some(id => id < 0 && isIdSelected(id)) ? ON : ABSENT);
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
  * Time shift in a view: the selection's photos, by the cameras the tally lists (Decided 8: the server narrows to the camera
@@ -119,6 +122,15 @@ const ROWS = {
         control: btnGatherFolder, kind: 'button',
         view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
     },
+    // A gathering's Show and Set aside chips, and the selection's Keep, Reject and Undo (gathering-decide.js).
+    gatherChips: {
+        control: gatherChips, kind: 'part',
+        view: ABSENT, gathering: ON, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
+    },
+    decide: {
+        control: gatherDecideRow, kind: 'part',
+        view: ABSENT, gathering: candidatesSelected, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
+    },
     showInLibrary: {
         control: btnShowInLibrary, kind: 'button',
         view: ABSENT, folder: ON, looked: ON, nothing: ABSENT,
@@ -126,7 +138,7 @@ const ROWS = {
     // Naming a face in the open photo's faces strip and its boxes: it makes a person record in the faces table.
     faces: {
         control: facesStrip, kind: 'held',
-        view: ON, folder: ON, looked: [ADD, needsTheLibrary], nothing: ON,
+        view: ON, gathering: ON, folder: ON, looked: [ADD, needsTheLibrary], nothing: ON,
     },
     // The selection's Date Taken range in every view (#675 reversed, plan cut 2b-4): a view's is the server's tally.
     range: {
@@ -150,7 +162,7 @@ const TITLES = new Map(Object.entries(ROWS).map(([verb, row]) => [verb, row.cont
 /** Is `verb` on where the page stands, or off and why, or off with Add beside it, or not offered: {offer, why}. */
 export function offered(verb) {
     const row = ROWS[verb];
-    let cell = row[standing()];
+    let cell = row[standing()] ?? ABSENT;     // a gathering offers only the verbs whose row names it
     if (typeof cell === 'function') cell = cell();
     const [offer, why] = Array.isArray(cell) ? cell : [cell, null];
     return { offer, why: typeof why === 'function' ? why() : '' };

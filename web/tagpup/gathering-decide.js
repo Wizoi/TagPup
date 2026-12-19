@@ -1,0 +1,132 @@
+/**
+ * Approving in a gathering's own grid (docs/plans/gather-redesign.md, V2; DECISIONS 2026-12-18, step 3): Keep, Reject and
+ * Undo (back to undecided) of the candidates selected -- a row shown only while candidates are selected (verbs.js `decide`),
+ * and the keys K, X and U -- and a press of a card's decision mark, which steps undecided, kept, rejected and round. Each is
+ * sent by the gatherings' one sender (common/gather-decide.js: in the order pressed, one at a time, so the last press wins
+ * and none is lost; the card shows the press, marked saving, until it is answered). Once the last is answered the view's ids
+ * and the cards on screen are read again from the server (a fetch may have added candidates meanwhile; a refused decision,
+ * a finished gathering, shows as the server holds it), and the server's sentence is said on the status line. The Show and
+ * Set aside chips in the view's head reopen the gathering showing that part (gathering-view.js).
+ *
+ * A candidate is no photo of the library (gathering-view.js isCandidate): opened, it is its own picture in a tab of its own
+ * (/api/gather/picture, view full), or nothing once its gathering is finished and its file let go.
+ */
+import { api } from './common/api.js';
+import { decideCandidates } from './common/gather-decide.js';
+import { upper } from './hooks.js';
+import { state } from './state.js';
+import { setStatus } from './status.js';
+import { gatherAsideChips, gatherShowChips, gatherDecideRow } from './elements.js';
+import { loadLibraryIds, refreshHeldCards } from './library-source.js';
+import { isIdSelected, pinIdSelection } from './selected.js';
+import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
+import { repaintMark } from './decision-mark.js';
+import { ON, offered } from './verbs.js';
+
+/** What a press of a card's mark makes of the status it shows. */
+const NEXT = Object.freeze({ pending: 'approved', approved: 'rejected', rejected: 'pending' });
+/** The keys of the row's three verbs. */
+const KEYS = Object.freeze({ k: 'approved', x: 'rejected', u: 'pending' });
+
+/** The candidate `id` (the gather file's) as the view holds its card: { status, name }, or undefined when not held. */
+function shown(id) {
+    const card = state.library && state.library.cards.get(-id);
+    return card && card.candidate === id ? { status: card.status, name: card.name } : undefined;
+}
+
+/** The candidate cards on screen drawn again as pressed or as the server holds them. */
+function drawn() {
+    if (!state.grid) return;
+    state.grid.eachCard((card, photo) => {
+        if (photo && isCandidate(photo.id)) repaintMark(card, photo, state.gatherDecide.wanted.get(photo.candidate));
+    });
+}
+
+/** The view's ids and the cards on screen read again: what the server holds now, the selection kept. */
+function reread() {
+    const lib = state.library;
+    if (!lib || lib.kind !== 'gathering') return Promise.resolve();
+    return loadLibraryIds(lib, true).then(() => {
+        if (lib !== state.library) return null;
+        upper.renderThumbnails();
+        upper.updateSelectedThumbnailsCount();
+        return refreshHeldCards();
+    }).then(drawn);
+}
+
+const said = (text, { problem } = {}) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
+
+const HOOKS = Object.freeze({ said, drawn, reread, shown });
+
+/** The status a candidate's card shows now: the one pressed and not answered, else the server's. */
+export const wantedOf = (photo) => state.gatherDecide.wanted.get(photo.candidate);
+
+/** Keep, Reject or Undo (`status`) the candidates selected: false when none is (the folder's own photos are not decided). */
+export function decideSelected(status) {
+    const lib = state.library;
+    if (!state.gatherDecide.id || !lib) return false;
+    const selected = lib.ids.filter(id => isIdSelected(id));
+    const candidates = selected.filter(isCandidate);
+    if (!candidates.length) return false;
+    // What was selected stays so when the ids are read again with more candidates in them (Select all is by the view).
+    pinIdSelection(selected);
+    decideCandidates(state.gatherDecide, candidates.map(id => -id), status, HOOKS);
+    return true;
+}
+
+/** A card's mark pressed: its candidate stepped from the status it shows to the next. */
+export function decideByMark(photo) {
+    if (!state.gatherDecide.id) return;
+    decideCandidates(state.gatherDecide, [photo.candidate], NEXT[wantedOf(photo) || photo.status] || 'approved', HOOKS);
+}
+
+/** K, X or U: the row's verb, while it is offered. Whether the key was one of them. */
+export function decideByKey(key) {
+    const status = KEYS[String(key).toLowerCase()];
+    if (!status || offered('decide').offer !== ON) return false;
+    return decideSelected(status);
+}
+
+/**
+ * The view's `id` opened (Enter, a card's details, a step from the photo open), when it is a candidate: its picture in a tab
+ * of its own, or said why there is none. Whether it was one (photo.js opens a library photo otherwise).
+ */
+export function openCandidate(id) {
+    if (!isCandidate(id)) return false;
+    const card = state.library && state.library.cards.get(id);
+    if (!card || !card.thumb) {
+        setStatus('error', 'This gathering is finished: its photos were let go, so they cannot be opened.', { transient: false });
+        return true;
+    }
+    window.open(api.url(candidatePicture(card.candidate)), '_blank', 'noopener');
+    return true;
+}
+
+/** The chips say which Show and Set aside the gathering open shows. Called as the view changes (library-view.js). */
+export function showGatheringChips() {
+    const lib = state.library;
+    if (!lib || lib.kind !== 'gathering') return;
+    const { show, aside } = gatheringShown(lib);
+    gatherShowChips.querySelectorAll('[data-show]').forEach(chip => chip.setAttribute('aria-pressed', String(!aside && chip.dataset.show === show)));
+    gatherAsideChips.querySelectorAll('[data-aside]').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.aside === aside)));
+}
+
+/** A chip pressed: the gathering reopened showing that part (a Set aside pressed again goes back to the Show). */
+function chipPressed(event) {
+    const chip = event.target.closest('[data-show], [data-aside]');
+    const lib = state.library;
+    if (!chip || !lib || lib.kind !== 'gathering') return;
+    const aside = chip.dataset.aside && chip.dataset.aside !== lib.aside ? chip.dataset.aside : '';
+    const show = chip.dataset.show || lib.show;
+    if (show === lib.show && aside === lib.aside) return;
+    upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, show, aside });
+}
+
+export function wireGatheringDecide() {
+    gatherShowChips.addEventListener('click', chipPressed);
+    gatherAsideChips.addEventListener('click', chipPressed);
+    gatherDecideRow.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-decide]');
+        if (button) decideSelected(button.dataset.decide);
+    });
+}

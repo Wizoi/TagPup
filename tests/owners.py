@@ -721,7 +721,7 @@ _SCENARIO_FILES = {
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
     "V52": "test_out_of_window_shots_are_offered_a_folder",
-    "V53": "scenario-reviewing-a-gathering",
+    "V53": "scenario-reviewing-a-gathering scenario-approving-a-gathering-in-its-grid",
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",

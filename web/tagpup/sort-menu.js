@@ -14,7 +14,7 @@ import { btnSortBy, sortByCurrent, sortMenu } from './elements.js';
 import { openLibraryView } from './library-view.js';
 import { SORT_FIELDS, directionLabel, orderLabel, orderOf, orderParts } from './view-order.js';
 import { radioMenu } from './radio-menu.js';
-import { gatheringShown } from './gathering-view.js';
+import { GATHERING_FIELDS, gatheringShown } from './gathering-view.js';
 
 /** Each item checked or not, as `order` is read; the directions said as its field says them. */
 function markChecked(order) {
@@ -34,6 +34,10 @@ function prepare(up) {
     const lib = state.library;
     if (!lib || lib.invalid) return null;
     markChecked(lib.order);
+    // A gathering is sorted by Date Taken alone (the server refuses another field: #5088).
+    for (const item of menu.items()) {
+        if (item.dataset.field) item.hidden = lib.kind === 'gathering' && !GATHERING_FIELDS.includes(item.dataset.field);
+    }
     const wanted = up ? '[data-direction]' : '[data-field]';
     return { token: lib.token, target: menu.items().find(item => item.matches(wanted) && item.getAttribute('aria-checked') === 'true') };
 }

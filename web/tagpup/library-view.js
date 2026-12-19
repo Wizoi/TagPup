@@ -104,6 +104,7 @@ function hideChrome() {
 function headerMenusFollow() {
     upper.showSortOrder();
     upper.showMediaFilter();
+    upper.showGatheringChips();
 }
 
 /**

@@ -29,6 +29,7 @@ import {
 import { setStatus } from './status.js';
 import { libraryName } from './looking.js';
 import { standing } from './verbs.js';
+import { openCandidate } from './gathering-decide.js';
 import { pictureCheckSaid, whereWritten } from './write-queue.js';
 import { photoDeleted, photosGone, photosWritten, recordsWritten } from './cache.js';
 import { markOf } from './face-mark.js';
@@ -407,6 +408,7 @@ export function reloadChangedPhoto(photo, after = () => {}) {
 export function openLibraryPhoto(id) {
     const lib = state.library;
     if (!lib) return Promise.resolve(false);
+    if (openCandidate(id)) return Promise.resolve(false);   // a gathering's candidate: never /api/library/photo (a 404 drops it)
     lib.openToken += 1;
     lib.wantedId = id;
     const token = lib.openToken;

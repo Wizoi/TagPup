@@ -34,6 +34,11 @@ export const selectAllBox = document.getElementById('select-all-thumbnails');
 export const btnViewActions = document.getElementById('btn-view-actions');
 export const viewActionsMenu = document.getElementById('view-actions-menu');
 export const btnDeleteSelection = document.getElementById('btn-delete-selection');
+// A gathering's view (gathering-decide.js): the selection's Keep, Reject and Undo, and the Show and Set aside chips.
+export const gatherDecideRow = document.getElementById('gather-decide-row');
+export const gatherChips = document.getElementById('gather-chips');
+export const gatherShowChips = document.getElementById('gather-show-chips');
+export const gatherAsideChips = document.getElementById('gather-aside-chips');
 // The photo panel's way back to the grid of a library view (view-left.js, #780)
 export const btnPhotoBack = document.getElementById('btn-photo-back');
 export const selectedThumbnailsCount = document.getElementById('selected-thumbnails-count');

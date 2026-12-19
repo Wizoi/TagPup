@@ -353,6 +353,12 @@
                                     <!-- Delete the selected photos, files and rows (web/tagpup/bulk-edit.js, #674): shown while something is selected; inert in a folder looked at without adding it (bulk-run.js paintDeleteSelection). -->
                                     <button id="btn-delete-selection" type="button" data-needs="admin" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files go to the Recycle Bin (for good where there is none, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
                                     <!-- In a narrow window only (style.css): the Selection Details panel is collapsed behind this, and opened lies over the grid (web/tagpup/details-panel.js, #720). -->
+                                    <!-- A gathering's Keep, Reject and Undo of the candidates selected, shown only while one is (verbs.js; web/tagpup/gathering-decide.js). -->
+                                    <span id="gather-decide-row" class="gather-decide-row hidden" role="group" aria-label="Decide">
+                                        <button type="button" data-needs="admin" class="btn btn-secondary btn-sm" data-decide="approved" title="Keep the photos selected (K)">Keep</button>
+                                        <button type="button" data-needs="admin" class="btn btn-secondary btn-sm" data-decide="rejected" title="Reject the photos selected (X)">Reject</button>
+                                        <button type="button" data-needs="admin" class="btn btn-secondary btn-sm" data-decide="pending" title="Put the photos selected back to undecided (U)">Undo</button>
+                                    </span>
                                     <button id="btn-details-toggle" type="button" class="btn btn-secondary btn-sm details-toggle" aria-expanded="false" aria-controls="folder-selection-sidebar" title="Show or hide the Selection Details panel">Details</button>
                                 </div>
                                 <!-- Actions: what the folder or view offers, each shown, held or hidden by web/tagpup/verbs.js's table (and Suggest's
@@ -413,6 +419,20 @@
                                     </div>
                                     <!-- Where it is offered is web/tagpup/verbs.js's table. -->
                                     <button id="btn-toggle-timeshift" data-needs="admin" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
+                                </span>
+                            </div>
+                            <!-- Row three, a gathering's alone: Show (all, undecided, kept, rejected) and Set aside, each part the server narrows to (web/tagpup/gathering-decide.js). -->
+                            <div id="gather-chips" class="gather-chips hidden">
+                                <span id="gather-show-chips" class="gather-chip-group" role="group" aria-label="Show">
+                                    <button type="button" class="gather-chip" data-show="all" aria-pressed="false">All</button>
+                                    <button type="button" class="gather-chip" data-show="undecided" aria-pressed="false">Undecided</button>
+                                    <button type="button" class="gather-chip" data-show="kept" aria-pressed="false">Kept</button>
+                                    <button type="button" class="gather-chip" data-show="rejected" aria-pressed="false">Rejected</button>
+                                </span>
+                                <span id="gather-aside-chips" class="gather-chip-group" role="group" aria-label="Set aside">
+                                    <button type="button" class="gather-chip" data-aside="library" aria-pressed="false" title="Photos the library has already">Already in the library</button>
+                                    <button type="button" class="gather-chip" data-aside="dates" aria-pressed="false" title="Photos taken outside the gathering's dates">Outside the dates</button>
+                                    <button type="button" class="gather-chip" data-aside="near" aria-pressed="false" title="Near matches to check: frames a few seconds apart that look alike">Near matches</button>
                                 </span>
                             </div>
                         </div>

@@ -257,6 +257,14 @@ export const state = {
     // (by validation kind), shelves (the library's)}, else null.
     albums: { open: false, at: '', view: 'home', asked: 0, list: null, shelving: false, album: null, cards: new Map(), shown: 0, edit: null },
 
+    // A gathering's decisions (common/gather-decide.js; gathering-decide.js): `id` the gathering the view open shows (0 for
+    // none), the decisions pressed and not sent, the one being sent, the status each candidate was pressed to (`wanted`, by
+    // its gather file id), those the server did not move, and what waits for them all.
+    gatherDecide: {
+        get id() { const lib = state.library; return lib && !lib.invalid && lib.kind === 'gathering' ? Number(lib.value) : 0; },
+        acts: 0, decisions: [], sending: [], wanted: new Map(), unmoved: [], waiting: [],
+    },
+
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and
     // `lastWrite` the number of each photo's last, and `photoId` the open photo's id (null: none, or one with no id).

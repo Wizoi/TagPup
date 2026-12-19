@@ -5,6 +5,18 @@
 /** What a gathering's view shows (Show), and which set aside it shows alone (Set aside). */
 export const GATHERING_SHOWS = ['all', 'undecided', 'kept', 'rejected'];
 export const GATHERING_ASIDE = ['library', 'dates', 'near'];
+/** The one field a gathering is sorted by (services.library_view.GATHERING_ORDERS: Date Taken, either way; #5088). */
+export const GATHERING_FIELDS = ['taken'];
+
+/**
+ * Is this id of a view a gathering's candidate (gathering_ids: its id negated)? A candidate is no photo of the library: no
+ * library route is asked of it (grid.js gives its card no path, heart, face mark, usage or file; photo.js opens its own
+ * picture; selected.js asks nothing of a selection in a gathering).
+ */
+export const isCandidate = (id) => Number(id) < 0;
+
+/** A candidate's own picture, as large as it is shown (gather_routes /api/gather/picture, view full). */
+export const candidatePicture = (candidate) => `/api/gather/picture?candidate=${candidate}&view=full`;
 
 /** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows. */
 export function gatheringOf(params, order, media) {
