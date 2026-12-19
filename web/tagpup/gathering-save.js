@@ -5,7 +5,8 @@
  * suggested folders, each taking its cluster's kept ones alone: one the library has, or a new one (Create folder: its name and
  * where it is made, the server's, editable) made for it, and a reply naming it (made, or there from another tab or a
  * second press) keeps it for the suggestion, which then offers Save into it. An event's Save that found its folder gone
- * (renamed or moved outside TagPup: `folder_gone`) offers Choose the folder, pointing the gathering at it for Save again.
+ * (renamed or moved outside TagPup: `folder_gone`) offers Choose the folder, pointing the gathering at it for Save again; so
+ * does a planned folder's first Save that found a folder made at its name (409 `folder`, filled in: never filed into unasked).
  * Each press is the head's one press out (gathering-head.js `pressed`), so two Saves never go at once; the server makes one
  * folder however many arrive. What it holds is of the gathering shown (`state.gatherSave.for`).
  */
@@ -33,7 +34,8 @@ const keyOf = (g, suggestion) => `${g.id}:${suggestion.candidates[0]}`;
 export function saveWith(g, body, key = '') {
     const s = state.gatherSave;
     const keep = (extra) => {
-        if (extra.folder_gone) s.gone.add(g.id);
+        if (extra.folder_gone) s.gone.set(g.id, '');
+        else if (extra.folder && !extra.new_folder) s.gone.set(g.id, extra.folder);   // a folder at the planned name
         if (extra.new_folder && key) s.made.set(key, extra.new_folder);
     };
     sayStatus('Saving...');
@@ -95,10 +97,14 @@ function suggestionRow(g, suggestion, hooks) {
     return buildElement('li', { className: 'gather-card-row' }, [buildElement('span', { className: 'gather-card-text', text: suggestion.sentence }), offer]);
 }
 
-/** Choose the folder: the gathering pointed at the folder typed or picked, then Save again. */
+/** Choose the folder: the gathering pointed at the folder typed or picked (the one standing at its planned name filled in), then Save again. */
 function chooseRow(g, hooks) {
     const s = state.gatherSave;
-    if (!s.chooser) s.chooser = folderField({ listId: 'gather-save-choose', label: 'The event folder where it is now', shown: () => s.for === g.id, said: text => sayStatus(text, true) });
+    const there = s.gone.get(g.id);
+    if (!s.chooser) {
+        s.chooser = folderField({ listId: 'gather-save-choose', value: there, label: there ? 'The gathering\'s folder' : 'The event folder where it is now',
+            shown: () => s.for === g.id, said: text => sayStatus(text, true) });
+    }
     const choose = saveButton('Choose the folder', () => {
         const folder = s.chooser.input.value.trim();
         if (!folder) {
@@ -112,7 +118,8 @@ function chooseRow(g, hooks) {
         }, err => sayStatus(failureSaid(err, 'The server did not answer: the folder may not be chosen.'), true)));
     });
     return buildElement('div', { className: 'gather-card-row' }, [buildElement('p', { className: 'gather-card-text',
-        text: 'The event folder is not where it was. Choose the folder where it is now, then Save again.' }), s.chooser.row, choose]);
+        text: there ? 'A folder stands where the gathering\'s new folder was to be made. Choose it, or another folder, then Save again.'
+            : 'The event folder is not where it was. Choose the folder where it is now, then Save again.' }), s.chooser.row, choose]);
 }
 
 /** The head's Save of a backfill: its suggested folders shown, or hidden again. */

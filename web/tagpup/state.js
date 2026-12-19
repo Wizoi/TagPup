@@ -285,8 +285,8 @@ export const state = {
     // Saving where the head's Save alone cannot (gathering-save.js), of the gathering `for`: `open` while a backfill's suggested
     // folders are shown, `suggestions` as read (null unread) or `problem`, `fields` each new folder's name and place by
     // suggestion, `made` the folder a suggestion's Create folder made (by its key, kept for the page), `gone` the gatherings
-    // whose Save found the folder gone, `chooser` Choose the folder's field.
-    gatherSave: { for: 0, open: false, suggestions: null, problem: '', fields: new Map(), made: new Map(), gone: new Set(), chooser: null },
+    // whose Save found the folder gone ('') or a folder at the planned name (its path), `chooser` Choose the folder's field.
+    gatherSave: { for: 0, open: false, suggestions: null, problem: '', fields: new Map(), made: new Map(), gone: new Map(), chooser: null },
     // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
     // name, title, caption } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
     gatherDescribe: { open: null, saving: false, parts: null },

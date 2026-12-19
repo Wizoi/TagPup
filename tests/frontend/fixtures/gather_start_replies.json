@@ -78,6 +78,33 @@
   },
   "status": 409
  },
+ "create_planned": {
+  "reply": {
+   "gathering": {
+    "cancelled_at": null,
+    "counts": {
+     "approved": 0,
+     "duplicate": 0,
+     "imported": 0,
+     "pending": 0,
+     "rejected": 0
+    },
+    "created_at": "2026-12-16T09:30:00Z",
+    "finished_at": null,
+    "folder": null,
+    "folder_name": "Regatta Morning",
+    "id": 3,
+    "open": true,
+    "planned": "D:\\Pictures\\Regatta Morning",
+    "sources": [],
+    "window_end": "2026-12-16T09:30:00Z",
+    "window_start": "2026-12-16T09:30:00Z",
+    "zone": "Europe/London"
+   },
+   "success": true
+  },
+  "status": 200
+ },
  "create_refused": {
   "reply": {
    "error": "The folder is not one of the library's: add it to the library first.",
@@ -123,6 +150,14 @@
   "reply": {
    "error": "Google refused this account's sign-in: sign it in again under Connected accounts, then try again.",
    "sign_in_again": true,
+   "success": false
+  },
+  "status": 409
+ },
+ "save_planned_there": {
+  "reply": {
+   "error": "A folder Regatta Morning stands in D:\\Pictures already: choose it as the gathering's folder, or name another.",
+   "folder": "D:\\Pictures\\Regatta Morning",
    "success": false
   },
   "status": 409
