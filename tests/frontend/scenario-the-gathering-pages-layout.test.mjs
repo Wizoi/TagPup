@@ -11,7 +11,9 @@
  * Approve as on Select. Choices made fast: the last wins, no grid of an earlier one; a reload keeps the choice; a folder's
  * view after it has the navigator back and no strip. A gathering has no Selection details panel (DECISIONS 2026-12-19, "THE
  * GATHERING VIEW HAS NO SELECTION DETAILS PANEL"): nothing is counted or asked for it, and the grid takes the width; a
- * folder's view after it, quickly or not, has the panel back counting its selection. Every name is fictional.
+ * folder's view after it, quickly or not, has the panel back counting its selection. The select-all box always carries
+ * its label, "Select all" or "N selected", in a folder's view and in a gathering, the count of the view open (owner,
+ * 2026-12-19: "That box by itself is confusing"). Every name is fictional.
  */
 import fs from "node:fs";
 import { test, describe, afterEach, beforeEach } from "node:test";
@@ -231,5 +233,38 @@ describe("the gathering page's layout", () => {
     assert.equal(ctx.el("selection-summary-count").textContent, "Selected: 2");
     assert.equal(asked("/api/library/selection/tally"), 1, "the folder's selection counted");
     assert.match(ctx.el("selection-tags-list").textContent, /Trips\/Harbour \(2\)/, "with its counts");
+  });
+
+  test("the select-all box always says what it is for: Select all, then N selected, in a folder's view and in a gathering", async (t) => {
+    const ctx = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4", accounts: MICROSOFT });
+    const box = ctx.el("select-all-thumbnails");
+    // What the owner sees beside the box, which is also its name: the label it sits in.
+    const said = () => (ctx.el("select-all-box").classList.contains("hidden") ? null : box.labels[0].textContent.trim());
+    const pick = (id) => click(ctx.window, (id < 0 ? ctx.real()[-id - 1] : ctx.cardById(id)).querySelector(".thumbnail-checkbox"));
+    assert.equal(said(), "Select all", "a gathering, nothing selected");
+    assert.equal(box.getAttribute("aria-label"), null, "no second name over the one shown");
+    pick(-4);
+    pick(-5);
+    assert.equal(said(), "2 selected");
+    // To a folder's view with the gathering's selection made: the label follows the count of the view open.
+    await ctx.popTo("?view=folder&value=D%3A%5CPictures%5C2026");
+    await ctx.settle(100);
+    assert.deepEqual(ctx.selectedIds(), [], "a selection is the view's");
+    assert.equal(said(), "Select all", "a folder's view, nothing selected");
+    pick(11);
+    pick(12);
+    assert.equal(said(), "2 selected");
+    click(ctx.window, box);
+    assert.equal(said(), "3 selected", "all of the folder's three");
+    click(ctx.window, box);
+    assert.equal(said(), "Select all", "then none");
+    // Back to the gathering, and its Name step: the box and its label go together.
+    await ctx.popTo("?view=gathering&value=4");
+    await ctx.settle(100);
+    assert.equal(said(), "Select all");
+    ctx.server.on("/api/folder/indexed", { success: true, folders: [] }).on(/\/api\/gather$/, { success: true, gatherings: [] });
+    await ctx.popTo("?view=gathering");
+    await ctx.settle(100);
+    assert.equal(said(), null, "nothing to select on the Name step: no box, no label");
   });
 });

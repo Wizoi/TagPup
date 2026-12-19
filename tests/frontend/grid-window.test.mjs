@@ -164,7 +164,7 @@ describe("selecting photos that have no card", () => {
     assert.ok(ctx.document.getElementById("select-all-thumbnails").checked);
     ctx.document.getElementById("select-all-thumbnails").click();     // then none
     assert.deepEqual([...ctx.state.selectedThumbnails], []);
-    assert.equal(ctx.label(), "");
+    assert.equal(ctx.label(), "Select all");
   });
 
   test("a bulk write after Select all receives every path, once", async (t) => {
@@ -417,7 +417,7 @@ describe("the selection belongs to the folder and to what the filter shows", () 
     await openFolder(ctx, "D:\\Library\\2021", { settle: 8 });
     assert.deepEqual([...ctx.state.selectedThumbnails], []);
     assert.equal(ctx.state.selectedKeys.size, 0);
-    assert.equal(ctx.label(), "");
+    assert.equal(ctx.label(), "Select all");
     assert.ok(ctx.cards().every((c) => !c.classList.contains("selected")));
   });
 

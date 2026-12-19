@@ -387,7 +387,8 @@ SCENARIOS = {
             "photos with the Showing menu, the count of what it shows and the set aside named, and the fetch's line on "
             "every step; rapid choices, the last winning; a reload keeping the choice; a folder's view after it with the "
             "navigator back and no strip; a gathering with no Selection details panel, nothing counted for it, and "
-            "a folder's view after it, quickly or not, with the panel back counting its selection."),
+            "a folder's view after it, quickly or not, with the panel back counting its selection; the select-all "
+            "box always labelled, Select all or N selected, in a folder's view and in a gathering."),
     "V66": ("views", "The owner presses the size toggle L, M, S and L again in a library view: the cards take each size's height, rapid presses ending at the last."),
     "V67": ("views", "The owner gathers from two Google accounts on a gathering's Select step on the TagPup page: a card "
             "each naming its account, no account select; picking in B's card runs B's source alone, its line on B's "

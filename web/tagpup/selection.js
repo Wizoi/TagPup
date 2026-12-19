@@ -7,7 +7,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import {
     btnApplyRename, folderSelectionSidebar,
-    selectedThumbnailsCount, selectionEmptyHint,
+    selectionEmptyHint,
     selectionNote,
     selectionPeopleList, selectionSuggestedPeopleList, selectionSuggestedTagsList,
     selectionSummaryCount, selectionSummaryScroll, selectionTagsList
@@ -40,11 +40,7 @@ export function updateSelectedThumbnailsCount() {
     paintDeleteSelection();     // the selection's Delete: in Organize, shown while something is selected
     // A folder's selection is paths; a library view's is photo ids, and the count is the ids' (selected.js).
     const count = selectionCount();
-    const shown = state.library ? count.toLocaleString() : String(count);
-    // The head says the count only while something is selected; its checkbox says all, some or none.
-    selectedThumbnailsCount.textContent = count ? `${shown} selected` : '';
-    selectedThumbnailsCount.classList.toggle('hidden', count === 0);
-    paintSelectAll();
+    paintSelectAll();     // the head's checkbox: all, some or none, and its label how many
     // A gathering's view has no Selection details panel (DECISIONS 2026-12-19; navigator.js navigatorFollows): nothing
     // is counted or asked for it, and only the verbs follow the selection (Keep, Reject and Undo). Leaving the gathering,
     // the view opened paints the panel again.
@@ -53,7 +49,7 @@ export function updateSelectedThumbnailsCount() {
         return;
     }
     updateSelectionNote();
-    selectionSummaryCount.textContent = `Selected: ${shown}`;
+    selectionSummaryCount.textContent = `Selected: ${count.toLocaleString()}`;
     
     // The panel stays mounted whether or not anything is selected. It used to be
     // hidden on an empty selection, so clearing and re-selecting made the whole

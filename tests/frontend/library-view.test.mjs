@@ -427,7 +427,7 @@ describe("selecting in a view", () => {
     assert.match(ctx.label(), /68,000/);
     assert.ok(ctx.real().every((card) => card.classList.contains("selected")));
     ctx.document.getElementById("select-all-thumbnails").click();
-    assert.equal(ctx.label(), "", "nothing selected: the head says no count");
+    assert.equal(ctx.label(), "Select all", "nothing selected: the head says what its box is for");
     assert.ok(ctx.real().every((card) => !card.classList.contains("selected")));
   });
 

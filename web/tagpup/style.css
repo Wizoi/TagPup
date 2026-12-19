@@ -1001,10 +1001,11 @@ button.detail-value.clickable {
     gap: 6px;
 }
 
-/* The one checkbox for all, some or none (grid.js paintSelectAll). */
+/* The one checkbox for all, some or none, its label beside it (grid.js paintSelectAll). */
 .select-all-box {
     display: inline-flex;
     align-items: center;
+    gap: 6px;
     padding: 4px;
     cursor: pointer;
 }

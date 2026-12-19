@@ -12,7 +12,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import {
     btnSizeLarge, btnSizeMedium, btnSizeSmall, folderViewMain, gridContextMenu, inputPhotoTitle,
-    folderViewTop, photoSearch, selectAllBox, statusDot, statusText, thumbnailsGrid
+    folderViewTop, photoSearch, selectAllBox, selectedThumbnailsCount, statusDot, statusText, thumbnailsGrid
 } from './elements.js';
 import { recordsWritten } from './cache.js';
 import { tellOwner } from './common/dialog.js';
@@ -726,11 +726,14 @@ export function selectAllOrNone() {
     else selectAllThumbnails();
 }
 
-/** The head's checkbox says how much is selected: ticked for all, half for some, clear for none. */
+/** The head's checkbox says how much is selected: ticked for all, half for some, clear for none; its label how many. */
 export function paintSelectAll() {
     if (!selectAllBox) return;
+    const count = selectionCount();
     const all = allSelected();
     selectAllBox.checked = all;
-    selectAllBox.indeterminate = !all && selectionCount() > 0;
-    selectAllBox.setAttribute('aria-label', all ? 'Select none' : 'Select all');
+    selectAllBox.indeterminate = !all && count > 0;
+    // Its label, always shown and its name, says what it is for, then what it holds (owner, 2026-12-19: "That box by itself
+    // is confusing").
+    selectedThumbnailsCount.textContent = count ? `${count.toLocaleString()} selected` : 'Select all';
 }
