@@ -160,9 +160,12 @@ function largeFollowsView() {
 
 /**
  * The view's `id` opened (Enter, a card's details), when it is a candidate: shown large (showLarge), or said why it cannot
- * be. Whether it was one (photo.js opens a library photo otherwise).
+ * be. Whether it was one (photo.js opens a library photo otherwise). Every photo of the view opened comes here first
+ * (photo.js openLibraryPhoto), so a candidate's details open in the grid are put away here: what opens covers them, and
+ * the first Escape is then its own (Enter on another card while they show; decision-mark.js).
  */
 export function openCandidate(id) {
+    closeCandidateInfo();
     if (!isCandidate(id)) return false;
     const lib = state.library;
     const card = lib && lib.cards.get(id);

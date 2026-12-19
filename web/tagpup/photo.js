@@ -30,7 +30,6 @@ import { setStatus } from './status.js';
 import { libraryName } from './looking.js';
 import { standing } from './verbs.js';
 import { openCandidate } from './gathering-decide.js';
-import { closeCandidateInfo } from './decision-mark.js';
 import { pictureCheckSaid, whereWritten } from './write-queue.js';
 import { photoDeleted, photosGone, photosWritten, recordsWritten } from './cache.js';
 import { markOf } from './face-mark.js';
@@ -405,13 +404,10 @@ export function reloadChangedPhoto(photo, after = () => {}) {
  * Open the photo `id` of the library view in the details panel. The panel and every edit work on a record
  * by path (as a folder's photos are); a library view's photo is read whole from the library when it is
  * opened, and the page holds it alone. A photo the library no longer has is dropped from the view.
- * A candidate's details open in the grid are put away first: what opens (a candidate shown large, a photo) covers them,
- * and the first Escape is then its own, not theirs (decision-mark.js; Enter on another card while they show).
  */
 export function openLibraryPhoto(id) {
     const lib = state.library;
     if (!lib) return Promise.resolve(false);
-    closeCandidateInfo();
     if (openCandidate(id)) return Promise.resolve(false);   // a gathering's candidate: never /api/library/photo (a 404 drops it)
     lib.openToken += 1;
     lib.wantedId = id;
