@@ -154,16 +154,30 @@ def _planned_row(library, parent, name):
     if named.refused:
         raise Refused(named.refused)
     folder = named.details["folder"]
-    state = shares.folder_state(folder)
-    if state == "there":
-        raise Told(PLANNED_THERE % (os.path.basename(folder), os.path.dirname(folder)), folder=folder)
-    if state == "unanswered":
-        raise Unavailable(shares.folder_refusal(folder, state).refused)
+    looked = _planned_free(folder)
+    if looked.refused_kind == CONFLICT:
+        raise Told(looked.refused, folder=folder)
+    if looked.refused:
+        raise Unavailable(looked.refused)
     conn = _library_conn(library)
     try:
         return store_roots.to_row(conn, folder)
     finally:
         conn.close()
+
+
+def _planned_free(folder):
+    """The one look at a planned folder (a path) before anything is made, create's and a first Save's: a Result refused
+    CONFLICT with details `folder` when a folder stands there (PLANNED_THERE: another's, never gathered into unasked),
+    refused SHARE_AWAY when its share does not answer; else not refused."""
+    state = shares.folder_state(folder)
+    if state == "unanswered":
+        return shares.folder_refusal(folder, state)
+    result = Result()
+    if state == "there":
+        result.details["folder"] = folder
+        result.refuse(PLANNED_THERE % (os.path.basename(folder), os.path.dirname(folder)), CONFLICT)
+    return result
 
 
 def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by, new_folder=None):
@@ -309,13 +323,9 @@ def saved_into(library, data_folder, gathering_id):
     planned, marked = row[9], 0
     folder = _paths_of(library)(planned)
     if row[2] is None:   # no Save has begun making it: a folder there now is another's
-        state = shares.folder_state(folder)
-        if state == "there":
-            result.details["folder"] = folder
-            result.refuse(PLANNED_THERE % (os.path.basename(folder), os.path.dirname(folder)), CONFLICT)
-            return result
-        if state == "unanswered":
-            return shares.folder_refusal(folder, state)
+        looked = _planned_free(folder)
+        if looked.refused:
+            return looked
 
         def mark(conn):
             if _planned_open(conn, library, gathering_id) is None:   # ended, or made by another Save, meanwhile
