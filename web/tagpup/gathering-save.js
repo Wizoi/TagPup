@@ -56,6 +56,7 @@ export function saveWith(g, body, key = '') {
 /** Read the suggested folders of the gathering `g`, then draw them; a reply for another gathering is dropped. */
 function readSuggestions(g, hooks) {
     const s = state.gatherSave;
+    s.suggestions = null;   // "Reading...": a list read before a Save is not pressed again meanwhile
     api.fetch(`/api/gather/suggestions?id=${g.id}`).then(res => api.answered(res, 'The server did not answer.')).then((answer) => {
         if (s.for !== g.id) return;
         Object.assign(s, { suggestions: answer.suggestions || [], problem: '' });
@@ -71,11 +72,20 @@ const saveButton = (text, onClick) => {
     return made;
 };
 
+/** A Save from the suggested folders, then the list read again: a cluster saved is no longer offered (the workbench's re-read). */
+function savedFromList(g, body, key, hooks) {
+    const s = state.gatherSave;
+    hooks.press('save', () => saveWith(g, body, key).then((whole) => {
+        if (s.open && s.for === g.id) readSuggestions(g, hooks);
+        return whole;
+    }));
+}
+
 /** A suggestion's row: its sentence, and Save into its folder, or Create folder (Save into the one made once it is). */
 function suggestionRow(g, suggestion, hooks) {
     const s = state.gatherSave;
     const key = keyOf(g, suggestion);
-    const into = (folder, body) => saveButton(`Save into ${baseName(folder)}`, () => hooks.press('save', () => saveWith(g, body, key)));
+    const into = (folder, body) => saveButton(`Save into ${baseName(folder)}`, () => savedFromList(g, body, key, hooks));
     let offer;
     const there = suggestion.folder || s.made.get(key);
     if (there) offer = into(there, { id: g.id, folder: there, candidates: suggestion.candidates });
@@ -90,7 +100,7 @@ function suggestionRow(g, suggestion, hooks) {
             const named = name.value.trim();
             const parent = inside.input.value.trim();
             if (!named || !parent) sayStatus(!named ? 'Name the new folder.' : 'Choose where the new folder is made.', true);
-            else hooks.press('save', () => saveWith(g, { id: g.id, folder: parent, new_folder: named, candidates: suggestion.candidates }, key));
+            else savedFromList(g, { id: g.id, folder: parent, new_folder: named, candidates: suggestion.candidates }, key, hooks);
         });
         offer = buildElement('span', { className: 'gather-field-row' }, [name, ' in ', inside.row, create]);
     }

@@ -153,21 +153,25 @@ async function backfill(t, held) {
 describe("saving a backfill into folders", () => {
   test("Save into a folder the library has sends its cluster alone; two Saves into one new folder: one sent, the folder taken elsewhere offered", async (t) => {
     const ctx = await backfill(t, gathering(3, { pending: 4, approved: 3 }));
-    ctx.server.on("/api/gather/suggestions", { success: true, gathering: 3, suggestions: [
-      { first: "2026-11-08T09:00:00Z", last: "2026-11-08T12:00:00Z", candidates: [101], photos: 1, videos: 0, people: 1,
-        folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", folder_name: "2026-11-08 Cup Final", sentence: "Nov 8: 1 photo, from 1 person. Add to 2026-11-08 Cup Final?", new_name: null, parent: null },
-      { first: "2026-08-15T09:00:00Z", last: "2026-08-15T18:00:00Z", candidates: [102, 103], photos: 2, videos: 0, people: 2,
-        folder: null, folder_name: null, sentence: "Aug 15: 2 photos, from 2 people. Create folder?", new_name: "2026-08-15", parent: "D:\\Pictures" }] });
+    const cupFinal = { first: "2026-11-08T09:00:00Z", last: "2026-11-08T12:00:00Z", candidates: [101], photos: 1, videos: 0, people: 1,
+      folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", folder_name: "2026-11-08 Cup Final", sentence: "Nov 8: 1 photo, from 1 person. Add to 2026-11-08 Cup Final?", new_name: null, parent: null };
+    const august = { first: "2026-08-15T09:00:00Z", last: "2026-08-15T18:00:00Z", candidates: [102, 103], photos: 2, videos: 0, people: 2,
+      folder: null, folder_name: null, sentence: "Aug 15: 2 photos, from 2 people. Create folder?", new_name: "2026-08-15", parent: "D:\\Pictures" };
+    let listed = [cupFinal, august];
+    ctx.server.on("/api/gather/suggestions", () => ({ success: true, gathering: 3, suggestions: listed }));
     assert.equal(ctx.el("btn-gather-save").textContent, "Save 3 to folders");
     click(ctx.window, ctx.el("btn-gather-save"));
     await ctx.settle(60);
     assert.match(ctx.el("gather-save").textContent, /Create folder\?/);
     ctx.server.first("/api/gather/import", { success: true, changed: 1, imported: { 101: 11 }, not_imported: [],
       files_written: 1, skipped: [], errors: [], indexing: true });
+    listed = [august];   // the server's next read: the Cup Final cluster saved
     click(ctx.window, ctx.button("Save into 2026-11-08 Cup Final"));
     await ctx.settle(200);
     assert.deepEqual(ctx.posts("/api/gather/import")[0].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", candidates: [101] },
       "the Cup Final cluster alone: the Aug 15 photos are not filed into it");
+    assert.equal(ctx.button("Save into 2026-11-08 Cup Final"), undefined, "the saved cluster's row is gone: the suggestions read again");
+    assert.doesNotMatch(ctx.el("gather-save").textContent, /Nov 8: 1 photo/);
     let release;
     ctx.server.first("/api/gather/import", () => new Promise((resolve) => { release = () => resolve(answer(409, { success: false,
       error: "There is a folder named 2026-08-15 in D:\\Pictures already: choose another name, or import into that one.",
