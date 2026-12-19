@@ -961,6 +961,13 @@ export function openableFrom(ids, at, step) {
     return -1;
 }
 
+/** A deleted photo's next one (`at` its place, now the next's): the photo the panel opens there, else before it; or undefined. */
+export function openableNear(ids, at) {
+    const after = openableFrom(ids, at, 1);
+    const near = after === -1 ? openableFrom(ids, at - 1, -1) : after;
+    return near === -1 ? undefined : ids[near];
+}
+
 /** Which photo comes `delta` after the open one in the view's order: its id, or null at either end. */
 export function libraryStepTarget(delta) {
     const lib = state.library;
