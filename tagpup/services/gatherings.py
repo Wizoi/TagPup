@@ -33,6 +33,7 @@ NO_EVENT_FOLDER = "A backfill has no event folder: it names the folder each impo
 GATHERED_ALREADY = "That folder has a gathering of its own not finished: open that one, or choose another folder."
 NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
+ZONE_HELD = ("The time zone cannot change once photos dated from their own files have arrived; the dates can.")
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
 NO_STATUS = "A candidate is approved, rejected or pending."
 FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
@@ -204,13 +205,18 @@ def redate(library, data_folder, gathering_id, window_start, window_end, zone):
     from its start; a fetch running keeps the window and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
     dates already), "gathering": its shown dict, "inside", "outside": how many of its candidates are taken inside and
     outside the dates now, counted in that write (gather.window_counts)}. NotFound for none or another library's;
-    Refused for an ended one, said as finished or cancelled (open_row)."""
+    Refused for an ended one, said as finished or cancelled (open_row), and for another zone while the gathering holds a
+    candidate dated from its own file (ZONE_HELD): its instant was read in the old zone at arrival (gather_fetch.arrive)
+    and would be off by the zones' difference; asked here, in the write every caller goes through, with the dates alone
+    always changeable."""
     _window_checked(window_start, window_end, zone)
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
 
     def work(conn):
-        open_row(conn, library, gathering_id)
+        row = open_row(conn, library, gathering_id)
+        if zone != row[5] and gather.holds_file_dated(conn, gathering_id):
+            raise Refused(ZONE_HELD)
         changed = gather.redate(conn, gathering_id, window_start, window_end, zone, _now())
         inside, outside = gather.window_counts(conn, gathering_id)
         return {"changed": changed, "inside": inside, "outside": outside,

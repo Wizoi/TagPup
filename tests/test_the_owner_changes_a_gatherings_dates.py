@@ -219,6 +219,20 @@ class AZoneChangeMovesAPhotoAcrossTheDaysEdge(Redating):
         self.assertEqual((1, 0), (back["inside"], back["outside"]))
 
 
+class AZoneChangeWaitsForFileDatedPhotos(Redating):
+
+    def test_the_zone_is_refused_while_a_photo_dated_from_its_file_is_held_and_the_dates_alone_change(self):
+        only, = self.picked("2026-11-22T10:00:00.000Z")
+        gather.write(gather.file_in(self.home.data), lambda conn: conn.execute(
+            "UPDATE candidates SET taken_from = ? WHERE id = ?", (gather.FROM_FILE, only)))
+        refused = self.redate(DECEMBER, 400)
+        self.assertEqual(gatherings.ZONE_HELD, refused["error"])
+        self.assertEqual(LONDON_DAY, self.window(), "nothing written")
+        week = self.redate(("2026-11-20T00:00:00Z", "2026-11-27T00:00:00Z", LONDON_DAY[2]))
+        self.assertEqual((1, 1, 0), (week["changed"], week["inside"], week["outside"]))
+        self.assertEqual(refused["error"], self.redate(DECEMBER, 400)["error"])
+
+
 class TwoTabsChangeTheDates(Redating):
 
     def test_the_last_written_wins_and_each_reply_says_the_dates_it_wrote(self):

@@ -276,6 +276,8 @@ _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 #: of the rule, composed by every query of the gatherings (its table's alias before it where it joins); `is_open` asks
 #: it of a row read.
 OPEN = "finished_at IS NULL"
+#: A candidate's `taken_from` when its instant was read from its own file (in the gathering's zone when the file holds no offset).
+FROM_FILE = "file"
 
 
 def is_open(finished_at):
@@ -316,6 +318,13 @@ def point_at(conn, gathering_id, folder, at):
     changed, else 0 (a backfill's, a finished one, none, or that folder already)."""
     return conn.execute("UPDATE gatherings SET folder = ?, updated_at = ? WHERE id = ? AND folder IS NOT NULL"
                         " AND folder != ? AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
+
+
+def holds_file_dated(conn, gathering_id):
+    """Whether the gathering holds a candidate whose date was read from its own file (taken_from FROM_FILE): its instant
+    was read in the gathering's zone as it was at arrival, so another zone would leave it off."""
+    return conn.execute("SELECT 1 FROM candidates WHERE gathering_id = ? AND taken_from = ? LIMIT 1",
+                        (gathering_id, FROM_FILE)).fetchone() is not None
 
 
 def redate(conn, gathering_id, window_start, window_end, zone, at):
