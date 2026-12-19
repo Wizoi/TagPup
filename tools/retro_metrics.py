@@ -968,6 +968,11 @@ def main(argv=None):
             print("put this line in the merge message, so the retro ties the worker's run to the merge: %s" % line)
         if b["over"] and args.allow_over:
             print("put this line in the merge message, so the retro finds the reason: Over budget: %s" % args.allow_over)
+            if b["removed"] < b["added"]:
+                # The commit-msg hook takes the line only from a branch removing what it adds, or an uncuttable unit
+                # (DECISIONS 2026-12-18, .claude/hooks/merge-budget.mjs).
+                print("it removes fewer lines than it adds, so the commit-msg hook also wants the lines "
+                      "`Plan: docs/plans/<name>.md` and `Unit: <id>`, the plan saying `Uncuttable for <id>: <reason>`")
         return 1 if b["over"] and args.allow_over is None else 0
     counted = report(args.repo, args.rev, args.transcripts, args.since, args.until)
     text = markdown(counted)
