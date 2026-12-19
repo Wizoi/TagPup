@@ -51,7 +51,9 @@ describe("naming a new gathering's folder", () => {
     assert.deepEqual(ctx.idsAsked, [], "the Name step asks for no ids");
     assert.equal(ctx.server.calls.filter((call) => call.url.includes("/api/gather/")).length, 0);
     assert.deepEqual([...ctx.document.querySelectorAll("#gather-name-inside option")].map((o) => o.value),
-      ["D:\\Pictures\\2026\\2026-11-27 Harvest Supper"], "the library's folders holding photos offered");
+      ["D:\\Pictures\\2026", "D:\\Pictures\\2026\\2026-11-27 Harvest Supper"], "Inside: every folder the library holds photos under, a year folder too");
+    assert.deepEqual([...ctx.document.querySelectorAll("#gather-name-have option")].map((o) => o.value),
+      ["D:\\Pictures\\2026\\2026-11-27 Harvest Supper"], "A folder you have: those holding photos of their own");
     ctx.type("Folder name", "2026-12-13 Winter Concert", "input");
     ctx.type("Inside", "D:\\Pictures\\2026");
     ctx.type("From", "2026-12-13", "input");
@@ -102,6 +104,18 @@ describe("naming a new gathering's folder", () => {
     await ctx.settle(60);
     assert.equal(ctx.field("From").value, "2026-11-08");
     assert.equal(ctx.field("To").value, "2026-11-09");
+  });
+
+  test("the Name step opened again reads the library's folders again: a folder made since is offered", async (t) => {
+    let listed = FOLDERS;
+    const ctx = await naming(t, { folders: () => listed });
+    await ctx.popTo("?view=all");
+    listed = { ...FOLDERS, folders: [...FOLDERS.folders, { path: "D:\\Pictures\\2026\\2026-12-13 Winter Concert", photos: 0, own_photos: 0 }] };
+    await ctx.popTo("?view=gathering");
+    await ctx.settle(60);
+    assert.equal(ctx.server.calls.filter((call) => call.url.includes("/api/folder/indexed")).length, 2);
+    assert.ok([...ctx.document.querySelectorAll("#gather-name-inside option")].some((o) => o.value === "D:\\Pictures\\2026\\2026-12-13 Winter Concert"),
+      "the folder made on this page since the first read");
   });
 
   test("a create never answered: a folder's press again opens it; a backfill's says a second may be made", async (t) => {

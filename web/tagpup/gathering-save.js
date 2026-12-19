@@ -16,7 +16,7 @@ import { baseName } from './common/paths.js';
 import { decisionsSent } from './common/gather-decide.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
-import { folderField } from './gathering-folders.js';
+import { folderField, forgetFolders } from './gathering-folders.js';
 import { gatherSave } from './elements.js';
 
 const sayStatus = (text, problem = false) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
@@ -57,6 +57,7 @@ export function saveWith(g, body, key = '') {
 function readSuggestions(g, hooks) {
     const s = state.gatherSave;
     s.suggestions = null;   // "Reading...": a list read before a Save is not pressed again meanwhile
+    forgetFolders();   // a folder a Save made is offered by the fields drawn next
     api.fetch(`/api/gather/suggestions?id=${g.id}`).then(res => api.answered(res, 'The server did not answer.')).then((answer) => {
         if (s.for !== g.id) return;
         Object.assign(s, { suggestions: answer.suggestions || [], problem: '' });
@@ -92,7 +93,7 @@ function suggestionRow(g, suggestion, hooks) {
     else {
         if (!s.fields.has(key)) {
             s.fields.set(key, { name: buildElement('input', { className: 'gather-name-input', attrs: { type: 'text', value: suggestion.new_name || '', 'aria-label': 'The new folder\'s name' } }),
-                inside: folderField({ listId: `gather-save-inside-${suggestion.candidates[0]}`, value: suggestion.parent || '', label: 'Where the new folder is made',
+                inside: folderField({ listId: `gather-save-inside-${suggestion.candidates[0]}`, value: suggestion.parent || '', label: 'Where the new folder is made', place: true,
                     shown: () => s.for === g.id, said: text => sayStatus(text, true) }) });
         }
         const { name, inside } = s.fields.get(key);

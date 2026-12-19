@@ -19,7 +19,7 @@ import { browserZone, dayWindow } from './common/gather-dates.js';
 import { folderOf } from './common/paths.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { folderField } from './gathering-folders.js';
+import { folderField, forgetFolders } from './gathering-folders.js';
 import { parseExifDateToLocalDate } from './format.js';
 import { gatherName } from './elements.js';
 
@@ -137,7 +137,8 @@ const field = (label, input) => buildElement('label', { className: 'gather-dates
 function drawForm(form) {
     const input = attrs => buildElement('input', { className: 'gather-name-input', attrs });
     const keep = { shown: () => shown(form), said: text => say(form, text, true) };
-    const inside = folderField({ listId: 'gather-name-inside', label: 'Inside', ...keep });
+    forgetFolders();   // a folder made or added since the last step is offered
+    const inside = folderField({ listId: 'gather-name-inside', label: 'Inside', place: true, ...keep });
     const have = folderField({ listId: 'gather-name-have', label: 'A folder you have', ...keep });
     const how = buildElement('select', { attrs: { 'aria-label': 'The folder' } }, [['new', 'A new folder'], ['have', 'A folder you have'],
         ['backfill', 'No folder: a backfill']].map(([value, text]) => buildElement('option', { text, attrs: { value } })));
