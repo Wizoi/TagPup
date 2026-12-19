@@ -1,0 +1,66 @@
+{
+ "count_held_open": {
+  "count": 1,
+  "held": {
+   "gatherings": [
+    {
+     "count": 3,
+     "folder_name": null,
+     "id": 2,
+     "open": true
+    }
+   ],
+   "here": 0,
+   "library": 0
+  },
+  "success": true
+ },
+ "google_held_ended": {
+  "account_id": 2,
+  "failed": 0,
+  "fetched": 1,
+  "folder": null,
+  "folder_name": null,
+  "held": {
+   "gatherings": [
+    {
+     "count": 4,
+     "folder_name": null,
+     "id": 2,
+     "open": false
+    }
+   ],
+   "here": 0,
+   "library": 0
+  },
+  "said": null,
+  "seen": 4,
+  "source": "google_picker",
+  "state": "done",
+  "updated_at": "2026-12-19T09:30:00Z"
+ },
+ "google_held_open": {
+  "account_id": 2,
+  "failed": 0,
+  "fetched": 1,
+  "folder": null,
+  "folder_name": null,
+  "held": {
+   "gatherings": [
+    {
+     "count": 4,
+     "folder_name": null,
+     "id": 2,
+     "open": true
+    }
+   ],
+   "here": 0,
+   "library": 0
+  },
+  "said": null,
+  "seen": 4,
+  "source": "google_picker",
+  "state": "done",
+  "updated_at": "2026-12-19T09:30:00Z"
+ }
+}
