@@ -280,6 +280,31 @@ class TheRulesTheSchemaHolds(GatherFileCase):
                          set(gather.read(self.path, lambda cur: review.sources(cur, gathering_id))),
                          "a Camera Roll by date beside the shared folder")
 
+    def test_the_version_three_file_the_owner_has_reaches_version_four_none_cancelled_and_none_late(self):
+        """The live file is at version 3 (3 gatherings, 2 finished, counted read-only 2026-12-18): made here as the v3
+        code made it, a finished gathering and an open one with a candidate, never the real file. Version 4 adds a
+        gathering's planned folder and cancelled_at and a candidate's late."""
+        v3 = gather._TABLES[:gather._TABLES.index(gather._ENDS[0])]
+        older = home_file.HomeFile("The gather file", v3, 3, {})
+        self.path = os.path.join(os.path.dirname(self.path), "older", gather.FILE)   # this case's own, made at v3
+
+        def rows(conn):
+            finished, open_one = a_gathering(conn), a_gathering(conn, folder=None)
+            conn.execute("UPDATE gatherings SET finished_at = ? WHERE id = ?", (AT, finished))
+            gather.add_candidate(conn, open_one, a_sender(conn, open_one), "drop", "ab" * 32, "ab" * 32, 10, "photo", AT)
+            return finished, open_one
+        with mock.patch.object(gather, "_FILE", older):
+            finished, open_one = gather.write(self.path, rows)
+        self.assertEqual(3, self.version())
+        kept = gather.read(self.path, lambda cur: (
+            cur.execute("SELECT id, finished_at, cancelled_at, planned FROM gatherings ORDER BY id").fetchall(),
+            cur.execute("SELECT gathering_id, status, late FROM candidates").fetchall()))
+        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
+        self.assertEqual(([(finished, AT, None, None), (open_one, None, None, None)], [(open_one, "pending", 0)]), kept)
+        self.assertEqual("finished", gather.read(self.path, lambda cur: review.how_ended(cur, finished)))
+        self.assertTrue(gather.write(self.path, lambda conn: review.finish(conn, open_one, AT, cancelled=True)))
+        self.assertEqual("cancelled", gather.read(self.path, lambda cur: review.how_ended(cur, open_one)))
+
     def test_a_source_goes_on_from_one_cursor_a_gathering_or_an_account(self):
         def kept(gathering_id, account_id, cursor):
             return lambda conn: conn.execute(
