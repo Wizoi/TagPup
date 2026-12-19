@@ -13,6 +13,7 @@ import { placeMark } from './card-corners.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
 import { icon } from './common/icons.js';
 import { placeBeside } from './common/popup-place.js';
+import { state } from './state.js';
 import { fileSizeSaid } from './format.js';
 
 /**
@@ -52,13 +53,14 @@ export function candidateSaid(photo, takenSaid) {
 }
 
 // ---- A candidate's details ----------------------------------------------------------------------
-// One popover in the page, its element the one state: which candidate's it is (its data-candidate) and its watch. It lies
-// in the grid's column (data-popup-room), placed beside the (i) that opened it. A key or a press outside puts it away; a card
-// drawn again while it shows (a fetch, an answer) takes it to its new (i), and a card gone from the page (scrolled past, the
-// view or the library left) takes it away.
+// One popover in the page, its element the one state: which candidate's it is (its data-candidate) and of which view (its
+// data-view, the view's token). It lies in the grid's column (data-popup-room), placed beside the (i) that opened it. Escape,
+// the same (i) or a press outside puts it away (DECISIONS 2026-12-19); K, X, U and Delete put it away and do nothing else
+// (gathering-decide.js decideByKey, navigation.js); every other key is the page's as ever. Each draw of the grid (vgrid.js
+// afterDraw: a fetch, an answer, a scroll) takes it to its card's new (i), or away with a card gone from the page; the view
+// left (gathering-decide.js showGatheringFilter) takes it away.
 
 const INFO_ID = 'candidate-info';
-const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 const infoShown = () => document.getElementById(INFO_ID);
 const infoButtonOf = candidate => document.querySelector(`.gather-info[data-candidate="${candidate}"]`);
@@ -67,18 +69,17 @@ const infoButtonOf = candidate => document.querySelector(`.gather-info[data-cand
 export function closeCandidateInfo() {
     const open = infoShown();
     if (!open) return false;
-    window.clearInterval(Number(open.dataset.watch));
     open.remove();
     const button = infoButtonOf(open.dataset.candidate);
     if (button) button.setAttribute('aria-expanded', 'false');
-    window.removeEventListener('keydown', keyWhileInfo, true);
+    window.removeEventListener('keydown', escapeWhileInfo, true);
     document.removeEventListener('pointerdown', pressWhileInfo, true);
     return true;
 }
 
-/** A key while the details show puts them away and does nothing else: K, X and U decide nothing, Escape leaves no view. */
-function keyWhileInfo(event) {
-    if (MODIFIER_KEYS.has(event.key)) return;
+/** Escape while the details show puts them away and does nothing else: it leaves no view. */
+function escapeWhileInfo(event) {
+    if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
     closeCandidateInfo();
@@ -93,10 +94,23 @@ function pressWhileInfo(event) {
     closeCandidateInfo();
 }
 
-/** The details' card gone from the page: they go with it. */
-function infoFollowsCard() {
+/** The grid drawn (vgrid.js afterDraw): the details beside their card's (i), drawn again or not, or gone with their card. */
+export function infoFollowsGrid() {
     const open = infoShown();
-    if (open && !infoButtonOf(open.dataset.candidate)) closeCandidateInfo();
+    if (!open) return;
+    const button = infoButtonOf(open.dataset.candidate);
+    if (!button) {
+        closeCandidateInfo();
+        return;
+    }
+    button.setAttribute('aria-expanded', 'true');
+    placeBeside(open, button, { align: 'end' });
+}
+
+/** The view changed (gathering-decide.js showGatheringFilter): the details of a view no longer shown go. */
+export function infoFollowsView() {
+    const open = infoShown();
+    if (open && open.dataset.view !== String(state.library ? state.library.token : 0)) closeCandidateInfo();
 }
 
 function fillInfo(popover, photo, takenSaid) {
@@ -110,23 +124,24 @@ function toggleInfo(button, photo, takenSaid) {
     closeCandidateInfo();
     if (again) return;
     const popover = buildElement('div', { className: 'candidate-info',
-        attrs: { id: INFO_ID, role: 'dialog', 'aria-label': `Details of ${photo.name}`, 'data-candidate': String(photo.candidate) } });
+        attrs: { id: INFO_ID, role: 'dialog', 'aria-label': `Details of ${photo.name}`, 'data-candidate': String(photo.candidate),
+            'data-view': String(state.library ? state.library.token : 0) } });
     fillInfo(popover, photo, takenSaid);
     button.closest('[data-popup-room]').appendChild(popover);
     button.setAttribute('aria-expanded', 'true');
     placeBeside(popover, button, { align: 'end' });
-    popover.dataset.watch = String(window.setInterval(infoFollowsCard, 250));
-    window.addEventListener('keydown', keyWhileInfo, true);
+    window.addEventListener('keydown', escapeWhileInfo, true);
     document.addEventListener('pointerdown', pressWhileInfo, true);
 }
 
-/** `photo`'s card drawn again while its details show: they say what it says now, beside its new (i). */
+/** `photo`'s card drawn again while its details show: they say what it says now, beside its (i) once it is in the page (a card
+ * built: the grid's draw places them, infoFollowsGrid). */
 function infoRedrawn(button, photo, takenSaid) {
     const open = infoShown();
     if (!open || open.dataset.candidate !== String(photo.candidate)) return;
     fillInfo(open, photo, takenSaid);
     button.setAttribute('aria-expanded', 'true');
-    placeBeside(open, button, { align: 'end' });
+    if (button.isConnected) placeBeside(open, button, { align: 'end' });
 }
 
 /** A candidate's source in its picture's upper right corner: the source's logo and the (i) of its details. */

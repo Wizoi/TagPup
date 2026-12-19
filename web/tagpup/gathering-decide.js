@@ -25,7 +25,7 @@ import { btnGatherShowing, gatherDecideRow, gatherShowingCurrent, gatherShowingM
 import { BATCH, loadLibraryIds, openableFrom, refetchCards, refreshHeldCards } from './library-source.js';
 import { isIdSelected, pinIdSelection } from './selected.js';
 import { candidatePicture, gatheringMade, gatheringShown, isCandidate } from './gathering-view.js';
-import { repaintMark } from './decision-mark.js';
+import { closeCandidateInfo, infoFollowsView, repaintMark } from './decision-mark.js';
 import { describeFollowsView } from './gather-describe-row.js';
 import { compareFollowsView, openCompare } from './gather-compare.js';
 import { ON, offered } from './verbs.js';
@@ -105,11 +105,13 @@ export function decideByMark(photo) {
     if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, DECIDE_HOOKS);   // an imported card is settled
 }
 
-/** K, X or U: the row's verb, while it is offered (a key under the zoom or a dialog is never heard: navigation.js). Whether the key
- * was one of them. */
+/** K, X or U: the row's verb, while it is offered (a key under the zoom or a dialog is never heard: navigation.js); with a
+ * candidate's details open, they are put away and nothing is decided (decision-mark.js). Whether the key was one of them. */
 export function decideByKey(key) {
     const status = KEYS[String(key).toLowerCase()];
-    if (!status || offered('decide').offer !== ON) return false;
+    if (!status) return false;
+    if (closeCandidateInfo()) return true;
+    if (offered('decide').offer !== ON) return false;
     return decideSelected(status);
 }
 
@@ -210,6 +212,7 @@ const showing = radioMenu({ button: btnGatherShowing, menu: gatherShowingMenu, h
  * another gathering closes. Called as the view changes (gathering-head.js showGathering). */
 export function showGatheringFilter() {
     largeFollowsView();
+    infoFollowsView();
     describeFollowsView();
     compareFollowsView();
     const lib = state.library;

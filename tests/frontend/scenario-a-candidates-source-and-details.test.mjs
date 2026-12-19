@@ -8,9 +8,11 @@
  * account or guest who sent it, the source, when it was taken, its size, its decision, outside the dates and a near match when
  * it is), beside it, whole in the window and the grid's column (common/popup-place.js); the picture carries no native title.
  * Presses fast on several cards' (i) leave one popover open, the last pressed; the same (i) again, a press outside or Escape
- * puts it away; it never opens the candidate large and never decides it. Any key while it is open puts it away and does
- * nothing else: K, X and U decide nothing (Y8's pick: which card a key would decide is not the one whose details show). A card drawn again by a
- * read while its details are open keeps them, saying what it says now; the view left, they go with it.
+ * puts it away (DECISIONS 2026-12-19); it never opens the candidate large and never decides it. K, X, U and Delete while it is
+ * open put it away and do nothing else (which card a key would act on is not the one whose details show); every other key --
+ * F5, Ctrl+R, Ctrl+C, Tab, an arrow -- is the page's as ever, the details left open. A card drawn again by a read while its
+ * details are open keeps them, saying what it says now, beside its new (i) at once; a card a read leaves out, or the view
+ * left, takes them away at once.
  *
  * The page has no layout here: each box the page asks for is given as a browser would draw it. Every name is fictional.
  */
@@ -249,14 +251,14 @@ describe("a candidate's source and details", () => {
       "A near match of another photo gathered"]);
   });
 
-  test("K, X and U while the details are open decide nothing and put them away; the next press of K decides", async (t) => {
+  test("K, X, U and Delete while the details are open act on nothing and put them away; the next press of K decides", async (t) => {
     const g = gathering();
     const ctx = await open(t, g);
     drawn(ctx, wideLayout());
     click(ctx.window, ctx.candidate(4));
     await ctx.settle(20);
     assert.ok(!ctx.document.getElementById("gather-decide-row").classList.contains("hidden"), "a candidate selected: K would keep it");
-    for (const key of ["k", "x", "u"]) {
+    for (const key of ["k", "x", "u", "Delete"]) {
       ctx.press(ctx.info(4));
       const event = ctx.key(ctx.document.body, key);
       assert.equal(ctx.details(), null, `${key} puts the details away`);
@@ -269,6 +271,21 @@ describe("a candidate's source and details", () => {
     assert.deepEqual(g.decided.map((body) => [body.candidates, body.status]), [[[4], "approved"]], "closed, K keeps the selection");
   });
 
+  test("every other key is the page's while the details are open: F5, Ctrl+R, Ctrl+C, Tab, an arrow pass, the details stay", async (t) => {
+    const ctx = await open(t, gathering());
+    drawn(ctx, wideLayout());
+    const reached = [];
+    ctx.document.addEventListener("keydown", (event) => reached.push(event.key));
+    ctx.press(ctx.info(3));
+    for (const [key, init] of [["F5", {}], ["r", { ctrlKey: true }], ["c", { ctrlKey: true }], ["Tab", {}]]) {
+      const event = ctx.key(ctx.document.body, key, init);
+      assert.ok(!event.defaultPrevented, `${key}: the browser's to act on`);
+    }
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.deepEqual(reached, ["F5", "r", "c", "Tab", "ArrowRight"], "each key reached the page");
+    assert.equal(ctx.details().dataset.candidate, "3", "the details stay open");
+  });
+
   test("a card drawn again while its details are open keeps them, saying what it says now; the view left, they go", async (t) => {
     const g = gathering();
     const ctx = await open(t, g);
@@ -276,15 +293,30 @@ describe("a candidate's source and details", () => {
     ctx.press(ctx.info(1));
     const before = ctx.info(1);
     g.held.set(1, "approved");   // kept in another tab
+    const layout = wideLayout();
+    layout.info = (n) => box(200 + n * 130 - 24, 300, 18, 18);   // and its card drawn lower down
+    drawn(ctx, layout);
     await ctx.module("gathering-decide.js").reread();
-    await ctx.settle(300);
     assert.ok(ctx.details(), "the details stay open");
     assert.ok(ctx.detailsSaid().includes("Kept"), `as the card says now: ${ctx.detailsSaid().join(" | ")}`);
     assert.equal(ctx.info(1).getAttribute("aria-expanded"), "true");
-    assert.ok(ctx.info(1) !== before && !before.isConnected, "drawn again: the details beside its new (i)");
+    assert.ok(ctx.info(1) !== before && !before.isConnected, "drawn again");
+    assert.equal(ctx.details().getBoundingClientRect().top, 300 + 18 + 6, "beside its new (i) at once, not at the next scroll");
     await ctx.popTo("?view=year&value=2020");
-    await ctx.settle(300);
     assert.equal(ctx.state.library.kind, "year");
-    assert.equal(ctx.details(), null, "the view left: the details go with their card");
+    assert.equal(ctx.details(), null, "the view left: the details go with their card, at once");
+  });
+
+  test("a card a read leaves out takes its details away at once", async (t) => {
+    const g = gathering();
+    const ctx = await open(t, g);
+    drawn(ctx, wideLayout());
+    ctx.press(ctx.info(6));
+    g.held.delete(6);   // taken in by another tab: no longer the gathering's candidate
+    await ctx.module("gathering-decide.js").reread();
+    assert.equal(ctx.candidate(6), null);
+    assert.equal(ctx.details(), null, "its details went with it");
+    ctx.press(ctx.info(2));
+    assert.equal(ctx.details().dataset.candidate, "2", "and another's open as ever");
   });
 });

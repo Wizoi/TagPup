@@ -12,6 +12,7 @@ import { undoLastOperation } from './undo.js';
 import { backToView } from './view-left.js';
 import { heartByKey } from './favorite.js';
 import { decideByKey } from './gathering-decide.js';
+import { closeCandidateInfo } from './decision-mark.js';
 
 /**
  * Move the selection through the list by a number of steps.
@@ -147,8 +148,10 @@ export function wireKeyboard() {
         // The zoom hears Escape and the arrows before this does; under it the keys that move the page or decide wait: Delete,
         // Escape's Back, and K, X and U, which would decide the selection, not a candidate shown large (image-zoom.js).
         if (imageZoomOpen()) return;
+        // With a candidate's details open, Delete puts them away and deletes nothing (decision-mark.js).
         if (e.key === 'Delete') {
-            if (!e.shiftKey && can('admin')) pressDelete(e);
+            if (closeCandidateInfo()) e.preventDefault();
+            else if (!e.shiftKey && can('admin')) pressDelete(e);
             return;
         }
 

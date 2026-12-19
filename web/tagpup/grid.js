@@ -26,7 +26,7 @@ import { countSaid, renderFileList, visiblePhotos } from './folder.js';
 import { openLibraryPhoto, selectPhoto } from './photo.js';
 import { isVideo } from './media.js';
 import { faceMark } from './face-mark.js';
-import { markGathered } from './decision-mark.js';
+import { infoFollowsGrid, markGathered } from './decision-mark.js';
 import { compareStack, decideByMark, openCandidate, wantedOf } from './gathering-decide.js';
 import { openDescribe } from './gather-describe-row.js';
 import { isCandidate } from './gathering-view.js';
@@ -241,7 +241,7 @@ export function wireThumbnailGrid() {
         cardKey: (photo) => state.library ? libraryCardKey(photo) : pathKey(photo.path),
         isBusy: cardIsBeingEdited,
         afterBuild: () => { upper.updateCameraHighlights(); askHearts(); },
-        afterDraw: settleRoving,
+        afterDraw: () => { settleRoving(); infoFollowsGrid(); },
         // The header floats over the grid in a library view (#713) and in Organize: a card scrolled to is put below it and the gutter under it.
         topInset: () => folderViewTop.offsetHeight + HEADER_GUTTER,
         empty: noPhotosFound,
