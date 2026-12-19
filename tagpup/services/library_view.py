@@ -513,6 +513,7 @@ SHOWS = {"all": None, "undecided": gather.PENDING, "kept": gather.APPROVED, "rej
 #: (duplicate_of_photo_id), those taken outside the gathering's dates (out_of_window), the near matches to check (stacked).
 #: The first two are listed under their Set aside alone, never with no Set aside, whatever the Show; a near match is in
 #: both (the main session, 2026-12-18: the canvas's chips hold what is set aside, a near match is still to decide).
+#: A duplicate of another candidate (duplicate_of) is listed nowhere: the one it repeats is.
 ASIDE = ("library", "dates", "near")
 #: A gathering's view is read by Date Taken alone, either way.
 GATHERING_ORDERS = (store.TAKEN, store.TAKEN_DESC)
@@ -579,7 +580,8 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
             if imported_into == library.file_key and photo_id is not None:
                 imported[photo_id] = (taken_at, kind)
             continue
-        if SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
+        if (status == gather.DUPLICATE and in_library is None) \
+                or SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
                 or (aside == "dates" and not out) or (aside == "near" and stack is None) \
                 or (aside is None and (in_library is not None or out)):
             continue

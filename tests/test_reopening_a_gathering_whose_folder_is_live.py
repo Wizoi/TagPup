@@ -14,7 +14,7 @@ import photo_rows  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.store import gather, gather_review  # noqa: E402
+from tagpup.store import gather, gather_duplicates, gather_imports, gather_review  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -67,16 +67,16 @@ class ReopeningAGathering(unittest.TestCase):
                 "near": sent("g.jpg", "2026-11-21T19:00:01Z"),
                 "undated": sent("h.jpg", None),
                 "imported": sent("saved.jpg", "2026-11-21T15:00:00Z"),
+                "twin": sent("a-again.jpg", "2026-11-21T16:00:00Z"),
             }
             gather.set_status(conn, ids["kept"], gather.APPROVED)
             gather.set_status(conn, ids["rejected"], gather.REJECTED)
-            gather.set_status(conn, ids["in_library"], gather.DUPLICATE)
-            conn.execute("UPDATE candidates SET duplicate_of_photo_id = ? WHERE id = ?", (self.boats, ids["in_library"]))
-            conn.execute("UPDATE candidates SET stack = ? WHERE id IN (?, ?)", (ids["near"], ids["near"], ids["kept"]))
+            self.assertEqual(1, gather_duplicates.mark_in_library(conn, ids["in_library"], self.boats))
+            self.assertTrue(gather_duplicates.mark_duplicate(conn, ids["twin"], ids["pending"]))
+            gather_duplicates.restack(conn, (ids["near"], ids["kept"]), ids["near"])
             gather.set_status(conn, ids["imported"], gather.APPROVED)
-            gather.set_status(conn, ids["imported"], gather.IMPORTED, by_import=True)
-            conn.execute("UPDATE candidates SET imported_library = ?, imported_photo_id = ? WHERE id = ?",
-                         (self.vl.library.file_key, self.saved, ids["imported"]))
+            self.assertTrue(gather_imports.placed(conn, ids["imported"], self.vl.library.file_key, self.saved))
+            self.assertEqual((self.vl.library.file_key, self.saved), gather_imports.imported(conn, ids["imported"], AT))
             other = gather.add_gathering(conn, "another-library.db", None, START, END, "UTC", ["drop"], 1, AT)
             return gid, ids, other
         self.gid, self.c, self.other = gather.write(self.gather_path, work)
@@ -143,6 +143,9 @@ class ReopeningAGathering(unittest.TestCase):
         self.assertEqual([-c["kept"], -c["near"]], said(aside="near"))
         self.assertEqual([-c["near"]], said(show="undecided", aside="near"))
         self.assertEqual([-c["rejected"]], said(media="video"))
+        for show in ("all", "undecided", "kept", "rejected"):
+            for aside in ("", "library", "dates", "near"):
+                self.assertNotIn(-c["twin"], said(show=show, aside=aside), "a duplicate of a candidate shown is not")
         self.ids(expect=400, show="maybe")
         self.ids(expect=400, order="name")
         reply = self.client.get("/harbour/api/library/ids", base_url=LOCAL,
