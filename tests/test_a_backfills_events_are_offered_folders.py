@@ -30,7 +30,7 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
-from tagpup.services import gather_clusters  # noqa: E402
+from tagpup.services import gather_clusters, settings  # noqa: E402
 from tagpup.store import db, gather  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
@@ -164,6 +164,20 @@ class AWedding(Gathering):
         found = self.suggestions(self.id)
         self.assertEqual(["Nov 24, 9:00 to 9:40 AM: 3 photos, from 2 people. Create folder?"],
                          [each["sentence"] for each in found])
+
+    def test_a_new_folder_is_offered_in_the_librarys_first_root(self):
+        """Save of a backfill in a library with two roots: the afternoon matching no folder is offered a new one made in
+        the first root; an afternoon inside the wedding's folder names no parent."""
+        second = os.path.join(self.vl.home.root, "harbour", "Elsewhere")
+        settings.change(self.vl.library, {"library.roots": "\n".join([self.vl.pictures, second])})
+        self.sent(self.id, self.guests[0], *("2026-11-25 1%d:00" % n for n in range(8)))
+        self.sent(self.id, self.guests[1], *("2026-11-22 16:%02d" % (5 * n) for n in range(8)))
+
+        new, filed = sorted(self.suggestions(self.id), key=lambda s: s["folder"] is not None)
+
+        self.assertEqual(os.path.normcase(os.path.normpath(self.vl.pictures)),
+                         os.path.normcase(os.path.normpath(new["parent"] or "")), "a new folder is made in the first root")
+        self.assertEqual((None, None), (filed["new_name"], filed["parent"]))
 
     def test_a_gathering_of_the_wedding_s_folder_is_offered_none(self):
         """Its brunch, out of its dates, is kept or rejected under Outside the dates, never offered a folder."""

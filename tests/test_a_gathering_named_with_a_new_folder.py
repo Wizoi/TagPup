@@ -31,7 +31,7 @@ from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import shares  # noqa: E402
-from tagpup.services import gatherings, libraries, photos  # noqa: E402
+from tagpup.services import gather_clusters, gatherings, libraries, photos  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
@@ -133,7 +133,7 @@ class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
         many photos as a backfill's suggestion needs (eight): the late ones wait under Outside the dates, and the
         suggested folders, asked while it is open (a page from before the update), are none."""
         self.gathering = self.named()["gathering"]["id"]
-        for n in range(8):
+        for n in range(gather_clusters.FEWEST_ITEMS):
             self.services.add("picker", "day-%d" % n, "DAY_%d.jpg" % n, i39.jpeg(self.sent, "d%d.jpg" % n, (25 * n, 90, 60)),
                               "2026-11-22T1%d:00:00.000Z" % n)
             self.services.add("picker", "late-%d" % n, "LATE_%d.jpg" % n,
