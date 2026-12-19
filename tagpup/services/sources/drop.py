@@ -234,6 +234,12 @@ def _late(closes_at, at):
     return closes_at <= at
 
 
+def _open(closed_at):
+    """Is a drop link open, by the instant it was closed (`closed_at`, None for none)? Until the owner's Close, or the
+    gathering's end (gatherings.end), closes it: past its date too (`_late`; DECISIONS 2026-12-18)."""
+    return closed_at is None
+
+
 # ---- the admin's ----
 
 def make(data_folder, gathering_id, closes_at):
@@ -269,8 +275,8 @@ def listed(data_folder):
     rows = gather.read(_gather_path(data_folder), gather_drop.links, [])
     now = _now()
     return {"links": [{"gathering": row[0], "library": row[1], "folder": row[2], "passcode": bool(row[3]),
-                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": row[6] is None,
-                       "late": row[6] is None and _late(row[4], now),
+                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": _open(row[6]),
+                       "late": _open(row[6]) and _late(row[4], now),
                        "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0]))}
                       for row in rows]}
 
@@ -321,7 +327,7 @@ def lookup(data_folder, token, address):
     if row is None:
         share_links.unknown(data_folder, address)
     gathering_id, passcode_hash, closes_at, closed_at = row
-    if passcode_hash is None or closed_at is not None:
+    if passcode_hash is None or not _open(closed_at):
         raise share_links.Ended(link_tokens.ENDED)
     return DropLink(("drop", gathering_id), gathering_id, passcode_hash, closes_at)
 
@@ -524,7 +530,7 @@ def _open_until(data_folder, gathering_id):
     """The closing instant of the gathering's drop link, read now, while the link is open (past that instant too); None
     once it is closed (the owner's Close, or the gathering's end) or gone."""
     link = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, gathering_id))
-    return link[2] if link is not None and link[0] and link[3] is None else None
+    return link[2] if link is not None and link[0] and _open(link[3]) else None
 
 
 def receive(data_folder, link, upload, offset, data, address):
