@@ -318,6 +318,16 @@ def point_at(conn, gathering_id, folder, at):
                         " AND folder != ? AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
 
 
+def redate(conn, gathering_id, window_start, window_end, zone, at):
+    """The gathering `gathering_id`, not ended (OPEN: finished or cancelled both set finished_at), now of the window `window_start`..`window_end` set in `zone`: the one
+    write of a gathering's window after it is made (gatherings.redate). No candidate is written: whether one is out of
+    the window is read against it as it is now (_OUT_OF_WINDOW). 1 when it changed, else 0 (an ended one, none, or
+    those dates already)."""
+    return conn.execute("UPDATE gatherings SET window_start = ?, window_end = ?, zone = ?, updated_at = ? WHERE id = ? AND "
+                        + OPEN + " AND (window_start != ? OR window_end != ? OR zone != ?)",
+                        (window_start, window_end, zone, at, gathering_id, window_start, window_end, zone)).rowcount
+
+
 def gatherings_of(conn, library, folder):
     """[(id, window_start, window_end, zone)] of the gatherings of `folder` in `library`, oldest first."""
     return conn.execute("SELECT id, window_start, window_end, zone FROM gatherings WHERE library = ? AND folder = ?"
@@ -357,6 +367,15 @@ def queue(conn, gathering_id, status=PENDING):
         " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
         " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW,
         (gathering_id, status)).fetchall()
+
+
+def window_counts(conn, gathering_id):
+    """(inside, outside): how many of the gathering's candidates, of every status, are taken inside its window as it is
+    now and how many outside it (_OUT_OF_WINDOW); an undated one is inside, as queue reads it."""
+    return tuple(conn.execute(
+        "SELECT COUNT(*) - COALESCE(SUM(COALESCE(%s, 0)), 0), COALESCE(SUM(COALESCE(%s, 0)), 0)"
+        " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id WHERE c.gathering_id = ?"
+        % (_OUT_OF_WINDOW, _OUT_OF_WINDOW), (gathering_id,)).fetchone())
 
 
 #: The states of a candidate still to be filed: what the time clusters group (tagpup.services.gather_clusters).

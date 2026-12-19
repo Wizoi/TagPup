@@ -138,14 +138,20 @@ def _paths_of(library):
     return lambda value: paths.from_row(value, roots)
 
 
-def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by):
-    """A new gathering of `folder` (a path; None: a backfill's): its shown dict."""
+def _window_checked(window_start, window_end, zone):
+    """Refused unless `window_start` and `window_end` are two UTC instants in order and `zone` a time zone this PC knows:
+    a gathering's window as it is made (create) and changed (redate), checked in this one place."""
     if not all(isinstance(at, str) and _instant(at) for at in (window_start, window_end)) or window_start > window_end:
         raise Refused(NO_WINDOW)
     try:
         dates.zone_named(zone if isinstance(zone, str) else "")
     except ValueError:
         raise Refused(NO_ZONE) from None
+
+
+def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by):
+    """A new gathering of `folder` (a path; None: a backfill's): its shown dict."""
+    _window_checked(window_start, window_end, zone)
     if not isinstance(sources, list) or any(source not in gather.SOURCES for source in sources):
         raise Refused(NO_SOURCE)
     row_folder = _folder_row(library, folder) if folder else None
@@ -185,6 +191,30 @@ def point_at(library, data_folder, gathering_id, folder):
         changed = gather.point_at(conn, gathering_id, row_folder, _now())
         return {"changed": changed, "gathering": _shown(library, gather_path, store.gathering(conn, gathering_id), conn,
                                                         to_paths)}
+    return gather.write(gather_path, work)
+
+
+def redate(library, data_folder, gathering_id, window_start, window_end, zone):
+    """Change dates (DECISIONS 2026-12-18, "... CANCEL AND CHANGE DATES AS DRAWN"): the gathering's window and zone, checked
+    as create checks them (_window_checked), written in one write of the gather file (gather.redate) and nothing else:
+    whether a candidate is outside the dates is read against the window as it is now (gather._OUT_OF_WINDOW), so a
+    narrowing deletes nothing (those outside it sit behind Set aside's "outside the dates", a kept one still kept, no
+    held file let go); after a widening a fetch skips a source walked to its end and resumes a stopped one with the new
+    window for the rest of its listing (gather_fetch._Run), and a source started over (sources/add) walks the new dates
+    from its start; a fetch running keeps the window and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
+    dates already), "gathering": its shown dict, "inside", "outside": how many of its candidates are taken inside and
+    outside the dates now, counted in that write (gather.window_counts)}. NotFound for none or another library's;
+    Refused for an ended one, said as finished or cancelled (open_row)."""
+    _window_checked(window_start, window_end, zone)
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+
+    def work(conn):
+        open_row(conn, library, gathering_id)
+        changed = gather.redate(conn, gathering_id, window_start, window_end, zone, _now())
+        inside, outside = gather.window_counts(conn, gathering_id)
+        return {"changed": changed, "inside": inside, "outside": outside,
+                "gathering": _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)}
     return gather.write(gather_path, work)
 
 
