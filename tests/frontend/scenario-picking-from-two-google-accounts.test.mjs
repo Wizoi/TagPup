@@ -4,7 +4,8 @@
  * Google account has its own card naming it, with its own Look in / Pick more and the line of its own source, the source
  * row of (gathering, account); no account select. Picking in account B's card runs B's source alone and says it on B's
  * card while A's card keeps what A brought in; a picker of A still open when B is pressed stays in its own window; rapid
- * presses on both cards start each account's session once. An account removed meanwhile keeps its card's past result
+ * presses on both cards start each account's session once. One account's ask for its picks refused is said on that
+ * account's card, naming it and the press that picks again, until that card is pressed. An account removed meanwhile keeps its card's past result
  * with no verb; Connect another Google account opens Settings, Connected accounts in a window of its own, an admin's alone,
  * and the new account's card shows when the page has the focus back, with no reload. Every name and address is fictional.
  */
@@ -135,14 +136,18 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.posts("/api/gather/fetch").length, stopped, "the poller stopped");
   });
 
-  test("one account's refused ask lets that account go with its own line; the other's poller goes on and its Done is read", async (t) => {
+  test("one account's refused ask lets that account go, said on its card with the press to make; the other's poller goes on", async (t) => {
     const ctx = await open(t, { added: [] });
     ctx.server.first("/api/gather/fetch", (url, body) => (body.account === 9
       ? answer(503, { success: false, error: "Google did not answer." }) : { success: true, fetching: true }));
     click(ctx.window, ctx.button(4));
     click(ctx.window, ctx.button(9));
     await ctx.settle(100);
-    assert.match(ctx.said(), /Google did not answer\./, "B's refusal said");
+    const problem = (account) => ctx.card(account).querySelector(".gather-problem");
+    assert.equal(problem(9) && problem(9).textContent, "Google did not answer. The picks of tamsin.oakes@example.com (Tamsin Oakes) "
+      + "were not asked for: press Pick more in Google Photos to pick again.", "B's refusal on B's card, naming it and the press");
+    assert.equal(problem(4), null, "A's card says nothing of B's refusal");
+    assert.doesNotMatch(ctx.said(), /Google did not answer/, "the step's own line is not where an account's refusal is said");
     const before = ctx.posts("/api/gather/fetch").filter((body) => body.account === 4).length;
     ctx.g.held = gathering([picker(4, "done", 7), picker(9, "waiting")]);   // Done pressed in A's window
     await ctx.settle(5100);
@@ -150,6 +155,12 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.line(4), "Brought in 7", "A's Done read");
     assert.equal(ctx.posts("/api/gather/google/session").filter((body) => body.account === 4).length, 1, "A's session not started again");
     assert.equal(ctx.posts("/api/gather/fetch").filter((body) => body.account === 9).length, 1, "B asked once, then let go");
+    assert.ok(problem(9), "B's refusal stays on its card while A's picks come in");
+
+    ctx.server.first("/api/gather/fetch", () => ({ success: true, fetching: true }));
+    click(ctx.window, ctx.button(9));
+    await ctx.settle(100);
+    assert.equal(problem(9), null, "B pressed again: its refusal is gone");
   });
 
   test("two sources whose accounts are gone while the accounts are unread: each card says so", async (t) => {

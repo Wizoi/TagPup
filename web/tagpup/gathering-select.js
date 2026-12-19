@@ -39,7 +39,7 @@ function forgetFor(id) {
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
     Object.assign(sel, { for: id, step: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
-        drop: null, browse: null });
+        refused: new Map(), drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 

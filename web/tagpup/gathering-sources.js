@@ -35,10 +35,13 @@ export function sourcesAsk(path, body) {
 export const toSettings = () => buildElement('a', { text: 'Settings, Connected accounts',
     attrs: { href: madeLibraryAddress(libraryIn(window.location.pathname)) } });
 
-/** A request of gathering `id` refused: its sentence said; a connection to sign in again (409 `sign_in_again`) also reads
+/** Is `err` a refusal of a connection to sign in again (409 `sign_in_again`)? */
+export const toSignInAgain = err => Boolean(err && err.extra && err.extra.sign_in_again);
+
+/** A request of gathering `id` refused: its sentence said; a connection to sign in again (toSignInAgain) also reads
  * the accounts again. */
 export function refusedOn(id, err, fallback) {
-    const signIn = Boolean(err && err.extra && err.extra.sign_in_again);
+    const signIn = toSignInAgain(err);
     sayStep(id, failureSaid(err, fallback) + (signIn ? ' Sign the account in again in Settings, Connected accounts.' : ''), true);
     if (signIn) readAccounts();
 }
