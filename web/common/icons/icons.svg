@@ -42,6 +42,8 @@
 <symbol id="undo" viewBox="0 0 24 24"><path d="M9 4L4 9l5 5"/><path d="M4 9h10a6 6 0 010 12h-3"/></symbol>
 <symbol id="apply" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
 <symbol id="photo" viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></symbol>
+<!-- Add to collections (DECISIONS 2026-12-18): the rail's Collections (`photo`) at three quarters, a + over its corner. -->
+<symbol id="collection-add" viewBox="0 0 24 24"><path d="M2 9h13.5v10.5H2z"/><path d="M2 17.25l3.75-3.75 3 3 2.25-2.25 4.5 4.5"/><circle cx="11.75" cy="12" r="1.1"/><path d="M19.5 1.5v7M16 5h7"/></symbol>
 <!-- An album, a book of photos (the rail's Albums; docs/plans/albums.md). -->
 <symbol id="album" viewBox="0 0 24 24"><path d="M5 3h13a1 1 0 011 1v16a1 1 0 01-1 1H5z"/><path d="M5 3v18"/><path d="M8 15l3-3 2 2 2-2 2 3"/><circle cx="13" cy="8" r="1.3"/></symbol>
 <!-- Download: an arrow down into a tray (an album's Download, docs/plans/albums.md). -->
