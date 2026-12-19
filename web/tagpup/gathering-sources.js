@@ -1,8 +1,8 @@
 /**
  * The Select step's source cards on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18): what the
  * cards share -- the step's own line, a press out per source, the connected accounts (read again without forgetting the
- * last read, so a read again on the page's focus draws no "Reading" between), the card's frame with its service's logo
- * and a fetched source's line (broughtLine). gathering-google.js draws a card per Google account, gathering-onedrive.js a
+ * last read, so a read again on the page's focus draws no "Reading" between), the card's frame with its service's logo,
+ * a fetched source's line (broughtLine) and the sources whose connection is no longer listed (goneSources). gathering-google.js draws a card per Google account, gathering-onedrive.js a
  * card per Microsoft connection and gathering-drop.js the guest drop link; gathering-select.js puts them in the step.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
@@ -111,6 +111,15 @@ export function connectedOf(service) {
     if (listed.problem) return [null, [buildElement('p', { className: 'gather-problem', text: listed.problem })]];
     return [listed.filter(each => each.service === service), []];
 }
+
+/** The sources of `kind` the gathering `g` holds whose connection `listed` (connectedOf's) no longer holds, removed in
+ * Settings, Connected accounts: each is a card of its own with its result and no verb, saying so (goneNote), Google's
+ * (googleCards) and OneDrive's (driveCards) alike. */
+export const goneSources = (g, kind, listed) => (g.added || [])
+    .filter(each => each.source === kind && !listed.some(account => account.id === each.account_id));
+
+/** What a card of a source whose connection is no longer listed says (goneSources), `service` the connection's. */
+export const goneNote = service => buildElement('p', { className: 'gather-muted', text: `This ${service} account is no longer connected.` });
 
 /**
  * Who holds what a source skipped or a count left out (`held`, the server's: gather_duplicates.seen's answer), each said; `seen`, the

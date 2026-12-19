@@ -6,7 +6,8 @@
  * or while its photos come in, start nothing new. A connection just signed in waits for its folder, chosen once: Use
  * Camera Roll, or Choose another folder... and Use this folder. The same account connected again for another folder is a
  * second card. A gathering whose source scanned a folder its connection no longer scans (the owner's gathering 4) shows
- * that past result under the card with no verb of its own. Back from a connection's sign-in, the callback's sentence is
+ * that past result under the card with no verb of its own; a source whose connection was removed in Settings keeps a card
+ * of its own with its result and no verb, as a Google account's does (V67). Back from a connection's sign-in, the callback's sentence is
  * said on the Select step once and taken out of the address. The server's own replies are the fixtures
  * (tests/test_the_gathering_start_replies.py, tests/test_a_fetch_names_who_holds_what_it_skipped.py). Every name is fictional.
  */
@@ -175,6 +176,30 @@ describe("a OneDrive source is an account and a folder", () => {
     const past = card.querySelector(".gather-muted");
     assert.equal(past && past.textContent, "Earlier, from /Regatta 2026: Brought in 31.");
     assert.deepEqual(ctx.buttons(card), ["Bring in new photos", "Connect a OneDrive account"], "the past folder has no verb");
+  });
+
+  test("a source whose connection was removed keeps a card of its own with its result and no verb, as Google's does", async (t) => {
+    const removed = [row({ account_id: 5, state: "done", fetched: 5 }),
+      row({ account_id: 5, folder: "b!drive7:f-regatta", folder_name: "/Regatta 2026", past: true, state: "done", fetched: 31 })];
+    const ctx = await open(t, { held: gathering(4, { pending: 36 }, removed), accounts: [ROLL] });   // connected again: a new id
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
+    await ctx.settle(100);
+    let cards = ctx.cards();
+    assert.equal(cards.length, 3, "the connection's card, then a card per source of the removed one");
+    assert.match(cards[0].textContent, /Nothing brought in yet/, "the new connection's own card holds none of them");
+    assert.deepEqual(cards.slice(1).map(ctx.line), ["Camera Roll", "/Regatta 2026"], "each names the folder it read");
+    for (const [card, brought] of [[cards[1], "Brought in 5."], [cards[2], "Brought in 31."]]) {
+      assert.equal(card.querySelector(".gather-muted").textContent, "This Microsoft account is no longer connected.");
+      assert.equal(card.querySelector(".gather-card-text").textContent, brought, "its result kept");
+    }
+    assert.deepEqual(cards.slice(1).map(ctx.buttons), [[], ["Connect a OneDrive account"]], "no verb of their own");
+
+    ctx.accounts = [];   // the account connected again removed too
+    ctx.window.dispatchEvent(new ctx.window.FocusEvent("focus"));
+    await ctx.settle(100);
+    cards = ctx.cards();
+    assert.deepEqual(cards.map(ctx.line), ["Camera Roll", "/Regatta 2026", "No account connected"], "the results kept, no connection");
+    assert.deepEqual(ctx.buttons(cards[2]), ["Connect a OneDrive account"]);
   });
 
   test("back from a connection's sign-in: the callback's sentence said on Select once, and taken out of the address", async (t) => {

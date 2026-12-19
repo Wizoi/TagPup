@@ -6,13 +6,14 @@
  * for a gathering no longer shown, is dropped. A chosen one has ONE verb, Bring in new photos (POST /api/gather/fetch with
  * `again`: the source added and fetched over the gathering's dates, only what is new, every decision kept), one press out
  * at a time (`pressOnce`), its line what came in and who holds the rest (broughtLine). A source of a folder the connection
- * no longer scans (`past`) shows its result, no verb. A connection to sign in again says so and offers Sign in again; another
+ * no longer scans (`past`) shows its result, no verb; a source whose connection was removed is a card of its own with its
+ * result and no verb, as Google's is (goneSources). A connection to sign in again says so and offers Sign in again; another
  * folder is the account connected again (Connect a OneDrive account), back on this page.
  */
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings }
+import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings }
     from './gathering-sources.js';
 
 const VERB = 'Bring in new photos';
@@ -95,11 +96,11 @@ function bringIn(g, account) {
         err => refusedOn(g.id, err, 'The server did not answer: nothing was brought in.')));
 }
 
-/** What the connection's source holds, said. */
+/** What the connection's source holds, said; `account` null for a source whose connection was removed (no verb). */
 function lineOf(source, account) {
     if (!source) return `Nothing brought in yet: ${VERB} reads ${folderSaid(account)} for the photos taken in the dates.`;
     if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
-    if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : '.'} ${VERB} goes on.`;
+    if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : '.'}${account ? ` ${VERB} goes on.` : ''}`;
     if (source.state === 'done') return `${broughtLine(source, VERB)}.`;
     return 'Waiting to bring in.';
 }
@@ -130,17 +131,24 @@ function accountCard(g, account) {
     return sourceCard('onedrive', 'onedrive.svg', name, line, body, Boolean(source && source.state === 'done'));
 }
 
-/** The OneDrive cards of the gathering `g`: one per Microsoft connection, then Connect a OneDrive account. */
+/** A source whose connection was removed (goneSources): the folder it scanned and its result, no verb. */
+function goneCard(source) {
+    return sourceCard('onedrive', 'onedrive.svg', 'OneDrive', folderSaid(source), [goneNote('Microsoft'),
+        buildElement('p', { className: 'gather-card-text', text: lineOf(source, null) })], source.state === 'done');
+}
+
+/** The OneDrive cards of the gathering `g`: one per Microsoft connection, one per source whose connection was removed,
+ * then Connect a OneDrive account. */
 export function driveCards(g) {
     const [mine, unknown] = connectedOf('microsoft');
     if (!mine) return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', '', unknown)];
     const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
     const more = buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]);
+    const cards = [...mine.map(account => accountCard(g, account)), ...goneSources(g, 'onedrive', mine).map(goneCard)];
     if (!mine.length) {
-        return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', 'No account connected', [buildElement('p', {},
-            ['No Microsoft account is connected. Connect one here, or in ', toSettings(), '.']), more])];
+        cards.push(sourceCard('onedrive', 'onedrive.svg', 'OneDrive', 'No account connected', [buildElement('p', {},
+            ['No Microsoft account is connected. Connect one here, or in ', toSettings(), '.'])]));
     }
-    const cards = mine.map(account => accountCard(g, account));
     cards[cards.length - 1].append(more);
     return cards;
 }

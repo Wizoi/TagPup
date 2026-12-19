@@ -238,8 +238,9 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
   **Bring in new photos** (`/api/gather/fetch` with `"again": true`: only what is new comes, every decision kept); a
   connection whose folder is still to choose offers it once, **Use Camera Roll** or **Choose another folder...**
   (`/api/gather/onedrive/folders`) and **Use this folder** (`/api/gather/onedrive/choose`); a source of a folder the
-  connection no longer scans (`past`) shows its result under the card, no verb; one to sign in again offers **Sign in
-  again**; the last card's **Connect a OneDrive account** connects another (a second folder), back on this page, where
+  connection no longer scans (`past`) shows its result under the card, no verb, and a source whose connection was removed
+  a card of its own with its result, no verb, as Google's (`goneSources`, `gathering-sources.js`); one to sign in again
+  offers **Sign in again**; the last card's **Connect a OneDrive account** connects another (a second folder), back on this page, where
   the callback's sentence (`connected=`, `service=`) is said on Select once and taken out of the address (Select shown);
   a Google account's ask for its picks refused is said on its own card; **Guest drop link** (`gathering-drop.js`: the gathering's link from
   `/api/drop`, open until, late or closed and who sent what; a link made here (`/api/drop/make`, open 1, 3, 7, 14 or 30

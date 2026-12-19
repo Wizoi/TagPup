@@ -28,7 +28,7 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, pressOnce, readAccounts, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
+import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, readAccounts, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
     toSettings, toSignInAgain } from './gathering-sources.js';
 
 /** How long the page asks for Google's picks: a picking session lasts about this long. */
@@ -224,9 +224,9 @@ export function googleCards(g) {
     const [listed, parts] = connectedOf('google');
     const sources = (g.added || []).filter(each => each.source === 'google_picker');
     const accounts = listed || [];
-    const gone = sources.filter(each => !accounts.some(account => account.id === each.account_id));
+    const gone = goneSources(g, 'google_picker', accounts);
     const cards = [...accounts.map(account => [account, sources.find(each => each.account_id === account.id), []]),
-        ...gone.map(source => [null, source, listed ? [buildElement('p', { className: 'gather-muted', text: 'This Google account is no longer connected.' })] : parts.map(part => part.cloneNode(true))])];
+        ...gone.map(source => [null, source, listed ? [goneNote('Google')] : parts.map(part => part.cloneNode(true))])];
     if (!cards.length) cards.push([null, null, listed ? [buildElement('p', { text: 'No Google account is connected.' })] : parts]);
     const last = cards.length - 1;
     return cards.map(([account, source, said], at) => accountCard(g, account, source, said, listed && at === last ? [connectLink(g, accounts.length > 0)] : []));
