@@ -424,7 +424,7 @@ class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):
         self.services.add("folder", "od-1", "IMG_3101.jpg", sent("IMG_3101.jpg"), "2026-11-22T12:30:00Z")
         self.add_picker(google)
         self.wait()
-        self.post("sources/add", id=self.gathering, source="onedrive", account=onedrive, folder="folder-1")
+        self.add_onedrive(onedrive, "folder-1")
         self.wait()
 
         queue = {(c["source"], c["original_name"]): c for c in self.queue()}
@@ -515,7 +515,7 @@ class ABackfill(fetched.AGathering):
                              window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.shared_folder()
         relative = self.connect("microsoft", "m-7", "theo@example.org", for_name="Theo Brannock")
-        self.post("sources/add", id=backfill, source="onedrive", account=relative, folder="folder-1")
+        self.add_onedrive(relative, "folder-1", gathering=backfill)
         self.wait()
 
         found = {c["original_name"]: c for c in self.get("candidates", id=backfill, limit=50)["candidates"]}
@@ -566,7 +566,7 @@ class ABackfill(fetched.AGathering):
                              window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.shared_folder()
         relative = self.connect("microsoft", "m-7", "theo@example.org", for_name="Theo Brannock")
-        self.post("sources/add", id=backfill, source="onedrive", account=relative, folder="folder-1")
+        self.add_onedrive(relative, "folder-1", gathering=backfill)
         self.wait()
         august = self.get("suggestions", id=backfill)["suggestions"][0]
         self.post("decide", id=backfill, candidates=august["candidates"], status="approved")
@@ -587,7 +587,7 @@ class ABackfill(fetched.AGathering):
                              window_end="2026-12-31T23:59:59Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.shared_folder()
         relative = self.connect("microsoft", "m-7", "theo@example.org", for_name="Theo Brannock")
-        self.post("sources/add", id=backfill, source="onedrive", account=relative, folder="folder-1")
+        self.add_onedrive(relative, "folder-1", gathering=backfill)
         self.wait()
         august = self.get("suggestions", id=backfill)["suggestions"][0]
         self.post("decide", id=backfill, candidates=august["candidates"], status="approved")

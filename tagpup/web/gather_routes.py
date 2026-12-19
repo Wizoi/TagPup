@@ -70,11 +70,6 @@ def _asker():
     return None if who is None else who.id
 
 
-def _fetch(library, gathering_id):
-    fetch_job.FETCHER.ask(library, _data(), gathering_id)
-    return {"fetching": True}
-
-
 @routes.get("/api/gather")
 def gather_listed():
     return _answered(lambda: {"gatherings": gatherings.listed(state.require(), _data(), request.args.get("folder"))})
@@ -94,7 +89,7 @@ def gather_create():
 def gather_one():
     def read():
         gathering_id = _int(request.args.get("id"))
-        return {"gathering": gatherings.one(state.require(), _data(), gathering_id),
+        return {"gathering": gatherings.one(state.require(), _data(), gathering_id, held=fetch_job.FETCHER.held),
                 "fetching": fetch_job.FETCHER.fetching(gathering_id)}
     return _answered(read)
 
@@ -224,14 +219,12 @@ def gather_onedrive_folders():
 @routes.post("/api/gather/sources/add")
 def gather_source_add():
     def added():
-        body, library = _body(), state.require()
-        gathering_id = _int(body.get("id"))
+        body = _body()
         source = body.get("source")
-        shown = gatherings.add_source(
-            library, _data(), gathering_id, source, account_id=_int(body.get("account"), 0),
+        return {"source": gatherings.add_source(
+            state.require(), _data(), _int(body.get("id")), source, account_id=_int(body.get("account"), 0),
             where=body.get("session") if source == "google_picker" else body.get("folder"),
-            fetching=fetch_job.FETCHER.fetching, folder_name=body.get("folder_name", ""))
-        return dict(_fetch(library, gathering_id), source=shown)
+            folder_name=body.get("folder_name", ""))}
     return _answered(added)
 
 
@@ -243,7 +236,7 @@ def gather_google_session():
     def made():
         body = _body()
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
-                                         _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
+                                         _int(body.get("account"), 0))
     return _answered(made)
 
 
@@ -258,10 +251,12 @@ def gather_source_remove():
 
 @routes.post("/api/gather/fetch")
 def gather_fetch_again():
+    """The one source the body names fetched on the job's thread (its own press: no other source begun)."""
     def again():
-        library = state.require()
-        body = _body()
+        library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
-        gatherings.one(library, _data(), gathering_id)   # NotFound for none, or another library's
-        return _fetch(library, gathering_id)
+        keyed = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
+                                        _int(body.get("account"), 0), body.get("folder", ""))
+        fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
+        return {"fetching": True}
     return _answered(again)

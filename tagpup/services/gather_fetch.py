@@ -191,10 +191,12 @@ def left_unsettled(data_folder, library):
     return gather.read(gather_path_of(data_folder), lambda conn: store.with_unsettled(conn, library.file_key), [])
 
 
-def fetch(library, data_folder, gathering_id, stopping):
-    """Fetch every source of the gathering not done, each from where it stopped, until `stopping()` says stop, its
-    candidates never settled settled first (`settle`'s). A Result: `changed` the files taken in, details `seen`
-    (skipped, sent before) and `sources` {"source/account": its state}."""
+def fetch(library, data_folder, gathering_id, stopping, only):
+    """Fetch the gathering's source `only`, (source, account_id, place) as store.sources keys it, from where it stopped,
+    until `stopping()` says stop, the gathering's candidates never settled settled first (`settle`'s): the one source
+    pressed, no other begun or started again (the owner presses each source's own Fetch). A source done or gone
+    fetches nothing. A Result: `changed` the files taken in, details `seen` (skipped, sent before) and `sources`
+    {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
     row = _open_row(library, gather_path, gathering_id, result)
@@ -204,17 +206,12 @@ def fetch(library, data_folder, gathering_id, stopping):
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         _settled(result, library, gather_path, gathering_id, zone, reader, stopping)
-        added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
-        for source, account_id, place in added:
-            if stopping():
-                break
-            run = _Run(library, data_folder, gather_path, gathering_id, (source, account_id, place), zone,
-                       (window, event), reader, stopping, result)
-            if run.go():
-                named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
-                result.details["sources"][named] = run.cursor.get("state")
-                if run.cursor.get("said") == gather_import.FINISHED:   # the gathering finished: no source goes on
-                    break
+        run = _Run(library, data_folder, gather_path, gathering_id, only, zone, (window, event), reader, stopping,
+                   result)
+        if not stopping() and run.go():
+            source, account_id, place = only
+            named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
+            result.details["sources"][named] = run.cursor.get("state")
     return result
 
 

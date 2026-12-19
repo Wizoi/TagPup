@@ -191,8 +191,32 @@ class AGathering(unittest.TestCase):
                               jpeg(self.sent, "p%d.jpg" % n, (shade + 50 * n, 90, 200 - 30 * n)),
                               "2026-11-22T1%d:00:00.000Z" % n)
 
-    def add_picker(self, account):
-        return self.post("sources/add", id=self.gathering, source="google_picker", account=account, session="sess-1")
+    def add_picker(self, account, session="sess-1"):
+        """A Picker session added, then its Fetch pressed, as the page's Pick and its asking do: the add's reply."""
+        added = self.post("sources/add", id=self.gathering, source="google_picker", account=account, session=session)
+        self.fetch_source("google_picker", account)
+        return added
+
+    def add_onedrive(self, account, folder, gathering=None, **more):
+        """A OneDrive source added, then its Fetch pressed, as the page's Use this folder does."""
+        gathering = self.gathering if gathering is None else gathering
+        self.post("sources/add", id=gathering, source="onedrive", account=account, folder=folder, **more)
+        self.fetch_source("onedrive", account, folder, gathering=gathering)
+
+    def fetch_source(self, source, account, folder="", expect=200, gathering=None):
+        """The source's own Fetch pressed (POST /api/gather/fetch naming it)."""
+        return self.post("fetch", expect, id=self.gathering if gathering is None else gathering, source=source,
+                         account=account, folder=folder)
+
+    def sources(self, gathering=None):
+        """The keys (source, account_id, place) of the gathering's sources, in the order store.sources lists them."""
+        return list(gather.read(gather.file_in(self.home.data), lambda conn: gather_review.sources(
+            conn, self.gathering if gathering is None else gathering)))
+
+    def press_fetch(self, expect=200, gathering=None):
+        """Each source's own Fetch pressed, one after another, as the owner presses each source's button."""
+        for source, account, place in self.sources(gathering):
+            self.fetch_source(source, account, place, expect, gathering)
 
     def picture(self, candidate, view, expect=200, **headers):
         reply = self.client.get("/harbour/api/gather/picture", base_url=LOCAL, headers=headers,
@@ -224,11 +248,11 @@ class APickerSessionStoppedHalfWay(AGathering):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):
-            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 3)
+            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 3, self.sources()[0])
         self.assertEqual(3, result.changed)
         self.assertEqual(("stopped", gather_fetch.STOPPED_HERE), (self.added()[0]["state"], self.added()[0]["said"]))
 
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(4, len(self.queue()), "the fourth taken in, none twice")
         self.assertEqual(4, len(self.services.downloads), "nothing downloaded twice")
@@ -242,10 +266,10 @@ class APickerSessionStoppedHalfWay(AGathering):
                 mock.patch.object(fetch_job.Fetcher, "ask"):
             self.add_picker(account)
             with self.assertRaises(KeyboardInterrupt):
-                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, self.sources()[0])
         unsettled = lambda conn: conn.execute("SELECT COUNT(*) FROM candidates WHERE signature IS NULL").fetchone()[0]
         self.assertEqual(1, gather.read(gather.file_in(self.home.data), unsettled))
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(0, gather.read(gather.file_in(self.home.data), unsettled))
         self.assertEqual(1, len(self.services.downloads))
@@ -283,7 +307,7 @@ class TwoSourcesSendOnePhoto(AGathering):
         self.services.add("folder", "od-a", "IMG_0001.jpg", data, "2026-11-22T10:00:00Z")
         self.add_picker(google)
         self.wait()
-        self.post("sources/add", id=self.gathering, source="onedrive", account=onedrive, folder="folder-1")
+        self.add_onedrive(onedrive, "folder-1")
         self.wait()
         statuses = sorted(c["status"] for c in self.queue())
         self.assertEqual(["duplicate", "pending"], statuses)
@@ -320,7 +344,7 @@ class ASourceRemovedWhileFetched(AGathering):
             self.wait()
         self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()],
                          "the new start, as it was added: the first session's fetch wrote nothing over it")
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual("sess-2", self.services.sessions[-1], "the new session is the one fetched")
         self.assertEqual(3, len(self.queue()), "each picked once")
@@ -378,7 +402,8 @@ class TheOwnerFinishesAGathering(AGathering):
         self.assertFalse(shown["open"])
         self.post("decide", 400, id=self.gathering, candidates=[rejected], status="pending")
         self.post("finish", 400, id=self.gathering)
-        self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)
+        self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False,
+                                                self.sources()[0]).refused)
 
     def test_a_file_held_open_while_it_finishes_is_removed_by_the_next_sweep(self):
         self.picks(2)
@@ -458,17 +483,17 @@ class TheOwnerPicksFromGoogle(AGathering):
                          [(s["source"], s["account_id"], s["state"], s["fetched"]) for s in added])
         self.assertEqual("Wren Ashby", self.get("one", id=self.gathering)["gathering"]["contributors"][0]["display_name"])
 
-        self.post("fetch", id=self.gathering)   # pressed before the person has finished picking
+        self.press_fetch()   # pressed before the person has finished picking
         self.wait()
         self.assertEqual(("waiting", gather_fetch.NOT_READY), (self.added()[0]["state"], self.added()[0]["said"]))
         self.assertEqual([], self.services.ended, "a session not yet fetched is kept")
 
         self.services.unpicked.clear()   # picked in Google's tab
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("done", 2), (self.added()[0]["state"], len(self.queue())))
         self.assertEqual(["picker-1"], self.services.ended, "fetched whole, it is deleted at Google")
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(["picker-1"], self.services.ended, "a done source is not fetched, nor deleted, again")
 
@@ -483,7 +508,7 @@ class TheOwnerPicksFromGoogle(AGathering):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):
-            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2, self.sources()[0])
         self.assertEqual(("stopped", []), (self.added()[0]["state"], self.services.ended))
 
     def test_a_fetch_told_to_stop_as_it_ends_leaves_the_delete_to_google(self):
@@ -497,7 +522,7 @@ class TheOwnerPicksFromGoogle(AGathering):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):   # the drain's stop asked as the last item lands
-            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2, self.sources()[0])
         self.assertEqual(("done", []), (self.added()[0]["state"], self.services.ended),
                          "fetched whole, but the drain waits for no delete: the session runs out at Google")
 
@@ -512,21 +537,21 @@ class TheOwnerPicksFromGoogle(AGathering):
         self.picks(2)
         self.session(account)
         self.services.unpicked.clear()
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(2, self.added()[0]["fetched"])
         again = self.session(account)
         self.assertEqual("picker-2", again["session"])
         self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()], "started over, one source")
         self.services.unpicked.clear()
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual("picker-2", self.services.sessions[-1], "the new session is the one fetched")
         self.assertEqual(2, len(self.queue()), "what the first session took in is not taken in twice")
         self.assertEqual("picker-2", self.services.ended[-1], "the second fetched whole, deleted")
         self.assertEqual("picker-1", self.services.ended[0], "the first, fetched whole, deleted")
 
-    def test_a_press_while_that_source_is_fetched_leaves_no_session_at_google(self):
+    def test_a_press_while_that_source_is_fetched_starts_it_over_and_ends_the_first_session(self):
         account = self.connect("google", "g-1", "wren@example.org")
         self.session(account)
         gather.write(gather.file_in(self.home.data), lambda conn: gather_review.move_source(
@@ -534,8 +559,11 @@ class TheOwnerPicksFromGoogle(AGathering):
             dict(gather_review.source(conn, self.gathering, "google_picker", account), state=gather_review.FETCHING),
             "2026-11-22T10:00:00Z"))
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
-            self.session(account, 409)
-        self.assertEqual((["picker-1", "picker-2"], ["picker-2"]), (self.services.made, self.services.ended))
+            again = self.session(account)   # the run under way stops at its next item (#5063: never refused)
+        self.assertEqual((["picker-1", "picker-2"], ["picker-1"]), (self.services.made, self.services.ended))
+        self.assertEqual([("waiting", None, 0)], [(s["state"], s["said"], s["fetched"]) for s in self.added()])
+        self.assertEqual("picker-2", gather.read(gather.file_in(self.home.data), lambda conn: gather_review.source(
+            conn, self.gathering, "google_picker", account))["session"], again)
 
     def test_a_session_named_by_hand_that_is_not_a_sessions_shape_is_refused_and_nothing_added(self):
         account = self.connect("google", "g-1", "wren@example.org")
@@ -693,7 +721,7 @@ class TheReviewPageReadsTheseReplies(AGathering):
         self.post("decide", id=self.gathering, candidates=[second], status="rejected")
         skipped = held("describe_skipped", "describe", id=self.gathering, candidate=first, tags=[])
         self.assertEqual(0, skipped["changed"])
-        held("fetch", "fetch", id=self.gathering)
+        held("fetch", "fetch", id=self.gathering, source="google_picker", account=self.sources()[0][1])
         self.wait()
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
             held("finish_fetching", "finish", 409, id=self.gathering)
@@ -809,12 +837,13 @@ class ASourceAddedWhileAnotherIsFetched(AGathering):
         with mock.patch.object(gather_fetch._Run, "_take", held):
             self.add_picker(google)
             self.assertTrue(inside.wait(30))
-            self.post("sources/add", 409, id=self.gathering, source="google_picker", account=google, session="sess-2")
-            self.post("sources/add", id=self.gathering, source="onedrive", account=onedrive, folder="folder-1")
+            self.add_picker(google, "sess-2")   # Pick again mid-item: started over, not refused (#5063)
+            self.add_onedrive(onedrive, "folder-1")
             go_on.set()
             self.wait()
         self.assertEqual(["IMG_0000.jpg", "IMG_0100.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual({"done"}, {source["state"] for source in self.added()})
+        self.assertEqual("sess-2", self.services.sessions[-1], "the new session fetched after the run it stopped")
 
 
 class TheOwnerTagsWhileReviewing(AGathering):
@@ -1100,7 +1129,7 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         drive.file_in(party, "notes.txt", b"words", kind="other")
         drive.file_in(inner, "IMG_0012.jpg", jpeg(self.sent, "c.jpg", (40, 40, 200)), "2026-11-22T11:00:00Z")
         chosen = self.folders(folder=party)["folder"]["id"]
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=chosen)
+        self.add_onedrive(self.account, chosen)
         self.wait()
         self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg"], sorted(c["original_name"] for c in self.queue()),
                          "every photo directly in it; no subfolder, no text file")
@@ -1137,7 +1166,7 @@ class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
 
     def test_on_an_events_gathering_only_those_near_its_dates_come_and_a_stop_goes_on(self):
         with mock.patch.object(fetch_job.Fetcher, "ask"):
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=self.party)
+            self.add_onedrive(self.account, self.party)
         taken = []
         original = gather_fetch._Run._take
 
@@ -1145,9 +1174,9 @@ class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):   # stopped after the first, in its page
-            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 1)
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 1, self.sources()[0])
         self.assertEqual(["THE_DAY.jpg"], self.names(self.gathering))
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         near = sorted(name for name, (_taken, _created, close) in self.DATED.items() if close)
         self.assertEqual(near, self.names(self.gathering), "near the dates by takenDateTime, else the created time")
@@ -1160,7 +1189,7 @@ class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
     def test_on_a_backfill_every_one_comes(self):
         backfill = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
                              window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
-        self.post("sources/add", id=backfill, source="onedrive", account=self.account, folder=self.party)
+        self.add_onedrive(self.account, self.party, gathering=backfill)
         self.wait()
         self.assertEqual(sorted(self.DATED), self.names(backfill), "a backfill takes the whole folder")
         self.assertEqual([], self.names(self.gathering), "the event's gathering had none of it")
@@ -1185,7 +1214,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         photo(month, "THE_EVE.jpg", "2026-11-21T20:00:00Z")
         photo(drive.ROOT, "NOT_UNDER_THE_CAMERA_ROLL.jpg", "2026-11-22T10:00:00Z")
         drive.file_in(month, "notes.txt", b"words", created="2026-11-22T10:00:00Z", kind="other")
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.add_onedrive(self.account, "")
         self.wait()
         queue = {c["original_name"]: c for c in self.queue()}
         self.assertEqual(["IN_A_SUBFOLDER.jpg", "IN_WINDOW.jpg", "NO_EXIF.jpg", "THE_EVE.jpg"], sorted(queue),
@@ -1200,10 +1229,9 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         shared = drive.folder_in(drive.ROOT, "Harbour Day shared")
         drive.file_in(drive.CAMERA, "MINE.jpg", jpeg(self.sent, "m.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
         drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2026-11-22T14:00:00Z")
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.add_onedrive(self.account, "")
         self.wait()
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared,
-                  folder_name=self.folders(folder=shared)["folder"]["name"])
+        self.add_onedrive(self.account, shared, folder_name=self.folders(folder=shared)["folder"]["name"])
         self.wait()
         self.assertEqual(["MINE.jpg", "THEIRS.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual([("", "", "done"), (shared, "Harbour Day shared", "done")],
@@ -1219,7 +1247,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
                                     (second, "FOUR.jpg", 190)):
             drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
         with mock.patch.object(fetch_job.Fetcher, "ask"):
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+            self.add_onedrive(self.account, "")
         taken = []
         original = gather_fetch._Run._take
 
@@ -1227,9 +1255,9 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):
-            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2, self.sources()[0])
         listed_before = len(drive.asked)
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(["FOUR.jpg", "ONE.jpg", "THREE.jpg", "TWO.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual(4, len(drive.downloads), "nothing downloaded twice")
@@ -1239,7 +1267,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
     def stopped_after(self, items):
         """The by-date source added, its fetch stopped after `items` came in."""
         with mock.patch.object(fetch_job.Fetcher, "ask"):
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+            self.add_onedrive(self.account, "")
         taken = []
         original = gather_fetch._Run._take
 
@@ -1247,7 +1275,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
             original(run, *args)
             taken.append(1)
         with mock.patch.object(gather_fetch._Run, "_take", counted):
-            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= items)
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= items, self.sources()[0])
 
     def test_a_subfolder_deleted_after_a_stop_is_passed_over(self):
         drive = self.services
@@ -1257,7 +1285,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         self.stopped_after(1)
         for node in [each for each, node in drive.nodes.items() if each == first or node["parent"] == first]:
             del drive.nodes[node]   # the owner deletes folder A in OneDrive
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(["FOUR.jpg", "ONE.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual("done", self.added()[0]["state"], "the folder gone, the walk went on to B and ended")
@@ -1265,7 +1293,7 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
     def test_an_account_with_no_camera_roll_is_told_to_choose_a_folder(self):
         drive = self.services
         del drive.nodes[drive.CAMERA]
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.add_onedrive(self.account, "")
         self.wait()
         self.assertEqual(("stopped", gather_fetch.NO_CAMERA_ROLL),
                          (self.added()[0]["state"], self.added()[0]["said"]))
