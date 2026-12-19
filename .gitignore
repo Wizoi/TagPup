@@ -40,3 +40,6 @@ research_notes/
 
 # Agents' scratch output (copies of branches, logs, probes): local working files, never committed
 scratchpad/
+
+# A local agent's memory (an agent definition's `memory: local`): this PC only, never committed
+.claude/agent-memory-local/
