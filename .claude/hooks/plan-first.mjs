@@ -11,8 +11,8 @@
  * `Domain:` line's value split on `and`, `&`, `/` and commas, plus each charter `tagpup-owner-<name>` named; the integration
  * owner counts like any other, so a brief for its own shell alone passes), unless the prompt has a line
  * `Plan: docs/plans/<name>.md` naming a plan that is committed (the template README.md is not a plan; a worker's
- * worktree is made from HEAD, so an uncommitted plan is absent where it reads). The plan is looked for under the
- * project (CLAUDE_PROJECT_DIR) and under the session's working folder (findings #2927-#2929).
+ * worktree is made from HEAD, so an uncommitted plan is absent where it reads). The plan is read at HEAD of the
+ * project (CLAUDE_PROJECT_DIR) or of the session's working folder (findings #2927-#2929), for the rule below as well.
  *
  * It also refuses launching either worker whose prompt numbers more than three work items: lines starting `N.` or
  * `N)` at the first column, outside fenced code; nested or indented numbering and bullets are steps of an item, not
@@ -28,16 +28,16 @@
  * (DECISIONS 2026-12-18, the retro's action 2; #5059: the Takeout reader was built as a unit of an approved plan, with
  * no decision choosing it, and removed three days later). The brief names its unit in a line `Unit: <id>`; the plan
  * holds a line `Decision for <id>[, <id>...]: <evidence>` whose evidence carries a date (a DECISIONS row's, or the
- * owner's quoted words with theirs; docs/plans/README.md). It judges only a plan it read: a plan that cannot be read is
- * left to the rule above. A brief with no `Plan:` line is not looked at by this rule.
+ * owner's quoted words with theirs; docs/plans/README.md). It judges only a plan it read at HEAD: an uncommitted
+ * decision line does not count, and a plan that cannot be read is left to the rule above. A brief with no `Plan:` line
+ * is not looked at by this rule.
  *
  * Every other launch (one domain, no domain, an owner, a reviewer) is let through. Reads the hook payload on stdin;
  * exit 2 with a reason on stderr blocks the call. Anything that goes wrong in the hook itself allows the call: a
  * broken guard must not stop all delegation.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { compacted as recordsCompaction, lastContext } from "./context-budget.mjs";
 
 export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
@@ -167,12 +167,6 @@ function undecided(prompt, plans, readPlan) {
   return `${names} cites no owner's decision for the unit \`${unit}\` this brief names. ${record}`;
 }
 
-/** Whether HEAD in `root` holds `rel`; a git that cannot run says yes (a broken guard allows). */
-export function tracked(root, rel) {
-  const r = spawnSync("git", ["cat-file", "-e", "HEAD:" + rel], { cwd: root, encoding: "utf8" });
-  return r.error ? true : r.status === 0;
-}
-
 /**
  * The session's state in the transcript at `file`: `context`, its last call's (null when it cannot be read), and
  * `compacted`, whether it records a compaction (false when it cannot be read).
@@ -193,23 +187,32 @@ export function sessionState(file) {
   return state;
 }
 
-/** A reader of a cited plan's text under the first of `roots` holding it, null when none can be read. */
-export function planReader(roots) {
-  return (rel) => {
-    for (const root of roots.filter(Boolean)) {
-      try {
-        return readFileSync(path.join(root, ...rel.split("/")), "utf8");
-      } catch {
-        // not under this root
-      }
-    }
-    return null;
-  };
+/** `rel`'s text at HEAD of the repository at `root`; null when HEAD holds no such file, undefined when git cannot run. */
+export function showAtHead(root, rel) {
+  const r = spawnSync("git", ["show", "HEAD:" + rel], { cwd: root, encoding: "utf8" });
+  return r.error ? undefined : r.status === 0 ? r.stdout : null;
 }
 
-/** A check that a plan (a path relative to the project) is a committed file under one of `roots`. */
-export function existsUnder(roots, isTracked = tracked) {
-  return (rel) => roots.filter(Boolean).some((root) => existsSync(path.join(root, ...rel.split("/"))) && isTracked(root, rel));
+/**
+ * The cited plans as committed, at HEAD of the first of `roots` holding them: `exists(rel)` whether one is (a git that
+ * cannot run says yes: a broken guard allows), and `read(rel)` its text, null when it was not read. Each plan is
+ * shown once.
+ */
+export function plansAtHead(roots, show = showAtHead) {
+  const seen = new Map();
+  const at = (rel) => {
+    if (!seen.has(rel)) {
+      let text = null;
+      for (const root of roots.filter(Boolean)) {
+        const shown = show(root, rel);
+        if (typeof shown === "string") { text = shown; break; }
+        if (shown === undefined) text = undefined;
+      }
+      seen.set(rel, text);
+    }
+    return seen.get(rel);
+  };
+  return { exists: (rel) => at(rel) !== null, read: (rel) => (typeof at(rel) === "string" ? at(rel) : null) };
 }
 
 function main() {
@@ -221,10 +224,10 @@ function main() {
   }
   try {
     const input = payload?.tool_input || {};
-    const roots = [process.env.CLAUDE_PROJECT_DIR, payload.cwd];
+    const plans = plansAtHead([process.env.CLAUDE_PROJECT_DIR, payload.cwd]);
     const { context, compacted } = sessionState(payload.transcript_path);
-    const reason = reasonToBlock(input.subagent_type, input.prompt, existsUnder(roots),
-                                 { context, compacted, readPlan: planReader(roots) });
+    const reason = reasonToBlock(input.subagent_type, input.prompt, plans.exists,
+                                 { context, compacted, readPlan: plans.read });
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);

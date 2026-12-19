@@ -14,8 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, reasonToBlock, sessionState, uncuttable,
-  unitNamed, workItems } from "../../.claude/hooks/plan-first.mjs";
+import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, plansAtHead, reasonToBlock, sessionState,
+  uncuttable, unitNamed, workItems } from "../../.claude/hooks/plan-first.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOK = path.join(ROOT, ".claude", "hooks", "plan-first.mjs");
@@ -120,6 +120,9 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.match(undecided.stderr, /names no unit of it/);
   writeFileSync(path.join(project, "docs", "plans", "convert.md"),
                 "# Convert\nDecision for C1: DECISIONS 2026-11-12, the owner chose one convert service\n");
+  const notCommitted = run({ ...launch, prompt: launch.prompt + "\nUnit: C1" });
+  assert.equal(notCommitted.status, 2, "a decision line on disk only is not the plan the worker reads");
+  assert.match(notCommitted.stderr, /no owner's decision for the unit `C1`.*commit it/s);
   git("commit", "-q", "-am", "the owner's decision");
   assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C1" }).status, 0);
   assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C2" }).status, 2);
@@ -256,6 +259,24 @@ test("as a hook: refused with exit 2 from a session past 250k; a transcript that
   writeFileSync(path.join(dir, "broken.jsonl"), "{not json\n\u0000\n");
   assert.equal(run(path.join(dir, "broken.jsonl")).status, 0);
   assert.equal(run(42).status, 0);
+});
+
+test("a plan is read at HEAD of the first root holding it; a git that cannot run allows", () => {
+  const shown = [];
+  const show = (root, rel) => {
+    shown.push(`${root}:${rel}`);
+    const at = { "project:docs/plans/a.md": null, "cwd:docs/plans/a.md": "# A\n", "project:docs/plans/b.md": undefined,
+                 "cwd:docs/plans/b.md": null };
+    return `${root}:${rel}` in at ? at[`${root}:${rel}`] : null;
+  };
+  const plans = plansAtHead(["project", undefined, "cwd"], show);
+  assert.equal(plans.read("docs/plans/a.md"), "# A\n");
+  assert.equal(plans.exists("docs/plans/a.md"), true);
+  assert.equal(plans.exists("docs/plans/b.md"), true, "git could not run under one root: allowed");
+  assert.equal(plans.read("docs/plans/b.md"), null, "and nothing read to judge");
+  assert.equal(plans.exists("docs/plans/c.md"), false);
+  assert.deepEqual(shown.filter((s) => s.endsWith("a.md")), ["project:docs/plans/a.md", "cwd:docs/plans/a.md"],
+                   "each plan shown once per root");
 });
 
 test("the hook is registered on the Agent tool, and the agents it names are the project's", () => {
