@@ -1,6 +1,9 @@
 /**
  * Owner scenario V62: comparing a gathering's near matches and giving its candidates a title and caption, in TagPup's own
- * grid (docs/plans/gather-redesign.md, V3). The pencil on a pending or kept candidate's card opens its title and caption in
+ * grid (docs/plans/gather-redesign.md, V3). The Near matches chip opens the compare overlay of the gathering's stacks, a
+ * pair at a time, the larger first: rapid K, X, B and arrow presses are sent in the order pressed, the last winning and none
+ * lost; a frame saved in another tab meanwhile is named as not moved and shown settled, its press sending nothing; no pair
+ * is said; Esc and Done give the grid back; a library switched mid-overlay is another page, nothing of A sent to B. The pencil on a pending or kept candidate's card opens its title and caption in
  * a row under the grid: Save sends POST /api/gather/describe with the card's tags as they are and says what the server did;
  * Close lets an unsaved edit go; a caption with no title is refused on the page (caption-box.js's rules); a save the server
  * refuses, or that fails, is said and its text kept. Every name is fictional.
@@ -24,7 +27,7 @@ function gathering(candidates = 6) {
   for (let n = 1; n <= candidates; n++) {
     held.set(n, { status: n === 3 ? "rejected" : "pending", title: "", caption: "", tags: n === 1 ? ["Events/Harbour Day"] : [], stack: null });
   }
-  return { held, described: [], decided: [] };
+  return { held, described: [], decided: [], hold: false, waiting: [] };
 }
 
 /** The card the server answers for a candidate (services.library_view.gathering_cards). */
@@ -55,6 +58,15 @@ async function open(t, g, { library = "photo_index" } = {}) {
     Object.assign(g.held.get(body.candidate), { title: body.title, caption: body.caption, tags: body.tags });
     return { success: true, changed: 1, skipped: [] };
   });
+  ctx.server.first("/api/gather/decide", (url, body) => {
+    const reply = () => {
+      g.decided.push(body);
+      const moved = body.candidates.filter((n) => g.held.has(n) && !["imported", body.status].includes(g.held.get(n).status));
+      moved.forEach((n) => { g.held.get(n).status = body.status; });
+      return { success: true, changed: moved.length, unchanged: body.candidates.filter((n) => !moved.includes(n)) };
+    };
+    return g.hold ? new Promise((resolve) => g.waiting.push(() => resolve(reply()))) : reply();
+  });
   ctx.server.first("/api/gather/one", () => answer(404, { success: false, error: "There is no such gathering." }));
   ctx.candidate = (n) => ctx.document.querySelector(`#thumbnails-grid [data-candidate="${n}"]`);
   ctx.pencil = (n) => ctx.candidate(n).querySelector(".gather-describe-pencil");
@@ -64,11 +76,93 @@ async function open(t, g, { library = "photo_index" } = {}) {
   ctx.button = (word) => [...ctx.row().querySelectorAll("button")].find((each) => each.textContent === word);
   ctx.type = (input, text) => { input.value = text; input.dispatchEvent(new ctx.window.Event("input", { bubbles: true })); };
   ctx.statusLine = () => ctx.document.getElementById("status-text").textContent;
+  ctx.overlay = () => ctx.document.querySelector(".gather-compare");
+  ctx.frames = () => [...ctx.overlay().querySelectorAll(".gather-compare-one")];
+  ctx.press = async (key) => { ctx.key(ctx.overlay(), key); await ctx.settle(10); };
+  ctx.answerAll = async () => { while (g.waiting.length) { g.waiting.shift()(); await ctx.settle(60); } await ctx.settle(200); };
   await ctx.settle(100);
   return ctx;
 }
 
+/** Candidates 1 and 2 a pair (1 the larger), 4, 5 and 6 a stack of three. */
+function stacks(g) {
+  [[1, 1], [2, 1], [4, 4], [5, 4], [6, 4]].forEach(([n, stack]) => { g.held.get(n).stack = stack; });
+  return g;
+}
+
 describe("comparing and describing a gathering's candidates", () => {
+  test("near pairs worked through with rapid keys: the last press wins, none lost; a frame saved elsewhere is shown settled", async (t) => {
+    const g = stacks(gathering());
+    const ctx = await open(t, g);
+    assert.ok(ctx.candidate(2).querySelector(".gather-near-mark") && !ctx.candidate(3).querySelector(".gather-near-mark"));
+    click(ctx.window, ctx.document.querySelector('#gather-aside-chips [data-aside="near"]'));
+    await ctx.settle(200);
+    assert.ok(ctx.overlay().classList.contains("active"));
+    assert.equal(ctx.overlay().querySelector("h2").textContent, "Near match 1 of 2");
+    assert.equal(ctx.overlay().querySelector(".gather-compare-apart").textContent, "Taken 2 seconds apart and look alike: keep one, or both.");
+    assert.deepEqual(ctx.frames().map((f) => f.querySelector(".gather-compare-name").textContent), ["PXL_1.jpg", "PXL_2.jpg"], "the larger first");
+    assert.ok(ctx.frames()[0].querySelector(".gather-compare-suggested"));
+    assert.deepEqual([...ctx.frames()[0].querySelectorAll(".gather-compare-field span:first-child")].map((s) => s.textContent),
+      ["Taken", "Size", "From"], "only the fields that differ: both are photos");
+    g.hold = true;
+    await ctx.press("k");                  // keep 1, the other rejected
+    await ctx.press("ArrowRight");
+    await ctx.press("k");                  // no: keep 2
+    await ctx.press("x");                  // and reject it after all
+    assert.ok(ctx.frames()[1].querySelector(".decision-mark").classList.contains("saving"), "the press shown at once, saving");
+    await ctx.answerAll();
+    assert.deepEqual(g.decided.map((b) => [b.candidates, b.status]),
+      [[[1], "approved"], [[2], "rejected"], [[2], "approved"], [[1], "rejected"], [[2], "rejected"]], "every press, in order");
+    assert.deepEqual([g.held.get(1).status, g.held.get(2).status], ["rejected", "rejected"], "the last press on each wins");
+    assert.ok(g.decided.every((b) => b.id === 3));
+
+    click(ctx.window, ctx.overlay().querySelector(".gather-compare-foot .btn-accent"));
+    await ctx.settle(20);
+    assert.equal(ctx.overlay().querySelector("h2").textContent, "Near match 2 of 2");
+    assert.equal(ctx.frames().length, 3);
+    g.held.get(5).status = "imported";      // saved in another tab meanwhile
+    g.hold = false;
+    await ctx.press("k");
+    await ctx.settle(300);
+    assert.deepEqual(g.decided.slice(5).map((b) => [b.candidates, b.status]), [[[4], "approved"], [[5, 6], "rejected"]]);
+    assert.match(ctx.statusLine(), /Not moved: PXL_5\.jpg/);
+    assert.equal(ctx.frames()[1].querySelector(".gather-compare-status").textContent, "Imported", "read again as the server holds it");
+    await ctx.press("ArrowRight");
+    await ctx.press("x");
+    await ctx.settle(100);
+    assert.equal(g.decided.length, 7, "a saved frame's press sends nothing");
+    assert.equal(ctx.statusLine(), "This one is saved already: it keeps its place.");
+    click(ctx.window, ctx.overlay().querySelector(".gather-compare-foot .btn-accent"));
+    await ctx.settle(20);
+    assert.ok(!ctx.overlay().classList.contains("active"), "Done gives the grid back");
+    assert.equal(ctx.statusLine(), "That was the last near match.");
+    assert.ok(ctx.candidate(4).querySelector(".decision-mark").classList.contains("decision-approved"), "the grid follows");
+  });
+
+  test("no pair is said; a library switched mid-overlay: nothing of A lands on B", async (t) => {
+    const plain = await open(t, gathering());
+    click(plain.window, plain.document.querySelector('#gather-aside-chips [data-aside="near"]'));
+    await plain.settle(200);
+    assert.equal(plain.statusLine(), "No near matches to check in this gathering.");
+    assert.ok(!plain.overlay() || !plain.overlay().classList.contains("active"));
+
+    const g = stacks(gathering());
+    const a = await open(t, g);
+    click(a.window, a.candidate(4).querySelector(".gather-near-mark"));
+    await a.settle(200);
+    assert.equal(a.overlay().querySelector("h2").textContent, "Near match 2 of 2", "a stacked card opens its own pair");
+    g.hold = true;
+    await a.press("b");                    // Keep all three, still out as the owner switches
+    await a.press("Escape");
+    assert.ok(!a.overlay().classList.contains("active"), "Esc gives the grid back");
+    const b = await open(t, stacks(gathering()), { library: "other" });
+    assert.equal(b.server.calls.filter((call) => call.method === "POST").length, 0, "B sends nothing of A's");
+    assert.ok(!b.overlay(), "B opens no overlay of its own");
+    await a.answerAll();
+    assert.deepEqual(g.decided.map((body) => [body.candidates, body.status]), [[[4, 5, 6], "approved"]]);
+    assert.ok(a.server.calls.filter((call) => call.url.includes("/api/gather/")).every((call) => call.url.startsWith("/photo_index/")));
+  });
+
   test("a title saved from a card's pencil, the card's tags sent back as they are; Close lets an unsaved edit go", async (t) => {
     const g = gathering();
     const ctx = await open(t, g);
