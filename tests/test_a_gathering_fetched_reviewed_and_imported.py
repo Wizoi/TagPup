@@ -1200,6 +1200,57 @@ class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
         self.assertEqual([], self.names(self.gathering), "the event's gathering had none of it")
 
 
+class TheOwnerCountsAOneDriveSourceBeforeFetchingIt(AOneDrive):
+    """A source card's count (/api/gather/sources/count; plan gather-redesign, S4, read by V3): how many an added
+    OneDrive source holds, walked and narrowed as its Fetch walks it, so the count is what Fetch then brings; nothing
+    downloaded and nothing written before it; a source not OneDrive's or not added refused, Microsoft not answering
+    said."""
+
+    def count(self, folder, expect=200, **query):
+        asked = dict({"id": self.gathering, "source": "onedrive", "account": self.account, "folder": folder}, **query)
+        return self.check(self.client.get("/harbour/api/gather/sources/count", base_url=LOCAL, query_string=asked),
+                          expect)
+
+    def test_the_count_is_what_its_fetch_then_brings_and_nothing_is_copied_before(self):
+        self.enterContext(mock.patch.object(onedrive, "TOP", 2))   # a chosen folder's children, page after page
+        drive = self.services
+        month = drive.folder_in(drive.folder_in(drive.CAMERA, "2026"), "11")
+        shared = drive.folder_in(drive.ROOT, "Family shared")
+        shade = iter(range(30, 250, 20))
+        for parent, name, taken, created in (
+                (drive.CAMERA, "IN_WINDOW.jpg", "2026-11-22T10:00:00Z", None),
+                (drive.CAMERA, "LAST_YEAR.jpg", "2025-11-22T10:00:00Z", None),
+                (drive.CAMERA, "NO_EXIF.jpg", None, "2026-11-22T15:30:00Z"),
+                (month, "IN_A_SUBFOLDER.jpg", "2026-11-22T18:00:00Z", None),
+                (month, "NEXT_MONTH.jpg", "2026-12-22T18:00:00Z", None),
+                (shared, "THE_DAY.jpg", "2026-11-22T11:00:00Z", None),
+                (shared, "YEARS_AGO.jpg", "2019-11-22T11:00:00Z", None),
+                (shared, "THE_EVENING.jpg", "2026-11-22T19:00:00Z", None)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (next(shade), 90, 90)), taken,
+                          created or "2020-01-01T00:00:00Z")
+        for folder in ("", shared):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=folder)
+        self.assertEqual((3, 2), (self.count("")["count"], self.count(shared)["count"]),
+                         "by date: the Camera Roll and its folders near the window; the family's folder near it too")
+        self.assertEqual(([], []), (drive.downloads, self.queue()), "nothing copied before its Fetch")
+        self.assertEqual(["waiting", "waiting"], [s["state"] for s in self.added()], "nothing written")
+        self.press_fetch()
+        self.wait()
+        self.assertEqual(5, len(self.queue()), "Fetch brought what the counts said")
+        self.assertEqual((3, 2), (self.count("")["count"], self.count(shared)["count"]), "those sent before counted too")
+
+    def test_a_source_not_onedrive_or_not_added_is_refused_and_microsoft_not_answering_is_said(self):
+        self.assertEqual(gatherings.NO_SUCH_SOURCE, self.count("", 404)["error"])
+        google = self.connect("google", "g-1", "wren@example.org")
+        self.post("sources/add", id=self.gathering, source="google_picker", account=google, session="sess-1")
+        refused = self.count("", 400, source="google_picker", account=google)
+        self.assertEqual(gather_fetch.NOT_COUNTED, refused["error"])
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.services.down = True
+        self.count("", 503)
+        self.assertEqual("waiting", [s for s in self.added() if s["source"] == "onedrive"][0]["state"])
+
+
 class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
     """The default OneDrive source (`folder` ""): the Camera Roll and every folder under it, by the window."""
 

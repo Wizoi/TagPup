@@ -74,6 +74,7 @@ REFUSED_SESSION = "Google refused this Picker session (it may have run out): pic
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
 NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
+NOT_COUNTED = "Only a OneDrive source is counted before it is fetched."
 UNCHECKED = "candidates not yet checked for duplicates"
 
 
@@ -215,6 +216,28 @@ def fetch(library, data_folder, gathering_id, stopping, only):
     return result
 
 
+def near(window, by_date, event):
+    """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
+    gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
+    owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. The fetch's
+    and the count's one rule. A stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and
+    skips none."""
+    return window if by_date or event else None
+
+
+def count(library, data_folder, gathering_id, only):
+    """How many photos and videos the OneDrive source `only` (source, account_id, place) holds that its Fetch would
+    list, before any is copied (plan gather-redesign, S4): its listing walked whole, narrowed as the fetch's (`near`);
+    nothing downloaded, nothing written. The ones sent before are counted too (the fetch skips them as seen). Refused
+    for a source that is not OneDrive's; NotFound for a gathering not there or another library's; the listing's
+    refusals as onedrive.folders'."""
+    source, account_id, place = only
+    if source != "onedrive":
+        raise Refused(NOT_COUNTED)
+    row = gather.read(gather_path_of(data_folder), lambda conn: gatherings.owned(conn, library, gathering_id))
+    return onedrive.count(data_folder, account_id, place, near((row[3], row[4]), place == "", row[2] is not None))
+
+
 class _Run:
     """One source fetched: its cursor kept after each page and each item."""
 
@@ -321,11 +344,7 @@ class _Run:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
 
     def _near(self, by_date):
-        """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
-        gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
-        owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. A
-        stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and skips none."""
-        return self.window if by_date or self.event else None
+        return near(self.window, by_date, self.event)
 
     def _pages(self):
         """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
