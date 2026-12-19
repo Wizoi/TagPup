@@ -18,8 +18,8 @@ import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSource
 
 const VERB = 'Bring in new photos';
 
-/** The folder a connection scans, as its card names it. */
-const folderSaid = account => (account.folder ? account.folder_name || 'A chosen folder' : 'Camera Roll');
+/** The folder a connection (or a source) scans, as its card names it: a chosen folder by the name the chooser sent. */
+const folderSaid = account => (account.folder ? account.folder_name : 'Camera Roll');
 
 /** The service sends the browser back here after `path` (a sign-in begun), or says why it cannot. */
 function signIn(g, path, body, fallback) {
@@ -52,7 +52,8 @@ function closeBrowse() {
     upper.drawSelect();
 }
 
-/** The connection's folder chosen once; the accounts read again after, so every card shows it. */
+/** The connection's folder chosen once: the reply's connection kept in the accounts the step read, so every card shows it
+ * (the gathering read again after, pressOnce). */
 function choose(g, account, folder, name) {
     return pressOnce(g.id, `onedrive-choose|${account.id}`, () => sourcesAsk('/api/gather/onedrive/choose',
         { account: account.id, folder, folder_name: name })
@@ -96,10 +97,10 @@ function chooseRows(g, account) {
     const shown = browse.reply;
     if (!shown) return [intro, buildElement('p', { className: 'gather-muted', text: 'Reading the folder...' }), cardButton('Close', closeBrowse)];
     const here = shown.folder;
-    return [intro, buildElement('p', { className: 'gather-card-text', text: `${here.path || here.name || 'OneDrive'} holds ${shown.photos.toLocaleString()} photos and videos.` }),
+    return [intro, buildElement('p', { className: 'gather-card-text', text: `${here.path || here.name} holds ${shown.photos.toLocaleString()} photos and videos.` }),
         buildElement('div', { className: 'gather-card-buttons' }, [
             shown.parent !== null ? cardButton('Up', () => browseTo(g, account, shown.parent)) : null,
-            cardButton('Use this folder', () => choose(g, account, here.id, here.path || here.name || ''), { primary: true, disabled: out }),
+            cardButton('Use this folder', () => choose(g, account, here.id, here.path || here.name), { primary: true, disabled: out }),
             cardButton('Close', closeBrowse)]),
         buildElement('div', { className: 'gather-card-buttons' }, shown.folders.length
             ? shown.folders.map(each => cardButton(`${each.name} (${each.child_count.toLocaleString()})`, () => browseTo(g, account, each.id)))
@@ -144,7 +145,7 @@ function accountCard(g, account) {
                 { primary: true, disabled: fetching || state.gatherSelect.out.has(`onedrive|${account.id}`) })]));
     }
     for (const past of added.filter(each => each.past)) {
-        body.push(buildElement('p', { className: 'gather-muted', text: `Earlier, from ${past.folder_name || 'another folder'}: ${broughtLine(past, VERB)}.` }));
+        body.push(buildElement('p', { className: 'gather-muted', text: `Earlier, from ${past.folder_name}: ${broughtLine(past, VERB)}.` }));
     }
     return sourceCard('onedrive', 'onedrive.svg', name, line, body, Boolean(source && source.state === 'done'));
 }
