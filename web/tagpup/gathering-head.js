@@ -21,7 +21,7 @@ import { state } from './state.js';
 import { setStatus } from './status.js';
 import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
 import { idsRequest } from './library-source.js';
-import { isCandidate, newOnes } from './gathering-view.js';
+import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
@@ -31,14 +31,10 @@ import {
 const NO_ANSWER = 'The server did not answer.';
 const said = (text, problem = false) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
 
-/** A POST's answer; a refusal rejects with the server's sentence and what it said beside it (`extra`: still_approved, ended). */
-function post(path, body) {
-    return api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(res => (res.ok ? res.json() : res.clone().json().catch(() => ({})).then(extra => api.answered(res, NO_ANSWER)
-            .catch((err) => { err.extra = extra || {}; throw err; }))));
-}
-
-const count = (gathering, status) => ((gathering && gathering.counts) || {})[status] || 0;
+/** A POST's answer; a refusal rejects with the server's sentence and what it said beside it (api.answered's `extra`:
+ * still_approved, ended). */
+const post = (path, body) => api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(res => api.answered(res, NO_ANSWER));
 
 /** A guest link an end closed, said; none said of a link it did not close (closed earlier, or none). */
 const linkSaid = answer => (answer.link_closed ? ' Its guest link is closed.' : '');

@@ -13,7 +13,7 @@
 import { replaceContent, buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { reread } from './gathering-decide.js';
-import { newOnes } from './gathering-view.js';
+import { count, heldOnes, newOnes } from './gathering-view.js';
 import { driveCard, readAccounts, stillShown } from './gathering-sources.js';
 import { googleCard } from './gathering-google.js';
 import { dropCard } from './gathering-drop.js';
@@ -24,8 +24,6 @@ import {
 
 /** How often the gathering is read again while one of its sources is fetched. */
 export const FETCHING_READ_MS = 4000;
-
-const statusOf = (g, status) => ((g && g.counts) || {})[status] || 0;
 
 /** The step's state made new for the gathering `id`: its timers stopped, what it read and said forgotten. */
 function forgetFor(id) {
@@ -39,8 +37,8 @@ function forgetFor(id) {
 /** The summary row: gathered, new, and those the library has, set aside. */
 function summary(g) {
     const fresh = newOnes(g);
-    const had = statusOf(g, 'duplicate');
-    return [buildElement('span', {}, [buildElement('strong', { text: (fresh + had + statusOf(g, 'imported')).toLocaleString() }), ' gathered']),
+    const had = count(g, 'duplicate');
+    return [buildElement('span', {}, [buildElement('strong', { text: heldOnes(g).toLocaleString() }), ' gathered']),
         buildElement('span', { className: 'gather-summary-new', text: `${fresh.toLocaleString()} new` }),
         buildElement('span', { className: 'gather-muted', text: `${had.toLocaleString()} already in your library, set aside` })];
 }
@@ -68,8 +66,7 @@ export function drawSelect() {
         gatherSelect.classList.add('hidden');
         return;
     }
-    const held = newOnes(g) + statusOf(g, 'duplicate') + statusOf(g, 'imported');
-    const step = sel.step || (held ? 'approve' : 'select');
+    const step = sel.step || (heldOnes(g) ? 'approve' : 'select');
     btnGatherStepSelect.setAttribute('aria-current', String(step === 'select'));
     btnGatherStepApprove.setAttribute('aria-current', String(step === 'approve'));
     btnGatherNext.textContent = `Next: approve ${newOnes(g).toLocaleString()}`;

@@ -13,6 +13,7 @@
  * A connection Microsoft turned away (409 `sign_in_again`) is said, pointing to Settings, and the accounts read again.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
+import { madeLibraryAddress } from './common/library.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
@@ -32,25 +33,23 @@ export function sayStep(id, text, problem = false) {
     gatherSelectSaid.classList.toggle('gather-problem', problem);
 }
 
-/** A request's answer; a refusal rejects with the server's sentence, a connection to sign in again marked `signIn`. */
+/** A request's answer (a GET, or a POST of `body`); a refusal rejects with the server's sentence (api.answered). */
 export function sourcesAsk(path, body) {
     const sent = body === undefined ? api.fetch(path)
         : api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    return sent.then(res => (res.status !== 409 ? api.answered(res, 'The server did not answer.')
-        : res.clone().json().catch(() => ({})).then(extra => api.answered(res, 'The server did not answer.').catch((err) => {
-            err.signIn = Boolean(extra && extra.sign_in_again);
-            throw err;
-        }))));
+    return sent.then(res => api.answered(res, 'The server did not answer.'));
 }
 
 /** Settings, Connected accounts, of this library's workbench. */
 export const toSettings = () => buildElement('a', { text: 'Settings, Connected accounts',
-    attrs: { href: `/${libraryIn(window.location.pathname)}/workbench/#settings` } });
+    attrs: { href: madeLibraryAddress(libraryIn(window.location.pathname)) } });
 
-/** A request of gathering `id` refused: its sentence said; one to sign in again also reads the accounts again. */
+/** A request of gathering `id` refused: its sentence said; a connection to sign in again (409 `sign_in_again`) also reads
+ * the accounts again. */
 export function refusedOn(id, err, fallback) {
-    sayStep(id, failureSaid(err, fallback) + (err && err.signIn ? ' Sign the account in again in Settings, Connected accounts.' : ''), true);
-    if (err && err.signIn) readAccounts();
+    const signIn = Boolean(err && err.extra && err.extra.sign_in_again);
+    sayStep(id, failureSaid(err, fallback) + (signIn ? ' Sign the account in again in Settings, Connected accounts.' : ''), true);
+    if (signIn) readAccounts();
 }
 
 /** Run `work` as the one press out for `key` of gathering `id`: a press while it is out is dropped; the step is read again after. */
