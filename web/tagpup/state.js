@@ -279,6 +279,13 @@ export const state = {
     // listed is that make's}), else null, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
     gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
         picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0 },
+    // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
+    // name, title, caption } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
+    gatherDescribe: { open: null, saving: false, parts: null },
+    // The compare overlay of a gathering's near matches (gather-compare.js): `gathering` the one it is of, `pairs` its stacks
+    // ({ stack, members: cards }, the larger first), `at` the pair shown, `focus` its frame chosen, `asked` the read whose
+    // reply counts, `hooks` the sender's for its presses, `parts` its elements.
+    gatherCompare: { open: false, gathering: 0, pairs: [], at: 0, focus: 0, asked: 0, hooks: null, parts: null },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and

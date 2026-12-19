@@ -28,7 +28,8 @@
 import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { candidateCard, stacked } from './gather-card.js';
+import { candidateCard } from './gather-card.js';
+import { stacked } from './common/gather-stacks.js';
 import { decideCandidates, keepOne, READ_MOST } from './common/gather-decide.js';
 import { drawDetails, lockEditor } from './gather-details.js';
 import { drawAdding } from './gather-add.js';

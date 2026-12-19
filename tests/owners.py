@@ -368,6 +368,10 @@ SCENARIOS = {
             "the drop link made here for the days chosen shown with Copy link and Show QR (its note with no public name), "
             "none of it once the link is made again elsewhere, Close link asked then sent; a library switched "
             "mid-gathering is another page: nothing of A's sources, counts or link reaches B."),
+    "V62": ("views", "The owner works through a gathering's near matches in the compare overlay with rapid key presses, "
+            "the last press winning and none lost, a pair's other frame decided elsewhere meanwhile shown as the "
+            "server holds it, then switches library mid-overlay and nothing of A lands on B; and gives a candidate "
+            "a title and caption from its card's pencil, Close letting an unsaved edit go."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -777,6 +781,7 @@ _SCENARIO_FILES = {
     "V59": "test_reopening_a_gathering_whose_folder_is_live",
     "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
     "V61": "scenario-selecting-sources-for-a-gathering",
+    "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

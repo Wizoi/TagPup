@@ -21,6 +21,8 @@ import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library
 import { isIdSelected, pinIdSelection } from './selected.js';
 import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
+import { describeFollowsView } from './gather-describe-row.js';
+import { compareFollowsView, openCompare } from './gather-compare.js';
 import { ON, offered } from './verbs.js';
 
 /** What a press of a card's mark makes of the status it shows: a duplicate of a library photo pressed is kept anyway. */
@@ -119,8 +121,11 @@ export function openCandidate(id) {
     return true;
 }
 
-/** The chips say which Show and Set aside the gathering open shows. Called as the view changes (library-view.js). */
+/** The chips say which Show and Set aside the gathering open shows, and a title and caption row of another gathering closes.
+ * Called as the view changes (library-view.js). */
 export function showGatheringChips() {
+    describeFollowsView();
+    compareFollowsView();
     const lib = state.library;
     if (!lib || lib.kind !== 'gathering') return;
     const { show, aside } = gatheringShown(lib);
@@ -128,7 +133,11 @@ export function showGatheringChips() {
     gatherAsideChips.querySelectorAll('[data-aside]').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.aside === aside)));
 }
 
-/** A chip pressed: the gathering reopened showing that part (a Set aside pressed again goes back to the Show). */
+/** A stacked card's mark pressed: its near matches compared, its own pair first (gather-compare.js). */
+export const compareStack = (stack) => openCompare(DECIDE_HOOKS, stack);
+
+/** A chip pressed: the gathering reopened showing that part (a Set aside pressed again goes back to the Show); Near matches
+ * pressed on opens the compare overlay over it. */
 function chipPressed(event) {
     const chip = event.target.closest('[data-show], [data-aside]');
     const lib = state.library;
@@ -137,6 +146,7 @@ function chipPressed(event) {
     const show = chip.dataset.show || lib.show;
     if (show === lib.show && aside === lib.aside) return;
     upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, show, aside });
+    if (aside === 'near') openCompare(DECIDE_HOOKS);
 }
 
 export function wireGatheringDecide() {

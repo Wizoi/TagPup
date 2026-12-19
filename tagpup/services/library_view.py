@@ -607,8 +607,9 @@ def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None)
     `in_folder` true; a candidate's from the gather file in the same shape -- `name` the name it was sent under, `path`
     "", `taken` its wall clock in the gathering's zone, `thumb` its picture (/api/gather/picture; None once the
     gathering is finished: its held files were let go) -- with its `candidate` id, `status`, `source`, `contributor`,
-    `size`, `width`, `height`, `stack`, `out_of_window`, `duplicate_of_photo_id` and `late` (a guest sent it past its
-    drop link's date), `in_folder` false. NotFound for a
+    `size`, `width`, `height`, `stack`, `out_of_window`, `duplicate_of_photo_id`, `late` (a guest sent it past its
+    drop link's date), the `caption` the owner gave it and `describable` (POST /api/gather/describe would take it:
+    gather_review's one rule), `in_folder` false. NotFound for a
     gathering not there or of another library; no gather file is no card."""
     wanted = [-each for each in view_ids if each < 0]
     found = gather.read(gather.file_in(data_folder), lambda conn: (
@@ -620,7 +621,7 @@ def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None)
     zone, ended = dates.zone_named(row[5]), not gather.is_open(row[7])
     held = {}
     for each in rows:
-        one = dict(zip(gather_review.CANDIDATE_KEYS, each))
+        one = dict(zip(gather_review.CARD_KEYS, each))
         held[-one["id"]] = {
             "id": -one["id"], "candidate": one["id"], "name": one["original_name"] or "", "path": "",
             "taken": _local_taken(one["taken_at"], zone),
@@ -628,7 +629,8 @@ def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None)
             "media": one["kind"], "title": one["title"] or "", "status": one["status"], "source": one["source"],
             "contributor": one["contributor"], "size": one["size"], "width": one["width"], "height": one["height"],
             "stack": one["stack"], "out_of_window": bool(one["out_of_window"]),
-            "duplicate_of_photo_id": one["duplicate_of_photo_id"], "late": bool(one["late"]), "in_folder": False}
+            "duplicate_of_photo_id": one["duplicate_of_photo_id"], "late": bool(one["late"]),
+            "caption": one["caption"] or "", "describable": bool(one["describable"]), "in_folder": False}
     photo_ids = [each for each in view_ids if each > 0]
     if photo_ids:
         held.update((card["id"], dict(card, in_folder=True))

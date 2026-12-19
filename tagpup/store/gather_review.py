@@ -25,6 +25,13 @@ _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name
 CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_name", "kind", "size", "width", "height",
                   "taken_at", "out_of_window", "status", "stack", "duplicate_of", "duplicate_of_photo_id", "compressed",
                   "tags", "title", "caption", "imported_photo_id", "late")
+#: A candidate the owner's review may still describe: pending, or approved and its import has not copied or placed it
+#: (gather._NOT_COPIED, the rule set_status keeps). The one spelling: describe's refusal and a card's `describable`.
+_DESCRIBABLE = "(status IN ('%s', '%s') AND %s)" % (gather.PENDING, gather.APPROVED, gather._NOT_COPIED)
+#: A card's tuple (cards_of): CANDIDATE_KEYS and whether describe would take it.
+CARD_KEYS = CANDIDATE_KEYS + ("describable",)
+#: The fields describe sets, each only when it is given.
+DESCRIBED = ("tags", "title", "caption")
 
 
 def gatherings(conn, library, folder=None):
@@ -145,20 +152,21 @@ def viewed(conn, gathering_id):
 
 
 def cards_of(conn, gathering_id, candidate_ids):
-    """[tuples of CANDIDATE_KEYS] of those of `candidate_ids` (at most a page of cards) that are the gathering's."""
+    """[tuples of CARD_KEYS] of those of `candidate_ids` (at most a page of cards) that are the gathering's."""
     joined = " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-    return conn.execute("SELECT " + _CANDIDATE + joined + " WHERE c.gathering_id = ? AND c.id IN (%s)"
+    return conn.execute("SELECT " + _CANDIDATE + ", " + _DESCRIBABLE + joined + " WHERE c.gathering_id = ? AND c.id IN (%s)"
                         % ",".join("?" * len(candidate_ids)), [gathering_id] + list(candidate_ids)).fetchall()
 
 
-def describe(conn, gathering_id, candidate_id, tags, title, caption):
-    """The candidate `candidate_id` of the gathering takes the owner's `tags` (a JSON list, or None), `title` and
-    `caption`, while it is pending, or approved and its import has not copied or placed it (gather._NOT_COPIED, the
-    rule set_status keeps): the import reads them again once it has placed it (gather_import._write_and_end). Rows
+def describe(conn, gathering_id, candidate_id, fields):
+    """The candidate `candidate_id` of the gathering takes the owner's `fields` -- of DESCRIBED, each given its value
+    (`tags` a JSON list or None, `title` and `caption` text or None); one not given is left as it is -- while describe
+    may take it (_DESCRIBABLE): the import reads them again once it has placed it (gather_import._write_and_end). Rows
     changed."""
-    return conn.execute("UPDATE candidates SET tags = ?, title = ?, caption = ? WHERE id = ? AND gathering_id = ?"
-                        " AND status IN (?, ?) AND " + gather._NOT_COPIED,
-                        (tags, title, caption, candidate_id, gathering_id, gather.PENDING, gather.APPROVED)).rowcount
+    named = [name for name in DESCRIBED if name in fields]
+    return conn.execute("UPDATE candidates SET " + ", ".join(name + " = ?" for name in named)
+                        + " WHERE id = ? AND gathering_id = ? AND " + _DESCRIBABLE,
+                        [fields[name] for name in named] + [candidate_id, gathering_id]).rowcount
 
 
 def held_of(conn, candidate_id):

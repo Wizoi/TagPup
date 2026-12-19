@@ -3,10 +3,12 @@
  * decision mark in a corner -- kept a green check, rejected a red x and the card dimmed, undecided an empty ring -- and what
  * it says on hover (who sent it, from where, when taken, its size); a photo the folder holds already greyed and marked In
  * folder. The status drawn is the server's (the card's `status`), or the one pressed and not answered yet, marked saving
- * (common/gather-decide.js `wanted`). The sibling of face-mark.js: grid.js builds both into a card.
+ * (common/gather-decide.js `wanted`). A card the server says may be described (`describable`) carries a pencil that opens its title and caption
+ * (gather-describe-row.js), and one in a near-match stack a mark that compares it with its pair (gather-compare.js). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
+import { icon } from './common/icons.js';
 import { fileSizeSaid } from './format.js';
 
 /**
@@ -17,6 +19,9 @@ import { fileSizeSaid } from './format.js';
 export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided', duplicate: 'Already in the library', imported: 'Imported' });
 
 const GLYPH = Object.freeze({ approved: 0x2713, rejected: 0x2715 });
+
+/** The glyph a decision mark shows for `status`: a check, an x, or none (the grid's cards and the compare overlay). */
+export const glyphOf = status => (GLYPH[status] ? String.fromCodePoint(GLYPH[status]) : '');
 
 /** What a candidate's card says on hover: who sent it and from where, when it was taken, its size, its decision. */
 export function candidateSaid(photo, takenSaid) {
@@ -31,17 +36,31 @@ export function candidateSaid(photo, takenSaid) {
 function paint(card, mark, status, saving) {
     const said = DECISION_SAID[status];
     mark.className = `decision-mark decision-${status}${saving ? ' saving' : ''}`;
-    mark.textContent = GLYPH[status] ? String.fromCodePoint(GLYPH[status]) : '';
+    mark.textContent = glyphOf(status);
     mark.title = `${said}${saving ? ' (saving...)' : ''}: click to change`;
     mark.setAttribute('aria-label', `${said}${saving ? ', saving' : ''}`);
     card.classList.toggle('decided-rejected', status === 'rejected');
 }
 
 /**
- * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
- * `press()`) and hover, `wanted` the status pressed and not answered or undefined; a folder photo's In folder mark.
+ * A button on a candidate's picture: `does()` on a press, which never selects the card.
  */
-export function markGathered(card, wrapper, photo, { wanted, press, takenSaid }) {
+function cardButton(className, label, glyph, does) {
+    const button = buildElement('button', { className, title: label, attrs: { type: 'button', tabindex: '-1', 'aria-label': label } }, [glyph]);
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        does();
+    });
+    return button;
+}
+
+/**
+ * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
+ * `press()`) and hover, `wanted` the status pressed and not answered or undefined, and, while the server would take it
+ * (the card's `describable`, gather_review's one rule), the pencil of its title and caption (`describe()`), and in a near-match stack its Near match mark (`compare()`); a folder
+ * photo's In folder mark.
+ */
+export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe, compare }) {
     if (photo.in_folder) {
         card.classList.add('in-folder');
         wrapper.appendChild(buildElement('span', { className: 'in-folder-mark', text: 'In folder', title: 'The folder holds this photo already' }));
@@ -54,6 +73,12 @@ export function markGathered(card, wrapper, photo, { wanted, press, takenSaid })
         press();
     });
     wrapper.appendChild(mark);
+    if (photo.describable) {
+        wrapper.appendChild(cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
+    }
+    if (photo.stack !== null && photo.stack !== undefined) {
+        wrapper.appendChild(cardButton('gather-near-mark', 'Near match: compare', 'Near match', compare));
+    }
     wrapper.title = candidateSaid(photo, takenSaid);
 }
 

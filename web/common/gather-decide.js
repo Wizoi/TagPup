@@ -109,16 +109,27 @@ export function decisionsSent(g) {
     return new Promise(resolve => g.waiting.push(resolve));
 }
 
-/** Keep `candidate` of its near-match stack: it approved, then the stack's other pending or approved members rejected. */
+/** The statuses of a stack's other members a Keep this one rejects: the open ones (a duplicate or a rejected one is left). */
+const KEEP_REJECTS = Object.freeze(['pending', 'approved']);
+
+/**
+ * Keep this one of a near-match stack, the one rule (the workbench's keepOne, TagPup's compare overlay): the member `kept`
+ * (its gather file id) approved, then, once the server has taken it, the stack's other `members` that are pending or
+ * approved rejected, as one act. `idOf` reads a member's id (a queue's `id`, a TagPup card's `candidate`), `statusOf` the
+ * status the page shows of it.
+ */
+export function keepOfStack(g, kept, members, hooks, { gathering = g.id, idOf = each => each.id, statusOf = each => each.status } = {}) {
+    const act = g.acts;
+    const others = members.filter(each => idOf(each) !== kept && KEEP_REJECTS.includes(statusOf(each))).map(idOf);
+    const rejects = others.length ? { gathering, ids: others, status: 'rejected', act, then: null } : null;
+    decideCandidates(g, [kept], 'approved', hooks, { gathering, act, then: rejects });
+}
+
+/** Keep `candidate` of its near-match stack, its members read from the server first (keepOfStack). */
 export function keepOne(g, candidate, hooks) {
     const gathering = g.id;
-    const act = g.acts;
     const query = new URLSearchParams({ id: gathering, stack: candidate.stack, limit: READ_MOST });
     return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, 'The server did not answer.'))
-        .then(({ candidates }) => {
-            const others = candidates.filter(each => each.id !== candidate.id
-                && (each.status === 'pending' || each.status === 'approved')).map(each => each.id);
-            const rejects = others.length ? { gathering, ids: others, status: 'rejected', act, then: null } : null;
-            decideCandidates(g, [candidate.id], 'approved', hooks, { gathering, act, then: rejects });
-        }, err => hooks.said(failureSaid(err, 'Could not read the stack: nothing was changed.'), { problem: true }));
+        .then(({ candidates }) => keepOfStack(g, candidate.id, candidates, hooks, { gathering }),
+            err => hooks.said(failureSaid(err, 'Could not read the stack: nothing was changed.'), { problem: true }));
 }

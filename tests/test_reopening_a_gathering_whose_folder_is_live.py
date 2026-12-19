@@ -124,10 +124,15 @@ class ReopeningAGathering(unittest.TestCase):
         self.assertEqual({"id": -c["pending"], "candidate": c["pending"], "name": "a.jpg", "path": "",
                           "taken": "2026:11:21 10:00:00", "media": "photo", "status": "pending", "source": "drop",
                           "contributor": "Wren Halloway", "in_folder": False, "out_of_window": False,
-                          "thumb": "/api/gather/picture?candidate=%d&view=thumb" % c["pending"]},
+                          "thumb": "/api/gather/picture?candidate=%d&view=thumb" % c["pending"], "caption": "",
+                          "describable": True},
                          {key: candidate[key] for key in ("id", "candidate", "name", "path", "taken", "media", "status",
-                                                          "source", "contributor", "in_folder", "out_of_window", "thumb")})
+                                                          "source", "contributor", "in_folder", "out_of_window", "thumb",
+                                                          "caption", "describable")})
+        self.assertNotIn("tags", candidate, "the grid edits no tag: its card carries none to send back")
         self.assertEqual(c["near"], cards[-c["kept"]]["stack"])
+        # The pencil follows the server's one rule (gather_review._DESCRIBABLE): a kept one is described, a rejected one not.
+        self.assertEqual((True, False), (cards[-c["kept"]]["describable"], cards[-c["rejected"]]["describable"]))
 
     def test_show_and_set_aside_narrow_it_on_the_server(self):
         self.seed()

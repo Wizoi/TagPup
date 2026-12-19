@@ -1,7 +1,8 @@
 /**
  * A candidate of a gathering's review queue as the Gather view draws it (gather.js; docs/plans/event-gathering.md, F6):
  * its picture, who sent it and from where, when it was taken, and its marks (out of the window, a duplicate, a service's
- * compressed copy, its status). The queue's near-match stacks are drawn together, the larger original first.
+ * compressed copy, its status). The queue's near-match stacks are drawn together, the larger original first
+ * (common/gather-stacks.js stacked, the rule TagPup's compare overlay pairs by).
  *
  * The picture is gather-picture.js's, the one module that asks for it (a video's thumb is its poster).
  */
@@ -31,27 +32,6 @@ export function marksOf(candidate) {
         candidate.compressed ? 'Compressed copy' : '',
         candidate.duplicate_of_photo_id ? 'Already in the library' : candidate.duplicate_of ? 'A copy of another sent' : '',
     ].filter(Boolean);
-}
-
-const pixelsOf = each => (each.width || 0) * (each.height || 0);
-
-/**
- * The candidates in the queue's order as groups `{ stack, members }`: each near-match stack together at its first
- * member's place, its larger original (the stack's own id) first, then the rest by pixels and bytes; a candidate in no
- * stack its own group.
- */
-export function stacked(candidates) {
-    const groups = new Map();
-    for (const each of candidates) {
-        const key = each.stack === null || each.stack === undefined ? `one-${each.id}` : `stack-${each.stack}`;
-        if (!groups.has(key)) groups.set(key, { stack: each.stack ?? null, members: [] });
-        groups.get(key).members.push(each);
-    }
-    for (const group of groups.values()) {
-        group.members.sort((a, b) => (b.id === group.stack) - (a.id === group.stack) || pixelsOf(b) - pixelsOf(a)
-            || (b.size || 0) - (a.size || 0) || a.id - b.id);
-    }
-    return [...groups.values()];
 }
 
 /** A card's button: both Approve and Reject are always drawn, the status shown pressed, so a double click lands twice

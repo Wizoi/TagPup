@@ -896,6 +896,15 @@ class TheOwnerTagsWhileReviewing(AGathering):
         self.assertIn("pending", late["skipped"][0][1])
         self.post("describe", 404, id=self.gathering + 1, candidate=self.first, tags=[])
 
+    def test_a_field_left_out_is_left_as_it_is(self):
+        # The workbench tags a candidate; TagPup's row, whose card was read before, saves its title alone: the tags stay.
+        self.describe(candidate=self.first, tags=["Events/Harbour Day"], title="The boats", caption="Out past the wall")
+        self.assertEqual(1, self.describe(candidate=self.first, title="Encore")["changed"])
+        self.assertEqual(1, self.describe(candidate=self.first, caption="")["changed"])
+        shown = {c["id"]: c for c in self.queue()}[self.first]
+        self.assertEqual((["Events/Harbour Day"], "Encore", None), (shown["tags"], shown["title"], shown["caption"]))
+        self.assertIn("Name what to change", self.describe(400, candidate=self.first)["error"])
+
     def test_a_tag_given_while_the_import_runs_is_written_until_the_candidate_is_placed(self):
         self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
         real = gather_import._place

@@ -22,6 +22,7 @@ import {
 } from './caption-box.js';
 import { setStatus } from './status.js';
 import { MOVE_WAIT_SHOWN_AFTER_MS, hideMoveWaiting, showMoveWaiting } from './move-waits.js';
+import { describeTyped } from './gather-describe-row.js';
 import { photosGone, photosWritten, recordsWritten } from './cache.js';
 import { forgetPhoto } from './library-source.js';
 import {
@@ -132,11 +133,12 @@ export function wireUnsavedEdits() {
         if (hasUnsavedEdits()) saveDetailEdits();
     }, true);
 
-    // Closing the tab asks while something is still in this page: text typed and not saved, a write queued behind the
-    // one out (write-queue.js waitingInPage); they are lost. A write already
+    // Closing the tab asks while something is still in this page: text typed and not saved (the panel's, or a gathering's
+    // title and caption row: gather-describe-row.js), a write queued behind the one out (write-queue.js waitingInPage);
+    // they are lost. A write already
     // sent is not asked about: the server finishes it whatever the page does (its line says so, write-queue.js leaveSaid).
     window.addEventListener('beforeunload', (e) => {
-        if (!hasUnsavedEdits() && !waitingInPage()) return;
+        if (!hasUnsavedEdits() && !describeTyped() && !waitingInPage()) return;
         e.preventDefault();
         e.returnValue = '';
     });
