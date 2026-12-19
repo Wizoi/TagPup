@@ -261,7 +261,7 @@ function browseTo(panel, account, folder) {
 }
 
 /** An event's gathering (it has a folder) takes a chosen OneDrive folder's photos near its dates only; a backfill's takes the whole folder. */
-const onEvent = () => Boolean(state.gather.gathering.folder);
+const onEvent = () => Boolean(state.gather.gathering.folder_name);   // an event's: its folder made or planned
 
 function browsePart(panel, account) {
     const shown = panel.browse;

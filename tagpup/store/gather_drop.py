@@ -3,6 +3,8 @@ kept in its gathering's row -- its token as its SHA-256 alone, its passcode as a
 opened and when it was closed -- and what the admin's list counts of it. Each function is handed a connection of
 gather.read or gather.write, never opens one; the rules are tagpup.services.sources.drop's.
 """
+from tagpup.store import gather
+
 #: The source a drop link's guests and files are of (one of tagpup.store.gather.SOURCES).
 SOURCE = "drop"
 
@@ -67,7 +69,7 @@ def links(cursor):
     gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files
     they sent (candidates of the drop source), counted per gathering (contributors_by_gathering, candidates_queue)."""
     return cursor.execute(
-        "SELECT g.id, g.library, g.folder, g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
+        "SELECT g.id, g.library, " + gather.EVENT_FOLDER + ", g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
         " g.drop_closed_at,"
         " (SELECT COUNT(*) FROM contributors k WHERE k.gathering_id = g.id AND k.source = ?),"
         " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?)"

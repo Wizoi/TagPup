@@ -15,7 +15,10 @@ from tagpup.store import gather
 #: A source's states (the contract's Source.state).
 WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
 
-_GATHERING = "id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at"
+#: A gathering's row: its event folder (gather.EVENT_FOLDER) last, the one answer to "a gathering of a folder, made or
+#: planned, or a backfill's" its readers ask.
+_GATHERING = ("id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned, "
+              + gather.EVENT_FOLDER)
 _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
               " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
               " c.tags, c.title, c.caption, c.imported_photo_id, c.late" % gather._OUT_OF_WINDOW)
@@ -25,8 +28,8 @@ CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_nam
 
 
 def gatherings(conn, library, folder=None):
-    """[(id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at)] of `library`'s
-    gatherings, newest first;
+    """[(id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned,
+    event folder)] of `library`'s gatherings, newest first;
     of the folder `folder` (row form) only, when given."""
     if folder is None:
         return conn.execute("SELECT " + _GATHERING + " FROM gatherings WHERE library = ? ORDER BY id DESC",
@@ -207,9 +210,10 @@ def arrived(conn, candidate_id, taken_at, taken_from, compressed):
 STARTED = "started"
 
 def open_of_folder(conn, library, folder):
-    """The id of the library's unfinished gathering of `folder` (its row form), or None."""
-    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND " + gather.OPEN
-                       + " ORDER BY id LIMIT 1", (library, folder)).fetchone()
+    """The id of the library's unfinished gathering of `folder` (its row form), or of one named with it as the new
+    folder its first Save makes (planned), or None."""
+    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND (folder = ? OR planned = ?) AND " + gather.OPEN
+                       + " ORDER BY id LIMIT 1", (library, folder, folder)).fetchone()
     return row[0] if row else None
 
 

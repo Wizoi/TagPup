@@ -72,7 +72,7 @@ def suggest(library, gather_path, gathering_id):
                 if len(cluster.ids) >= FEWEST_ITEMS or len(cluster.people) >= FEWEST_PEOPLE]
     spans = [(_local(cluster.first, zone), _local(cluster.last, zone)) for cluster in clusters]
     homes = _homes(library, spans)
-    parent = _parent(library, row_folder) if None in homes else None
+    parent = _parent(library, row_folder) if None in homes else None   # row_folder: its event folder, made or planned
     suggestions = []
     for cluster, (first, last), home in zip(clusters, spans, homes):
         photos = cluster.kinds.get("photo", 0)

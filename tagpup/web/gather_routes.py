@@ -13,7 +13,7 @@ from flask import Blueprint, jsonify, request
 
 from tagpup import config as tagpup_config
 from tagpup import runtime as runtimes
-from tagpup.core.result import Refused
+from tagpup.core.result import CONFLICT, Refused
 from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import gather_clusters, gather_fetch, gather_import, gatherings
 from tagpup.services import photos as photo_actions
@@ -81,7 +81,7 @@ def gather_create():
         body = _body()
         return {"gathering": gatherings.create(state.require(), _data(), body.get("folder"), body.get("window_start"),
                                                body.get("window_end"), body.get("zone"), body.get("sources"),
-                                               _asker())}
+                                               _asker(), new_folder=body.get("new_folder"))}
     return _answered(made)
 
 
@@ -180,7 +180,9 @@ def gather_import_approved():
     """The approved candidates imported (gatherings.save): every one, or a suggested folder's alone
     (`candidates`), into the folder named (`folder`) or the gathering's own; with `new_folder`, a name, Create folder:
     that folder made in `folder` and added first (gatherings.new_folder), every reply after it naming it (`new_folder`),
-    as a refusal of one taken does, so the page offers to import into the one there."""
+    as a refusal of one taken does, so the page offers to import into the one there. With neither, a gathering named
+    with a new folder has it made and is pointed at it first (gatherings.save's saved_into); a folder that stood there
+    is said with `folder`, its path, for the page to offer it."""
     library = state.require()
     made = {}
     try:
@@ -201,7 +203,9 @@ def gather_import_approved():
         return responses.of(why, **made)
     if result.refused:   # the folder gone: the page offers Choose the folder (gatherings.point_at, /api/gather/folder)
         return responses.refused(result, **made,
-                                 **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}))
+                                 **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}),
+                                 **({"folder": result.details["folder"]}   # a planned folder there, to offer
+                                    if result.refused_kind == CONFLICT and "folder" in result.details else {}))
     indexing = False
     if result.changed:
         queue.start([result.details["folder"]], runtimes.index_folder(library, subfolders=False), new=True)

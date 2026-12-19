@@ -46,11 +46,12 @@ function source(own = {}) {
 function gatheringOf(id, g) {
   const counts = { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 };
   g.rows.forEach((row) => { counts[row.status] += 1; });
-  return { id, folder: g.folder ?? `D:\\Pictures\\${g.folder_name}`, folder_name: g.folder_name, window_start: "2026-11-22T00:00:00Z",
+  return { id, folder: "folder" in g ? g.folder : `D:\\Pictures\\${g.folder_name}`, folder_name: g.folder_name, window_start: "2026-11-22T00:00:00Z",
     window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
     contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
       { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
-    finished_at: g.finished_at || null, cancelled_at: g.cancelled_at || null, open: g.open ?? !g.finished_at };
+    finished_at: g.finished_at || null, cancelled_at: g.cancelled_at || null, planned: g.planned || null,
+    open: g.open ?? !g.finished_at };
 }
 
 /** GET /api/gather/candidates of `rows` as `asked` (URLSearchParams) filters and pages them; the route gives at most 1000. */
@@ -397,6 +398,21 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.document.querySelector(".gather-results").textContent, /Imported 1\./);
   });
 
+  test("a gathering named with a new folder is titled with it, and Import sends no folder: its first Save makes it", async (t) => {
+    const rows = [candidate(1, { status: "approved" })];
+    const server = gatherServer({ 1: { folder: null, folder_name: "Harbour Night", planned: "D:\\Pictures\\Harbour Night", rows } });
+    server.first(/\/api\/gather\/import$/, () => (rows[0].status = "imported",
+      { success: true, changed: 1, imported: { 1: 50 }, not_imported: [], files_written: 1, skipped: [], errors: [], indexing: true }));
+    const ctx = await gatherPage(t, server);
+    assert.ok([...ctx.document.querySelectorAll("h2")].some((h) => h.textContent === "Harbour Night"), "not 'A backfill'");
+    assert.match(ctx.document.querySelector(".gather-into").textContent, /Into Harbour Night, a new folder this import makes\./);
+    click(ctx.window, ctx.document.querySelector(".gather-import"));
+    await flush(ctx.window, 12);
+    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/import")).map((c) => c.body), [{ id: 1 }],
+      "no folder picked: the server makes the planned one");
+    assert.match(ctx.document.querySelector(".gather-results").textContent, /Imported 1\./);
+  });
+
   test("an import cut off half way says what happened to each photo, and that Import again carries on", async (t) => {
     const rows = [candidate(1, { status: "approved" }), candidate(2, { status: "approved" }), candidate(3, { status: "approved" })];
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
@@ -483,6 +499,18 @@ describe("reviewing a gathering on the desktop", () => {
     click(ctx.window, [...offered.querySelectorAll("button")].find((b) => b.textContent === "Select these 2"));
     await flush(ctx.window, 2);
     assert.deepEqual([...ctx.document.querySelectorAll(".gather-selected")].map((c) => c.dataset.candidate), ["7", "8"]);
+  });
+
+  test("a gathering named with a new folder is an event: a suggestion with a home is imported into it, not picked as the folder", async (t) => {
+    const rows = [candidate(1, { status: "approved" }), candidate(21, { status: "approved", out_of_window: true })];
+    const suggestion = { first: "2026-11-23T13:00:00Z", last: "2026-11-23T14:45:00Z", candidates: [21], photos: 1, videos: 0, people: 1,
+      folder: "D:\\Pictures\\Pier Walk", folder_name: "Pier Walk", sentence: "Nov 23, 1:00 to 2:45 PM: 1 photo, from 1 person. Add to Pier Walk?",
+      new_name: null, parent: null };
+    const server = gatherServer({ 1: { folder: null, folder_name: "Harbour Night", planned: "D:\\Pictures\\Harbour Night", rows, suggestions: [suggestion] } });
+    const ctx = await gatherPage(t, server);
+    const offered = ctx.document.querySelector(".gather-suggestion");
+    assert.equal(offered.querySelector(".gather-into-folder").textContent, "Import into Pier Walk");
+    assert.ok(![...offered.querySelectorAll("button")].some((b) => b.textContent === "Import into this folder"), "not a backfill's pick");
   });
 
   test("an event's afternoon offered to another folder is imported into it alone, once however often pressed", async (t) => {

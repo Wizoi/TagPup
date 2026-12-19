@@ -203,7 +203,7 @@ def fetch(library, data_folder, gathering_id, stopping, only):
     row = _open_row(library, gather_path, gathering_id, result)
     if row is None:
         return result
-    window, zone, event = (row[3], row[4]), row[5], row[2] is not None   # a gathering of no folder: a backfill's
+    window, zone, event = (row[3], row[4]), row[5], row[10] is not None   # no event folder, made or planned: a backfill's
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         _settled(result, library, gather_path, gathering_id, zone, reader, stopping)
@@ -242,7 +242,8 @@ def count(library, data_folder, gathering_id, only):
     if source != "onedrive":
         raise Refused(NOT_COUNTED)
     row = gather.read(gather_path_of(data_folder), lambda conn: gatherings.owned(conn, library, gathering_id))
-    return onedrive.count(data_folder, account_id, place, near((row[3], row[4]), place == "", row[2] is not None))
+    event = row[10] is not None   # an event folder, made or planned (gather.EVENT_FOLDER): the fetch's rule
+    return onedrive.count(data_folder, account_id, place, near((row[3], row[4]), place == "", event))
 
 
 class _Run:

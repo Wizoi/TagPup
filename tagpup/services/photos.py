@@ -130,13 +130,13 @@ PARENT_IGNORED = ("%s is one of the library's ignored folders: add it to the lib
                   "or choose another folder to make the new one in.")
 
 
-def make_folder(library, parent, name):
-    """Make the folder `name` in `parent` (a path) for `library`: one level, nothing else made (tagpup.files.shares
-    .make_folder, bounded as every look). A Result: `changed` 1 with details `folder` (as stored) when made; refused,
-    nothing made, for a name Windows would change (renaming.safe_file_name: its characters, a trailing dot or space, a
-    device's name) or none, a parent under which the library holds nothing (store.folders.holds_within), a parent not
-    there, its share not answering (SHARE_AWAY, 503), any other refusal of the disk's -- and for a name taken (CONFLICT,
-    409), details `folder` that one, so two asks make one folder and the page may import into it."""
+def folder_to_make(library, parent, name):
+    """make_folder's rules of the folder `name` in `parent` (a path) for `library`, asked of the names and the library
+    alone: nothing looked at on the disk, nothing made. A Result with details `folder` (as stored), the folder
+    make_folder would make; refused for a name Windows would change (renaming.safe_file_name: its characters, a trailing
+    dot or space, a device's name) or none, a parent under which the library holds nothing (store.folders.holds_within)
+    or one it ignores. What a gathering named with a new folder is checked by (gatherings.create) before its first Save
+    makes it."""
     result = Result(attempted=1)
     name = name.strip() if isinstance(name, str) else ""
     if not name or not name.strip(" ."):
@@ -162,7 +162,21 @@ def make_folder(library, parent, name):
     if ignored:   # the add would take the ignore off and walk its subtree: the owner's to do, from the Library
         result.refuse(PARENT_IGNORED % parent)
         return result
-    folder = paths.stored(os.path.join(parent, name))
+    result.details["folder"] = paths.stored(os.path.join(parent, name))
+    return result
+
+
+def make_folder(library, parent, name):
+    """Make the folder `name` in `parent` (a path) for `library`: one level, nothing else made (tagpup.files.shares
+    .make_folder, bounded as every look). A Result: `changed` 1 with details `folder` (as stored) when made; refused,
+    nothing made, for a name or parent folder_to_make refuses, a parent not there, its share not answering (SHARE_AWAY,
+    503), any other refusal of the disk's -- and for a name taken (CONFLICT, 409), details `folder` that one, so two
+    asks make one folder and the page may import into it."""
+    result = folder_to_make(library, parent, name)
+    if result.refused:
+        return result
+    folder = result.details.pop("folder")
+    parent, name = paths.stored(parent), name.strip()
     try:
         made = shares.make_folder(folder)
     except OSError as e:

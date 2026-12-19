@@ -277,6 +277,11 @@ _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 #: it of a row read.
 OPEN = "finished_at IS NULL"
 
+#: A gathering's event folder, its row form: its folder, or the new folder it was named with (planned) until its first
+#: Save has made it; NULL for a backfill's alone. The one spelling of "a gathering of a folder" (an event's) against a
+#: backfill's: gather_review._GATHERING's last column, which the services read, and to_cluster.
+EVENT_FOLDER = "COALESCE(folder, planned)"
+
 
 def is_open(finished_at):
     """Is a gathering whose row was read with `finished_at` not finished (OPEN, of a value read)?"""
@@ -298,24 +303,44 @@ def set_status(conn, candidate_id, new, *, by_import=False):
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
 
-def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at):
-    """A gathering of the folder `folder` (its row form; None: a backfill's, of no folder) of `library` (its file key),
-    with `sources` switched on. Its id."""
+def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at, planned=None):
+    """A gathering of the folder `folder` (its row form; None: a backfill's, of no folder, or one named with a new folder,
+    `planned`, its row form, made by its first Save) of `library` (its file key), with `sources` switched on. Its id."""
     gathering_id = conn.execute(
-        "INSERT INTO gatherings (library, folder, window_start, window_end, zone, created_by, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (library, folder, window_start, window_end, zone, created_by, at, at)).lastrowid
+        "INSERT INTO gatherings (library, folder, planned, window_start, window_end, zone, created_by, created_at,"
+        " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (library, folder, planned, window_start, window_end, zone, created_by, at, at)).lastrowid
     conn.executemany("INSERT INTO gathering_sources (gathering_id, source) VALUES (?, ?)",
                      [(gathering_id, source) for source in sources])
     return gathering_id
 
 
 def point_at(conn, gathering_id, folder, at):
-    """The gathering `gathering_id`, of a folder and not finished, now of the folder `folder` (its row form): the one
-    write of a gathering's folder, after its folder was renamed or moved outside TagPup (gatherings.point_at). 1 when it
-    changed, else 0 (a backfill's, a finished one, none, or that folder already)."""
-    return conn.execute("UPDATE gatherings SET folder = ?, updated_at = ? WHERE id = ? AND folder IS NOT NULL"
-                        " AND folder != ? AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
+    """The gathering `gathering_id`, of a folder or named with a new one (planned) and not finished, now of the folder
+    `folder` (its row form), planned cleared: the one write of a gathering's folder, after its folder was renamed or
+    moved outside TagPup, or chosen in place of the planned one (gatherings.point_at), and after its first Save made the
+    planned one (gatherings.saved_into). 1 when it changed, else 0 (a backfill's, a finished one, none, or that folder
+    already)."""
+    return conn.execute("UPDATE gatherings SET folder = ?, planned = NULL, updated_at = ? WHERE id = ?"
+                        " AND (folder IS NOT NULL OR planned IS NOT NULL) AND (folder IS NOT ? OR planned IS NOT NULL)"
+                        " AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
+
+
+def making(conn, gathering_id, at):
+    """The gathering `gathering_id`, named with a new folder (planned) and not finished, marked as making it: its folder
+    set to the planned one, planned kept until point_at clears it. Written before the folder is made, so a folder at
+    the planned name of a gathering so marked is its own (a Save cut off part way), and of one not marked another's
+    (gatherings.saved_into). 1 when it marked it, else 0 (marked already, nothing planned, finished, or none)."""
+    return conn.execute("UPDATE gatherings SET folder = planned, updated_at = ? WHERE id = ? AND folder IS NULL"
+                        " AND planned IS NOT NULL AND finished_at IS NULL", (at, gathering_id)).rowcount
+
+
+def unmarked(conn, gathering_id, at):
+    """`making`'s mark taken off the gathering `gathering_id` (its folder NULL again, planned kept), by the Save that
+    wrote it when its make made nothing: the next Save looks at the disk again, so a folder made at the planned name
+    meanwhile is another's. 1 when it did, else 0 (pointed meanwhile, not marked, finished, or none)."""
+    return conn.execute("UPDATE gatherings SET folder = NULL, updated_at = ? WHERE id = ? AND folder = planned"
+                        " AND finished_at IS NULL", (at, gathering_id)).rowcount
 
 
 def redate(conn, gathering_id, window_start, window_end, zone, at):
@@ -383,18 +408,18 @@ UNFILED = (PENDING, APPROVED)
 
 
 def to_cluster(conn, gathering_id):
-    """((library, folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of the
-    gathering, or
-    None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a gathering of a folder,
-    out of its window as it is now; for a backfill's (folder NULL) every dated one. By time taken, then id."""
-    gathering = conn.execute("SELECT library, folder, window_start, window_end, zone FROM gatherings WHERE id = ?",
-                             (gathering_id,)).fetchone()
+    """((library, event folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of
+    the gathering, or None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a
+    gathering of a folder or named with a new one (EVENT_FOLDER), out of its window as it is now; for a backfill's every
+    dated one. By time taken, then id."""
+    gathering = conn.execute("SELECT library, " + EVENT_FOLDER + ", window_start, window_end, zone FROM gatherings"
+                             " WHERE id = ?", (gathering_id,)).fetchone()
     if gathering is None:
         return None
     candidates = conn.execute(
         "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
         " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
+        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (? OR %s)"
         " ORDER BY c.taken_at, c.id" % (",".join("?" * len(UNFILED)), _OUT_OF_WINDOW),
-        (gathering_id,) + UNFILED).fetchall()
+        (gathering_id,) + UNFILED + (gathering[1] is None,)).fetchall()
     return tuple(gathering), candidates

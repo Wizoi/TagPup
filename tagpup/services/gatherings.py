@@ -14,7 +14,7 @@ import os
 from typing import NamedTuple, Optional
 
 from tagpup.core import dates, paths, validation
-from tagpup.core.result import CONFLICT, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
+from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
 from tagpup.services.sources import drop, google_picker, onedrive
@@ -31,6 +31,8 @@ NO_FOLDER_NAME = "Send the OneDrive folder's name as the folder chooser showed i
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
 NO_EVENT_FOLDER = "A backfill has no event folder: it names the folder each import files into."
 GATHERED_ALREADY = "That folder has a gathering of its own not finished: open that one, or choose another folder."
+#: A new folder named at a gathering's start that stands on the disk already: never gathered into unasked.
+PLANNED_THERE = "A folder %s stands in %s already: choose it as the gathering's folder, or name another."
 NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
@@ -120,9 +122,14 @@ def _folder_row(library, folder):
 
 
 def _shown(library, gather_path, row, conn, rows_to_paths):
-    gathering_id, _library, folder, start, end, zone, created_at, finished_at, cancelled_at = row
-    path = rows_to_paths(folder) if folder is not None else None
-    return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
+    """A gathering's dict: `planned` the new folder it was named with until its first Save has made it (saved_into),
+    `folder` null till then; `folder_name` its event folder's name (gather.EVENT_FOLDER: its folder's, or the planned
+    one's), null for a backfill's alone: the pages' one test of an event's gathering."""
+    gathering_id, _library, folder, start, end, zone, created_at, finished_at, cancelled_at, planned, event = row
+    path = rows_to_paths(folder) if folder is not None and planned is None else None
+    named = rows_to_paths(event) if event is not None else None
+    return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(named) if named else None,
+            "planned": rows_to_paths(planned) if planned is not None else None,
             "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
             "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at,
             "cancelled_at": cancelled_at, "open": gather.is_open(finished_at)}
@@ -137,6 +144,41 @@ def _paths_of(library):
     return lambda value: paths.from_row(value, roots)
 
 
+def _planned_row(library, parent, name):
+    """The new folder `name` in `parent` a gathering is named with, in its row form: checked as Create folder checks it
+    (photos.folder_to_make) and nothing made; its first Save makes it (saved_into). Refused with the rule's sentence;
+    Told (409, `folder` its path) when a folder stands there already, for the page to offer it as the gathering's
+    folder; Unavailable when its share does not answer."""
+    named = photos.folder_to_make(library, parent, name)
+    if named.refused:
+        raise Refused(named.refused)
+    folder = named.details["folder"]
+    looked = _planned_free(folder)
+    if looked.refused_kind == CONFLICT:
+        raise Told(looked.refused, folder=folder)
+    if looked.refused:
+        raise Unavailable(looked.refused)
+    conn = _library_conn(library)
+    try:
+        return store_roots.to_row(conn, folder)
+    finally:
+        conn.close()
+
+
+def _planned_free(folder):
+    """The one look at a planned folder (a path) before anything is made, create's and a first Save's: a Result refused
+    CONFLICT with details `folder` when a folder stands there (PLANNED_THERE: another's, never gathered into unasked),
+    refused SHARE_AWAY when its share does not answer; else not refused."""
+    state = shares.folder_state(folder)
+    if state == "unanswered":
+        return shares.folder_refusal(folder, state)
+    result = Result()
+    if state == "there":
+        result.details["folder"] = folder
+        result.refuse(PLANNED_THERE % (os.path.basename(folder), os.path.dirname(folder)), CONFLICT)
+    return result
+
+
 def _window_checked(window_start, window_end, zone):
     """Refused unless `window_start` and `window_end` are two UTC instants in order and `zone` a time zone this PC knows:
     a gathering's window as it is made (create) and changed (redate), checked in this one place."""
@@ -148,22 +190,27 @@ def _window_checked(window_start, window_end, zone):
         raise Refused(NO_ZONE) from None
 
 
-def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by):
-    """A new gathering of `folder` (a path; None: a backfill's): its shown dict."""
+def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by, new_folder=None):
+    """A new gathering of `folder` (a path; None: a backfill's): its shown dict. With `new_folder`, a name, `folder` is
+    its parent: the gathering is named with that new folder (_planned_row), `planned`, made by its first Save."""
     _window_checked(window_start, window_end, zone)
     if not isinstance(sources, list) or any(source not in gather.SOURCES for source in sources):
         raise Refused(NO_SOURCE)
-    row_folder = _folder_row(library, folder) if folder else None
+    if new_folder is not None:
+        row_folder, row_planned = None, _planned_row(library, folder, new_folder)
+    else:
+        row_folder, row_planned = (_folder_row(library, folder) if folder else None), None
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
 
     def work(conn):
-        if row_folder is not None:   # asked in the write that adds one: two creates at once make one
-            already = store.open_of_folder(conn, library.file_key, row_folder)
+        keyed = row_folder if row_folder is not None else row_planned
+        if keyed is not None:   # asked in the write that adds one: two creates at once make one, a planned folder too
+            already = store.open_of_folder(conn, library.file_key, keyed)
             if already is not None:
                 raise AlreadyGathering(already)
         gathering_id = gather.add_gathering(conn, library.file_key, row_folder, window_start, window_end, zone,
-                                            sorted(set(sources)), created_by or 0, _now())
+                                            sorted(set(sources)), created_by or 0, _now(), planned=row_planned)
         return _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)
     return gather.write(gather_path, work)
 
@@ -171,8 +218,10 @@ def create(library, data_folder, folder, window_start, window_end, zone, sources
 def point_at(library, data_folder, gathering_id, folder):
     """The gathering `gathering_id` pointed at the folder `folder` (a path) after its event folder was renamed or moved
     outside TagPup (gather_import.FOLDER_GONE): the folder keyed as `create` keys it, one the library holds and is
-    there. {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none or another library's; Refused for a
-    finished one, a backfill's, or a folder not held; Conflict when that folder has another gathering not finished (the
+    there; or a gathering named with a new folder pointed at a folder there instead (planned cleared: the page's
+    offer when a folder stood at the planned name). {"changed": 0 | 1, "gathering": its shown dict}. NotFound for none
+    or another library's; Refused for a finished one, a backfill's, or a folder not held; Conflict when that folder has
+    another gathering not finished (the
     one-a-folder rule `create` keeps, asked in the write); Unavailable when its share does not answer."""
     row_folder = _folder_row(library, folder) if isinstance(folder, str) and folder else None
     if row_folder is None:
@@ -182,7 +231,7 @@ def point_at(library, data_folder, gathering_id, folder):
 
     def work(conn):
         row = open_row(conn, library, gathering_id)
-        if row[2] is None:
+        if row[10] is None:   # no event folder, made or planned (gather.EVENT_FOLDER)
             raise Refused(NO_EVENT_FOLDER)
         already = store.open_of_folder(conn, library.file_key, row_folder)
         if already not in (None, gathering_id):
@@ -219,7 +268,9 @@ def redate(library, data_folder, gathering_id, window_start, window_end, zone):
 
 #: new_folder's refusals.
 NONE_APPROVED = "None of these is approved: approve the ones to file, then Create folder."
-NOT_ADDED = "The folder %s was made, but not added to the library: %s Add it, then import into it."
+NOT_ADDED = "The folder %s was made, but not added to the library: %s %s"
+ADD_THEN_IMPORT = "Add it, then import into it."   # Create folder's: the owner adds it
+SAVE_AGAIN = "Save again to add it."   # a planned gathering's first Save: the next Save adds it itself
 
 
 def _not_indexed(_folders):
@@ -247,15 +298,94 @@ def new_folder(library, data_folder, gathering_id, parent, name, candidates):
     if not found:
         raise Refused(NONE_APPROVED)
     made = photos.make_folder(library, parent, name)
-    if made.refused and not (made.refused_kind == CONFLICT and made.details.get("folder")
-                             and not libraries.holds(library, made.details["folder"])):
-        return made   # a folder taken and held already is the page's to import into, as it is
-    added = libraries.add(library, [made.details["folder"]], _not_indexed)   # a folder stood there not held: held as a made one
-    if added.refused or not libraries.holds(library, made.details["folder"]):   # what it did, not what it asked
+    if made.refused and not (made.refused_kind == CONFLICT and made.details.get("folder")):
+        return made
+    return _held_as_made(library, made, ADD_THEN_IMPORT)   # a folder taken and held already is the page's to import into, as it is
+
+
+def _held_as_made(library, made, then):
+    """`made`, photos.make_folder's Result with its folder standing (made, or taken: CONFLICT), the folder added to the
+    library as Add adds one (libraries.add, which takes it off the ignored list), not indexed (_not_indexed), when the
+    library does not hold it yet; refused NOT_ADDED, `changed` 0, when the library does not hold it after (what it did,
+    not what it asked), `then` the sentence's end for the case. Create folder's (new_folder) and a planned folder's first Save's (saved_into)."""
+    folder = made.details["folder"]
+    if libraries.holds(library, folder):
+        return made
+    added = libraries.add(library, [folder], _not_indexed)
+    if added.refused or not libraries.holds(library, folder):
         made.changed = 0
-        made.refuse(NOT_ADDED % (os.path.basename(made.details["folder"]),
-                                 added.refused or "the library does not hold it (its share may not have answered)."))
+        made.refuse(NOT_ADDED % (os.path.basename(folder),
+                                 added.refused or "the library does not hold it (its share may not have answered).",
+                                 then))
     return made
+
+
+def _planned_open(conn, library, gathering_id):
+    """The gathering's row when it is `library`'s, not ended and named with a new folder not yet made (planned); else
+    None: saved_into has nothing to make, and the import answers as for any gathering."""
+    row = store.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
+    if row is None or row[1] != library.file_key or not gather.is_open(row[7]) or row[9] is None:
+        return None
+    return row
+
+
+def saved_into(library, data_folder, gathering_id):
+    """The first Save of a gathering named with a new folder (create's `new_folder`; DECISIONS 2026-12-18, "Gather is a
+    folder that does not exist yet"): that folder made by Create folder (photos.make_folder) and added to the library
+    without an index (_held_as_made, as new_folder adds one), then the gathering pointed at it (gather.point_at: folder
+    set, planned cleared), before the import files into it. A Result: `changed` 1 when this Save made the folder,
+    details `folder` (its path) once it stands; nothing to do (changed 0, no details) for a gathering not named with
+    one, made already, ended, not there or another library's: the import answers those. Refused with nothing made: a
+    folder standing at the planned name before any Save began making it (CONFLICT, details `folder`; never filed into
+    unasked: the page offers it, point_at), the share not answering (SHARE_AWAY), the parent not there; refused when
+    the folder made could not be added to the library (it stays, and the next Save adds it).
+
+    Cut off part way (a crash, an update mid-Save): the folder is made only after the gathering is marked as making it
+    (gather.making: folder set, planned kept), so a folder at the planned name of a marked gathering is its own and the
+    next Save finds it, adds it if need be and points; unmarked, a folder there is another's. A make that made nothing
+    for certain (its parent, a rule, the disk's refusal) lets go of the mark this Save wrote (gather.unmarked), so no
+    folder made there after is taken as its own; a share that did not answer keeps it (shares.make_folder: the ask may
+    still make the folder), so the next Save finds the folder its own. Two Saves at once: the
+    mark is written in the gather file's write (once), the disk makes one folder (the second finds it taken: its own),
+    and the pointing is asked again in its write, so neither undoes what the other chose."""
+    gather_path = gather.file_in(data_folder)
+    result = Result()
+    row = gather.read(gather_path, lambda conn: _planned_open(conn, library, gathering_id))
+    if row is None:
+        return result
+    planned, marked = row[9], 0
+    folder = _paths_of(library)(planned)
+    if row[2] is None:   # no Save has begun making it: a folder there now is another's
+        looked = _planned_free(folder)
+        if looked.refused:
+            return looked
+
+        def mark(conn):
+            if _planned_open(conn, library, gathering_id) is None:   # ended, or made by another Save, meanwhile
+                return None
+            return gather.making(conn, gathering_id, _now())   # 0 when another Save marked it first: one mark
+        marked = gather.write(gather_path, mark)
+        if marked is None:
+            return result
+    made = photos.make_folder(library, os.path.dirname(folder), os.path.basename(folder))
+    if made.refused and made.refused_kind != CONFLICT:   # nothing made: its share, its parent, a rule
+        # this Save's mark let go when nothing was made for certain: the next looks again. Kept for a share that did not
+        # answer (it may make the folder late) and for a mark of a Save cut off: its folder may stand
+        if marked and made.refused_kind != SHARE_AWAY:
+            gather.write(gather_path, lambda conn: gather.unmarked(conn, gathering_id, _now()))
+        return made
+    made = _held_as_made(library, made, SAVE_AGAIN)   # taken: this gathering's own, made by a Save cut off or beside this one
+    if made.refused and made.refused_kind != CONFLICT:
+        return made
+
+    def point(conn):
+        now = _planned_open(conn, library, gathering_id)
+        if now is not None and now[9] == planned:   # still that one: a folder chosen meanwhile is not undone
+            gather.point_at(conn, gathering_id, planned, _now())
+    gather.write(gather_path, point)
+    result.changed = made.changed
+    result.details["folder"] = made.details["folder"]
+    return result
 
 
 def _instant(text):
@@ -308,7 +438,14 @@ def save(library, data_folder, gathering_id, fields, folder=None, indexing=None,
     open_row: in the one read that finds its approved candidates, and again in the write that records each one's name
     before its copy (gather_imports.placing), so a Cancel or Finish landing before a name is recorded is raised as how it
     ended (Refused), never shown as each kept photo settled, and nothing is placed; one landing after is refused itself
-    (end's SAVING). NotFound for a gathering not there or of another library."""
+    (end's SAVING). With no `folder` named, a gathering named with a new folder has it made and is pointed at it
+    first (saved_into), its refusal returned with nothing imported (CONFLICT: details `folder`, the one there, for
+    the page to offer). NotFound for a gathering not there or of another library."""
+    if not folder:
+        made = saved_into(library, data_folder, gathering_id)
+        if made.refused:
+            return made
+
     def asked(conn):
         return open_row(conn, library, gathering_id)[2]
     gather_path = gather.file_in(data_folder)
