@@ -2,8 +2,9 @@
  * Owner scenario V70: where a gathering's candidate came from, read on its card (docs/plans/gather-redesign.md, owner sweep 2,
  * Y8; DECISIONS 2026-12-19, "A CANDIDATE'S CARD SHOWS ITS SOURCE AND AN INFO BUTTON"; #5313). Each candidate card shows its
  * source's small logo -- the Google Photos, OneDrive and guest-link ones its Select step's source cards show, from the one
- * table (common/gather-decide.js SOURCE_SAID) -- in its picture's upper right corner, which no other mark of a candidate's
- * card takes, and an (i) beside it. The (i) opens the candidate's details in the page (decision-mark.js candidateSaid: the
+ * table (common/gather-decide.js SOURCE_SAID) -- in its picture's upper right corner, and an (i) beside it. Every mark a card
+ * carries sits in the corner the one corner table gives it (card-corners.js), laid out from the corner, so none lies over
+ * another: a video candidate's play mark beside its decision mark, a stacked one's Near match under its select box. The (i) opens the candidate's details in the page (decision-mark.js candidateSaid: the
  * account or guest who sent it, the source, when it was taken, its size, its decision, outside the dates and a near match when
  * it is), beside it, whole in the window and the grid's column (common/popup-place.js); the picture carries no native title.
  * Presses fast on several cards' (i) leave one popover open, the last pressed; the same (i) again, a press outside or Escape
@@ -34,7 +35,11 @@ const SENT = {
   4: { source: "google_picker", contributor: "wren.halloway@example.com" },
   5: { source: "onedrive", contributor: "rowan.ashdown@example.com", stack: 4, out_of_window: true },
   6: { source: "drop", contributor: "Basil Kettleby" },
+  7: { source: "google_picker", contributor: "wren.halloway@example.com", media: "video" },
 };
+
+/** The photo the gathering's folder holds already, drawn among its candidates: a clip, hearted, changed on disk, its faces named. */
+const FOLDER_PHOTO = 11;
 
 function gathering() {
   const held = new Map(Object.keys(SENT).map((n) => [Number(n), "pending"]));
@@ -82,11 +87,12 @@ async function open(t, g) {
     search: "?view=gathering&value=3",
     onIds: (url) => {
       if (!url.includes("kind=gathering")) return { source: {}, total: 3, ids: [11, 12, 13], videos: [], complete: true, of: 3 };
-      const ids = [...g.held.keys()].map((n) => -n);
+      const ids = [...[...g.held.keys()].map((n) => -n), FOLDER_PHOTO];
       return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0 };
     },
     onCards: (asked, url) => ({
-      cards: asked.map((id) => (id < 0 ? (url.includes("kind=gathering&value=3&") && g.held.has(-id) ? candidateCard(g, -id) : null) : cardOf(id))).filter(Boolean),
+      cards: asked.map((id) => (id < 0 ? (url.includes("kind=gathering&value=3&") && g.held.has(-id) ? candidateCard(g, -id) : null)
+        : cardOf(id, id === FOLDER_PHOTO ? { in_folder: true, media: "video", stale: "changed", faces: "named" } : {}))).filter(Boolean),
     }),
   });
   ctx.server.first("/api/gather/decide", (url, body) => {
@@ -114,14 +120,9 @@ function ruleOf(css, selector) {
   return found[1];
 }
 
-/** The corner a rule places its mark in: "top right", "bottom left"... */
-function cornerOf(rule) {
-  const side = (a, b) => (new RegExp(`(^|[\\s;])${a}:`).test(rule) ? a : new RegExp(`(^|[\\s;])${b}:`).test(rule) ? b : "?");
-  return `${side("top", "bottom")} ${side("left", "right")}`;
-}
 
 describe("a candidate's source and details", () => {
-  test("each card shows its source's logo, the source cards', in a corner of its own, and an (i); no native title", async (t) => {
+  test("each card shows its source's logo, the source cards', and an (i); no native title", async (t) => {
     const ctx = await open(t, gathering());
     const logo = (n) => ctx.candidate(n).querySelector(".gather-source .gather-source-logo");
     assert.equal(logo(1).getAttribute("src"), "common/icons/google-photos.svg");
@@ -135,13 +136,44 @@ describe("a candidate's source and details", () => {
     // The Select step's cards draw their logos from the same table (decision-mark.js sourceLogo).
     const sources = fs.readFileSync(path.join(REPO_ROOT, "web", "tagpup", "gathering-sources.js"), "utf8");
     assert.match(sources, /sourceLogo\(source, 'gather-card-logo'\)/);
-    // The corner is one no other mark of a candidate's card takes (a library card's face mark, upper right, is never drawn on one).
-    assert.equal(ctx.candidate(1).querySelector(".thumbnail-face-mark"), null);
+    assert.equal(ctx.candidate(1).querySelector(".thumbnail-face-mark"), null, "a library photo's face mark is never drawn on one");
+    assert.ok(ctx.candidate(1).querySelector(".corner-top-right .gather-source"), "the source in the picture's upper right corner");
+  });
+
+  test("every mark a card carries sits in the corner the one table gives it, laid out from the corner: none over another", async (t) => {
+    const ctx = await open(t, gathering());
+    const { CARD_CORNERS } = ctx.module("card-corners.js");
+    const rankOf = (mark) => CARD_CORNERS.findIndex(([name]) => mark.classList.contains(name));
+    const cards = [...ctx.document.querySelectorAll("#thumbnails-grid .thumbnail-card")];
+    assert.equal(cards.length, 8, "the seven candidates and the folder's photo");
+    for (const card of cards) {
+      const name = card.dataset.candidate ? `candidate ${card.dataset.candidate}` : "the folder's photo";
+      const wrapper = card.querySelector(".thumbnail-img-wrapper");
+      for (const child of wrapper.children) {
+        assert.ok(child.tagName === "IMG" || child.classList.contains("card-corner"), `${name}: ${child.className} placed by itself, in no corner`);
+      }
+      for (const corner of wrapper.querySelectorAll(".card-corner")) {
+        const ranks = [...corner.children].map(rankOf);
+        assert.ok(ranks.every((rank) => rank !== -1 && corner.classList.contains(`corner-${CARD_CORNERS[rank][1]}`)),
+          `${name}: ${corner.className} holds a mark of another corner, or of none`);
+        assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), `${name}: ${corner.className} out of the table's order`);
+      }
+    }
+    const marksIn = (card, corner) => [...card.querySelector(`.corner-${corner}`).children].map((mark) => CARD_CORNERS[rankOf(mark)][0]);
+    assert.deepEqual(marksIn(ctx.candidate(7), "bottom-left"), ["decision-mark", "thumbnail-play-mark"], "a video candidate's play mark beside its decision");
+    assert.deepEqual(marksIn(ctx.candidate(5), "top-left"), ["thumbnail-checkbox-container", "gather-near-mark"], "a stacked one's Near match under its select box");
+    const folderPhoto = ctx.document.querySelector(`#thumbnails-grid [data-id="${FOLDER_PHOTO}"]`);
+    assert.deepEqual(marksIn(folderPhoto, "bottom-left"), ["in-folder-mark", "thumbnail-play-mark"]);
+    assert.deepEqual(marksIn(folderPhoto, "bottom-right"), ["thumbnail-heart", "thumbnail-stale"]);
+    assert.deepEqual(marksIn(folderPhoto, "top-right"), ["thumbnail-face-mark"]);
+    // The stylesheet places the four corners and no mark: a mark's rule says nothing of where it stands.
     const css = fs.readFileSync(path.join(REPO_ROOT, "web", "tagpup", "style.css"), "utf8");
-    const mine = cornerOf(ruleOf(css, ".gather-source"));
-    assert.equal(mine, "top right");
-    for (const other of [".decision-mark", ".thumbnail-play-mark", ".gather-near-mark", ".gather-describe-pencil", ".thumbnail-checkbox-container", ".in-folder-mark"]) {
-      assert.notEqual(cornerOf(ruleOf(css, other)), mine, `${other} shares the source's corner`);
+    for (const [mark] of CARD_CORNERS) {
+      assert.doesNotMatch(ruleOf(css, `.${mark}`), /(^|[\s;])(position|top|bottom|left|right):/, `.${mark} places itself`);
+    }
+    for (const corner of new Set(CARD_CORNERS.map(([, corner]) => corner))) {
+      const [vertical, horizontal] = corner.split("-");
+      assert.match(ruleOf(css, `.corner-${corner}`), new RegExp(`${vertical}: 6px; ${horizontal}: 6px;`));
     }
   });
 

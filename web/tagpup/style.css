@@ -1597,11 +1597,15 @@ button.detail-value.clickable {
     display: block;
 }
 
+/* A card's marks (card-corners.js, the one table of which corner each takes): the four corners of its picture, each laying
+   its marks out from the corner along the picture's side, in the table's order. No mark places itself. */
+.card-corner { position: absolute; z-index: 2; display: flex; gap: 4px; }
+.corner-top-left { top: 6px; left: 6px; flex-direction: column; align-items: flex-start; }
+.corner-top-right { top: 6px; right: 6px; flex-direction: column; align-items: flex-end; }
+.corner-bottom-left { bottom: 6px; left: 6px; flex-direction: column-reverse; align-items: flex-start; }
+.corner-bottom-right { bottom: 6px; right: 6px; flex-direction: column-reverse; align-items: flex-end; }
+
 .thumbnail-checkbox-container {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    z-index: 2;
     background: var(--scrim);
     border-radius: var(--radius);
     padding: 2px;
@@ -1651,27 +1655,19 @@ button.detail-value.clickable {
     background: var(--text-muted);
 }
 
-/* A video's card (grid.js): the AI badge's look, at the other corner. */
+/* A video's card (grid.js). */
 .thumbnail-play-mark {
-    position: absolute;
-    bottom: 8px;
-    left: 8px;
     background-color: var(--accent);
     color: var(--on-accent);
     padding: 2px 6px;
     border-radius: var(--radius);
     font-size: 10px;
     font-weight: bold;
-    z-index: 2;
     pointer-events: none;
 }
 
-/* A library card's heart (favorite.js): at the picture's lower right, shown when hearted and on hover or focus when not. */
+/* A library card's heart (favorite.js): shown when hearted and on hover or focus when not. */
 .thumbnail-heart {
-    position: absolute;
-    bottom: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1706,13 +1702,9 @@ button.detail-value.clickable {
 
 /* A card's face mark (face-mark.js): a small people icon at the picture's upper right when every face is named, dotted when
    one still waits for a name. In place of the "AI" badge, which read as a picture made by AI (owner 2026-12-16). */
-/* A gathering's cards (decision-mark.js): the decision in the picture's lower left corner, a rejected card dimmed, a
-   photo the folder holds already greyed and marked In folder. */
+/* A gathering's cards (decision-mark.js): the decision, a rejected card dimmed, a photo the folder holds already greyed and
+   marked In folder. */
 .decision-mark {
-    position: absolute;
-    bottom: 6px;
-    left: 6px;
-    z-index: 2;
     width: 24px;
     height: 24px;
     padding: 0;
@@ -1730,10 +1722,6 @@ button.detail-value.clickable {
 .thumbnail-card.decided-rejected .thumbnail-img-wrapper img { opacity: 0.4; }
 .thumbnail-card.in-folder .thumbnail-img-wrapper img { filter: grayscale(1); opacity: 0.6; }
 .in-folder-mark {
-    position: absolute;
-    bottom: 6px;
-    left: 6px;
-    z-index: 2;
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     background: var(--scrim);
@@ -1805,10 +1793,6 @@ button.detail-value.clickable {
 /* A candidate's pencil (decision-mark.js), shown on hover or focus, and its title and caption row under the grid
    (gather-describe-row.js). */
 .gather-describe-pencil {
-    position: absolute;
-    bottom: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     padding: 4px;
     border: none;
@@ -1839,14 +1823,9 @@ button.detail-value.clickable {
 .gather-describe-field { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 0.85rem; }
 .gather-describe-note { color: var(--danger); font-size: 0.85rem; }
 .gather-describe-acts { display: flex; gap: 6px; align-self: flex-end; }
-/* A candidate's source (decision-mark.js): its logo and the (i) of its details at the picture's upper right, a corner no other
-   mark of a candidate's card takes (a library card's face mark is never drawn on one), and the details beside the (i), fixed,
-   placed by common/popup-place.js. */
+/* A candidate's source (decision-mark.js): its logo and the (i) of its details, and the details beside the (i), fixed, placed
+   by common/popup-place.js. */
 .gather-source {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -1886,10 +1865,6 @@ button.detail-value.clickable {
 .candidate-info > :first-child { color: var(--text-primary); font-weight: 600; }
 /* A stacked candidate's Near match mark (decision-mark.js) and the compare overlay (gather-compare.js). */
 .gather-near-mark {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    z-index: 2;
     padding: 2px 8px;
     border: none;
     border-radius: var(--radius-pill);
@@ -1919,17 +1894,13 @@ button.detail-value.clickable {
 .gather-compare-one.decision-rejected img { opacity: 0.4; }
 .gather-compare-picture { position: relative; display: flex; justify-content: center; background: var(--bg-primary); min-height: 240px; }
 .gather-compare-picture img { max-width: 100%; max-height: 56vh; object-fit: contain; }
-.gather-compare-picture .decision-mark { top: 10px; right: 10px; bottom: auto; left: auto; width: 32px; height: 32px; pointer-events: none; }
+.gather-compare-picture .decision-mark { position: absolute; z-index: 2; top: 10px; right: 10px; width: 32px; height: 32px; pointer-events: none; }
 .gather-compare-suggested { position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 12px; }
 .gather-compare-name { margin-top: 6px; font-weight: 600; overflow-wrap: anywhere; }
 .gather-compare-field { display: flex; justify-content: space-between; color: var(--accent-text); font-size: 0.85rem; }
 .gather-compare-status { color: var(--text-secondary); font-size: 0.85rem; }
 
 .thumbnail-face-mark {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 2;
     display: flex;
     padding: 3px;
     border-radius: var(--radius-pill);
@@ -3273,9 +3244,6 @@ button.detail-value.clickable {
 
 /* A card whose file is not as the library says, and a photo whose file is gone. */
 .thumbnail-stale {
-    position: absolute;
-    right: 6px;
-    bottom: 6px;
     padding: 1px 6px;
     border-radius: var(--radius);
     background: var(--accent);

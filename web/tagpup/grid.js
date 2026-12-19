@@ -34,6 +34,7 @@ import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { askHearts, cardHeart } from './favorite.js';
 import { markStale } from './stale.js';
+import { placeMark } from './card-corners.js';
 import { captionWithoutTitle } from './common/photo-write.js';
 import {
     applyEditedRecords, libraryCardKey, libraryCount, libraryIdOfPath, libraryIndexOfKey, libraryRecordAt, viewCountSaid
@@ -424,14 +425,15 @@ function buildThumbnailCard(photo) {
         else handleCardSelectionClick(photo.path, chk.checked, card, e.shiftKey);
     });
     chkContainer.appendChild(chk);
-    card.appendChild(chkContainer);
 
+    // Each mark in the corner of the picture card-corners.js gives it: none over another.
     const imgWrapper = document.createElement('div');
     imgWrapper.className = 'thumbnail-img-wrapper';
+    placeMark(imgWrapper, chkContainer);
 
     // Its faces: all named, or one still waiting for a name (face-mark.js).
     const marked = candidate ? null : faceMark(photo.faces, 'thumbnail-face-mark');
-    if (marked) imgWrapper.appendChild(marked);
+    if (marked) placeMark(imgWrapper, marked);
 
     // A video's card says so; its picture is the video's poster, its middle frame (services/thumbnails; media.js plays it).
     if (isVideo(photo)) {
@@ -440,7 +442,7 @@ function buildThumbnailCard(photo) {
         playMark.append(icon('play'));
         playMark.title = 'Video';
         playMark.setAttribute('aria-label', 'Video');
-        imgWrapper.appendChild(playMark);
+        placeMark(imgWrapper, playMark);
     }
 
     // The picture is asked for by the grid, once the card has stayed in view (vgrid.js).
@@ -458,7 +460,7 @@ function buildThumbnailCard(photo) {
     img.addEventListener('error', () => img.classList.add('failed'));
     imgWrapper.appendChild(img);
     // A library card's heart (favorite.js): shown when hearted, else on hover.
-    if (ofLibrary) imgWrapper.appendChild(cardHeart(photo.id));
+    if (ofLibrary) placeMark(imgWrapper, cardHeart(photo.id));
     card.appendChild(imgWrapper);
     if (photo.stale) {
         markStale(card, photo);

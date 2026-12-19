@@ -1,7 +1,7 @@
 /**
  * A gathering's cards in TagPup's grid (docs/plans/gather-redesign.md, V2; DECISIONS 2026-12-18, step 3): a candidate's
  * decision mark in a corner -- kept a green check, rejected a red x and the card dimmed, undecided an empty ring -- and in the
- * upper right corner, which no other mark of a candidate's card takes, its source's logo and the (i) of its details: what
+ * upper right corner, its source's logo and the (i) of its details (each mark in the corner card-corners.js gives it): what
  * candidateSaid says (who sent it, from where, when taken, its size, its decision), in a popover in the page beside it, one at a
  * time, placed by common/popup-place.js (DECISIONS 2026-12-19, "A CANDIDATE'S CARD SHOWS ITS SOURCE AND AN INFO BUTTON"); a
  * photo the folder holds already greyed and marked In folder. The status drawn is the server's (the card's `status`), or the one pressed and not answered yet, marked saving
@@ -9,6 +9,7 @@
  * (gather-describe-row.js), and one in a near-match stack a mark that compares it with its pair (gather-compare.js). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
+import { placeMark } from './card-corners.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
 import { icon } from './common/icons.js';
 import { placeBeside } from './common/popup-place.js';
@@ -168,7 +169,7 @@ function cardButton(className, label, glyph, does) {
 export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe, compare }) {
     if (photo.in_folder) {
         card.classList.add('in-folder');
-        wrapper.appendChild(buildElement('span', { className: 'in-folder-mark', text: 'In folder', title: 'The folder holds this photo already' }));
+        placeMark(wrapper, buildElement('span', { className: 'in-folder-mark', text: 'In folder', title: 'The folder holds this photo already' }));
         return;
     }
     const mark = buildElement('button', { attrs: { type: 'button', tabindex: '-1' } });
@@ -177,14 +178,14 @@ export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, d
         event.stopPropagation();     // a click on the card selects it; the mark's decides
         press();
     });
-    wrapper.appendChild(mark);
+    placeMark(wrapper, mark);
     if (photo.describable) {
-        wrapper.appendChild(cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
+        placeMark(wrapper, cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
     }
     if (photo.stack !== null && photo.stack !== undefined) {
-        wrapper.appendChild(cardButton('gather-near-mark', 'Near match: compare', 'Near match', compare));
+        placeMark(wrapper, cardButton('gather-near-mark', 'Near match: compare', 'Near match', compare));
     }
-    wrapper.appendChild(sourceMark(photo, takenSaid));
+    placeMark(wrapper, sourceMark(photo, takenSaid));
 }
 
 /** A candidate card on screen drawn again as `wanted` (or its server status): a press, or its answer, landed. */
