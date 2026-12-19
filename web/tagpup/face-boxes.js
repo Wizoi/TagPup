@@ -38,6 +38,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { boxInContainedImage, onImageZoomChange, onImageZoomDismiss, zoomLayer, zoomedPicture } from './common/image-zoom.js';
 import { samePath } from './common/paths.js';
 import { attachPersonFaces, forgetPersonFaces, hidePersonFaces } from './common/person-faces.js';
+import { placeBeside } from './common/popup-place.js';
 import { forgetFacesOfPhoto } from './selection-faces.js';
 import { choosePerson } from './common/person-choice.js';
 import {
@@ -50,9 +51,8 @@ import { ON, offered } from './verbs.js';
 import { setStatus } from './status.js';
 import { fetchKnownTagsAndPeople, namesAPerson } from './tags.js';
 
-/** How many suggestions the panel lists, and the room it keeps from the window's edge. */
+/** How many suggestions the panel lists. */
 const FACE_SUGGESTIONS = 5;
-const FACE_PANEL_MARGIN = 8;
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -380,22 +380,13 @@ function facePanel(face) {
     return panel;
 }
 
-/** Where the panel sits: beside its box, below it, or above where the window ends; never off the window. */
+/** Where the panel sits: beside its box, below it or above it, never off the window (popup-place.js); it follows its box
+ * as the page scrolls, and each drawing of the boxes places the new panel by the new box. */
 function placeFacePanel() {
     const panel = panelElement();
     const open = state.faceBoxes.open;
-    if (!panel || open === null) return;
-    const anchor = boxButton(open);
-    if (!anchor) return;
-    const near = anchor.getBoundingClientRect();
-    const size = panel.getBoundingClientRect();
-    const room = { width: window.innerWidth, height: window.innerHeight };
-    let top = near.bottom + 6;
-    if (top + size.height > room.height - FACE_PANEL_MARGIN) top = near.top - 6 - size.height;
-    top = Math.max(FACE_PANEL_MARGIN, Math.min(top, room.height - size.height - FACE_PANEL_MARGIN));
-    const left = Math.max(FACE_PANEL_MARGIN, Math.min(near.left, room.width - size.width - FACE_PANEL_MARGIN));
-    panel.style.top = `${top}px`;
-    panel.style.left = `${left}px`;
+    const anchor = panel && open !== null ? boxButton(open) : null;
+    if (anchor) placeBeside(panel, anchor);
 }
 
 // ---- Who it looks like ---------------------------------------------------------------------
@@ -773,8 +764,6 @@ export function wireFaceBoxes() {
     mainImage.addEventListener('load', redrawFaceBoxes);
     window.addEventListener('resize', redrawFaceBoxes);
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(redrawFaceBoxes).observe(mainImage);
-    // The panel keeps to its box when the page scrolls under it.
-    document.addEventListener('scroll', placeFacePanel, true);
     // Escape closes the panel, wherever the focus is, unless something above it took the key.
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || state.faceBoxes.open === null) return;

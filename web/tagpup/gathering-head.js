@@ -17,6 +17,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { askOwner } from './common/dialog.js';
+import { placeBeside } from './common/popup-place.js';
 import { READ_MOST, decideCandidates, decisionsSent } from './common/gather-decide.js';
 import { browserZone, datesSaid, dayWindow, wallOf } from './common/gather-dates.js';
 import { state } from './state.js';
@@ -259,6 +260,7 @@ export function wireGatheringHead() {
         event.stopPropagation();
         const opening = gatherMenu.classList.contains('hidden');
         gatherMenu.classList.toggle('hidden', !opening);
+        if (opening) placeBeside(gatherMenu, btnGatherMenu);
         btnGatherMenu.setAttribute('aria-expanded', String(opening));
     });
     gatherMenu.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });

@@ -6,7 +6,9 @@
 // the menu names (`prepare`); in it, ArrowDown and ArrowUp move through its items (Home, End), Enter and Space choose, Escape
 // closes it and gives the focus back to the button, Tab closes it. A click or the focus anywhere else closes it, and so does the
 // view changing under it (`follow`): it is drawn for one view. The page steps through photos on the arrow keys: the button and the
-// menu keep them (`data-own-keys`). `held` is the menu's part of the page's state, { open, token }.
+// menu keep them (`data-own-keys`). `held` is the menu's part of the page's state, { open, token }. Where it opens is
+// web/common/popup-place.js's: under its button, lined up with the button's right edge where that fits.
+import { placeBeside } from './common/popup-place.js';
 
 /**
  * A radio menu on `button`. `prepare(up)` is asked as it opens (`up`: ArrowUp opened it): { token, target } -- the view it is
@@ -39,6 +41,7 @@ export function radioMenu({ button, menu, held, prepare, choose }) {
         if (!held.open) {
             held.open = true;
             menu.classList.remove('hidden');
+            placeBeside(menu, button, { align: 'end' });
             button.setAttribute('aria-expanded', 'true');
             document.addEventListener('mousedown', onOutside, true);
             document.addEventListener('focusin', onOutside, true);

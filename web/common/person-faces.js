@@ -25,16 +25,13 @@
 import { api } from './api.js';
 import { buildElement } from './dom.js';
 import { personTitle } from './vocabulary.js';
+import { placeBeside } from './popup-place.js';
 
 /** How long the pointer rests on a button before the popup shows. */
 export const DELAY_MS = 120;
 
 /** How long the faces asked for are kept before the next hover asks again. */
 export const MAX_AGE_MS = 15000;
-
-/** The room between the button and the popup, and the popup's margin from the window's edge. */
-const POPUP_GAP = 6;
-const POPUP_MARGIN = 4;
 
 const POPUP_ID = 'person-faces-popup';
 
@@ -87,19 +84,6 @@ function popupBox() {
     return hovering.popup;
 }
 
-function placePopup(button) {
-    const popup = hovering.popup;
-    const anchor = button.getBoundingClientRect();
-    const size = popup.getBoundingClientRect();
-    const room = { width: window.innerWidth, height: window.innerHeight };
-    let top = anchor.bottom + POPUP_GAP;
-    if (top + size.height > room.height - POPUP_MARGIN) top = anchor.top - POPUP_GAP - size.height;   // above, near the bottom edge
-    top = Math.max(POPUP_MARGIN, Math.min(top, room.height - size.height - POPUP_MARGIN));
-    const left = Math.max(POPUP_MARGIN, Math.min(anchor.left, room.width - size.width - POPUP_MARGIN));
-    popup.style.top = `${top}px`;
-    popup.style.left = `${left}px`;
-}
-
 function popupContent(subject, ids) {
     const heading = buildElement('div', { className: 'person-faces-name', text: subject.name, title: subject.title });
     if (ids === null) {
@@ -123,7 +107,7 @@ function showPopup(button, subject, token, ids) {
     hovering.shownFor = button;
     hovering.describedBefore = button.getAttribute('aria-describedby');
     button.setAttribute('aria-describedby', POPUP_ID);
-    placePopup(button);
+    placeBeside(popup, button);
     // A list drawn again under the pointer takes its buttons away without a leave.
     hovering.watch = window.setInterval(() => { if (!button.isConnected) hidePopup(); }, 250);
 }
