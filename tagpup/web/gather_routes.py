@@ -183,6 +183,7 @@ def gather_import_approved():
         body = _body()
         gathering_id = _int(body.get("id"))
         candidates, folder = _ids(body.get("candidates")), body.get("folder")
+        gatherings.require_open(library, _data(), gathering_id)   # an ended one is said so, before any name is scanned
         if "new_folder" in body:
             new = gatherings.new_folder(library, _data(), gathering_id, folder, body.get("new_folder"), candidates)
             made = {"new_folder": new.details["folder"]} if "folder" in new.details else {}

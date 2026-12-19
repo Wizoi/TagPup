@@ -273,6 +273,13 @@ def open_row(conn, library, gathering_id):
     return row
 
 
+def require_open(library, data_folder, gathering_id):
+    """Nothing, for a gathering of `library` not ended; NotFound for one not there, Refused saying how an ended one
+    ended (open_row). Save asks it first: a tab opened before a Cancel is told so, not shown each kept photo as settled."""
+    if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
+        raise NotFound(NO_SUCH)
+
+
 def one(library, data_folder, gathering_id):
     """The shown dict of the gathering with its `contributors` and `added` sources."""
     gather_path = gather.file_in(data_folder)

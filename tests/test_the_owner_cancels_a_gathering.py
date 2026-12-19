@@ -26,6 +26,7 @@ from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
+from tagpup.store import gather_imports
 from tagpup.store import gather_review as review  # noqa: E402
 
 
@@ -194,6 +195,39 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
         self.assertEqual((2, 0), (cancelled[0]["files"], saved["changed"]), (cancelled, saved))
         self.assertEqual([], os.listdir(self.folder), "nothing placed from a file the cancel let go")
         self.assertIsNone(self.rows("SELECT import_name FROM candidates WHERE id = ?", kept)[0][0])
+
+    def test_a_cancel_landing_before_a_save_that_shares_its_bytes_with_an_open_gathering_places_nothing(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        # one photo sent to two gatherings: the other, open one holds the same bytes, so the Cancel keeps the held file
+        other = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                          window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        sha, held_name, size = self.rows("SELECT sha256, held_name, size FROM candidates WHERE id = ?", kept)[0]
+        gather.write(self.gather_path, lambda conn: gather_imports.add_received(
+            conn, other, 1, "drop", held_name, sha, size, "photo", "IMG_0000.jpg", "IMG_0000.jpg", "2026-11-22T10:00:00Z"))
+        real, cancelled = gather_import._free_name, []
+
+        def cancel_first(*args, **kwargs):   # Cancel lands after the save read its kept ones, before it names one
+            cancelled.append(self.cancel())
+            return real(*args, **kwargs)
+        with mock.patch.object(gather_import, "_free_name", cancel_first):
+            saved = self.save()
+        self.assertEqual(1, cancelled[0]["files"], "the other gathering's candidate keeps the shared held file")
+        self.assertIn(held_name, self.held())
+        self.assertEqual(0, saved["changed"], saved)
+        self.assertEqual([], os.listdir(self.folder), "nothing copied from a cancelled gathering's candidate")
+        self.assertEqual([("approved", None, None)],
+                         self.rows("SELECT status, imported_photo_id, import_name FROM candidates WHERE id = ?", kept))
+
+    def test_a_save_pressed_in_a_tab_opened_before_the_cancel_is_told_it_was_cancelled(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.cancel()
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            told = self.post("import", 400, id=self.gathering, folder=self.folder)
+        self.assertEqual(gatherings.CANCELLED, told["error"])
+        self.assertNotIn("skipped", told, "no kept photo shown as settled")
+        self.assertEqual([], os.listdir(self.folder))
 
 
 class AnUpdateMidCancel(ABackfillCancelled):
