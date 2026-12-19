@@ -12,6 +12,7 @@
 import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
 import { isIdSelected, selectionCount } from './selected.js';
+import { isCandidate } from './gathering-view.js';
 import { albumsShown } from './common/features.js';
 import {
     btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherChips, gatherDecideRow, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
@@ -59,7 +60,7 @@ const oneFolder = () => {
     return refused ? [OFF, () => refused] : ON;
 };
 /** Keep, Reject and Undo in a gathering: while a candidate (its id negated) is selected (docs/plans/gather-redesign.md, V2). */
-const candidatesSelected = () => (state.library.ids.some(id => id < 0 && isIdSelected(id)) ? ON : ABSENT);
+const candidatesSelected = () => (state.library.ids.some(id => isCandidate(id) && isIdSelected(id)) ? ON : ABSENT);
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
  * Time shift in a view: the selection's photos, by the cameras the tally lists (Decided 8: the server narrows to the camera
