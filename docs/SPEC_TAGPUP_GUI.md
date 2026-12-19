@@ -233,10 +233,15 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
   the owner browses to the gathering's days there, Google's search taking no range; then `/api/gather/fetch` asked for each
   account pressed every `poll_after` seconds while its source waits, never with `again`, an account let go of once its
   source is done or two asks after its window closed with nothing picked, stopping 30 minutes on; the last card's **Connect
-  another Google account**, an admin's, opens Settings, Connected accounts in a window named `tagpup-connect`); **OneDrive** (`gathering-sources.js`: **Look in OneDrive**,
-  `/api/gather/sources/add` by the dates; a source not fetched yet asks `/api/gather/sources/count` once for its window,
-  **Found N in the dates**, a failure said with Bring in still offered; **Bring in** `/api/gather/fetch` for that source; a
-  done one's **Look again** sends `"again": true`); **Guest drop link** (`gathering-drop.js`: the gathering's link from
+  another Google account**, an admin's, opens Settings, Connected accounts in a window named `tagpup-connect`); **OneDrive**, one card per Microsoft
+  connection naming its account and the one folder it scans (DECISIONS 2026-12-19; `gathering-onedrive.js`): one verb,
+  **Bring in new photos** (`/api/gather/fetch` with `"again": true`: only what is new comes, every decision kept); a
+  connection whose folder is still to choose offers it once, **Use Camera Roll** or **Choose another folder...**
+  (`/api/gather/onedrive/folders`) and **Use this folder** (`/api/gather/onedrive/choose`); a source of a folder the
+  connection no longer scans (`past`) shows its result under the card, no verb; one to sign in again offers **Sign in
+  again**; the last card's **Connect a OneDrive account** connects another (a second folder), back on this page, where
+  the callback's sentence (`connected=`, `service=`) is said on Select once and taken out of the address (Select shown);
+  a Google account's ask for its picks refused is said on its own card; **Guest drop link** (`gathering-drop.js`: the gathering's link from
   `/api/drop`, open until, late or closed and who sent what; a link made here (`/api/drop/make`, open 1, 3, 7, 14 or 30
   days, 7 first) shows its address, passcode, **Copy link** and **Show QR** while the link listed has the make's
   `closes_at` (with no public name: the path and the make's `note`, no QR); **Close link** asks, then `/api/drop/close`). The summary: gathered, new, and those
