@@ -46,7 +46,7 @@ function forgetFor(id) {
     const sel = state.gatherSelect;
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
-    Object.assign(sel, { for: id, step: '', finishSaid: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
+    Object.assign(sel, { for: id, step: '', finishSaid: '', before: null, out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
         refused: new Map(), back: null, drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
@@ -106,6 +106,10 @@ export function drawSelect() {
     marked(btnGatherStepSelect, finished || (open && selectDone(g)), '2');
     marked(btnGatherStepApprove, finished || (open && !count(g, 'approved') && count(g, 'imported') > 0), '3');
     marked(btnGatherStepFinish, finished, '4');
+    if (sel.step === 'finish' && state.library && state.library.show !== 'saved') {   // its grid left Saved: Back, Showing
+        sel.step = 'approve';
+        sel.before = null;
+    }
     if (!open) {
         gatherSelect.classList.add('hidden');
         btnGatherStepName.setAttribute('aria-current', String(naming));
@@ -134,11 +138,26 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The grid of a step: step 4's the gathering's Saved, Approve's every one again after it; the others keep the Show chosen. */
+/**
+ * The grid of a step: step 4's the gathering's Saved, the Show and Set aside held before it given back on leaving it (Approve's
+ * every one when it opened on Saved); the others keep the Show chosen. The address is replaced, never pushed: a step is no place
+ * for Back to return to, and a grid that leaves Saved any other way (Back, the Showing menu) takes the step to Approve (drawSelect).
+ */
 function gridOf(step) {
     const lib = state.library;
-    const show = step === 'finish' ? 'saved' : step === 'approve' && lib.show === 'saved' ? 'all' : lib.show;
-    if (show !== lib.show) upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, show, aside: '' });
+    const sel = state.gatherSelect;
+    let want = null;
+    if (step === 'finish') {
+        if (lib.show !== 'saved') sel.before = { show: lib.show || 'all', aside: lib.aside || '' };
+        want = { show: 'saved', aside: '' };
+    } else if (lib.show === 'saved' && (sel.before || step === 'approve')) {
+        want = sel.before || { show: 'all', aside: '' };
+        sel.before = null;
+    }
+    if (want && (want.show !== lib.show || want.aside !== (lib.aside || ''))) {
+        upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, ...want },
+            { history: 'replace' });
+    }
 }
 
 /** The owner's step: Name (the strip's: what the gathering was named with), Select (the strip's Select; the

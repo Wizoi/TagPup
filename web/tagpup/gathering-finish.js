@@ -58,7 +58,7 @@ export function drawFinish(g, toApprove) {
     const undecided = count(g, 'pending');
     const line = (text, className = 'gather-card-text') => buildElement('p', { className, text });
     const where = g.folder_name ? ` to “${g.folder_name}”` : ' into folders';
-    const parts = [line(saved ? `${saved.toLocaleString()} saved${where}: the grid shows them.` : 'Nothing saved yet.')];
+    const parts = [line(saved ? `${saved.toLocaleString()} saved${where}: the grid shows those the library has.` : 'Nothing saved yet.')];
     if (!g.open) {
         replaceContent(gatherFinish, line(g.cancelled_at ? 'Cancelled.' : 'Finished: nothing more is saved into it.'), ...parts);
         return;

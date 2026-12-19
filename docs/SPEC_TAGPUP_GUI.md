@@ -226,8 +226,9 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
 - **A gathering's steps** *(docs/plans/gather-redesign.md, V3)*: under the head (`web/tagpup/gathering-select.js`), the
   strip **Name** (done), **Select**, **Approve** (done once it has saved and no kept one waits), **Finish** (step 4,
   `web/tagpup/gathering-finish.js`, DECISIONS 2026-12-19: pressable at any time, never jumped to, done once finished; it
-  shows the count saved, the grid then showing the gathering's Saved (`show=saved`), the kept ones not saved, **N undecided
-  will be let go** with **Back to Approve**, and while its guest link is open **Finishing closes the guest link (N uploads
+  shows the count saved, the grid then showing the gathering's Saved (`show=saved`: those the library still has), the
+  kept ones not saved, **N undecided will be let go** with **Back to Approve** (the Show held before step 4 given back;
+  a step's grid replaces the address, no place for Back, and a grid leaving Saved, by Back or Showing, shows Approve), and while its guest link is open **Finishing closes the guest link (N uploads
   so far)**, every count `/api/gather/one`'s; its one button **Save N and finish** while kept ones wait, else **Finish**,
   sends `/api/gather/finish` once, the server saving first and finishing only when every one was placed; a Save refused or
   cut short leaves it open, why said, the button staying; a finished gathering shows the step read-only, its other steps

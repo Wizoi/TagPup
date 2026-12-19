@@ -5,7 +5,9 @@
  * undecided let go with a way back to Approve, and the open guest link's uploads, every count GET /api/gather/one's. Save 2
  * and finish pressed fast sends one finish; finished, the step shows done and read-only. A finish whose Save the share cut
  * short (the real route's reply) leaves it open, the count read again and the button still there, why said. Nothing kept
- * is a plain Finish. A finished gathering opened by its address offers no press. Every name is fictional.
+ * is a plain Finish. Back to Approve gives back the Show held before step 4; a step's grid replaces the address, and the
+ * browser's Back from step 4 shows Approve, never step 4 over every one. A finished gathering opened by its address offers no
+ * press. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -112,6 +114,28 @@ describe("finishing a gathering at its step 4", () => {
     click(ctx.window, ctx.step4().querySelector("button"));
     await ctx.settle(200);
     assert.ok(ctx.step4().classList.contains("hidden"));
+    assert.equal(ctx.el("btn-gather-step-approve").getAttribute("aria-current"), "true");
+  });
+
+  test("Back to Approve gives back the Show held before step 4; Back in the browser leaves step 4 too", async (t) => {
+    const ctx = await open(t, gathering({ imported: 3, approved: 1, pending: 2 }));
+    click(ctx.window, ctx.document.querySelector('#gather-showing-menu [data-show="kept"]'));
+    await ctx.settle(200);
+    assert.match(ctx.window.location.search, /show=kept/);
+    const places = ctx.window.history.length;
+    await ctx.press("btn-gather-step-finish");
+    assert.match(ctx.window.location.search, /show=saved/);
+    assert.equal(ctx.window.history.length, places, "a step's grid replaces the address: no place for Back");
+    click(ctx.window, ctx.step4().querySelector("button"));
+    await ctx.settle(200);
+    assert.match(ctx.window.location.search, /show=kept/, "the Show held before step 4, not every one");
+    assert.equal(ctx.window.history.length, places);
+    assert.equal(ctx.el("btn-gather-step-approve").getAttribute("aria-current"), "true");
+    await ctx.press("btn-gather-step-finish");
+    ctx.window.history.back();
+    await ctx.settle(300);
+    assert.doesNotMatch(ctx.window.location.search, /show=/, "Back returns to the place before Showing Kept");
+    assert.ok(ctx.step4().classList.contains("hidden"), "step 4 is not drawn over the grid of every one");
     assert.equal(ctx.el("btn-gather-step-approve").getAttribute("aria-current"), "true");
   });
 
