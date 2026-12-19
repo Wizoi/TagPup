@@ -35,7 +35,8 @@ from tagpup.files import images  # noqa: E402
 from tagpup.services import gather_duplicates as duplicates  # noqa: E402
 from tagpup.services import gather_import  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.store import db, gather, gather_imports  # noqa: E402
+from tagpup.store import db, gather, gather_imports, gather_review  # noqa: E402
+from tagpup.store import gather_duplicates as gather_duplicates_store  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
 LIBRARY = "photo_index.db"
@@ -401,12 +402,18 @@ class TwoShotsASecondApart(Gathering):
         self.assertEqual((duplicates.NEW, (None, (), 0, ())), (verdict.kind, tuple(resolved)))
         self.assertEqual([gather.PENDING, gather.PENDING], [self.candidate(n)[0] for n in (first_id, second_id)])
 
-    def test_one_picture_taken_three_seconds_apart_is_not_a_near_match(self):
+    def test_a_burst_frame_a_few_seconds_apart_is_a_near_match_and_one_far_apart_is_not(self):
         scene = a_scene(9)
-        self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
-        _, verdict, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50),
-                                    taken_at="2026-11-22T20:04:08Z")
-        self.assertEqual(duplicates.NEW, verdict.kind)
+        first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
+        for name, taken_at, kind in (("selfie.jpg", "2026-11-22T20:04:08Z", duplicates.NEAR),   # the 2.35 s pair, seconds kept
+                                     ("burst.jpg", "2026-11-22T20:04:10Z", duplicates.NEAR),
+                                     ("later.jpg", "2026-11-22T20:04:30Z", duplicates.NEW)):
+            with self.subTest(name):
+                _, verdict, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, name, (4 * (150 + ord(name[0])), 3 * (150 + ord(name[0]))), 50),
+                                            taken_at=taken_at)
+                self.assertEqual(kind, verdict.kind)
+                if kind == duplicates.NEAR:
+                    self.assertIn(first_id, verdict.candidates, "shown as a pair with the first, neither hidden")
 
 
 class TheSameItemPickedAgainLater(Gathering):
@@ -429,6 +436,34 @@ class TheSameItemPickedAgainLater(Gathering):
         with self.assertRaises(sqlite3.IntegrityError):   # what fetching it again would meet
             self.arrive(marisol, self.held(a_scene(10), "pick2.jpg"), source="google_picker", remote_id="media-7",
                         account_id=3)
+
+    def test_a_finished_gatherings_rejected_item_is_fetched_again_but_an_open_ones_and_an_imported_ones_are_not(self):
+        marisol = self.sender("Marisol Venn", "google_picker")
+        ids = {name: self.arrive(marisol, self.held(a_scene(20 + n), name + ".jpg"), source="google_picker",
+                                 remote_id=name, account_id=3, taken_at="2026-11-22T20:%02d:05Z" % (10 + n * 5))[0]
+               for n, name in enumerate(("rejected", "pending", "imported", "inlibrary"))}
+
+        def seen(name):
+            return gather.read(self.path, lambda cur: duplicates.seen(cur, LIBRARY, "google_picker", 3, name))
+
+        def change(work):
+            return gather.write(self.path, work)
+        change(lambda conn: gather.set_status(conn, ids["rejected"], gather.REJECTED))
+        change(lambda conn: gather.set_status(conn, ids["imported"], gather.IMPORTED, by_import=True))
+        change(lambda conn: gather_duplicates_store.mark_in_library(conn, ids["inlibrary"], 7))
+        self.assertEqual([ids["rejected"], ids["pending"], ids["imported"], ids["inlibrary"]], [seen(n) for n in ids],
+                         "the gathering is open: it holds all four")
+        self.assertTrue(change(lambda conn: gather_review.finish(conn, self.gathering, AT)))
+        self.assertEqual([None, None, ids["imported"], ids["inlibrary"]], [seen(n) for n in ids],
+                         "finished: the rejected and the pending are let go, the imported and the library's copy are not")
+        new = change(lambda conn: gather.add_gathering(
+            conn, LIBRARY, "@Pictures/2026/2026-11-23 Brunch", "2026-11-23T14:00:00Z", "2026-11-23T20:00:00Z",
+            "America/Toronto", ("google_picker",), ADMIN, AT))
+        again = self.arrive(marisol, self.held(a_scene(20), "again.jpg"), source="google_picker", remote_id="rejected",
+                            account_id=3, gathering=new)[0]
+        self.assertEqual(again, seen("rejected"), "fetched into the new gathering, which holds it now")
+        self.assertEqual(gather.PENDING, self.candidate(again)[0], "a new candidate, not a duplicate of the let-go one")
+        self.assertEqual(ids["imported"], seen("imported"), "an imported item is never fetched again")
 
 
 class TwoArrivalsAtOnce(Gathering):
