@@ -129,9 +129,14 @@ export function syntheticDates(thisYear = new Date().getFullYear()) {
   return { years: years.sort((a, b) => a.year - b.year), undated: 1180 };
 }
 
+/** A card as the server answers it: a library photo's, or for a negative id a gathering's candidate's, with what
+ * services.library_view.gathering_cards gives every one (its candidate id, source, sender and status). */
 export const cardOf = (id, extra = {}) => ({
   id, name: `IMG_${id}.jpg`, path: `D:\\Library\\2020\\Event 01\\IMG_${id}.jpg`, taken: "2020:01:01 10:00:00",
-  thumb: `/api/photo-thumb?id=${id}&v=1600000000.0`, ...extra,
+  thumb: `/api/photo-thumb?id=${id}&v=1600000000.0`,
+  ...(id < 0 ? { candidate: -id, path: "", source: "onedrive", contributor: "orla.ironside@example.com", status: "pending",
+    stack: null, out_of_window: false, in_folder: false } : {}),
+  ...extra,
 });
 export const recordOf = (id, extra = {}) => photoRecord({
   id, filename: `IMG_${id}.jpg`, path: `D:\\Library\\2020\\Event 01\\IMG_${id}.jpg`, tags: ["Trips/Coast"], people: [],
@@ -212,7 +217,9 @@ export async function loadViewPage(t, {
     const asked = decodeURIComponent((url.match(/ids=([^&]+)/) || [])[1] || "").split(",").map(Number);
     ctx.cardsAsked.push(asked);
     if (onCards) return onCards(asked, url);
-    return { cards: asked.map((id) => cardOf(id, cardExtra ? cardExtra(id) : {})) };
+    // A gathering's view: a library photo's card is the folder's, in_folder (services.library_view.gathering_cards).
+    const ofGathering = url.includes("kind=gathering");
+    return { cards: asked.map((id) => cardOf(id, { ...(ofGathering && id > 0 ? { in_folder: true } : {}), ...(cardExtra ? cardExtra(id) : {}) })) };
   }));
   server.on("/api/library/photo", (url) => {
     const id = Number((url.match(/id=(\d+)/) || [])[1]);

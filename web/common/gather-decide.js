@@ -26,10 +26,16 @@ import { api, failureSaid } from './api.js';
 export const READ_MOST = 1000;
 
 /**
- * Each source of a gathering's candidates as the owner reads it, the one set of words: a candidate's card in TagPup's grid
- * (decision-mark.js), its compare overlay (gather-compare.js) and on the phone (mobile-review.js).
+ * Each source of a gathering's candidates, the one table of them: its `name` as the owner reads it -- a candidate's card in
+ * TagPup's grid and its details (decision-mark.js), its compare overlay (gather-compare.js) and on the phone (mobile-review.js)
+ * -- and its `logo`, the one its Select step's card and its candidates' cards show (decision-mark.js sourceLogo): its
+ * service's image under common/icons/; the drop link, no service's, has none (sourceLogo draws the sprite's link icon).
  */
-export const SOURCE_SAID = Object.freeze({ drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive' });
+export const SOURCE_SAID = Object.freeze({
+    drop: Object.freeze({ name: 'the drop link', logo: null }),
+    google_picker: Object.freeze({ name: 'Google Photos', logo: 'google-photos.svg' }),
+    onedrive: Object.freeze({ name: 'OneDrive', logo: 'onedrive.svg' }),
+});
 
 const DECIDED_WORDS = Object.freeze({ approved: 'approved', rejected: 'rejected', pending: 'back to pending' });
 

@@ -412,6 +412,12 @@ SCENARIOS = {
             "the details panel, under their buttons; the window narrowed or the grid scrolled while one is open, it "
             "follows; the two opened and closed fast, the open one beside its own button; a library view's Sort by and "
             "Actions open as they did."),
+    "V70": ("views", "The owner reads where a gathering's candidate came from on its card in the TagPup grid: its source's "
+            "logo (Google Photos, OneDrive, the guest link) in a corner of its own and an (i) opening its details in the "
+            "page (who sent it, from where, taken, size, decision), whole on screen by the window's edge and at a phone's "
+            "width; presses fast on several cards' (i) leave one open, the same (i), a press outside or Escape closes it, "
+            "never opening or deciding the candidate; K, X and U while it is open decide nothing and close it; a card drawn "
+            "again keeps it, the view left takes it away."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -841,6 +847,7 @@ _SCENARIO_FILES = {
     "V67": "scenario-picking-from-two-google-accounts",
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
     "V69": "scenario-a-menu-stays-on-screen",
+    "V70": "scenario-a-candidates-source-and-details",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

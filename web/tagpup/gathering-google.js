@@ -212,7 +212,7 @@ function accountCard(g, account, source, parts, more) {
         }
     }
     body.push(...more);
-    const card = sourceCard('google', 'google-photos.svg', 'Google Photos', googleLine(source), body, Boolean(source && source.state === 'done'));
+    const card = sourceCard('google', 'google_picker', 'Google Photos', googleLine(source), body, Boolean(source && source.state === 'done'));
     const id = account ? account.id : source && source.account_id;
     if (id) card.dataset.account = String(id);
     if (account) card.setAttribute('aria-label', `Google Photos, ${accountSaid(account)}`);

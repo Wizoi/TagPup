@@ -1,7 +1,7 @@
 /**
  * Owner scenario: approving a gathering in TagPup's own grid (docs/plans/gather-redesign.md, V2; DECISIONS 2026-12-18, step
  * 3). `?view=gathering&value=3` opens gathering 3's view: each candidate card carries its decision mark (kept a check,
- * rejected an x and dimmed, undecided a ring) and says on hover who sent it, from where, when and its size; the folder's own
+ * rejected an x and dimmed, undecided a ring) and its (i) says who sent it, from where, when and its size (V70); the folder's own
  * photos are greyed and marked In folder; Showing is in the strip above the photos, and Sort by offers Date Taken alone.
  * A candidate is no photo of the library: its card has no path, no heart, no face mark, asks no /api/photo-file, and opened
  * it is its own picture shown large in the library's zoom, never a tab (DECISIONS 2026-12-19), a video's clip playing over
@@ -78,6 +78,8 @@ async function open(t, g, search = "?view=gathering&value=3") {
   ctx.candidate = (n) => ctx.document.querySelector(`#thumbnails-grid [data-candidate="${n}"]`);
   ctx.mark = (n) => ctx.candidate(n).querySelector(".decision-mark");
   ctx.statusLine = () => ctx.document.getElementById("status-text").textContent;
+  // A candidate's details, its (i)'s popover (decision-mark.js), a line each.
+  ctx.detailsSaid = () => [...ctx.document.getElementById("candidate-info").children].map((line) => line.textContent).join("\n");
   ctx.decideRow = () => ctx.document.getElementById("gather-decide-row");
   ctx.answerOne = async () => { const next = g.waiting.shift(); if (next) next(); await ctx.settle(60); };
   // What the library's zoom shows (common/image-zoom.js), or null while it is put away.
@@ -102,8 +104,10 @@ describe("approving a gathering in its own grid", () => {
     assert.equal(card.getAttribute("data-path"), null);
     assert.equal(card.getAttribute("data-id"), null);
     assert.equal(card.querySelector(".thumbnail-heart"), null);
-    assert.match(card.querySelector(".thumbnail-img-wrapper").title, /Sent by Rowan Ashdown from Google Photos/);
-    assert.match(card.querySelector(".thumbnail-img-wrapper").title, /4032 x 3024/);
+    click(ctx.window, card.querySelector(".gather-info"));
+    assert.match(ctx.detailsSaid(), /Sent by Rowan Ashdown from Google Photos/);
+    assert.match(ctx.detailsSaid(), /4032 x 3024/);
+    click(ctx.window, card.querySelector(".gather-info"));
     const inFolder = ctx.cardById(101);
     assert.ok(inFolder.classList.contains("in-folder") && inFolder.querySelector(".in-folder-mark"), "the folder's own photo: In folder");
     assert.ok(!ctx.document.getElementById("gather-strip").classList.contains("hidden"));
@@ -163,7 +167,9 @@ describe("approving a gathering in its own grid", () => {
     const ctx = await open(t, g);
     assert.ok(ctx.mark(5).classList.contains("decision-duplicate"));
     assert.equal(ctx.mark(5).title, "Already in the library: click to change");
-    assert.match(ctx.candidate(5).querySelector(".thumbnail-img-wrapper").title, /Already in the library$/);
+    click(ctx.window, ctx.candidate(5).querySelector(".gather-info"));
+    assert.match(ctx.detailsSaid(), /Already in the library$/);
+    click(ctx.window, ctx.candidate(5).querySelector(".gather-info"));
     click(ctx.window, ctx.mark(5));
     await ctx.settle(300);
     assert.deepEqual(g.decided.map((body) => [body.candidates, body.status]), [[[5], "approved"]]);
@@ -176,7 +182,9 @@ describe("approving a gathering in its own grid", () => {
     const ctx = await open(t, g);
     assert.ok(ctx.mark(5).classList.contains("decision-imported"));
     assert.equal(ctx.mark(5).title, "Imported: click to change");
-    assert.match(ctx.candidate(5).querySelector(".thumbnail-img-wrapper").title, /Imported$/);
+    click(ctx.window, ctx.candidate(5).querySelector(".gather-info"));
+    assert.match(ctx.detailsSaid(), /Imported$/);
+    click(ctx.window, ctx.candidate(5).querySelector(".gather-info"));
     click(ctx.window, ctx.mark(5));
     await ctx.settle(300);
     assert.deepEqual(g.decided, [], "an imported card is settled: nothing asked of the server");
