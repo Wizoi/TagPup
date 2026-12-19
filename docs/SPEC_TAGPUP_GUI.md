@@ -225,11 +225,15 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
 - **A gathering's steps** *(docs/plans/gather-redesign.md, V3)*: under the head (`web/tagpup/gathering-select.js`), the
   strip **Name the folder** (done), **Select photos**, **Approve**, and **+ Add more** beside Save. **Select** shows first for
   an open gathering with no candidates, staying while the first ones come in, and on + Add more or the strip's Select (which
-  read the guest link again, and the accounts after a failed read); Approve or **Next: approve N** goes back to the grid. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**
-  (`gathering-google.js`: `/api/gather/google/session`, its `picker_uri` at `/autoclose` in one window named
-  `tagpup-google-picker`; the owner browses to the gathering's days there, Google's search taking no range; then
-  `/api/gather/fetch` asked every `poll_after` seconds while it waits, never with `again`, stopping 30 minutes on or two asks
-  after the window closed with nothing picked); **OneDrive** (`gathering-sources.js`: **Look in OneDrive**,
+  read the guest link again, and the accounts after a failed read; the page given the focus back reads the accounts again);
+  Approve or **Next: approve N** goes back to the grid. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**,
+  one card per connected Google account naming it (DECISIONS 2026-12-19), each with the line of its own source, and one per
+  source whose account is no longer connected, its result with no verb (`gathering-google.js`: `/api/gather/google/session`
+  for the card's account, its `picker_uri` at `/autoclose` in that account's window, named `tagpup-google-picker-<account>`;
+  the owner browses to the gathering's days there, Google's search taking no range; then `/api/gather/fetch` asked for each
+  account pressed every `poll_after` seconds while its source waits, never with `again`, an account let go of once its
+  source is done or two asks after its window closed with nothing picked, stopping 30 minutes on; the last card's **Connect
+  another Google account**, an admin's, opens Settings, Connected accounts in a window named `tagpup-connect`); **OneDrive** (`gathering-sources.js`: **Look in OneDrive**,
   `/api/gather/sources/add` by the dates; a source not fetched yet asks `/api/gather/sources/count` once for its window,
   **Found N in the dates**, a failure said with Bring in still offered; **Bring in** `/api/gather/fetch` for that source; a
   done one's **Look again** sends `"again": true`); **Guest drop link** (`gathering-drop.js`: the gathering's link from
