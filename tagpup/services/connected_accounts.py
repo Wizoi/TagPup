@@ -8,7 +8,10 @@ this PC, the one Google's sign-in uses too) for an access token and a refresh to
 service itself, asked with that token (Google's userinfo, Microsoft Graph's /me): its stable id (`service_account_id`)
 and the address it shows. Each connection records its admin (`owner_person_id`) and whose account it is: a person of
 the accounts file picked, or a typed name for one who has none; the admin's own when neither is given. An admin holds
-several of one service; the same account connected again by the same admin is that connection signed in again.
+several of one service; the same account connected again by the same admin is that connection signed in again, but a
+OneDrive one's: a connection scans one folder of its account, chosen once after signing in (`choose_folder`; its Camera
+Roll first offered), so the account connected again is a new connection for another folder (DECISIONS 2026-12-19), and
+one whose folder is still to choose is signed in again rather than made twice.
 
 The state of a connection begun is kept in this process (`_ceremonies`), for CEREMONY_SECONDS, and used once: a second
 callback with one state, one after a restart, or one of another admin's ceremony is refused and stores nothing.
@@ -31,6 +34,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -80,6 +84,10 @@ EARLY = 120
 SETTINGS_PAGE = "/workbench/#settings"
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
+#: The services whose connection scans one folder of the account, chosen once (`choose_folder`).
+FOLDERED = (MICROSOFT,)
+#: The longest folder name kept, as the folder chooser showed it.
+MOST_FOLDER_NAME = 255
 
 #: The sentence of each way a connection's callback ends (`said`), by its code in the page's address.
 SAID = {
@@ -114,6 +122,9 @@ REFUSED_SIGN_IN = "%s refused this account's sign-in: sign it in again under Con
 NOT_SET = "The %s client is not set on this PC."
 NOT_CONNECTED = "That connection is not there: add the account again under Connected accounts."
 WRONG_SERVICE = "That connection is not one of %s."
+FOLDER_KEPT = "This connection's folder is chosen already: for another folder, connect the account again."
+SAME_FOLDER = "This account is connected for that folder already."
+NO_FOLDER_NAME = "Send the folder's name as the folder chooser showed it, up to %d characters." % MOST_FOLDER_NAME
 
 
 class NotUsable(Exception):
@@ -341,12 +352,13 @@ def _keep(conn, ceremony, service, account, sealed):
             return "different-account", None
         store.signed_in_again(conn, row["id"], shown, sealed)
         return "signed-in-again", row["id"]
-    kept = store.found(conn, ceremony["owner"], service, found)
+    foldered = service in FOLDERED   # connected again: another folder's, unless one still waits for its folder
+    kept = store.found(conn, ceremony["owner"], service, found, unchosen=foldered)
     if kept is not None:
         store.signed_in_again(conn, kept, shown, sealed)
         return "already-connected", kept
     return "connected", store.add(conn, ceremony["owner"], ceremony["for_person_id"], ceremony["for_name"], service,
-                                  found, shown, sealed, _now())
+                                  found, shown, sealed, _now(), folder=None if foldered else "")
 
 
 # --- what a page and a source read ---
@@ -367,6 +379,38 @@ def connection(data_folder, account_id, service):
     if shown["service"] != service:
         raise Refused(WRONG_SERVICE % LABELS[service])
     return shown
+
+
+def choose_folder(data_folder, account_id, folder, folder_name):
+    """The one folder the OneDrive connection `account_id` scans for every gathering, chosen once (`folder`: "" its
+    Camera Roll, else a reference the source checked: tagpup.services.sources.onedrive.choose, the one caller), with its
+    name as the chooser showed it. Result: changed 1 and details["account"], the connection as `listed` shows it.
+    Refused with a sentence, nothing changed, for a connection not there or not Microsoft's, one whose folder is chosen
+    already (two presses at once: the second), a name too long, or the account connected for that folder already.
+    Unavailable when the gather file cannot be written."""
+    result = Result(attempted=1)
+    if not isinstance(folder_name, str) or len(folder_name.strip()) > MOST_FOLDER_NAME:
+        result.refuse(NO_FOLDER_NAME)
+        return result
+
+    def work(conn):
+        row = store.one(conn, account_id)
+        if row is None or row["status"] == gather.REMOVED:
+            return NO_SUCH
+        if row["service"] not in FOLDERED:
+            return WRONG_SERVICE % LABELS[MICROSOFT]
+        return None if store.folder_chosen(conn, account_id, folder, folder_name.strip() if folder else "") \
+            else FOLDER_KEPT
+    try:
+        refused = gather.write(_gather_file(data_folder), work)
+    except sqlite3.IntegrityError:
+        refused = SAME_FOLDER
+    if refused:
+        result.refuse(refused)
+        return result
+    result.changed = 1
+    result.details["account"] = connection(data_folder, account_id, MICROSOFT)
+    return result
 
 
 def _lock_of(account_id):

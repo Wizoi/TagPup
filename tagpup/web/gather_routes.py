@@ -241,6 +241,19 @@ def gather_onedrive_folders():
                                               request.args.get("folder", "")))
 
 
+@routes.post("/api/gather/onedrive/choose")
+def gather_onedrive_choose():
+    """The one folder a OneDrive connection scans for every gathering, chosen once after signing in
+    (onedrive.choose): `folder` a reference ("" its Camera Roll), never a path."""
+    def chosen():
+        body = _body()
+        result = onedrive.choose(_data(), _int(body.get("account")), body.get("folder"), body.get("folder_name", ""))
+        if result.refused:
+            raise Refused(result.refused)
+        return {"changed": result.changed, "account": result.details["account"]}
+    return _answered(chosen)
+
+
 @routes.get("/api/gather/sources/count")
 def gather_source_count():
     """How many photos and videos an added OneDrive source would bring in from the gathering's window, and who holds

@@ -182,6 +182,12 @@ def folders(data_folder, account_id, reference):
             "photos": sum(1 for child in children if _kind(child)), "more": url is not None}
 
 
+def choose(data_folder, account_id, folder, folder_name):
+    """The folder the connection `account_id` scans, chosen once after signing in ("" its Camera Roll, else a folder's
+    reference as `folders` lists it): connected_accounts.choose_folder's Result. Refused for a reference that is none."""
+    return connected_accounts.choose_folder(data_folder, account_id, checked(folder), folder_name)
+
+
 def listed_ids(data_folder, account_id, folder, window):
     """The remote ids of the photos and videos the OneDrive source of `folder` would list for its fetch (`listed`,
     narrowed to `window`, None for every one): the by-date walk's ("") Camera Roll and every folder under it, or a chosen
