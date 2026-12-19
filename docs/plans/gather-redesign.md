@@ -94,8 +94,9 @@ upgrade for W1-W3. Units, each one concern under the branch budget:
   `gather_fetch.count` does not offer held items as new. ~250.
 - **W3b (Views, Integration)**: one Google Photos card per connected Google account, naming it; connect another account
   from the Select step. ~400. Built after the main session's answer on the source design.
-- **W4 (Integration, Views)**: a OneDrive source is an account and a folder chosen once at add; the card's one verb scans
-  and brings in the new photos. ~600. Built after the main session's answer on where the locked folder is stored.
+- **W4 (Integration, Views)**: a OneDrive source is an account and its folder, chosen once at Connect (Camera Roll by
+  default; gather upgrade 5, additive, the live by-date and folder rows carried through it); the card's one verb "Bring
+  in new photos" scans that folder over the gathering's dates and brings in the new ones. ~700.
 
 Decision for W1a: the owner's words, 2026-12-19: "when i went from L to M to S and then back, the L sizing seemed to lock
 and it looked off".
@@ -104,6 +105,7 @@ DROPDOWN IN A STRIP ABOVE THE PHOTOS"; the owner's words, 2026-12-19: "There is 
 in there twice with a random checkbox" and "When setting the start date, anchor the end date to begin after the start date".
 Decision for W2: DECISIONS 2026-12-19, "A NEW FOLDER IS MADE ONLY INSIDE A FOLDER THAT HOLDS NO PHOTOS DIRECTLY".
 Decision for W3a: the owner's words, 2026-12-19: "selecting images did not bring them back when i clicked ok. it says it
-did, but it did not show anything"; the rule it shows is DECISIONS 2026-12-18 (a fetch skips what an open gathering holds).
-Decision for W3b: DECISIONS 2026-12-19, "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT".
+did, but it did not show anything"; DECISIONS 2026-12-19, "A PHOTO SITS IN ONE OPEN GATHERING AT A TIME".
+Decision for W3b: DECISIONS 2026-12-19, "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT" (built as drawn, no upgrade: main session,
+2026-12-19).
 Decision for W4: DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER, LOCKED WHEN IT IS ADDED, WITH ONE ACTION".
