@@ -29,13 +29,14 @@ const linkWhen = at => new Date(at).toLocaleString(undefined, { dateStyle: 'medi
 /** The make `made` still the live link of the read `read` (the same closing instant), else null; kept while the link could not be read. */
 const madeStill = (made, read) => (made && (read.problem || (read.link && read.link.live && read.link.closes_at === made.closes_at)) ? made : null);
 
-/** Read the link of the gathering `id`, kept for it (a reply for another gathering dropped), and draw the step. */
+/** Read the link of the gathering `id`, kept for it (a reply for another gathering or from before a make dropped), and draw the step. */
 export function readDropLink(id) {
     const sel = state.gatherSelect;
+    const mine = ++sel.dropAsks;
     sel.drop = { ...(sel.drop || {}), reading: true };
     return sourcesAsk('/api/drop').then(({ links }) => ({ link: links.find(each => each.gathering === id) || null, problem: '' }),
         err => ({ link: null, problem: failureSaid(err, 'Its guest link could not be read.') })).then((read) => {
-        if (!stillShown(id)) return;
+        if (!stillShown(id) || mine !== sel.dropAsks) return;
         sel.drop = { made: madeStill(sel.drop && sel.drop.made, read), ...read, reading: false };
         upper.drawSelect();
     });
@@ -57,9 +58,10 @@ function makeLink(g) {
     return (live ? askYes('Make a new guest link? The old address then opens nothing, and its unfinished uploads are removed.',
         { title: 'New guest link', yes: 'Make a new link' }) : Promise.resolve(true)).then((yes) => {
         if (!yes) return null;
-        const closesAt = new Date(Date.now() + state.gatherSelect.linkDays * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const closesAt = new Date(Date.now() + state.gatherSelect.linkDays * DAY_MS - 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
         return pressOnce(g.id, 'drop', () => sourcesAsk('/api/drop/make', { gathering: g.id, closes_at: closesAt }).then((made) => {
             if (!stillShown(g.id)) return null;
+            state.gatherSelect.dropAsks += 1;   // a read sent before this make holds no passcode
             state.gatherSelect.drop.made = made;
             sayStep(g.id, 'The guest link is made: give guests its address and passcode.');
             return readDropLink(g.id);

@@ -9,7 +9,7 @@
  * library A's sources, counts or drop link reaches B; another gathering opened mid-count draws nothing of the first's.
  * While a source is fetched the gathering is read every 4 s, on after Google's poller stops, and the step stays where the
  * owner is when the first candidates land. A guest link is made for the days chosen; one with no public name says so; a
- * link made again on another page shows none of this page's earlier address. Every name is fictional.
+ * link made again on another page shows none of this page's earlier address; a read sent before a make never drops the make's address; the 30 days keep a minute's margin. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -259,7 +259,7 @@ describe("selecting a gathering's sources", () => {
     await ctx.settle(100);
     const asked = ctx.posts("/api/drop/make")[0].body;
     const open14 = Date.parse(asked.closes_at) - ctx.window.Date.now();
-    assert.ok(Math.abs(open14 - 14 * 24 * 3600 * 1000) < 60000, "open the 14 days chosen");
+    assert.ok(Math.abs(open14 - (14 * 24 * 3600 * 1000 - 60000)) < 5000, "open the 14 days chosen, a minute inside");
     assert.match(ctx.card("drop").textContent, /\/s\/t0k3n\/drop · passcode K7mPq9RsTv2W/);
     assert.match(ctx.card("drop").textContent, /No public address is set: put the public door's address before it\./);
     assert.ok(!ctx.button("drop", "Show QR"), "no QR of a bare path");
@@ -269,6 +269,47 @@ describe("selecting a gathering's sources", () => {
     await ctx.settle(100);
     assert.doesNotMatch(ctx.card("drop").textContent, /t0k3n/, "the earlier make's address is not the live link's");
     assert.ok(ctx.button("drop", "Make a new link") && !ctx.button("drop", "Copy link"));
+  });
+
+  test("a guest link read out when the link is made: the make's address and passcode are still shown when the read lands", async (t) => {
+    const links = [link(3)];
+    const ctx = await open(t, { held: gathering(3), links });
+    ctx.dialogs.answer = () => true;
+    let release = null;
+    let holding = true;
+    ctx.server.first((url) => url.endsWith("/api/drop"), () => {
+      const snapshot = JSON.parse(JSON.stringify(links));
+      if (!holding) return { success: true, links: snapshot };
+      holding = false;
+      return new Promise((resolve) => { release = () => resolve({ success: true, links: snapshot }); });
+    });
+    ctx.server.first("/api/drop/make", (url, body) => {
+      links[0] = link(3, { closes_at: body.closes_at });
+      return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
+        passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null };
+    });
+    click(ctx.window, ctx.document.getElementById("btn-gather-add"));   // the guest link read again: held
+    await ctx.settle(20);
+    click(ctx.window, ctx.button("drop", "Make a new link"));
+    await ctx.settle(100);
+    release();   // the read sent before the make answers after it
+    await ctx.settle(100);
+    assert.match(ctx.card("drop").textContent, /K7mPq9RsTv2W/, "the make's passcode, given once, is not thrown away");
+    assert.ok(ctx.button("drop", "Copy link"));
+  });
+
+  test("a guest link open 30 days is made with the margin the server needs when this clock is ahead", async (t) => {
+    const links = [];
+    const ctx = await open(t, { held: gathering(3), links });
+    const days = ctx.card("drop").querySelector("select");
+    days.value = "30";
+    days.dispatchEvent(new ctx.window.Event("change"));
+    ctx.server.first("/api/drop/make", (url, body) => ({ success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop",
+      closes_at: body.closes_at, passcode: "K7mPq9RsTv2W", address: null, note: null }));
+    click(ctx.window, ctx.button("drop", "Make a guest link"));
+    await ctx.settle(100);
+    const open30 = Date.parse(ctx.posts("/api/drop/make")[0].body.closes_at) - ctx.window.Date.now();
+    assert.ok(open30 <= 30 * 24 * 3600 * 1000 - 59000, "a minute inside the server's 30 days");
   });
 
   test("switching library mid-gathering on Select: nothing of A's sources, counts or drop link reaches B", async (t) => {
