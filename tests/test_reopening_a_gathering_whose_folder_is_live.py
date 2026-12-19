@@ -148,6 +148,10 @@ class ReopeningAGathering(unittest.TestCase):
         self.assertEqual([-c["kept"], -c["near"]], said(aside="near"))
         self.assertEqual([-c["near"]], said(show="undecided", aside="near"))
         self.assertEqual([-c["rejected"]], said(media="video"))
+        # What no Set aside leaves out is counted for the page to name, whatever the Show, of the kind shown.
+        for show in ("all", "kept"):
+            self.assertEqual({"library": 1, "dates": 1}, self.ids(order="taken", show=show)["set_aside"])
+        self.assertEqual({"library": 0, "dates": 0}, self.ids(order="taken", media="video")["set_aside"])
         for show in ("all", "undecided", "kept", "rejected"):
             for aside in ("", "library", "dates", "near"):
                 self.assertNotIn(-c["twin"], said(show=show, aside=aside), "a duplicate of a candidate shown is not")
@@ -156,6 +160,24 @@ class ReopeningAGathering(unittest.TestCase):
         reply = self.client.get("/harbour/api/library/ids", base_url=LOCAL,
                                 query_string={"kind": "folder", "folder": self.folder, "show": "kept"})
         self.assertEqual(400, reply.status_code, "Show is a gathering's alone")
+
+    def test_a_copy_taken_outside_the_dates_is_set_aside_once(self):
+        self.seed()
+        c = self.c
+
+        def work(conn):
+            guest = conn.execute("SELECT id FROM contributors WHERE gathering_id = ?", (self.gid,)).fetchone()[0]
+            cid = gather.add_candidate(conn, self.gid, guest, "drop", "held-both", "sha-both", 1000, "photo", AT,
+                                       taken_at="2026-11-25T19:00:00Z")
+            self.assertEqual(1, gather_duplicates.mark_in_library(conn, cid, self.cake))
+            return cid
+        both = gather.write(self.gather_path, work)
+        reply = self.ids(order="taken")
+        self.assertEqual({"library": 2, "dates": 1}, reply["set_aside"], "counted in one bucket: the library's")
+        self.assertEqual(sorted([-c["in_library"], -both]), sorted(self.ids(order="taken", aside="library")["ids"]))
+        self.assertEqual([-c["outside"]], self.ids(order="taken", aside="dates")["ids"])
+        # Every candidate is shown, or counted once: the numbers add up to the gathering's.
+        self.assertEqual(3, sum(reply["set_aside"].values()))
 
     def test_finished_while_its_view_is_open_it_answers_what_it_held(self):
         self.seed()
@@ -187,7 +209,7 @@ class ReopeningAGathering(unittest.TestCase):
         self.gid = 1
         self.assertFalse(os.path.exists(self.gather_path))
         reply = self.ids()
-        self.assertEqual(([], 0), (reply["ids"], reply["total"]))
+        self.assertEqual(([], 0, {"library": 0, "dates": 0}), (reply["ids"], reply["total"], reply["set_aside"]))
         self.assertEqual([], self.cards([-1])["cards"])
 
 

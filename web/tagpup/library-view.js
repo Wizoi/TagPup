@@ -22,7 +22,7 @@ import { rowStatesFromSpec } from './navigator-model.js';
 import {
     btnApplyRename, btnFolderAutoApply, btnLibraryRefresh,
     folderStrip, folderViewMain, folderViewTop,
-    libraryStrip, libraryStripSource, libraryStripStatus, libraryStripTotal,
+    gatherStripCount, libraryStrip, libraryStripSource, libraryStripStatus, libraryStripTotal,
     photoList, statusText
 } from './elements.js';
 import { setStatus } from './status.js';
@@ -166,8 +166,11 @@ export function libraryChanged() {
         total = viewCountSaid(lib);
         if (!lib.complete) total += `, the first ${lib.ids.length.toLocaleString()} shown`;
     }
-    libraryStripTotal.textContent = total;
-    libraryStripTotal.classList.toggle('hidden', !total);
+    // A gathering's is said in its filter strip, beside what it shows (gathering-decide.js), not beside the heading.
+    const inStrip = !lib.invalid && lib.kind === 'gathering';
+    libraryStripTotal.textContent = inStrip ? '' : total;
+    libraryStripTotal.classList.toggle('hidden', inStrip || !total);
+    gatherStripCount.textContent = inStrip ? total : '';
     let status = lib.notice;
     if (lib.loading && lib.status !== 'loading') {
         status = 'Refreshing...';
@@ -426,10 +429,11 @@ export function leaveSearch() {
     else closeViewAsNewPlace();
 }
 
-/** Ask the library for this view's order again, keeping the place near the same photo. */
+/** Ask the library for this view's order again, keeping the place near the same photo. A gathering's Name step holds no
+ * order until the gathering is made (beginView reads none): an index ended, Refresh or a Delete asks nothing of it. */
 export function refreshLibraryView() {
     const lib = state.library;
-    if (!lib || lib.invalid || lib.loading) return Promise.resolve(false);
+    if (!lib || lib.invalid || lib.naming || lib.loading) return Promise.resolve(false);
     const extent = state.grid ? state.grid.extent() : null;
     const anchor = extent ? lib.ids[extent.viewFrom] : undefined;
     forgetCards(lib);

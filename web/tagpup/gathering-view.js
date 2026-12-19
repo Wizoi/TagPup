@@ -61,9 +61,34 @@ export function gatheringParts(spec) {
         ['aside', spec.aside || '']].filter(([, value]) => value);
 }
 
+/** A gathering is the view that is open, its Name step too (the navigator is hidden for both). */
+export function gatheringOpen(lib) {
+    return Boolean(lib && !lib.invalid && lib.kind === 'gathering');
+}
+
+/** The gathering open, made: not its Name step, which holds nothing yet to show, filter or select. */
+export function gatheringMade(lib) {
+    return gatheringOpen(lib) && !lib.naming;
+}
+
 /** A view's Show and Set aside, for a menu that reopens it in another order or filter: {} for the library's. */
 export function gatheringShown(lib) {
     return lib.kind === 'gathering' ? { show: lib.show, aside: lib.aside } : {};
+}
+
+/**
+ * A gathering's count, in its filter strip (library-source.js viewCountSaid): what its grid shows (its candidates are no
+ * photos of the library), of how many of either kind (`withOf`, under Photos or Videos), and with no Set aside chosen what
+ * that leaves out, as the server counted it (gathering_ids `set_aside`): "16 shown, 1 outside the dates", so it is not read
+ * against the head's "17 new" (status counts) as one number.
+ */
+export function gatheringCountSaid(lib, withOf) {
+    let said = `${lib.total.toLocaleString()} shown`;
+    if (withOf) said += ` (of ${lib.of.toLocaleString()})`;
+    const aside = (!lib.aside && lib.setAside) || {};
+    if (aside.dates) said += `, ${aside.dates.toLocaleString()} outside the dates`;
+    if (aside.library) said += `, ${aside.library.toLocaleString()} already in the library`;
+    return said;
 }
 
 /** Whose cards a view's batch asks for: a gathering's are its own (its candidates by their ids negated), '' for the library's. */

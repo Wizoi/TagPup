@@ -59,6 +59,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { sidebarPaneLibrary } from './elements.js';
 import { openFolder } from './folder.js';
+import { gatheringOpen } from './gathering-view.js';
 import { closeViewOntoFolder, openLibraryView } from './library-view.js';
 import { DEFAULT_ORDER, MAX_MEMBERS, addressTooLong } from './library-source.js';
 import {
@@ -369,10 +370,13 @@ function selectTab(name, { focus = false, load = true } = {}) {
 /**
  * The view that is open (or none) is the source highlighted, in the tab it belongs to, with the branches to it
  * open, and the tab shown read if it is not. Called as a view opens, as one closes, and as the page starts with none.
+ * A gathering's view, its Name step too, has no navigator (DECISIONS 2026-12-19): the body's `gathering-open`, under which
+ * the stylesheet hides the sidebar and its resizer; leaving the gathering brings them back.
  */
 export function navigatorFollows() {
     const nav = state.nav;
     const lib = state.library;
+    document.body.classList.toggle('gathering-open', gatheringOpen(lib));
     nav.filter.leaving = false;   // the search left is gone: the next click acts on what is open now
     nav.followed = lib && !lib.invalid ? { kind: lib.kind, value: lib.value, recursive: lib.recursive } : null;
     if (lib && !lib.invalid) {

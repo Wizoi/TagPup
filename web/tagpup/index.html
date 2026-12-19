@@ -346,7 +346,7 @@
                             <div class="folder-view-actions">
                                 <div class="selection-actions">
                                     <!-- Ticked while everything shown is selected, half while some is: a click selects all, or none when all were (grid.js). -->
-                                    <label class="select-all-box" title="Select all, or none when all are selected">
+                                    <label id="select-all-box" class="select-all-box" title="Select all, or none when all are selected">
                                         <input type="checkbox" id="select-all-thumbnails" aria-label="Select all">
                                     </label>
                                     <span id="selected-thumbnails-count" class="selected-count-label hidden"></span>
@@ -450,22 +450,7 @@
                                 <section id="gather-select" class="gather-select hidden" aria-label="Select photos">
                                     <div id="gather-select-cards" class="gather-cards"></div>
                                     <div id="gather-select-summary" class="gather-select-summary"><button id="btn-gather-next" type="button" class="btn btn-accent btn-sm">Next: approve</button></div>
-                                    <p id="gather-select-said" class="gather-select-said" role="status"></p>
                                 </section>
-                            </div>
-                            <!-- Row four, a gathering's alone: Show (all, undecided, kept, rejected) and Set aside, each part the server narrows to (web/tagpup/gathering-decide.js). -->
-                            <div id="gather-chips" class="gather-chips hidden">
-                                <span id="gather-show-chips" class="gather-chip-group" role="group" aria-label="Show">
-                                    <button type="button" class="gather-chip" data-show="all" aria-pressed="false">All</button>
-                                    <button type="button" class="gather-chip" data-show="undecided" aria-pressed="false">Undecided</button>
-                                    <button type="button" class="gather-chip" data-show="kept" aria-pressed="false">Kept</button>
-                                    <button type="button" class="gather-chip" data-show="rejected" aria-pressed="false">Rejected</button>
-                                </span>
-                                <span id="gather-aside-chips" class="gather-chip-group" role="group" aria-label="Set aside">
-                                    <button type="button" class="gather-chip" data-aside="library" aria-pressed="false" title="Photos the library has already">Already in the library</button>
-                                    <button type="button" class="gather-chip" data-aside="dates" aria-pressed="false" title="Photos taken outside the gathering's dates">Outside the dates</button>
-                                    <button type="button" class="gather-chip" data-aside="near" aria-pressed="false" title="Near matches to check: frames a few seconds apart that look alike">Near matches</button>
-                                </span>
                             </div>
                         </div>
 
@@ -511,6 +496,33 @@
                             </div>
                         </div>
                         
+                        <!-- A gathering's filter strip, under its header box and above its photos (web/tagpup/gathering-decide.js;
+                             DECISIONS 2026-12-19): Showing, one choice of what the server narrows to (a radio menu, radio-menu.js),
+                             the count of what it shows, and the line of a fetch, said on every step (gathering-sources.js sayStep). -->
+                        <div id="gather-strip" class="gather-strip hidden">
+                            <span class="radio-menu-anchor">
+                                <button id="btn-gather-showing" type="button" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="gather-showing-menu" data-own-keys>Showing: <span id="gather-showing-current" class="radio-menu-current"></span> <span aria-hidden="true">&#x25BE;</span></button>
+                                <div id="gather-showing-menu" class="radio-menu hidden" role="menu" aria-label="Showing" data-own-keys>
+                                    <div role="group" aria-labelledby="gather-showing-decided">
+                                        <div id="gather-showing-decided" class="radio-menu-heading" role="presentation">Decided</div>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="all">All</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="undecided">Undecided</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="kept">Kept</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="rejected">Rejected</button>
+                                    </div>
+                                    <div role="separator" class="radio-menu-separator"></div>
+                                    <div role="group" aria-labelledby="gather-showing-aside">
+                                        <div id="gather-showing-aside" class="radio-menu-heading" role="presentation">Set aside</div>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-aside="library" title="Photos the library has already">Already in the library</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-aside="dates" title="Photos taken outside the gathering's dates">Outside the dates</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-aside="near" title="Frames a few seconds apart that look alike">Near matches to check</button>
+                                    </div>
+                                </div>
+                            </span>
+                            <span id="gather-strip-count" class="gather-strip-count"></span>
+                            <p id="gather-select-said" class="gather-select-said" role="status"></p>
+                        </div>
+
                         <!-- Thumbnails Grid -->
                         <div class="thumbnails-grid" id="thumbnails-grid" role="listbox" aria-multiselectable="true" aria-label="Photos" tabindex="-1" data-own-keys>
                             <!-- Thumbnails loaded dynamically -->

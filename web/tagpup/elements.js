@@ -30,15 +30,19 @@ export const btnDetailsToggle = document.getElementById('btn-details-toggle');
 export const btnDetailsClose = document.getElementById('btn-details-close');
 // The head's one checkbox: all selected, some, or none (grid.js selectAllOrNone, paintSelectAll).
 export const selectAllBox = document.getElementById('select-all-thumbnails');
+export const selectAllLabel = document.getElementById('select-all-box');
 // The head's Actions menu (actions-menu.js): Suggest, Show in library, Smart Rename.
 export const btnViewActions = document.getElementById('btn-view-actions');
 export const viewActionsMenu = document.getElementById('view-actions-menu');
 export const btnDeleteSelection = document.getElementById('btn-delete-selection');
-// A gathering's view (gathering-decide.js): the selection's Keep, Reject and Undo, and the Show and Set aside chips.
+// A gathering's view (gathering-decide.js): the selection's Keep, Reject and Undo, and the filter strip above its photos:
+// Showing, the count of what it shows, and a fetch's line (gatherSelectSaid).
 export const gatherDecideRow = document.getElementById('gather-decide-row');
-export const gatherChips = document.getElementById('gather-chips');
-export const gatherShowChips = document.getElementById('gather-show-chips');
-export const gatherAsideChips = document.getElementById('gather-aside-chips');
+export const gatherStrip = document.getElementById('gather-strip');
+export const btnGatherShowing = document.getElementById('btn-gather-showing');
+export const gatherShowingCurrent = document.getElementById('gather-showing-current');
+export const gatherShowingMenu = document.getElementById('gather-showing-menu');
+export const gatherStripCount = document.getElementById('gather-strip-count');
 // A gathering's head (gathering-head.js): its name, counts and dates, Save and the menu.
 export const gatherHead = document.getElementById('gather-head');
 export const gatherHeadName = document.getElementById('gather-head-name');

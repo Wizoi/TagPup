@@ -21,11 +21,12 @@ import { READ_MOST, decideCandidates, decisionsSent } from './common/gather-deci
 import { browserZone, datesSaid, dayWindow, wallOf } from './common/gather-dates.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
-import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
+import { DECIDE_HOOKS, reread, showGatheringFilter } from './gathering-decide.js';
 import { idsRequest } from './library-source.js';
 import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
 import { drawSave, saveWith, toggleSuggestions } from './gathering-save.js';
+import { datePair, field } from './gathering-name.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -48,7 +49,8 @@ function drawHead() {
     const g = h.shown;
     const open = Boolean(g && g.open);
     const naming = Boolean(state.library && state.library.naming);
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : naming ? 'New gathering' : '';
+    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made.
+    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
     if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;
@@ -96,9 +98,9 @@ export function readHead() {
     });
 }
 
-/** The view changed (library-view.js headerMenusFollow, gathering-decide.js reread): its chips and its head follow. */
+/** The view changed (library-view.js headerMenusFollow, gathering-decide.js reread): its filter and its head follow. */
 export function showGathering() {
-    showGatheringChips();
+    showGatheringFilter();
     return readHead();
 }
 
@@ -139,14 +141,11 @@ function keepAll(g) {
     }, err => said(failureSaid(err, 'The undecided ones could not be read: nothing was kept.'), true));
 }
 
-/** The words of the dialog's field `label` around `input`. */
-const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
-
 /** Change dates...: From, To and a Time zone, sent once; what falls outside is said, and that nothing is deleted. */
 function changeDates(g) {
     const zone = g.zone || browserZone();
-    const from = buildElement('input', { attrs: { type: 'date', value: wallOf(Date.parse(g.window_start), zone).slice(0, 10) } });
-    const to = buildElement('input', { attrs: { type: 'date', value: wallOf(Date.parse(g.window_end), zone).slice(0, 10) } });
+    const { from, to } = datePair({ first: wallOf(Date.parse(g.window_start), zone).slice(0, 10),
+        last: wallOf(Date.parse(g.window_end), zone).slice(0, 10) });
     const zoneInput = buildElement('input', { attrs: { type: 'text', value: zone, list: 'gather-dates-zones', 'aria-label': 'Time zone' } });
     const zones = buildElement('datalist', { attrs: { id: 'gather-dates-zones' } },
         Intl.supportedValuesOf('timeZone').map(each => buildElement('option', { attrs: { value: each } })));

@@ -24,7 +24,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
-import { GATHERING_ORDER, cardsWhose, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
+import { GATHERING_ORDER, cardsWhose, gatheringCountSaid, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -568,6 +568,7 @@ export function loadLibraryIds(lib, refreshing = false) {
             lib.videos = new Set(body.videos);
             lib.months = Array.isArray(body.months) ? body.months : [];
             lib.undated = Number(body.undated) || 0;
+            lib.setAside = body.set_aside;   // a gathering's: what no Set aside leaves out (library_view.gathering_ids)
             lib.status = lib.ids.length === 0 ? 'empty' : 'ready';
             lib.message = lib.ids.length === 0 ? emptySentence(lib) : '';
             lib.notice = '';
@@ -621,8 +622,9 @@ export function kindsSaid({ photos, videos }) {
  * (filter-menu.js), what the source holds of either kind beside it once it is read: "3 videos (of 1,204)".
  */
 export function viewCountSaid(lib) {
-    const said = lib.media === 'video' && !lib.total ? '0 videos' : kindsSaid(libraryKinds(lib));
     const read = lib.status === 'ready' || lib.status === 'empty';
+    if (lib.kind === 'gathering') return gatheringCountSaid(lib, lib.media !== DEFAULT_MEDIA && read);
+    const said = lib.media === 'video' && !lib.total ? '0 videos' : kindsSaid(libraryKinds(lib));
     return lib.media !== DEFAULT_MEDIA && read ? `${said} (of ${lib.of.toLocaleString()})` : said;
 }
 

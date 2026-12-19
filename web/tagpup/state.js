@@ -81,6 +81,8 @@ export const state = {
     sortMenu: { open: false, token: 0 },
     // Show, beside it (filter-menu.js): the same.
     filterMenu: { open: false, token: 0 },
+    // A gathering's Showing, in its filter strip (gathering-decide.js): the same.
+    gatherShowing: { open: false, token: 0 },
     // The search box of the Library pane (search.js, phase 9e-2). `lists` the chips of All of, Any of and None of -- each a source
     // { kind, value, recursive }, as the open search holds them, or as just changed by the person before the search opens --;
     // `within` whether "Within the sidebar's selection" is ticked; `shownToken` the view the box last showed and `showing`

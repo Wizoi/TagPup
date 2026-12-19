@@ -5,8 +5,8 @@
  * sent by the gatherings' one sender (common/gather-decide.js: in the order pressed, one at a time, so the last press wins
  * and none is lost; the card shows the press, marked saving, until it is answered). Once the last is answered the view's ids
  * and the cards on screen are read again from the server (a fetch may have added candidates meanwhile; a refused decision,
- * a finished gathering, shows as the server holds it), and the server's sentence is said on the status line. The Show and
- * Set aside chips in the view's head reopen the gathering showing that part (gathering-view.js).
+ * a finished gathering, shows as the server holds it), and the server's sentence is said on the status line. Showing, in the
+ * filter strip above the photos, reopens the gathering showing one part (gathering-view.js; DECISIONS 2026-12-19).
  *
  * A candidate is no photo of the library (gathering-view.js isCandidate): opened, it is its own picture in a tab of its own
  * (/api/gather/picture, view full), or nothing once its gathering is finished and its file let go.
@@ -16,14 +16,15 @@ import { decideCandidates } from './common/gather-decide.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
-import { gatherAsideChips, gatherShowChips, gatherDecideRow } from './elements.js';
+import { btnGatherShowing, gatherDecideRow, gatherShowingCurrent, gatherShowingMenu } from './elements.js';
 import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library-source.js';
 import { isIdSelected, pinIdSelection } from './selected.js';
-import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
+import { candidatePicture, gatheringMade, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
 import { describeFollowsView } from './gather-describe-row.js';
 import { compareFollowsView, openCompare } from './gather-compare.js';
 import { ON, offered } from './verbs.js';
+import { radioMenu } from './radio-menu.js';
 
 /** What a press of a card's mark makes of the status it shows: a duplicate of a library photo pressed is kept anyway. */
 const NEXT = Object.freeze({ pending: 'approved', approved: 'rejected', rejected: 'pending', duplicate: 'approved' });
@@ -121,37 +122,57 @@ export function openCandidate(id) {
     return true;
 }
 
-/** The chips say which Show and Set aside the gathering open shows, and a title and caption row of another gathering closes.
- * Called as the view changes (library-view.js). */
-export function showGatheringChips() {
-    describeFollowsView();
-    compareFollowsView();
-    const lib = state.library;
-    if (!lib || lib.kind !== 'gathering') return;
+/** The gathering open, made (not its Name step): the one Showing is drawn for. */
+const filtered = gatheringMade;
+
+/** Showing's items checked as the view shows: its Set aside, else its Show (an older address naming both: its Set aside).
+ * The item checked. */
+function markShown(lib) {
     const { show, aside } = gatheringShown(lib);
-    gatherShowChips.querySelectorAll('[data-show]').forEach(chip => chip.setAttribute('aria-pressed', String(!aside && chip.dataset.show === show)));
-    gatherAsideChips.querySelectorAll('[data-aside]').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.aside === aside)));
+    const current = showing.items().find(item => (aside ? item.dataset.aside === aside : item.dataset.show === show));
+    for (const item of showing.items()) item.setAttribute('aria-checked', String(item === current));
+    return current;
 }
 
-/** A stacked card's mark pressed: its near matches compared, its own pair first (gather-compare.js). */
-export const compareStack = (stack) => openCompare(DECIDE_HOOKS, stack);
-
-/** A chip pressed: the gathering reopened showing that part (a Set aside pressed again goes back to the Show); Near matches
- * pressed on opens the compare overlay over it. */
-function chipPressed(event) {
-    const chip = event.target.closest('[data-show], [data-aside]');
+function prepareShowing() {
     const lib = state.library;
-    if (!chip || !lib || lib.kind !== 'gathering') return;
-    const aside = chip.dataset.aside && chip.dataset.aside !== lib.aside ? chip.dataset.aside : '';
-    const show = chip.dataset.show || lib.show;
+    return filtered(lib) ? { token: lib.token, target: markShown(lib) } : null;
+}
+
+/** A choice: the gathering reopened showing that part alone -- a Set aside with every Show beside it, one choice at a time
+ * (DECISIONS 2026-12-19) -- in a new place of the history, so a reload keeps it; Near matches to check opens the compare
+ * overlay over it. Choices made fast each open a view, and the view opened last is the one read (library-view.js
+ * beginView drops the read of the one before). */
+function chooseShowing(item) {
+    const lib = state.library;
+    if (!filtered(lib)) return;
+    const show = item.dataset.show || 'all';
+    const aside = item.dataset.aside || '';
     if (show === lib.show && aside === lib.aside) return;
     upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, show, aside });
     if (aside === 'near') openCompare(DECIDE_HOOKS);
 }
 
+const showing = radioMenu({ button: btnGatherShowing, menu: gatherShowingMenu, held: state.gatherShowing, prepare: prepareShowing,
+    choose: chooseShowing });
+
+/** Showing says what the gathering open shows, and closes if it was drawn for another view; a title and caption row of
+ * another gathering closes. Called as the view changes (gathering-head.js showGathering). */
+export function showGatheringFilter() {
+    describeFollowsView();
+    compareFollowsView();
+    const lib = state.library;
+    showing.follow(filtered(lib) ? lib.token : 0);
+    if (!filtered(lib)) return;
+    const current = markShown(lib);
+    gatherShowingCurrent.textContent = current ? current.textContent : '';
+}
+
+/** A stacked card's mark pressed: its near matches compared, its own pair first (gather-compare.js). */
+export const compareStack = (stack) => openCompare(DECIDE_HOOKS, stack);
+
 export function wireGatheringDecide() {
-    gatherShowChips.addEventListener('click', chipPressed);
-    gatherAsideChips.addEventListener('click', chipPressed);
+    showing.wire();
     gatherDecideRow.addEventListener('click', (event) => {
         const button = event.target.closest('[data-decide]');
         if (button) decideSelected(button.dataset.decide);
