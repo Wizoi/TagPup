@@ -2,9 +2,11 @@
  * Owner scenario V60: saving and ending a gathering from its head on the TagPup page (docs/plans/gather-redesign.md, V3;
  * DECISIONS 2026-12-18). The head of `?view=gathering&value=3` names the gathering, says how many it brought that are new,
  * kept and rejected, and its dates in its own zone, all as GET /api/gather/one says. Save presses sent fast make one
- * import, sent after the decisions pressed before it, and the head is read again after. Cancel this gathering... asks with
- * the dialog's words: Keep working sends nothing, Cancel gathering sends one cancel, and a gathering cancelled in another
- * tab meanwhile is said so (#5064). Change dates... is filled from the gathering's dates and zone, sends the dates typed in
+ * import, sent after the decisions pressed before it, and nothing more is pressed until the head is read again after it.
+ * Keep all undecided keeps the undecided the grid shows, none set aside as taken outside the dates. Finish with kept ones
+ * unsaved asks; Save N first saves them, then finishes, and a link it did not close is not said closed. Cancel this
+ * gathering... asks with the dialog's words, the same count of new photos as the head: Keep working sends nothing, Cancel
+ * gathering sends one cancel, and a gathering cancelled in another tab meanwhile is said so (#5064). Change dates... is filled from the gathering's dates and zone, sends the dates typed in
  * the zone typed, and says how many photos now fall outside and that nothing is deleted (#5065). A library switched
  * mid-gathering is another page: its address carries none of the gathering's view, nothing of library A is sent to
  * library B, and B's head shows B's own gathering, or says A's is not there. Every name is fictional.
@@ -76,11 +78,20 @@ describe("saving and ending a gathering from its head", () => {
     await ctx.settle(60);
     assert.equal(ctx.posts("/api/gather/import").length, 1, "one Save however fast the presses");
     assert.ok(ctx.head().save.disabled);
-    ctx.g.held = gathering(3, { pending: 5, rejected: 1, imported: 6 });
+    let reread;
+    ctx.server.first("/api/gather/one", () => new Promise((resolve) => { reread = () => resolve(
+      { success: true, gathering: gathering(3, { pending: 5, rejected: 1, imported: 6 }), fetching: false }); }));
     release();
     await ctx.settle(200);
     assert.deepEqual(ctx.posts("/api/gather/import")[0].body, { id: 3 });
     assert.match(ctx.statusLine(), /Saved 2\. The folder is being indexed\./);
+    assert.equal(ctx.head().save.textContent, "Saving...", "the head waits for the gathering read again");
+    assert.ok(ctx.head().save.disabled && ctx.document.getElementById("btn-gather-menu").disabled);
+    click(ctx.window, ctx.head().save);
+    await ctx.settle(60);
+    assert.equal(ctx.posts("/api/gather/import").length, 1, "no second import of nothing before the head is read again");
+    reread();
+    await ctx.settle(200);
     assert.equal(ctx.head().save.textContent, "Save 0 more");
     assert.ok(ctx.head().save.disabled, "nothing kept to save");
   });
@@ -93,7 +104,9 @@ describe("saving and ending a gathering from its head", () => {
     ctx.dialogs.answer = (question) => { asked.push(question); return "keep"; };
     await ctx.menu("btn-gather-cancel");
     assert.equal(asked[0].title, "Cancel this gathering?");
-    assert.match(asked[0].text, /The 123 photos not saved yet are let go, the 1 you kept among them\. Nothing reaches your library\./);
+    assert.equal(ctx.head().counts, "122 new \u00b7 1 kept \u00b7 8 rejected");
+    assert.match(asked[0].text, /The 122 new photos not saved yet are let go, the 1 you kept among them\. Nothing reaches your library\./,
+      "the head's count of new photos");
     assert.deepEqual(asked[0].choices, [["keep", "Keep working"], ["cancel", "Cancel gathering"]]);
     assert.equal(ctx.posts("/api/gather/cancel").length, 0, "Keep working sends nothing");
     ctx.server.first("/api/gather/cancel", () => {
@@ -155,6 +168,43 @@ describe("saving and ending a gathering from its head", () => {
     assert.equal(asked[0].text, "2 kept photos are not saved yet: save 2 first, or let them go?");
     assert.deepEqual(asked[0].choices.map(([value]) => value), ["back", "let-go", "save"]);
     assert.equal(ctx.posts("/api/gather/decide").length + ctx.posts("/api/gather/import").length, 0, "Back changes nothing");
+  });
+
+  test("Keep all undecided keeps the undecided the grid shows: none set aside as taken outside the dates", async (t) => {
+    const ctx = await open(t, { held: gathering(3, { pending: 3, approved: 1 }) });
+    // The server holds three undecided, one taken outside the dates: the grid with no Set aside shows two.
+    ctx.server.first("/api/gather/candidates", { success: true, total: 3, candidates: [
+      { id: 101, status: "pending", out_of_window: 0 }, { id: 102, status: "pending", out_of_window: 0 },
+      { id: 103, status: "pending", out_of_window: 1 }] });
+    ctx.server.first((url) => url.includes("/api/library/ids") && url.includes("show=undecided"),
+      { source: {}, total: 2, ids: [-102, -101], videos: [], complete: true, of: 2, months: [], undated: 0 });
+    ctx.server.first("/api/gather/decide", (url, body) => ({ success: true, changed: body.candidates.length, unchanged: [] }));
+    assert.equal(ctx.document.getElementById("btn-gather-keep-all").textContent, "Keep all undecided");
+    await ctx.menu("btn-gather-keep-all");
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/decide").map((call) => call.body), [{ id: 3, candidates: [102, 101], status: "approved" }],
+      "the one outside the dates is not kept: the owner never saw it");
+  });
+
+  test("Finish's Save first saves, then finishes; nothing else is pressed while it saves; no link said closed that was not", async (t) => {
+    const ctx = await open(t, { held: gathering(3, { pending: 1, approved: 2 }) });
+    let finishes = 0;
+    ctx.server.first("/api/gather/finish", () => (++finishes === 1 ? answer(409, { success: false, still_approved: 2,
+      error: "2 approved ones are not imported yet: import them, or move them back, then finish the gathering." })
+      : { success: true, changed: 1, files: 1, bytes: 0, link_closed: 0, uploads: 0, fetching: false }));
+    let release;
+    ctx.server.first("/api/gather/import", () => new Promise((resolve) => { release = () => resolve(
+      { success: true, changed: 2, imported: { 1: 501, 2: 502 }, not_imported: [], files_written: 2, skipped: [], errors: [], indexing: false }); }));
+    ctx.dialogs.answer = () => "save";
+    await ctx.menu("btn-gather-finish");
+    assert.equal(ctx.posts("/api/gather/import").length, 1);
+    assert.equal(ctx.head().save.textContent, "Saving...");
+    assert.ok(ctx.head().save.disabled && ctx.document.getElementById("btn-gather-menu").disabled, "nothing else while the Save is out");
+    ctx.g.held = gathering(3, { pending: 1, imported: 2 });
+    release();
+    await ctx.settle(300);
+    assert.equal(ctx.posts("/api/gather/finish").length, 2, "Finish asked again once the kept ones are saved");
+    assert.equal(ctx.statusLine(), "Finished: nothing more is saved into it.", "no guest link was closed");
   });
 
   test("switching library mid-gathering: nothing of library A reaches B, and B's head is B's own", async (t) => {

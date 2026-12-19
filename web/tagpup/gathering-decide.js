@@ -56,7 +56,8 @@ function readUnmoved(lib) {
     return Promise.all(asking);
 }
 
-/** The view's ids, the cards on screen and the head read again: what the server holds now, the selection kept. */
+/** The view's ids, the cards on screen and the head read again: what the server holds now, the selection kept. Resolved
+ * once all three are (the head's press waits for it: gathering-head.js). */
 export function reread() {
     const lib = state.library;
     if (!lib || lib.kind !== 'gathering') return Promise.resolve();
@@ -64,8 +65,7 @@ export function reread() {
         if (lib !== state.library) return null;
         upper.renderThumbnails();
         upper.updateSelectedThumbnailsCount();
-        upper.showGathering();
-        return refreshHeldCards().then(() => readUnmoved(lib));
+        return Promise.all([upper.showGathering(), refreshHeldCards().then(() => readUnmoved(lib))]);
     }).then(drawn);
 }
 

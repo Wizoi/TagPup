@@ -3,8 +3,9 @@
  * brought that are new, kept and rejected, its dates, Save N to the folder (Save N more once it has saved into it), and the
  * menu: Keep all undecided, Change dates..., Finish and Cancel this gathering.... What it shows is the server's
  * (GET /api/gather/one), read as the view opens and after every press, so a gathering ended in another tab shows ended and
- * offers nothing. Each press is one request: a press while its request is out does nothing (the button is off, a question
- * open is not asked twice), so two Saves never go; the server makes one folder however many arrive. A refusal says the
+ * offers nothing. One press at a time: while its request is out, and until the head is read again after it, Save and the
+ * menu are off (state.gatherHead.out), so two Saves never go and none is pressed on a stale count; the server makes one
+ * folder however many arrive. A refusal says the
  * server's sentence on the status line, never nothing; an update's 503 is waited out by api.js. A reply of a gathering no
  * longer open in the view is dropped. Another library is another page (common/library.js goToLibrary): nothing of this
  * one is sent once it is chosen.
@@ -15,10 +16,12 @@ import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { askOwner } from './common/dialog.js';
 import { READ_MOST, decideCandidates, decisionsSent } from './common/gather-decide.js';
-import { browserZone, instantOf, wallOf } from './common/gather-dates.js';
+import { browserZone, dayWindow, wallOf } from './common/gather-dates.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
+import { idsRequest } from './library-source.js';
+import { isCandidate } from './gathering-view.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -36,6 +39,13 @@ function post(path, body) {
 
 const count = (gathering, status) => ((gathering && gathering.counts) || {})[status] || 0;
 
+/** The photos a gathering brought that are new to the library and not saved yet, set aside or not: the head's "N new" and
+ * the Cancel dialog's. A duplicate is not new; the grid shows those set aside under their Set aside alone. */
+const newOnes = gathering => count(gathering, 'pending') + count(gathering, 'approved') + count(gathering, 'rejected');
+
+/** A guest link an end closed, said; none said of a link it did not close (closed earlier, or none). */
+const linkSaid = answer => (answer.link_closed ? ' Its guest link is closed.' : '');
+
 /** The gathering's dates as the owner reads them, in its own zone: "Dec 13, 2026 - Dec 14, 2026". */
 function datesSaid(gathering) {
     const day = new Intl.DateTimeFormat(undefined, { timeZone: gathering.zone, month: 'short', day: 'numeric', year: 'numeric' });
@@ -52,8 +62,7 @@ function drawHead() {
     gatherHeadDates.hidden = !g;
     if (!g) gatherHeadCounts.textContent = h.problem;
     else {
-        const unsaved = count(g, 'pending') + count(g, 'approved') + count(g, 'rejected');
-        gatherHeadCounts.textContent = [`${unsaved} new`, `${count(g, 'approved')} kept`, `${count(g, 'rejected')} rejected`,
+        gatherHeadCounts.textContent = [`${newOnes(g)} new`, `${count(g, 'approved')} kept`, `${count(g, 'rejected')} rejected`,
             count(g, 'imported') ? `${count(g, 'imported')} saved` : '', g.cancelled_at ? 'Cancelled' : open ? '' : 'Finished']
             .filter(Boolean).join(' · ');
     }
@@ -61,11 +70,11 @@ function drawHead() {
     btnGatherSave.hidden = !open;
     btnGatherMenu.hidden = !open;
     if (!open) closeMenu();
-    btnGatherSave.textContent = h.saving ? 'Saving...' : count(g, 'imported') ? `Save ${kept} more` : `Save ${kept} to the folder`;
-    btnGatherSave.disabled = h.saving || !kept || !(g && g.folder_name);
+    btnGatherSave.textContent = h.out === 'save' ? 'Saving...' : count(g, 'imported') ? `Save ${kept} more` : `Save ${kept} to the folder`;
+    btnGatherSave.disabled = Boolean(h.out) || !kept || !(g && g.folder_name);
+    btnGatherMenu.disabled = Boolean(h.out);
     btnGatherSave.title = g && !g.folder_name ? 'A backfill is saved into folders from the suggested folders of the Gather page'
         : g && g.planned ? `Save the kept photos into ${g.folder_name}, a new folder the first Save makes` : 'Save the kept photos into the folder';
-    btnGatherKeepAll.textContent = `Keep all ${count(g, 'pending')} undecided`;
     btnGatherKeepAll.disabled = !count(g, 'pending');
 }
 
@@ -101,37 +110,43 @@ export function showGathering() {
 
 /** After a press is answered: the view and its head read again, if the gathering is still the one open. */
 function readAgain(gathering) {
-    if (state.gatherDecide.id === gathering) reread();
+    return state.gatherDecide.id === gathering ? reread() : Promise.resolve();
 }
 
-/** Save N to the folder: once the decisions pressed before it are answered, the kept ones copied into the folder. */
-function save() {
-    const h = state.gatherHead;
-    const g = h.shown;
-    if (!g || !g.open || h.saving) return;
-    const gathering = g.id;
-    h.saving = true;
-    drawHead();
+/** Save N to the folder: once the decisions pressed before it are answered, the kept ones copied into the folder, then the
+ * view and its head read again. Resolves whether every kept one was saved. */
+function saveKept(g) {
     said('Saving...');
-    decisionsSent(state.gatherDecide).then(() => post('/api/gather/import', { id: gathering })).then((answer) => {
+    return decisionsSent(state.gatherDecide).then(() => post('/api/gather/import', { id: g.id })).then((answer) => {
         const left = (answer.not_imported || []).length;
         const why = (answer.errors || []).map(([, sentence]) => sentence)[0];
         said(`Saved ${answer.changed}.` + (left ? ` ${left} left kept: Save again carries on where it stopped.` : '')
             + (why ? ` ${why}` : '') + (answer.indexing ? ' The folder is being indexed.' : ''), Boolean(left));
-    }, err => said(failureSaid(err, 'The server did not answer: some may have been saved. The gathering is read again.'), true))
-        .finally(() => {
-            h.saving = false;
-            drawHead();
-            readAgain(gathering);
-        });
+        return !left;
+    }, (err) => {
+        said(failureSaid(err, 'The server did not answer: some may have been saved. The gathering is read again.'), true);
+        return false;
+    }).then(whole => readAgain(g.id).then(() => whole));
 }
 
-/** Keep all undecided: the undecided ones as the server holds them now kept, by the gatherings' one sender. */
+/**
+ * Keep all undecided: exactly the undecided ones the grid shows, asked of the grid's own rule (GET /api/library/ids,
+ * show undecided, no Set aside: services.library_view.gathering_ids), so none set aside -- taken outside the dates, one the
+ * library has -- is kept unseen; both frames of a near match are, as the grid shows both. Kept by the gatherings' one
+ * sender; the head read again once it is answered.
+ */
 function keepAll(g) {
-    const query = new URLSearchParams({ id: g.id, status: 'pending', limit: READ_MOST });
-    return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, NO_ANSWER))
-        .then(({ candidates }) => decideCandidates(state.gatherDecide, candidates.map(each => each.id), 'approved', DECIDE_HOOKS),
-            err => said(failureSaid(err, 'The undecided ones could not be read: nothing was kept.'), true));
+    const lib = state.library;
+    if (!lib || state.gatherDecide.id !== g.id) return null;
+    return api.fetch(...idsRequest({ ...lib, show: 'undecided', aside: '' })).then(res => api.answered(res, NO_ANSWER)).then(({ ids }) => {
+        const undecided = ids.filter(isCandidate).map(id => -id);
+        if (!undecided.length) {
+            said('Nothing undecided is shown: those set aside are kept from their own Set aside.');
+            return null;
+        }
+        decideCandidates(state.gatherDecide, undecided, 'approved', DECIDE_HOOKS);
+        return decisionsSent(state.gatherDecide).then(readHead);
+    }, err => said(failureSaid(err, 'The undecided ones could not be read: nothing was kept.'), true));
 }
 
 /** The words of the dialog's field `label` around `input`. */
@@ -154,7 +169,7 @@ function changeDates(g) {
         const typed = zoneInput.value.trim();
         let body;
         try {
-            body = { id: g.id, zone: typed, window_start: instantOf(`${from.value}T00:00:00`, typed), window_end: instantOf(`${to.value}T23:59:59`, typed) };
+            body = { id: g.id, zone: typed, ...dayWindow(from.value, to.value, typed) };
         } catch (_) {   // RangeError: a zone this browser does not know, or a date not typed whole
             said(`Not changed: give both dates and a time zone this browser knows, as “${browserZone()}”.`, true);
             return null;
@@ -164,7 +179,7 @@ function changeDates(g) {
                 ? `Dates changed. ${answer.outside} of the photos gathered are outside them: they stay in this gathering, under Outside the dates. Nothing is deleted.`
                 : 'Dates changed. Every photo gathered is inside them.');
         }, err => said(failureSaid(err, 'The server did not answer: the dates may not be changed.'), true))
-            .finally(() => readAgain(g.id));
+            .then(() => readAgain(g.id));
     });
 }
 
@@ -174,29 +189,42 @@ function endRefused(err, fallback) {
     said(ended ? `This gathering was ${ended} already, perhaps in another tab.` : failureSaid(err, fallback), true);
 }
 
-/** Finish: asks only when kept ones are not saved yet (409 still_approved): save them first, or let them go (rejected). */
+/** Finish: asks only when kept ones are not saved yet (409 still_approved): save them first, then finish, or let them go
+ * (rejected), then finish; the view and its head read again after. */
 function finish(g) {
-    return post('/api/gather/finish', { id: g.id }).then(() => said('Finished: nothing more is saved into it, and its guest link is closed.'), (err) => {
+    return finishOnce(g).then(() => readAgain(g.id));
+}
+
+function finishOnce(g) {
+    const h = state.gatherHead;
+    return post('/api/gather/finish', { id: g.id }).then(answer => said(`Finished: nothing more is saved into it.${linkSaid(answer)}`), (err) => {
         const kept = err.extra && err.extra.still_approved;
         if (!kept) return endRefused(err, 'The server did not answer: the gathering may not be finished.');
         return askOwner({ title: 'Finish this gathering?', text: `${kept} kept photos are not saved yet: save ${kept} first, or let them go?`,
             choices: [['back', 'Back'], ['let-go', 'Let them go'], ['save', `Save ${kept} first`]], primary: 'save', cancel: 'back' })
             .then((choice) => {
-                if (choice === 'save') return save();
+                if (choice === 'save') {
+                    h.out = 'save';
+                    drawHead();
+                    return saveKept(g).then((whole) => {
+                        h.out = 'finish';
+                        drawHead();
+                        return whole ? finishOnce(g) : null;   // a Save cut short has said why: the gathering stays open
+                    });
+                }
                 if (choice !== 'let-go') return null;
                 const query = new URLSearchParams({ id: g.id, status: 'approved', limit: READ_MOST });
                 return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, NO_ANSWER))
                     .then(({ candidates }) => post('/api/gather/decide', { id: g.id, candidates: candidates.map(each => each.id), status: 'rejected' }))
-                    .then(() => finish(g), err2 => said(failureSaid(err2, 'The server did not answer: the gathering is not finished.'), true));
+                    .then(() => finishOnce(g), err2 => said(failureSaid(err2, 'The server did not answer: the gathering is not finished.'), true));
             });
-    }).finally(() => readAgain(g.id));
+    });
 }
 
 /** Cancel this gathering...: the dialog as drawn, then every photo not saved let go. */
 function cancel(g) {
-    const unsaved = count(g, 'pending') + count(g, 'approved') + count(g, 'rejected') + count(g, 'duplicate');
     const saved = count(g, 'imported');
-    const lines = [`The ${unsaved} photos not saved yet are let go, the ${count(g, 'approved')} you kept among them. Nothing reaches your library.`,
+    const lines = [`The ${newOnes(g)} new photos not saved yet are let go, the ${count(g, 'approved')} you kept among them. Nothing reaches your library.`,
         `Its guest link closes, if it has one.${saved ? ` The ${saved} photos already saved${g.folder_name ? ` to “${g.folder_name}”` : ''} stay where they were saved.` : ''}`,
         'You can gather the same photos again later: a cancelled gathering does not count them as sent.'];
     return askOwner({ title: 'Cancel this gathering?', key: `gather-cancel-${g.id}`, className: 'gather-cancel-question',
@@ -204,30 +232,36 @@ function cancel(g) {
         choices: [['keep', 'Keep working'], ['cancel', 'Cancel gathering']], primary: 'keep', cancel: 'keep' }).then((choice) => {
         if (choice !== 'cancel') return null;
         return post('/api/gather/cancel', { id: g.id }).then(answer => said(`Cancelled: ${answer.fetching
-            ? 'its fetch is stopping, and its photos are let go once it stops.' : `${answer.files} held files let go.`}`
-            + (answer.link_closed ? ' Its guest link is closed.' : '')),
-        err => endRefused(err, 'The server did not answer: the gathering may not be cancelled.')).finally(() => readAgain(g.id));
+            ? 'its fetch is stopping, and its photos are let go once it stops.' : `${answer.files} held files let go.`}${linkSaid(answer)}`),
+        err => endRefused(err, 'The server did not answer: the gathering may not be cancelled.')).then(() => readAgain(g.id));
     });
 }
 
-const ITEMS = [[btnGatherKeepAll, keepAll], [btnGatherDates, changeDates], [btnGatherFinish, finish], [btnGatherCancel, cancel]];
+const ITEMS = [[btnGatherKeepAll, 'keep', keepAll], [btnGatherDates, 'dates', changeDates], [btnGatherFinish, 'finish', finish],
+    [btnGatherCancel, 'cancel', cancel]];
 
 function closeMenu() {
     gatherMenu.classList.add('hidden');
     btnGatherMenu.setAttribute('aria-expanded', 'false');
 }
 
-/** A menu item pressed: its one request, none while another of the menu's is out (state.gatherHead.busy). */
-function pressed(work) {
+/** A press of the head (Save, or a menu item): its work, none while another's request is out (state.gatherHead.out),
+ * Save and the menu off until the work, and the head's read after it, are done. */
+function pressed(verb, work) {
     const h = state.gatherHead;
     closeMenu();
-    if (!h.shown || !h.shown.open || h.busy) return;
-    h.busy = true;
-    Promise.resolve(work(h.shown)).finally(() => { h.busy = false; });
+    const g = h.shown;
+    if (!g || !g.open || h.out) return Promise.resolve();
+    h.out = verb;
+    drawHead();
+    return Promise.resolve().then(() => work(g)).finally(() => {
+        h.out = '';
+        drawHead();
+    });
 }
 
 export function wireGatheringHead() {
-    btnGatherSave.addEventListener('click', save);
+    btnGatherSave.addEventListener('click', () => pressed('save', saveKept));
     btnGatherMenu.addEventListener('click', (event) => {
         event.stopPropagation();
         const opening = gatherMenu.classList.contains('hidden');
@@ -236,5 +270,5 @@ export function wireGatheringHead() {
     });
     gatherMenu.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
     document.addEventListener('click', (event) => { if (!gatherMenu.contains(event.target)) closeMenu(); });
-    for (const [button, work] of ITEMS) button.addEventListener('click', () => pressed(work));
+    for (const [button, verb, work] of ITEMS) button.addEventListener('click', () => pressed(verb, work));
 }
