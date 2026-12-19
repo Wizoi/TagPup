@@ -10,7 +10,8 @@ Today shows it: what the library hides from Today left out (services.today.hidde
 `any_of`, a list of those (at most MAX_MEMBERS): the
 union of the rows selected in the navigator (phase 9, #672); or a `search` (phase 9e): {"all_of", "any_of", "none_of",
 "words"} (search_of). `ids` answers the whole ORDERED list of a source's photo ids with the
-TOTAL; `cards` turns any list of ids into cards.
+TOTAL; `cards` turns any list of ids into cards. A `gathering` (its id) is shown alone: its candidates from the gather file
+and its folder's photos (gathering_ids, gathering_cards); no union, search, selection or cover holds one.
 
 * **Order**: by Date Taken (`photos.taken`, ExifTool's text, which sorts as time does), newest first, then id from the
   highest; photos with no date after them (order_of: a request naming none; the owner, 2026-12-12) -- or, asked (`order`,
@@ -34,26 +35,31 @@ TOTAL; `cards` turns any list of ids into cards.
   sentence the web layer's gate answers first; a request that cannot mean anything is `Refused`, with why. Reads
   only, on a read-only connection: nothing here migrates or writes a library.
 """
+import datetime
 import json
 import os
 import re
 import time
 
-from tagpup.core import paths, vocabulary
+from tagpup.core import dates, paths, vocabulary
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import shares
 from tagpup.services import faces as face_actions
 from tagpup.services import thumbnails
 from tagpup.services import folder_marks
+from tagpup.services import gatherings
 from tagpup.services import photos as photo_actions
 from tagpup.services import roots as roots_service
-from tagpup.store import db, person_ids
+from tagpup.store import db, gather, gather_review, person_ids
 from tagpup.store import library_view as store
 from tagpup.store import photos as store_photos
 from tagpup.store import roots as store_roots
 from tagpup.store import search_index
 
 KINDS = store.KINDS
+GATHERING = store.GATHERING
+#: Why a gathering is refused where a source of the library's photos is asked: its candidates are not the library's yet.
+SHOWN_ALONE = "A gathering is shown by itself: it is not part of a union or a search, nor a source of the library's photos."
 SECTIONS = ("folders", "keywords", "people", "dates")
 
 #: How long a batch of cards may spend looking at its files, in seconds: a share that answers every stat slowly (0.3 to 0.9 s)
@@ -147,7 +153,8 @@ class _Canonical:
         return self.found(folder) if self.found else folder
 
 
-def _source_of(kind, value, recursive, canonical, member):
+def _source_of(kind, value, recursive, canonical, member, alone=False):
+    """The Source of one request's words; `alone`, a view shown by itself (ids), which alone may be a gathering's."""
     if kind not in KINDS:
         raise Refused("kind must be one of %s." % ", ".join(KINDS))
     if kind in (store.ALL, store.UNTAGGED):
@@ -163,6 +170,10 @@ def _source_of(kind, value, recursive, canonical, member):
     if not isinstance(value, (str, int)) or isinstance(value, bool) or not str(value).strip():
         raise Refused("A %s source needs a value." % kind)
     value = str(value)
+    if kind == store.GATHERING:
+        if not alone:
+            raise Refused(SHOWN_ALONE)
+        return store.Source(store.GATHERING, gathering_of(value))
     if kind == store.FOLDER:
         return store.Source(store.FOLDER, canonical(paths.stored(value.strip())), bool(recursive))
     if kind in (store.KEYWORD, store.KEYWORD_ONLY):
@@ -181,6 +192,14 @@ def _source_of(kind, value, recursive, canonical, member):
     if not _MONTH.match(value.strip()):
         raise Refused("A month is written YYYY-MM, as 2024-06.")
     return store.Source(store.MONTH, value.strip())
+
+
+def gathering_of(text):
+    """The gathering id a request's value names (a whole number), or Refused."""
+    text = str(text if text is not None else "").strip()
+    if not text.isascii() or not text.isdigit() or len(text) > 18 or int(text) == 0:
+        raise Refused("A gathering is named by its id, as 3.")
+    return int(text)
 
 
 def day_of(text):
@@ -330,7 +349,8 @@ def order_of(text):
 
 # ---- The ids ---------------------------------------------------------------------------------------
 
-def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=None, withheld=None):
+def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=None, withheld=None, show=None,
+        aside=None, data_folder=None):
     """{"source", "order", "media", "total", "ids", "complete", "videos", "of", "months", "undated"}: the whole ordered id
     list of a source, of its
     photos of the one kind `media` names (media_of; None: both), for a page that
@@ -340,9 +360,14 @@ def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=
     either kind, `total` when `media` is none (store.view_ids). `months` ([{"month": "YYYY-MM", "count"}]) and `undated`,
     in the two orders by Date Taken: the months of the ids listed in the list's order, one entry for each run, and how many
     of them have no date, after every dated -- what the date strip jumps by (docs/plans/timeline-scrubber.md); `[]` and 0 in
-    another order. One transaction of ids and their months alone: no card, no BLOB."""
-    source = source_of(library, kind, value, recursive, media)
+    another order. One transaction of ids and their months alone: no card, no BLOB. A gathering's (`data_folder` the
+    home's, where the gather file is) is gathering_ids'; `show` and `aside` are its alone."""
+    source = _source_of(kind, value, recursive, _Canonical(library), member=False, alone=True)._replace(only=media_of(media))
     order = order_of(order)
+    if source.kind == store.GATHERING:
+        return gathering_ids(library, data_folder, source, order, show, aside, MAX_IDS if cap is None else cap, withheld)
+    if show or aside:
+        raise Refused("show and aside narrow a gathering's view alone.")
     conn = _open(library, withheld)
     try:
         found, total, videos, of, months, undated = store.view_ids(conn, source, MAX_IDS if cap is None else cap, order)
@@ -352,15 +377,17 @@ def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=
             "complete": len(found) == total, "videos": videos, "of": of, "months": months, "undated": undated}
 
 
-def read_ids(text):
+def read_ids(text, signed=False):
     """The photo ids a request's `ids=1,2,3` says, each once, in order. Refused for more than MAX_CARDS, for anything
-    that is not a whole number, or for one no photo id could be."""
+    that is not a whole number, or for one no photo id could be. `signed`: a gathering's view, whose candidates are their
+    ids negated (gathering_ids), names some below zero."""
     if text is None or not text.strip():
         raise Refused("ids needs photo ids, as ids=1,2,3.")
     found = []
     for part in text.split(","):
         part = part.strip()
-        if not part.isascii() or not part.isdigit() or len(part) > 18:
+        digits = part[1:] if signed and part.startswith("-") else part
+        if not digits.isascii() or not digits.isdigit() or len(digits) > 18:
             raise Refused("ids must be whole numbers separated by commas, as ids=1,2,3.")
         if int(part) not in found:
             found.append(int(part))
@@ -475,6 +502,137 @@ def cards(library, photo_ids, check_disk=False, withheld=None):
         return _cards(conn, list(photo_ids), check_disk)
     finally:
         conn.close()
+
+
+# ---- A gathering's view (docs/plans/gather-redesign.md, V1) ------------------------------------------------
+
+#: What a gathering's view shows of its candidates (`show`, the page's Show): every one, the undecided, the kept or the
+#: rejected (their status). Its library photos are shown with every one, and with no Set aside.
+SHOWS = {"all": None, "undecided": gather.PENDING, "kept": gather.APPROVED, "rejected": gather.REJECTED}
+#: Which candidates set aside it shows (`aside`, the page's Set aside), alone: those a photo of the library has already
+#: (duplicate_of_photo_id), those taken outside the gathering's dates (out_of_window), the near matches to check (stacked).
+#: The first two are listed under their Set aside alone, never with no Set aside, whatever the Show; a near match is in
+#: both (the main session, 2026-12-18: the canvas's chips hold what is set aside, a near match is still to decide).
+#: A duplicate of another candidate (duplicate_of) is listed nowhere: the one it repeats is.
+ASIDE = ("library", "dates", "near")
+#: A gathering's view is read by Date Taken alone, either way.
+GATHERING_ORDERS = (store.TAKEN, store.TAKEN_DESC)
+#: How a library photo's `taken` is spelled (ExifTool's text): a candidate's card and the date strip say its time so.
+_TAKEN_TEXT = "%Y:%m:%d %H:%M:%S"
+
+
+def _local_taken(instant, zone):
+    """A candidate's `taken_at` (a UTC instant) as a library photo's `taken` text: its wall clock in the gathering's zone."""
+    if instant is None:
+        return None
+    when = datetime.datetime.strptime(instant, dates.INSTANT).replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone(zone).strftime(_TAKEN_TEXT)
+
+
+def _library_items(library, folder, imported, zone, withheld):
+    """The library photos a gathering's view holds, each once, as (instant, 0, photo id, view id, taken, kind): the
+    photos of its folder (row form; None, or a folder the library no longer holds: none) and those its imports became
+    (`imported`, {photo id: (taken_at, kind)}) that the library still has. One read-only transaction of the library."""
+    conn = _open(library, withheld)
+    try:
+        db.begin(conn)
+        taken, clips = {}, set()
+        if folder is not None:
+            source = store.Source(store.FOLDER, paths.from_row(folder, store_roots.roots_for(conn)), False)
+            taken = store.source_taken(conn, source)
+            clips = set(store.source_taken(conn, source._replace(only=store.VIDEO)))
+        held = store.existing_ids(conn, [photo_id for photo_id in imported if photo_id not in taken])
+    finally:
+        conn.close()
+    items = [(dates.instant_of(text, zone), 0, photo_id, photo_id, text,
+              store.VIDEO if photo_id in clips else store.PHOTO) for photo_id, text in taken.items()]
+    return items + [(imported[photo_id][0], 0, photo_id, photo_id, _local_taken(imported[photo_id][0], zone),
+                     imported[photo_id][1]) for photo_id in held]
+
+
+def gathering_ids(library, data_folder, source, order, show, aside, cap, withheld=None):
+    """`ids`' reply for a gathering's view, with its `show` and `aside`: the candidates of the gathering (each its id
+    NEGATED, so no candidate is taken for a library photo of the same number) that `show` (SHOWS) and `aside` (ASIDE) keep
+    (with no Set aside, none a photo of the library has or taken outside the dates),
+    and with every one and no Set aside the library's photos of its folder (its own, not its subfolders') and those its
+    imports became (an imported candidate is shown once, as the library photo it is). By Date Taken (`order`,
+    GATHERING_ORDERS: the candidate's taken_at, the photo's taken read in the gathering's zone), then library photos before
+    candidates and each by its own id, all in the order's direction; the undated after. NotFound for a gathering not there
+    or of another library; no gather file (nothing gathered yet) is an empty view."""
+    if order not in GATHERING_ORDERS:
+        raise Refused("A gathering is shown by Date Taken: order is taken or taken-desc.")
+    show = show or "all"
+    if show not in SHOWS:
+        raise Refused("show must be one of %s." % ", ".join(SHOWS))
+    if aside not in (None, "") + ASIDE:
+        raise Refused("aside must be one of %s, or none." % ", ".join(ASIDE))
+    aside = aside or None
+    reply = {"source": described(source), "order": order, "media": source.only, "show": show, "aside": aside}
+    found = gather.read(gather.file_in(data_folder), lambda conn: (gatherings.owned(conn, library, source.value),
+                                                                   gather_review.viewed(conn, source.value)))
+    if found is None:
+        return dict(reply, total=0, ids=[], complete=True, videos=[], of=0, months=[], undated=0)
+    row, candidates = found
+    zone = dates.zone_named(row[5])
+    items, imported = [], {}
+    for candidate_id, taken_at, kind, status, out, stack, in_library, imported_into, photo_id in candidates:
+        if status == gather.IMPORTED:
+            if imported_into == library.file_key and photo_id is not None:
+                imported[photo_id] = (taken_at, kind)
+            continue
+        if (status == gather.DUPLICATE and in_library is None) \
+                or SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
+                or (aside == "dates" and not out) or (aside == "near" and stack is None) \
+                or (aside is None and (in_library is not None or out)):
+            continue
+        items.append((taken_at, 1, candidate_id, -candidate_id, _local_taken(taken_at, zone), kind))
+    if show == "all" and aside is None:
+        items += _library_items(library, row[2], imported, zone, withheld)
+    of = len(items)
+    if source.only is not None:
+        items = [each for each in items if each[5] == source.only]
+    newest = order == store.TAKEN_DESC
+    dated = sorted((each for each in items if each[0] is not None), key=lambda each: each[:3], reverse=newest)
+    undated = sorted((each for each in items if each[0] is None), key=lambda each: each[1:3], reverse=newest)
+    listed = (dated + undated)[:cap]
+    return dict(reply, total=len(items), ids=[each[3] for each in listed], complete=len(listed) == len(items),
+                videos=sorted(each[3] for each in items if each[5] == store.VIDEO), of=of,
+                months=store.month_runs([(each[3], (each[4] or "")[:7]) for each in dated[:cap]]),
+                undated=len(listed) - min(len(dated), len(listed)))
+
+
+def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None):
+    """The cards of a gathering's view of the ids `view_ids` (gathering_ids': a library photo by its id, a candidate by its
+    id negated), in that order, those not there left out. A library photo's is `cards`' (its file looked at), with
+    `in_folder` true; a candidate's from the gather file in the same shape -- `name` the name it was sent under, `path`
+    "", `taken` its wall clock in the gathering's zone, `thumb` its picture (/api/gather/picture; None once the
+    gathering is finished: its held files were let go) -- with its `candidate` id, `status`, `source`, `contributor`,
+    `size`, `width`, `height`, `stack`, `out_of_window` and `duplicate_of_photo_id`, `in_folder` false. NotFound for a
+    gathering not there or of another library; no gather file is no card."""
+    wanted = [-each for each in view_ids if each < 0]
+    found = gather.read(gather.file_in(data_folder), lambda conn: (
+        gatherings.owned(conn, library, gathering_id),
+        gather_review.cards_of(conn, gathering_id, wanted) if wanted else []))
+    if found is None:
+        return []
+    row, rows = found
+    zone, ended = dates.zone_named(row[5]), not gather.is_open(row[7])
+    held = {}
+    for each in rows:
+        one = dict(zip(gather_review.CANDIDATE_KEYS, each))
+        held[-one["id"]] = {
+            "id": -one["id"], "candidate": one["id"], "name": one["original_name"] or "", "path": "",
+            "taken": _local_taken(one["taken_at"], zone),
+            "thumb": None if ended else "/api/gather/picture?candidate=%d&view=thumb" % one["id"],
+            "media": one["kind"], "title": one["title"] or "", "status": one["status"], "source": one["source"],
+            "contributor": one["contributor"], "size": one["size"], "width": one["width"], "height": one["height"],
+            "stack": one["stack"], "out_of_window": bool(one["out_of_window"]),
+            "duplicate_of_photo_id": one["duplicate_of_photo_id"], "in_folder": False}
+    photo_ids = [each for each in view_ids if each > 0]
+    if photo_ids:
+        held.update((card["id"], dict(card, in_folder=True))
+                    for card in cards(library, photo_ids, check_disk=True, withheld=withheld))
+    return [held[each] for each in view_ids if each in held]
 
 
 # ---- A browse row's cover ---------------------------------------------------------------------------

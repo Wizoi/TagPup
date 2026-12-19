@@ -14,7 +14,6 @@ originals the asker may see, streamed as it is made, one at a time a person (alb
 for its cover and for its header in one answer (albums.suggested), the prompt's vector made after the first answer, on a
 thread of its own, by the process's runtime.
 """
-import os
 import time
 from urllib.parse import quote
 
@@ -23,7 +22,7 @@ from flask import Blueprint, Response, jsonify, request
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import albums
-from tagpup.web import auth, responses, security, share_routes, state
+from tagpup.web import auth, responses, share_routes, state
 
 routes = Blueprint("albums", __name__)
 
@@ -46,10 +45,7 @@ def _admin():
     """May this request's session act as the admin in the library the URL names: what the door's ADMIN row asks
     (auth.NEEDS, auth.may), /api/me's `can`. This PC at the local door; at a remote door the person signed in, never an
     admin capped at the public door (auth.Door)."""
-    if security.door() == security.LOCAL_DOOR:
-        return True
-    who = auth.person()
-    return who is not None and auth.ADMIN in auth.may(who.role_in(os.path.basename(state.require().path)))
+    return auth.admin_here(state.require())
 
 
 def _id(value):

@@ -56,7 +56,11 @@ UNTAGGED = "untagged"
 #: first_year, last_year), the month-days "MM-DD" both in, and the years both in. A window whose md_from is after its md_to
 #: wraps the year end: Dec 27..Jan 2 of a year is its December and the next year's January (day_window).
 DAY = "day"
-KINDS = (ALL, FOLDER, KEYWORD, PERSON, YEAR, MONTH, KEYWORD_ONLY, YEAR_OTHER, UNTAGGED, DAY, ANY_OF, SEARCH)
+#: A gathering's view (docs/plans/gather-redesign.md, V1): Source.value is the gathering's id. Its candidates are the gather
+#: file's, not the library's: no Scope reads it here; tagpup.services.library_view answers it from the gather file, and it is
+#: shown alone, never a member of a union or a search.
+GATHERING = "gathering"
+KINDS = (ALL, FOLDER, KEYWORD, PERSON, YEAR, MONTH, KEYWORD_ONLY, YEAR_OTHER, UNTAGGED, DAY, ANY_OF, SEARCH, GATHERING)
 #: The kinds a union may hold.
 MEMBER_KINDS = (ALL, FOLDER, KEYWORD, PERSON, YEAR, MONTH, KEYWORD_ONLY, YEAR_OTHER, UNTAGGED, DAY)
 #: The kinds whose photos are a range of another index of photos (Scope.ranged): a union of only these is one too.
@@ -290,14 +294,14 @@ def month_range(month):
 def month_of(taken):
     """The month "YYYY-MM" a Date Taken text names ("2019:06:14 10:00:00" -> "2019-06"; its first seven characters are
     enough), as month_range reads one: None for a text naming none (a date written with dashes, a month 00 or 13, no date).
-    The one reading of a `taken` text's month: the navigator's months (date_counts) and the date strip's (_month_runs)."""
+    The one reading of a `taken` text's month: the navigator's months (date_counts) and the date strip's (month_runs)."""
     if taken is None or len(taken) < 7 or not taken[:7].isascii() or taken[4] != ":" or not taken[:4].isdigit() \
             or not taken[5:7].isdigit() or not 1 <= int(taken[5:7]) <= 12:
         return None
     return "%s-%s" % (taken[:4], taken[5:7])
 
 
-def _month_runs(rows):
+def month_runs(rows):
     """[{"month": "YYYY-MM", "count"}] of (photo id, the first seven characters of its `taken`) rows, in their order: one
     entry for each run of photos of one month (month_of). The rows are a list in an order by Date Taken, so each month is
     one run and the counts are the list's own, summing to its length: what the date strip jumps by, landing a month at the
@@ -780,7 +784,7 @@ def all_ids(conn, source, cap, order=TAKEN):
 
 def _ids_of(conn, scope, cap, order, with_months=False):
     """(ids, total, months, undated): all_ids of a source's Scope, and in the two orders by Date Taken the months of the ids
-    listed, in their order (_month_runs), and how many of them are undated (after every dated); `[]` and 0 in another
+    listed, in their order (month_runs), and how many of them are undated (after every dated); `[]` and 0 in another
     order, and unless `with_months` (view_ids alone: all_ids' other callers keep the statement of ids alone). The months
     are read beside the ids in the dated statement, so they are of the list itself: a viewer's, the one kind's, a cut
     list's of the ids it holds (docs/plans/timeline-scrubber.md)."""
@@ -809,7 +813,7 @@ def _ids_of(conn, scope, cap, order, with_months=False):
             list(scope.params) + [cap + 1]).fetchall()
         ids = [row[0] for row in dated]
         if with_months:
-            months = _month_runs(dated[:cap])
+            months = month_runs(dated[:cap])
         if len(ids) <= cap and not scope.dated:
             ids += [photo_id for (photo_id,) in conn.execute(
                 "SELECT p.id FROM %s WHERE (%s) AND p.taken IS NULL ORDER BY p.id%s LIMIT ?" % (scope.from_, scope.where, way),

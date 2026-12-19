@@ -23,6 +23,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
+import { cardsWhose, gatheringOf, gatheringParts } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -30,11 +31,11 @@ import { dropFromMonths } from './date-strip.js';
  * with no keyword (#2837; no value, as `all`), `day` a window of month-days across a span of years (On This Day:
  * "12-27..01-02,1990..2025", the server's services.library_view.day_of) -- and `any_of`, the
  * union of a list of them (the rows selected together, #672; its value is the list, each { kind, value, recursive }) -- and
- * `search` (phase 9e): its value { all_of, any_of, none_of, words }, three lists of sources and the words typed (search.js).
- */
-export const LIBRARY_KINDS = ['all', 'folder', 'keyword', 'person', 'year', 'month', 'keyword_only', 'year_other', 'untagged', 'day', 'any_of', 'search'];
+ * `search` (phase 9e): its value { all_of, any_of, none_of, words }, three lists of sources and the words typed (search.js) --
+ * and `gathering`, a gathering's id, shown by itself (gathering-view.js). */
+export const LIBRARY_KINDS = ['all', 'folder', 'keyword', 'person', 'year', 'month', 'keyword_only', 'year_other', 'untagged', 'day', 'any_of', 'search', 'gathering'];
 /** The kinds a union holds. */
-export const MEMBER_KINDS = LIBRARY_KINDS.filter(kind => kind !== 'any_of' && kind !== 'search');
+export const MEMBER_KINDS = LIBRARY_KINDS.filter(kind => kind !== 'any_of' && kind !== 'search' && kind !== 'gathering');
 /** The kinds that name no value: the whole library, and the photos with no keyword. */
 const VALUELESS = ['all', 'untagged'];
 /** How the page names the photos with no keyword, said once: the navigator's row, the picker's entry, the chip, the view's label. */
@@ -65,40 +66,6 @@ export const MAX_ADDRESS = 100000;
  */
 export const LIBRARY_ORDERS = ['taken', 'taken-desc', 'name', 'name-desc', 'caption', 'caption-desc', 'size', 'size-desc'];
 export const DEFAULT_ORDER = 'taken-desc';
-/**
- * The fields a view is sorted by, as Sort by's menu names them and in its order (sort-menu.js); `ways`, how a field's two
- * directions are said when "ascending" and "descending" say less; `first: 'desc'`, chosen it starts descending (owner,
- * 2026-12-12). The order `caption` (view_rules.json) is by the title: the photo's caption is another value (fields.caption_of).
- */
-export const SORT_FIELDS = [
-    { field: 'taken', label: 'Date Taken', first: 'desc' }, { field: 'caption', label: 'Title' }, { field: 'name', label: 'File name' },
-    { field: 'size', label: 'File size', ways: ['smallest first', 'largest first'], first: 'desc' },
-];
-
-/** { field, descending } of an order (one that is none is the default). */
-export function orderParts(order) {
-    const known = LIBRARY_ORDERS.includes(order) ? order : DEFAULT_ORDER;
-    return { field: known.replace(/-desc$/, ''), descending: known.endsWith('-desc') };
-}
-
-/** The order of a field, either way. */
-export function orderOf(field, descending) {
-    return `${field}${descending ? '-desc' : ''}`;
-}
-
-/** How a field's direction is said: "ascending", or the field's own words ("largest first"). */
-export function directionLabel(field, descending) {
-    const named = SORT_FIELDS.find(each => each.field === field);
-    return ((named && named.ways) || ['ascending', 'descending'])[descending ? 1 : 0];
-}
-
-/** What an order is called: "Date Taken, ascending", "File size, largest first". */
-export function orderLabel(order) {
-    const { field, descending } = orderParts(order);
-    const named = SORT_FIELDS.find(each => each.field === field);
-    return `${named ? named.label : field}, ${directionLabel(field, descending)}`;
-}
-
 /**
  * What a view shows of its source (the owner, 2026-11-08): its photos and videos both, its photos alone or its videos alone, as
  * the address and GET /api/library/ids name it (`media`; none for both). Both is what an address that names none shows, and what
@@ -170,6 +137,7 @@ export function viewSpecFromSearch(search) {
         const value = searchFromText(params.get('value') || '');
         return value.error ? value : { kind, value, recursive: false, order, media };
     }
+    if (kind === 'gathering') return gatheringOf(params, order, media);
     const found = memberOf(kind, params.get('value'), ['1', 'true', 'yes'].includes((params.get('recursive') || '').toLowerCase()));
     return found.error ? found : { ...found, order, media };
 }
@@ -328,6 +296,7 @@ export function viewSearch(spec) {
     if (spec.recursive) params.set('recursive', '1');
     if (spec.order && spec.order !== DEFAULT_ORDER) params.set('order', spec.order);
     if (spec.media && spec.media !== DEFAULT_MEDIA) params.set('media', spec.media);
+    gatheringParts(spec).forEach(([name, value]) => params.set(name, value));
     return `?${params.toString()}`;
 }
 
@@ -336,6 +305,7 @@ export function sameView(a, b) {
     if (!a || !b || a.kind !== b.kind || Boolean(a.recursive) !== Boolean(b.recursive)) return false;
     if ((a.order || DEFAULT_ORDER) !== (b.order || DEFAULT_ORDER)) return false;
     if ((a.media || DEFAULT_MEDIA) !== (b.media || DEFAULT_MEDIA)) return false;
+    if (JSON.stringify(gatheringParts(a)) !== JSON.stringify(gatheringParts(b))) return false;
     if (a.kind === 'any_of') return unionText(a.value || []) === unionText(b.value || []);
     if (a.kind === 'search') return searchText(a.value) === searchText(b.value);
     return (a.value ?? null) === (b.value ?? null);
@@ -375,6 +345,7 @@ export function memberLabel(spec, leaf = false) {
     if (spec.kind === 'keyword' && leaf) return leafOf(String(spec.value));
     if (spec.kind === 'folder') return `${baseName(spec.value) || spec.value}${spec.recursive ? '' : ' alone'}`;
     if (spec.kind === 'all') return 'everything';
+    if (spec.kind === 'gathering') return 'gathering';
     if (spec.kind === 'untagged') return UNTAGGED.member;
     if (spec.kind === 'person') return leafOf(String(spec.value));   // a person is asked for by their tag; the leaf is what is shown
     return String(spec.value);
@@ -400,6 +371,7 @@ function searchLabel(value) {
 /** What a view is called, in the header. */
 export function viewLabel(spec) {
     if (spec.kind === 'all') return 'The whole library';
+    if (spec.kind === 'gathering') return 'Gathering';
     if (spec.kind === 'untagged') return UNTAGGED.view;
     if (spec.kind === 'search') return searchLabel(spec.value || {});
     if (spec.kind === 'any_of') {
@@ -450,6 +422,7 @@ export function emptySentence(spec) {
     if (spec.kind === 'untagged') return 'Every photo has a tag.';
     if (spec.kind === 'any_of') return 'None of the rows selected holds a photo, or the library no longer has them.';
     if (spec.kind === 'search') return 'Nothing in the library matches this search.';
+    if (spec.kind === 'gathering') return 'Nothing gathered here is shown by this choice.';
     if (spec.kind === 'keyword_only') return `No photo carries the keyword “${spec.value}” itself, or the library's tag tree has no such keyword.`;
     if (spec.kind === 'year_other') return `Every photo of ${spec.value} has a month.`;
     if (spec.kind === 'day') return `The library holds no photo of ${dayLabel(spec.value)}.`;
@@ -498,6 +471,7 @@ function idsUrl(lib) {
     else if (lib.value !== null) query.push(`value=${encodeURIComponent(lib.value)}`);
     if (lib.order && lib.order !== DEFAULT_ORDER) query.push(`order=${encodeURIComponent(lib.order)}`);
     if (lib.media !== DEFAULT_MEDIA) query.push(`media=${encodeURIComponent(lib.media)}`);
+    gatheringParts(lib).forEach(([name, value]) => query.push(`${name}=${encodeURIComponent(value)}`));
     return `/api/library/ids?${query.join('&')}`;
 }
 
@@ -531,6 +505,7 @@ export function newLibrary(spec, host = DESKTOP) {
         kind: spec.kind, value: spec.value ?? null, recursive: Boolean(spec.recursive),
         order: LIBRARY_ORDERS.includes(spec.order) ? spec.order : DEFAULT_ORDER,   // how the ids are ordered (#671)
         media: LIBRARY_MEDIA.includes(spec.media) ? spec.media : DEFAULT_MEDIA,    // what it shows of its source (filter-menu.js)
+        show: spec.show || 'all', aside: spec.aside || '',  // a gathering's Show and Set aside (gatheringOf), asked of the server
         status: 'loading',            // loading | ready | empty | error
         message: '',                  // why it is empty or failed, in a sentence
         notice: '',                   // something that went wrong beside the view: a refresh, a selection
@@ -763,7 +738,7 @@ function sendBatch(lib, indexes) {
         if (lib.inflight.get(number) === batch) lib.inflight.delete(number);
         ids.forEach(id => lib.requested.delete(id));
     };
-    api.fetch(`/api/library/cards?ids=${ids.join(',')}`, { signal: controller.signal })
+    api.fetch(`/api/library/cards?${cardsWhose(lib)}ids=${ids.join(',')}`, { signal: controller.signal })
         .then(res => res.json().catch(() => ({})).then(body => {
             if (!res.ok) throw new Error((body && body.error) || `The library answered ${res.status}`);
             return body;

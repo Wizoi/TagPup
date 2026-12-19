@@ -41,7 +41,7 @@ from tagpup.services import tags as tags_service
 from tagpup.services import thumbnails
 from tagpup.services import today as on_this_day
 from tagpup.services import recent
-from tagpup.web import desktop, responses, security, state
+from tagpup.web import auth, desktop, responses, security, state
 
 logger = logging.getLogger(__name__)
 
@@ -703,15 +703,31 @@ def _source_asked():
             request.args.get("media"))
 
 
+def _shown_asked():
+    """(show, aside) a gathering's view asks (library_view.gathering_ids): the query of a GET, the body of a POST."""
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        return body.get("show"), body.get("aside")
+    return request.args.get("show"), request.args.get("aside")
+
+
+#: A gathering's view is an admin's, as every gather route is (auth.NEEDS), though these routes are a viewer's.
+GATHERING_IS_THE_ADMINS = "A gathering is the admin's to look through."
+
+
 @routes.route("/api/library/ids", methods=["GET", "POST"])
 def library_ids():
     """The whole ordered id list of a source, for a grid that jumps to the middle of it
-    (tagpup.services.library_view.ids)."""
+    (tagpup.services.library_view.ids); a gathering's, its candidates and its folder's photos, for the admin alone."""
     library = state.require()
     kind, value, recursive, order, media = _source_asked()
+    show, aside = _shown_asked()
+    if kind == library_view.GATHERING and not auth.admin_here(library):
+        return responses.error(403, GATHERING_IS_THE_ADMINS)
     try:
         return jsonify(library_view.ids(library, kind, value, recursive, order=order, media=media,
-                                        withheld=state.withheld()))
+                                        withheld=state.withheld(), show=show, aside=aside, data_folder=config.data_dir()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -723,9 +739,17 @@ def library_ids():
 def library_cards():
     """The cards of the photos named by `ids` (at most 200), in that order; an id the library has no photo of is
     left out (tagpup.services.library_view.cards). Each card's file is looked at, once (`stale`: changed on disk, or
-    missing), which the page marks on the card."""
+    missing), which the page marks on the card. With `kind=gathering&value=<id>`, the cards of that gathering's view
+    (library_view.gathering_cards: its candidates by their ids negated), for the admin alone."""
     library = state.require()
+    gathering = request.args.get("kind") == library_view.GATHERING
+    if gathering and not auth.admin_here(library):
+        return responses.error(403, GATHERING_IS_THE_ADMINS)
     try:
+        if gathering:
+            return jsonify({"cards": library_view.gathering_cards(
+                library, config.data_dir(), library_view.gathering_of(request.args.get("value")),
+                library_view.read_ids(request.args.get("ids"), signed=True), state.withheld())})
         return jsonify({"cards": library_view.cards(library, library_view.read_ids(request.args.get("ids")),
                                                      check_disk=True, withheld=state.withheld())})
     except responses.ANSWERED as why:

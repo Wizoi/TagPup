@@ -5,7 +5,8 @@ closed while a file is under way refuses its next chunk and keeps none of it; th
 its link the same way, a link finished before that fix too, and it is neither made nor reopened after; a file named
 .jpg that is no photo is
 refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too often locks the guesser out, and nothing
-is sent without it; the admin's routes are not served at the public door. Each in a home of its own through Flask's test
+is sent without it; the admin's routes are not served at the public door, and a gathering's view in the
+grid is the admin's alone though its routes are a viewer's. Each in a home of its own through Flask's test
 client; fictional names only.
 """
 import base64
@@ -725,6 +726,21 @@ class AGuestDrops(RemoteDoor):
                                               headers=PHONE).status_code)
         self.assertNotEqual(200, self.app().test_client().get("/s/%s/drop/data" % ("A" * 43), base_url=REMOTE,
                                                               headers=PHONE).status_code, "the private door has no /s/")
+
+    def test_a_gatherings_view_in_the_grid_is_the_admins_though_its_routes_are_a_viewers(self):
+        """/api/library/ids and /api/library/cards answer a gathering only to the admin (auth.admin_here)."""
+        ids = "/library/api/library/ids?kind=gathering&value=%d&order=taken" % self.gathering
+        cards = "/library/api/library/cards?kind=gathering&value=%d&ids=-1" % self.gathering
+        viewer, _reply = self.signed_in("wren")
+        for who, client in (("a viewer", viewer), ("the admin at the public door", self.capped_admin())):
+            for path in (ids, cards):
+                with self.subTest(who=who, path=path):
+                    self.assertEqual(403, client.get(path, base_url=REMOTE).status_code)
+            self.assertEqual(200, client.get("/library/api/library/ids?kind=all", base_url=REMOTE).status_code,
+                             who + " still reads the library's views")
+        private, _reply = self.signed_in("warden")
+        for path in (ids, cards):
+            self.assertEqual(200, private.get(path, base_url=REMOTE).status_code, path)
 
     def test_limits_a_chunk_too_large_and_a_file_past_the_cap(self):
         token = self.link()

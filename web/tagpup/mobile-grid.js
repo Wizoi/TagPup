@@ -19,8 +19,9 @@ import { usage } from './common/usage.js';
 import { buildElement } from './common/dom.js';
 import {
     LIBRARY_MEDIA, LIBRARY_ORDERS, cardAt, destroyLibrary, forgetCards, indexOfCardKey, libraryCardKey,
-    loadLibraryIds, mediaLabel, memberLabel, newLibrary, orderLabel, staleText, viewCountSaid, viewHeading
+    loadLibraryIds, mediaLabel, memberLabel, newLibrary, staleText, viewCountSaid, viewHeading
 } from './library-source.js';
+import { orderLabel } from './view-order.js';
 import { createVGrid } from './vgrid.js';
 import { createDateStrip } from './date-strip.js';
 import { faceMark } from './face-mark.js';

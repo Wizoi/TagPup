@@ -349,6 +349,11 @@ SCENARIOS = {
             "of the view's own id list, in the list's order either way, the undated after them; equal dates across a "
             "month's edge; the Videos filter and a viewer's withheld photos counted out; a cut list's months sum to the "
             "ids sent; no strip in another order; a photo dated afterwards is in the next read."),
+    "V59": ("views", "The owner reopens a gathering whose folder the library holds, in TagPup's own grid (kind gathering): "
+            "the folder's photos marked in_folder, an imported candidate once as its library photo, the new candidates "
+            "by their ids negated, no id twice, one total order across equal times either way; Show and Set aside narrow "
+            "it on the server; finished while open it answers what it held; another library's gathering, a union or a "
+            "search holding one refused; no gather file yet is an empty view."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -721,6 +726,7 @@ _SCENARIO_FILES = {
     "V55": "scenario-starting-a-gathering test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
+    "V59": "test_reopening_a_gathering_whose_folder_is_live",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -958,6 +964,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "

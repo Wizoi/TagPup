@@ -108,6 +108,23 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
 
 
+def viewed(conn, gathering_id):
+    """[(id, taken_at, kind, status, out_of_window, stack, duplicate_of_photo_id, imported_library, imported_photo_id)] of
+    every candidate of the gathering, in no order: what its view in the library's grid lists and narrows by
+    (tagpup.services.library_view.gathering_ids). No BLOB, no name."""
+    return conn.execute(
+        "SELECT c.id, c.taken_at, c.kind, c.status, COALESCE(%s, 0), c.stack, c.duplicate_of_photo_id,"
+        " c.imported_library, c.imported_photo_id FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+        " WHERE c.gathering_id = ?" % gather._OUT_OF_WINDOW, (gathering_id,)).fetchall()
+
+
+def cards_of(conn, gathering_id, candidate_ids):
+    """[tuples of CANDIDATE_KEYS] of those of `candidate_ids` (at most a page of cards) that are the gathering's."""
+    joined = " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
+    return conn.execute("SELECT " + _CANDIDATE + joined + " WHERE c.gathering_id = ? AND c.id IN (%s)"
+                        % ",".join("?" * len(candidate_ids)), [gathering_id] + list(candidate_ids)).fetchall()
+
+
 def describe(conn, gathering_id, candidate_id, tags, title, caption):
     """The candidate `candidate_id` of the gathering takes the owner's `tags` (a JSON list, or None), `title` and
     `caption`, while it is pending, or approved and its import has not copied or placed it (gather._NOT_COPIED, the

@@ -137,6 +137,40 @@ describe("one chip for one source (the page's key against the server's reading)"
     assert.ok(viewSpecFromSearch("?view=day&value=06-14").error, "a window spelt otherwise is an error the page shows");
   });
 
+  test("a gathering's view: its address round-trips with Show and Set aside, its ids ask them, and no union or row holds it", async (t) => {
+    // The server narrows a gathering by `show` and `aside` (services.library_view.gathering_ids) and refuses one in a union
+    // or a search: the page asks them of the ids request and never makes a gathering a member (docs/plans/gather-redesign.md, V1).
+    const ctx = await loadViewPage(t, { search: `?view=year&value=${YEAR - 1}` });
+    const { viewSpecFromSearch, viewSearch, idsRequest, sameView, MEMBER_KINDS } = pageExports(ctx.window, "web/tagpup/library-source.js");
+    const { membersOf, sectionOf } = pageExports(ctx.window, "web/tagpup/navigator-model.js");
+    const kept = viewSpecFromSearch("?view=gathering&value=3&order=taken&show=kept&aside=near");
+    assert.deepEqual({ kind: kept.kind, value: kept.value, show: kept.show, aside: kept.aside }, { kind: "gathering", value: "3", show: "kept", aside: "near" });
+    assert.ok(sameView(viewSpecFromSearch(viewSearch(kept)), kept), "the address round-trips");
+    assert.ok(!sameView(kept, { ...kept, show: "all" }), "another Show is another view");
+    assert.match(idsRequest(kept)[0], /kind=gathering&value=3&order=taken&show=kept&aside=near$/);
+    assert.ok(viewSpecFromSearch("?view=gathering&value=3&order=name").error, "a gathering is shown by Date Taken alone");
+    assert.ok(viewSpecFromSearch("?view=gathering&value=3&show=maybe").error);
+    assert.ok(viewSpecFromSearch("?view=any_of&value=" + encodeURIComponent('[{"kind":"gathering","value":"3"}]')).error);
+    assert.ok(!MEMBER_KINDS.includes("gathering"));
+    assert.deepEqual([...membersOf(kept)], [], "a Ctrl-click from a gathering starts the selection again");
+    assert.equal(sectionOf(kept), null);
+  });
+
+  test("a gathering's view filtered to Videos or sorted the other way keeps its Show and Set aside", async (t) => {
+    const ctx = await loadViewPage(t, { search: "?view=gathering&value=3&order=taken&show=kept&aside=near" });
+    const lastIds = () => new URL(idsCalls(ctx).at(-1).url, "http://localhost").searchParams;
+    ctx.document.getElementById("btn-filter-media").click();
+    [...ctx.document.querySelectorAll("#filter-menu [role='menuitemradio']")].find((each) => each.textContent === "Videos").click();
+    await ctx.settle();
+    assert.deepEqual([ctx.state.library.media, ctx.state.library.show, ctx.state.library.aside], ["video", "kept", "near"]);
+    assert.deepEqual([lastIds().get("media"), lastIds().get("show"), lastIds().get("aside")], ["video", "kept", "near"]);
+    ctx.document.getElementById("btn-sort-by").click();
+    ctx.document.querySelector('#sort-menu [data-direction="desc"]').click();
+    await ctx.settle();
+    assert.deepEqual([ctx.state.library.order, ctx.state.library.show, ctx.state.library.aside], ["taken-desc", "kept", "near"]);
+    assert.deepEqual([lastIds().get("show"), lastIds().get("aside")], ["kept", "near"]);
+  });
+
   test("a union is headed by its members' leaves; viewLabel keeps the whole text", async (t) => {
     const ctx = await loadViewPage(t, { search: `?view=year&value=${YEAR - 1}` });
     const { memberLabel, viewLabel, viewHeading } = pageExports(ctx.window, "web/tagpup/library-source.js");
