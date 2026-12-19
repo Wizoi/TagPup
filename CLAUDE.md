@@ -168,10 +168,8 @@ reviewed once by each owner: it adds no debt, or it is refused.
 - **At most two review rounds**, the ownership question ("which single place should own this?") in the second; a round
   after it only for a finding that can change a file or lose data. A finding carries a severity: `data` (can lose or
   corrupt data), `wrong` (a wrong result the owner sees), `low`. Only `data` and `wrong` block a merge; a merge or phase-end report quotes `tools/add_findings.py --open`.
-- **One migration in flight at a time**: no new migration until the last one is installed
-  and has run on the three live libraries.
-- **A new feature's brief states its live count** (how many rows or cases in the three
-  libraries it touches). Under about 20, it is a one-off script, not a feature.
+- **One migration in flight at a time**: none new until the last is installed and has run on every live library.
+- **A feature's brief states its live count** (under about 20, a one-off script) **and its plan unit the owner's decision** (#5059).
 - **Each branch removes at least as many concepts, shims or tests as it adds**, or says why.
 - **Test files are named for what they test, never for a review round** (`..._followup`,
   `..._third_review` are renamed or merged when touched).
