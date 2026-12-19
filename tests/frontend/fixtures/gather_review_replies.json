@@ -75,6 +75,11 @@
      "fetched": 3,
      "folder": null,
      "folder_name": null,
+     "held": {
+      "gatherings": [],
+      "here": 0,
+      "library": 0
+     },
      "said": null,
      "seen": 0,
      "source": "google_picker",
