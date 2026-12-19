@@ -357,14 +357,12 @@ SCENARIOS = {
             "many fall outside, nothing deleted; Finish with kept ones unsaved asks to save them first or let them go; a "
             "library switched mid-gathering is another page: nothing of A reaches B, and B's head is B's own."),
     "V61": ("views", "The owner selects a gathering's sources on its Select step on the TagPup page: a gathering with none opens "
-            "on Select, the cards with their services' logos and the summary; OneDrive's count said before anything is "
-            "copied, a count that fails said with Bring in still usable, Bring in pressed fast one fetch, a done source "
-            "pressed sends again; Google's picker in one named window, its poller never sending again, a window closed "
+            "on Select, the cards with their services' logos and the summary (the OneDrive cards: V68); Google's picker in one named window, its poller never sending again, a window closed "
             "with nothing picked stopping it; a source fetched read every 4 s, on after Google's poller stops; the step "
             "staying on Select as the first candidates land; a connection to sign in again said, the accounts read once; "
             "the drop link made here for the days chosen shown with Copy link and Show QR (its note with no public name), "
             "none of it once the link is made again elsewhere, Close link asked then sent; a library switched "
-            "mid-gathering is another page: nothing of A's sources, counts or link reaches B."),
+            "mid-gathering is another page: nothing of A's sources, presses or link reaches B."),
     "V62": ("views", "The owner works through a gathering's near matches in the compare overlay with rapid key presses, "
             "the last press winning and none lost, a pair's other frame decided elsewhere meanwhile shown as the "
             "server holds it, then switches library mid-overlay and nothing of A lands on B; and gives a candidate "
@@ -551,9 +549,14 @@ SCENARIOS = {
             "runs are one run; cut off part way, the next press goes on; Google's again is a new Picker session."),
     "I49": ("apps", "The owner gathers an event while an open backfill holds the same Google picks and OneDrive photos: the "
             "event's Google card names the backfill holding the picks it skipped and how many, never 'sent before'; "
-            "OneDrive's count offers only the photos that would come in and says who holds the rest; a page listed "
+            "OneDrive's source brings only the photos not held and says who holds the rest; a page listed "
             "again after a stop counts its skipped items once; the backfill finished, the cards say it ended and the "
             "owner's own press brings in only what it held, every earlier decision as it was."),
+    "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
+            "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
+            "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
+            "it was; the card's one press, Bring in new photos, brings in only the photos not gathered, every decision "
+            "kept; pressed again while it runs it starts nothing new; the page's asking never adds or runs a source."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
@@ -720,6 +723,7 @@ _SCENARIO_FILES = {
     "I47": "test_a_gathering_named_with_a_new_folder",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
+    "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -1132,7 +1136,7 @@ _SIZES = {
         "test_the_runtime_reaches_suggest test_the_today_cloud_opens_its_grid test_thumbnail_routes "
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_each_gathering_source_fetched_on_its_own_press test_the_owner_runs_a_done_source_again "
-        "test_a_fetch_names_who_holds_what_it_skipped "
+        "test_a_fetch_names_who_holds_what_it_skipped test_a_onedrive_source_is_an_account_and_a_folder "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
