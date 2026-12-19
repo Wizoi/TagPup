@@ -674,10 +674,12 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
 
 
 def remove(library, owner, collection_id, photo_ids=None, item=None, withheld=None):
-    """{removed}: photo items by id, or one folder item by its `item` (as `opened` says it), out of the collection; the
-    photos themselves are not touched, and no disk or library is read. The owner takes out any item; a member who may add,
-    only those they added (another is left, and not counted). A photo the asker may not see is left too (`withheld`, read
-    from the library only then), so a count tells nothing of a hidden photo another person put there."""
+    """{removed, stay}: photo items by id, or one folder item by its `item` (as `opened` says it), out of the collection;
+    the photos themselves are not touched, and no disk is read. The owner takes out any item; a member who may add, only
+    those they added (another is left, and not counted). A photo the asker may not see is left too (`withheld`, read from
+    the library only then), so a count tells nothing of a hidden photo another person put there. `stay` is how many of
+    the photos sent the collection holds after the write under a folder item (the checklist's untick says so), read from
+    the library only when it has one; 0 for a folder item taken out."""
     owner, key = owner_of(owner), library.file_key
     if (photo_ids is None) == (item is None) or (item is not None and not isinstance(item, str)):
         raise Refused(ONE_THING)
@@ -693,5 +695,8 @@ def remove(library, owner, collection_id, photo_ids=None, item=None, withheld=No
             store.remove_photos(conn, collection_id, wanted, by)
         if count:
             store.touch(conn, collection_id, _now())
-        return count
-    return {"removed": store.write(file_of(library), removed)}
+        return count, store.items(conn, [collection_id])[collection_id]
+    count, after = store.write(file_of(library), removed)
+    folders = item is None and wanted and any(kind == store.FOLDER_ITEM for kind, _photo_id, _folder in after)
+    stay = _reading(library, withheld, lambda conn: len(_in_folders(conn, after, _selected(conn, wanted)))) if folders else 0
+    return {"removed": count, "stay": stay}

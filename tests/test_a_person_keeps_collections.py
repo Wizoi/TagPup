@@ -237,6 +237,11 @@ class APersonKeepsCollections(Collections):
                          "the panel's light read: nothing counted, no cover")
         self.assertEqual([(shore, 0)], [(h["id"], h["holding"]) for h in self.get(self.wren, photos="")[1]["collections"]],
                          "the panel with nothing selected: the names alone")
+        sent = [self.ids[n] for n in ("Shore/dune.jpg", "Shore/Rocks/gull.jpg", "Garden/rose.jpg")]
+        removed = self.post(self.wren, "/remove", {"id": shore, "photos": sent})[1]
+        self.assertEqual((1, 2), (removed["removed"], removed["stay"]),
+                         "the photo item out; the two under the folder stay, and the server says how many")
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": shore, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
         later = self.add_photo("Shore/kite.jpg", {})
         self.assertIn(later, self.opened(self.wren, shore)["ids"], "what the folder holds now")
         self.moved(self.shore, os.path.join(self.home.root, "Coast"))
