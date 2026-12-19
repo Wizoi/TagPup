@@ -9,7 +9,7 @@ read in the gathering's zone, wins; the service's only where the file holds none
 asked for the same picture (gather_duplicates.in_library) and the candidate settled (gather_duplicates.settle, its
 `picture_of` decoding from holding). The file's own date wins so that every source dates one photo alike: Google's
 createTime of a photo whose Exif holds no zone is Google's guess of it, hours from the same file's date read in the
-gathering's zone, and F3 stacks a near copy only within 2 s.
+gathering's zone, and F3 stacks a near copy only within 5 s.
 
 A guest's drop (tagpup.services.sources.drop) is taken in by the drop's request and settled by `settle` on the fetch
 job's thread (tagpup.jobs.gather_fetch: the drop asks it once a file is whole), never in the request: a drop-only

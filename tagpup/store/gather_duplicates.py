@@ -26,19 +26,25 @@ _CANDIDATE = ("SELECT c.id, c.gathering_id, g.library, c.contributor_id, p.perso
               " c.created_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
               " JOIN contributors p ON p.id = c.contributor_id")
 
+#: A candidate (alias c, of its gathering g) that still holds its item: one that reached the library (imported, or a
+#: duplicate of a library photo) or that an open gathering holds. The one rule of both the fetch's `seen` and the
+#: same-bytes check: a finished gathering's rejected, pending or other duplicate candidate is let go, so its item comes
+#: again as a new candidate. Takes one parameter, gather.IMPORTED.
+_HOLDS_ITS_ITEM = "(c.status = ? OR c.duplicate_of_photo_id IS NOT NULL OR g." + gather.OPEN + ")"
+
 _STATUSES = (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED, gather.DUPLICATE)
 
 
 def seen(cur, library, source, account_id, remote_id):
     """The first candidate of `library` that `source` sent as `remote_id` through the connection `account_id` (0: none)
-    that a fetch must not bring again, or None: one that reached the library (IMPORTED), or one an OPEN gathering holds.
+    that a fetch must not bring again, or None: one that still holds its item (_HOLDS_ITS_ITEM).
     A finished gathering's rejected, pending or duplicate candidate is let go, so its item can be fetched into a new
     gathering. Two open gatherings, of different folders, can each have brought the one remote id: the second skips it,
     the first holds it. Each call is its own read, so a gathering finishing while a fetch runs frees its items for the
     next item's call."""
     row = cur.execute("SELECT c.id FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
                       " WHERE c.source = ? AND c.account_id = ? AND c.remote_id = ? AND g.library = ?"
-                      " AND (c.status = ? OR g." + gather.OPEN + ")"
+                      " AND " + _HOLDS_ITS_ITEM +
                       " ORDER BY c.id LIMIT 1", (source, account_id, remote_id, library, gather.IMPORTED)).fetchone()
     return row[0] if row else None
 
@@ -58,10 +64,12 @@ def stacked_with(cur, candidate_ids):
 
 
 def first_of_same_bytes(cur, candidate_id, library):
-    """The first candidate added before `candidate_id`, of a gathering of `library`, of the same SHA-256, or None."""
+    """The first candidate added before `candidate_id`, of a gathering of `library`, of the same SHA-256, that still holds
+    its item (_HOLDS_ITS_ITEM), or None."""
     row = cur.execute("SELECT c.id FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
                       " WHERE c.sha256 = (SELECT sha256 FROM candidates WHERE id = ?) AND c.id < ? AND g.library = ?"
-                      " ORDER BY c.id LIMIT 1", (candidate_id, candidate_id, library)).fetchone()
+                      " AND " + _HOLDS_ITS_ITEM + " ORDER BY c.id LIMIT 1",
+                      (candidate_id, candidate_id, library, gather.IMPORTED)).fetchone()
     return row[0] if row else None
 
 

@@ -34,7 +34,9 @@ exact match (the same remote id, the same bytes, the library's same pixels) is m
 The keep rule (`resolve`): an exact match is marked DUPLICATE and names what it duplicates, `duplicate_of` the kept
 candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of the same bytes the earlier is
 kept, in whatever status the owner left it (one imported or rejected stays so, as the library's photo does: nothing in
-the library is replaced); it keeps its own review (the tags and caption), or, while pending, takes the duplicate's
+the library is replaced), if it still holds its item (store._HOLDS_ITS_ITEM: imported, a duplicate of a library photo, or
+of an open gathering); a finished gathering's rejected or pending one is let go, so the same bytes fetched again are a new
+candidate (#5061); it keeps its own review (the tags and caption), or, while pending, takes the duplicate's
 when it has none (an approved one's import may be reading its review).
 A near match is stacked instead (candidates' `stack`): every member names the
 stack's larger original, so the larger is first, and stays pending (or as the owner left it) with its own review; the

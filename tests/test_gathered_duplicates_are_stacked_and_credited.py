@@ -36,6 +36,7 @@ from tagpup.services import gather_duplicates as duplicates  # noqa: E402
 from tagpup.services import gather_import  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db, gather, gather_imports, gather_review  # noqa: E402
+from tagpup.store import gather_duplicates as gather_duplicates_store  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
 LIBRARY = "photo_index.db"
@@ -440,7 +441,7 @@ class TheSameItemPickedAgainLater(Gathering):
         marisol = self.sender("Marisol Venn", "google_picker")
         ids = {name: self.arrive(marisol, self.held(a_scene(20 + n), name + ".jpg"), source="google_picker",
                                  remote_id=name, account_id=3, taken_at="2026-11-22T20:%02d:05Z" % (10 + n * 5))[0]
-               for n, name in enumerate(("rejected", "pending", "imported"))}
+               for n, name in enumerate(("rejected", "pending", "imported", "inlibrary"))}
 
         def seen(name):
             return gather.read(self.path, lambda cur: duplicates.seen(cur, LIBRARY, "google_picker", 3, name))
@@ -449,17 +450,19 @@ class TheSameItemPickedAgainLater(Gathering):
             return gather.write(self.path, work)
         change(lambda conn: gather.set_status(conn, ids["rejected"], gather.REJECTED))
         change(lambda conn: gather.set_status(conn, ids["imported"], gather.IMPORTED, by_import=True))
-        self.assertEqual([ids["rejected"], ids["pending"], ids["imported"]], [seen(n) for n in ids],
-                         "the gathering is open: it holds all three")
+        change(lambda conn: gather_duplicates_store.mark_in_library(conn, ids["inlibrary"], 7))
+        self.assertEqual([ids["rejected"], ids["pending"], ids["imported"], ids["inlibrary"]], [seen(n) for n in ids],
+                         "the gathering is open: it holds all four")
         self.assertTrue(change(lambda conn: gather_review.finish(conn, self.gathering, AT)))
-        self.assertEqual([None, None, ids["imported"]], [seen(n) for n in ids],
-                         "finished: the rejected and the pending are let go, the imported is in the library")
+        self.assertEqual([None, None, ids["imported"], ids["inlibrary"]], [seen(n) for n in ids],
+                         "finished: the rejected and the pending are let go, the imported and the library's copy are not")
         new = change(lambda conn: gather.add_gathering(
             conn, LIBRARY, "@Pictures/2026/2026-11-23 Brunch", "2026-11-23T14:00:00Z", "2026-11-23T20:00:00Z",
             "America/Toronto", ("google_picker",), ADMIN, AT))
         again = self.arrive(marisol, self.held(a_scene(20), "again.jpg"), source="google_picker", remote_id="rejected",
                             account_id=3, gathering=new)[0]
         self.assertEqual(again, seen("rejected"), "fetched into the new gathering, which holds it now")
+        self.assertEqual(gather.PENDING, self.candidate(again)[0], "a new candidate, not a duplicate of the let-go one")
         self.assertEqual(ids["imported"], seen("imported"), "an imported item is never fetched again")
 
 
