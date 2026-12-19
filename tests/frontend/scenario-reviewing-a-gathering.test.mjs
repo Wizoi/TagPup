@@ -501,6 +501,18 @@ describe("reviewing a gathering on the desktop", () => {
     assert.deepEqual([...ctx.document.querySelectorAll(".gather-selected")].map((c) => c.dataset.candidate), ["7", "8"]);
   });
 
+  test("a gathering named with a new folder is an event: a suggestion with a home is imported into it, not picked as the folder", async (t) => {
+    const rows = [candidate(1, { status: "approved" }), candidate(21, { status: "approved", out_of_window: true })];
+    const suggestion = { first: "2026-11-23T13:00:00Z", last: "2026-11-23T14:45:00Z", candidates: [21], photos: 1, videos: 0, people: 1,
+      folder: "D:\\Pictures\\Pier Walk", folder_name: "Pier Walk", sentence: "Nov 23, 1:00 to 2:45 PM: 1 photo, from 1 person. Add to Pier Walk?",
+      new_name: null, parent: null };
+    const server = gatherServer({ 1: { folder: null, folder_name: "Harbour Night", planned: "D:\\Pictures\\Harbour Night", rows, suggestions: [suggestion] } });
+    const ctx = await gatherPage(t, server);
+    const offered = ctx.document.querySelector(".gather-suggestion");
+    assert.equal(offered.querySelector(".gather-into-folder").textContent, "Import into Pier Walk");
+    assert.ok(![...offered.querySelectorAll("button")].some((b) => b.textContent === "Import into this folder"), "not a backfill's pick");
+  });
+
   test("an event's afternoon offered to another folder is imported into it alone, once however often pressed", async (t) => {
     const ids = [21, 22, 23, 24, 25, 26, 27, 28];
     const rows = [candidate(1, { status: "approved" }), ...ids.map((id) => candidate(id, { status: "approved", out_of_window: true }))];

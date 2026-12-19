@@ -196,7 +196,7 @@ function suggestionRow(suggestion, hooks) {
     const g = state.gather;
     const select = buildElement('button', { className: 'btn btn-secondary', text: `Select these ${suggestion.candidates.length}`, attrs: { type: 'button' } });
     select.addEventListener('click', () => hooks.select(suggestion.candidates));
-    const pick = !g.gathering.folder && suggestion.folder
+    const pick = !g.gathering.folder_name && suggestion.folder
         ? buildElement('button', { className: 'btn btn-secondary', text: g.folder === suggestion.folder ? 'Importing into this folder' : 'Import into this folder',
             attrs: { type: 'button', 'aria-pressed': g.folder === suggestion.folder ? 'true' : 'false' } })
         : null;
@@ -207,7 +207,7 @@ function suggestionRow(suggestion, hooks) {
         });
     }
     const make = !suggestion.folder ? createFolder(suggestion, hooks)
-        : g.gathering.folder ? importInto(suggestion, suggestion.folder, hooks) : null;
+        : g.gathering.folder_name ? importInto(suggestion, suggestion.folder, hooks) : null;
     return buildElement('li', { className: 'gather-suggestion' }, [buildElement('span', { text: suggestion.sentence }), select, pick, make]);
 }
 
