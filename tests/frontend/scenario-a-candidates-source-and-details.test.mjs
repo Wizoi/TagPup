@@ -20,7 +20,7 @@ import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { REPO_ROOT, click, closeAllApps, testClock } from "./harness.mjs";
+import { REPO_ROOT, click, closeAllApps, pageExports, testClock } from "./harness.mjs";
 import { loadViewPage, cardOf, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -28,6 +28,9 @@ afterEach(() => {
   closeAllApps();
   assert.deepEqual(pageErrors(), []);
 });
+
+/** The server's rules a page copies, held to the server by tests/test_view_rules_follow_the_server.py: its sources among them. */
+const VIEW_RULES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "fixtures", "view_rules.json"), "utf8"));
 
 /** Gathering 3's candidates as the gather file holds them: who sent each (an account's name, or what a guest typed) and how. */
 const SENT = {
@@ -135,6 +138,8 @@ describe("a candidate's source and details", () => {
     for (const n of [1, 2, 3]) {
       assert.equal(ctx.candidate(n).querySelector(".thumbnail-img-wrapper").getAttribute("title"), null, "one way to read the details: no native title");
     }
+    // The table holds every source the server's candidates come from (tagpup.store.gather.SOURCES): a fourth fails here.
+    assert.deepEqual(Object.keys(pageExports(ctx.window, "web/common/gather-decide.js").SOURCE_SAID), VIEW_RULES.gather_sources);
     // The Select step's cards draw their logos from the same table (decision-mark.js sourceLogo).
     const sources = fs.readFileSync(path.join(REPO_ROOT, "web", "tagpup", "gathering-sources.js"), "utf8");
     assert.match(sources, /sourceLogo\(source, 'gather-card-logo'\)/);
