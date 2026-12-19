@@ -3,8 +3,9 @@
 in provenance, the kept file's sender is the photographer.
 
 A candidate is, in this order:
-- seen: a service's item (its remote id, by source and account) the gathering's library was sent before, in this
-  gathering or another of the library's. Asked before the item is fetched (`seen`), so nothing is downloaded and no
+- seen: a service's item (its remote id, by source and account) that reached the library (an imported candidate) or
+  that an open gathering of the library holds (two open ones of different folders can bring one id: the second skips
+  it); a finished gathering's rejected, pending or duplicate one is let go, to be fetched again (#5061). Asked before the item is fetched (`seen`), so nothing is downloaded and no
   candidate added: the gather file takes a remote id once a gathering, source and account (gather, candidates_by_remote_id).
 - IN_LIBRARY: the same picture as a photo the library holds: its upright decode's fingerprint
   (images.fingerprint, photo_fingerprints' key) equal to a photo's taken within NEAR_SECONDS of it (`in_library`). The
@@ -20,6 +21,9 @@ A candidate is, in this order:
 - NEW.
 
 The fingerprint answers only "the same pixels": a copy a messenger compressed or made smaller decodes to other pixels.
+NEAR_SECONDS was 2 and is 5 (owner, 2026-12-18: burst frames and a selfie pair count, shown as a pair): on the live
+gatherings, read-only, 705 photos with a signature, the pairs of one gathering within 2, 3, 5 and 8 s were 185, 227, 288
+and 361, of which `similar` 71, 76, 79 and 82. A candidate's taken_at is whole seconds, so a pair 2.35 s apart can be 3 apart.
 So a near match is by a picture's signature (`picture`): a 64-bit difference hash of its upright decode, and its shape.
 On photo_index (2026-12-15, read-only): 150 photos copied at 1,600 px and JPEG quality 55 were 0 to 3 bits from
 their original. Of 700 pairs of different photos taken within 2 seconds of each other by one camera into one folder
@@ -65,9 +69,10 @@ from tagpup.files import images
 from tagpup.store import db, gather, photo_fingerprints
 from tagpup.store import gather_duplicates as store
 
-#: A near match: taken within this many seconds, and a picture within NEAR_DISTANCE bits of the other's signature
+#: A near match: taken within this many seconds (5: burst frames and a selfie pair count, shown as a pair, never
+#: hidden; measured on the live gatherings 2026-12-18, pairs that pass `similar` within 2, 3, 5, 8 s: 71, 76, 79, 82), and a picture within NEAR_DISTANCE bits of the other's signature
 #: and of its shape within SHAPE_SLACK.
-NEAR_SECONDS = 2
+NEAR_SECONDS = 5
 NEAR_DISTANCE = 8
 SHAPE_SLACK = 0.02
 

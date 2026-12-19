@@ -30,11 +30,16 @@ _STATUSES = (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED, 
 
 
 def seen(cur, library, source, account_id, remote_id):
-    """The first candidate of a gathering of `library` that `source` sent as `remote_id` through the connection
-    `account_id` (0: none), or None."""
+    """The first candidate of `library` that `source` sent as `remote_id` through the connection `account_id` (0: none)
+    that a fetch must not bring again, or None: one that reached the library (IMPORTED), or one an OPEN gathering holds.
+    A finished gathering's rejected, pending or duplicate candidate is let go, so its item can be fetched into a new
+    gathering. Two open gatherings, of different folders, can each have brought the one remote id: the second skips it,
+    the first holds it. Each call is its own read, so a gathering finishing while a fetch runs frees its items for the
+    next item's call."""
     row = cur.execute("SELECT c.id FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
                       " WHERE c.source = ? AND c.account_id = ? AND c.remote_id = ? AND g.library = ?"
-                      " ORDER BY c.id LIMIT 1", (source, account_id, remote_id, library)).fetchone()
+                      " AND (c.status = ? OR g." + gather.OPEN + ")"
+                      " ORDER BY c.id LIMIT 1", (source, account_id, remote_id, library, gather.IMPORTED)).fetchone()
     return row[0] if row else None
 
 
