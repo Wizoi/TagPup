@@ -359,6 +359,10 @@ SCENARIOS = {
             "cancel, one ended in another tab said so; Change dates sends the dates typed in the zone typed and says how "
             "many fall outside, nothing deleted; Finish with kept ones unsaved asks to save them first or let them go; a "
             "library switched mid-gathering is another page: nothing of A reaches B, and B's head is B's own."),
+    "V62": ("views", "The owner works through a gathering's near matches in the compare overlay with rapid key presses, "
+            "the last press winning and none lost, a pair's other frame decided elsewhere meanwhile shown as the "
+            "server holds it, then switches library mid-overlay and nothing of A lands on B; and gives a candidate "
+            "a title and caption from its card's pencil, Close letting an unsaved edit go."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -767,6 +771,7 @@ _SCENARIO_FILES = {
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
     "V59": "test_reopening_a_gathering_whose_folder_is_live",
     "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
+    "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

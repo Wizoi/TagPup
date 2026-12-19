@@ -3,10 +3,12 @@
  * decision mark in a corner -- kept a green check, rejected a red x and the card dimmed, undecided an empty ring -- and what
  * it says on hover (who sent it, from where, when taken, its size); a photo the folder holds already greyed and marked In
  * folder. The status drawn is the server's (the card's `status`), or the one pressed and not answered yet, marked saving
- * (common/gather-decide.js `wanted`). The sibling of face-mark.js: grid.js builds both into a card.
+ * (common/gather-decide.js `wanted`). A pending or kept candidate's card carries a pencil that opens its title and caption
+ * (gather-describe-row.js). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
+import { icon } from './common/icons.js';
 import { fileSizeSaid } from './format.js';
 
 /**
@@ -38,10 +40,23 @@ function paint(card, mark, status, saving) {
 }
 
 /**
- * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
- * `press()`) and hover, `wanted` the status pressed and not answered or undefined; a folder photo's In folder mark.
+ * A button on a candidate's picture: `does()` on a press, which never selects the card.
  */
-export function markGathered(card, wrapper, photo, { wanted, press, takenSaid }) {
+function cardButton(className, label, glyph, does) {
+    const button = buildElement('button', { className, title: label, attrs: { type: 'button', tabindex: '-1', 'aria-label': label } }, [glyph]);
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        does();
+    });
+    return button;
+}
+
+/**
+ * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
+ * `press()`) and hover, `wanted` the status pressed and not answered or undefined, and, while it is pending or kept, the
+ * pencil of its title and caption (`describe()`); a folder photo's In folder mark.
+ */
+export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe }) {
     if (photo.in_folder) {
         card.classList.add('in-folder');
         wrapper.appendChild(buildElement('span', { className: 'in-folder-mark', text: 'In folder', title: 'The folder holds this photo already' }));
@@ -54,6 +69,9 @@ export function markGathered(card, wrapper, photo, { wanted, press, takenSaid })
         press();
     });
     wrapper.appendChild(mark);
+    if (photo.status === 'pending' || photo.status === 'approved') {
+        wrapper.appendChild(cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
+    }
     wrapper.title = candidateSaid(photo, takenSaid);
 }
 

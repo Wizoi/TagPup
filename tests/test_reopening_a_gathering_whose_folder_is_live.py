@@ -124,9 +124,10 @@ class ReopeningAGathering(unittest.TestCase):
         self.assertEqual({"id": -c["pending"], "candidate": c["pending"], "name": "a.jpg", "path": "",
                           "taken": "2026:11:21 10:00:00", "media": "photo", "status": "pending", "source": "drop",
                           "contributor": "Wren Halloway", "in_folder": False, "out_of_window": False,
-                          "thumb": "/api/gather/picture?candidate=%d&view=thumb" % c["pending"]},
+                          "thumb": "/api/gather/picture?candidate=%d&view=thumb" % c["pending"], "tags": [], "caption": ""},
                          {key: candidate[key] for key in ("id", "candidate", "name", "path", "taken", "media", "status",
-                                                          "source", "contributor", "in_folder", "out_of_window", "thumb")})
+                                                          "source", "contributor", "in_folder", "out_of_window", "thumb",
+                                                          "tags", "caption")})
         self.assertEqual(c["near"], cards[-c["kept"]]["stack"])
 
     def test_show_and_set_aside_narrow_it_on_the_server(self):

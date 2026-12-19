@@ -21,6 +21,7 @@ import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library
 import { isIdSelected, pinIdSelection } from './selected.js';
 import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
+import { describeFollowsView } from './gather-describe-row.js';
 import { ON, offered } from './verbs.js';
 
 /** What a press of a card's mark makes of the status it shows: a duplicate of a library photo pressed is kept anyway. */
@@ -119,8 +120,10 @@ export function openCandidate(id) {
     return true;
 }
 
-/** The chips say which Show and Set aside the gathering open shows. Called as the view changes (library-view.js). */
+/** The chips say which Show and Set aside the gathering open shows, and a title and caption row of another gathering closes.
+ * Called as the view changes (library-view.js). */
 export function showGatheringChips() {
+    describeFollowsView();
     const lib = state.library;
     if (!lib || lib.kind !== 'gathering') return;
     const { show, aside } = gatheringShown(lib);

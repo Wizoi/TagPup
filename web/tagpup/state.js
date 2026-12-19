@@ -268,6 +268,9 @@ export const state = {
     // `problem` why not), `asked` the number of the read whose reply counts, `out` the press whose request is out ('save',
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
     gatherHead: { shown: null, problem: '', asked: 0, out: '' },
+    // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
+    // name, title, caption, tags } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
+    gatherDescribe: { open: null, saving: false, parts: null },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and
