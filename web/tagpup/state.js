@@ -276,9 +276,9 @@ export const state = {
     // source's key, 'google', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks` Google's
     // poller ({accounts, until, wait, timer, asking, again, closed}), `window` Google's one window and `held` its address when
     // the browser held it back, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave, while the link
-    // listed is that make's}), else null, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
+    // listed is that make's}), else null, `browse` OneDrive's Choose a folder ({account, reply: the folder read, null while read}) and `browseReads` its reads asked, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
     gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
-        picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0 },
+        picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0, browse: null, browseReads: 0 },
     // A gathering's Name step (gathering-name.js): `form` the step drawn on the view with no value ({ lib, parts, busy, typed,
     // spanReads }), null when none is shown.
     gatherName: { form: null },

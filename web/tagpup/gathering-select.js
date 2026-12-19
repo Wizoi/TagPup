@@ -35,7 +35,7 @@ function forgetFor(id) {
     const sel = state.gatherSelect;
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
-    Object.assign(sel, { for: id, step: '', counts: new Map(), out: new Set(), said: '', poll: null, picks: null, held: '', drop: null });
+    Object.assign(sel, { for: id, step: '', counts: new Map(), out: new Set(), said: '', poll: null, picks: null, held: '', drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 

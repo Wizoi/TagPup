@@ -11,6 +11,9 @@
  * sends `again` (the owner's press: DECISIONS 2026-12-18, #5138): only what is not taken in yet comes. One press out a
  * source at a time (`out`), so presses sent fast make one request; a reply for a gathering no longer shown is dropped.
  * A connection Microsoft turned away (409 `sign_in_again`) is said, pointing to Settings, and the accounts read again.
+ * Choose a folder... browses the account's folders (GET /api/gather/onedrive/folders: a folder by its reference, never a
+ * path) and Use this folder adds that folder as a source of its own (sources/add with its reference and name), counted
+ * like the dates' one; a read after the last asked, or for a gathering no longer shown, is dropped, a read refused said.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
 import { madeLibraryAddress } from './common/library.js';
@@ -195,6 +198,57 @@ function lookInDrive(g, account) {
             err => refusedOn(g.id, err, 'The server did not answer: OneDrive was not looked in.')));
 }
 
+/** Read the OneDrive folder `folder` ('' the top) of `account` for Choose a folder, drawn when it is still the last asked. */
+function browseTo(g, account, folder) {
+    const sel = state.gatherSelect;
+    const asked = ++sel.browseReads;
+    sel.browse = { account: account.id, reply: null };
+    upper.drawSelect();
+    sourcesAsk(`/api/gather/onedrive/folders?${new URLSearchParams({ account: account.id, folder })}`).then((reply) => {
+        if (!stillShown(g.id) || asked !== sel.browseReads || !sel.browse) return;
+        sel.browse.reply = reply;
+        upper.drawSelect();
+    }, (err) => {
+        if (!stillShown(g.id) || asked !== sel.browseReads) return;
+        sel.browse = null;
+        refusedOn(g.id, err, 'The OneDrive folder could not be read.');
+        upper.drawSelect();
+    });
+}
+
+/** Choose a folder closed: a read still out is dropped. */
+function closeBrowse() {
+    const sel = state.gatherSelect;
+    sel.browse = null;
+    sel.browseReads += 1;
+    upper.drawSelect();
+}
+
+/** Use this folder: the folder added as a source of its own (nothing fetched), then counted. */
+function useFolder(g, account, here) {
+    return pressOnce(g.id, `onedrive|${account.id}|${here.id}`, () => sourcesAsk('/api/gather/sources/add',
+        { id: g.id, source: 'onedrive', account: account.id, folder: here.id, folder_name: (here.name || '').slice(0, 255) })
+        .then(() => {
+            if (stillShown(g.id)) state.gatherSelect.browse = null;
+            sayStep(g.id, `${here.name || 'The folder'} is added: its count follows. Nothing is copied until you press Bring in.`);
+        }, err => refusedOn(g.id, err, 'The server did not answer: the folder was not added.')));
+}
+
+/** The folder browsed: where it is and what it holds, Up, Use this folder, Close, and its own folders to open. */
+function browseRows(g, account) {
+    const shown = state.gatherSelect.browse.reply;
+    if (!shown) return [buildElement('p', { className: 'gather-muted', text: 'Reading the folder...' }), cardButton('Close', closeBrowse)];
+    const here = shown.folder;
+    return [buildElement('p', { className: 'gather-card-text', text: `${here.path || here.name || 'OneDrive'} holds ${shown.photos.toLocaleString()} photos and videos.` }),
+        buildElement('div', { className: 'gather-card-buttons' }, [
+            shown.parent !== null ? cardButton('Up', () => browseTo(g, account, shown.parent)) : null,
+            cardButton('Use this folder', () => useFolder(g, account, here), { primary: true }), cardButton('Close', closeBrowse)]),
+        shown.more ? buildElement('p', { className: 'gather-muted', text: `Showing the first ${shown.folders.length.toLocaleString()} folders.` }) : null,
+        buildElement('div', { className: 'gather-card-buttons' }, shown.folders.length
+            ? shown.folders.map(each => cardButton(`${each.name} (${each.child_count.toLocaleString()})`, () => browseTo(g, account, each.id)))
+            : [buildElement('p', { className: 'gather-muted', text: 'No folder in it.' })])];
+}
+
 /** The OneDrive card of the gathering `g`. */
 export function driveCard(g) {
     const [account, parts] = accountChoice('microsoft');
@@ -209,5 +263,8 @@ export function driveCard(g) {
             buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Look in OneDrive', () => lookInDrive(g, account),
                 { primary: true, disabled: state.gatherSelect.out.has(`onedrive|${account.id}|`) })]));
     }
+    const browse = state.gatherSelect.browse;
+    if (account && browse && browse.account === account.id) body.push(...browseRows(g, account));
+    else if (account) body.push(buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Choose a folder...', () => browseTo(g, account, ''))]));
     return sourceCard('onedrive', 'onedrive.svg', 'OneDrive', line, body, counted.count !== undefined || (byDate && byDate.state === 'done'));
 }
