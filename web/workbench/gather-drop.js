@@ -2,8 +2,8 @@
  * The guest drop link of the gathering open, a choice of Add source (gather-add.js; docs/plans/event-gathering.md, N1
  * over D1's routes: GET /api/drop, POST /api/drop/make; docs/SPEC_TAGPUP_GUI.md).
  *
- * The link the gathering has (GET /api/drop's entry for it) is said: open until when, or closed, and how many guests sent
- * how many files. Its address and passcode are not kept by the server, so they are not shown again: Make a new link
+ * The link the gathering has (GET /api/drop's entry for it) is said: open until when, open past its date (still taking
+ * files, each marked late, until it is closed), or closed, and how many guests sent how many files. Its address and passcode are not kept by the server, so they are not shown again: Make a new link
  * replaces it (asked first: the old address then opens nothing). Make a drop link sends `closes_at` (7 days from now
  * first chosen, at most 30) and shows what the server gave once: the address with Copy and its QR code (the public
  * door's address only, web/common/qr.js, made on this PC), and the passcode with Copy, said as shown this once. What
@@ -26,8 +26,9 @@ const when = at => new Date(at).toLocaleString(undefined, { dateStyle: 'medium',
 function linkSaid(link) {
     const sent = `${link.guests.toLocaleString()} guests sent ${link.files.toLocaleString()} files`;
     if (!link.live) return `Its drop link is closed. ${sent}.`;
-    return `Its drop link is open until ${when(link.closes_at)}. ${sent}. Its address and passcode were shown when it was `
-        + 'made; a new link replaces it.';
+    const open = link.late ? `Its drop link is still open after its date, ${when(link.closes_at)}: files sent now are marked late.`
+        : `Its drop link is open until ${when(link.closes_at)}.`;
+    return `${open} ${sent}. Its address and passcode were shown when it was made; a new link replaces it.`;
 }
 
 /** What /api/drop/make gave: the address with Copy and its QR code, the passcode with Copy. */

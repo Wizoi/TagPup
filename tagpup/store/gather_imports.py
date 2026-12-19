@@ -45,13 +45,14 @@ def taken_in(conn, gathering_id, contributor_id, sha256):
 
 
 def add_received(conn, gathering_id, contributor_id, source, held_name, sha256, size, kind, original_name, file_name,
-                 at, remote_id=None, account_id=0, taken_at=None):
+                 at, remote_id=None, account_id=0, taken_at=None, late=False):
     """A candidate of a file taken in (gather.add_candidate) with the name it was sent under and the name it is imported
-    under. Its id; the sqlite3.IntegrityError of a remote id the gathering has from that source and account already."""
+    under, `late` for a guest's file taken past its drop link's closing instant. Its id; the sqlite3.IntegrityError of a
+    remote id the gathering has from that source and account already."""
     candidate_id = gather.add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256, size, kind, at,
                                         remote_id=remote_id, account_id=account_id, taken_at=taken_at)
-    conn.execute("UPDATE candidates SET original_name = ?, file_name = ? WHERE id = ?",
-                 (original_name, file_name, candidate_id))
+    conn.execute("UPDATE candidates SET original_name = ?, file_name = ?, late = ? WHERE id = ?",
+                 (original_name, file_name, int(bool(late)), candidate_id))
     return candidate_id
 
 

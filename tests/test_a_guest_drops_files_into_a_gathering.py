@@ -3,7 +3,9 @@ for an event's gathering at this PC, and guests open it at the public door on th
 photos and a video in chunks. A file cut off part way goes on from where it stopped; two guests send at once; a link
 closed while a file is under way refuses its next chunk and keeps none of it; the owner finishing the gathering ends
 its link the same way, a link finished before that fix too, and it is neither made nor reopened after; the owner
-cancelling it as a chunk arrives refuses the next and keeps none of it (I43); a file named
+cancelling it as a chunk arrives refuses the next and keeps none of it (I43); past the link's date it stays open, a
+file begun before the date or after it taken and marked late by the instant its last chunk is taken, until the owner
+closes the link or ends the gathering, its passcode asked as before (DECISIONS 2026-12-18); a file named
 .jpg that is no photo is
 refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too often locks the guesser out, and nothing
 is sent without it; the admin's routes are not served at the public door, and a gathering's view in the
@@ -38,6 +40,8 @@ from tagpup.web import security, share_routes  # noqa: E402
 
 PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
 OTHER_PHONE = {"X-Forwarded-For": "198.51.100.23", "X-TagPup": "1"}
+GUESSER = {"X-Forwarded-For": "192.0.2.77", "X-TagPup": "1"}
+INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 SMALL_CHUNK = 4096
 GB = 1024 ** 3
 Usage = collections.namedtuple("Usage", "total used free")
@@ -191,6 +195,27 @@ class AGuestDrops(RemoteDoor):
             " JOIN contributors k ON k.id = c.contributor_id WHERE c.gathering_id = ? ORDER BY c.id",
             (self.gathering,)).fetchall(), [])
 
+    def lateness(self):
+        """[(name sent under, late)] of the gathering's candidates, as the drop's take-in wrote them."""
+        return gather.read(self.gather_path, lambda cursor: cursor.execute(
+            "SELECT original_name, late FROM candidates WHERE gathering_id = ? ORDER BY id", (self.gathering,)).fetchall(),
+            [])
+
+    @staticmethod
+    def clock(closes_at, seconds):
+        """The drop's clock `seconds` past the link's date `closes_at` (0: the instant itself; below 0, before it)."""
+        at = (datetime.datetime.strptime(closes_at, INSTANT) + datetime.timedelta(seconds=seconds)).strftime(INSTANT)
+        return mock.patch.object(drop, "_now", lambda: at)
+
+    def send_all_but_the_last(self, token, upload, data):
+        """Every chunk of `data` but its last, sent; the offset of the last."""
+        offset = 0
+        while offset + SMALL_CHUNK < len(data):
+            status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
+            self.assertEqual(200, status, told)
+            offset = told["offset"]
+        return offset
+
     def unfinished(self):
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         return sorted(name for name in os.listdir(folder) if name.endswith((drop.PART, drop.META))) \
@@ -200,8 +225,9 @@ class AGuestDrops(RemoteDoor):
         token = self.link()
         status, told = self.ask("GET", token, "data")
         self.assertEqual((200, True, SMALL_CHUNK), (status, told["passcode"], told["chunk"]), told)
-        self.assertEqual({"success", "passcode", "closes_at", "chunk", "most_bytes", "at_once"}, set(told),
+        self.assertEqual({"success", "passcode", "closes_at", "late", "chunk", "most_bytes", "at_once"}, set(told),
                          "nothing of the gathering, its folder or its library")
+        self.assertIs(False, told["late"], "before its date")
         self.assertEqual(drop.OPEN_A_GUEST, told["at_once"], "the page sends no more at once than a guest may open")
         guest = self.guest(token, "Marta Quillfeather")
         first, second, third, clip = jpeg(1), jpeg(2, 400), jpeg(3), mp4()
@@ -390,7 +416,7 @@ class AGuestDrops(RemoteDoor):
             offset = told["offset"]
         real, finished = drop.gather_import.take_in, []
 
-        def finish_lands_first(*args, **kwargs):   # after the chunk's last _still_open, before take_in's write
+        def finish_lands_first(*args, **kwargs):   # after the chunk's last _open_until, before take_in's write
             finished.append(gatherings.end(self.library, self.home.data, self.gathering, gatherings.FINISH))
             return real(*args, **kwargs)
         with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
@@ -413,6 +439,164 @@ class AGuestDrops(RemoteDoor):
             status, told = self.admin_post(path, body)
             self.assertEqual((400, drop.FINISHED), (status, told.get("error")), path)
         self.assertEqual(410, self.ask("GET", token, "data")[0])
+
+    # ---- past the link's date: still open, each file marked late, until the owner closes it (DECISIONS 2026-12-18) ----
+
+    def test_a_file_begun_before_the_links_date_and_finished_after_it_is_taken_marked_late(self):
+        """The guest's phone was sending as the date passed: the file is taken, its candidate marked late by the instant
+        its last chunk was taken, and the late mark reaches the review queue and the grid's card; the page and the
+        owner's list say the link is still open, past its date. One sent again after the date keeps what it had."""
+        closes = soon()
+        token = self.link(closes_at=closes)
+        guest = self.guest(token, "Marta Quillfeather")
+        first = jpeg(1)
+        self.send(token, guest, "IMG_5001.jpg", first)
+        photo = jpeg(5, 300)
+        upload = self.begin(token, guest, "IMG_5002.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        with self.clock(closes, 3600):
+            status, told = self.ask("GET", token, "data")
+            self.assertEqual((200, True), (status, told["late"]), "past its date the link still opens, and says so")
+            link = self.local.get("/api/drop", base_url=LOCAL).get_json()["links"][0]
+            self.assertEqual((True, True), (link["live"], link["late"]), link)
+            offset = SMALL_CHUNK
+            while offset < len(photo):
+                status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+                self.assertEqual(200, status, told)
+                offset = told["offset"]
+            self.assertEqual((True, True), (told["done"], told["new"]))
+            self.assertIs(False, self.send(token, guest, "IMG_5001 again.jpg", first)["new"])
+        self.assertEqual([("IMG_5001.jpg", 0), ("IMG_5002.jpg", 1)], self.lateness())
+        self.assertTrue(fetch_job.FETCHER.wait(30))
+        queue = self.local.get("/library/api/gather/candidates?id=%d" % self.gathering, base_url=LOCAL,
+                               headers=SIGNED).get_json()["candidates"]
+        self.assertEqual({"IMG_5001.jpg": False, "IMG_5002.jpg": True}, {c["original_name"]: c["late"] for c in queue})
+        cards = self.local.get("/library/api/library/cards?kind=gathering&value=%d&ids=%s" % (
+            self.gathering, ",".join(str(-c["id"]) for c in queue)), base_url=LOCAL).get_json()["cards"]
+        self.assertEqual({"IMG_5001.jpg": False, "IMG_5002.jpg": True}, {card["name"]: card["late"] for card in cards})
+
+    def test_a_file_begun_after_the_links_date_is_taken_marked_late_until_the_owner_closes_the_link(self):
+        """A guest who comes after the date gives their name and sends: taken, late. The owner's Close is the stop: the
+        file under way is refused and none of it kept, and the link opens nothing more."""
+        closes = soon()
+        token = self.link(closes_at=closes)
+        with self.clock(closes, 24 * 3600):
+            guest = self.guest(token, "Jonah Brindlewood")
+            self.send(token, guest, "PXL_5101.jpg", jpeg(2))
+            photo = jpeg(6, 300)
+            upload = self.begin(token, guest, "PXL_5102.jpg", photo)
+            self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+            status, closed = self.admin_post("/api/drop/close", {"gathering": self.gathering})
+            self.assertEqual((200, 1, 1), (status, closed["changed"], closed["removed"]), closed)
+            status, told = self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])
+            self.assertEqual(410, status, told)
+            for rest, method in (("data", "GET"), ("guest", "POST"), ("upload", "POST")):
+                self.assertEqual(410, self.ask(method, token, rest, json={"name": "Nell Ashgrove"})[0], rest)
+            link = self.local.get("/api/drop", base_url=LOCAL).get_json()["links"][0]
+            self.assertEqual((False, False), (link["live"], link["late"]), link)
+        self.assertEqual([("PXL_5101.jpg", 1)], self.lateness())
+        self.assertEqual([], self.unfinished())
+
+    def test_past_its_date_a_gathering_finished_or_cancelled_refuses_the_file_under_way(self):
+        for how in ("finish", "cancel"):
+            with self.subTest(how=how):
+                self.gathering = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+                    conn, "library.db", "Events/Orchard walk " + how, "2026-07-04T15:00:00Z", "2026-07-04T23:00:00Z",
+                    "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+                closes = soon()
+                token = self.link(closes_at=closes)
+                guest = self.guest(token, "Ida Marchbank")
+                photo = jpeg(4, 300)
+                with self.clock(closes, 3600):
+                    upload = self.begin(token, guest, "IMG_5301.jpg", photo)
+                    self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+                    self.assertTrue(fetch_job.FETCHER.wait(30))
+                    status, ended = self.admin_post("/library/api/gather/" + how, {"id": self.gathering})
+                    self.assertEqual((200, 1, 1), (status, ended["link_closed"], ended["uploads"]), ended)
+                    status, told = self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])
+                    self.assertEqual(410, status, told)
+                self.assertEqual([], self.lateness())
+                self.assertEqual([], self.unfinished())
+
+    def test_a_last_chunk_at_the_links_closing_instant_is_late_and_one_a_second_before_it_is_not(self):
+        closes = soon()
+        token = self.link(closes_at=closes)
+        guest = self.guest(token, "Ines Calloway")
+        for colour, (name, seconds) in enumerate((("IMG_5401.jpg", -1), ("IMG_5402.jpg", 0))):
+            photo = jpeg(colour + 20, 300)
+            upload = self.begin(token, guest, name, photo)
+            offset = self.send_all_but_the_last(token, upload, photo)
+            with self.clock(closes, seconds):
+                status, told = self.chunk(token, upload, offset, photo[offset:])
+            self.assertEqual((200, True), (status, told.get("done")), told)
+        self.assertEqual([("IMG_5401.jpg", 0), ("IMG_5402.jpg", 1)], self.lateness())
+
+    def test_a_close_or_a_new_link_landing_while_a_chunk_is_written_refuses_the_file_and_keeps_none_of_it(self):
+        """Past the link's date the owner's Close is the one stop (DECISIONS 2026-12-18): one pressed while a guest's
+        chunk is being written, or while the last chunk of a large clip is copied into holding, refuses the file and
+        keeps none of it, and the owner's list counts what it counted when Close was pressed. Making the link again does
+        the same to the old link's file under way: its address opens nothing more, and nothing of it is taken."""
+        real_take_in, real_append = drop.gather_import.take_in, drop._append
+        for how, during in (("close", "take_in"), ("make", "take_in"), ("close", "append"), ("make", "append")):
+            with self.subTest(how=how, during=during):
+                self.gathering = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+                    conn, "library.db", "Events/Harbour day %s %s" % (how, during), "2026-07-04T15:00:00Z",
+                    "2026-07-04T23:00:00Z", "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+                closes = soon()
+                token = self.link(closes_at=closes)
+                guest = self.guest(token, "Wren Halloway")
+                photo = jpeg(7, 300)
+                folder = gather_import.holding_folder(self.gather_path)
+                held = (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))
+                        if os.path.isdir(os.path.join(folder, holding.PARTS)) else [])
+                landed = []
+
+                def owner_acts():
+                    if how == "close":
+                        landed.append(drop.close(self.home.data, self.gathering)["changed"])
+                    else:
+                        landed.append(bool(drop.make(self.home.data, self.gathering, soon(2))["token"]))
+
+                def take_in(*args, **kwargs):   # the part streamed into holding: the owner acts before its write
+                    owner_acts()
+                    return real_take_in(*args, **kwargs)
+
+                def append(*args, **kwargs):   # a chunk being written: the owner acts before it lands
+                    owner_acts()
+                    return real_append(*args, **kwargs)
+                with self.clock(closes, 3600):
+                    upload = self.begin(token, guest, "IMG_5401.jpg", photo)
+                    offset = self.send_all_but_the_last(token, upload, photo) if during == "take_in" else 0
+                    patched = (mock.patch.object(drop.gather_import, "take_in", take_in) if during == "take_in"
+                               else mock.patch.object(drop, "_append", append))
+                    with patched:
+                        status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+                    self.assertEqual([True], [bool(changed) for changed in landed])
+                    self.assertEqual((410, link_tokens.ENDED), (status, told.get("error")), told)
+                    self.assertEqual([], self.lateness(), "a file taken in after the owner's %s" % how)
+                    self.assertEqual([], self.unfinished(), "the refused file's part left behind")
+                    self.assertEqual(held, (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))),
+                                     "nothing held of it, nor left for the sweep")
+                    link = [row for row in self.local.get("/api/drop", base_url=LOCAL).get_json()["links"]
+                            if row["gathering"] == self.gathering][0]
+                    self.assertEqual((how == "make", 0), (link["live"], link["files"]), link)
+
+    def test_past_its_date_a_link_still_asks_its_passcode_and_locks_out_a_guesser(self):
+        closes = soon()
+        token = self.link(unlocked=False, closes_at=closes)
+        guesser = self.app(public=True).test_client()
+        with self.clock(closes, 3600):
+            status, told = self.ask("POST", token, "guest", json={"name": "Marta Quillfeather"})
+            self.assertEqual((401, share_links.NEEDS_PASSCODE), (status, told["error"]))
+            for _ in range(share_links.PASSCODE_LIMIT.failures):
+                status, told = self.ask("POST", token, "passcode", GUESSER, guesser,
+                                        json={"passcode": self.passcodes[token][:-1]})
+                self.assertEqual((401, share_links.WRONG_PASSCODE), (status, told["error"]))
+            status, told = self.ask("POST", token, "passcode", GUESSER, guesser, json={"passcode": self.passcodes[token]})
+            self.assertEqual((429, share_links.TOO_MANY), (status, told["error"]), "locked, even the right one")
+            self.unlock(token)
+            self.send(token, self.guest(token, "Marta Quillfeather"), "IMG_5501.jpg", jpeg(9))
+        self.assertEqual([("IMG_5501.jpg", 1)], self.lateness())
 
     def test_a_file_named_jpg_that_is_no_photo_is_refused_and_a_png_named_jpg_is_taken_as_a_png(self):
         token = self.link()

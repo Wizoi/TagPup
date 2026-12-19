@@ -5,7 +5,8 @@ token never logged nor its query (share_routes.as_logged), every answer kept by 
 (share_routes._dressed), the private door answering /s/ 404 (auth.Door), the passes' cookie (share_routes.give_pass) --
 keeps a drop link's: registered where share_routes.public is (the public door and this PC's), `public` in auth.NEEDS.
 Every answer is JSON, `success` beside it; a refusal `{success: false, error}`, its status the service's: 404 a token
-no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed or past its date (or found with no passcode),
+no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed (or found with no passcode): past its date
+a link stays open, each file it takes marked late, until the owner closes it or the gathering ends,
 401 a request without the link's pass (every link has a passcode) or a wrong passcode, 429 past a limit (MOST_OPEN
 uploads open a link: drop.BUSY; OPEN_A_GUEST a guest or OPEN_AN_ADDRESS an address: drop.SENDING), 400 a request that cannot be made (a guest word not given here, a file past
 drop.MOST_FILE, past drop.MOST_HELD at the link: HELD_FULL, a begin with no room on the disk for every upload open:
@@ -14,15 +15,17 @@ it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or rea
 the disk (NO_ROOM, its part kept): sent again.
 
 - GET /s/<token>/drop: the guest's page (web/share/drop.html, drop.js; docs/plans/event-gathering.md, D2), the same
-  for every link: 200 for a live link, 410 for one closed or past its date (the page says it ended, as the viewer's
+  for every link: 200 for a live link (past its date too), 410 for one closed (the page says it ended, as the viewer's
   does); a token no link has is the plain 404 (share_routes.plain_refusal), past the unknown tokens' limit 429.
-- GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes, at_once}, no pass asked; `at_once`
-  the most files one guest sends at once (drop.OPEN_A_GUEST).
+- GET /s/<token>/drop/data: {passcode: true, closes_at, late, chunk, most_bytes, at_once}, no pass asked; `late` the
+  link past its date now (its files still taken, marked late); `at_once` the most files one guest sends at once
+  (drop.OPEN_A_GUEST).
 - POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
 - POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}; the name kept without unshown characters.
 - POST /s/<token>/drop/chunk?upload=&offset=: the body, raw, the file's bytes at `offset` (its Content-Type ignored):
-  {offset, size, done}, and `new` once whole and taken in; then the gathering's settle is asked of the fetch job
+  {offset, size, done}, and `new` once whole and taken in, its candidate late when this last chunk came past the
+  link's date; then the gathering's settle is asked of the fetch job
   (tagpup.jobs.gather_fetch: dated and checked on its thread, not this request's).
 - GET /s/<token>/drop/chunk?upload=: {offset, size, done}, where an upload stands.
 A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
@@ -88,7 +91,7 @@ def _body():
 
 @public.get("/s/<token>/drop")
 def drop_page(token):
-    """The guest's page: 200 for a live link, 410 for one closed or past its date (the page, asking its data, says the
+    """The guest's page: 200 for a live link (past its date too), 410 for one closed (the page, asking its data, says the
     link ended: ask for a new one), as share_routes.shared answers the viewer's."""
     try:
         _link(token, unlocked=False)

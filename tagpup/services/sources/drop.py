@@ -1,6 +1,8 @@
 """The drop link: anyone holding a gathering's link and its passcode gives their name and sends photos
-and videos into the gathering, until the date the owner set; it never lists or shows anything (docs/plans/event-gathering.md,
-D1; the owner's decision of 2026-12-15). The routes are tagpup.web.drop_routes'; the guest's page is D2's.
+and videos into the gathering, until the owner closes it; it never lists or shows anything (docs/plans/event-gathering.md,
+D1; the owner's decision of 2026-12-15). Past the date the owner set (its closing instant) the link stays open and each
+file it takes in is marked late (candidates.late; DECISIONS 2026-12-18, "A GUEST MAY BEGIN NEW UPLOADS AFTER THE LINK'S
+END"). The routes are tagpup.web.drop_routes'; the guest's page is D2's.
 
 **The link** is kept in its gathering's row (tagpup.store.gather_drop): a random token (TOKEN_BYTES, token_urlsafe), kept
 as its SHA-256 alone, so its address is given once, by `make` (making one again gives a new address and the old one
@@ -8,9 +10,10 @@ opens nothing); its passcode, which every link has (the owner's decision of 2026
 for the admin to copy, never typed (PASSCODE_CHARACTERS of PASSCODE_ALPHABET; the main session's decision of
 2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it closes, within MOST_DAYS; when it was
 opened and closed. The admin makes, lists, closes and reopens it (`make`, `listed`, `close`, `reopen`). A token no link
-has is counted against its address by the public links' own count (share_links.unknown); a link closed, past its
-closing instant, or of a gathering finished (its candidates are wanted by nothing, so a file sent then would be swept
-away), is Ended (410) before anything of the request is read. Finishing a gathering closes its link and removes its
+has is counted against its address by the public links' own count (share_links.unknown); a link closed -- by the
+owner's Close, or by its gathering's end, which closes it (its candidates are wanted by nothing, so a file sent then
+would be swept away) -- is Ended (410) before anything of the request is read; a link past its closing instant is not
+(`_late`). Finishing a gathering closes its link and removes its
 unfinished uploads (tagpup.services.gatherings.end: Finish or Cancel), and a finished gathering's link is neither made nor reopened.
 
 **The passcode** is the public links' lock, not a copy of it: share_links.unlock and let_in, given the DropLink, whose id
@@ -32,7 +35,8 @@ chunk of an upload another request is writing is refused the same way. `progress
 whose write fails is cut back to its offset, Unavailable (503: sent again); a whole file whose taking in failed keeps
 its part, and an empty chunk at its end asks again. When the part is whole its kind is told by its bytes alone, never
 by its name or a Content-Type (`kind_of`: its format by containers.format_of, the library's one telling of it, then a
-header that decodes, read a bounded number of times whatever the file holds), and it goes through gather_import.take_in, then its part is removed and a DONE note
+header that decodes, read a bounded number of times whatever the file holds), and it goes through gather_import.take_in,
+marked late when its last chunk was taken past the link's closing instant, then its part is removed and a DONE note
 kept, so a finish cut off and asked again is taken in once (take_in finds the sender's same bytes). A file of no kind
 the library takes is refused and removed.
 
@@ -142,7 +146,7 @@ ENDINGS = dict({kind: tuple(ending for ending, mime in images.PHOTO_TYPES.items(
 NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
 CLOSES = "A drop link closes at an instant to come, within %d days, written as 2026-12-31T23:59:59Z." % MOST_DAYS
-CLOSED_ALREADY = "This drop link closed at the instant it was set to: give it a new closing date to open it again."
+CLOSED_ALREADY = "This drop link's date has passed: give it a new date to open it again."
 FINISHED = "This gathering is finished: it takes no more files, so it has no drop link to open."
 WHO_FIRST = "Give your name first."
 NO_UPLOAD = "There is no such upload: begin the file again."
@@ -223,15 +227,30 @@ def _gathering(gathering_id):
     return gathering_id
 
 
-def _ended(closes_at, closed_at):
-    """Is a drop link ended: closed, or past its closing instant (finish closes its gathering's link)?"""
-    return closed_at is not None or closes_at is None or closes_at <= _now()
+def _late(closes_at, at):
+    """Is the instant `at` past the drop link's closing instant `closes_at`, the date the owner set? A link past it stays
+    open, and a file it takes in then is marked late: only the owner's Close, or the gathering's end (which closes it:
+    gatherings.end), stops it (DECISIONS 2026-12-18). At the instant itself is past it."""
+    return closes_at <= at
+
+
+def _open(closed_at):
+    """Is a drop link open, by the instant it was closed (`closed_at`, None for none)? Until the owner's Close, or the
+    gathering's end (gatherings.end), closes it: past its date too (`_late`; DECISIONS 2026-12-18)."""
+    return closed_at is None
+
+
+def _still_open(row, link):
+    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the live `link` a request came by: open,
+    and not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
+    return row is not None and bool(row[0]) and row[1] == link.passcode_hash and _open(row[3])
 
 
 # ---- the admin's ----
 
 def make(data_folder, gathering_id, closes_at):
-    """A new drop link for the gathering, open until `closes_at` (an instant to come, _INSTANT), behind a passcode made
+    """A new drop link for the gathering, its date `closes_at` (an instant to come, _INSTANT: a file taken past it is
+    marked late, `_late`), open until the owner's Close or the gathering's end, behind a passcode made
     for it (PASSCODE_CHARACTERS of PASSCODE_ALPHABET), replacing the link it had: {gathering, token, path, closes_at,
     passcode}, the token and the passcode given here alone. The old link's unfinished uploads are removed. NotFound for
     no such gathering; Refused for a closing instant that cannot be, and Refused(FINISHED) for a finished gathering."""
@@ -255,20 +274,24 @@ def make(data_folder, gathering_id, closes_at):
 
 
 def listed(data_folder):
-    """{links: [{gathering, library, folder, passcode, closes_at, opened_at, closed_at, live, guests, files,
-    uploading}]}: every gathering's drop link, the newest gathering first; `uploading`, its unfinished uploads. Never a
-    token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
+    """{links: [{gathering, library, folder, passcode, closes_at, opened_at, closed_at, live, late, guests, files,
+    uploading}]}: every gathering's drop link, the newest gathering first; `live` until it is closed (the owner's Close,
+    or the gathering's end), `late` for a live one past its closing instant (it takes files, each marked late);
+    `uploading`, its unfinished uploads. Never a token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
     sweep(data_folder)
     rows = gather.read(_gather_path(data_folder), gather_drop.links, [])
+    now = _now()
     return {"links": [{"gathering": row[0], "library": row[1], "folder": row[2], "passcode": bool(row[3]),
-                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": not _ended(row[4], row[6]),
+                       "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": _open(row[6]),
+                       "late": _open(row[6]) and _late(row[4], now),
                        "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0]))}
                       for row in rows]}
 
 
 def close(data_folder, gathering_id):
-    """Close the gathering's drop link now: from the next request its every route answers 410, and its unfinished
-    uploads are removed. {changed: 0 or 1, removed: the unfinished uploads removed}. NotFound for no link."""
+    """Close the gathering's drop link now: from the next request its every route answers 410, a file whose last chunk is
+    being taken in meanwhile is refused (receive asks the link in take_in's write), and its unfinished uploads are
+    removed. {changed: 0 or 1, removed: the unfinished uploads removed}. NotFound for no link."""
     gathering_id = _gathering(gathering_id)
     def closed(conn):
         if not (gather_drop.link_of(conn, gathering_id) or (False,))[0]:
@@ -279,8 +302,8 @@ def close(data_folder, gathering_id):
 
 
 def reopen(data_folder, gathering_id, closes_at=None):
-    """Open the gathering's drop link again under its token and passcode, until `closes_at` (None: the instant it was
-    set to, which must be to come). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
+    """Open the gathering's drop link again under its token and passcode, its date `closes_at` (None: the date it had,
+    which must be to come: one it would be past at once, `_late`, is refused). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
     the old one; Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
     closes = None if closes_at in (None, "") else _closing(closes_at)
@@ -292,7 +315,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
         if not gather.is_open(link[4]):
             raise Refused(FINISHED)
         until = closes or link[2]
-        if until <= _now():
+        if _late(until, _now()):
             raise Refused(CLOSED_ALREADY)
         return gather_drop.reopen(conn, gathering_id, until, _now())
     return {"changed": gather.write(_gather_path(data_folder), opened)}
@@ -301,9 +324,10 @@ def reopen(data_folder, gathering_id, closes_at=None):
 # ---- the guest's ----
 
 def lookup(data_folder, token, address):
-    """The live DropLink `token` opens, asked from `address`. NotFound for a token no link has, counted against the
-    address, TooMany while it is refused (share_links.unknown); Ended for a link closed, past its closing instant or one with no
-    passcode (no make writes one: it fails closed, since share_links.let_in lets anyone into such a link)."""
+    """The live DropLink `token` opens, asked from `address`: one past its closing instant too (`_late`). NotFound for a
+    token no link has, counted against the address, TooMany while it is refused (share_links.unknown); Ended for a link
+    closed (the owner's Close, or the gathering's end) or one with no passcode (no make writes one: it fails closed, since
+    share_links.let_in lets anyone into such a link)."""
     row = None
     if share_links.is_token(token):
         row = gather.read(_gather_path(data_folder),
@@ -311,16 +335,17 @@ def lookup(data_folder, token, address):
     if row is None:
         share_links.unknown(data_folder, address)
     gathering_id, passcode_hash, closes_at, closed_at = row
-    if passcode_hash is None or _ended(closes_at, closed_at):
+    if passcode_hash is None or not _open(closed_at):
         raise share_links.Ended(link_tokens.ENDED)
     return DropLink(("drop", gathering_id), gathering_id, passcode_hash, closes_at)
 
 
 def about(link):
-    """What the guest's page is told of the live `link`: that it asks a passcode (every link does), when it closes, and
-    how files are sent: in parts of `chunk`, at most `at_once` at a time (OPEN_A_GUEST). Nothing of the gathering, its
-    folder or its library."""
-    return {"passcode": True, "closes_at": link.closes_at, "chunk": MOST_CHUNK,
+    """What the guest's page is told of the live `link`: that it asks a passcode (every link does), its date
+    (`closes_at`) and whether it is past it now (`late`: the files sent are still taken, marked late), and how files are
+    sent: in parts of `chunk`, at most `at_once` at a time (OPEN_A_GUEST). Nothing of the gathering, its folder or its
+    library."""
+    return {"passcode": True, "closes_at": link.closes_at, "late": _late(link.closes_at, _now()), "chunk": MOST_CHUNK,
             "most_bytes": MOST_FILE, "at_once": OPEN_A_GUEST}
 
 
@@ -509,18 +534,22 @@ def _base(data_folder, link, upload):
     return os.path.join(_folder(data_folder, link.gathering_id), upload)
 
 
-def _still_open(data_folder, gathering_id):
-    link = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, gathering_id))
-    return link is not None and link[0] and not _ended(link[2], link[3])
+def _open_until(data_folder, link):
+    """The closing instant of the live `link`, read now, while it is still the gathering's open link (past that instant
+    too); None once it is closed (the owner's Close, or the gathering's end), made again (`make`) or gone."""
+    row = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, link.gathering_id))
+    return row[2] if _still_open(row, link) else None
 
 
 def receive(data_folder, link, upload, offset, data, address):
     """`data`, the part of `upload` at `offset`, appended to it: {offset, size, done}, and `new` once it is whole and
-    taken in (False: this guest sent these bytes already). Behind (409) for another offset than the part holds, or
+    taken in (False: this guest sent these bytes already), its candidate marked late when this, its last chunk, was
+    taken past the link's closing instant. Behind (409) for another offset than the part holds, or
     while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a whole
     file of no kind the library takes (removed); Unavailable (503: sent again) for no ROOM left on the disk once every
     upload open is whole and copied (NO_ROOM: the part kept, to go on from); NotFound for no such upload; Ended for a link closed meanwhile (the upload
-    removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK."""
+    removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK. A link closed or made again while the last chunk
+    is taken in is asked in take_in's write (`admit`): Ended, nothing taken."""
     base = _base(data_folder, link, upload)
     if len(data) > MOST_CHUNK:
         raise Refused(CHUNK)
@@ -528,7 +557,7 @@ def receive(data_folder, link, upload, offset, data, address):
     if not _take(upload):
         raise Behind(_held(base + PART))
     try:
-        if not _still_open(data_folder, link.gathering_id):
+        if _open_until(data_folder, link) is None:
             _remove(base)
             raise share_links.Ended(link_tokens.ENDED)
         meta = _read_meta(base + META)
@@ -546,12 +575,16 @@ def receive(data_folder, link, upload, offset, data, address):
                 _append(part, held, data)
             except OSError as problem:
                 raise Unavailable(NOT_KEPT) from problem
-        if not _still_open(data_folder, link.gathering_id):
+        closes_at = _open_until(data_folder, link)
+        if closes_at is None:
             _remove(base)
             raise share_links.Ended(link_tokens.ENDED)
         if held + len(data) < size:
             return {"offset": held + len(data), "size": size, "done": False}
-        return _finish(data_folder, link, base, meta)
+        # Late by the instant its last chunk is taken, under the date the link has then, not its first: the file
+        # arrives when it is whole, so one begun before the date and finished after it arrives late (the owner's
+        # decision: "begun before or after it"), and a guest cannot keep a file early by beginning it early.
+        return _finish(data_folder, link, base, meta, _late(closes_at, _now()))
     finally:
         _let_go(upload)
 
@@ -709,7 +742,7 @@ def _clip_whole(handle, size):
     return movie is not None and _box(handle, movie[0], movie[1], b"trak") is not None
 
 
-def _finish(data_folder, link, base, meta):
+def _finish(data_folder, link, base, meta, late):
     part = base + PART
     try:
         found = kind_of(part, meta["name"])
@@ -722,17 +755,24 @@ def _finish(data_folder, link, base, meta):
     try:
         with open(part, "rb") as stream:   # unbounded: the home's own folder, not a photo's
             taken = gather_import.take_in(_gather_path(data_folder), link.gathering_id, meta["contributor"],
-                                          gather_drop.SOURCE, stream, name, kind)
+                                          gather_drop.SOURCE, stream, name, kind, late=late,
+                                          admit=lambda conn: _admitted(conn, link))
     except OSError as problem:   # the holding area's write: the whole part stays, and its last part sent again ends it
         raise Unavailable(NOT_KEPT) from problem
     if taken.refused:
         _remove(base)
-        if taken.refused == gather_import.FINISHED:   # finished while it was copied in: ended, as a closed link is
+        if taken.refused in (gather_import.FINISHED, link_tokens.ENDED):   # ended while it was copied in
             raise share_links.Ended(link_tokens.ENDED)
         raise Refused(taken.refused)
     _write_whole(base + DONE, {"gathering": link.gathering_id, "size": meta["size"]})
     _remove(base, keep_done=True)
     return {"offset": meta["size"], "size": meta["size"], "done": True, "new": taken.details["new"]}
+
+
+def _admitted(conn, link):
+    """take_in's `admit` for a guest's file: None while `link` is still the gathering's open link, in the write that adds
+    the candidate, so a Close or a make that lands while the file is copied into holding takes nothing; else ENDED."""
+    return None if _still_open(gather_drop.link_of(conn, link.gathering_id), link) else link_tokens.ENDED
 
 
 def _remove(base, keep_done=False):
