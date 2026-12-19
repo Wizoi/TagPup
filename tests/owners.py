@@ -395,6 +395,13 @@ SCENARIOS = {
             "picks again, until that card is pressed; an account removed meanwhile keeps its result with no verb; "
             "Connect another Google account opens Settings in a window of its own, an admin's alone, the new card shown "
             "on focus with no reload."),
+    "V68": ("views", "The owner brings in a gathering's OneDrive photos on its Select step on the TagPup page: a card "
+            "per Microsoft connection naming its account and folder, one verb Bring in new photos, no count or chooser; "
+            "presses sent fast or while its photos come in start nothing new; a connection waiting for its folder "
+            "chooses it once (Use Camera Roll, or Choose another folder and Use this folder), a second choice refused "
+            "and said; the same account connected again for another folder is a second card; a past folder source "
+            "(gathering 4's) shown under the card with no verb; back from a sign-in, its sentence said on Select once "
+            "and taken out of the address."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -822,6 +829,7 @@ _SCENARIO_FILES = {
     "V64": "scenario-gathering-from-a-folder-and-the-rail",
     "V65": "scenario-the-gathering-pages-layout",
     "V67": "scenario-picking-from-two-google-accounts",
+    "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
