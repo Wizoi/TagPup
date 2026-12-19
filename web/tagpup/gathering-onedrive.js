@@ -2,8 +2,8 @@
  * The Select step's OneDrive cards (DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER"): one card per
  * Microsoft connection, naming its account and the one folder it scans. A connection whose folder is still to choose
  * (just signed in) offers it once: Use Camera Roll, or Choose another folder… (GET /api/gather/onedrive/folders, a folder
- * by its reference, never a path) and Use this folder (POST /api/gather/onedrive/choose); a read after the last asked, or
- * for a gathering no longer shown, is dropped. A chosen one has ONE verb, Bring in new photos (POST /api/gather/fetch with
+ * by its reference, never a path) and Use this folder (POST /api/gather/onedrive/choose), or Remove this connection (POST
+ * /api/connected/remove, Settings' own); a read after the last asked, or for a gathering no longer shown, is dropped. A chosen one has ONE verb, Bring in new photos (POST /api/gather/fetch with
  * `again`: the source added and fetched over the gathering's dates, only what is new, every decision kept), one press out
  * at a time (`pressOnce`), its line what came in and who holds the rest (broughtLine). A source of a folder the connection
  * no longer scans (`past`) shows its result, no verb; a source whose connection was removed is a card of its own with its
@@ -64,16 +64,34 @@ function choose(g, account, folder, name) {
         }, err => refusedOn(g.id, err, 'The server did not answer: no folder was chosen.')));
 }
 
-/** Choose once: Camera Roll first, or another folder browsed. */
+/** The connection `account`, waiting for its folder, removed: the account connected again for the folder another of its
+ * connections scans (choose refused SAME_FOLDER) leaves no card asking for a folder on every gathering. The service's
+ * sentence on its access is said only when no other connection of the account is left: removing TagPup from the
+ * account's permissions there would end that one too. */
+function letGo(g, account) {
+    return pressOnce(g.id, `onedrive-remove|${account.id}`, () => sourcesAsk('/api/connected/remove', { id: account.id })
+        .then((answer) => {
+            const sel = state.gatherSelect;
+            if (Array.isArray(sel.accounts)) sel.accounts = sel.accounts.filter(each => each.id !== account.id);
+            const kept = Array.isArray(sel.accounts) && sel.accounts.some(each => each.service_account_id === account.service_account_id);
+            const who = accountSaid(account);
+            sayStep(g.id, !answer.changed ? `The connection of ${who} was removed already.`
+                : (!kept && answer.said) || `The connection of ${who} waiting for its folder is removed; its other connection is kept.`);
+        }, err => refusedOn(g.id, err, 'The server did not answer: the connection was not removed.')));
+}
+
+/** Choose once: Camera Roll first, or another folder browsed; or the connection removed (letGo). */
 function chooseRows(g, account) {
     const browse = state.gatherSelect.browse;
     const out = state.gatherSelect.out.has(`onedrive-choose|${account.id}`);
+    const removing = state.gatherSelect.out.has(`onedrive-remove|${account.id}`);
     const intro = buildElement('p', { className: 'gather-card-text',
         text: 'Choose the folder this account brings photos from, once: it is kept for every gathering. For another folder, connect the account again.' });
     if (!browse || browse.account !== account.id) {
         return [intro, buildElement('div', { className: 'gather-card-buttons' }, [
             cardButton('Use Camera Roll', () => choose(g, account, '', ''), { primary: true, disabled: out }),
-            cardButton('Choose another folder…', () => browseTo(g, account, ''))])];
+            cardButton('Choose another folder…', () => browseTo(g, account, '')),
+            cardButton('Remove this connection', () => letGo(g, account), { disabled: removing })])];
     }
     const shown = browse.reply;
     if (!shown) return [intro, buildElement('p', { className: 'gather-muted', text: 'Reading the folder...' }), cardButton('Close', closeBrowse)];

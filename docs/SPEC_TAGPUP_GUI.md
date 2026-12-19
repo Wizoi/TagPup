@@ -237,7 +237,8 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
   connection naming its account and the one folder it scans (DECISIONS 2026-12-19; `gathering-onedrive.js`): one verb,
   **Bring in new photos** (`/api/gather/fetch` with `"again": true`: only what is new comes, every decision kept); a
   connection whose folder is still to choose offers it once, **Use Camera Roll** or **Choose another folder...**
-  (`/api/gather/onedrive/folders`) and **Use this folder** (`/api/gather/onedrive/choose`); a source of a folder the
+  (`/api/gather/onedrive/folders`) and **Use this folder** (`/api/gather/onedrive/choose`), or **Remove this connection**
+  (`/api/connected/remove`, Settings' own: the account connected again for a folder it scans already); a source of a folder the
   connection no longer scans (`past`) shows its result under the card, no verb, and a source whose connection was removed
   a card of its own with its result, no verb, as Google's (`goneSources`, `gathering-sources.js`); one to sign in again
   offers **Sign in again**; the last card's **Connect a OneDrive account** connects another (a second folder), back on this page, where

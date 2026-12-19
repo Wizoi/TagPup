@@ -186,6 +186,22 @@
   },
   "status": 400
  },
+ "onedrive_choose_same": {
+  "reply": {
+   "error": "This account is connected for that folder already.",
+   "success": false
+  },
+  "status": 400
+ },
+ "onedrive_let_go": {
+  "reply": {
+   "changed": 1,
+   "revoked": false,
+   "said": "Removed. Microsoft offers no way for an app to revoke its access: to end it there too, remove TagPup from the account's app permissions.",
+   "success": true
+  },
+  "status": 200
+ },
  "save_planned_there": {
   "reply": {
    "error": "A folder Regatta Morning stands in D:\\Pictures already: choose it as the gathering's folder, or name another.",

@@ -4,7 +4,8 @@
  * IS ADDED, WITH ONE ACTION"). Each Microsoft connection has its own card naming its account and the one folder it scans,
  * with one verb, Bring in new photos: no count, no Look again, no folder chooser on a chosen connection. Presses sent fast,
  * or while its photos come in, start nothing new. A connection just signed in waits for its folder, chosen once: Use
- * Camera Roll, or Choose another folder... and Use this folder. The same account connected again for another folder is a
+ * Camera Roll, or Choose another folder... and Use this folder, or Remove this connection (the account connected again
+ * for the folder its first connection scans, refused). The same account connected again for another folder is a
  * second card. A gathering whose source scanned a folder its connection no longer scans (the owner's gathering 4) shows
  * that past result under the card with no verb of its own; a source whose connection was removed in Settings keeps a card
  * of its own with its result and no verb, as a Google account's does (V67). Back from a connection's sign-in, the callback's sentence is
@@ -114,7 +115,8 @@ describe("a OneDrive source is an account and a folder", () => {
     const ctx = await open(t, { held: gathering(3), accounts: [UNCHOSEN] });
     let card = ctx.cards()[0];
     assert.equal(ctx.line(card), "Choose its folder");
-    assert.deepEqual(ctx.buttons(card), ["Use Camera Roll", "Choose another folder…", "Connect a OneDrive account"], "no Bring in yet");
+    assert.deepEqual(ctx.buttons(card), ["Use Camera Roll", "Choose another folder…", "Remove this connection", "Connect a OneDrive account"],
+      "no Bring in yet");
     assert.match(card.textContent, /once: it is kept for every gathering/);
 
     const root = { folder: { id: "b!drive7:root", name: "root", path: "" }, parent: null, photos: 0, more: false,
@@ -149,6 +151,42 @@ describe("a OneDrive source is an account and a folder", () => {
     await ctx.settle(100);
     assert.deepEqual(ctx.posts("/api/gather/onedrive/choose"), [{ account: 9, folder: "", folder_name: "" }]);
     assert.equal(ctx.said(), START.onedrive_choose_kept.reply.error, "the server's refusal said");
+  });
+
+  test("the account connected again for the folder it scans already, refused: Remove this connection lets that one go, once", async (t) => {
+    const ctx = await open(t, { held: gathering(3), accounts: [ROLL, UNCHOSEN] });
+    ctx.server.first("/api/gather/onedrive/choose", () => answer(START.onedrive_choose_same.status, START.onedrive_choose_same.reply))
+      .first("/api/connected/remove", (url, body) => {
+        ctx.accounts = ctx.accounts.filter((each) => each.id !== body.id);
+        return START.onedrive_let_go.reply;
+      });
+    click(ctx.window, ctx.button(ctx.cards()[1], "Use Camera Roll"));
+    await ctx.settle(100);
+    assert.equal(ctx.said(), START.onedrive_choose_same.reply.error, "the refusal said");
+    assert.equal(ctx.line(ctx.cards()[1]), "Choose its folder", "still waiting for its folder");
+    const remove = ctx.button(ctx.cards()[1], "Remove this connection");
+    assert.ok(remove, "its card offers Remove this connection");
+    click(ctx.window, remove);
+    click(ctx.window, remove);
+    await ctx.settle(100);
+    assert.deepEqual(ctx.posts("/api/connected/remove"), [{ id: 9 }], "Settings' own remove, once");
+    assert.deepEqual(ctx.cards().map(ctx.line), ["Camera Roll"], "no card asks for a folder any more");
+    assert.equal(ctx.said(), "The connection of wren@example.org (Wren Ashby) waiting for its folder is removed; its other connection is kept.",
+      "nothing said of the account's access: removing TagPup there would end the connection kept");
+    ctx.window.dispatchEvent(new ctx.window.FocusEvent("focus"));
+    await ctx.settle(100);
+    assert.deepEqual(ctx.cards().map(ctx.line), ["Camera Roll"], "read again: gone at the server too");
+  });
+
+  test("the account's only connection, waiting for its folder, removed: the service's sentence on its access said", async (t) => {
+    const ctx = await open(t, { held: gathering(3), accounts: [UNCHOSEN] });
+    ctx.server.first("/api/connected/remove", () => START.onedrive_let_go.reply);
+    const remove = ctx.button(ctx.cards()[0], "Remove this connection");
+    assert.ok(remove, "its card offers Remove this connection");
+    click(ctx.window, remove);
+    await ctx.settle(100);
+    assert.equal(ctx.said(), START.onedrive_let_go.reply.said);
+    assert.deepEqual(ctx.cards().map(ctx.line), ["No account connected"]);
   });
 
   test("the same account connected again for another folder shows two cards, each its own press", async (t) => {
