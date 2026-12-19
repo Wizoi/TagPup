@@ -4,7 +4,7 @@
  * it says on hover (who sent it, from where, when taken, its size); a photo the folder holds already greyed and marked In
  * folder. The status drawn is the server's (the card's `status`), or the one pressed and not answered yet, marked saving
  * (common/gather-decide.js `wanted`). A pending or kept candidate's card carries a pencil that opens its title and caption
- * (gather-describe-row.js). The sibling of face-mark.js: grid.js builds both into a card.
+ * (gather-describe-row.js), and one in a near-match stack a mark that compares it with its pair (gather-compare.js). The sibling of face-mark.js: grid.js builds both into a card.
  */
 import { buildElement } from './common/dom.js';
 import { SOURCE_SAID } from './common/gather-decide.js';
@@ -54,9 +54,10 @@ function cardButton(className, label, glyph, does) {
 /**
  * Build what a gathering's card carries into `card` and its picture's `wrapper`: a candidate's mark (a press of it is
  * `press()`) and hover, `wanted` the status pressed and not answered or undefined, and, while it is pending or kept, the
- * pencil of its title and caption (`describe()`); a folder photo's In folder mark.
+ * pencil of its title and caption (`describe()`), and in a near-match stack its Near match mark (`compare()`); a folder
+ * photo's In folder mark.
  */
-export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe }) {
+export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, describe, compare }) {
     if (photo.in_folder) {
         card.classList.add('in-folder');
         wrapper.appendChild(buildElement('span', { className: 'in-folder-mark', text: 'In folder', title: 'The folder holds this photo already' }));
@@ -71,6 +72,9 @@ export function markGathered(card, wrapper, photo, { wanted, press, takenSaid, d
     wrapper.appendChild(mark);
     if (photo.status === 'pending' || photo.status === 'approved') {
         wrapper.appendChild(cardButton('gather-describe-pencil', 'Title and caption', icon('edit'), describe));
+    }
+    if (photo.stack !== null && photo.stack !== undefined) {
+        wrapper.appendChild(cardButton('gather-near-mark', 'Near match: compare', 'Near match', compare));
     }
     wrapper.title = candidateSaid(photo, takenSaid);
 }

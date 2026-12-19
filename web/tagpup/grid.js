@@ -26,7 +26,7 @@ import { openLibraryPhoto, selectPhoto } from './photo.js';
 import { isVideo } from './media.js';
 import { faceMark } from './face-mark.js';
 import { markGathered } from './decision-mark.js';
-import { decideByMark, openCandidate, wantedOf } from './gathering-decide.js';
+import { compareStack, decideByMark, openCandidate, wantedOf } from './gathering-decide.js';
 import { openDescribe } from './gather-describe-row.js';
 import { isCandidate } from './gathering-view.js';
 import { createVGrid } from './vgrid.js';
@@ -614,7 +614,7 @@ function buildThumbnailCard(photo) {
     // A gathering's card: a candidate's decision mark and hover, a folder photo's In folder (decision-mark.js).
     if (inLibrary && state.library.kind === 'gathering') {
         markGathered(card, imgWrapper, photo, { wanted: candidate ? wantedOf(photo) : undefined, press: () => decideByMark(photo),
-            takenSaid: card.dataset.date, describe: () => openDescribe(photo) });
+            takenSaid: card.dataset.date, describe: () => openDescribe(photo), compare: () => compareStack(photo.stack) });
     }
 
     // Click toggles card selection

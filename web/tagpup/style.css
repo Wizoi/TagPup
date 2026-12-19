@@ -1797,6 +1797,46 @@ button.detail-value.clickable {
 .gather-describe-field { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 0.85rem; }
 .gather-describe-note { color: var(--danger); font-size: 0.85rem; }
 .gather-describe-acts { display: flex; gap: 6px; align-self: flex-end; }
+/* A stacked candidate's Near match mark (decision-mark.js) and the compare overlay (gather-compare.js). */
+.gather-near-mark {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 2;
+    padding: 2px 8px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    cursor: pointer;
+}
+.gather-compare-box {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: min(1200px, 94vw);
+    max-height: 92vh;
+    padding: 18px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+}
+.gather-compare-head, .gather-compare-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.gather-compare-head h2 { margin: 0; font-size: 1.1rem; }
+.gather-compare-apart, .gather-compare-keys, .gather-compare-hint { color: var(--text-secondary); font-size: 0.85rem; }
+.gather-compare-keys, .gather-compare-hint { margin-left: auto; }
+.gather-compare-pair { display: flex; gap: 14px; min-height: 0; overflow: auto; }
+.gather-compare-one { flex: 1; min-width: 0; padding: 8px; border: 2px solid transparent; border-radius: var(--radius); cursor: pointer; }
+.gather-compare-one.chosen { border-color: var(--accent); }
+.gather-compare-one.decision-rejected img { opacity: 0.4; }
+.gather-compare-picture { position: relative; display: flex; justify-content: center; background: var(--bg-primary); min-height: 240px; }
+.gather-compare-picture img { max-width: 100%; max-height: 56vh; object-fit: contain; }
+.gather-compare-picture .decision-mark { top: 10px; right: 10px; bottom: auto; left: auto; width: 32px; height: 32px; pointer-events: none; }
+.gather-compare-suggested { position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 12px; }
+.gather-compare-name { margin-top: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.gather-compare-field { display: flex; justify-content: space-between; color: var(--accent); font-size: 0.85rem; }
+.gather-compare-status { color: var(--text-secondary); font-size: 0.85rem; }
 
 .thumbnail-face-mark {
     position: absolute;
