@@ -94,8 +94,11 @@ class Fetcher:
                     return
                 self._now, library = self._asked.popitem(last=False)
                 data_folder, gathering_id, keyed = self._now
-            what = "settle" if library is None else "fetch"
+            what = "fetch"
             try:
+                if library is not None and not gather_fetch.to_fetch(data_folder, gathering_id, keyed):
+                    library = None   # a source done or gone by the time its turn came: no run, the files it took in settled
+                what = "settle" if library is None else "fetch"
                 if library is None:
                     settled = gather_fetch.settle(data_folder, gathering_id, self._stop.is_set)
                     logger.log(logging.WARNING if settled.errors else logging.INFO,

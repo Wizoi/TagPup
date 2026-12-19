@@ -59,6 +59,7 @@ FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com", ".microsoftp
 STALE_PAGE = (400, 404, 410)
 NOT_A_FOLDER = "That is not a OneDrive folder."
 NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
+NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -83,6 +84,21 @@ def _item(reference):
 
 def page_url(folder, next_link=None):
     return next_link or _item(folder) + "/children?$top=%d" % TOP
+
+
+class NoCameraRoll(NotFound):
+    """The by-date walk's start, the Camera Roll, is not there."""
+
+
+def gone(by_date, at, status):
+    """Whether a by-date walk's page `at` (None: the Camera Roll) answered 404 because its folder was deleted since it
+    was listed: none to take, the walk goes on. NoCameraRoll when the Camera Roll itself is not there. The one rule
+    of the fetch's walk and the count's."""
+    if not (by_date and status == 404):
+        return False
+    if at is None:
+        raise NoCameraRoll(NO_CAMERA_ROLL)
+    return True
 
 
 def walk_url(at, next_link=None):
@@ -174,14 +190,22 @@ def count(data_folder, account_id, folder, window):
     folder = checked(folder)
     connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
     asked = _Asker(data_folder, account_id)
-    by_date, walk, found = folder == "", [], 0
-    url = walk_url(None) if folder == "" else page_url(folder)
+    by_date, walk, found, at = folder == "", [], 0, None
+    url = walk_url(None) if by_date else page_url(folder)
     while url:
-        listing, below, following = listed(asked(url), window)
+        status, answer = asked.status(url)
+        if gone(by_date, at, status):
+            listing, below, following = [], [], None
+        else:
+            listing, below, following = listed(asked.checked(status, answer), window)
         found += len(listing)
         if by_date:
             walk += [each for each in below if each not in walk]
-        url = following or (page_url(walk.pop(0)) if walk else None)
+        if following is None and walk:
+            at = walk.pop(0)
+            url = page_url(at)
+        else:
+            url = following
     return found
 
 
@@ -224,6 +248,10 @@ class _Asker:
         self.data_folder, self.account_id = data_folder, account_id
 
     def __call__(self, url):
+        return self.checked(*self.status(url))
+
+    def status(self, url):
+        """(status, answer) of `url`, a 429 or a refusal of the connection raised."""
         try:
             status, answer = connected_accounts.asked(
                 self.data_folder, self.account_id, lambda token: https_json.ask(url, bearer=token, hosts=takes_token),
@@ -238,6 +266,11 @@ class _Asker:
             raise (SignInAgain if marked else Refused)(str(why)) from None
         if status == 429:
             raise Unavailable("Microsoft asked TagPup to wait")
+        return status, answer
+
+    @staticmethod
+    def checked(status, answer):
+        """The answer of a 200; NotFound for any other 4xx, Unavailable otherwise."""
         if 400 <= status < 500:
             raise NotFound(NOT_THERE)
         if status != 200 or answer is None:

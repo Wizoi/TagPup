@@ -136,7 +136,13 @@ class AskingForPicksAfterTheyAllCameIn(AHeldRun):
         self.assertEqual(recorded, self.runs(), "no run recorded for a press that had nothing to fetch")
         self.assertEqual(["sess-1"], self.services.sessions, "Google not asked again")
 
-        keyed = self.sources()[0]   # a press taken while the source still ran, waiting once it is done
+        keyed = self.sources()[0]
+        for _ in range(2):   # a press queued while the source still ran, its turn come when it is done
+            fetch_job.FETCHER.ask(self.vl.library, self.home.data, self.gathering, keyed)
+        self.wait()
+        self.assertEqual(recorded, self.runs(), "a run that finds its source done is not recorded")
+        self.assertEqual(["sess-1"], self.services.sessions, "Google not asked again")
+        # a press taken while the source still ran, waiting once it is done
         with mock.patch.object(fetch_job.FETCHER, "held", return_value=frozenset({keyed})):
             self.assertEqual("done", self.shown()[0]["google_picker"][0], "a done source is never shown fetching")
 

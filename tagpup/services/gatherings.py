@@ -432,7 +432,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     return result
 
 
-def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: False):
+def end(library, data_folder, gathering_id, how, fetching):
     """The one way a gathering ends (`how`): the owner's Finish, or Cancel (DECISIONS 2026-12-18). In one write of the
     gather file it is marked ended (gather_review.finish: finished_at, and cancelled_at for a cancel) and its drop link
     closed (a guest's file would be wanted by nothing; take_in refuses an ended gathering in its own write, so nothing

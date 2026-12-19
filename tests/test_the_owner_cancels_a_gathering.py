@@ -202,7 +202,8 @@ class AnUpdateMidCancel(ABackfillCancelled):
         """A cancel whose process ended after its write, before its files were let go."""
         with mock.patch.object(gatherings, "let_go_of_ended", side_effect=SystemExit("the server updated")):
             with self.assertRaises(SystemExit):
-                gatherings.end(self.vl.library, self.home.data, self.gathering, gatherings.CANCEL)
+                gatherings.end(self.vl.library, self.home.data, self.gathering, gatherings.CANCEL,
+                               lambda _id: False)
         self.assertEqual("cancelled", gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
         self.assertEqual(2, len(self.held()))
 

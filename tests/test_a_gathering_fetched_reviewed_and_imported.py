@@ -1239,6 +1239,26 @@ class TheOwnerCountsAOneDriveSourceBeforeFetchingIt(AOneDrive):
         self.assertEqual(5, len(self.queue()), "Fetch brought what the counts said")
         self.assertEqual((3, 2), (self.count("")["count"], self.count(shared)["count"]), "those sent before counted too")
 
+    def test_a_by_date_count_walks_as_its_fetch_does_no_camera_roll_said_and_a_folder_deleted_meanwhile_passed_over(self):
+        drive = self.services
+        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
+        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (second, "FOUR.jpg", 190)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        real, listed = onedrive.listed, []
+
+        def deleting_a_after_the_roll_is_listed(*args):
+            found = real(*args)
+            if not listed:
+                listed.append(1)
+                for node in [each for each, node in drive.nodes.items() if each == first or node["parent"] == first]:
+                    del drive.nodes[node]   # the owner deletes folder A while the walk is under way
+            return found
+        with mock.patch.object(onedrive, "listed", deleting_a_after_the_roll_is_listed):
+            self.assertEqual(2, self.count("")["count"], "the folder gone, the walk went on to B, as the fetch's")
+        del drive.nodes[drive.CAMERA]
+        self.assertEqual(gather_fetch.NO_CAMERA_ROLL, self.count("", 404)["error"])
+
     def test_a_source_not_onedrive_or_not_added_is_refused_and_microsoft_not_answering_is_said(self):
         self.assertEqual(gatherings.NO_SUCH_SOURCE, self.count("", 404)["error"])
         google = self.connect("google", "g-1", "wren@example.org")

@@ -72,7 +72,7 @@ AWAY = "%s: Fetch again later."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
-NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
+NO_CAMERA_ROLL = onedrive.NO_CAMERA_ROLL
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
 NOT_COUNTED = "Only a OneDrive source is counted before it is fetched."
 UNCHECKED = "candidates not yet checked for duplicates"
@@ -214,6 +214,13 @@ def fetch(library, data_folder, gathering_id, stopping, only):
             named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
             result.details["sources"][named] = run.cursor.get("state")
     return result
+
+
+def to_fetch(data_folder, gathering_id, only):
+    """Whether the source `only` has anything left to fetch (store.to_fetch, the rule the run's begin asks): False for a
+    done or removed one, so the job records no run for it."""
+    return bool(gather.read(gather_path_of(data_folder),
+                            lambda conn: store.to_fetch(store.source(conn, gathering_id, *only)), False))
 
 
 def near(window, by_date, event):
@@ -372,9 +379,10 @@ class _Run:
                 listed_again = True   # the next page's link ran out: the folder from its start, once
                 self.keep(page=None)
                 continue
-            if by_date and status == 404 and self.cursor.get("at") is None:
-                raise _SourceStopped(NO_CAMERA_ROLL)
-            gone = by_date and status == 404   # a folder under the Camera Roll deleted since it was listed: none to take
+            try:
+                gone = onedrive.gone(by_date, self.cursor.get("at"), status)   # a folder deleted since it was listed
+            except onedrive.NoCameraRoll as why:
+                raise _SourceStopped(str(why)) from None
             if not gone:
                 self._no_item_of_its_own(status, lister)
                 if status != 200 or answer is None:
