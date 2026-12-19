@@ -226,7 +226,9 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
   strip **Name the folder** (done), **Select photos**, **Approve**. **Select** shows first for
   an open gathering with no candidates, staying while the first ones come in, and on the strip's Select, its one way in
   (DECISIONS 2026-12-19; it reads the guest link again, and the accounts after a failed read; the page given the focus back reads the accounts again);
-  Approve or **Next: approve N** goes back to the grid. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**,
+  Approve or **Next: approve N** goes back to the grid. **Select photos** shows done, like Name the folder, once a Google
+  Photos or OneDrive source of the gathering has brought photos in (a source's `fetched` in the reply's `added`; a drop
+  link's uploads do not count; DECISIONS 2026-12-19); the step still changes only at the owner's press. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**,
   one card per connected Google account naming it (DECISIONS 2026-12-19), each with the line of its own source, and one per
   source whose account is no longer connected, its result with no verb (`gathering-google.js`: `/api/gather/google/session`
   for the card's account, its `picker_uri` at `/autoclose` in that account's window, named `tagpup-google-picker-<account>`;

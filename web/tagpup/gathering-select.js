@@ -10,7 +10,8 @@
  * read (gathering-head.js readHead calls drawSelect), so a gathering ended in another tab shows no Select. While one of its
  * sources is fetched the gathering is read again every FETCHING_READ_MS (the grid's new cards and the cards' counts), one
  * reader at a time: while Google's poller asks for picks its rounds read it, and once it stops it draws the step, which
- * sets this read again.
+ * sets this read again. Step 2 shows done, like step 1, once a Google Photos or OneDrive source of the gathering has
+ * brought photos in (selectDone, from the reply's sources; DECISIONS 2026-12-19); the step still changes only at a press.
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it. The page
  * given the focus back while the step is shown reads the connected accounts again: one connected or removed in another
@@ -69,6 +70,14 @@ function readWhileFetched(g) {
     }, FETCHING_READ_MS);
 }
 
+/** Is step 2 done for the gathering `g` (DECISIONS 2026-12-19)? Once a Google Photos or OneDrive source of it has
+ * brought photos in: a source's `fetched` in the reply's `added`, as its card's "Brought in N" says. A drop link's
+ * uploads do not count; a source removed is no longer in the reply, so what it brought no longer counts. The one
+ * place the rule is asked. */
+function selectDone(g) {
+    return (g.added || []).some(each => (each.source === 'google_picker' || each.source === 'onedrive') && each.fetched > 0);
+}
+
 /** Draw the strip and the Select step for the gathering the head read (state.gatherHead.shown). */
 export function drawSelect() {
     const g = state.gatherHead.shown;
@@ -82,6 +91,9 @@ export function drawSelect() {
     btnGatherStepName.firstElementChild.textContent = naming ? '1' : '\u2713';
     btnGatherStepSelect.disabled = naming;
     btnGatherStepApprove.disabled = naming;
+    const done = open && selectDone(g);
+    btnGatherStepSelect.classList.toggle('gather-step-done', done);
+    btnGatherStepSelect.firstElementChild.textContent = done ? '\u2713' : '2';
     if (!open) {
         gatherSelect.classList.add('hidden');
         btnGatherStepName.setAttribute('aria-current', String(naming));
