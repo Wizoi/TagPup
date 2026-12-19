@@ -543,6 +543,17 @@ def _own_folders(library, need):
     return None
 
 
+def admin_here(library):
+    """May this request act as the admin in `library` (the one the URL names): what the door's ADMIN row asks (NEEDS,
+    may), /api/me's `can`. This PC at the local door; at a remote door the person signed in, never an admin capped at the
+    public door (Door). A route a viewer reaches asks it for what only an admin sees there (an album's editing, a
+    gathering's view of /api/library/ids and /api/library/cards)."""
+    if security.door() == security.LOCAL_DOOR:
+        return True
+    who = person()
+    return who is not None and ADMIN in may(who.role_in(os.path.basename(library.path)))
+
+
 def may(role):
     """The levels of NEEDS a role reaches, least first: what a page offers it (CAPABILITIES)."""
     if role is None:
