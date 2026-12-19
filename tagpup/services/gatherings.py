@@ -47,7 +47,13 @@ PICKS = store.PICKS
 FINISHED = "This gathering is finished: its held files were let go."
 CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
-STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
+#: Finish while kept ones are not saved: kept in another tab since this Save read them, or another tab's Save of them
+#: still under way (each stays approved until its file is written).
+STILL_APPROVED = ("%d kept are not saved yet: kept, or being saved, in another tab meanwhile. Save them, or move them "
+                  "back, then finish the gathering.")
+#: Step 4's Save N and finish when its Save left kept ones (finish): the gathering stays open, what was saved and what is
+#: left said, and why the first one left was not saved.
+NOT_FINISHED = "Saved %d. %d kept are not saved yet, so the gathering is not finished: %s"
 #: How a gathering ends (end): the owner's Finish, or Cancel.
 FINISH, CANCEL = "finish", "cancel"
 NO_END = "A gathering ends by finish or cancel."
@@ -74,6 +80,15 @@ class Told(Conflict):
     def __init__(self, sentence, **extra):
         super().__init__(sentence)
         self.extra = extra
+
+
+class Finished(NamedTuple):
+    """What step 4's one button did (finish): `saved` the Save's Result (None when no kept one waited), `ended` end's
+    Result (None when it did not finish), `refused` the Conflict end raised after a whole Save (its fetch under way, a
+    kept one added meanwhile, ended already in another tab), None when it ended or was not asked."""
+    saved: Optional[Result]
+    ended: Optional[Result]
+    refused: Optional[Conflict]
 
 
 class AlreadyGathering(Told):
@@ -470,7 +485,8 @@ def save(library, data_folder, gathering_id, fields, folder=None, indexing=None,
 
 
 def one(library, data_folder, gathering_id, held):
-    """The shown dict of the gathering with its `contributors` and `added` sources, those in `held(gathering_id)` (the
+    """The shown dict of the gathering with its `contributors`, its `guest_link` while its drop link is open
+    ({"files": the files its guests sent}, else None: what a Finish closes) and `added` sources, those in `held(gathering_id)` (the
     keys of the sources whose fetch runs or waits: tagpup.jobs.gather_fetch.Fetcher.held, asked before and after the
     read, so a run begun or ended during it is not missed) shown fetching (_source_shown). `held` has no default: a
     caller that named no runs would show a source under way as stopped, CUT_OFF."""
@@ -481,6 +497,8 @@ def one(library, data_folder, gathering_id, held):
 
     def work(conn):
         shown = _shown(library, gather_path, owned(conn, library, gathering_id), conn, to_paths)
+        files = gather_drop.open_files(conn, gathering_id)
+        shown["guest_link"] = None if files is None else {"files": files}
         shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
                                  for row in store.contributors(conn, gathering_id)]
         added = store.sources(conn, gathering_id)
@@ -700,6 +718,36 @@ def end(library, data_folder, gathering_id, how, fetching):
     result = Result(attempted=1, changed=files)
     result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads, fetching=busy)
     return result
+
+
+def finish(library, data_folder, gathering_id, fields, fetching, indexing=None):
+    """Step 4's one button, Save N and finish or Finish (DECISIONS 2026-12-19, "A GATHERING ENDS AT ITS STEP 4, FINISH,
+    WITH ONE BUTTON"): the kept candidates not yet saved saved by the one Save (save, into the gathering's own folder;
+    `fields` and `indexing` are its), then the gathering ended by the one end (end, FINISH: its drop link closed and the
+    held files of the candidates not kept let go) only when that Save left none kept. A Finished: a Save refused whole or
+    leaving any kept is returned with nothing ended; end's refusal after a whole Save is returned beside it, so what was
+    saved is still answered. A gathering ended already is not saved into: end says how it ended. Nothing is cancelled and
+    no kept one's held file is let go: end refuses while any is approved.
+
+    Interrupted between the two (an update, a crash): what was saved is saved and the gathering open, so the next press
+    finds none waiting and finishes; never finished with a kept one unsaved. Two presses at once (two tabs): each kept one
+    is placed once (gather_imports.placing, in the gather file's write), and of the two ends the second is told `ended`.
+    NotFound for a gathering not there or of another library."""
+    gather_path = gather.file_in(data_folder)
+
+    def waiting(conn):
+        row = owned(conn, library, gathering_id)
+        return store.counts(conn, gathering_id)[gather.APPROVED] if gather.is_open(row[7]) else 0
+    kept = gather.read(gather_path, waiting)
+    if kept is None:
+        raise NotFound(NO_SUCH)
+    saved = save(library, data_folder, gathering_id, fields, indexing=indexing) if kept else None
+    if saved is not None and (saved.refused or saved.details.get("not_imported")):
+        return Finished(saved, None, None)
+    try:
+        return Finished(saved, end(library, data_folder, gathering_id, FINISH, fetching), None)
+    except Conflict as why:   # Told among them: its fetch, a kept one added meanwhile, ended already
+        return Finished(saved, None, why)
 
 
 def let_go_of_ended(data_folder, gathering_id):

@@ -1749,8 +1749,15 @@ button.detail-value.clickable {
 .gather-menu-danger { color: var(--danger); }
 /* A gathering's steps and its Select step (gathering-select.js): the strip under the head's row, the source cards in three
    columns, each with its service's logo, and the summary row. */
-.gather-steps { flex-basis: 100%; display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: var(--text-small); }
-.gather-steps li + li::before { content: ""; display: inline-block; width: 28px; height: 1px; margin-right: 10px; vertical-align: middle; background: var(--border-color); }
+/* A step never breaks inside itself (its line above its button, the strip wider than the head, as on a phone): one too
+   many for the width moves whole to the next line; on a phone's width, too narrow for four, two rows of two, no lines. */
+.gather-steps { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 0; list-style: none; font-size: var(--text-small); }
+.gather-steps li { display: flex; align-items: center; white-space: nowrap; }
+.gather-steps li + li::before { content: ""; flex: none; width: 28px; height: 1px; margin-right: 10px; background: var(--border-color); }
+@media (max-width: 600px) {
+    .gather-steps { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 20px; }
+    .gather-steps li + li::before { display: none; }
+}
 .gather-step { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
 .gather-step-done { color: var(--ok); }
 .gather-step:disabled { cursor: default; opacity: 0.6; }
@@ -1778,7 +1785,8 @@ button.detail-value.clickable {
 .gather-select-summary .btn { margin-left: auto; }
 .gather-summary-new { color: var(--text-secondary); }
 .gather-select-said { margin: 0; min-height: 1.2em; font-size: var(--text-small); color: var(--text-secondary); }
-.gather-select-said.gather-problem, .gather-card .gather-problem { color: var(--danger); }
+/* A problem said in any step of a gathering (Select's cards, Save's, Finish's) is said in the danger colour. */
+.gather-select-said.gather-problem, .gather-card .gather-problem, .gather-select .gather-problem { color: var(--danger); }
 .gather-card .gather-muted, .gather-select .gather-muted { color: var(--text-muted); }
 .gather-dates { display: grid; gap: 10px; }
 /* A gathering's Name step (gathering-name.js) and its folder fields (gathering-folders.js). */

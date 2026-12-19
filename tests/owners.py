@@ -425,6 +425,11 @@ SCENARIOS = {
             "mark, the pencil; the folder's own clip changed on disk: In folder, its heart, \"changed on disk\"); the play "
             "mark and Near match show; the (i) of the card by the right edge opens its details whole on "
             "screen, two (i) pressed in quick succession leave the last one's open, Escape or a press outside puts them away."),
+    "V71": ("views", "The owner finishes a gathering at its step 4 on the TagPup page: the strip reads Name, Select, "
+            "Approve, Finish and the head's menu has no Finish; step 4 says what was saved, the kept ones not saved, the "
+            "undecided let go and the open guest link's uploads, as the server counts them, its grid the Saved; Save 2 and "
+            "finish pressed fast sends one finish and shows it done; a Save cut short leaves it open, the count read "
+            "again, why said, the button still there; nothing kept is a plain Finish; a finished gathering is read-only."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -606,6 +611,16 @@ SCENARIOS = {
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
             "family it answers 410; a passcode album asks one, its door's cover a few pixels, a new passcode the same "
             "address; Download is one ZIP of stripped pictures named by number, one at a time from one address."),
+    "I51": ("apps", "The owner ends a gathering at its step 4 with its one button: Save 2 and finish with every write "
+            "landing; one write refused, so it stays open with the count right and the next press finishes; a Save the "
+            "share does not answer finishes nothing; two presses at once save once and finish once; the server stopping "
+            "between the Save and the end leaves it open, never finished half; the guest link open, closed and said; "
+            "nothing kept, a plain Finish; a finished gathering read-only."),
+    "I52": ("apps", "The owner finishes a gathering at its step 4 in a real browser, on the desktop and on the phone: the "
+            "strip shows 4 Finish current, laid out whole within the head (two rows of two on the phone), \"Save 2 and "
+            "finish\" names the kept ones, Back to Approve shows step 3; pressed it ends, said with no error; two quick "
+            "presses send one finish and save each once; a Save cut short says what waits and why, and the next press "
+            "finishes."),
     "I44": ("apps", "The owner changes a gathering's dates: changed while a OneDrive folder is fetched, the running fetch "
             "keeps the dates and zone it began with and the next Look in reads the new ones; narrowed, the photos "
             "gathered already sit outside the dates, none deleted, a kept one still kept, and widened back they are "
@@ -765,6 +780,8 @@ _SCENARIO_FILES = {
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
     "I47": "test_a_gathering_named_with_a_new_folder",
+    "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
+    "I52": "test_finishing_a_gathering_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -856,6 +873,7 @@ _SCENARIO_FILES = {
     "V69": "scenario-a-menu-stays-on-screen",
     "V70": "scenario-a-candidates-source-and-details",
     "V73": "test_a_gathering_s_cards_in_a_browser",
+    "V71": "scenario-finishing-a-gathering-at-its-step-4",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1103,6 +1121,7 @@ _SIZES = {
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser "
+        "test_finishing_a_gathering_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
@@ -1191,7 +1210,7 @@ _SIZES = {
         "test_a_fetch_names_who_holds_what_it_skipped test_a_onedrive_source_is_an_account_and_a_folder "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

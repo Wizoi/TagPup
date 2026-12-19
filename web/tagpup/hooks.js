@@ -25,6 +25,7 @@ export const upper = {
     navigatorFollows: null,
     openLibraryPhoto: null,
     openLibraryView: null,
+    pressGathering: null,
     photosDeleted: null,
     selectionWritten: null,
     populateCameraModelsDropdown: null,

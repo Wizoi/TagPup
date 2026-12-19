@@ -31,13 +31,17 @@ const keyOf = (g, suggestion) => `${g.id}:${suggestion.candidates[0]}`;
  * A Save of the gathering `g` (`body`: the head's `{id}`, a folder chosen, or Create folder's), once the decisions pressed
  * before it are answered; resolves whether every kept one was saved. A reply naming a new folder is kept for `key`.
  */
-export function saveWith(g, body, key = '') {
+/** What a Save's reply (the import's, or step 4's finish's) says of the folder, kept for the gathering `g`: its folder gone
+ * or one standing at its planned name (Choose the folder), a new folder made for the suggestion `key`. */
+export function followSaveReply(g, extra, key = '') {
     const s = state.gatherSave;
-    const keep = (extra) => {
-        if (extra.folder_gone) s.gone.set(g.id, '');
-        else if (extra.folder && !extra.new_folder) s.gone.set(g.id, extra.folder);   // a folder at the planned name
-        if (extra.new_folder && key) s.made.set(key, extra.new_folder);
-    };
+    if (extra.folder_gone) s.gone.set(g.id, '');
+    else if (extra.folder && !extra.new_folder) s.gone.set(g.id, extra.folder);   // a folder at the planned name
+    if (extra.new_folder && key) s.made.set(key, extra.new_folder);
+}
+
+export function saveWith(g, body, key = '') {
+    const keep = extra => followSaveReply(g, extra, key);
     sayStatus('Saving...');
     return decisionsSent(state.gatherDecide).then(() => postSave('/api/gather/import', body)).then((answer) => {
         keep(answer);

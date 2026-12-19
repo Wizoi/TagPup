@@ -117,23 +117,46 @@
    "changed": 2,
    "fetching": false,
    "files": 2,
+   "indexing": false,
    "link_closed": 0,
+   "saved": 0,
    "success": true,
    "uploads": 0
   },
   "status": 200
  },
- "finish_approved": {
+ "finish_fetching": {
   "reply": {
-   "error": "2 approved ones are not imported yet: import them, or move them back, then finish the gathering.",
-   "still_approved": 2,
+   "error": "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it.",
+   "indexing": false,
+   "saved": 0,
    "success": false
   },
   "status": 409
  },
- "finish_fetching": {
+ "finish_indexed": {
   "reply": {
-   "error": "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it.",
+   "error": "The folder is being indexed: import again when the index has finished.",
+   "indexing": false,
+   "saved": 0,
+   "success": false
+  },
+  "status": 409
+ },
+ "finish_not_saved": {
+  "reply": {
+   "error": "Saved 0. 1 kept are not saved yet, so the gathering is not finished: Its share stopped answering: the import stopped here.",
+   "errors": [
+    [
+     "candidate 2",
+     "Its share stopped answering: the import stopped here."
+    ]
+   ],
+   "indexing": false,
+   "not_saved": [
+    2
+   ],
+   "saved": 0,
    "success": false
   },
   "status": 409
@@ -250,6 +273,7 @@
    "finished_at",
    "folder",
    "folder_name",
+   "guest_link",
    "id",
    "open",
    "planned",

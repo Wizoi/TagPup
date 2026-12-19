@@ -507,8 +507,10 @@ def cards(library, photo_ids, check_disk=False, withheld=None):
 # ---- A gathering's view (docs/plans/gather-redesign.md, V1) ------------------------------------------------
 
 #: What a gathering's view shows of its candidates (`show`, the page's Show): every one, the undecided, the kept or the
-#: rejected (their status). Its library photos are shown with every one, and with no Set aside.
-SHOWS = {"all": None, "undecided": gather.PENDING, "kept": gather.APPROVED, "rejected": gather.REJECTED}
+#: rejected (their status). Its library photos are shown with every one, and with no Set aside; Saved shows those its
+#: imports became alone (step 4's grid: DECISIONS 2026-12-19, "A GATHERING ENDS AT ITS STEP 4"), no candidate.
+SHOWS = {"all": None, "undecided": gather.PENDING, "kept": gather.APPROVED, "rejected": gather.REJECTED,
+         "saved": gather.IMPORTED}
 #: Which candidates set aside it shows (`aside`, the page's Set aside), alone: those a photo of the library has already
 #: (duplicate_of_photo_id), those taken outside the gathering's dates (out_of_window), the near matches to check (stacked).
 #: The first two are listed under their Set aside alone, never with no Set aside, whatever the Show; a near match is in
@@ -555,7 +557,7 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
     NEGATED, so no candidate is taken for a library photo of the same number) that `show` (SHOWS) and `aside` (ASIDE) keep
     (with no Set aside, none a photo of the library has or taken outside the dates),
     and with every one and no Set aside the library's photos of its folder (its own, not its subfolders') and those its
-    imports became (an imported candidate is shown once, as the library photo it is). By Date Taken (`order`,
+    imports became (an imported candidate is shown once, as the library photo it is); Saved, those its imports became alone. By Date Taken (`order`,
     GATHERING_ORDERS: the candidate's taken_at, the photo's taken read in the gathering's zone), then library photos before
     candidates and each by its own id, all in the order's direction; the undated after. `set_aside` counts, whatever the
     Show, the candidates of each Set aside but Near matches (ASIDE's "library" and "dates": what each would list, of the
@@ -597,6 +599,8 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
         items.append((taken_at, 1, candidate_id, -candidate_id, _local_taken(taken_at, zone), kind))
     if show == "all" and aside is None:
         items += _library_items(library, row[2], imported, zone, withheld)
+    elif show == "saved" and aside is None:   # an imported candidate is no candidate (above): the photo it became
+        items += _library_items(library, None, imported, zone, withheld)
     of = len(items)
     if source.only is not None:
         items = [each for each in items if each[5] == source.only]
