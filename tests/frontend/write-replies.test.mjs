@@ -21,7 +21,8 @@ test("every reply a route's fixture holds is one the route makes", () => {
     "a gathering's Cancel": ["/library/api/gather/cancel", "POST"],
     "a gathering's Change dates": ["/library/api/gather/dates", "POST"],
     "a gathering's Choose the folder": ["/library/api/gather/folder", "POST"],
-    "a gathering's Create": ["/library/api/gather/create", "POST"], "a source added": ["/library/api/gather/sources/add", "POST"],
+    "a gathering's Create": ["/library/api/gather/create", "POST"],
+    "a OneDrive connection's folder chosen once": ["/library/api/gather/onedrive/choose", "POST"],
     "a Google Picker session": ["/library/api/gather/google/session", "POST"], "a drop link made": ["/library/api/drop/make", "POST"],
   };
   for (const { route, replies } of WRITE_ROUTES) {
