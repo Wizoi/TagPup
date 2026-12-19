@@ -1,6 +1,6 @@
 /**
  * Saving a gathering's kept photos where its head's Save alone cannot (docs/plans/gather-redesign.md, V3; #5168; ported from
- * web/workbench/gather-import.js), over POST /api/gather/import, GET /api/gather/suggestions and POST /api/gather/folder:
+ * the workbench's Import, whose page is gone: V4), over POST /api/gather/import, GET /api/gather/suggestions and POST /api/gather/folder:
  * the one sender of a Save, its reply said on the status line. A backfill (no folder) is saved into folders from its
  * suggested folders, each taking its cluster's kept ones alone: one the library has, or a new one (Create folder: its name and
  * where it is made, the server's, editable) made for it, and a reply naming it (made, or there from another tab or a

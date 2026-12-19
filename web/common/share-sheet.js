@@ -86,7 +86,7 @@ function addressOf(link) {
 /**
  * `value` in a field to read, with Copy: `tell(sentence)` says it was copied ("The link is copied."), or, where the
  * browser refuses the clipboard, to press Ctrl+C on it, selected. `noun` names it; `label` the field. The share sheet's
- * address and the Gather view's drop link, passcode and Google search (web/workbench/gather-add.js, gather-drop.js).
+ * address.
  */
 export function copyRow(value, { label, noun, tell: told }) {
     const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value, 'aria-label': label } });

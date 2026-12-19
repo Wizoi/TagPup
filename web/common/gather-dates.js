@@ -1,6 +1,6 @@
 /**
- * A gathering's dates as the owner types them and the server takes them, both pages' (the workbench's New gathering,
- * gather-new.js; TagPup's Change dates, gathering-head.js): a wall clock in a named time zone to and from an instant.
+ * A gathering's dates as the owner types them and the server takes them (TagPup's Name step, gathering-name.js, and Change
+ * dates, gathering-head.js): a wall clock in a named time zone to and from an instant.
  */
 
 /** A gathering's dates as the owner reads them, in its own zone: "Dec 13, 2026 – Dec 14, 2026" (its head, the Name step's

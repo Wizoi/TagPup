@@ -1,6 +1,6 @@
 /**
  * The Select step's guest drop link card on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, #5124;
- * ported from web/workbench/gather-drop.js). The gathering's link as GET /api/drop lists it (every library's links are listed:
+ * the workbench's guest link card, whose page is gone: V4). The gathering's link as GET /api/drop lists it (every library's links are listed:
  * the one of the gathering shown is taken, by its id): open until its date, open past it (still taking files, each marked
  * late, until it is closed), or closed, and how many guests sent how many files. Its address and passcode are kept by no
  * server (the token and passcode are given once, by POST /api/drop/make), so they are shown, with Copy link and Show QR,

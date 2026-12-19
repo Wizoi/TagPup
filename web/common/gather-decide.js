@@ -1,6 +1,6 @@
 /**
- * Approve, reject and back to pending of a gathering's candidates -- the workbench's Gather view (gather.js) and TagPup's
- * own grid of a gathering (gathering-decide.js; docs/plans/gather-redesign.md, V2) -- and Keep this one of a near-match
+ * Approve, reject and back to pending of a gathering's candidates -- TagPup's grid of a gathering (gathering-decide.js;
+ * docs/plans/gather-redesign.md, V2), its head and compare overlay, and the phone's review -- and Keep this one of a near-match
  * stack, over POST /api/gather/decide (docs/SPEC_TAGPUP_GUI.md; tagpup.store.gather.set_status, the one writer of a candidate's status).
  *
  * Every press is a decision, sent one at a time in the order pressed, so rapid clicks on one card end as the last
@@ -16,7 +16,7 @@
  * still to go, and what the server said stays shown: a decision's sentence of success, of a press made before it was
  * shown, is not said over it (gather.js sayGather).
  *
- * Each page keeps its own decisions, `g` (the workbench's state.gather, TagPup's state.gatherDecide): `id` the gathering
+ * Each page keeps its own decisions, `g` (TagPup's state.gatherDecide, the phone's review): `id` the gathering
  * shown, `acts`, `decisions`, `sending`, `wanted`, `unmoved` and `waiting`; what it shows of a candidate is its hook
  * `shown(id)`: { status, name }, or undefined for one not shown.
  */
@@ -27,7 +27,7 @@ export const READ_MOST = 1000;
 
 /**
  * Each source of a gathering's candidates as the owner reads it, the one set of words: a candidate's card in TagPup's grid
- * (decision-mark.js) and on the phone (mobile-review.js), the workbench's card and sources (gather-card.js, gather-sources.js).
+ * (decision-mark.js), its compare overlay (gather-compare.js) and on the phone (mobile-review.js).
  */
 export const SOURCE_SAID = Object.freeze({ drop: 'the drop link', google_picker: 'Google Photos', onedrive: 'OneDrive' });
 
@@ -113,7 +113,7 @@ export function decisionsSent(g) {
 const KEEP_REJECTS = Object.freeze(['pending', 'approved']);
 
 /**
- * Keep this one of a near-match stack, the one rule (the workbench's keepOne, TagPup's compare overlay): the member `kept`
+ * Keep this one of a near-match stack, the one rule (the phone's keepOne, TagPup's compare overlay): the member `kept`
  * (its gather file id) approved, then, once the server has taken it, the stack's other `members` that are pending or
  * approved rejected, as one act. `idOf` reads a member's id (a queue's `id`, a TagPup card's `candidate`), `statusOf` the
  * status the page shows of it.
