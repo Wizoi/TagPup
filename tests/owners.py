@@ -277,7 +277,10 @@ SCENARIOS = {
     "V45": ("views", "A person keeps collections: the rail's Collections lists their own in this library, one opened shows "
             "its folders (one gone marked, with Remove) and its photos, with Slideshow and Remove; a slow reply for a "
             "collection left is not drawn; this PC with no admin says the server's sentence; another library's page asks "
-            "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write; "
+            "its own; the panel says which hold the selection beside one icon (the open photo's too) asking it as one "
+            "checklist: part-ticked where a collection holds some, left alone unless changed, Favorites a row, an untick "
+            "takes them all out (30 selected, 12 in Favorites: all 12 out), a write refused part way says those done, "
+            "rapid clicks ask once; "
             "a folder's Actions menu adds the folder to one picked or made, the server's count said, rapid clicks one write; "
             "the owner shares one with family, Can view or Can add, one write a change, and Shared with me lists those "
             "others share, opened with Remove only on what the person added and Added by under it, desktop and phone."),

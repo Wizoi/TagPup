@@ -1,8 +1,8 @@
 /**
  * Favorites on the desktop (docs/plans/favorites.md, cut 2): a heart puts a photo in the person's own Favorites
  * collection, made by the first heart, and takes it out again. Shown on the open photo (its head's heart), on a grid card
- * (always when hearted, on hover when not), by the key F (the open photo, else the card the keys are on), and for a
- * selection in the panel's Collections (collections-add.js, Favorite and Unfavorite).
+ * (always when hearted, on hover when not), and by the key F (the open photo, else the card the keys are on); a
+ * selection's is a row of the one checklist (collections-calls.js collectionsAsked, the panel's Add to collections).
  *
  * What is hearted is the server's: GET /api/collections/favorites for the cards a draw built that the page does not know
  * yet (ASKABLE at a time, asked again until none is left), POST /api/collections/favorite for a heart, its reply's
@@ -18,9 +18,6 @@ import { state } from './state.js';
 import { setStatus } from './status.js';
 
 const byId = (id) => document.getElementById(id);
-
-/** What `heart` answers when a write for one of the photos is out already: nothing sent. */
-export const BUSY = 'busy';
 
 /** Forget what is known, to be read again: something on the Collections page or its panel changed. */
 export function forgetHearts() {
@@ -116,21 +113,21 @@ export function paintPhotoHeart(id) {
 }
 
 /**
- * Heart `ids` (`on`) or not, and say what the server did (unless `quiet`): its reply `{changed, hearted}`, BUSY when a
- * write for one of them is out already (nothing sent), or null when it failed (said). The Collections panel's list is read
+ * Heart `ids` (`on`) or not, and say what the server did: its reply `{changed, hearted}`, or null when a write for one
+ * of them is out already (nothing sent) or when it failed (said). The Collections panel's list is read
  * again after (its `listedIn`).
  */
-export function heart(ids, on, { quiet = false } = {}) {
+export function heart(ids, on) {
     const kept = state.favorites;
     if (!ids.length) return Promise.resolve(null);
-    if (ids.some(id => kept.writing.has(id))) return Promise.resolve(BUSY);
+    if (ids.some(id => kept.writing.has(id))) return Promise.resolve(null);
     kept.writes += 1;
     ids.forEach(id => { kept.writing.add(id); kept.lastWrite.set(id, kept.writes); });
     state.collections.listedIn = null;
     return sendCollections('favorite', { ids, on }).then((reply) => {
         ids.forEach(id => kept.writing.delete(id));
         learn(ids, reply.hearted, Infinity);
-        if (!quiet) setStatus('ready', favoriteSaid(reply, on, ids.length));
+        setStatus('ready', favoriteSaid(reply, on));
         return reply;
     }, (err) => {
         ids.forEach(id => kept.writing.delete(id));

@@ -61,16 +61,12 @@ export const readCards = (ids) => api.fetch(`/api/library/cards?ids=${ids.join('
 /** Which of these photos the person's Favorites holds (docs/plans/favorites.md): `{hearted}`, at most ASKABLE asked. */
 export const heartedPath = (ids) => `/api/collections/favorites?ids=${ids.join(',')}`;
 
-/** What a heart says of `asked` photos hearted (`on`) or not: the server's reply, `changed` its count and `hearted` those
- * Favorites holds after it (a photo there through a folder item stays when taken out as a photo). */
-export function favoriteSaid({ changed, hearted }, on, asked = 1) {
+/** What a photo's heart says, hearted (`on`) or not: the server's reply, `changed` its count and `hearted` whether
+ * Favorites holds it after (a photo there through a folder item stays when taken out as a photo). */
+export function favoriteSaid({ changed, hearted }, on) {
     const held = hearted.length;
-    if (asked === 1) {
-        if (on) return held ? (changed ? 'Added to Favorites.' : 'Already in Favorites.') : 'Not added: the library does not have this photo.';
-        return held ? 'Still in Favorites: a folder in Favorites holds it.' : (changed ? 'Removed from Favorites.' : 'Not in Favorites.');
-    }
-    if (on) return `Added ${changed.toLocaleString()} to Favorites.`;
-    return `Removed ${changed.toLocaleString()} from Favorites.${held ? ` ${held.toLocaleString()} stay, through a folder in Favorites.` : ''}`;
+    if (on) return held ? (changed ? 'Added to Favorites.' : 'Already in Favorites.') : 'Not added: the library does not have this photo.';
+    return held ? 'Still in Favorites: a folder in Favorites holds it.' : (changed ? 'Removed from Favorites.' : 'Not in Favorites.');
 }
 
 /** The collections a person may add to, from the light read's reply: their own, then those shared with them that they
