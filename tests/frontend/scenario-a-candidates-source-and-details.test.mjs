@@ -307,6 +307,13 @@ describe("a candidate's source and details", () => {
     assert.equal(ctx.info(1).getAttribute("aria-expanded"), "true");
     assert.ok(ctx.info(1) !== before && !before.isConnected, "drawn again");
     assert.equal(ctx.details().getBoundingClientRect().top, 300 + 18 + 6, "beside its new (i) at once, not at the next scroll");
+    // Drawn again by a fetch of its card alone, no read of the view after it: beside its new (i) at once all the same.
+    const fetched = ctx.info(1);
+    layout.info = (n) => box(200 + n * 130 - 24, 400, 18, 18);
+    await ctx.module("library-source.js").refetchCards([-1]);
+    await ctx.settle(20);
+    assert.ok(ctx.info(1) !== fetched, "drawn again by the fetch");
+    assert.equal(ctx.details().getBoundingClientRect().top, 400 + 18 + 6, "beside the (i) the fetch drew");
     await ctx.popTo("?view=year&value=2020");
     assert.equal(ctx.state.library.kind, "year");
     assert.equal(ctx.details(), null, "the view left: the details go with their card, at once");
