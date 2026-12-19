@@ -21,7 +21,8 @@
  * And it refuses launching either worker from a main session whose last call carried more than LAUNCH_LIMIT tokens of
  * context (DECISIONS 2026-12-18, the retro's action 1; #5058: 17 compactions of main sessions in a week, and a worker
  * briefed from a compacted context): read from the payload's `transcript_path` by context-budget.mjs's reader (usage
- * only, never message text). A transcript that is missing or cannot be read says nothing and allows.
+ * only, never message text). A session whose transcript records a compaction is refused the same way, whatever its
+ * last call carried (context-budget.mjs's `compacted`). A transcript that is missing or cannot be read allows.
  *
  * And a worker brief citing a plan is refused unless the plan cites the owner's decision for the unit the brief names
  * (DECISIONS 2026-12-18, the retro's action 2; #5059: the Takeout reader was built as a unit of an approved plan, with
@@ -37,7 +38,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { lastContext } from "./context-budget.mjs";
+import { compacted as recordsCompaction, lastContext } from "./context-budget.mjs";
 
 export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
 const DOMAIN_VALUE = /^[ \t>*-]*Domain:(.*)$/gim;
@@ -123,16 +124,18 @@ export function workItems(prompt) {
 
 /**
  * The reason to refuse launching `agentType` with `prompt`, or null; `exists(rel)` says whether a cited plan is there,
- * `context` is the context of the session's last call (null when unknown), `readPlan(rel)` a cited plan's text or
- * null when it cannot be read.
+ * `context` is the context of the session's last call (null when unknown), `compacted` whether the session has
+ * compacted, `readPlan(rel)` a cited plan's text or null when it cannot be read.
  */
-export function reasonToBlock(agentType, prompt, exists, { context = null, readPlan = () => null } = {}) {
+export function reasonToBlock(agentType, prompt, exists, { context = null, compacted = false, readPlan = () => null } = {}) {
   if (!WORKERS.has(agentType)) return null;
+  const handOver = "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff memory; the " +
+    "owner clears (/clear), and the next session launches the worker.";
   if (typeof context === "number" && context > LAUNCH_LIMIT) {
     return `This session's last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
-      `${LAUNCH_LIMIT / 1000}k (DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff ` +
-      "memory; the owner clears (/clear), and the next session launches the worker.";
+      `${LAUNCH_LIMIT / 1000}k ${handOver}`;
   }
+  if (compacted === true) return `This session has compacted its context ${handOver}`;
   const items = workItems(prompt);
   if (items > MOST_ITEMS) {
     return `This brief has ${items} numbered work items; a brief is at most three numbered items, cut the rest into ` +
@@ -170,14 +173,24 @@ export function tracked(root, rel) {
   return r.error ? true : r.status === 0;
 }
 
-/** The context of the session's last call in the transcript at `file`, or null when it cannot be read. */
-export function sessionContext(file) {
-  if (typeof file !== "string" || !file) return null;
+/**
+ * The session's state in the transcript at `file`: `context`, its last call's (null when it cannot be read), and
+ * `compacted`, whether it records a compaction (false when it cannot be read).
+ */
+export function sessionState(file) {
+  const state = { context: null, compacted: false };
+  if (typeof file !== "string" || !file) return state;
   try {
-    return lastContext(file);
+    state.context = lastContext(file);
   } catch {
-    return null;
+    // unread: says nothing
   }
+  try {
+    state.compacted = recordsCompaction(file);
+  } catch {
+    // unread: says nothing
+  }
+  return state;
 }
 
 /** A reader of a cited plan's text under the first of `roots` holding it, null when none can be read. */
@@ -209,9 +222,9 @@ function main() {
   try {
     const input = payload?.tool_input || {};
     const roots = [process.env.CLAUDE_PROJECT_DIR, payload.cwd];
-    const context = sessionContext(payload.transcript_path);
+    const { context, compacted } = sessionState(payload.transcript_path);
     const reason = reasonToBlock(input.subagent_type, input.prompt, existsUnder(roots),
-                                 { context, readPlan: planReader(roots) });
+                                 { context, compacted, readPlan: planReader(roots) });
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);

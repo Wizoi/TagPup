@@ -1,6 +1,6 @@
 /**
  * The UserPromptSubmit hook that tells a long main session to hand over and /clear: the owner types a prompt in a
- * session whose last call carried over 300k of context and the main session is told; under it, or with anything
+ * session whose last call carried over 250k of context and the main session is told; under it, or with anything
  * wrong with the payload or the file, nothing is said and the prompt goes through. No text of the transcript reaches
  * its output.
  */

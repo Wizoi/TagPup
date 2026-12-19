@@ -3,8 +3,8 @@
  * DECISIONS 2026-11-13). The scenario is the one the retro found: Convert briefed as two worker halves the same
  * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
  * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
- * And a worker launched from a main session past 250k of context (#5058): the 2026-12-18 retro counted 17 compactions
- * of main sessions in a week. And a brief for a plan unit the owner never chose (#5059): the Google Takeout reader, built
+ * And a worker launched from a main session past 250k of context, or one that has compacted (#5058): the 2026-12-18
+ * retro counted 17 compactions of main sessions in a week. And a brief for a plan unit the owner never chose (#5059): the Google Takeout reader, built
  * as a unit of the approved event gathering plan on 2026-12-15 with no decision choosing it, removed 2026-12-18.
  */
 import { test } from "node:test";
@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, reasonToBlock, sessionContext, uncuttable,
+import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, reasonToBlock, sessionState, uncuttable,
   unitNamed, workItems } from "../../.claude/hooks/plan-first.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -183,14 +183,22 @@ test("a worker for a unit the plan cites no owner's decision for is refused: the
                              { readPlan: read }), /cites no plan that is committed/);
 });
 
+/** One assistant call of `tokens` context, as Claude Code writes it. */
+const call = (tokens, sidechain = false, text = "x") => JSON.stringify({
+  type: "assistant", isSidechain: sidechain, message: { role: "assistant", content: [{ type: "text", text }],
+    usage: { input_tokens: 10, cache_read_input_tokens: tokens - 110, cache_creation_input_tokens: 100, output_tokens: 5 } },
+});
+/** A compaction as Claude Code records it (the keys of a real boundary record and summary, 2026-12-18; no text). */
+const BOUNDARY = JSON.stringify({ parentUuid: null, logicalParentUuid: "u1", isSidechain: false, type: "system",
+                                  subtype: "compact_boundary", content: "Conversation compacted", level: "info",
+                                  compactMetadata: { trigger: "auto", preTokens: 310000 }, uuid: "u2" });
+const SUMMARY = JSON.stringify({ parentUuid: "u2", isSidechain: false, type: "user", isCompactSummary: true,
+                                 message: { role: "user", content: "This session is being continued" }, uuid: "u3" });
+
 /** A main session's transcript whose last call carried `context` tokens, after an earlier small one and a worker's. */
-function transcript(dir, context) {
-  const call = (tokens, sidechain = false) => JSON.stringify({
-    type: "assistant", isSidechain: sidechain, message: { role: "assistant", content: [{ type: "text", text: "x" }],
-      usage: { input_tokens: 10, cache_read_input_tokens: tokens - 110, cache_creation_input_tokens: 100, output_tokens: 5 } },
-  });
-  const file = path.join(dir, "session.jsonl");
-  writeFileSync(file, [call(1000), JSON.stringify({ type: "user", message: { content: "go" } }), call(context),
+function transcript(dir, context, before = []) {
+  const file = path.join(dir, `session-${context}-${before.length}.jsonl`);
+  writeFileSync(file, [...before, call(1000), JSON.stringify({ type: "user", message: { content: "go" } }), call(context),
                        call(400000, true)].join("\n") + "\n");
   return file;
 }
@@ -207,9 +215,26 @@ test("a main session past 250k of context launches no worker: it writes its hand
   assert.equal(reasonToBlock("tagpup-owner-files", ONE, none, { context: 400000 }), null);
 
   const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
-  assert.equal(sessionContext(transcript(dir, 260000)), 260000, "the main session's last call, not the worker's");
-  assert.equal(sessionContext(path.join(dir, "gone.jsonl")), null);
-  assert.equal(sessionContext(undefined), null);
+  assert.deepEqual(sessionState(transcript(dir, 260000)), { context: 260000, compacted: false },
+                   "the main session's last call, not the worker's");
+  assert.deepEqual(sessionState(path.join(dir, "gone.jsonl")), { context: null, compacted: false });
+  assert.deepEqual(sessionState(undefined), { context: null, compacted: false });
+});
+
+test("a session that has compacted launches no worker, however small its context since", () => {
+  const none = () => false;
+  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: 40000, compacted: true });
+  assert.match(refused, /has compacted its context.*Write the handoff memory; the owner clears/s);
+  assert.equal(reasonToBlock("tagpup-reviewer", ONE, none, { compacted: true }), null);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-compacted-"));
+  assert.deepEqual(sessionState(transcript(dir, 40000, [BOUNDARY, SUMMARY])), { context: 40000, compacted: true });
+  assert.equal(sessionState(transcript(dir, 40000, [BOUNDARY])).compacted, true, "the boundary alone");
+  assert.equal(sessionState(transcript(dir, 40000, [SUMMARY])).compacted, true, "the summary alone");
+  const early = [BOUNDARY, ...Array.from({ length: 3000 }, () => call(5000, false, "y".repeat(4000)))];
+  assert.equal(sessionState(transcript(dir, 40000, early)).compacted, true, "a compaction 12 MB before the end");
+  const quoted = call(3000, false, `the record ${BOUNDARY} and ${SUMMARY}, quoted in a message`);
+  assert.equal(sessionState(transcript(dir, 40000, [quoted])).compacted, false, "a message quoting the records");
 });
 
 test("as a hook: refused with exit 2 from a session past 250k; a transcript that cannot be read allows", () => {
@@ -224,6 +249,9 @@ test("as a hook: refused with exit 2 from a session past 250k; a transcript that
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /312k tokens of context, over 250k.*the owner clears/s);
   assert.equal(run(transcript(dir, 249000)).status, 0);
+  const afterCompaction = run(transcript(dir, 30000, [BOUNDARY, SUMMARY]));
+  assert.equal(afterCompaction.status, 2);
+  assert.match(afterCompaction.stderr, /has compacted its context.*the owner clears/s);
   assert.equal(run(path.join(dir, "gone.jsonl")).status, 0);
   writeFileSync(path.join(dir, "broken.jsonl"), "{not json\n\u0000\n");
   assert.equal(run(path.join(dir, "broken.jsonl")).status, 0);
