@@ -126,24 +126,60 @@ def gather_decide():
     return _answered(decided)
 
 
-def _end(how):
-    """The gathering the body names ended, `how` (gatherings.end): what it changed."""
-    def ended():
-        body = _body()
-        result = gatherings.end(state.require(), _data(), _int(body.get("id")), how,
-                                fetching=fetch_job.FETCHER.fetching)
-        return {"changed": result.changed, **result.details}
-    return _answered(ended)
+def _indexing(library, queue, result):
+    """The folder a Save placed photos in queued to be indexed (without its subfolders): whether it was."""
+    if not result.changed:
+        return False
+    queue.start([result.details["folder"]], runtimes.index_folder(library, subfolders=False), new=True)
+    return True
+
+
+def _save_refused(result, **extra):
+    """A Save refused whole, as the page answers it: its event folder gone (`folder_gone`: Choose the folder,
+    gatherings.point_at, /api/gather/folder), or a folder standing at its planned name (`folder`, to offer)."""
+    return responses.refused(result, **extra,
+                             **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}),
+                             **({"folder": result.details["folder"]}
+                                if result.refused_kind == CONFLICT and "folder" in result.details else {}))
 
 
 @routes.post("/api/gather/finish")
 def gather_finish():
-    return _end(gatherings.FINISH)
+    """Step 4's one button (gatherings.finish): the kept ones not yet saved saved, the folder then queued to be indexed,
+    and the gathering finished only when none is left kept. A Save refused whole is answered as the import's refusal;
+    one leaving kept ones, 409 saying what was saved and what is left; end's refusal after a whole Save as it says it,
+    `saved` and `indexing` beside each."""
+    library = state.require()
+    try:
+        body = _body()
+        gathering_id = _int(body.get("id"))
+        queue = state.runtime().index_queues.of(library)
+        with state.fields(library) as fields:
+            done = gatherings.finish(library, _data(), gathering_id, fields, fetch_job.FETCHER.fetching, indexing=queue)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    saved = done.saved
+    said = {"saved": saved.changed if saved else 0, "indexing": saved is not None and _indexing(library, queue, saved)}
+    if saved is not None and saved.refused:
+        return _save_refused(saved, **said)
+    if done.ended is None and done.refused is None:   # the Save left kept ones: not finished
+        left = saved.details["not_imported"]
+        why = next((sentence for _what, sentence in saved.errors), "")
+        return responses.error(409, gatherings.NOT_FINISHED % (saved.changed, len(left), why), **said,
+                               not_saved=left, errors=saved.errors)
+    if done.refused is not None:
+        return responses.of(done.refused, **getattr(done.refused, "extra", {}), **said)
+    return jsonify({"success": True, "changed": done.ended.changed, **done.ended.details, **said})
 
 
 @routes.post("/api/gather/cancel")
 def gather_cancel():
-    return _end(gatherings.CANCEL)
+    def ended():
+        body = _body()
+        result = gatherings.end(state.require(), _data(), _int(body.get("id")), gatherings.CANCEL,
+                                fetching=fetch_job.FETCHER.fetching)
+        return {"changed": result.changed, **result.details}
+    return _answered(ended)
 
 
 @routes.post("/api/gather/describe")
@@ -202,15 +238,9 @@ def gather_import_approved():
                                      candidates=candidates)
     except responses.ANSWERED as why:   # an ended gathering said as it ended, nothing scanned; one not there, 404
         return responses.of(why, **made)
-    if result.refused:   # the folder gone: the page offers Choose the folder (gatherings.point_at, /api/gather/folder)
-        return responses.refused(result, **made,
-                                 **({"folder_gone": True} if result.refused == gather_import.FOLDER_GONE else {}),
-                                 **({"folder": result.details["folder"]}   # a planned folder there, to offer
-                                    if result.refused_kind == CONFLICT and "folder" in result.details else {}))
-    indexing = False
-    if result.changed:
-        queue.start([result.details["folder"]], runtimes.index_folder(library, subfolders=False), new=True)
-        indexing = True
+    if result.refused:
+        return _save_refused(result, **made)
+    indexing = _indexing(library, queue, result)
     return jsonify({"success": True, "changed": result.changed, "imported": result.details.get("imported", {}),
                     "not_imported": result.details.get("not_imported", []),
                     "files_written": result.details.get("files_written", 0), "skipped": result.skipped,

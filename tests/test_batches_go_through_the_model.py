@@ -44,6 +44,7 @@ BATCHES = {
     "/api/gather/import": "gather_import.import_approved: one gathering's approved candidates, its photos and its clips each one "
                           "write_fields (claimed, refused over batches.MAX_BATCH, chunked, stopped by a hand-over); one "
                           "not written stays approved, said, and Import again carries it on",
+    "/api/gather/finish": "step 4's Save N and finish: gatherings.save, the import's one Save (above), then the end",
     "/api/faces/exclude": "bulk (Exclude selected, Ignore cluster): face_assignment.run, one batch; one face's photo otherwise "
                           "(face_people.write_tags)",
 }

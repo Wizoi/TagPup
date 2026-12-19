@@ -91,7 +91,7 @@ export const WRITE_ROUTES = [
   { route: "a gathering's Fetch again (POST /api/gather/fetch)", is: at("api/gather/fetch", "POST"),
     replies: [...gather("fetch"), ...start("onedrive_bring_in")] },
   { route: "a gathering's Finish (POST /api/gather/finish)", is: at("api/gather/finish", "POST"),
-    replies: gather("finish", "finish_approved", "finish_fetching") },
+    replies: gather("finish", "finish_indexed", "finish_not_saved", "finish_fetching") },
   { route: "a gathering's Cancel (POST /api/gather/cancel)", is: at("api/gather/cancel", "POST"),
     replies: gather("cancel", "cancel_ended") },
   { route: "a gathering's Change dates (POST /api/gather/dates)", is: at("api/gather/dates", "POST"),

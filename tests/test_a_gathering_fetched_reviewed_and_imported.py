@@ -401,12 +401,10 @@ class TheOwnerFinishesAGathering(AGathering):
         sizes = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, size FROM candidates").fetchall()))
         self.post("decide", id=self.gathering, candidates=[kept], status="approved")
         self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
-        refused = self.post("finish", 409, id=self.gathering)
-        self.assertEqual(1, refused["still_approved"], refused)
-        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
-        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
-            self.post("finish", 409, id=self.gathering)
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True), \
+                mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            refused = self.post("finish", 409, id=self.gathering)
+        self.assertEqual(1, refused["saved"], "the kept one saved first (step 4), the end refused while it is fetched")
 
         finished = self.post("finish", id=self.gathering)
         self.assertEqual((2, sizes[rejected] + sizes[pending]), (finished["files"], finished["bytes"]))
@@ -712,10 +710,10 @@ class TheReviewPageReadsTheseReplies(AGathering):
         held("decide", "decide", id=self.gathering, candidates=[first, second, 999], status="approved")
         held("describe", "describe", id=self.gathering, candidate=first, tags=["Events/Harbour Day"], title="", caption="")
         held("describe_refused", "describe", 400, id=self.gathering, candidate=first, tags=[], title="The boats" + chr(1))
-        held("finish_approved", "finish", 409, id=self.gathering)
         queue = self.runtime.index_queues.of(self.vl.library)
         with mock.patch.object(type(queue), "covering", return_value=True):
             held("import_indexed", "import", 409, id=self.gathering)
+            held("finish_indexed", "finish", 409, id=self.gathering)   # its Save refused whole: nothing finished
         moved = self.folder + " (old)"   # renamed outside TagPup: the import says so, and Choose the folder is refused
         os.rename(self.folder, moved)    # a folder the library does not hold
         held("import_folder_gone", "import", 400, id=self.gathering)
@@ -733,6 +731,8 @@ class TheReviewPageReadsTheseReplies(AGathering):
                 mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             cut = held("import_cut_off", "import", id=self.gathering)
         self.assertEqual(([second], 1), (cut["not_imported"], len(cut["errors"])))
+        with mock.patch.object(gather_import, "_place", cut_off):   # step 4's Save leaving one kept: not finished
+            self.assertEqual([second], held("finish_not_saved", "finish", 409, id=self.gathering)["not_saved"])
         self.post("decide", id=self.gathering, candidates=[second], status="rejected")
         skipped = held("describe_skipped", "describe", id=self.gathering, candidate=first, tags=[])
         self.assertEqual(0, skipped["changed"])

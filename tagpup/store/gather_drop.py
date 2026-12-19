@@ -7,6 +7,9 @@ from tagpup.store import gather
 
 #: The source a drop link's guests and files are of (one of tagpup.store.gather.SOURCES).
 SOURCE = "drop"
+#: A gathering whose drop link is open: made, and not closed (the owner's Close, or the gathering's end): close's and
+#: open_files' one test.
+_OPEN = "drop_token_hash IS NOT NULL AND drop_closed_at IS NULL"
 
 
 def by_token_hash(cursor, token_hash):
@@ -38,9 +41,16 @@ def set_link(conn, gathering_id, token_hash, passcode_hash, closes_at, at):
 
 def close(conn, gathering_id, at):
     """Close the gathering's open drop link at `at`. 1, or 0 when it has none or it is closed already."""
-    return conn.execute("UPDATE gatherings SET drop_closed_at = ?, updated_at = ? WHERE id = ?"
-                        " AND drop_token_hash IS NOT NULL AND drop_closed_at IS NULL",
+    return conn.execute("UPDATE gatherings SET drop_closed_at = ?, updated_at = ? WHERE id = ? AND " + _OPEN,
                         (at, at, gathering_id)).rowcount
+
+
+def open_files(cursor, gathering_id):
+    """How many files the guests have sent through the gathering's drop link while it is open (its candidates of the drop
+    source, every status); None when it has no link open: what a Finish closes (gatherings.one's `guest_link`)."""
+    row = cursor.execute("SELECT (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?)"
+                         " FROM gatherings g WHERE g.id = ? AND " + _OPEN, (SOURCE, gathering_id)).fetchone()
+    return None if row is None else row[0]
 
 
 def reopen(conn, gathering_id, closes_at, at):
