@@ -684,8 +684,6 @@ def let_go_of_ended(data_folder, gathering_id):
 
 #: A field of describe its caller leaves out (absent from the request): the candidate keeps it as it is.
 UNCHANGED = object()
-#: The fields describe takes, the request's keys (store.DESCRIBED).
-DESCRIBED = store.DESCRIBED
 
 
 def describe(library, data_folder, gathering_id, candidate_id, tags=UNCHANGED, title=UNCHANGED, caption=UNCHANGED):

@@ -150,8 +150,9 @@ def gather_cancel():
 def gather_describe():
     def described():
         body = _body()
+        left = gatherings.UNCHANGED     # a field the body leaves out is left as the candidate holds it
         result = gatherings.describe(state.require(), _data(), _int(body.get("id")), _int(body.get("candidate")),
-                                     **{name: body[name] for name in gatherings.DESCRIBED if name in body})
+                                     body.get("tags", left), body.get("title", left), body.get("caption", left))
         return {"changed": result.changed, "skipped": result.skipped}
     return _answered(described)
 
