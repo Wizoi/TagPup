@@ -7,6 +7,7 @@
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
 import { madeLibraryAddress } from './common/library.js';
+import { connectedRead } from './common/connected-back.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
@@ -59,17 +60,24 @@ export function pressOnce(id, key, work) {
 }
 
 /** Read the connected accounts (a refusal kept as `problem`), one read at a time, the last read kept until it is answered,
- * and draw the step after. */
+ * and draw the step after. The words a connection's callback left (`back`, gathering-select.js) ask its sentence of the
+ * read, said on the step's line once; a read that fails keeps them for the next. */
 export function readAccounts() {
     const sel = state.gatherSelect;
     if (sel.reading) return Promise.resolve();
     sel.reading = true;
-    return sourcesAsk('/api/connected').then(({ accounts }) => { sel.accounts = accounts; },
-        (err) => { sel.accounts = { problem: failureSaid(err, 'The connected accounts could not be read.') }; })
-        .then(() => {
-            sel.reading = false;
-            upper.drawSelect();
-        });
+    const { back, for: id } = sel;
+    sel.back = null;
+    return sourcesAsk(connectedRead(back)).then(({ accounts, said }) => {
+        sel.accounts = accounts;
+        if (back && said) sayStep(id, said);
+    }, (err) => {
+        sel.accounts = { problem: failureSaid(err, 'The connected accounts could not be read.') };
+        if (sel.for === id) sel.back = sel.back || back;
+    }).then(() => {
+        sel.reading = false;
+        upper.drawSelect();
+    });
 }
 
 /** A button of a card. */

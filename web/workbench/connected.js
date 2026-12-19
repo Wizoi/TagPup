@@ -27,6 +27,7 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
+import { connectedRead, takeCallbackWords, withoutCallbackWords } from './common/connected-back.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { can } from './common/me.js';
 import { state } from './state.js';
@@ -44,9 +45,6 @@ const HOW = 'Add account opens the service\'s sign-in in this tab: pick the acco
     + 'with the photos gathered from it. Sign in again does the same for an account already here, as that same account. '
     + 'Remove makes TagPup forget the account and end its access at the service where the service allows it. TagPup '
     + 'only reads photos there; it never changes anything at the service.';
-
-/** The words the callback puts in the page's address, taken out once shown. */
-const BACK = ['connected', 'service'];
 
 function say(text, alert = false) {
     const parts = state.connected.parts;
@@ -82,10 +80,7 @@ function oneWrite(work) {
 
 /** This page's path, which the service's way back returns to (its `next`), the callback's words left out. */
 function here() {
-    const query = new URLSearchParams(window.location.search);
-    BACK.forEach(word => query.delete(word));
-    const left = query.toString();
-    return window.location.pathname + (left ? `?${left}` : '') + '#settings';
+    return window.location.pathname + withoutCallbackWords(window.location.search) + '#settings';
 }
 
 /** Ask for the service's address, and send this tab there. */
@@ -270,8 +265,7 @@ export function readConnected() {
     const read = ++c.reads;
     const back = c.back;
     c.back = null;
-    const query = back ? `?said=${encodeURIComponent(back.code)}&service=${encodeURIComponent(back.service)}` : '';
-    return ask(`/api/connected${query}`).then(list => {
+    return ask(connectedRead(back)).then(list => {
         if (read !== c.reads || !shownFor(parts)) return null;
         if (!Array.isArray(list.accounts)) throw new Error('Could not read the connected accounts.');
         if (back) say(list.said || '');
@@ -287,15 +281,6 @@ export function readConnected() {
     });
 }
 
-/** The words the callback left in the page's address, once: taken out of it at once, so a reload says nothing. */
-function cameBack() {
-    const query = new URLSearchParams(window.location.search);
-    const code = query.get('connected');
-    if (code === null) return null;
-    window.history.replaceState(window.history.state, '', here());
-    return { code, service: query.get('service') || '' };
-}
-
 /** The section, read as it is built. A write still unanswered from an earlier showing is still waited for. */
 export function connectedSection() {
     const status = buildElement('p', { className: 'connected-status', attrs: { role: 'status' } });
@@ -306,7 +291,7 @@ export function connectedSection() {
         status,
         services,
     ]);
-    Object.assign(state.connected, { parts: { section, status, services }, going: false, back: cameBack(), list: null, clients: null });
+    Object.assign(state.connected, { parts: { section, status, services }, going: false, back: takeCallbackWords('#settings'), list: null, clients: null });
     readConnected();
     return section;
 }

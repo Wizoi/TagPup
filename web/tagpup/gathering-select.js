@@ -14,13 +14,16 @@
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it. The page
  * given the focus back while the step is shown reads the connected accounts again: one connected or removed in another
- * window (Connect another Google account's) shows on its card with no reload.
+ * window (Connect another Google account's) shows on its card with no reload. Back from a connection's sign-in begun on
+ * the step (a OneDrive card's Connect or Sign in again), the page opens on Select, the callback's sentence said once
+ * (common/connected-back.js; readAccounts).
  */
 import { replaceContent, buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { reread } from './gathering-decide.js';
 import { count, heldOnes, newOnes } from './gathering-view.js';
 import { readAccounts, stillShown } from './gathering-sources.js';
+import { takeCallbackWords } from './common/connected-back.js';
 import { driveCards } from './gathering-onedrive.js';
 import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
@@ -39,7 +42,7 @@ function forgetFor(id) {
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
     Object.assign(sel, { for: id, step: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
-        refused: new Map(), drop: null, browse: null });
+        refused: new Map(), back: null, drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 
@@ -86,7 +89,10 @@ export function drawSelect() {
         drawName(naming ? 'form' : '');
         return;
     }
-    if (!sel.step) sel.step = heldOnes(g) ? 'approve' : 'select';
+    if (!sel.step) {   // the first draw: back from a sign-in begun on Select, Select again
+        sel.back = takeCallbackWords();
+        sel.step = sel.back || !heldOnes(g) ? 'select' : 'approve';
+    }
     const step = sel.step;
     btnGatherStepName.setAttribute('aria-current', String(step === 'name'));
     drawName(step === 'name' ? 'summary' : '');
