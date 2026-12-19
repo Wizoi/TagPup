@@ -204,7 +204,7 @@ function askForPicks(panel, until, wait) {
             return askForPicks(panel, 0, panel.pickWait);
         }
         const shown = state.gather.gathering;
-        if (!current(panel) || !shown || shown.finished_at) return;
+        if (!current(panel) || !shown || !shown.open) return;
         const going = (shown.added || []).some(each => each.source === 'google_picker' && (each.state === 'waiting' || each.state === 'fetching'));
         if (!going) return;
         if (Date.now() + panel.pickWait > panel.pickUntil) {
@@ -331,7 +331,7 @@ function readAccounts(panel) {
 export function drawAdding(container, hooks) {
     const g = state.gather;
     if (!container || !g.gathering) return;
-    if (g.gathering.finished_at) {
+    if (!g.gathering.open) {
         g.adding = null;
         replaceContent(container);
         return;

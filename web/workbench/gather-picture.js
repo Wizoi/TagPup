@@ -52,7 +52,7 @@ function shown(media, url, candidate) {
     return frame;
 }
 
-const held = (candidate, gathering) => candidate.status !== 'imported' && !(gathering && gathering.finished_at);
+const held = (candidate, gathering) => candidate.status !== 'imported' && !(gathering && !gathering.open);
 
 /** The card's picture of `candidate`, of `gathering`: its thumb (a video's poster), or the kind of file. */
 export function candidatePicture(candidate, gathering) {

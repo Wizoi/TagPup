@@ -103,7 +103,8 @@ def _shown(library, gather_path, row, conn, rows_to_paths):
     path = rows_to_paths(folder) if folder is not None else None
     return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
             "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
-            "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at}
+            "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at,
+            "open": gather.is_open(finished_at)}
 
 
 def _paths_of(library):

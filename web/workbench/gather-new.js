@@ -68,7 +68,7 @@ function made(body) {
 function openGatheringOf(folder) {
     return api.fetch(`/api/gather?folder=${encodeURIComponent(folder)}`)
         .then(res => api.answered(res, 'Could not read the gatherings.'))
-        .then(({ gatherings }) => gatherings.find(each => !each.finished_at) || null);
+        .then(({ gatherings }) => gatherings.find(each => each.open) || null);
 }
 
 /** Open gathering `id`, the address replaced: Back goes where the form was asked from. */

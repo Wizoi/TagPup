@@ -50,7 +50,7 @@ function gatheringOf(id, g) {
     window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
     contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
       { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
-    finished_at: g.finished_at || null };
+    finished_at: g.finished_at || null, open: g.open ?? !g.finished_at };
 }
 
 /** GET /api/gather/candidates of `rows` as `asked` (URLSearchParams) filters and pages them; the route gives at most 1000. */
@@ -670,6 +670,19 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*: its held files were let go, and nothing more is fetched into it or decided in it\.$/);
     assert.equal(finishButton(), undefined, "a finished gathering offers no Finish");
     assert.equal(ctx.card(2).querySelector("img"), null, "its held files let go: no picture asked");
+  });
+
+  test("whether a gathering is finished is the reply's open, whatever finished_at holds", async (t) => {
+    const g = { folder_name: "Harbour Day", rows: [candidate(1)], open: false };
+    const kept = { folder_name: "Orchard Party", rows: [candidate(9)], finished_at: "2026-11-25T10:00:00Z", open: true };
+    const server = gatherServer({ 1: g, 2: kept });
+    const list = await loadApp("workbench", { t, url: at(0), server });
+    await flush(list.window, 8);
+    assert.deepEqual([...list.document.querySelectorAll(".gather-list:not(.gather-list-finished) a")].map((a) => a.textContent), ["Orchard Party"]);
+    assert.deepEqual([...list.document.querySelectorAll(".gather-list-finished a")].map((a) => a.textContent), ["Harbour Day"]);
+    const shut = await gatherPage(t, server, 1);
+    assert.ok(shut.document.querySelector(".gather-deciding").hidden, "open: false is finished: nothing to decide");
+    assert.equal(shut.card(1).querySelector("button[data-act]"), null, "no Approve or Reject on a card");
   });
 
   test("a finished gathering is listed apart and opened read-only; one finished in another tab says so at the next refusal", async (t) => {

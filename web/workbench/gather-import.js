@@ -216,7 +216,7 @@ export function drawImport(hooks) {
     const g = state.gather;
     if (!g.parts || !g.gathering) return;
     drawResults();
-    if (g.gathering.finished_at) {   // finished: nothing more is imported or decided in it (gather-sources.js says so)
+    if (!g.gathering.open) {   // finished: nothing more is imported or decided in it (gather-sources.js says so)
         replaceContent(g.parts.importing);
         return;
     }
