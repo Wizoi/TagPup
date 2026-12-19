@@ -137,6 +137,8 @@ NOT_ADDING = {
     "/api/gather/onedrive/folders": "a OneDrive folder's reference, never a path: onedrive.checked refuses a slash",
     "/api/gather/sources/add": "a OneDrive folder's reference, never a path: onedrive.checked refuses a slash",
     "/api/gather/sources/remove": "which OneDrive source of the account, its folder's reference, never a path",
+    "/api/gather/sources/count": "which OneDrive source of the account to count, its folder's reference, never a path",
+    "/api/gather/fetch": "which OneDrive source of the account to fetch, its folder's reference, never a path",
     "/api/history": "filters the journal by a folder the library holds or held: its rows and the paths changes recorded",
     "/api/library/ids": "a library view's folder source: the library's rows, not the disk",
     "/api/name-faces/scope": "counts what the library holds under the folder",

@@ -15,7 +15,7 @@ from tagpup import config as tagpup_config
 from tagpup import runtime as runtimes
 from tagpup.core.result import Refused
 from tagpup.jobs import gather_fetch as fetch_job
-from tagpup.services import gather_clusters, gather_import, gatherings
+from tagpup.services import gather_clusters, gather_fetch, gather_import, gatherings
 from tagpup.services import photos as photo_actions
 from tagpup.services.sources import onedrive
 from tagpup.web import auth, responses, state
@@ -70,11 +70,6 @@ def _asker():
     return None if who is None else who.id
 
 
-def _fetch(library, gathering_id):
-    fetch_job.FETCHER.ask(library, _data(), gathering_id)
-    return {"fetching": True}
-
-
 @routes.get("/api/gather")
 def gather_listed():
     return _answered(lambda: {"gatherings": gatherings.listed(state.require(), _data(), request.args.get("folder"))})
@@ -103,7 +98,7 @@ def gather_dates():
 def gather_one():
     def read():
         gathering_id = _int(request.args.get("id"))
-        return {"gathering": gatherings.one(state.require(), _data(), gathering_id),
+        return {"gathering": gatherings.one(state.require(), _data(), gathering_id, held=fetch_job.FETCHER.held),
                 "fetching": fetch_job.FETCHER.fetching(gathering_id)}
     return _answered(read)
 
@@ -241,17 +236,28 @@ def gather_onedrive_folders():
                                               request.args.get("folder", "")))
 
 
+@routes.get("/api/gather/sources/count")
+def gather_source_count():
+    """How many photos and videos an added OneDrive source holds in the gathering's window, before its Fetch copies any
+    (gather_fetch.count); `folder` a reference, never a path."""
+    def counted():
+        library, gathering_id = state.require(), _int(request.args.get("id"))
+        keyed, _to_fetch = gatherings.added_source(library, _data(), gathering_id, request.args.get("source"),
+                                                   _int(request.args.get("account"), 0),
+                                                   request.args.get("folder", ""))
+        return {"count": gather_fetch.count(library, _data(), gathering_id, keyed)}
+    return _answered(counted)
+
+
 @routes.post("/api/gather/sources/add")
 def gather_source_add():
     def added():
-        body, library = _body(), state.require()
-        gathering_id = _int(body.get("id"))
+        body = _body()
         source = body.get("source")
-        shown = gatherings.add_source(
-            library, _data(), gathering_id, source, account_id=_int(body.get("account"), 0),
+        return {"source": gatherings.add_source(
+            state.require(), _data(), _int(body.get("id")), source, account_id=_int(body.get("account"), 0),
             where=body.get("session") if source == "google_picker" else body.get("folder"),
-            fetching=fetch_job.FETCHER.fetching, folder_name=body.get("folder_name", ""))
-        return dict(_fetch(library, gathering_id), source=shown)
+            folder_name=body.get("folder_name", ""))}
     return _answered(added)
 
 
@@ -263,7 +269,7 @@ def gather_google_session():
     def made():
         body = _body()
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
-                                         _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
+                                         _int(body.get("account"), 0))
     return _answered(made)
 
 
@@ -278,10 +284,17 @@ def gather_source_remove():
 
 @routes.post("/api/gather/fetch")
 def gather_fetch_again():
+    """The one source the body names fetched on the job's thread (its own press: no other source begun); a done one is
+    not queued (gatherings.added_source), the gathering's candidates never checked settled instead, as a fetch checks
+    them first."""
     def again():
-        library = state.require()
-        body = _body()
+        library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
-        gatherings.one(library, _data(), gathering_id)   # NotFound for none, or another library's
-        return _fetch(library, gathering_id)
+        keyed, to_fetch = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
+                                                  _int(body.get("account"), 0), body.get("folder", ""))
+        if to_fetch:
+            fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
+        elif gathering_id in gather_fetch.left_unsettled(_data(), library):
+            fetch_job.FETCHER.settle(_data(), gathering_id)
+        return {"fetching": to_fetch}
     return _answered(again)

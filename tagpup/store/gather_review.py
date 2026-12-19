@@ -228,6 +228,14 @@ def source(conn, gathering_id, source_name, account_id, place=""):
     return json.loads(row[0]) if row else None
 
 
+def to_fetch(cursor):
+    """Does a press fetch the source whose cursor is `cursor`: added and not done. A done source is fetched again only
+    once it is started over (put_source: a new session or folder). The one rule, asked where a press is taken
+    (gatherings.added_source), where its run begins (gather_fetch._Run._begin) and where a source is shown fetching
+    (gatherings.one)."""
+    return cursor is not None and cursor.get("state") != DONE
+
+
 def put_source(conn, gathering_id, source_name, account_id, cursor, at, place=""):
     """Add the source, or start it over, with `cursor` (a dict) and a STARTED stamp of this start's own: the cursor
     kept."""

@@ -67,7 +67,7 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = f
         : { success: true, folder: { id: "root", name: "OneDrive", path: "/" }, parent: null, photos: 0, more: false,
           folders: [{ id: "f-cam", name: "Camera Roll", child_count: 900 }, { id: "b!drive7:f-shared", name: "Shared regatta", child_count: 40 }] };
     }))
-    .on(/\/api\/gather\/sources\/add$/, (url, body) => or(url, body, () => ({ success: true, fetching: true,
+    .on(/\/api\/gather\/sources\/add$/, (url, body) => or(url, body, () => ({ success: true,
       source: { source: body.source, account_id: body.account, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-12-16T00:00:00Z" } })))
     .on(/\/api\/gather(\?|$)/, (url) => {
       const folder = new URL(url, "http://x").searchParams.get("folder");
@@ -147,12 +147,13 @@ describe("starting a gathering", () => {
     assert.equal(ctx.tabs[0].location.href, "https://photos.google.com/picker/s-1/autoclose", "Google's tab does not close after the picks");
     assert.equal(ctx.tabs[0].opener, null, "the picker's tab can reach back into TagPup");
     assert.match(ctx.said(), /Pick your photos in Google.s tab and press Done\. They come in here by themselves/);
-    assert.deepEqual(ctx.sent("/api/gather/fetch").map((c) => c.body), [{ id: 7 }]);
+    assert.deepEqual(ctx.sent("/api/gather/fetch").map((c) => c.body), [{ id: 7, source: "google_picker", account: 3, folder: "" }]);
 
     // OneDrive: the gathering's dates first; then a folder browsed and used.
     await ctx.press("OneDrive");
     await ctx.press("Photos from these dates (Jul 12 2026 to Jul 14 2026)");
     assert.deepEqual(ctx.sent("/api/gather/sources/add")[0].body, { id: 7, source: "onedrive", account: 5, folder: "", folder_name: "" });
+    assert.deepEqual(ctx.sent("/api/gather/fetch").at(-1).body, { id: 7, source: "onedrive", account: 5, folder: "" }, "the added source's own fetch pressed");
     await ctx.press("Choose a folder...");
     await ctx.press("Shared regatta (40)");
     assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos and videos; only the photos near Jul 12 2026 to Jul 14 2026 will come\./);
@@ -256,7 +257,7 @@ describe("starting a gathering", () => {
     let reads = 0;
     // The reads answer what the test sets in g.added; the add's reply is the source as its start wrote it.
     const fake = server({ made: { 4: g }, instead: (url, body) => {
-      if (url.endsWith("/api/gather/sources/add")) return { success: true, fetching: true, source: onedrive(body.folder) };
+      if (url.endsWith("/api/gather/sources/add")) return { success: true, source: onedrive(body.folder) };
       if (url.includes("/api/gather/one?")) {
         reads += 1;
         return { success: true, gathering: g, fetching: true };   // the job runs: the view reads it every few seconds
@@ -311,17 +312,25 @@ describe("starting a gathering", () => {
     const g = gatheringOf(4);
     const google = (own) => ({ source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
       updated_at: "2026-12-16T00:00:00Z", ...own });
-    let fetches = 0;
+    let runs = 0;
+    let ran = null;
     const fake = server({ made: { 4: g }, instead: (url) => {
       if (url.endsWith("/api/gather/google/session")) {
         g.added = [google()];
         return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: SESSION_SOURCE };
       }
       if (url.endsWith("/api/gather/fetch")) {
-        fetches += 1;
-        // the read after a fetch: fetching (_begin), fetching again, then waiting (NOT_READY), then done once picked
-        g.added = [fetches <= 2 ? google({ state: "fetching" }) : fetches === 3 ? google() : google({ state: "done", fetched: 9 })];
-        return GATHER.fetch.reply;
+        // as the server answers: a press queued is held by the job, so the read right after it says fetching and the
+        // run's end shows by the next press (waiting, Google's picks not finished, twice; then done); a press on a done
+        // source gets the server's own reply to it (fetching false: not queued), the source read as it is
+        if (ran) [g.added, ran] = [[ran], null];
+        const done = g.added[0].state === "done";
+        const reply = done ? GATHER.fetch_done.reply : GATHER.fetch.reply;
+        if (reply.fetching) {
+          ran = done ? g.added[0] : ++runs < 3 ? google() : google({ state: "done", fetched: 9 });
+          g.added = [google({ state: "fetching" })];
+        }
+        return reply;
       }
       return null;
     } });
@@ -371,7 +380,7 @@ describe("starting a gathering", () => {
     const before = ctx.sent("/api/gather/fetch").length;
     await advance(ctx.window, 10000);
     await flush(ctx.window, 20);
-    assert.ok(ctx.sent("/api/gather/fetch").length - before <= 3, `${ctx.sent("/api/gather/fetch").length - before} fetches in 10 s: a poller for each press`);
+    assert.ok(ctx.sent("/api/gather/fetch").length - before <= 6, `${ctx.sent("/api/gather/fetch").length - before} fetches in 10 s: a poller for each press (one round each 5 s, a fetch for each account's source)`);
     // twenty minutes on, still asking: the first press's 30 minutes are over at minute 30, the second's at minute 30 and a bit
     await advance(ctx.window, 28 * 60 * 1000);
     await flush(ctx.window, 12);
@@ -432,7 +441,7 @@ describe("starting a gathering", () => {
     const lines = [...ctx.document.querySelectorAll(".gather-source")].map((li) => li.textContent);
     assert.match(lines[0], /^OneDrive · photos from these dates/);
     assert.match(lines[1], /^OneDrive · folder Shared regatta/);
-    assert.match(lines[2], /^OneDrive · photos from these dates: Stopped\. 0 taken in\. This OneDrive account has no Camera Roll: choose a folder instead\.$/);
+    assert.match(lines[2], /^OneDrive · photos from these dates: Stopped\. 0 taken in\. This OneDrive account has no Camera Roll: choose a folder instead\.Fetch again$/);
   });
 
   test("a folder with a gathering not finished opens it, and makes none", async (t) => {

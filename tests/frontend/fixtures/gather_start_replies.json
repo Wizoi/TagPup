@@ -1,7 +1,6 @@
 {
  "add_onedrive_dates": {
   "reply": {
-   "fetching": true,
    "source": {
     "account_id": 1,
     "failed": 0,
@@ -20,7 +19,6 @@
  },
  "add_onedrive_folder": {
   "reply": {
-   "fetching": true,
    "source": {
     "account_id": 1,
     "failed": 0,

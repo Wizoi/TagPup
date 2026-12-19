@@ -629,7 +629,8 @@ describe("reviewing a gathering on the desktop", () => {
     click(ctx.window, fetchAgain());
     click(ctx.window, fetchAgain());
     await flush(ctx.window, 12);
-    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/fetch")).map((c) => c.body), [{ id: 1 }], "one press sent");
+    assert.deepEqual(server.calls.filter((c) => c.url.endsWith("/api/gather/fetch")).map((c) => c.body),
+      [{ id: 1, source: "google_picker", account: 3, folder: "" }], "one press sent, naming its own source alone");
     assert.match(sources(), /Google Photos, from Wren Ashby: Fetching\./);
     assert.equal(fetchAgain(), undefined, "no Fetch again while it is fetched");
     const reads = () => server.calls.filter((c) => /\/api\/gather\/one\?/.test(c.url)).length;

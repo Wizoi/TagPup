@@ -130,8 +130,8 @@ class RealDownloads(AGathering):
     def add_both(self):
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # added, then fetched in one run, the Picker's first
             self.add_picker(self.google)
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
-        self.post("fetch", id=self.gathering)
+            self.add_onedrive(self.onedrive, "folder-1")
+        self.press_fetch()
         self.wait()
 
     def states(self):
@@ -161,7 +161,7 @@ class ADownloadCutOffPartWay(RealDownloads):
         parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
         self.assertEqual([], os.listdir(parts), "nothing half held")
 
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("done", None), self.states()["google_picker"])
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0100.jpg"], self.names())
@@ -201,17 +201,17 @@ class TheLibraryAwayWhileACutOffFetchIsChecked(RealDownloads):
                 mock.patch.object(fetch_job.Fetcher, "ask"):
             self.add_picker(self.google)
             with self.assertRaises(KeyboardInterrupt):   # the process killed between the arrival and its check
-                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, self.sources()[0])
         self.assertEqual(1, self.unsettled())
         away = Unavailable("The library cannot be read just now")
         with mock.patch.object(gather_duplicates, "in_library", side_effect=away):
-            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, self.sources()[0])
         self.assertEqual([gather_fetch.UNCHECKED], [what for what, _why in result.errors])
         self.assertIn("cannot be read", result.errors[0][1])
         self.assertEqual("done", self.states()["google_picker"][0], "the source went on: its item was taken in")
         self.assertEqual(1, self.unsettled())
 
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(0, self.unsettled())
 
@@ -262,7 +262,7 @@ class AGatheringFinishedWhileAFileIsTakenIn(RealDownloads):
         with mock.patch.object(gather_fetch.gather_import, "take_in", finished_first):
             with mock.patch.object(fetch_job.Fetcher, "ask"):
                 self.add_picker(self.google)
-            self.post("fetch", id=self.gathering)
+            self.press_fetch()
             self.wait()
         self.assertEqual(("stopped", gather_import.FINISHED), self.states()["google_picker"])
         gather_path = gather.file_in(self.home.data)
@@ -304,7 +304,7 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
                 state, said = self.states()["google_picker"]
                 self.assertEqual("stopped", state)
                 self.assertIn("Fetch again later", said)
-                self.post("fetch", id=self.gathering)
+                self.press_fetch()
                 self.wait()
                 self.assertEqual(("done", None), self.states()["google_picker"])
                 self.assertEqual(len(self.services.picked), len(self.queue()))
@@ -334,20 +334,21 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         first = self.file(0)
         self.file(1)
         self.far.script[first] = [401]
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.add_onedrive(self.onedrive, "folder-1")
         self.wait()
         self.assertEqual(("stopped", gather_fetch.LINKS_RAN_OUT % "Microsoft"), self.states()["onedrive"])
         self.assertIn("Fetch again", gather_fetch.LINKS_RAN_OUT)
         self.assertEqual(["connected"], [row["status"] for row in connected_accounts.listed(self.home.data)
                                          if row["id"] == self.onedrive], "the connection is not marked")
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("done", None), self.states()["onedrive"])
         self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names(), "the page listed again, its links new")
 
     def test_a_finished_gathering_is_fetched_no_more_and_said_as_the_pages_say_it(self):
         self.post("finish", id=self.gathering)
-        said = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        said = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False,
+                                  ("google_picker", self.google, ""))
         self.assertEqual(gatherings.FINISHED, said.refused)
 
     def test_googles_links_run_out(self):
@@ -361,11 +362,11 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         gone = self.file(0)
         self.file(1)
         self.far.script[gone] = [404]
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.add_onedrive(self.onedrive, "folder-1")
         self.wait()
         self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 1), self.states()["onedrive"])
         self.assertEqual(["IMG_0101.jpg"], self.names())
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("done", None), self.states()["onedrive"])
         self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names())
@@ -389,7 +390,7 @@ class TheTokenGoesOnlyToTheServicesOwnHosts(RealDownloads):
         url = "https://my.microsoftpersonalcontent.com/personal/a1b2/_layouts/15/download.aspx?UniqueId=od-7"
         self.services.files[url] = jpeg(self.sent, "o7.jpg", (70, 140, 210))
         self.services.folder.append(("od-7", "IMG_0107.jpg", url, "2026-11-22T12:07:00Z"))
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.add_onedrive(self.onedrive, "folder-1")
         self.wait()
         self.assertEqual(("done", None), self.states()["onedrive"])
         self.assertEqual(["IMG_0107.jpg"], self.names())
@@ -425,7 +426,7 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
         self.wait()
         self.assertEqual(("waiting", gather_fetch.NOT_READY), self.states()["google_picker"])
         said["status"] = "INVALID_ARGUMENT"
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("stopped", gather_fetch.REFUSED_SESSION), self.states()["google_picker"])
 
@@ -451,7 +452,7 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
                 return 200, {"value": [self.child(1, second)]}
             return 200, {"value": [self.child(0, first)], "@odata.nextLink": next_link}
         self.listing(pages)
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.add_onedrive(self.onedrive, "folder-1")
         self.wait()
         self.assertEqual(("done", None), self.states()["onedrive"])
         self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names())
@@ -481,7 +482,7 @@ class AnUpdateStopsAFetch(RealDownloads):
         def drained(run, *args):
             original(run, *args)
             if not drain:   # after the first item: another gathering asked for, then the update's drain
-                fetch_job.FETCHER.ask(self.vl.library, self.home.data, other)
+                fetch_job.FETCHER.ask(self.vl.library, self.home.data, other, ("onedrive", self.onedrive, ""))
                 drain.append(threading.Thread(target=fetch_job.FETCHER.stop, args=(30,)))
                 drain[0].start()
                 waiting.wait_until(fetch_job.FETCHER.busy, what="the drain under way")
@@ -492,10 +493,10 @@ class AnUpdateStopsAFetch(RealDownloads):
         self.assertEqual(("stopped", gather_fetch.STOPPED_HERE), self.states()["google_picker"])
         self.assertEqual(["IMG_0000.jpg"], self.names())
         self.assertFalse(fetch_job.FETCHER.fetching(other), "nothing waits to be fetched by a job that has stopped")
-        self.post("fetch", 409, id=self.gathering)
+        self.press_fetch(409)
 
         fetch_job.FETCHER.start()   # the new version's server: the owner presses Fetch again
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(("done", None), self.states()["google_picker"])
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.names())
@@ -539,10 +540,10 @@ class APickedVideoCutOffBeforeItsCheck(RealDownloads):
                 mock.patch.object(fetch_job.Fetcher, "ask"):
             self.add_picker(self.google)
             with self.assertRaises(KeyboardInterrupt):   # killed after its arrival was written, before its check
-                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, self.sources()[0])
         candidate = self.queue()[0]["id"]
         self.post("decide", id=self.gathering, candidates=[candidate], status="approved")
-        self.post("fetch", id=self.gathering)
+        self.press_fetch()
         self.wait()
         self.assertEqual(0, self.unsettled(), "approved meanwhile, it is checked too")
         self.assertTrue(self.queue()[0]["compressed"], "still a compressed copy")

@@ -218,7 +218,7 @@ NEEDS = {
     # not registered at the public door.
     **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions "
                    "/api/gather/picture "
-                   "/api/gather/onedrive/folders"),
+                   "/api/gather/onedrive/folders /api/gather/sources/count"),
     **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/cancel "
                    "/api/gather/dates "
                    "/api/gather/import /api/gather/folder /api/gather/sources/add "

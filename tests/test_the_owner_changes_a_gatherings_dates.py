@@ -101,10 +101,11 @@ class DatesChangedMidFetch(Redating):
                 "fileSystemInfo": {"createdDateTime": taken}, "@microsoft.graph.downloadUrl": url}
 
     def look_in(self):
-        """Look in: the folder added (or started over), then fetched here, on this thread."""
+        """Look in: the folder added (or started over), then its own source fetched here, on this thread (S4)."""
         with mock.patch.object(fetch_job.Fetcher, "ask"):
             self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
-        return gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        folder = next(key for key in self.sources() if key[0] == "onedrive")
+        return gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, folder)
 
     def test_the_running_fetch_keeps_its_dates_and_the_next_look_in_reads_the_new_ones(self):
         redated, take = [], gather_fetch._Run._take

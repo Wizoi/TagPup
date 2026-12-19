@@ -72,8 +72,9 @@ AWAY = "%s: Fetch again later."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
-NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
+NO_CAMERA_ROLL = onedrive.NO_CAMERA_ROLL
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
+NOT_COUNTED = "Only a OneDrive source is counted before it is fetched."
 UNCHECKED = "candidates not yet checked for duplicates"
 
 
@@ -191,10 +192,12 @@ def left_unsettled(data_folder, library):
     return gather.read(gather_path_of(data_folder), lambda conn: store.with_unsettled(conn, library.file_key), [])
 
 
-def fetch(library, data_folder, gathering_id, stopping):
-    """Fetch every source of the gathering not done, each from where it stopped, until `stopping()` says stop, its
-    candidates never settled settled first (`settle`'s). A Result: `changed` the files taken in, details `seen`
-    (skipped, sent before) and `sources` {"source/account": its state}."""
+def fetch(library, data_folder, gathering_id, stopping, only):
+    """Fetch the gathering's source `only`, (source, account_id, place) as store.sources keys it, from where it stopped,
+    until `stopping()` says stop, the gathering's candidates never settled settled first (`settle`'s): the one source
+    pressed, no other begun or started again (the owner presses each source's own Fetch). A source done or gone
+    fetches nothing. A Result: `changed` the files taken in, details `seen` (skipped, sent before) and `sources`
+    {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
     row = _open_row(library, gather_path, gathering_id, result)
@@ -204,18 +207,42 @@ def fetch(library, data_folder, gathering_id, stopping):
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         _settled(result, library, gather_path, gathering_id, zone, reader, stopping)
-        added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
-        for source, account_id, place in added:
-            if stopping():
-                break
-            run = _Run(library, data_folder, gather_path, gathering_id, (source, account_id, place), zone,
-                       (window, event), reader, stopping, result)
-            if run.go():
-                named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
-                result.details["sources"][named] = run.cursor.get("state")
-                if run.cursor.get("said") == gather_import.FINISHED:   # the gathering finished: no source goes on
-                    break
+        run = _Run(library, data_folder, gather_path, gathering_id, only, zone, (window, event), reader, stopping,
+                   result)
+        if not stopping() and run.go():
+            source, account_id, place = only
+            named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
+            result.details["sources"][named] = run.cursor.get("state")
     return result
+
+
+def to_fetch(data_folder, gathering_id, only):
+    """Whether the source `only` has anything left to fetch (store.to_fetch, the rule the run's begin asks): False for a
+    done or removed one, so the job records no run for it."""
+    return bool(gather.read(gather_path_of(data_folder),
+                            lambda conn: store.to_fetch(store.source(conn, gathering_id, *only)), False))
+
+
+def near(window, by_date, event):
+    """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
+    gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
+    owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. The fetch's
+    and the count's one rule. A stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and
+    skips none."""
+    return window if by_date or event else None
+
+
+def count(library, data_folder, gathering_id, only):
+    """How many photos and videos the OneDrive source `only` (source, account_id, place) holds that its Fetch would
+    list, before any is copied (plan gather-redesign, S4): its listing walked whole, narrowed as the fetch's (`near`);
+    nothing downloaded, nothing written. The ones sent before are counted too (the fetch skips them as seen). Refused
+    for a source that is not OneDrive's; NotFound for a gathering not there or another library's; the listing's
+    refusals as onedrive.folders'."""
+    source, account_id, place = only
+    if source != "onedrive":
+        raise Refused(NOT_COUNTED)
+    row = gather.read(gather_path_of(data_folder), lambda conn: gatherings.owned(conn, library, gathering_id))
+    return onedrive.count(data_folder, account_id, place, near((row[3], row[4]), place == "", row[2] is not None))
 
 
 class _Run:
@@ -237,7 +264,7 @@ class _Run:
         """The source's cursor as it is now, marked fetching in this one write; None when it is done or gone. Read here,
         not when the run began: a source started over meanwhile (gatherings.add_source) is fetched from its new start."""
         cursor = store.source(conn, self.gathering_id, self.source, self.account_id, self.place)
-        if cursor is None or cursor.get("state") == store.DONE:
+        if not store.to_fetch(cursor):
             return None
         cursor.update(state=store.FETCHING, said=None)
         store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now(),
@@ -324,11 +351,7 @@ class _Run:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
 
     def _near(self, by_date):
-        """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
-        gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
-        owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. A
-        stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and skips none."""
-        return self.window if by_date or self.event else None
+        return near(self.window, by_date, self.event)
 
     def _pages(self):
         """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
@@ -356,9 +379,10 @@ class _Run:
                 listed_again = True   # the next page's link ran out: the folder from its start, once
                 self.keep(page=None)
                 continue
-            if by_date and status == 404 and self.cursor.get("at") is None:
-                raise _SourceStopped(NO_CAMERA_ROLL)
-            gone = by_date and status == 404   # a folder under the Camera Roll deleted since it was listed: none to take
+            try:
+                gone = onedrive.gone(by_date, self.cursor.get("at"), status)   # a folder deleted since it was listed
+            except onedrive.NoCameraRoll as why:
+                raise _SourceStopped(str(why)) from None
             if not gone:
                 self._no_item_of_its_own(status, lister)
                 if status != 200 or answer is None:

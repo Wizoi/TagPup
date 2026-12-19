@@ -51,6 +51,13 @@
   },
   "status": 200
  },
+ "fetch_done": {
+  "reply": {
+   "fetching": false,
+   "success": true
+  },
+  "status": 200
+ },
  "finish": {
   "reply": {
    "bytes": 0,

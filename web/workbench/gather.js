@@ -250,7 +250,7 @@ function readGathering() {
         g.parts.title.textContent = shown.folder_name || 'A backfill';
         g.parts.deciding.hidden = !shown.open;
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
-        drawSources(g.parts.sources, fetching, hooks);
+        drawSources(g.parts.sources, hooks);
         drawAdding(g.parts.adding, hooks);
         if (fetching) readIn(g.readWait);
         const from = g.parts.from;

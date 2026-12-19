@@ -35,7 +35,6 @@ NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
 NO_STATUS = "A candidate is approved, rejected or pending."
-FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
 NO_CANDIDATE = "That candidate is not there any more."
 NOT_HELD_NOW = "This candidate's file is no longer held: it was imported or let go."
 UNREADABLE = "This candidate's file cannot be read just now: try again in a moment."
@@ -320,17 +319,23 @@ def save(library, data_folder, gathering_id, fields, folder=None, indexing=None,
                                          indexing=indexing, candidates=candidates)
 
 
-def one(library, data_folder, gathering_id):
-    """The shown dict of the gathering with its `contributors` and `added` sources."""
+def one(library, data_folder, gathering_id, held):
+    """The shown dict of the gathering with its `contributors` and `added` sources, those in `held(gathering_id)` (the
+    keys of the sources whose fetch runs or waits: tagpup.jobs.gather_fetch.Fetcher.held, asked before and after the
+    read, so a run begun or ended during it is not missed) shown fetching (_source_shown). `held` has no default: a
+    caller that named no runs would show a source under way as stopped, CUT_OFF."""
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
+    before = held(gathering_id)
 
     def work(conn):
         shown = _shown(library, gather_path, owned(conn, library, gathering_id), conn, to_paths)
         shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
                                  for row in store.contributors(conn, gathering_id)]
-        shown["added"] = [_source_shown(source, account_id, cursor)
-                          for (source, account_id, _place), cursor in store.sources(conn, gathering_id).items()]
+        added = store.sources(conn, gathering_id)
+        running = before | held(gathering_id)
+        shown["added"] = [_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor))
+                          for keyed, cursor in added.items() for source, account_id, _place in (keyed,)]
         return shown
     found = gather.read(gather_path, work)
     if found is None:
@@ -338,9 +343,22 @@ def one(library, data_folder, gathering_id):
     return found
 
 
-def _source_shown(source, account_id, cursor):
-    return {"source": source, "account_id": account_id, "state": cursor.get("state", store.WAITING),
-            "said": cursor.get("said"), "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
+#: A source whose row says fetching that no run holds: the server stopped under it without its drain (its window
+#: closed mid-fetch); its cursor keeps where it was.
+CUT_OFF = "Stopped part way when TagPup closed: Fetch again goes on from here."
+
+
+def _source_shown(source, account_id, cursor, running=False):
+    """The Source as the contract shows it: one state at a time with its own sentence. A source whose fetch runs or
+    waits (`running`, never a done one: store.to_fetch) is fetching, saying nothing of an earlier run (Google's "not
+    finished", a refusal); one whose row says fetching that no run holds is stopped, CUT_OFF."""
+    state, said = cursor.get("state", store.WAITING), cursor.get("said")
+    if running:
+        state, said = store.FETCHING, None
+    elif state == store.FETCHING:
+        state, said = store.STOPPED, CUT_OFF
+    return {"source": source, "account_id": account_id, "state": state,
+            "said": said, "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
             "folder": cursor.get("folder") if source == "onedrive" else None,
             "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
@@ -461,7 +479,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     return result
 
 
-def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: False):
+def end(library, data_folder, gathering_id, how, fetching):
     """The one way a gathering ends (`how`): the owner's Finish, or Cancel (DECISIONS 2026-12-18). In one write of the
     gather file it is marked ended (gather_review.finish: finished_at, and cancelled_at for a cancel) and its drop link
     closed (a guest's file would be wanted by nothing; take_in refuses an ended gathering in its own write, so nothing
@@ -563,14 +581,13 @@ def _folder_name(where, folder_name):
     return folder_name.strip()
 
 
-def add_source(library, data_folder, gathering_id, source, account_id=0, where=None,
-               fetching=lambda gathering_id: False, folder_name=""):
+def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, folder_name=""):
     """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`; "" its
-    Camera Roll by date, tagpup.services.sources.onedrive). Its sender made; the
-    Source shown. A Picker session started over is deleted at Google, best effort (end_session). Conflict while that
-    source is being fetched:
-    its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
-    starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
+    Camera Roll by date, tagpup.services.sources.onedrive). Its sender made; the Source shown, waiting: its fetch is its
+    own press's (/api/gather/fetch). Started over while its fetch runs, the run stops at its next item and writes
+    nothing over the new start (its STARTED stamp: gather_review.move_source), what it took in kept; the Picker session
+    it replaces is no longer the row's from this one write, and is deleted at Google after it, best effort
+    (end_session), so its tab says it ended."""
     gather_path = gather.file_in(data_folder)
     if source not in PICKS:
         raise Refused(NO_SOURCE)
@@ -590,8 +607,6 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         open_row(conn, library, gathering_id)
         place = where if source == "onedrive" else ""   # a Camera Roll and a shared folder side by side
         now = store.source(conn, gathering_id, source, account_id, place)
-        if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
-            raise Conflict(FETCHING_NOW)
         if source == "google_picker" and now is not None and now.get("session") not in (None, where):
             replaced.append(now["session"])
         contributor = store.contributor_of(conn, gathering_id, source, account_id, who, person_id, _now())
@@ -610,14 +625,14 @@ def _connection(data_folder, source, account_id):
     return connected_accounts.connection(data_folder, account_id, SERVICE_OF[source])
 
 
-def picker_session(library, data_folder, gathering_id, account_id, fetching=lambda gathering_id: False):
+def picker_session(library, data_folder, gathering_id, account_id):
     """A new Google Picker session asked for with the connection `account_id`'s token and added as the gathering's
     google_picker source in the same call (add_source: a second press starts that source over with the new session):
     {"session", "picker_uri", "poll_after", "source": the Source as add_source shows it} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
     once the person has picked. Refused (nothing asked of Google) for a gathering finished, a connection not there or
     of the other service; SignInAgain when the connection needs signing in again, or Google refuses its token twice
     (then marked so); Unavailable when Google does not answer. A session made and then not added (the gathering
-    finished, or that source being fetched meanwhile) is deleted at Google, best effort."""
+    finished meanwhile) is deleted at Google, best effort."""
     _connection(data_folder, "google_picker", account_id)
     if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
         raise NotFound(NO_SUCH)
@@ -636,8 +651,7 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
         raise Unavailable(NO_SESSION)
     session, picker_uri, poll_after = made
     try:
-        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session,
-                           fetching=fetching)
+        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session)
     except Exception:   # not added: the session made for it is not left at Google
         end_session(data_folder, account_id, session)
         raise
@@ -673,10 +687,36 @@ def end_session(data_folder, account_id, session):
     return status in (200, 204)
 
 
+def source_key(source, account_id=0, folder=""):
+    """(source, account_id, place), a source's key as store.sources keys it, from what a request names: a OneDrive
+    source by its `folder` too ("" or None its Camera Roll by date). Refused for a source that is not fetched."""
+    if source not in PICKS:
+        raise Refused(NO_SOURCE)
+    return source, account_id, onedrive.checked(folder if folder is not None else "") if source == "onedrive" else ""
+
+
+NO_SUCH_SOURCE = "That source is not one of this gathering's any more."
+
+
+def added_source(library, data_folder, gathering_id, source, account_id=0, folder=""):
+    """(The key (source_key) of a source added to the gathering, which a press names (its Fetch, its count), and
+    whether a press fetches it now: store.to_fetch, False for a done one). NotFound for a gathering not there or of
+    another library, or a source not added to it."""
+    keyed = source_key(source, account_id, folder)
+
+    def work(conn):
+        owned(conn, library, gathering_id)
+        return store.source(conn, gathering_id, *keyed)
+    cursor = gather.read(gather.file_in(data_folder), work)
+    if cursor is None:
+        raise NotFound(NO_SUCH_SOURCE)
+    return keyed, store.to_fetch(cursor)
+
+
 def remove_source(library, data_folder, gathering_id, source, account_id, folder=""):
     """The source taken off the gathering (its fetch stops after its item): how many were (0 or 1). A OneDrive source
     is named by its `folder` too ("" its Camera Roll by date)."""
-    place = onedrive.checked(folder if folder is not None else "") if source == "onedrive" else ""
+    _source, _account, place = source_key(source, account_id, folder)
 
     def work(conn):
         owned(conn, library, gathering_id)
