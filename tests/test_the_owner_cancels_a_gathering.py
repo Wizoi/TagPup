@@ -1,0 +1,196 @@
+"""The owner cancels a gathering (Integration, I43; docs/plans/gather-redesign.md, S2; DECISIONS 2026-12-18): every
+photo not yet saved is let go, kept ones too, the guest link closed, and the same items can be brought again by a new
+gathering; photos already saved stay. A backfill holding one kept, pending, turned-down and duplicate photo (the live
+gathering's shape) is cancelled whole; a cancel while its fetch runs writes the end and lets go once the fetch stops,
+taking in nothing after; two presses at once end it once and let nothing go twice; Cancel then Finish and Finish then
+Cancel are each told how it ended; a kept photo whose import has copied its file stays with it, said; an update cut off
+after the end lets go on the next end asked or the next start (a guest's chunk arriving as the link closes: the I41 file,
+tests/test_a_guest_drops_files_into_a_gathering.py).
+
+Google is faked at tagpup.services.https_json, the accounts connected through the real flow (the I39 file's AGathering); a library in a home of its own, Flask's test client. Fictional names only.
+"""
+import datetime
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_a_gathering_fetched_reviewed_and_imported import AGathering  # noqa: E402
+
+from tagpup.files import holding  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.services import gather_fetch, gather_import, gatherings  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
+from tagpup.store import gather, gather_imports  # noqa: E402
+from tagpup.store import gather_review as review  # noqa: E402
+
+
+def soon(days=7):
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class ABackfillCancelled(AGathering):
+    """A backfill (no folder), as the live gathering the owner cancels: one kept, the rest pending, turned down or a
+    duplicate, a drop link open."""
+
+    def setUp(self):
+        super().setUp()
+        self.gathering = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                                   window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.gather_path = gather.file_in(self.home.data)
+        self.holding = gather_import.holding_folder(self.gather_path)
+        self.account = self.connect("google", "g-1", "wren@example.org")
+
+    def fetched(self, count):
+        self.picks(count)
+        self.add_picker(self.account)
+        self.wait()
+        return [c["id"] for c in self.queue(limit=50)]
+
+    def rows(self, query, *args):
+        return gather.read(self.gather_path, lambda conn: conn.execute(query, args).fetchall())
+
+    def held(self):
+        return holding.held_names(self.holding)
+
+    def cancel(self, expect=200):
+        return self.post("cancel", expect, id=self.gathering)
+
+
+class TheOwnerCancelsABackfill(ABackfillCancelled):
+
+    def test_every_unsaved_file_is_let_go_kept_ones_too_and_the_link_closed(self):
+        kept, pending, rejected, duplicate = self.fetched(4)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
+        gather.write(self.gather_path, lambda conn: gather.set_status(conn, duplicate, gather.DUPLICATE))
+        drop.make(self.home.data, self.gathering, soon())
+        size = self.rows("SELECT SUM(size) FROM candidates WHERE gathering_id = ?", self.gathering)[0][0]
+        self.assertEqual(4, len(self.held()))
+
+        cancelled = self.cancel()
+        self.assertEqual((4, 4, size, 1, [], False),
+                         (cancelled["changed"], cancelled["files"], cancelled["bytes"], cancelled["link_closed"],
+                          cancelled["saving"], cancelled["fetching"]), cancelled)
+        self.assertEqual([], self.held())
+        self.assertEqual("cancelled", gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
+        self.assertEqual({kept: "approved", pending: "pending", rejected: "rejected", duplicate: "duplicate"},
+                         dict(self.rows("SELECT id, status FROM candidates WHERE gathering_id = ?", self.gathering)),
+                         "what was decided is kept as the record; only the files are let go")
+        self.assertFalse(self.get("one", id=self.gathering)["gathering"]["open"])
+        self.post("decide", 400, id=self.gathering, candidates=[pending], status="approved")
+
+    def test_a_new_gathering_brings_a_cancelled_candidates_item_again(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.cancel()
+        self.gathering = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                                   window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.add_picker(self.account)
+        self.wait()
+        again = self.rows("SELECT remote_id FROM candidates WHERE gathering_id = ? ORDER BY remote_id", self.gathering)
+        self.assertEqual([("pick-0",), ("pick-1",)], again, "the cancelled one's items, kept one too, fetched again")
+        self.assertEqual(2, len(self.held()))
+
+
+class TwoEndsAtOnce(ABackfillCancelled):
+
+    def test_two_presses_of_cancel_end_it_once_and_let_nothing_go_twice(self):
+        self.fetched(3)
+        real, second = holding.released, []
+
+        def pressed_again(folder, names, wait=None):   # the second press lands while the first lets its files go
+            if not second:
+                second.append(None)
+                second[0] = self.cancel(409)
+            return real(folder, names, wait)
+        with mock.patch.object(holding, "released", pressed_again):
+            first = self.cancel()
+        self.assertEqual("cancelled", second[0]["ended"], second[0])
+        self.assertIn("cancelled already", second[0]["error"])
+        self.assertEqual(3, first["files"] + second[0]["files"], "each file let go by one press, said by that one")
+        self.assertEqual([], self.held())
+
+    def test_cancel_then_finish_and_finish_then_cancel_are_each_told_how_it_ended(self):
+        self.fetched(1)
+        self.cancel()
+        self.assertEqual("cancelled", self.post("finish", 409, id=self.gathering)["ended"])
+        other = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                          window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.post("finish", id=other)
+        told = self.post("cancel", 409, id=other)
+        self.assertEqual(("finished", 0), (told["ended"], told["files"]))
+
+
+class ACancelWhileItsFetchRuns(ABackfillCancelled):
+
+    def test_the_end_is_written_first_and_the_files_let_go_once_the_fetch_stops(self):
+        self.picks(3)
+        real_take, said = gather_fetch._Run._take, []
+
+        def take(run, *args, **kwargs):   # the owner presses Cancel as the second item arrives
+            if run.cursor.get("fetched") == 1 and not said:
+                said.append(gatherings.end(self.vl.library, self.home.data, self.gathering, gatherings.CANCEL,
+                                           fetching=fetch_job.FETCHER.fetching))
+                self.assertEqual(1, len(self.held()), "nothing let go while the fetch runs")
+            return real_take(run, *args, **kwargs)
+        with mock.patch.object(gather_fetch._Run, "_take", take):
+            self.add_picker(self.account)
+            self.wait()
+        self.assertEqual((0, True), (said[0].details["files"], said[0].details["fetching"]))
+        self.assertEqual(1, len(self.rows("SELECT id FROM candidates WHERE gathering_id = ?", self.gathering)),
+                         "nothing taken in after the end")
+        self.assertEqual([], self.held(), "let go once the fetch stopped")
+        self.assertEqual([], os.listdir(os.path.join(self.holding, holding.PARTS)), "nor its item under way kept")
+
+    def test_finish_is_still_refused_while_it_is_fetched(self):
+        self.fetched(1)
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            self.post("finish", 409, id=self.gathering)
+        self.assertIsNone(gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
+
+
+class AKeptPhotoBeingSaved(ABackfillCancelled):
+
+    def test_one_whose_import_copied_its_file_stays_with_it_said_and_the_sweep_keeps_it(self):
+        saving, pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[saving], status="approved")
+        gather.write(self.gather_path, lambda conn: (   # an import cut off after its copy, as the import records it
+            gather_imports.placing(conn, saving, "IMG_0000.jpg", None),
+            gather_imports.copied(conn, saving, "IMG_0000.jpg")))
+        name = self.rows("SELECT held_name FROM candidates WHERE id = ?", saving)[0][0]
+        cancelled = self.cancel()
+        self.assertEqual((1, [saving]), (cancelled["files"], cancelled["saving"]))
+        self.assertEqual([name], self.held())
+        self.assertEqual("approved", self.rows("SELECT status FROM candidates WHERE id = ?", saving)[0][0])
+        self.assertEqual(0, gather_import.swept(self.gather_path), "its import wants its file still")
+        self.assertEqual([name], self.held())
+
+
+class AnUpdateMidCancel(ABackfillCancelled):
+
+    def cut_off(self):
+        """A cancel whose process ended after its write, before its files were let go."""
+        with mock.patch.object(gatherings, "let_go_of_ended", side_effect=SystemExit("the server updated")):
+            with self.assertRaises(SystemExit):
+                gatherings.end(self.vl.library, self.home.data, self.gathering, gatherings.CANCEL)
+        self.assertEqual("cancelled", gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
+        self.assertEqual(2, len(self.held()))
+
+    def test_the_next_cancel_asked_lets_go_of_what_it_left(self):
+        self.fetched(2)
+        self.cut_off()
+        told = self.cancel(409)
+        self.assertEqual(("cancelled", 2), (told["ended"], told["files"]))
+        self.assertEqual([], self.held())
+
+    def test_the_next_start_sweeps_what_it_left(self):
+        self.fetched(2)
+        self.cut_off()
+        self.assertEqual(2, gather_import.swept(self.gather_path))
+        self.assertEqual([], self.held())
+
+
+if __name__ == "__main__":
+    unittest.main()
