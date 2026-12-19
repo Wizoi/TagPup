@@ -954,10 +954,11 @@ export function refreshHeldCards() {
 
 /**
  * The first place in `ids` from `at` going `step` (1 or -1) that the photo panel opens, or -1 past either end: a gathering's
- * candidates are stepped over (each opens as its own picture in a tab: gathering-decide.js openCandidate).
+ * candidates are stepped over (each is shown large in the zoom, which steps over the panel's photos: `opens` isCandidate,
+ * gathering-decide.js stepLarge).
  */
-export function openableFrom(ids, at, step) {
-    for (let i = at; i >= 0 && i < ids.length; i += step) if (!isCandidate(ids[i])) return i;
+export function openableFrom(ids, at, step, opens = (id) => !isCandidate(id)) {
+    for (let i = at; i >= 0 && i < ids.length; i += step) if (opens(ids[i])) return i;
     return -1;
 }
 

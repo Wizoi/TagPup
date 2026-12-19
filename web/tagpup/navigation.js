@@ -101,11 +101,11 @@ function canPress(button) {
 /**
  * The Delete key presses the red Delete button that is showing, as a click does (its confirmation, its busy and Just look
  * rules are the button's own): the open photo's, else the selection's (the smaller delete first). Not a held key (one press, one
- * question), not in a field (there it edits text), not over the zoom, not with the button hidden or disabled.
+ * question), not in a field (there it edits text), not with the button hidden or disabled.
  */
 function pressDelete(e) {
     if (e.repeat || e.defaultPrevented) return;
-    if (keystrokeBelongsToField(e.target) || e.target === photoSearch || imageZoomOpen()) return;
+    if (keystrokeBelongsToField(e.target) || e.target === photoSearch) return;
     if (state.faceBoxes.open !== null || ownsItsKeys(document.activeElement)) return;
     const button = [btnDeletePhoto, btnDeleteSelection].find(canPress);
     if (!button) return;
@@ -139,6 +139,14 @@ export function wireKeyboard() {
             return;
         }
         if (e.ctrlKey || e.metaKey || e.altKey) return;
+        // F hearts the open photo, else the grid's card the keys are on (favorite.js): under the open photo's zoom too.
+        if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
+            if (heartByKey()) e.preventDefault();
+            return;
+        }
+        // The zoom hears Escape and the arrows before this does; under it the keys that move the page or decide wait: Delete,
+        // Escape's Back, and K, X and U, which would decide the selection, not a candidate shown large (image-zoom.js).
+        if (imageZoomOpen()) return;
         if (e.key === 'Delete') {
             if (!e.shiftKey && can('admin')) pressDelete(e);
             return;
@@ -148,7 +156,7 @@ export function wireKeyboard() {
         // first keeps it: the zoom (it hears it before this does), a face's panel, and a field it was pressed in -- which empties
         // itself and lets go of the focus, so the focus is no longer where the key was pressed: the event's target says.
         if (e.key === 'Escape') {
-            if (!e.defaultPrevented && state.library && state.activePhotoPath && !imageZoomOpen() && state.faceBoxes.open === null
+            if (!e.defaultPrevented && state.library && state.activePhotoPath && state.faceBoxes.open === null
                 && !keystrokeBelongsToField(e.target)) {
                 e.preventDefault();
                 backToView();
@@ -156,11 +164,6 @@ export function wireKeyboard() {
             return;
         }
 
-        // F hearts the open photo, else the grid's card the keys are on (favorite.js).
-        if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
-            if (heartByKey()) e.preventDefault();
-            return;
-        }
         // K, X and U keep, reject and undo a gathering's candidates selected (gathering-decide.js), while that row is shown.
         if (!e.repeat && decideByKey(e.key)) {
             e.preventDefault();

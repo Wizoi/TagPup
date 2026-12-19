@@ -298,6 +298,9 @@ export const state = {
     // ({ stack, members: cards }, the larger first), `at` the pair shown, `focus` its frame chosen, `asked` the read whose
     // reply counts, `hooks` the sender's for its presses, `parts` its elements.
     gatherCompare: { open: false, gathering: 0, pairs: [], at: 0, focus: 0, asked: 0, hooks: null, parts: null },
+    // A gathering's candidate shown large in the library's zoom (gathering-decide.js showLarge): `lib` the view it was
+    // opened in, `id` its id in the view, `at` its place in the view's ids when shown; null while none is.
+    candidateLarge: null,
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and

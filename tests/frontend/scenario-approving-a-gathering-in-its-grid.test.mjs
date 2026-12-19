@@ -4,7 +4,11 @@
  * rejected an x and dimmed, undecided a ring) and says on hover who sent it, from where, when and its size; the folder's own
  * photos are greyed and marked In folder; Showing is in the strip above the photos, and Sort by offers Date Taken alone.
  * A candidate is no photo of the library: its card has no path, no heart, no face mark, asks no /api/photo-file, and opened
- * it is its own picture -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
+ * it is its own picture shown large in the library's zoom, never a tab (DECISIONS 2026-12-19), a video's clip playing over
+ * its poster (the poster alone, and said, while its playable copy is being made): the arrows step to the shown
+ * candidates either side, the folder's photos stepped over and nothing past either end, one decided out of the Show while it
+ * is open stepped from its place, a clip stopped as it is stepped from; Escape, Close or leaving the view put it away; the
+ * open photo's zoom is as before (F hearts the photo under it) -- no negative id reaches a library route. Keep, Reject and Undo of the selection (a row shown only
  * while candidates are selected, and K, X, U) and a press of a mark are sent in the order pressed, the last press winning and
  * none lost, and the view is read again from the server after: a selection of 30 kept while a fetch adds candidates keeps the
  * 30; a refusal says the server's sentence and shows the cards as the server holds them; a finished gathering's cards are
@@ -51,7 +55,7 @@ async function open(t, g, search = "?view=gathering&value=3") {
     onIds: (url) => {
       if (!url.includes("kind=gathering")) return { source: {}, total: 3, ids: [11, 12, 13], videos: [], complete: true, of: 3 };
       const ids = g.order || [...g.folder, ...[...g.held.keys()].map((n) => -n)];
-      return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0 };
+      return { source: {}, total: ids.length, ids, videos: g.videos || [], complete: true, of: ids.length, months: [], undated: 0 };
     },
     // A candidate's card is the gathering's: the library has no photo of a negative id (library_view.gathering_cards).
     onCards: (asked, url) => {
@@ -76,6 +80,9 @@ async function open(t, g, search = "?view=gathering&value=3") {
   ctx.statusLine = () => ctx.document.getElementById("status-text").textContent;
   ctx.decideRow = () => ctx.document.getElementById("gather-decide-row");
   ctx.answerOne = async () => { const next = g.waiting.shift(); if (next) next(); await ctx.settle(60); };
+  // What the library's zoom shows (common/image-zoom.js), or null while it is put away.
+  ctx.zoomed = () => (ctx.document.getElementById("image-zoom").classList.contains("hidden") ? null
+    : ctx.document.getElementById("image-zoom-img").getAttribute("src"));
   // No negative id ever reaches a library route: only a gathering's own ids and cards name one.
   ctx.libraryRoutesClean = () => ctx.server.calls.map((call) => call.url)
     .filter((url) => /[?&](ids?|photo)=[^&]*-\d/.test(url) && !(url.includes("/api/library/cards?kind=gathering") || url.includes("/api/library/ids")));
@@ -106,12 +113,16 @@ describe("approving a gathering in its own grid", () => {
     await ctx.settle(20);
     const fields = [...ctx.document.querySelectorAll("#sort-menu [data-field]")].filter((item) => !item.hidden).map((item) => item.dataset.field);
     assert.deepEqual(fields, ["taken"], "#5088: Date Taken alone");
-    // Opened, a candidate is its own picture; the details button and Enter never ask /api/library/photo.
+    // Opened, a candidate is its own picture shown large; the details button and Enter never ask /api/library/photo.
     const opened = [];
     ctx.window.open = (url) => opened.push(url);
     click(ctx.window, card.querySelector(".btn-thumbnail-detail"));
+    assert.match(ctx.zoomed(), /\/api\/gather\/picture\?candidate=1&view=full$/);
+    ctx.key(ctx.document.body, "Escape");
     await ctx.module("photo.js").openLibraryPhoto(-1);
-    assert.deepEqual(opened.map((url) => url.replace(/^.*\/api/, "/api")), ["/api/gather/picture?candidate=1&view=full", "/api/gather/picture?candidate=1&view=full"]);
+    assert.match(ctx.zoomed(), /\/api\/gather\/picture\?candidate=1&view=full$/);
+    ctx.key(ctx.document.body, "Escape");
+    assert.deepEqual(opened, [], "never a tab");
     assert.deepEqual(ctx.photosAsked, []);
     assert.ok(!ctx.server.calls.some((call) => call.url.includes("/api/photo-file")), "no file of the library asked for a candidate");
     assert.deepEqual(ctx.libraryRoutesClean(), []);
@@ -237,6 +248,148 @@ describe("approving a gathering in its own grid", () => {
     assert.equal(ctx.state.library.activeId, 103);
     assert.deepEqual(tabs, []);
     assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
+  test("a candidate opened large: the library's zoom, the arrows through the shown candidates, Esc and Close, never a tab", async (t) => {
+    const g = gathering({ candidates: 4, folder: [101] });
+    g.order = [-1, 101, -2, -3, -4];
+    const ctx = await open(t, g);
+    const tabs = [];
+    ctx.window.open = (url) => tabs.push(url);
+    const showing = () => Number((ctx.zoomed() || "").match(/candidate=(\d+)&view=full$/)?.[1] || 0);
+    click(ctx.window, ctx.candidate(1).querySelector(".btn-thumbnail-detail"));
+    assert.equal(showing(), 1, "the candidate's own picture, in the overlay");
+    assert.match(ctx.document.getElementById("image-zoom-img").style.backgroundImage, /candidate=1&view=thumb/, "its thumbnail behind it while it comes");
+    const steps = [];
+    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) {
+      ctx.key(ctx.document.body, key);
+      steps.push(showing());
+    }
+    assert.deepEqual(steps, [2, 3, 4, 4, 3, 2, 1, 1], "the folder's photo 101 stepped over; nothing past either end");
+    assert.equal(ctx.state.library.activeId, null, "no photo opened in the panel underneath");
+    ctx.key(ctx.document.body, "Escape");
+    assert.equal(ctx.zoomed(), null, "Escape puts it away");
+    await ctx.module("photo.js").openLibraryPhoto(-3);   // Enter on its card
+    assert.equal(showing(), 3);
+    click(ctx.window, ctx.document.querySelector("#image-zoom .image-zoom-close"));
+    assert.equal(ctx.zoomed(), null, "Close puts it away");
+    // Decided out of the Show while it is open: the view's ids read again without it, the next is the one now in its place.
+    click(ctx.window, ctx.candidate(4));   // selected: K would keep it, were K heard under the zoom
+    await ctx.settle(20);
+    click(ctx.window, ctx.candidate(2).querySelector(".btn-thumbnail-detail"));
+    g.order = [-1, 101, -3, -4];
+    await ctx.module("gathering-decide.js").reread();
+    await ctx.settle(60);
+    assert.equal(showing(), 2, "what it shows is not changed under it");
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.equal(showing(), 3);
+    g.order = [-1, 101, -4];
+    await ctx.module("gathering-decide.js").reread();
+    await ctx.settle(60);
+    ctx.key(ctx.document.body, "ArrowLeft");
+    assert.equal(showing(), 1, "back from a gone one: the shown candidate before its place");
+    ctx.key(ctx.document.body, "k");
+    await ctx.settle(60);
+    assert.deepEqual(g.decided, [], "K while it covers the window decides nothing");
+    for (const key of ["x", "u", "Delete"]) ctx.key(ctx.document.body, key);
+    await ctx.settle(60);
+    assert.deepEqual(g.decided, [], "nor do X, U or Delete");
+    // Leaving the view puts it away.
+    await ctx.popTo("?view=year&value=2020");
+    assert.equal(ctx.zoomed(), null);
+    assert.equal(ctx.state.candidateLarge, null);
+    assert.deepEqual(tabs, [], "never a tab");
+    assert.deepEqual(ctx.photosAsked, []);
+    assert.ok(!ctx.server.calls.some((call) => /photo-faces|photo-file\?id=-/.test(call.url)), "no library route of a candidate");
+    assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
+  test("a candidate shown large when others are decided elsewhere: the arrow goes to its neighbour, none skipped", async (t) => {
+    const g = gathering({ candidates: 5, folder: [] });
+    g.order = [-1, -2, -3, -4, -5];
+    const ctx = await open(t, g);
+    const showing = () => Number((ctx.zoomed() || "").match(/candidate=(\d+)&view=full$/)?.[1] || 0);
+    click(ctx.window, ctx.candidate(3).querySelector(".btn-thumbnail-detail"));
+    assert.equal(showing(), 3);
+    g.order = [-4, -5];   // the phone decided 1, 2 and the shown 3 out of the Show
+    await ctx.module("gathering-decide.js").reread();
+    await ctx.settle(60);
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.equal(showing(), 4, "the candidate that followed the shown one, not the one after it");
+  });
+
+  test("a video candidate opened large plays its clip over its poster; an arrow steps on and stops it, Escape stops and closes it", async (t) => {
+    const g = gathering({ candidates: 3, folder: [] });
+    g.order = [-1, -2, -3];
+    g.videos = [-1, -3];
+    const ctx = await open(t, g);
+    const letGo = [];
+    ctx.window.HTMLMediaElement.prototype.pause = function () { letGo.push(this.getAttribute("src")); };   // jsdom plays nothing
+    ctx.window.HTMLMediaElement.prototype.load = () => {};
+    const player = () => ctx.document.querySelector("#image-zoom video");
+    const playing = () => (player() && !player().classList.contains("hidden") ? player().getAttribute("src") : null);
+    click(ctx.window, ctx.candidate(1).querySelector(".btn-thumbnail-detail"));
+    assert.match(playing() || "", /\/api\/gather\/picture\?candidate=1&view=full$/, "the clip plays, from the candidate's picture route");
+    assert.match(player().getAttribute("poster"), /candidate=1&view=thumb$/, "its poster the placeholder while it loads");
+    assert.match(ctx.zoomed(), /candidate=1&view=thumb$/, "the poster behind it");
+    click(ctx.window, player());
+    assert.ok(ctx.zoomed(), "a click on the clip is the player's: it does not close");
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.equal(playing(), null, "an arrow: the clip stops");
+    assert.match(letGo.join(" "), /candidate=1&view=full/, "paused and let go of");
+    assert.match(ctx.zoomed(), /candidate=2&view=full$/, "the next candidate, a photo, shown");
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.match(playing() || "", /candidate=3&view=full$/, "the next clip plays");
+    ctx.key(ctx.document.body, "Escape");
+    assert.equal(ctx.zoomed(), null, "Escape closes it");
+    assert.equal(playing(), null);
+    assert.equal(player().getAttribute("src"), null, "and lets go of the clip's stream");
+    assert.match(letGo.join(" "), /candidate=3&view=full/);
+    assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
+  test("a video candidate whose clip or poster is not made yet (202): its poster stays, the zoom says so, not that it could not be loaded", async (t) => {
+    const g = gathering({ candidates: 2, folder: [] });
+    g.videos = [-2];
+    const ctx = await open(t, g);
+    ctx.window.HTMLMediaElement.prototype.pause = () => {};
+    ctx.window.HTMLMediaElement.prototype.load = () => {};
+    click(ctx.window, ctx.candidate(2).querySelector(".btn-thumbnail-detail"));
+    const note = ctx.document.querySelector("#image-zoom .image-zoom-note");
+    const player = ctx.document.querySelector("#image-zoom video");
+    player.dispatchEvent(new ctx.window.Event("error"));   // the playable copy answers 202 while it is made
+    assert.ok(player.classList.contains("hidden"), "the clip that cannot play yet is put away");
+    assert.match(ctx.zoomed(), /candidate=2&view=thumb$/, "its poster stays");
+    assert.match(note.textContent, /being made/i);
+    assert.doesNotMatch(note.textContent, /could not be loaded/);
+    ctx.document.getElementById("image-zoom-img").dispatchEvent(new ctx.window.Event("error"));   // its poster too
+    assert.match(note.textContent, /being made/i);
+    assert.doesNotMatch(note.textContent, /could not be loaded/);
+  });
+
+  test("the folder's own photo open in a gathering: its zoom is the open photo's original, as before, its arrows still", async (t) => {
+    const g = gathering({ candidates: 2, folder: [101, 102] });
+    g.order = [101, -1, 102, -2];
+    const ctx = await open(t, g);
+    await ctx.module("photo.js").openLibraryPhoto(101);
+    await ctx.settle(100);
+    click(ctx.window, ctx.document.getElementById("main-image"));
+    assert.match(ctx.zoomed(), /\/api\/photo-file\?id=101&v=/, "the original: no size");
+    ctx.key(ctx.document.body, "ArrowRight");
+    await ctx.settle(60);
+    assert.match(ctx.zoomed(), /id=101&/, "the arrows do not step under the open photo's zoom");
+    assert.equal(ctx.state.library.activeId, 101);
+    assert.equal(ctx.state.candidateLarge, null);
+    // F hearts the photo shown large, as before the zoom held the keys that move or decide.
+    ctx.server.first(/\/api\/collections\/favorite$/, { success: true, changed: 1, hearted: [101] });
+    ctx.key(ctx.document.body, "f");
+    await ctx.settle(60);
+    const hearts = ctx.server.calls.filter((call) => /\/api\/collections\/favorite$/.test(call.url));
+    assert.equal(hearts.length, 1, "F under the open photo's zoom hearts it");
+    assert.deepEqual(hearts[0].body.ids, [101]);
+    assert.match(ctx.zoomed(), /id=101&/, "and the zoom stays");
+    ctx.key(ctx.document.body, "Escape");
+    assert.equal(ctx.zoomed(), null);
   });
 
   test("a decide refused: the server's sentence said, the cards as the server holds them", async (t) => {

@@ -8,16 +8,21 @@
  * a finished gathering, shows as the server holds it), and the server's sentence is said on the status line. Showing, in the
  * filter strip above the photos, reopens the gathering showing one part (gathering-view.js; DECISIONS 2026-12-19).
  *
- * A candidate is no photo of the library (gathering-view.js isCandidate): opened, it is its own picture in a tab of its own
- * (/api/gather/picture, view full), or nothing once its gathering is finished and its file let go.
+ * A candidate is no photo of the library (gathering-view.js isCandidate): opened, it is its own picture (/api/gather/picture,
+ * view full; a video's clip playing over its poster, both the same route's) shown large in the library's zoom, the one the open photo's click shows (common/image-zoom.js;
+ * DECISIONS 2026-12-19, never a new tab). Its arrows step to the shown candidates either side in the view's order now, the
+ * folder's photos stepped over and nothing past either end; Escape or Close puts it away, as does leaving the view. Nothing
+ * of the library is asked of it (no faces, tags or details: the zoom shows a picture alone), and while it covers the window
+ * no key or press decides. Once its gathering is finished and its file let go it is not opened, and said so.
  */
 import { api } from './common/api.js';
+import { closeImageZoom, imageZoomOpen, onImageZoomChange, openImageZoom } from './common/image-zoom.js';
 import { decideCandidates } from './common/gather-decide.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { btnGatherShowing, gatherDecideRow, gatherShowingCurrent, gatherShowingMenu } from './elements.js';
-import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library-source.js';
+import { BATCH, loadLibraryIds, openableFrom, refetchCards, refreshHeldCards } from './library-source.js';
 import { isIdSelected, pinIdSelection } from './selected.js';
 import { candidatePicture, gatheringMade, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
@@ -100,25 +105,70 @@ export function decideByMark(photo) {
     if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, DECIDE_HOOKS);   // an imported card is settled
 }
 
-/** K, X or U: the row's verb, while it is offered. Whether the key was one of them. */
+/** K, X or U: the row's verb, while it is offered (a key under the zoom or a dialog is never heard: navigation.js). Whether the key
+ * was one of them. */
 export function decideByKey(key) {
     const status = KEYS[String(key).toLowerCase()];
     if (!status || offered('decide').offer !== ON) return false;
     return decideSelected(status);
 }
 
+/** The candidate `id` of the view `lib`, at `at` in its ids, shown large: its picture the zoom's source, its card's thumbnail
+ * behind it while it comes (a card not read yet: none); a video's clip (view full: what a browser plays) over its poster
+ * (view thumb), the poster alone while the clip is made (DECISIONS 2026-12-19, the owner's). */
+function showLarge(lib, id, at) {
+    const card = lib.cards.get(id);
+    const clip = lib.videos.has(id);
+    // `seen`: the ids as they were when it was shown, to find its neighbour when it is gone from them by the time an arrow is pressed.
+    state.candidateLarge = { lib, id, at, seen: lib.ids.slice() };
+    // A clip's poster and playable copy are made on first ask and answer 202 till then: it fails, and the zoom says why.
+    openImageZoom(api.image(candidatePicture(-id, clip ? 'thumb' : 'full')), {
+        preview: card && card.thumb ? api.image(card.thumb) : '', step: stepLarge,
+        clip: clip ? api.url(candidatePicture(-id, 'full')) : '',
+        unavailable: clip ? 'This clip is still being made ready to play; close this and open it again in a moment.' : '',
+    });
+}
+
+/** An arrow while a candidate is shown large: the shown candidate `delta` (1 or -1) from it in the view's order now; past
+ * either end it stays. One gone from the ids since (a decision answered took it out of the Show) is stepped from its place,
+ * the one now there being the next. */
+function stepLarge(delta) {
+    const open = state.candidateLarge;
+    if (!open || open.lib !== state.library) return;
+    const ids = open.lib.ids;
+    const now = ids.indexOf(open.id);
+    // The folder's photos are stepped over: the panel opens those (library-source.js openableFrom, the other way round).
+    let next = now !== -1 ? openableFrom(ids, now + delta, delta, isCandidate) : -1;
+    if (now === -1) {
+        // Gone from the ids (decided out of the Show, here or elsewhere): the first candidate past its place as it was shown
+        // that the ids still hold, walked in the order it was shown in.
+        const held = new Set(ids);
+        for (let at = open.at + delta; at >= 0 && at < open.seen.length; at += delta) {
+            if (held.has(open.seen[at]) && isCandidate(open.seen[at])) { next = ids.indexOf(open.seen[at]); break; }
+        }
+    }
+    if (next !== -1) showLarge(open.lib, ids[next], next);
+}
+
+/** A candidate shown large is put away when its view is left (Back, another view or Show opened): it stepped that view. */
+function largeFollowsView() {
+    const open = state.candidateLarge;
+    if (open && open.lib !== state.library) closeImageZoom();
+}
+
 /**
- * The view's `id` opened (Enter, a card's details, a step from the photo open), when it is a candidate: its picture in a tab
- * of its own, or said why there is none. Whether it was one (photo.js opens a library photo otherwise).
+ * The view's `id` opened (Enter, a card's details), when it is a candidate: shown large (showLarge), or said why it cannot
+ * be. Whether it was one (photo.js opens a library photo otherwise).
  */
 export function openCandidate(id) {
     if (!isCandidate(id)) return false;
-    const card = state.library && state.library.cards.get(id);
+    const lib = state.library;
+    const card = lib && lib.cards.get(id);
     if (!card || !card.thumb) {
         setStatus('error', 'This gathering is finished: its photos were let go, so they cannot be opened.', { transient: false });
         return true;
     }
-    window.open(api.url(candidatePicture(card.candidate)), '_blank', 'noopener');
+    showLarge(lib, id, lib.ids.indexOf(id));
     return true;
 }
 
@@ -159,6 +209,7 @@ const showing = radioMenu({ button: btnGatherShowing, menu: gatherShowingMenu, h
 /** Showing says what the gathering open shows, and closes if it was drawn for another view; a title and caption row of
  * another gathering closes. Called as the view changes (gathering-head.js showGathering). */
 export function showGatheringFilter() {
+    largeFollowsView();
     describeFollowsView();
     compareFollowsView();
     const lib = state.library;
@@ -173,6 +224,7 @@ export const compareStack = (stack) => openCompare(DECIDE_HOOKS, stack);
 
 export function wireGatheringDecide() {
     showing.wire();
+    onImageZoomChange(() => { if (!imageZoomOpen()) state.candidateLarge = null; });
     gatherDecideRow.addEventListener('click', (event) => {
         const button = event.target.closest('[data-decide]');
         if (button) decideSelected(button.dataset.decide);
