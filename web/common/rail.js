@@ -85,6 +85,15 @@ export function pageAddress(page, hash = '') {
     return (library ? '/' + encodeURIComponent(library) : '') + PAGE_PATHS[page] + hash;
 }
 
+/** What a page's own move of its address (a step of history, or the address replaced: no hashchange, no popstate) is said
+ * with: the rail's current entry follows it. */
+const ADDRESS_MOVED = 'tagpup:address-moved';
+
+/** Say the page moved its address itself (web/tagpup/history-entries.js: a view opened or closed in the page). */
+export function addressMoved() {
+    window.dispatchEvent(new Event(ADDRESS_MOVED));
+}
+
 /**
  * Show `hash` ('' for none) in the page's address without a step of history, and say so with a `hashchange`: the page's
  * own views (Today) and the rail's current entry follow it. A step of history would be the page's history of folders
@@ -185,13 +194,15 @@ export function wireRail(page, leave) {
         && Boolean(entry.hash || (entry.view || '') === kindShown())
         : page === 'status' && entry.path === '/activity/');
 
-    /** The address of `entry`: within the page, a view's hash over what the page shows; a kind of view not shown opened
-     * afresh (Gather's Name step; Browse from a gathering, the page with no view named). */
+    /** The address of `entry`: within the page, a view's hash over what the page shows; Browse keeps the view shown, but
+     * a gathering's (the page with no view named); Gather keeps only its Name step (a gathering with no value), else opens
+     * it afresh. */
     function addressOf(entry) {
         if (entry.path) return entry.path;
         const opens = entry.view ? `?view=${entry.view}` : '';
         if (!withinThePage(entry)) return pageAddress(entry.page, opens + entry.hash);
-        const keeps = entry.hash || (entry.view || '') === kindShown();
+        const kind = kindShown();
+        const keeps = entry.hash || (entry.view ? kind === entry.view && !new URLSearchParams(window.location.search).get('value') : !kind);
         return window.location.pathname + (keeps ? window.location.search : opens) + entry.hash;
     }
 
@@ -205,9 +216,10 @@ export function wireRail(page, leave) {
     }
 
     function choose(entry, link) {
-        if (isCurrent(entry)) return;
         const { pathname, search } = window.location;
-        if (withinThePage(entry) && addressOf(entry) === pathname + search + entry.hash) {
+        const here = addressOf(entry) === pathname + search + (entry.hash || '');
+        if (isCurrent(entry) && (entry.path || here)) return;   // shown already; Gather on an open gathering goes to its Name step
+        if (withinThePage(entry) && here) {
             // Another view of the workbench may leave edits behind: asked as a move to another page is.
             if (entry.page === 'workbench') leave(() => showHash(entry.hash), { page: entry.label });
             else showHash(entry.hash);
@@ -238,5 +250,6 @@ export function wireRail(page, leave) {
     window.addEventListener('hashchange', draw);
     // Back or Forward to an address that differs in more than its hash fires no hashchange in a browser, only popstate.
     window.addEventListener('popstate', draw);
+    window.addEventListener(ADDRESS_MOVED, draw);
     return nav;
 }

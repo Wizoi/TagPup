@@ -7,6 +7,8 @@
 // its address `#today`), while that place is still in the history: what the crumb "Back to On This Day" goes back to
 // (today-crumb.js); null when there is none, or its position is not known.
 // A place another load made, or one a folder's address replaced, has no position (null).
+// Each move of the address made here is said to the rail (addressMoved), whose current entry follows the view shown.
+import { addressMoved } from './common/rail.js';
 import { state } from './state.js';
 
 /**
@@ -26,6 +28,7 @@ export function pushEntry(entry, url) {
     window.history.pushState(pos === null ? entry : { ...entry, entryLoad: state.entries.load, entryPos: pos }, '', place);
     state.entries.at = pos;
     if (over) window.dispatchEvent(new HashChangeEvent('hashchange'));
+    addressMoved();
 }
 
 /**
@@ -36,6 +39,13 @@ export function replaceAddress(url) {
     const here = window.history.state;
     const kept = positionOf(here) !== null ? { entryLoad: here.entryLoad, entryPos: here.entryPos } : {};
     window.history.replaceState(kept, '', url);
+    addressMoved();
+}
+
+/** The address of the place the page is at replaced by a view's (`entry` the place's state): a view opened or closed in its place. */
+export function replaceView(url, entry = window.history.state) {
+    window.history.replaceState(entry, '', url);
+    addressMoved();
 }
 
 /** The position of a place in the history this load made, or null. */

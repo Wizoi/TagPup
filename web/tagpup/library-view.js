@@ -34,7 +34,7 @@ import {
 import { fetchKnownTagsAndPeople } from './tags.js';
 import { clearSelection } from './selected.js';
 import { forgetSelectionFaces } from './selection-faces.js';
-import { positionOf, pushEntry } from './history-entries.js';
+import { positionOf, pushEntry, replaceView } from './history-entries.js';
 import { scanHolds } from './cache.js';
 import {
     backArrived, backToView, bestEffortScroll, forgetViewLeft, leavePhotoPlace, onPhotoPlace, photoPlaceMoved, saveScroll,
@@ -213,14 +213,14 @@ function writeAddress(spec, mode, back = 0) {
         saveScroll();
         pushEntry(back > 0 ? { searchBack: back } : {}, url);
     } else {
-        window.history.replaceState(window.history.state, '', url);
+        replaceView(url);
     }
 }
 
 function clearAddress() {
     const url = new URL(window.location.href);
     for (const name of VIEW_PARAMS) url.searchParams.delete(name);
-    window.history.replaceState(window.history.state, '', url);
+    replaceView(url);
 }
 
 // ---- Opening and closing ---------------------------------------------------------------------
@@ -269,7 +269,7 @@ function stayAfterMove(from, to) {
         if (positionOf(here) !== null) Object.assign(kept, { entryLoad: here.entryLoad, entryPos: here.entryPos });
         const url = new URL(window.location.href);
         url.search = viewSearch(lib);
-        window.history.replaceState(kept, '', url);
+        replaceView(url, kept);
     }
     upper.searchFollows({ force: true });
 }

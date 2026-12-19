@@ -37,7 +37,9 @@ async function page(t, { library = "photo_index", search = `?view=folder&value=$
   ctx.server.first(LISTED, (url) => listed(url));
   ctx.el = (id) => ctx.document.getElementById(id);
   ctx.field = (label) => ctx.el("gather-name").querySelector(`[aria-label="${label}"]`);
-  ctx.lists = () => ctx.server.calls.filter((call) => LISTED.test(call.url.split("#")[0]));
+  ctx.lists = () =>ctx.server.calls.filter((call) => LISTED.test(call.url.split("#")[0]));
+  ctx.rail = (id) => ctx.document.querySelector(`.rail [data-rail="${id}"]`);
+  ctx.current = () => [...ctx.document.querySelectorAll('.rail [aria-current="page"]')].map((a) => a.dataset.rail);
   await ctx.settle(100);
   return ctx;
 }
@@ -48,8 +50,10 @@ describe("the ways in to Gather", () => {
     const before = ctx.window.history.length;
     const item = ctx.el("btn-gather-folder");
     assert.ok(!item.classList.contains("hidden") && !item.disabled, "a folder's view offers it");
+    assert.deepEqual(ctx.current(), ["browse"]);
     item.click();
     await ctx.settle(100);
+    assert.deepEqual(ctx.current(), ["gather"], "the rail follows the view opened in the page");
     assert.equal(ctx.lists().length, 1);
     assert.ok(ctx.lists()[0].url.startsWith(`/photo_index/api/gather?folder=${encodeURIComponent(FOLDER)}`), "asked of this library, for the folder");
     assert.equal(ctx.window.location.search, "?view=gathering&value=4", "the open one, not the finished one, in the step's place");
@@ -69,6 +73,8 @@ describe("the ways in to Gather", () => {
     assert.equal(ctx.field("From").value, "2026-11-27");
     assert.equal(ctx.field("To").value, "2026-11-28");
     assert.equal(ctx.el("gather-name").querySelector(".gather-name-open"), null, "no list of gatherings on a folder's step");
+    assert.deepEqual(ctx.current(), ["gather"], "Gather current on the Name step");
+    assert.equal(ctx.rail("gather").getAttribute("href"), ctx.window.location.pathname + ctx.window.location.search, "pressed here: nothing to open");
   });
 
   test("the folder's gatherings unreadable: said, and the step still offers the folder", async (t) => {
@@ -98,6 +104,12 @@ describe("the ways in to Gather", () => {
     await ctx.settle(100);
     assert.equal(ctx.window.location.search, "?view=gathering&value=3");
     assert.equal(ctx.state.library.order, "taken", "oldest first");
+    assert.deepEqual(ctx.current(), ["gather"], "a gathering open: Gather current");
+    assert.equal(gather.getAttribute("href"), "/photo_index/?view=gathering", "and pressed, it opens the Name step");
+    click(ctx.window, gather);
+    await ctx.settle(60);
+    assert.deepEqual([...ctx.document.querySelectorAll(".rail .going")].map((a) => a.dataset.rail), ["gather"],
+      "Gather pressed on an open gathering goes to its Name step");
   });
 
   test("switching library on the step opened for a folder: none of it goes; another library holding the folder answers its own", async (t) => {
