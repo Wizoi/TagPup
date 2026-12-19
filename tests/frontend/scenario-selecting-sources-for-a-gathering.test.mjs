@@ -204,6 +204,26 @@ describe("selecting a gathering's sources", () => {
     assert.ok(ctx.posts("/api/gather/fetch").every((call) => !("again" in call.body)), "no read nor round sends again");
   });
 
+  test("a connection to sign in again is said and the accounts read once again; a failed read is asked again on Select", async (t) => {
+    let refused = 0;
+    const ctx = await open(t, { held: gathering(3, {}, { added: [drive("waiting")] }) });
+    ctx.server.first("/api/connected", () => (refused++ === 0 ? answer(503, { success: false, error: "The accounts are not readable now." })
+      : { success: true, accounts: ACCOUNTS, said: null, can_return: true, no_address: "" }));
+    const refusal = "Google refused this account's sign-in: sign it in again under Connected accounts, then try again.";
+    ctx.server.first("/api/gather/google/session", () => answer(409, { success: false, error: refusal, sign_in_again: true }));
+    const connected = ctx.asked("/api/connected").length;
+    click(ctx.window, ctx.button("google", "Look in Google Photos"));
+    await ctx.settle(100);
+    assert.equal(ctx.said(), `${refusal} Sign the account in again in Settings, Connected accounts.`);
+    assert.ok(ctx.windows[0].closed, "the window opened for the press closed again");
+    assert.equal(ctx.asked("/api/connected").length, connected + 1, "the accounts read once again, not once a draw");
+    assert.match(ctx.card("onedrive").textContent, /The accounts are not readable now\./);
+    click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
+    await ctx.settle(100);
+    assert.equal(ctx.asked("/api/connected").length, connected + 2, "Select asks a failed read again");
+    assert.ok(ctx.button("onedrive", "Bring in 46"), "the accounts read: the card usable again");
+  });
+
   test("the first candidates landing under the owner on Select leave the step on Select until Next", async (t) => {
     const ctx = await open(t, { held: gathering(3, {}, { added: [drive("waiting")] }) });
     assert.ok(ctx.selectShown());

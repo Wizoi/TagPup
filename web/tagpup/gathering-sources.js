@@ -64,13 +64,18 @@ export function pressOnce(id, key, work) {
     });
 }
 
-/** Read the connected accounts once for the page (a refusal kept as `problem`), and draw the step after. */
+/** Read the connected accounts (a refusal kept as `problem`), one read at a time, and draw the step after. */
 export function readAccounts() {
     const sel = state.gatherSelect;
+    if (sel.reading) return Promise.resolve();
+    sel.reading = true;
     sel.accounts = null;
     return sourcesAsk('/api/connected').then(({ accounts }) => { sel.accounts = accounts; },
         (err) => { sel.accounts = { problem: failureSaid(err, 'The connected accounts could not be read.') }; })
-        .then(() => upper.drawSelect());
+        .then(() => {
+            sel.reading = false;
+            upper.drawSelect();
+        });
 }
 
 /** A button of a card. */

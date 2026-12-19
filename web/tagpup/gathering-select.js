@@ -81,17 +81,17 @@ export function drawSelect() {
     readWhileFetched(g);
     gatherSelect.classList.toggle('hidden', step !== 'select');
     if (step !== 'select') return;
-    if (sel.accounts === null && !sel.reading) {
-        sel.reading = true;
-        readAccounts().finally(() => { sel.reading = false; });
-    }
+    if (sel.accounts === null) readAccounts();
     replaceContent(gatherSelectCards, googleCard(g), driveCard(g), dropCard(g));
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
-/** The owner's step: Select (+ Add more, the strip's Select) or Approve (the strip's, Next). */
+/** The owner's step: Select (+ Add more, the strip's Select; the accounts asked again after a failed read) or Approve
+ * (the strip's, Next). */
 function stepTo(step) {
-    state.gatherSelect.step = step;
+    const sel = state.gatherSelect;
+    sel.step = step;
+    if (step === 'select' && sel.accounts && sel.accounts.problem) sel.accounts = null;
     drawSelect();
 }
 
