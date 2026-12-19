@@ -73,3 +73,37 @@ Decision for S6: DECISIONS 2026-12-18, "GATHER: A GUEST MAY BEGIN NEW UPLOADS AF
 
 The phone's review (mobile-review.js, `/api/gather/candidates`) stays as it is this round and moves onto the
 `gathering` kind later (owner, 2026-12-18: "2 - later"); V4 keeps `/api/gather/candidates` as the phone's.
+
+## Owner sweep 1 (2026-12-19)
+
+The owner tried the installed page (340af2f09) and sent a first sweep; findings recorded 2026-12-19 (owner sweep 1
+rows). Live count (read-only, 2026-12-19): 4 gatherings (3 and 4 open, 1 and 2 finished); source rows 7 (Google 3, all
+one account; OneDrive 4 by date + 1 folder, all one account); connected accounts 2 (one Microsoft, one Google). No gather
+upgrade for W1-W3. Units, each one concern under the branch budget:
+
+- **W1a (Views)**: the size toggle relayouts the grid in every library view (grid.js's relayout no longer waits on a
+  disk folder's shown photos). Scenario: L -> M -> S -> L, the card height follows each. ~60.
+- **W1b (Views)**: the gathering view's layout: no navigator; one header on the Name step, no select-all box there, no
+  refresh of a library view it does not have; To anchored to From (one date pair for the Name step and Change dates);
+  the filter strip above the photos with one titled dropdown and the fetch's status line; the strip's count said as the
+  shown ones, a candidate set aside outside the dates named. Scenario V65. ~400.
+- **W2 (Files, Views)**: a new folder's Inside lists only folders holding no photos directly; `photos.folder_to_make`
+  refuses a gallery parent. ~60.
+- **W3a (Integration, Files)**: an item a fetch skips names its holder: `gather_duplicates.seen` returns the gathering
+  holding it, the source's line says "held by the open gathering N" (one line builder for Google and OneDrive), and
+  `gather_fetch.count` does not offer held items as new. ~250.
+- **W3b (Views, Integration)**: one Google Photos card per connected Google account, naming it; connect another account
+  from the Select step. ~400. Built after the main session's answer on the source design.
+- **W4 (Integration, Views)**: a OneDrive source is an account and a folder chosen once at add; the card's one verb scans
+  and brings in the new photos. ~600. Built after the main session's answer on where the locked folder is stored.
+
+Decision for W1a: the owner's words, 2026-12-19: "when i went from L to M to S and then back, the L sizing seemed to lock
+and it looked off".
+Decision for W1b: DECISIONS 2026-12-19, "THE GATHERING VIEW HAS NO NAVIGATOR" and "A GATHERING'S FILTER IS ONE TITLED
+DROPDOWN IN A STRIP ABOVE THE PHOTOS"; the owner's words, 2026-12-19: "There is a doubling of the header, New gathering
+in there twice with a random checkbox" and "When setting the start date, anchor the end date to begin after the start date".
+Decision for W2: DECISIONS 2026-12-19, "A NEW FOLDER IS MADE ONLY INSIDE A FOLDER THAT HOLDS NO PHOTOS DIRECTLY".
+Decision for W3a: the owner's words, 2026-12-19: "selecting images did not bring them back when i clicked ok. it says it
+did, but it did not show anything"; the rule it shows is DECISIONS 2026-12-18 (a fetch skips what an open gathering holds).
+Decision for W3b: DECISIONS 2026-12-19, "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT".
+Decision for W4: DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER, LOCKED WHEN IT IS ADDED, WITH ONE ACTION".
