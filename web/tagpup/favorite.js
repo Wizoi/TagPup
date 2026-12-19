@@ -1,8 +1,8 @@
 /**
  * Favorites on the desktop (docs/plans/favorites.md, cut 2): a heart puts a photo in the person's own Favorites
  * collection, made by the first heart, and takes it out again. Shown on the open photo (its head's heart), on a grid card
- * (always when hearted, on hover when not), by the key F (the open photo, else the card the keys are on), and for a
- * selection in the panel's Collections (collections-add.js, Favorite and Unfavorite).
+ * (always when hearted, on hover when not), and by the key F (the open photo, else the card the keys are on); a
+ * selection's is a row of the one checklist (collections-calls.js collectionsAsked, the panel's Add to collections).
  *
  * What is hearted is the server's: GET /api/collections/favorites for the cards a draw built that the page does not know
  * yet (ASKABLE at a time, asked again until none is left), POST /api/collections/favorite for a heart, its reply's
@@ -18,9 +18,6 @@ import { state } from './state.js';
 import { setStatus } from './status.js';
 
 const byId = (id) => document.getElementById(id);
-
-/** What `heart` answers when a write for one of the photos is out already: nothing sent. */
-export const BUSY = 'busy';
 
 /** Forget what is known, to be read again: something on the Collections page or its panel changed. */
 export function forgetHearts() {
@@ -116,26 +113,41 @@ export function paintPhotoHeart(id) {
 }
 
 /**
- * Heart `ids` (`on`) or not, and say what the server did (unless `quiet`): its reply `{changed, hearted}`, BUSY when a
- * write for one of them is out already (nothing sent), or null when it failed (said). The Collections panel's list is read
- * again after (its `listedIn`).
+ * The page's one write of hearts: `ids` hearted (`on`) or not, one write per photo at a time, the reply's `hearted`
+ * drawn. Resolves the server's reply `{changed, hearted}`; rejects, nothing sent, when a write for one of them is out
+ * already (`busy`, its sentence said), or with the server's sentence. The Collections panel's list is read again after
+ * (its `listedIn`). The heart's and the checklist's Favorites row (collections-add.js askCollections) both write here.
  */
-export function heart(ids, on, { quiet = false } = {}) {
+export function heartWrite(ids, on) {
     const kept = state.favorites;
-    if (!ids.length) return Promise.resolve(null);
-    if (ids.some(id => kept.writing.has(id))) return Promise.resolve(BUSY);
+    if (ids.some(id => kept.writing.has(id))) {
+        return Promise.reject(Object.assign(new Error('A heart of one of these is still being saved: try again in a moment.'), { said: true, busy: true }));
+    }
     kept.writes += 1;
     ids.forEach(id => { kept.writing.add(id); kept.lastWrite.set(id, kept.writes); });
     state.collections.listedIn = null;
     return sendCollections('favorite', { ids, on }).then((reply) => {
         ids.forEach(id => kept.writing.delete(id));
         learn(ids, reply.hearted, Infinity);
-        if (!quiet) setStatus('ready', favoriteSaid(reply, on, ids.length));
         return reply;
     }, (err) => {
         ids.forEach(id => kept.writing.delete(id));
-        setStatus('error', failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
-            : 'Not removed from Favorites: the server did not answer.'), { transient: false });
+        throw err;
+    });
+}
+
+/** A heart pressed: `ids` written (heartWrite) and what the server did said; null when one of them is being written
+ * already (nothing sent, nothing said) or when it failed (said). */
+export function heart(ids, on) {
+    if (!ids.length) return Promise.resolve(null);
+    return heartWrite(ids, on).then((reply) => {
+        setStatus('ready', favoriteSaid(reply, on));
+        return reply;
+    }, (err) => {
+        if (!err.busy) {
+            setStatus('error', failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
+                : 'Not removed from Favorites: the server did not answer.'), { transient: false });
+        }
         return null;
     });
 }

@@ -2,8 +2,9 @@
  * Owner scenario (V45): a person hearts photos into their own Favorites on the desktop (docs/plans/favorites.md, cut 2;
  * web/tagpup/favorite.js). The cards a draw built are asked once which are hearted, and a hearted card shows its heart;
  * a card's heart hearts it, the server's `hearted` drawn and its count said; rapid clicks on one heart send one write; F
- * hearts the open photo and its head's heart follows; the panel's Favorite and Unfavorite send the selection at once and
- * say the server's count; deleting Favorites on the Collections page says everything in it is no longer a favorite.
+ * hearts the open photo and its head's heart follows; beside it, Add to collections asks the photo as the one checklist
+ * (a selection's is the panel's: scenario-keeping-collections.test.mjs, Favorites a row of it); deleting Favorites on the
+ * Collections page says everything in it is no longer a favorite.
  * Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
@@ -78,27 +79,6 @@ describe("Favorites, the desktop's heart", () => {
     assert.equal(ctx.status(), "Still in Favorites: a folder in Favorites holds it.", "it said 'Not in Favorites.' beside a filled heart");
   });
 
-  test("an Add to... reads the hearts again; Favorite for a selection with a heart's write out says so", async (t) => {
-    const ctx = await view(t, { hold: true });
-    ctx.server.first("/api/collections/add", { added: 2 });
-    const reads = () => ctx.server.urls().filter((u) => FAVORITES.test(u)).length;
-    const before = reads();
-    ctx.dialogs.answer = (question) => (question.title === "Add to a collection" ? "1" : true);
-    ctx.server.first(/\/api\/collections(\?|$)/, { shared: [], collections: [{ id: 1, name: "Favorites", holding: 0, favorites: true }] });
-    for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
-    await ctx.settle(400);
-    ctx.document.getElementById("btn-collections-add").click();
-    await ctx.settle(400);
-    assert.ok(reads() > before, "photos added to Favorites through Add to... kept empty hearts until a reload");
-    click(ctx.window, ctx.heartOf(12));
-    await ctx.settle(60);
-    ctx.document.getElementById("btn-favorite-selection").click();
-    await ctx.settle(400);
-    assert.equal(ctx.writes().length, 1, "the card's heart alone");
-    assert.equal(ctx.document.getElementById("selection-collections-said").textContent,
-      "A heart of one of these is still being saved: try again in a moment.", "it did nothing and said nothing");
-  });
-
   test("rapid clicks on one heart send one write", async (t) => {
     const ctx = await view(t, { hold: true });
     for (let n = 0; n < 4; n++) click(ctx.window, ctx.heartOf(12));
@@ -126,7 +106,7 @@ describe("Favorites, the desktop's heart", () => {
     assert.equal(button.getAttribute("aria-pressed"), "false");
   });
 
-  test("beside the open photo's heart: Add to collection, a checklist once however fast the clicks, and the photo's own menu", async (t) => {
+  test("beside the open photo's heart: Add to collections, a checklist once however fast the clicks, and the photo's own menu", async (t) => {
     const ctx = await view(t);
     ctx.server.first(/\/api\/collections\?photos=/, { collections: [{ id: 4, name: "Holiday card", holding: 0, in_folders: 0 },
       { id: 5, name: "Lake", holding: 1, in_folders: 0 }], shared: [] });
@@ -140,12 +120,13 @@ describe("Favorites, the desktop's heart", () => {
     await ctx.module("photo.js").openLibraryPhoto(12);
     await ctx.settle(60);
     const add = ctx.document.getElementById("btn-photo-collect");
-    assert.equal(add.hidden, false, "a photo of the library offers Add to collection");
+    assert.equal(add.hidden, false, "a photo of the library offers Add to collections");
     click(ctx.window, add);
     click(ctx.window, add);
     await ctx.settle(60);
     assert.equal(asked.asked.length, 1, "two clicks asked twice");
-    assert.deepEqual(asked.asked[0].checks, [["4", "Holiday card", false, false], ["5", "Lake", true, false]]);
+    assert.deepEqual(asked.asked[0].checks, [["favorites", "Favorites", false, false], ["4", "Holiday card", false, false],
+      ["5", "Lake", true, false]], "Favorites offered before its first heart");
     assert.deepEqual(ctx.server.calls.filter((call) => /\/api\/collections\/(add|remove)/.test(call.url)).map((call) => call.body),
       [{ id: 4, photos: [12] }, { id: 5, photos: [12] }]);
     assert.equal(ctx.status(), "Added to Holiday card. Removed from Lake.");
@@ -157,21 +138,5 @@ describe("Favorites, the desktop's heart", () => {
     assert.equal(download.textContent, "Download original");
     assert.match(download.getAttribute("href"), /\/api\/photo-file\?id=12&v=/);
     asked.stop();
-  });
-
-  test("the panel's Favorite and Unfavorite send the selection at once and say the server's count", async (t) => {
-    const ctx = await view(t);
-    for (const id of [12, 13, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
-    await ctx.settle(400);
-    ctx.document.getElementById("btn-favorite-selection").click();
-    await ctx.settle(400);
-    assert.deepEqual(ctx.writes(), [{ ids: [12, 13, 14], on: true }]);
-    assert.equal(ctx.document.getElementById("selection-collections-said").textContent, "Added 2 to Favorites.",
-      "the server's count, not the 3 sent");
-    assert.ok([12, 13, 14].every((id) => ctx.heartOf(id).classList.contains("hearted")));
-    ctx.document.getElementById("btn-unfavorite-selection").click();
-    await ctx.settle(400);
-    assert.deepEqual(ctx.writes().at(-1), { ids: [12, 13, 14], on: false });
-    assert.equal(ctx.document.getElementById("selection-collections-said").textContent, "Removed 3 from Favorites.");
   });
 });

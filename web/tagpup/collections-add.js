@@ -2,15 +2,14 @@
  * The panel's Collections (docs/plans/collections.md, cut 2), a library view's (a folder from the disk has no ids): which
  * of the person's collections hold the selection (GET /api/collections?photos=, the light read of names and holding, up
  * to ASKABLE photos; for more, or a selection refused, or none, how many there are or why, never that none holds it; with
- * nothing selected not asked again once the list is known), and Add to... or New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
- * drawn; a button is held while its question or write is out (holdWhileAsked), so rapid clicks send one write.
+ * nothing selected not asked again once the list is known), beside the one icon (Collections with a +; DECISIONS
+ * 2026-12-18) that asks the selection's ids as collections-calls.js's checklist, Favorites one of its rows: what the
+ * writes changed said on the panel's line, the server's counts. Read again once the clicks settle (selection.js), the last
+ * ask's reply drawn; the icon is held while its question or writes are out (holdWhileAsked), so rapid clicks ask once.
  *
  * And a folder's Actions menu's Add this folder to a collection (docs/plans/collections.md, cut 3; offered by verbs.js's
  * table on a folder the library holds): `{folder}` sent to the one picked or a new one, the server's count said on the
  * status line.
- *
- * And the selection's Favorite and Unfavorite (docs/plans/favorites.md, cut 2): the ids at once through favorite.js, the
- * server's count said on the panel's line.
  */
 import { failureSaid, libraryIn } from './common/api.js';
 import { askNewest } from './common/newest-ask.js';
@@ -23,8 +22,8 @@ import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
 import { publishAsAlbum } from './album-editor.js';
 import { baseName, folderOf } from './common/paths.js';
-import { BUSY, heart } from './favorite.js';
-import { ASKABLE, addAsked, addable, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
+import { heartWrite } from './favorite.js';
+import { ASKABLE, addAsked, addable, checklistSaid, collectionsAsked, folderAddedSaid, listPath, readCollections, sendCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;
@@ -48,7 +47,6 @@ function selectedIds() {
  * how many collections there are (nothing selected, or more than ASKABLE). */
 function draw(collections, { ids, sentence }, library) {
     Object.assign(state.collections, { listed: collections, listedIn: library });
-    byId('btn-collections-add').hidden = !collections.length;
     if (sentence) return say(sentence);
     if (!ids.length || ids.length > ASKABLE) return say(`${collections.length.toLocaleString()} collection${collections.length === 1 ? '' : 's'}.`);
     const holding = collections.filter(kept => kept.holding > 0);
@@ -79,30 +77,34 @@ export function paintCollections() {
     } else state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
 }
 
-/** Add `body` to `kept`, and say how many it added: the server's count, not the ones sent. */
-function addTo(kept, body) {
-    if (!kept) return null;
-    return changeCollections('add', { id: kept.id, ...body })
-        .then(reply => ask().then(() => say(addedSaid(reply.added, kept.name))), err => say(failureSaid(err, 'Nothing was added: the server did not answer.'), true));
+/** A checklist's write: the panel's list forgotten, read again when next shown. The hearts are not read again: only
+ * Favorites holds them, and its row writes through the heart writer, which draws its reply. */
+function sendHere(verb, body) {
+    state.collections.listedIn = null;
+    return sendCollections(verb, body);
 }
 
-function addSelection(choose) {
+/** The desktop's one checklist of photos `ids` (the open photo's and the panel's), Favorites through the heart writer
+ * (favorite.js heartWrite: one write a photo at a time). */
+export const askCollections = (ids, stillHere) => collectionsAsked(ids, { title: 'Collections', send: sendHere, favorite: heartWrite, stillHere });
+
+/**
+ * The selection asked as the checklist, and what its writes changed said on the panel's line once the panel is read
+ * again: the server's counts; a write failing part way says those done and the server's sentence. Another view opened
+ * before the list came: nothing asked; once it was asked, what the writes changed said on the status line instead.
+ */
+function collectSelection() {
     const { ids, sentence } = selectedIds();
     if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
-    return choose(ids.length).then(kept => addTo(kept, { photos: ids }));
+    const view = state.library;
+    const stillHere = () => state.library === view;
+    const tell = (text, problem) => (stillHere() ? ask().then(() => say(text, problem))
+        : setStatus(problem ? 'error' : 'ready', text, problem ? { transient: false } : undefined));
+    return askCollections(ids, stillHere)
+        .then(done => done && tell(checklistSaid(done, ids.length), false),
+            err => tell([err.done && err.done.length ? checklistSaid(err.done, ids.length) : '',
+                failureSaid(err, 'Not saved: the server did not answer.')].filter(Boolean).join(' '), true));
 }
-
-/** The selection hearted (`on`) or not, at once, and the panel's line read again: the server's count. */
-function favoriteSelection(on) {
-    const { ids, sentence } = selectedIds();
-    if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
-    return heart(ids, on, { quiet: true }).then(reply => (reply === BUSY
-        ? say('A heart of one of these is still being saved: try again in a moment.', true)
-        : reply && ask().then(() => say(favoriteSaid(reply, on, ids.length)))));
-}
-
-const madeHere = () => newCollection(changeCollections)
-    .catch(err => { say(failureSaid(err, 'The collection could not be made.'), true); return null; });
 
 /** The folder open, with its subfolders, added to a collection picked or made: the server's count on the status line. */
 function addFolder() {
@@ -146,10 +148,7 @@ function publishFolder() {
 
 export function wireCollectionsPanel() {
     const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
-    held('btn-collections-add', () => addSelection((asked) => chooseCollection(state.collections.listed, 'Add to a collection', { asked })));
-    held('btn-collections-new', () => addSelection(madeHere));
-    held('btn-favorite-selection', () => favoriteSelection(true));
-    held('btn-unfavorite-selection', () => favoriteSelection(false));
+    held('btn-collections-collect', collectSelection);
     btnCollectFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addFolder));
     btnPublishFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, publishFolder));
 }
