@@ -7,9 +7,14 @@
  * pressed lists only the photos holding it, folders' too, and Show all lists it all again; Show more pressed while a
  * narrowing is out adds nothing of the list it replaces, and a narrowing whose read fails leaves the page narrowed as drawn. A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
- * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
- * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
- * panel asks the light read (names and holding), and with nothing selected asks nothing once the list is known. A
+ * hold the selection beside its one icon (Collections with a +, the open photo's too), which asks the selection as one
+ * checklist: ticked where a collection holds them all, part-ticked where some (left alone unless changed), Favorites a row
+ * even before its first heart; a tick adds them all, an untick takes them all out (a selection of 30, 12 in Favorites:
+ * all 12 out), the server's counts said; a write refused part way says those done; another folder opened while the list
+ * is read asks nothing; rapid clicks ask once; New collection inside adds them. A selection it does not ask about (over
+ * 200, or refused: over 5,000) is told the collections' count or why, never that none holds it, and over 200 its
+ * checklist starts part-ticked, as not known; the panel asks the light read (names and holding), and with nothing
+ * selected asks nothing once the list is known. A
  * folder's Actions menu adds the folder (cut 3): to one picked or a new one, the server's count said, rapid clicks one
  * write; a keyword's view does not offer it. Its slideshow reads the next photos' copies ahead, one after another, at the
  * device's size, so a step shows the large copy at once; playing waits for the next copy; the halves of the screen step
@@ -387,29 +392,212 @@ describe("Collections, a photo's own menu", () => {
   });
 });
 
-describe("Collections, adding from the panel", () => {
+describe("Collections, the panel's one checklist on a selection", () => {
   afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
 
-  async function view(t, answerWith, { ids, selectAll = false } = {}) {
+  const HARBOUR_AND_KITE = [{ id: 1, name: "Harbour summer", photos: [12] }, { id: 2, name: "Kite days", photos: [] }];
+
+  /**
+   * The person's collections kept by the fake server as the service keeps them: each `{id, name, photos, folders,
+   * favorites}` (`folders` the photos it holds under a folder item). The light read counts `holding` and `in_folders` of
+   * the photos asked; add, remove and favorite change them and answer the server's counts (a photo under a folder item
+   * stays when taken out as a photo); favorite makes Favorites on its first heart.
+   */
+  function keepCollections(ctx, given) {
+    const all = given.map((kept) => ({ ...kept, photos: new Set(kept.photos || []), folders: new Set(kept.folders || []) }));
+    const has = (kept, id) => kept.photos.has(id) || kept.folders.has(id);
+    const change = (kept, ids, on) => {
+      const before = kept.photos.size;
+      ids.forEach((id) => (on ? kept.photos.add(id) : kept.photos.delete(id)));
+      return Math.abs(kept.photos.size - before);
+    };
+    const favorites = () => all.find((kept) => kept.favorites);
+    ctx.server.first(LIST, (url) => {
+      const photos = (asked(url, "photos") || "").split(",").filter(Boolean).map(Number);
+      return { shared: [], collections: all.map((kept) => ({ id: kept.id, name: kept.name, favorites: Boolean(kept.favorites),
+        holding: photos.filter((id) => has(kept, id)).length, in_folders: photos.filter((id) => kept.folders.has(id)).length })) };
+    });
+    ctx.server.first("/api/collections/add", (url, body) => ({ added: change(all.find((kept) => kept.id === body.id), body.photos, true) }));
+    ctx.server.first("/api/collections/remove", (url, body) => ({ removed: change(all.find((kept) => kept.id === body.id), body.photos, false) }));
+    ctx.server.first("/api/collections/create", (url, body) => {
+      all.push({ id: 3, name: body.name, photos: new Set(), folders: new Set() });
+      return { id: 3, name: body.name, changed: 1 };
+    });
+    ctx.server.first("/api/collections/favorite", (url, body) => {
+      if (!favorites()) all.unshift({ id: 9, name: "Favorites", favorites: true, photos: new Set(), folders: new Set() });
+      const changed = change(favorites(), body.ids, body.on);
+      return { changed, hearted: body.ids.filter((id) => has(favorites(), id)) };
+    });
+    // After the write's, so that it is tried first: "/api/collections/favorite" is in the read's address too.
+    ctx.server.first(/\/api\/collections\/favorites\?/, (url) => ({ hearted: asked(url, "ids").split(",").map(Number)
+      .filter((id) => favorites() && has(favorites(), id)) }));
+    return all;
+  }
+
+  async function view(t, answerWith, { ids, selectAll = false, select = [12, 14], collections = HARBOUR_AND_KITE } = {}) {
     const ctx = await loadViewPage(t, { search: "?view=all", ...(ids ? { ids } : {}) });
-    ctx.server.first("/api/collections/add", () => ({ added: 1 }));   // not the 2 sent: the page says the server's count
-    ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
-    ctx.server.first(LIST, (url) => ({ shared: [], collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
-    ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
+    keepCollections(ctx, collections);
+    ctx.writes = () => ctx.server.calls.filter((call) => call.method === "POST" && /\/api\/collections\/(add|remove|favorite)$/.test(call.url))
+      .map((call) => [call.url.split("/").pop(), call.body]);
     ctx.said = () => ctx.document.getElementById("selection-collections-said").textContent;
+    ctx.icon = ctx.document.getElementById("btn-collections-collect");
     ctx.dialogs.answer = answerWith;
+    ctx.module("favorite.js").forgetHearts();   // the hearts drawn before the test's collections: read again from them
     if (selectAll) ctx.document.getElementById("select-all-thumbnails").click();
-    else for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    else for (const id of select) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
     await ctx.settle(400);
     return ctx;
   }
   const many = (count) => Array.from({ length: count }, (_, i) => i + 1);
   const lists = (ctx) => ctx.server.urls().filter((u) => LIST.test(u));
+  /** The checklist open: each box [value, name, "all" | "some" | "none", held, note]. */
+  const boxes = (ctx) => [...ctx.document.querySelectorAll(".collection-checklist input[type=checkbox]")].map((box) => {
+    const row = box.closest("label");
+    return [box.value, row.querySelector("span").textContent, box.indeterminate ? "some" : box.checked ? "all" : "none",
+      box.disabled, row.querySelector(".collection-checklist-note")?.textContent ?? ""];
+  });
+  const checklists = (ctx) => ctx.dialogs.asked.filter((q) => q.title === "Collections");
 
-  test("a selection of more than 200 is told how many collections there are, not that none holds it", async (t) => {
-    const ctx = await view(t, () => true, { ids: many(300), selectAll: true });
+  test("one icon, Collections with a +, is the panel's only control and the open photo's Add to collections", async (t) => {
+    const ctx = await view(t, () => null);
+    for (const button of [ctx.icon, ctx.document.getElementById("btn-photo-collect")]) {
+      assert.equal(button.querySelector("use").getAttribute("href"), "common/icons/icons.svg#collection-add");
+      assert.equal(button.getAttribute("aria-label"), "Add to collections");
+      assert.equal(button.textContent.trim(), "", "an icon, not words");
+    }
+    assert.deepEqual([...ctx.document.querySelectorAll("#selection-collections button")].map((b) => b.id), ["btn-collections-collect"]);
+    assert.equal(ctx.said(), "In Harbour summer (1).", "the panel says which hold the selection, beside the icon");
+  });
+
+  test("a selection of 30, 12 in Favorites: unticked, all 12 out, the server's count said, the hearts read again", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      ctx.opened = boxes(ctx);
+      question.tick("9");   // part-ticked: a click ticks it ...
+      question.tick("9");   // ... and the next unticks it
+      return "save";
+    }, { ids: many(30), selectAll: true, collections: [{ id: 9, name: "Favorites", favorites: true, photos: many(12) },
+      { id: 1, name: "Harbour summer", photos: many(30) }, { id: 2, name: "Kite days", photos: [] }] });
+    const heartOf = (id) => ctx.cardById(id).querySelector(".thumbnail-heart");
+    assert.ok(heartOf(3).classList.contains("hearted"));
+    assert.equal(ctx.said(), "In Favorites (12), Harbour summer.");
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.opened, [["9", "Favorites", "some", false, ""], ["1", "Harbour summer", "all", false, ""],
+      ["2", "Kite days", "none", false, ""]]);
+    assert.deepEqual(ctx.writes(), [["favorite", { ids: many(30), on: false }]], "one write, Favorites alone");
+    assert.equal(ctx.said(), "Removed 12 from Favorites.", "the server's count, not the 30 sent");
+    assert.ok(!heartOf(3).classList.contains("hearted"), "the hearts kept what they were before the write");
+  });
+
+  test("a part-ticked row left alone changes nothing; a ticked one unticked takes them all out, an unticked one ticked adds them all", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      for (let n = 0; n < 3; n++) question.tick("1");   // part, all, none, and part again: left as it was
+      question.tick("9");
+      question.tick("2");
+      return "save";
+    }, { collections: [{ id: 9, name: "Favorites", favorites: true, photos: [12, 14] }, { id: 1, name: "Harbour summer", photos: [12] },
+      { id: 2, name: "Kite days", photos: [] }] });
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes(), [["favorite", { ids: [12, 14], on: false }], ["add", { id: 2, photos: [12, 14] }]]);
+    assert.equal(ctx.said(), "Removed 2 from Favorites. Added 2 to Kite days.");
+  });
+
+  test("Favorites is a row before the first heart made it, and its tick makes it", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      ctx.opened = boxes(ctx);
+      question.tick("favorites");
+      return "save";
+    });
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.opened.map(([value, name, held]) => [value, name, held]),
+      [["favorites", "Favorites", "none"], ["1", "Harbour summer", "some"], ["2", "Kite days", "none"]]);
+    assert.deepEqual(ctx.writes(), [["favorite", { ids: [12, 14], on: true }]]);
+    assert.equal(ctx.said(), "Added 2 to Favorites.");
+    assert.ok(ctx.cardById(14).querySelector(".thumbnail-heart").classList.contains("hearted"));
+  });
+
+  test("a write refused part way says the writes done and the server's sentence", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      question.tick("1");
+      question.tick("1");
+      question.tick("2");
+      return "save";
+    });
+    ctx.server.first("/api/collections/add", () => answer(400, { error: "Kite days is full." }));
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes(), [["remove", { id: 1, photos: [12, 14] }], ["add", { id: 2, photos: [12, 14] }]]);
+    assert.equal(ctx.said(), "Removed 1 from Harbour summer. Kite days is full.");
+    assert.ok(ctx.document.getElementById("selection-collections-said").classList.contains("problem"));
+  });
+
+  test("one holding them all through a folder is ticked and held; one holding some that way says how many stay", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      ctx.opened = boxes(ctx);
+      question.tick("2");
+      return "save";
+    }, { collections: [{ id: 1, name: "Harbour summer", folders: [12, 14] }, { id: 2, name: "Kite days", photos: [14], folders: [12] }] });
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.opened.slice(1), [["1", "Harbour summer", "all", true, "through a folder"],
+      ["2", "Kite days", "all", false, "1 through a folder"]]);
+    assert.deepEqual(ctx.writes(), [["remove", { id: 2, photos: [12, 14] }]]);
+    assert.equal(ctx.said(), "Removed 1 from Kite days. 1 stay, through a folder in Kite days.");
+  });
+
+  test("rapid clicks on the icon ask once; New collection inside makes one, ticked, and Save adds the selection", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.kind === "name") return "Lantern walk";
+      if (question.title !== "Collections") return true;
+      return question.checks.length === 3 ? "new" : "save";
+    });
+    for (let n = 0; n < 4; n++) click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.equal(checklists(ctx).length, 2, "asked once, and again after New collection");
+    assert.deepEqual(checklists(ctx)[1].checks.at(-1), ["3", "Lantern walk", true, false]);
+    assert.deepEqual(ctx.server.calls.filter((call) => call.url.includes("/api/collections/create")).map((call) => call.body), [{ name: "Lantern walk" }]);
+    assert.deepEqual(ctx.writes(), [["add", { id: 3, photos: [12, 14] }]]);
+    assert.equal(ctx.said(), "Added 2 to Lantern walk.");
+  });
+
+  test("another folder opened while the list is read: nothing asked, nothing written", async (t) => {
+    const releases = [];
+    const ctx = await view(t, (question) => (question.title === "Collections" ? "save" : true));
+    const listed = { shared: [], collections: [{ id: 1, name: "Harbour summer", holding: 2, in_folders: 0 }] };
+    ctx.server.first(LIST, () => new Promise((resolve) => releases.push(() => resolve(listed))));
+    click(ctx.window, ctx.icon);
+    await ctx.settle(60);
+    await ctx.module("library-view.js").openLibraryView({ kind: "folder", value: "D:\\Pictures\\Regatta", recursive: true });
+    await ctx.settle(60);
+    assert.ok(releases.length >= 1, "the checklist's list was not asked");
+    releases.forEach((release) => release());
+    await ctx.settle(400);
+    assert.equal(checklists(ctx).length, 0, "the checklist of the view left was asked");
+    assert.deepEqual(ctx.writes(), []);
+  });
+
+  test("a selection of more than 200 is asked as not known: every row part-ticked, a tick adds them all", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      ctx.opened = boxes(ctx);
+      question.tick("2");
+      return "save";
+    }, { ids: many(300), selectAll: true });
     assert.equal(ctx.said(), "2 collections.");
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
     assert.ok(lists(ctx).every((u) => !/photos=\d/.test(u)), "300 ids asked about: " + lists(ctx).at(-1));
+    assert.deepEqual(ctx.opened.map(([value, , held]) => [value, held]), [["favorites", "none"], ["1", "some"], ["2", "some"]]);
+    assert.match(checklists(ctx)[0].text, /^Which collections hold these 300 photos is not known/);
+    assert.deepEqual(ctx.writes(), [["add", { id: 2, photos: many(300) }]]);
+    assert.equal(ctx.said(), "Added 300 to Kite days.");
   });
 
   test("with nothing selected it says how many collections there are, nothing of holding, and asks nothing", async (t) => {
@@ -426,39 +614,6 @@ describe("Collections, adding from the panel", () => {
     const ctx = await view(t, () => true, { ids: many(6000), selectAll: true });
     assert.equal(ctx.said(), "Select up to 5,000 photos at a time (6,000 are selected).");
     assert.ok(!ctx.document.getElementById("selection-collections-said").classList.contains("problem"), "said as a failure");
-  });
-
-  test("says which hold the selection, and adds it at once to one chosen", async (t) => {
-    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "2" : true));
-    assert.equal(ctx.said(), "In Harbour summer (1).");
-    ctx.document.getElementById("btn-collections-add").click();
-    await ctx.settle(400);
-    assert.deepEqual(ctx.adds(), [{ id: 2, photos: [12, 14] }]);
-    assert.equal(ctx.said(), "Added 1 to Kite days.", "the server's count, said after the panel is read again");
-  });
-
-  test("a collection holding 1 of the 2 selected says so, not that it has it", async (t) => {
-    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "cancel" : true));
-    ctx.document.getElementById("btn-collections-add").click();
-    await ctx.settle(400);
-    const asked = ctx.dialogs.asked.filter((q) => q.title === "Add to a collection");
-    assert.deepEqual(asked[0].choices.map(([, words]) => words), ["Harbour summer (has 1 of 2)", "Kite days", "Cancel"]);
-  });
-
-  test("New collection makes it and adds the selection to it", async (t) => {
-    const ctx = await view(t, (question) => (question.kind === "name" ? "Lantern walk" : true));
-    ctx.document.getElementById("btn-collections-new").click();
-    await ctx.settle(60);
-    assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
-    assert.deepEqual(ctx.adds(), [{ id: 3, photos: [12, 14] }]);
-  });
-
-  test("rapid clicks on Add to... ask once and send one write", async (t) => {
-    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "1" : true));
-    for (let n = 0; n < 4; n++) ctx.document.getElementById("btn-collections-add").click();
-    await ctx.settle(400);
-    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 1);
-    assert.equal(ctx.adds().length, 1);
   });
 });
 

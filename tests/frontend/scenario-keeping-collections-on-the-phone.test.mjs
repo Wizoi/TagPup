@@ -5,8 +5,8 @@
  * photos, with Slideshow; Back with the slideshow open closes it alone, and Back again returns to the list; Show more
  * that fails says so with Try again, and one that then succeeds says what the collection said before; a folder opens live
  * in the Grid. A reply that lands after another tab,
- * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection and adds the photo once
- * however fast the taps, saying the server's count. The photo's heart (docs/plans/favorites.md, cut 3) is read for each
+ * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection, Favorites first even
+ * before the first heart made it, and adds the photo once however fast the taps, saying the server's count. The photo's heart (docs/plans/favorites.md, cut 3) is read for each
  * photo shown, hearts it once however fast the taps, draws the server's `hearted` and says it with Undo; Library's
  * Favorites opens the person's Favorites, or says how to make it. The owner deletes a collection open, asked first: Cancel
  * sends nothing, Delete sends it once however fast the taps and shows the list without it; one shared with them offers no
@@ -278,6 +278,8 @@ describe("The phone's add sheet", () => {
   }
 
   const CHOICES = [["new", "New collection"], ["cancel", "Cancel"], ["save", "Save"]];
+  /** Favorites, offered first while the person has none (the heart's first press makes it). */
+  const NO_FAVORITES_YET = ["favorites", "Favorites", false, false];
 
   test("rapid taps on Add to... ask once: its collections ticked as they hold the photo, a tick adds it and an untick takes it out", async (t) => {
     const ctx = await onPhoto(t, (question) => {
@@ -291,7 +293,7 @@ describe("The phone's add sheet", () => {
     await settle(ctx);
     const asked = ctx.dialogs.asked.filter((q) => q.title === "Collections");
     assert.equal(asked.length, 1);
-    assert.deepEqual(asked[0].checks, [["1", "Harbour summer", true, false], ["2", "Kite days", false, false]]);
+    assert.deepEqual(asked[0].checks, [NO_FAVORITES_YET, ["1", "Harbour summer", true, false], ["2", "Kite days", false, false]]);
     assert.deepEqual(asked[0].choices, CHOICES);
     assert.deepEqual(ctx.lists().filter((u) => u.includes("photos=")), ["/alpha/api/collections?photos=2"]);
     assert.deepEqual(ctx.adds(), [{ id: 2, photos: [2] }]);
@@ -304,7 +306,7 @@ describe("The phone's add sheet", () => {
     ctx.server.first(LIST, { shared: [{ id: 5, name: "Pier", owner: "Tern", holding: 1, in_folders: 0 }], collections: [
       { id: 1, name: "Harbour summer", holding: 1, in_folders: 1 }, { id: 2, name: "Kite days", holding: 0, in_folders: 0 }] });
     await ctx.press(el(ctx, "photo-collect"));
-    assert.deepEqual(ctx.dialogs.asked.at(-1).checks, [["1", "Harbour summer", true, true], ["2", "Kite days", false, false],
+    assert.deepEqual(ctx.dialogs.asked.at(-1).checks, [NO_FAVORITES_YET, ["1", "Harbour summer", true, true], ["2", "Kite days", false, false],
       ["5", "Pier (Tern's)", true, false]]);
     assert.deepEqual([ctx.adds(), ctx.removes()], [[], []]);
     assert.deepEqual(ctx.toasts(), ["Nothing changed."]);
@@ -338,7 +340,7 @@ describe("The phone's add sheet", () => {
   test("New collection makes one, ticked, and Save adds the photo to it; Cancel writes nothing", async (t) => {
     const ctx = await onPhoto(t, (question) => {
       if (question.kind === "name") return "Lantern walk";
-      return question.checks.length === 2 ? "new" : "save";
+      return question.checks.length === 3 ? "new" : "save";
     });
     ctx.server.first("/api/collections/add", { added: 1 });
     await ctx.press(el(ctx, "photo-collect"));
@@ -352,17 +354,21 @@ describe("The phone's add sheet", () => {
     assert.equal(ctx.adds().length, 1, "Cancel added");
   });
 
-  test("Favorites unticked reads the photo's heart again", async (t) => {
+  test("Favorites unticked is its heart's write, and reads the photo's heart again", async (t) => {
     const ctx = await onPhoto(t, (question) => {
       if (question.title !== "Collections") return null;
       question.tick("9");
       return "save";
     });
     ctx.server.first(LIST, { shared: [], collections: [{ id: 9, name: "Favorites", holding: 1, in_folders: 0, favorites: true }] });
+    ctx.server.first("/api/collections/favorite", { changed: 1, hearted: [] });
     const reads = () => ctx.server.urls().filter((u) => u.includes("/api/collections/favorites")).length;
     const before = reads();
     await ctx.press(el(ctx, "photo-collect"));
-    assert.deepEqual(ctx.removes(), [{ id: 9, photos: [2] }]);
+    assert.deepEqual(ctx.server.calls.filter((call) => call.method === "POST" && call.url.includes("/api/collections/favorite"))
+      .map((call) => call.body), [{ ids: [2], on: false }]);
+    assert.deepEqual(ctx.removes(), []);
+    assert.deepEqual(ctx.toasts(), ["Removed from Favorites."]);
     assert.equal(reads(), before + 1, "the heart kept showing it hearted");
   });
 

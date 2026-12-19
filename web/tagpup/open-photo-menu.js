@@ -1,8 +1,9 @@
-// TagPup's page: beside the open photo's heart (owner, 2026-12-16), Add to collection -- as the phone's Photo screen
-// offers it (mobile-collections.js), through the one checklist collections-calls.js asks (collectionsAsked: the person's
-// collections, those holding it ticked; a tick adds it, an untick takes it out) -- and the photo's own menu (web/common/photo-menu.js:
-// Download original, Copy link, at this PC its path). Add is shown for a photo of the library (one with
-// an id); a click while its checklist or writes are out sends nothing more. The menu is drawn for every photo opened, by its id when it has
+// TagPup's page: beside the open photo's heart (owner, 2026-12-16), Add to collections -- the one icon, Collections with a +
+// (DECISIONS 2026-12-18), the panel's for a selection too, as the phone's Photo screen offers it (mobile-collections.js),
+// through the one checklist collections-calls.js asks (collectionsAsked: the person's collections, those holding it
+// ticked; a tick adds it, an untick takes it out) -- and the photo's own menu (web/common/photo-menu.js: Download
+// original, Copy link, at this PC its path). Add is shown for a photo of the library (one with an id); a click while its
+// checklist or writes are out sends nothing more. The menu is drawn for every photo opened, by its id when it has
 // one, by its path (this PC's own browser alone, #4293) when not.
 import { failureSaid } from './common/api.js';
 import { checklistSaid, collectionsAsked } from './common/collections-calls.js';
@@ -35,7 +36,7 @@ function addOpenPhoto() {
     const id = state.favorites.photoId;
     if (state.collections.adding || !Number.isInteger(id)) return null;
     state.collections.adding = true;
-    return collectionsAsked(id, { title: 'Collections', send: changeCollections, stillHere: () => state.favorites.photoId === id })
+    return collectionsAsked([id], { title: 'Collections', send: changeCollections, stillHere: () => state.favorites.photoId === id })
         .then(done => done && setStatus('ready', checklistSaid(done)),
             err => setStatus('error', [err.done && err.done.length ? checklistSaid(err.done) : '',
                 failureSaid(err, 'Not saved: the server did not answer.')].filter(Boolean).join(' '), { transient: false }))

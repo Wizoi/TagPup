@@ -3434,7 +3434,8 @@ body.collections-open .app-content { display: none; }
 /* A photo's menu open (web/common/photo-menu.css) hangs over the tiles after its own, which a hovered tile's lift would paint over. */
 .collections-card:has(.photo-menu-list) { z-index: 3; }
 .collections-card .recent-cover > .icon { width: 44px; height: 44px; color: var(--text-secondary); opacity: .7; }
-.selection-collections-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.selection-collections-line { display: flex; align-items: center; gap: 8px; }
+.selection-collections-line .hint-detail { margin: 0; }
 
 /* Recent (web/tagpup/recent-page.js; docs/plans/recent-redesign.md): the folders of the photos taken last. */
 

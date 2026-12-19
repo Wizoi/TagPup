@@ -281,7 +281,7 @@ function addPhoto() {
     const id = photoShown();
     if (id === null) return null;
     const hearts = (done) => { if (done.some(each => each.favorites && each.changed) && photoShown() === id) showHeart(); };
-    return collectionsAsked(id, { title: 'Collections', stillHere: () => photoShown() === id })
+    return collectionsAsked([id], { title: 'Collections', stillHere: () => photoShown() === id })
         .then(done => { if (done) { hearts(done); toast(checklistSaid(done)); } }, (err) => {
             const done = err.done || [];
             hearts(done);
