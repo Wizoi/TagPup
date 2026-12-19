@@ -46,6 +46,7 @@ NOT_PLAYABLE = "This video cannot be played."
 VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
 PICKS = {"google_picker": "session", "onedrive": "folder"}
 FINISHED = "This gathering is finished: its held files were let go."
+CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
 STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
 #: How a gathering ends (end): the owner's Finish, or Cancel.
@@ -120,12 +121,12 @@ def _folder_row(library, folder):
 
 
 def _shown(library, gather_path, row, conn, rows_to_paths):
-    gathering_id, _library, folder, start, end, zone, created_at, finished_at = row
+    gathering_id, _library, folder, start, end, zone, created_at, finished_at, cancelled_at = row
     path = rows_to_paths(folder) if folder is not None else None
     return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
             "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
             "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at,
-            "open": gather.is_open(finished_at)}
+            "cancelled_at": cancelled_at, "open": gather.is_open(finished_at)}
 
 
 def _paths_of(library):
@@ -262,12 +263,13 @@ def owned(conn, library, gathering_id):
 
 
 def open_row(conn, library, gathering_id):
-    """owned's row of a gathering not finished (gather.is_open); Refused for a finished one (its held files are gone). The
+    """owned's row of a gathering not ended (gather.is_open); Refused for an ended one, said as finished or cancelled
+    (its held files are gone). The
     one question a service asks of a gathering it acts on: the fetch and the settle ask it too
     (tagpup.services.gather_fetch)."""
     row = owned(conn, library, gathering_id)
     if not gather.is_open(row[7]):
-        raise Refused(FINISHED)
+        raise Refused(FINISHED if row[8] is None else CANCELLED)
     return row
 
 

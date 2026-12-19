@@ -82,6 +82,7 @@
   "reply": {
    "changed": 0,
    "gathering": {
+    "cancelled_at": null,
     "counts": null,
     "created_at": null,
     "finished_at": null,
@@ -180,6 +181,7 @@
   ],
   "gathering": [
    "added",
+   "cancelled_at",
    "contributors",
    "counts",
    "created_at",

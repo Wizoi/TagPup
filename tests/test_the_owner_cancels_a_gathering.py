@@ -81,8 +81,11 @@ class TheOwnerCancelsABackfill(ABackfillCancelled):
         self.assertEqual({kept: "approved", pending: "pending", rejected: "rejected", duplicate: "duplicate"},
                          dict(self.rows("SELECT id, status FROM candidates WHERE gathering_id = ?", self.gathering)),
                          "what was decided is kept as the record; only the files are let go")
-        self.assertFalse(self.get("one", id=self.gathering)["gathering"]["open"])
-        self.post("decide", 400, id=self.gathering, candidates=[pending], status="approved")
+        shown = self.get("one", id=self.gathering)["gathering"]
+        self.assertEqual((False, shown["finished_at"]), (shown["open"], shown["cancelled_at"]))
+        self.assertIsNotNone(shown["cancelled_at"])
+        refused = self.post("decide", 400, id=self.gathering, candidates=[pending], status="approved")
+        self.assertEqual(gatherings.CANCELLED, refused["error"], "said as cancelled, not finished")
 
     def test_a_new_gathering_brings_a_cancelled_candidates_item_again(self):
         kept, _pending = self.fetched(2)
