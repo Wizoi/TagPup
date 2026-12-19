@@ -1835,7 +1835,7 @@ button.detail-value.clickable {
 .gather-compare-picture .decision-mark { top: 10px; right: 10px; bottom: auto; left: auto; width: 32px; height: 32px; pointer-events: none; }
 .gather-compare-suggested { position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 12px; }
 .gather-compare-name { margin-top: 6px; font-weight: 600; overflow-wrap: anywhere; }
-.gather-compare-field { display: flex; justify-content: space-between; color: var(--accent); font-size: 0.85rem; }
+.gather-compare-field { display: flex; justify-content: space-between; color: var(--accent-text); font-size: 0.85rem; }
 .gather-compare-status { color: var(--text-secondary); font-size: 0.85rem; }
 
 .thumbnail-face-mark {
