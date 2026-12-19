@@ -60,8 +60,8 @@ logger = logging.getLogger(__name__)
 
 #: The sources fetched a page at a time.
 LISTERS = {"google_picker": google_picker, "onedrive": onedrive}
-#: Where the file's date came from (the store's word, gather.FROM_FILE), and the service's.
-FROM_FILE, FROM_SERVICE = gather.FROM_FILE, "service"
+#: Where the file's date came from, and the service's.
+FROM_FILE, FROM_SERVICE = "file", "service"
 
 STOPPED_HERE = "Stopped part way: Fetch again goes on from here."
 GONE = "This source was removed."
