@@ -762,9 +762,14 @@ def report(repo, rev, transcripts, since, until):
     days = window_days(since, until)
     start = rev_before(repo, rev, "%s 00:00:00" % days[0])
     end = rev_before(repo, rev, "%s 23:59:59" % days[-1])
+    # A trunk whose history begins in the window (a re-rooted repository: its first commit a snapshot of the work
+    # before it, kept elsewhere) is counted from that first commit, not from nothing.
+    root = None
+    if start == EMPTY_TREE and end != EMPTY_TREE:
+        root = start = git(repo, "rev-list", "--first-parent", "--max-parents=0", end).split()[-1]
     day_revs = {d: rev_before(repo, end, "%s 23:59:59" % d) for d in days}
     found = commits(repo, start, end)
-    return {"window": {"since": days[0], "until": days[-1], "rev": rev, "start": start, "end": end},
+    return {"window": {"since": days[0], "until": days[-1], "rev": rev, "start": start, "end": end, "root": root},
             "git": git_section(repo, start, end, found), "findings": findings_section(repo, start, end, days, day_revs),
             "tests": tests_section(repo, start, end),
             "usage": usage_section(transcripts, days, repo, rev) if os.path.isdir(transcripts) else None,
@@ -780,7 +785,9 @@ def markdown(r):
     w, g, f, t, u, k = r["window"], r["git"], r["findings"], r["tests"], r["usage"], r["workers"]
     out = ["# Retro metrics %s .. %s\n\n" % (w["since"], w["until"]),
            "Counted by `tools/retro_metrics.py` from `%s`: the window is %s..%s (the last first-parent commits before its "
-           "start and end); days are local commit dates.\n" % (w["rev"], w["start"][:10], w["end"][:10]),
+           "start and end); days are local commit dates.\n" % (w["rev"], w["start"][:10], w["end"][:10])
+           + ("\nThe trunk's history begins in the window: counted from its first commit %s, whose snapshot (the work "
+              "before it) is not counted as the window's.\n" % w["root"][:10] if w.get("root") else ""),
            "\n## 1. Git\n\n", "Commits that reached the trunk in the window (`git log start..end --numstat --no-renames`): "
            "%d, of them %d merges. Lines are summed over the non-merge commits by path (code = tagpup/ web/ tools/ "
            "scripts/, tests = tests/, docs = docs/ .claude/, other = the rest).\n\n" % (g["commits"], g["merges"])]

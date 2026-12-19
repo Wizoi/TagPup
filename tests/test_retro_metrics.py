@@ -200,6 +200,20 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
                                         g["files_changed_outside_docs"]))
         self.assertEqual({"Fable Model 9": 1, "(no trailer)": 4}, g["trailers"])
 
+    def test_a_trunk_whose_history_begins_in_the_window_is_counted_from_its_first_commit(self):
+        # Retro 2026-12-18: the repository was re-rooted at a public release inside the window, and the window was
+        # counted from the empty tree: the whole project as one window's work, every finding ever closed in it.
+        out = os.path.join(self.home, "rooted.json")
+        retro_metrics.main(["--repo", self.repo, "--rev", "main", "--transcripts", self.transcripts, "--since",
+                            "2026-09-30", "--until", "2026-10-02", "--out", os.path.join(self.home, "rooted.md"),
+                            "--json", out])
+        with open(out, encoding="utf-8") as handle:
+            r = json.load(handle)
+        root = ARepository(self.repo).git("rev-list", "--max-parents=0", "main").strip()
+        self.assertEqual((root, root), (r["window"]["root"], r["window"]["start"]))
+        self.assertEqual((1, [5, 0]), (r["git"]["commits"], r["git"]["lines"]["code"]), "the root's 10 lines not counted")
+        self.assertEqual(0, r["findings"]["closed"], "a row closed before the root is not closed in the window")
+
     def test_findings(self):
         f = self.report["findings"]
         self.assertEqual((2, {"2026-10-02": 1, "2026-10-03": 1}, {"wrong": 1, "low": 1}),
