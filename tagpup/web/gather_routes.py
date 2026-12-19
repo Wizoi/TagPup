@@ -1,6 +1,6 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
-caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
+caption, Finish and Cancel, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
 a OneDrive connection's folders, for the owner to choose one (tagpup.services.sources.onedrive.folders); a Google
 Picker session made for a gathering (G2).
 
@@ -30,8 +30,8 @@ HELD_SECONDS = 86400
 def _answered(work):
     try:
         return jsonify(dict(work(), success=True))
-    except gatherings.AlreadyGathering as why:   # the folder's open gathering beside its 409, so the page opens it
-        return responses.of(why, gathering=why.gathering)
+    except gatherings.Told as why:   # a 409 saying more beside it: the folder's open gathering, kept ones unsaved
+        return responses.of(why, **why.extra)
     except responses.ANSWERED as why:
         return responses.of(why)
 
@@ -131,13 +131,24 @@ def gather_decide():
     return _answered(decided)
 
 
+def _end(how):
+    """The gathering the body names ended, `how` (gatherings.end): what it changed."""
+    def ended():
+        body = _body()
+        result = gatherings.end(state.require(), _data(), _int(body.get("id")), how,
+                                fetching=fetch_job.FETCHER.fetching)
+        return {"changed": result.changed, **result.details}
+    return _answered(ended)
+
+
 @routes.post("/api/gather/finish")
 def gather_finish():
-    def finished():
-        body = _body()
-        result = gatherings.finish(state.require(), _data(), _int(body.get("id")), fetching=fetch_job.FETCHER.fetching)
-        return {"changed": result.changed, **result.details}
-    return _answered(finished)
+    return _end(gatherings.FINISH)
+
+
+@routes.post("/api/gather/cancel")
+def gather_cancel():
+    return _end(gatherings.CANCEL)
 
 
 @routes.post("/api/gather/describe")

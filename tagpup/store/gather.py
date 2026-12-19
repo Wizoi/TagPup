@@ -71,7 +71,7 @@ FOLDER = "gather"
 FILE = "gather.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
@@ -201,7 +201,8 @@ _TABLES = (
     "CREATE INDEX provenance_by_candidate ON provenance(candidate_id) WHERE candidate_id IS NOT NULL",
 )
 
-#: When the owner finished the gathering (tagpup.services.gatherings.finish): its held files let go, nothing more to it.
+#: When the owner ended the gathering, by Finish or Cancel (tagpup.services.gatherings.end): its held files let go,
+#: nothing more to it.
 _FINISHED = ("ALTER TABLE gatherings ADD COLUMN finished_at TEXT",)
 _TABLES += _FINISHED
 
@@ -227,10 +228,22 @@ _PLACES = (
 )
 _TABLES += _PLACES
 
+#: A gathering's end and what is still to come (docs/plans/gather-redesign.md, S2): `cancelled_at`, set with finished_at
+#: when the owner cancelled it (gather_review.finish); `planned`, the new folder named at its start, in its row form
+#: (S5 writes it); a candidate's `late`, 1 for one a guest sent past its drop link's closing instant (S6 writes it).
+_ENDS = (
+    "ALTER TABLE gatherings ADD COLUMN planned TEXT COLLATE %s" % paths.COLLATE,
+    "ALTER TABLE gatherings ADD COLUMN cancelled_at TEXT",
+    "ALTER TABLE candidates ADD COLUMN late INTEGER NOT NULL DEFAULT 0 CHECK (late IN (0, 1))",
+)
+_TABLES += _ENDS
+
 #: What each version adds to the one before it, by the version it makes: additions (a table, a column, an index), and
 #: a key widened by making its table again with every row (3).
 #: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished). 2 to 3: a source's place.
-_UPGRADES = {2: _FINISHED, 3: _PLACES}
+#: 3 to 4: a gathering's planned folder and cancelled_at, NULL for every one kept before (none cancelled); a candidate's
+#: late, 0 for each kept before.
+_UPGRADES = {2: _FINISHED, 3: _PLACES, 4: _ENDS}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
 ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "
@@ -259,7 +272,7 @@ def write(path, work):
 #: gather_review.describe); once copied or placed only its import ends it.
 _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 
-#: A gathering not finished (its finished_at is set once, by gather_review.finish, and never cleared): the one spelling
+#: A gathering not ended (its finished_at is set once, by gather_review.finish, and never cleared): the one spelling
 #: of the rule, composed by every query of the gatherings (its table's alias before it where it joins); `is_open` asks
 #: it of a row read.
 OPEN = "finished_at IS NULL"

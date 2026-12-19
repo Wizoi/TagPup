@@ -11,7 +11,7 @@ opened and closed. The admin makes, lists, closes and reopens it (`make`, `liste
 has is counted against its address by the public links' own count (share_links.unknown); a link closed, past its
 closing instant, or of a gathering finished (its candidates are wanted by nothing, so a file sent then would be swept
 away), is Ended (410) before anything of the request is read. Finishing a gathering closes its link and removes its
-unfinished uploads (tagpup.services.gatherings.finish), and a finished gathering's link is neither made nor reopened.
+unfinished uploads (tagpup.services.gatherings.end: Finish or Cancel), and a finished gathering's link is neither made nor reopened.
 
 **The passcode** is the public links' lock, not a copy of it: share_links.unlock and let_in, given the DropLink, whose id
 ("drop", the gathering's id) is no public link's; the pass is kept in the same cookie as theirs (share_routes.give_pass).
@@ -749,7 +749,7 @@ def _remove(base, keep_done=False):
 
 def remove_unfinished(data_folder, gathering_id):
     """Remove the gathering's unfinished uploads that no request is writing (one being written removes itself when it
-    finds its link closed), after the write that ended its link (`make`, `close`, gatherings.finish). The number
+    finds its link closed), after the write that ended its link (`make`, `close`, gatherings.end). The number
     removed."""
     removed = 0
     for upload in _uploads(data_folder, gathering_id):
