@@ -18,10 +18,15 @@
  * gatherings alone: another library holding the folder has its own); with none the step has the folder chosen and its days
  * from its photos. Opened with no folder (the rail's Gather), the library's gatherings not finished are listed under the
  * form (GET /api/gather), each a link to its view: a backfill is reached again only from here.
+ *
+ * Gather is the admin's (every /api/gather route is): to anyone else, and until the server has said who is asking
+ * (web/common/me.js), the step is a sentence that asks nothing, drawn again when the server says (`tagpup:me`); the phone
+ * says its own sentence of the address (mobile-browse.js).
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
 import { browserZone, datesSaid, dayWindow } from './common/gather-dates.js';
+import { can } from './common/me.js';
 import { folderOf } from './common/paths.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
@@ -242,13 +247,22 @@ export function drawName(mode) {
     if (mode === 'summary') {
         replaceContent(gatherName, buildElement('p', { className: 'gather-card-text', text: namedSaid(state.gatherHead.shown) }),
             buildElement('p', { className: 'gather-muted', text: 'Its days are changed from the ⋯ menu: Change dates.' }));
-    } else if (mode === 'form' && !(n.form && n.form.lib === state.library)) {
-        n.form = { lib: state.library, parts: null, busy: false, typed: false, spanReads: 0 };
-        if (state.library.folder) {
+    } else if (mode === 'form' && !(n.form && n.form.lib === state.library && n.form.admin === can('admin'))) {
+        n.form = { lib: state.library, admin: can('admin'), parts: null, busy: false, typed: false, spanReads: 0 };
+        if (!n.form.admin) {
+            replaceContent(gatherName, buildElement('p', { className: 'gather-muted', text: "Gather is the admin's: a new gathering is named by the library's admin." }));
+        } else if (state.library.folder) {
             nameFolder(n.form, state.library.folder);
         } else {
             drawForm(n.form);
             listOpen(n.form);
         }
     }
+}
+
+/** The Name step shown drawn again when the server says who is asking: a role known after the step was drawn. */
+export function wireGatheringName() {
+    document.addEventListener('tagpup:me', () => {
+        if (state.gatherName.form) drawName('form');
+    });
 }

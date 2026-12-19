@@ -31,8 +31,8 @@ const gathering = (id, { folder = null, open = true, pending = 0 } = {}) => ({
 });
 
 /** The TagPup page of `library` on `search`, its gatherings `listed(url)`. */
-async function page(t, { library = "photo_index", search = `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`, listed = () => ({ success: true, gatherings: [] }) } = {}) {
-  const ctx = await loadViewPage(t, { library, search });
+async function page(t, { library = "photo_index", search = `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`, listed = () => ({ success: true, gatherings: [] }), me } = {}) {
+  const ctx = await loadViewPage(t, { library, search, me });
   ctx.server.first("/api/folder/indexed", FOLDERS);
   ctx.server.first(LISTED, (url) => listed(url));
   ctx.el = (id) => ctx.document.getElementById(id);
@@ -115,6 +115,13 @@ describe("the ways in to Gather", () => {
     await ctx.settle(60);
     assert.deepEqual([...ctx.document.querySelectorAll(".rail .going")].map((a) => a.dataset.rail), ["gather"],
       "Gather pressed on an open gathering goes to its Name step");
+  });
+
+  test("a contributor at the Name step's address (an old Gather bookmark): Gather is the admin's, nothing asked of the server", async (t) => {
+    const ctx = await page(t, { search: `?view=gathering&folder=${encodeURIComponent(FOLDER)}`, me: { can: ["view", "contribute"] } });
+    assert.match(ctx.el("gather-name").textContent, /Gather is the admin's/);
+    assert.equal(ctx.el("gather-name").querySelector("input, select"), null, "no form to fill");
+    assert.equal(ctx.lists().length, 0, "no list asked: the server would refuse it");
   });
 
   test("switching library on the step opened for a folder: none of it goes; another library holding the folder answers its own", async (t) => {
