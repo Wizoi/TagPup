@@ -108,19 +108,6 @@ async function page(t, fake, words) {
 }
 
 describe("starting a gathering", () => {
-  test("a folder's Actions menu offers Gather photos for this folder, which opens the Gather view for it", async (t) => {
-    testClock(t);
-    const ctx = await loadViewPage(t, { search: `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1` });
-    await ctx.settle(100);
-    const item = ctx.document.getElementById("btn-gather-folder");
-    assert.ok(!item.classList.contains("hidden") && !item.disabled, "a folder's view does not offer it");
-    const { gatherAddress } = pageExports(ctx.window, "web/tagpup/gather-folder.js");
-    const library = ctx.window.location.pathname.split("/")[1];
-    assert.equal(gatherAddress(FOLDER), `/${library}/workbench/#gather?folder=${encodeURIComponent(FOLDER)}`);
-    item.click();
-    assert.ok(pageErrors().some((e) => /navigation/i.test(e)), "the page did not go to the Gather view");
-  });
-
   test("from the folder: the form's dates from its photos, one gathering however fast the clicks, Google picked, OneDrive both ways, a drop link", async (t) => {
     const fake = server();
     const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);

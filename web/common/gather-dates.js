@@ -3,6 +3,13 @@
  * gather-new.js; TagPup's Change dates, gathering-head.js): a wall clock in a named time zone to and from an instant.
  */
 
+/** A gathering's dates as the owner reads them, in its own zone: "Dec 13, 2026 – Dec 14, 2026" (its head, the Name step's
+ * list of gatherings not finished). */
+export function datesSaid(gathering) {
+    const day = new Intl.DateTimeFormat(undefined, { timeZone: gathering.zone, month: 'short', day: 'numeric', year: 'numeric' });
+    return `${day.format(new Date(gathering.window_start))} – ${day.format(new Date(gathering.window_end))}`;
+}
+
 /** The time zone this browser is in, an IANA name ("Europe/London"). */
 export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 

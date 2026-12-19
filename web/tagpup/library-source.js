@@ -506,6 +506,7 @@ export function newLibrary(spec, host = DESKTOP) {
         order: LIBRARY_ORDERS.includes(spec.order) ? spec.order : DEFAULT_ORDER,   // how the ids are ordered (#671)
         media: LIBRARY_MEDIA.includes(spec.media) ? spec.media : DEFAULT_MEDIA,    // what it shows of its source (filter-menu.js)
         show: spec.show || 'all', aside: spec.aside || '',  // a gathering's Show and Set aside (gatheringOf), asked of the server
+        folder: spec.folder || '',    // the folder a gathering's Name step was opened for (gatheringOf), or ''
         status: 'loading',            // loading | ready | empty | error
         message: '',                  // why it is empty or failed, in a sentence
         notice: '',                   // something that went wrong beside the view: a refresh, a selection

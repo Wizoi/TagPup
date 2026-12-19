@@ -30,10 +30,14 @@ export const newOnes = gathering => count(gathering, 'pending') + count(gatherin
 export const heldOnes = gathering => newOnes(gathering) + count(gathering, 'imported') + count(gathering, 'duplicate');
 
 /** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows; with no value
- * the Name step of a new one (`naming`: gathering-name.js), which holds no candidate and asks the server for none. */
+ * the Name step of a new one (`naming`: gathering-name.js), which holds no candidate and asks the server for none, opened
+ * for `folder` by a folder's Gather photos for this folder (gather-folder.js). */
 export function gatheringOf(params, order, media) {
     const value = (params.get('value') || '').trim();
-    if (!value) return { kind: 'gathering', value: null, naming: true, recursive: false, order: 'taken', media, show: 'all', aside: '' };
+    if (!value) {
+        const folder = (params.get('folder') || '').trim();
+        return { kind: 'gathering', value: null, naming: true, folder, recursive: false, order: 'taken', media, show: 'all', aside: '' };
+    }
     if (!/^[1-9][0-9]{0,17}$/.test(value)) return { error: 'This address names a gathering without saying which.' };
     if (order !== 'taken' && order !== 'taken-desc') return { error: 'A gathering is shown by Date Taken.' };
     const show = params.get('show') || 'all';
@@ -44,10 +48,12 @@ export function gatheringOf(params, order, media) {
     return { kind: 'gathering', value, recursive: false, order, media, show, aside };
 }
 
-/** What a gathering's view shows, as its address and its ids request name it: [[name, value]], none at the defaults. */
+/** What a gathering's view shows, as its address and its ids request name it, and the folder its Name step was opened
+ * for: [[name, value]], none at the defaults. */
 export function gatheringParts(spec) {
     if (spec.kind !== 'gathering') return [];
-    return [['show', spec.show && spec.show !== 'all' ? spec.show : ''], ['aside', spec.aside || '']].filter(([, value]) => value);
+    return [['folder', spec.value ? '' : spec.folder || ''], ['show', spec.show && spec.show !== 'all' ? spec.show : ''],
+        ['aside', spec.aside || '']].filter(([, value]) => value);
 }
 
 /** A view's Show and Set aside, for a menu that reopens it in another order or filter: {} for the library's. */
