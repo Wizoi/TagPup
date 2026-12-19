@@ -38,6 +38,7 @@
  "create": {
   "reply": {
    "gathering": {
+    "cancelled_at": null,
     "counts": {
      "approved": 0,
      "duplicate": 0,

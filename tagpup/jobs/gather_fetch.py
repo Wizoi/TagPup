@@ -11,7 +11,8 @@ Fetch again goes on. A source pressed twice while it waits is fetched once; pres
 
 A gathering's settle (gather_fetch.settle: its candidates taken in and never settled dated and checked) is the same
 queue's other item: a guest's drop asks it once a file is whole (`settle`; tagpup.web.drop_routes), never settling in
-the guest's request. One per gathering: asked while it or the gathering's fetch waits it is that one (a fetch settles
+the guest's request. Once a gathering's fetch or settle has stopped and none waits, an ended gathering's held files
+are let go (gatherings.let_go_of_ended): a Cancel while it ran wrote the end and left them to this. One per gathering: asked while it or the gathering's fetch waits it is that one (a fetch settles
 first), asked while either runs it is one more after. It is not recorded as a run (a drop is many small ones): a failure
 is the log's, and its candidates wait for the next settle. A settle is the gathering's fetching (`fetching`): Finish is
 refused meanwhile, and the review reads the gathering again until it ends. Each settle logs how many it settled, and
@@ -23,7 +24,7 @@ import logging
 import threading
 
 from tagpup.core.result import Conflict
-from tagpup.services import gather_fetch, job_runs
+from tagpup.services import gather_fetch, gatherings, job_runs
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,21 @@ class Fetcher:
             finally:
                 with self._lock:
                     self._now = None
+            self._let_go_if_ended(data_folder, gathering_id)
+
+    def _let_go_if_ended(self, data_folder, gathering_id):
+        """The held files of the gathering let go when it ended while it was fetched (a Cancel: the module), once no
+        fetch or settle of it waits."""
+        if self.fetching(gathering_id):
+            return
+        try:
+            files, size = gatherings.let_go_of_ended(data_folder, gathering_id)
+        except Exception:   # the next start's sweep removes them by the same rule
+            logger.exception("The held files of ended gathering %d were not let go", gathering_id)
+            return
+        if files:
+            logger.info("Gathering %d ended while it was fetched: %d held file(s) let go, %d bytes", gathering_id,
+                        files, size)
 
     def wait(self, timeout=30):
         """Until nothing runs or waits (a test's); True when so."""

@@ -112,7 +112,7 @@ export function drawSources(container, _fetching, hooks) {
     if (!container || !gathering) return;
     if (!gathering.open) {
         replaceContent(container, buildElement('p', { className: 'gather-finished',
-            text: `Finished ${new Date(gathering.finished_at).toLocaleString()}: its held files were let go, and nothing more is `
+            text: `${gathering.cancelled_at ? 'Cancelled' : 'Finished'} ${new Date(gathering.finished_at).toLocaleString()}: its held files were let go, and nothing more is `
                 + 'fetched into it or decided in it.' }));
         return;
     }
