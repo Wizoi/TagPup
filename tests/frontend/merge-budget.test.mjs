@@ -14,7 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -249,6 +249,16 @@ test("Over budget merges a branch that removes at least what it adds, or a unit 
   branch("planned-on-the-branch", { "new.txt": FILLER(1500), "docs/plans/branch.md": "Uncuttable for B1: one move\n" });
   assert.equal(merge("planned-on-the-branch", "Merge: b", "Over budget: one move", "Plan: docs/plans/branch.md",
                      "Unit: B1").refused, false, "a plan the branch brings is read at its tip");
+  branch("marked-on-the-branch", { "new.txt": FILLER(1500),
+                                   "docs/plans/table.md": "# A table\nUncuttable for U1: one table after all\n" });
+  assert.equal(merge("marked-on-the-branch", "Merge: grow", "Over budget: one table", ...CITED).refused, false,
+               "the trunk's plan holds the unit's line without its reason; the branch's copy gives the reason");
+  branch("unmarked-on-the-branch", { "new.txt": FILLER(1500) });   // its plan says U1 with no reason
+  git("checkout", "-q", "main");
+  write({ "docs/plans/table.md": "# A table\nUncuttable for U1: marked on the trunk since\n" });
+  git("commit", "-q", "-am", "the trunk marks the unit");
+  assert.equal(merge("unmarked-on-the-branch", "Merge: grow", "Over budget: one table", ...CITED).refused, true,
+               "the branch's copy of the plan is the one judged");
 });
 
 test("a subject that is only a Worktree line is refused, however small the branch", (t) => {
@@ -358,6 +368,15 @@ test("a judge that throws lets the commit through and says why; called without -
                            { cwd: dir, encoding: "utf8" });
   assert.equal(broken.status, 0);
   assert.match(broken.stderr, /could not judge this commit and lets it through.*no-such-message-file/);
+  git("merge", "--abort");
+
+  gitIn(dir, ["merge", "--no-ff", "big", "-m", "Merge: big"]);
+  const alone = path.join(scratch(t), "merge-budget.mjs");   // plan-first.mjs is not beside it: the import fails
+  copyFileSync(JUDGE, alone);
+  writeFileSync(path.join(dir, "message.txt"), "Merge: big\n");
+  const unloaded = spawnSync(process.execPath, [alone, "--commit-msg", "message.txt"], { cwd: dir, encoding: "utf8" });
+  assert.equal(unloaded.status, 0);
+  assert.match(unloaded.stderr, /could not judge this commit and lets it through.*plan-first\.mjs/);
   git("merge", "--abort");
 
   const payload = JSON.stringify({ tool_name: "Bash", cwd: dir, tool_input: { command: "git merge --no-ff big" } });
