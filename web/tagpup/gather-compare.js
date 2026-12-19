@@ -3,7 +3,8 @@
  * Compare): opened from the Near matches chip or a stacked card's mark (gathering-decide.js). The pairs are the gathering's
  * near matches as the server lists them (GET /api/library/ids, aside near, then their cards), paired by the one stack rule
  * (common/gather-stacks.js stacked: the larger original first, the suggested keep). Each pair shows its frames large with
- * only the fields that differ; ← and → choose a frame, K keeps it and rejects the others, X rejects it, B keeps them all,
+ * only the fields that differ; ← and → choose a frame, K keeps it and rejects the others still open (the one rule of Keep
+ * this one: common/gather-decide.js keepOfStack), X rejects it, B keeps them all,
  * a click on a frame switches it between kept and rejected, Esc gives the grid back, Next pair goes on.
  *
  * Every press goes through the gatherings' one sender (common/gather-decide.js: in the order pressed, the last press
@@ -14,7 +15,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdFocus, releaseFocus } from './common/dialog.js';
-import { SOURCE_SAID, decideCandidates, decisionsSent } from './common/gather-decide.js';
+import { SOURCE_SAID, decideCandidates, decisionsSent, keepOfStack } from './common/gather-decide.js';
 import { stacked } from './common/gather-stacks.js';
 import { TAKEN_DIGITS } from './common/photo-write.js';
 import { state } from './state.js';
@@ -149,18 +150,18 @@ function readAgain() {
     }, err => c.hooks.said(failureSaid(err, 'The near matches could not be read again: what is shown may be out of date.'), { problem: true }));
 }
 
-/** `cards` of the pair shown moved to `status` by the one sender; `then` the act's next part. */
-function decide(cards, status, then = null) {
+/** `cards` of the pair shown moved to `status` by the one sender. */
+function decide(cards, status) {
     const c = state.gatherCompare;
     const open = cards.filter(card => !settled(card));
     if (!open.length) {
         c.hooks.said('This one is saved already: it keeps its place.', { problem: true });
         return;
     }
-    decideCandidates(state.gatherDecide, open.map(card => card.candidate), status, c.hooks, { gathering: c.gathering, then });
+    decideCandidates(state.gatherDecide, open.map(card => card.candidate), status, c.hooks, { gathering: c.gathering });
 }
 
-/** K (the frame chosen kept, the pair's others rejected) or B (`all`: every frame kept). */
+/** K (the frame chosen kept, the pair's others still open rejected: keepOfStack) or B (`all`: every frame kept). */
 function keep(which) {
     const c = state.gatherCompare;
     if (!c.open) return;
@@ -170,9 +171,11 @@ function keep(which) {
         return;
     }
     const chosen = members[c.focus];
-    const others = members.filter(card => card !== chosen && !settled(card) && ['pending', 'approved', 'duplicate'].includes(statusOf(card)));
-    const then = others.length ? { gathering: c.gathering, ids: others.map(card => card.candidate), status: 'rejected', act: state.gatherDecide.acts, then: null } : null;
-    decide([chosen], 'approved', then);
+    if (settled(chosen)) {
+        decide([chosen], 'approved');      // says it keeps its place
+        return;
+    }
+    keepOfStack(state.gatherDecide, chosen.candidate, members, c.hooks, { gathering: c.gathering, idOf: card => card.candidate, statusOf });
 }
 
 function nextPair() {
@@ -216,8 +219,9 @@ export function closeCompare() {
 }
 
 /**
- * Open the compare overlay over the gathering shown, at the pair of `stack` (the first when null or not listed), once the
- * decisions pressed before it are answered. `hooks` the page's of the one sender (gathering-decide.js DECIDE_HOOKS).
+ * Open the compare overlay over the gathering shown, at the pair of `stack` (the first when null: the chip), once the
+ * decisions pressed before it are answered; a stack no longer a pair (the rest of it saved, or a duplicate of another) is said, the
+ * overlay not opened on another. `hooks` the page's of the one sender (gathering-decide.js DECIDE_HOOKS).
  */
 export function openCompare(hooks, stack = null) {
     const c = state.gatherCompare;
@@ -228,12 +232,17 @@ export function openCompare(hooks, stack = null) {
     c.gathering = gathering;
     return decisionsSent(state.gatherDecide).then(() => readPairs(gathering, lib.order)).then((pairs) => {
         if (asked !== c.asked || state.gatherDecide.id !== gathering) return;
+        const at = stack === null ? 0 : pairs.findIndex(group => group.stack === stack);
+        if (at < 0) {
+            hooks.said('This photo has no near match left to check: the rest of its stack is saved or set aside.');
+            return;
+        }
         if (!pairs.length) {
             hooks.said('No near matches to check in this gathering.');
             return;
         }
         const wrapped = { ...hooks, drawn: () => { hooks.drawn(); paint(); }, reread: () => Promise.resolve(hooks.reread()).then(readAgain) };
-        Object.assign(c, { open: true, gathering, pairs, at: Math.max(0, pairs.findIndex(group => group.stack === stack)), focus: 0, hooks: wrapped });
+        Object.assign(c, { open: true, gathering, pairs, at, focus: 0, hooks: wrapped });
         const { box, next } = parts();
         box.classList.add('active');
         paint();
