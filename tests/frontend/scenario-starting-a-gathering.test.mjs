@@ -77,7 +77,7 @@ function server({ made = {}, accounts = ACCOUNTS, instead = () => null, more = f
       taken: taken || { min: "2026:07:12 09:14:00", max: "2026:07:14 17:40:00", undated: 0 }, cameras: [] })
     .on(/\/api\/folder\/indexed$/, { folders: [{ path: FOLDER, photos: 30, own_photos: 30 }] })
     .on(/\/api\/connected$/, () => ({ success: true, accounts, said: null, can_return: true, no_address: "" }))
-    .on(/\/api\/drop$/, { success: true, links: [] })
+    .on(/\/api\/drop$/, (url, body) => or(url, body, () => ({ success: true, links: [] })))
     .on(/\/api\/drop\/make$/, (url, body) => ({ success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
       passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null }));
 }
@@ -221,6 +221,18 @@ describe("starting a gathering", () => {
     await advance(ctx.window, 60000);
     await flush(ctx.window, 12);
     assert.equal(ctx.sent("/api/gather/fetch").length, 3, "still asked once the picks came in");
+  });
+
+  test("a drop link past its date is said still open, its files marked late, never closed", async (t) => {
+    const link = { gathering: 4, library: LIBRARY, folder: FOLDER, passcode: true, closes_at: "2026-12-10T09:00:00Z",
+      opened_at: "2026-12-03T09:00:00Z", closed_at: null, live: true, late: true, guests: 2, files: 5, uploading: 0 };
+    const fake = server({ made: { 4: gatheringOf(4) },
+      instead: (url) => (/\/api\/drop$/.test(url) ? { success: true, links: [link] } : null) });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("Guest drop link");
+    const said = ctx.document.querySelector(".gather-drop").textContent;
+    assert.match(said, /^Its drop link is still open after its date, .+: files sent now are marked late\. 2 guests sent 5 files\./);
+    assert.doesNotMatch(said, /closed/);
   });
 
   test("a backfill's chosen OneDrive folder is said to come whole, not near dates", async (t) => {

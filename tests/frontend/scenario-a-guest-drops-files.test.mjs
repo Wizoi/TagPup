@@ -31,6 +31,7 @@ class DropServer {
         this.mostOpen = 0;
         this.atOnce = 3;         // drop.OPEN_A_GUEST, told in /drop/data as at_once
         this.dataStatus = null;  // /drop/data answered with this status instead (503 an update, 404 a link made again)
+        this.late = false;       // /drop/data's late: the link past its date, still taking files, each marked late
         this.busyBegins = 0;     // begins answered 429 before one is let in
         this.loseAnswer = null;  // (name, offset): that part is kept, its answer lost to the network
         this.closeAfter = null;  // (name, offset): the link closes once that part is kept
@@ -55,7 +56,7 @@ class DropServer {
         if (method === 'POST') assert.equal(options.headers['X-TagPup'], '1', 'a POST at the remote door says it is a page\'s');
         if (rest === 'data' && this.dataStatus) return this.reply(this.dataStatus, { success: false, error: 'Not now.' });
         if (rest === 'data') return this.closed ? this.reply(410, { error: 'This link has ended.' })
-            : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', chunk: CHUNK, most_bytes: 2 ** 31, at_once: this.atOnce });
+            : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', late: this.late, chunk: CHUNK, most_bytes: 2 ** 31, at_once: this.atOnce });
         if (this.closed) return this.reply(410, { success: false, error: 'This link has ended.' });
         const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
         if (rest === 'passcode') {
@@ -189,7 +190,7 @@ test('a guest gives the passcode, then their name, and sends three files: one to
     assert.equal($('drop-name').hidden, false, 'the right one asks the name');
     await submit(window, 'drop-name-form', 'drop-name-input', 'Marta Quillfeather');
     assert.equal($('drop-send').hidden, false);
-    assert.match($('drop-who').textContent, /^Sending as Marta Quillfeather\. This link is open until /);
+    assert.match($('drop-who').textContent, /^Sending as Marta Quillfeather\. Send by .+; what is sent after it still arrives, marked late\.$/);
 
     const photo = bytesOf(1, 10);
     const clip = bytesOf(3, 13);
@@ -224,6 +225,20 @@ test('the page sends no more files at once than the server says one guest may', 
     assert.equal(server.mostOpen, 2);
     assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 3,
         'no begin asked for a place the server does not give');
+});
+
+test('a link opened past its date says it is still open and that what is sent arrives late, and sends', async (t) => {
+    const server = new DropServer();
+    server.late = true;
+    const window = await openedPage(t, server);
+    const $ = id => window.document.getElementById(id);
+    await welcomed(window);
+    assert.match($('drop-who').textContent,
+        /^Sending as Marta Quillfeather\. This link is still open after .+: what you send now arrives marked late\.$/);
+    assert.doesNotMatch($('drop-who').textContent, /closed|ended/);
+    pick(window, [['IMG_5101.jpg', bytesOf(7, 9)]]);
+    await until(window, () => rows(window)[0][1] === 'done', 'the photo was never sent');
+    assert.equal($('drop-closed').hidden, true);
 });
 
 test('a link opened while the server cannot answer says to open it again in a moment, not that it is gone', async (t) => {

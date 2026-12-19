@@ -92,6 +92,7 @@ function start() {
     let guest = null;
     let named = '';
     let until = '';
+    let late = false;   // past the link's date as /drop/data told it: still open, each file taken marked late
     let closed = false;
     let passWanted = null;
 
@@ -380,10 +381,12 @@ function start() {
         remember(now => { now.guest = word; now.name = name; });
     }
 
-    /** Who is sending, and until when the link is open; "Not <name>?" beside a name. */
+    /** Who is sending, and the link's date: past it the link stays open and what is sent arrives marked late (it
+     * closes only when the person who shared it closes it); "Not <name>?" beside a name. */
     function said() {
-        $('drop-who').textContent = [named && `Sending as ${named}.`, until && `This link is open until ${until}.`]
-            .filter(Boolean).join(' ');
+        const date = until && (late ? `This link is still open after ${until}: what you send now arrives marked late.`
+            : `Send by ${until}; what is sent after it still arrives, marked late.`);
+        $('drop-who').textContent = [named && `Sending as ${named}.`, date].filter(Boolean).join(' ');
         $('drop-not-me').textContent = named ? `Not ${named}?` : '';
         $('drop-not-me').hidden = !named;
     }
@@ -487,6 +490,7 @@ function start() {
         atOnce = reply.told.at_once;
         const closes = new Date(reply.told.closes_at);
         if (!Number.isNaN(closes.getTime())) until = closes.toLocaleDateString('en', { day: 'numeric', month: 'long' });
+        late = reply.told.late === true;
         said();
         const before = remembered();
         if (before.guest) {
