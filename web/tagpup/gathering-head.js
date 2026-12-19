@@ -1,5 +1,6 @@
 /**
- * A gathering's head in its grid (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, step 3): its name, how many it
+ * A gathering's head in its grid (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, step 3): its kind's icon and its
+ * name (gathering-name.js kindMark, Y11), how many it
  * brought that are new, kept and rejected, its dates, Save N to the folder (Save N more once it has saved into it), and the
  * menu: Keep all undecided, Change dates..., Finish and Cancel this gathering.... What it shows is the server's
  * (GET /api/gather/one), read as the view opens and after every press, so a gathering ended in another tab shows ended and
@@ -27,7 +28,7 @@ import { idsRequest } from './library-source.js';
 import { count, isCandidate, newOnes } from './gathering-view.js';
 import { drawSelect } from './gathering-select.js';
 import { drawSave, saveWith, toggleSuggestions } from './gathering-save.js';
-import { datePair, field } from './gathering-name.js';
+import { datePair, field, kindMark } from './gathering-name.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -50,8 +51,9 @@ function drawHead() {
     const g = h.shown;
     const open = Boolean(g && g.open);
     const naming = Boolean(state.library && state.library.naming);
-    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made.
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
+    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made,
+    // its kind's icon beside its name.
+    gatherHeadName.replaceChildren(...(g ? [kindMark(g), g.folder_name || 'A backfill'] : []));
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
     if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;

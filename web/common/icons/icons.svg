@@ -55,4 +55,7 @@
 <symbol id="forward" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
 <symbol id="map-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
 <symbol id="calendar" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></symbol>
+<!-- A gathering's kinds (DECISIONS 2026-12-19, web/tagpup/gathering-name.js KINDS): a new folder, and a backfill; a folder you have is #folder. -->
+<symbol id="folder-new" viewBox="0 0 24 24"><path d="M3 5h6l2 2h10v12H3z"/><path d="M12 10v6M9 13h6"/></symbol>
+<symbol id="calendar-back" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/><path d="M16 15H9M11.5 12.5L9 15l2.5 2.5"/></symbol>
 </svg>

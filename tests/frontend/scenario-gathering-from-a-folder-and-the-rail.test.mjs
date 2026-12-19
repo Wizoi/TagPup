@@ -48,6 +48,7 @@ async function page(t, { library = "photo_index", search = `?view=folder&value=$
   ctx.server.first(LISTED, (url) => listed(url));
   ctx.el = (id) => ctx.document.getElementById(id);
   ctx.field = (label) => ctx.el("gather-name").querySelector(`[aria-label="${label}"]`);
+  ctx.chosen = () => ctx.el("gather-name").querySelector('[role="radio"][aria-checked="true"] .gather-card-name').textContent;
   ctx.lists = () =>ctx.server.calls.filter((call) => LISTED.test(call.url.split("#")[0]));
   ctx.rail = (id) => ctx.document.querySelector(`.rail [data-rail="${id}"]`);
   ctx.current = () => [...ctx.document.querySelectorAll('.rail [aria-current="page"]')].map((a) => a.dataset.rail);
@@ -79,7 +80,7 @@ describe("the ways in to Gather", () => {
     await ctx.settle(100);
     assert.equal(new URLSearchParams(ctx.window.location.search).get("folder"), FOLDER, "the address names the folder: reload and Back keep it");
     assert.equal(ctx.state.library.naming, true);
-    assert.equal(ctx.field("The folder").value, "have");
+    assert.equal(ctx.chosen(), "A folder you have");
     assert.equal(ctx.field("A folder you have").value, FOLDER);
     assert.equal(ctx.field("From").value, "2026-11-27");
     assert.equal(ctx.field("To").value, "2026-11-28");

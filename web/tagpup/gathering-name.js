@@ -1,9 +1,12 @@
 /**
  * A gathering's Name step on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"; ported
  * the workbench's New gathering's rules, whose page is gone: V4), at the gathering view's address with no value
- * (`?view=gathering`: gathering-view.js gatheringOf), where the rail's Gather opens it. The folder named first: a new folder (its name, inside which folder; made by its first Save:
- * gatherings.create's `new_folder`, `planned`), a folder the library has (its dates from its photos' Date Taken, the
- * selection tally's, until the owner types one), or none, a backfill. Then its days and zone, and Next: select photos makes it
+ * (`?view=gathering`: gathering-view.js gatheringOf), where the rail's Gather opens it. The folder named first, one of three
+ * cards (DECISIONS 2026-12-19, "A NEW GATHERING'S KIND IS CHOSEN FROM THREE CARDS, EACH WITH ITS ICON"): a new folder (its
+ * name, inside which folder; made by its first Save: gatherings.create's `new_folder`, `planned`), a folder the library has
+ * (its dates from its photos' Date Taken, the selection tally's, until the owner types one), or none, a backfill. The cards
+ * are one radio group: a press, an arrow key (round the ends; Home, End) or Space or Enter on one chooses it, and it shows its
+ * fields alone; what was typed in another's stays, and is sent only with it. Then its days and zone, and Next: select photos makes it
  * (POST /api/gather/create) and opens it, its address replacing the Name step's, so Back goes where the step was asked from.
  *
  * Next is held while its request is out, so presses sent fast make one; the server makes one gathering of a folder however
@@ -25,6 +28,7 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
+import { icon } from './common/icons.js';
 import { browserZone, datesSaid, dayWindow } from './common/gather-dates.js';
 import { can } from './common/me.js';
 import { folderOf } from './common/paths.js';
@@ -35,6 +39,29 @@ import { parseExifDateToLocalDate } from './format.js';
 import { viewSearch } from './library-source.js';
 import { gatheringOf } from './gathering-view.js';
 import { gatherName } from './elements.js';
+
+/**
+ * The three kinds of a gathering, in the owner's words, each with its icon: the one table the Name step's cards, a
+ * gathering's head (gathering-head.js, through kindMark) and the list of gatherings not finished read. The keys are the Name step's choice.
+ */
+const KINDS = {
+    new: { title: 'A new folder', glyph: () => icon('folder-new'),
+        text: 'For one event. Name the folder; TagPup makes it when you save the first photo, and everything you keep goes into it.' },
+    have: { title: 'A folder you have', glyph: () => icon('folder'),
+        text: 'Add more photos to a folder already in your library. Sources bring in photos from around its dates.' },
+    backfill: { title: 'A backfill', glyph: () => icon('calendar-back'),
+        text: 'Catch up on a stretch of time. Pick a rough date range, choose the photos, and name the folder each batch goes into as you save.' },
+};
+
+/** The kind of gathering `g`, of its reply as it is now (gatherings._shown, whose `folder` is null while `planned` is set):
+ * named with a new folder not yet made, a folder, or neither. */
+const kindOf = g => (g.planned ? 'new' : g.folder ? 'have' : 'backfill');
+
+/** The icon of gathering `g`'s kind, the kind named to a screen reader and on hover: beside its name. */
+export function kindMark(g) {
+    const kind = KINDS[kindOf(g)];
+    return buildElement('span', { className: 'gather-kind', title: kind.title, attrs: { role: 'img', 'aria-label': kind.title } }, [kind.glyph()]);
+}
 
 /** A folder whose photos span more days than this is said under its days, to check: an event is a few days. */
 const SPAN_CHECKED_DAYS = 3;
@@ -87,10 +114,11 @@ function readSpan(form, folder) {
 
 /** What Next asks the server for, or a sentence saying what is missing. */
 function asked(form) {
-    const { how, name, inside, have, from, to, zone } = form.parts;
-    const chosen = how.value === 'new' ? inside.value.trim() : how.value === 'have' ? have.value.trim() : null;
-    if (how.value === 'new' && !name.value.trim()) return { problem: 'Name the new folder.' };
-    if (chosen === '') return { problem: how.value === 'new' ? 'Choose the folder the new one is made in.' : 'Choose the folder.' };
+    const { kind } = form;
+    const { name, inside, have, from, to, zone } = form.parts;
+    const chosen = kind === 'new' ? inside.value.trim() : kind === 'have' ? have.value.trim() : null;
+    if (kind === 'new' && !name.value.trim()) return { problem: 'Name the new folder.' };
+    if (chosen === '') return { problem: kind === 'new' ? 'Choose the folder the new one is made in.' : 'Choose the folder.' };
     let days;
     try {
         days = dayWindow(from.value, to.value, zone.value.trim());
@@ -98,7 +126,7 @@ function asked(form) {
         return { problem: `Give both days and a time zone this browser knows, as “${browserZone()}”.` };
     }
     return { body: { folder: chosen, ...days, zone: zone.value.trim(), sources: [],
-        ...(how.value === 'new' ? { new_folder: name.value.trim() } : {}) } };
+        ...(kind === 'new' ? { new_folder: name.value.trim() } : {}) } };
 }
 
 /** A 409's offer: a gathering not finished of that folder opened; a folder standing at the new one's name offered. A request
@@ -116,9 +144,8 @@ function refusedCreate(form, err, body) {
     }
     const into = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Gather into that folder', attrs: { type: 'button' } });
     into.addEventListener('click', () => {
-        form.parts.how.value = 'have';
         form.parts.have.value = extra.folder;
-        drawChoice(form);
+        choose(form, 'have');
         say(form, 'Press Next to gather into it.');
     });
     say(form, `${failureSaid(err, 'A folder stands there already.')} `, true, into);
@@ -145,14 +172,49 @@ function create(form) {
     });
 }
 
-/** The fields of the choice made shown, the others hidden. */
-function drawChoice(form) {
-    const { how, newRow, haveRow, note } = form.parts;
-    newRow.hidden = how.value !== 'new';
-    haveRow.hidden = how.value !== 'have';
-    note.textContent = how.value === 'new' ? 'The folder is made when the first photo is saved.'
-        : how.value === 'have' ? 'Its days come from its photos; change them on the next step.'
-            : 'A backfill is saved into folders from its suggested folders. Give the whole stretch it covers.';
+/** The card `kind` chosen, the one the Tab key reaches, and its fields shown, the others' hidden (what they hold kept). */
+function choose(form, kind) {
+    form.kind = kind;
+    const { cards, newRow, haveRow } = form.parts;
+    for (const card of cards) {
+        const chosen = card.dataset.kind === kind;
+        card.setAttribute('aria-checked', String(chosen));
+        card.tabIndex = chosen ? 0 : -1;
+    }
+    newRow.hidden = kind !== 'new';
+    haveRow.hidden = kind !== 'have';
+}
+
+/** The arrow keys' step through the cards, round the ends; Home and End the first and the last. */
+const STEPS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** The cards of the three kinds: one radio group, "The folder", in a row (stacked at phone width: style.css). */
+function kindCards(form) {
+    const cards = Object.entries(KINDS).map(([kind, said]) => {
+        const card = buildElement('button', { className: 'gather-kind-card', data: { kind },
+            attrs: { type: 'button', role: 'radio', 'aria-labelledby': `gather-kind-${kind}`, 'aria-describedby': `gather-kind-${kind}-text`,
+                'aria-checked': 'false' } }, [
+            buildElement('span', { className: 'gather-card-top' }, [buildElement('span', { className: 'gather-card-logo gather-card-glyph' }, [said.glyph()]),
+                buildElement('span', { className: 'gather-card-name', id: `gather-kind-${kind}`, text: said.title })]),
+            buildElement('span', { className: 'gather-card-text', id: `gather-kind-${kind}-text`, text: said.text })]);
+        card.addEventListener('click', () => choose(form, kind));
+        return card;
+    });
+    const group = buildElement('div', { className: 'gather-kinds', attrs: { role: 'radiogroup', 'aria-label': 'The folder' } }, cards);
+    group.addEventListener('keydown', (event) => {
+        const at = cards.indexOf(event.target);
+        if (at < 0) return;
+        let to = null;
+        if (event.key in STEPS) to = (at + STEPS[event.key] + cards.length) % cards.length;
+        else if (event.key === 'Home') to = 0;
+        else if (event.key === 'End') to = cards.length - 1;
+        else if (event.key === ' ' || event.key === 'Enter') to = at;
+        else return;
+        event.preventDefault();   // no scroll, and no click besides: the key chooses
+        choose(form, cards[to].dataset.kind);
+        cards[to].focus();
+    });
+    return { group, cards };
 }
 
 /** The words `label` around `input`: a field of the Name step and of Change dates (gathering-head.js). */
@@ -187,35 +249,29 @@ function drawForm(form, folder = '') {
     forgetFolders();   // a folder made or added since the last step is offered
     const inside = folderField({ listId: 'gather-name-inside', label: 'Inside', place: true, ...keep });
     const have = folderField({ listId: 'gather-name-have', label: 'A folder you have', ...keep });
-    const how = buildElement('select', { attrs: { 'aria-label': 'The folder' } }, [['new', 'A new folder'], ['have', 'A folder you have'],
-        ['backfill', 'No folder: a backfill']].map(([value, text]) => buildElement('option', { text, attrs: { value } })));
+    const kinds = kindCards(form);
     const parts = {
-        how, inside: inside.input, have: have.input,
+        cards: kinds.cards, inside: inside.input, have: have.input,
         name: input({ type: 'text', 'aria-label': 'Folder name', placeholder: '2026-12-13 Winter Concert' }),
         from: days.from, to: days.to, anchor: days.anchor,
         zone: input({ type: 'text', list: 'gather-name-zones', value: browserZone(), 'aria-label': 'Time zone' }),
-        note: buildElement('p', { className: 'gather-muted' }),
         status: buildElement('p', { className: 'gather-select-said', attrs: { role: 'status' } }),
         next: buildElement('button', { className: 'btn btn-accent btn-sm', text: 'Next: select photos', attrs: { type: 'button', 'data-needs': 'admin' } }),
     };
     parts.newRow = buildElement('div', { className: 'gather-name-row' }, [field('Folder name', parts.name), field('Inside', inside.row)]);
     parts.haveRow = buildElement('div', { className: 'gather-name-row' }, [field('Folder', have.row)]);
     form.parts = parts;
-    how.addEventListener('change', () => drawChoice(form));
     parts.have.addEventListener('change', () => readSpan(form, parts.have.value.trim()));
     for (const typed of [parts.from, parts.to]) typed.addEventListener('input', () => { form.typed = true; });
     parts.next.addEventListener('click', () => create(form));
-    replaceContent(gatherName, field('The folder', how), parts.newRow, parts.haveRow,
+    replaceContent(gatherName, kinds.group, parts.newRow, parts.haveRow,
         buildElement('div', { className: 'gather-name-row' }, [field('From', parts.from), field('To', parts.to),
             field('Time zone', parts.zone), buildElement('datalist', { attrs: { id: 'gather-name-zones' } },
                 Intl.supportedValuesOf('timeZone').map(zone => buildElement('option', { attrs: { value: zone } })))]),
-        parts.note, buildElement('div', { className: 'gather-card-buttons' }, [parts.next]), parts.status);
-    if (folder) {
-        how.value = 'have';
-        parts.have.value = folder;
-        readSpan(form, folder);
-    }
-    drawChoice(form);
+        buildElement('div', { className: 'gather-card-buttons' }, [parts.next]), parts.status);
+    if (folder) parts.have.value = folder;
+    choose(form, folder ? 'have' : 'new');   // A new folder, as the dropdown's first choice was; a folder's address its folder
+    if (folder) readSpan(form, folder);
 }
 
 const gatheringsOf = query => api.fetch(`/api/gather${query}`).then(res => api.answered(res, 'The server did not answer.'))
@@ -245,7 +301,7 @@ function gatheringLink(g) {
         event.preventDefault();
         upper.openLibraryView(spec);
     });
-    return buildElement('li', {}, [link, ` · ${datesSaid(g)} · ${(g.counts.pending || 0).toLocaleString()} undecided`]);
+    return buildElement('li', {}, [kindMark(g), link, ` · ${datesSaid(g)} · ${(g.counts.pending || 0).toLocaleString()} undecided`]);
 }
 
 /** The library's gatherings not finished, under the step; none, nothing. */
@@ -279,7 +335,7 @@ export function drawName(mode) {
         replaceContent(gatherName, buildElement('p', { className: 'gather-card-text', text: namedSaid(state.gatherHead.shown) }),
             buildElement('p', { className: 'gather-muted', text: 'Its days are changed from the ⋯ menu: Change dates.' }));
     } else if (mode === 'form' && !(n.form && n.form.lib === state.library && n.form.admin === can('admin'))) {
-        n.form = { lib: state.library, admin: can('admin'), parts: null, busy: false, typed: false, spanReads: 0 };
+        n.form = { lib: state.library, admin: can('admin'), parts: null, kind: 'new', busy: false, typed: false, spanReads: 0 };
         if (!n.form.admin) {
             replaceContent(gatherName, buildElement('p', { className: 'gather-muted', text: "Gather is the admin's: a new gathering is named by the library's admin." }));
         } else if (state.library.folder) {
