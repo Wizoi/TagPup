@@ -121,7 +121,7 @@ rows). Units, each one concern under the branch budget (Views):
   positioned in one place.
 - **Y2**: a candidate opens large in the library's photo viewer (Esc / Close, arrows), never a new tab.
 - **Y3**: "+ Add more" removed; the step strip's Select is the way back to the source cards.
-- **Y4**: step 2 shows done and step 3 is pressable once a Google Photos or OneDrive source has brought in photos.
+- **Y4**: step 2 shows done once a Google Photos or OneDrive source has brought in photos (the owner may move on); step 3 stays pressable as before.
 - **Y5**: the gathering view shows no Selection details panel; the grid takes the width.
 - **Y6**: the select-all checkbox always carries a visible label ("Select all" / "N selected") in every library view.
 - **Y8**: a candidate card shows its source's logo and an info button opening its details in page (after Y1).

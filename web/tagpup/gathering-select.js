@@ -72,10 +72,10 @@ function readWhileFetched(g) {
 
 /** Is step 2 done for the gathering `g` (DECISIONS 2026-12-19)? Once a Google Photos or OneDrive source of it has
  * brought photos in: a source's `fetched` in the reply's `added`, as its card's "Brought in N" says. A drop link's
- * uploads do not count; a source removed is no longer in the reply, so what it brought no longer counts. The one
+ * uploads are not in `added`, so never count; a source removed is no longer in the reply, so what it brought no longer counts. The one
  * place the rule is asked. */
 function selectDone(g) {
-    return (g.added || []).some(each => (each.source === 'google_picker' || each.source === 'onedrive') && each.fetched > 0);
+    return (g.added || []).some(each => each.fetched > 0);
 }
 
 /** Draw the strip and the Select step for the gathering the head read (state.gatherHead.shown). */

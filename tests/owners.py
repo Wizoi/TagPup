@@ -361,7 +361,8 @@ SCENARIOS = {
             "with nothing picked stopping it; a source fetched read every 4 s, on after Google's poller stops; the step "
             "staying on Select as the first candidates land; a connection to sign in again said, the accounts read once; "
             "the drop link made here for the days chosen shown with Copy link and Show QR (its note with no public name), "
-            "none of it once the link is made again elsewhere, Close link asked then sent; a library switched "
+            "none of it once the link is made again elsewhere, Close link asked then sent; step 2 shown done once a source "
+            "brought photos in, never for a drop link's uploads; a library switched "
             "mid-gathering is another page: nothing of A's sources, presses or link reaches B."),
     "V62": ("views", "The owner works through a gathering's near matches in the compare overlay with rapid key presses, "
             "the last press winning and none lost, a pair's other frame decided elsewhere meanwhile shown as the "
