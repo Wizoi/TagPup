@@ -25,6 +25,11 @@ export function gatheringParts(spec) {
     return [['show', spec.show && spec.show !== 'all' ? spec.show : ''], ['aside', spec.aside || '']].filter(([, value]) => value);
 }
 
+/** A view's Show and Set aside, for a menu that reopens it in another order or filter: {} for the library's. */
+export function gatheringShown(lib) {
+    return lib.kind === 'gathering' ? { show: lib.show, aside: lib.aside } : {};
+}
+
 /** Whose cards a view's batch asks for: a gathering's are its own (its candidates by their ids negated), '' for the library's. */
 export function cardsWhose(lib) {
     return lib.kind === 'gathering' ? `kind=gathering&value=${encodeURIComponent(lib.value)}&` : '';

@@ -14,6 +14,7 @@ import { btnSortBy, sortByCurrent, sortMenu } from './elements.js';
 import { openLibraryView } from './library-view.js';
 import { SORT_FIELDS, directionLabel, orderLabel, orderOf, orderParts } from './view-order.js';
 import { radioMenu } from './radio-menu.js';
+import { gatheringShown } from './gathering-view.js';
 
 /** Each item checked or not, as `order` is read; the directions said as its field says them. */
 function markChecked(order) {
@@ -50,7 +51,7 @@ function choose(item) {
     if (order === lib.order) return;
     // state.nav.order follows when the view opens (navigator.js navigatorFollows): a person who stays on a photo with
     // unsaved edits keeps the view, and the order of the next one, as they were.
-    openLibraryView({ kind: lib.kind, value: lib.value, recursive: lib.recursive, order, media: lib.media });
+    openLibraryView({ kind: lib.kind, value: lib.value, recursive: lib.recursive, order, media: lib.media, ...gatheringShown(lib) });
 }
 
 const menu = radioMenu({ button: btnSortBy, menu: sortMenu, held: state.sortMenu, prepare, choose });

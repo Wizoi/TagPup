@@ -16,6 +16,7 @@ import { btnFilterMedia, filterMediaCurrent, filterMenu } from './elements.js';
 import { openLibraryView } from './library-view.js';
 import { DEFAULT_MEDIA, mediaLabel } from './library-source.js';
 import { radioMenu } from './radio-menu.js';
+import { gatheringShown } from './gathering-view.js';
 
 function markChecked(media) {
     for (const item of menu.items()) item.setAttribute('aria-checked', item.dataset.media === media ? 'true' : 'false');
@@ -33,7 +34,8 @@ function choose(item) {
     const lib = state.library;
     if (!lib || lib.invalid || item.dataset.media === lib.media) return;
     // state.nav.media follows when the view opens (navigator.js navigatorFollows), as the order does.
-    openLibraryView({ kind: lib.kind, value: lib.value, recursive: lib.recursive, order: lib.order, media: item.dataset.media });
+    openLibraryView({ kind: lib.kind, value: lib.value, recursive: lib.recursive, order: lib.order, media: item.dataset.media,
+        ...gatheringShown(lib) });
 }
 
 const menu = radioMenu({ button: btnFilterMedia, menu: filterMenu, held: state.filterMenu, prepare, choose });

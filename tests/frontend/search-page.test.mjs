@@ -156,6 +156,21 @@ describe("one chip for one source (the page's key against the server's reading)"
     assert.equal(sectionOf(kept), null);
   });
 
+  test("a gathering's view filtered to Videos or sorted the other way keeps its Show and Set aside", async (t) => {
+    const ctx = await loadViewPage(t, { search: "?view=gathering&value=3&order=taken&show=kept&aside=near" });
+    const lastIds = () => new URL(idsCalls(ctx).at(-1).url, "http://localhost").searchParams;
+    ctx.document.getElementById("btn-filter-media").click();
+    [...ctx.document.querySelectorAll("#filter-menu [role='menuitemradio']")].find((each) => each.textContent === "Videos").click();
+    await ctx.settle();
+    assert.deepEqual([ctx.state.library.media, ctx.state.library.show, ctx.state.library.aside], ["video", "kept", "near"]);
+    assert.deepEqual([lastIds().get("media"), lastIds().get("show"), lastIds().get("aside")], ["video", "kept", "near"]);
+    ctx.document.getElementById("btn-sort-by").click();
+    ctx.document.querySelector('#sort-menu [data-direction="desc"]').click();
+    await ctx.settle();
+    assert.deepEqual([ctx.state.library.order, ctx.state.library.show, ctx.state.library.aside], ["taken-desc", "kept", "near"]);
+    assert.deepEqual([lastIds().get("show"), lastIds().get("aside")], ["kept", "near"]);
+  });
+
   test("a union is headed by its members' leaves; viewLabel keeps the whole text", async (t) => {
     const ctx = await loadViewPage(t, { search: `?view=year&value=${YEAR - 1}` });
     const { memberLabel, viewLabel, viewHeading } = pageExports(ctx.window, "web/tagpup/library-source.js");
