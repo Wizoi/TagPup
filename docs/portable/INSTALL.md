@@ -50,7 +50,7 @@ Then:
          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/no-heredoc-escapes.mjs\"", "timeout": 10 } ] } ] } }
    ```
    Both need `node` on the PATH; a hook that fails to run lets the call through. The context budget's limit is
-   `LIMIT` at the top of `context-budget.mjs` (300k tokens).
+   `LIMIT` at the top of `context-budget.mjs` (250k tokens).
 2. At user level instead, the same two hooks go to `~/.claude/hooks/` and the same block to `~/.claude/settings.json`,
    with `$HOME/.claude/hooks/` for `$CLAUDE_PROJECT_DIR/.claude/hooks/` (the owner's step, as above).
 3. Fill in `CLAUDE.md`: the project's name, its own rules (one line each, its owner and its guard), and `<project>` in

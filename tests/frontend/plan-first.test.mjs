@@ -3,6 +3,9 @@
  * DECISIONS 2026-11-13). The scenario is the one the retro found: Convert briefed as two worker halves the same
  * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
  * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
+ * And a worker launched from a main session past 250k of context, or one that has compacted (#5058): the 2026-12-18
+ * retro counted 17 compactions of main sessions in a week. And a brief for a plan unit the owner never chose (#5059): the Google Takeout reader, built
+ * as a unit of the approved event gathering plan on 2026-12-15 with no decision choosing it, removed 2026-12-18.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WORKERS, citedPlans, crossesDomains, reasonToBlock, workItems } from "../../.claude/hooks/plan-first.mjs";
+import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, plansAtHead, reasonToBlock, sessionState,
+  uncuttable, unitNamed, workItems } from "../../.claude/hooks/plan-first.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOK = path.join(ROOT, ".claude", "hooks", "plan-first.mjs");
@@ -40,6 +44,8 @@ test("a brief across two domains, or naming the integration owner, crosses; one 
 test("the plans a brief cites: one per Plan line, the template is not a plan", () => {
   assert.deepEqual(citedPlans("Plan: docs/plans/convert.md\nPlan: docs/plans/clip-saves.md"),
                    ["docs/plans/convert.md", "docs/plans/clip-saves.md"]);
+  assert.deepEqual(citedPlans("- Plan: docs/plans/a.md\r\n* **Plan:** ./docs/plans/b.md\n> **Plan**: docs/plans/c.md  "),
+                   ["docs/plans/a.md", "docs/plans/b.md", "docs/plans/c.md"], "list marks, bold, ./, CRLF");
   assert.deepEqual(citedPlans("Plan: docs/plans/README.md"), []);
   assert.deepEqual(citedPlans("See the plan: docs/plans/convert.md, and Plan: docs/plans/../x.md"), []);
 });
@@ -111,7 +117,18 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.match(uncommitted.stderr, /not committed/);
   git("add", "docs/plans/convert.md");
   git("commit", "-q", "-m", "plan");
-  assert.equal(run(launch).status, 0);
+  const undecided = run(launch);
+  assert.equal(undecided.status, 2, "a plan read that cites no decision for the brief's unit");
+  assert.match(undecided.stderr, /names no unit of it/);
+  writeFileSync(path.join(project, "docs", "plans", "convert.md"),
+                "# Convert\nDecision for C1: DECISIONS 2026-11-12, the owner chose one convert service\n");
+  const notCommitted = run({ ...launch, prompt: launch.prompt + "\nUnit: C1" });
+  assert.equal(notCommitted.status, 2, "a decision line on disk only is not the plan the worker reads");
+  assert.match(notCommitted.stderr, /no owner's decision for the unit `C1`.*commit it/s);
+  git("commit", "-q", "-am", "the owner's decision");
+  assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C1" }).status, 0);
+  assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C2" }).status, 2);
+  launch.prompt += "\nUnit: C1";
   assert.equal(run({ ...launch, prompt: HALF }).status, 2);
   assert.equal(run({ subagent_type: "tagpup-worker", prompt: ONE }).status, 0);
   const tooMany = run({ subagent_type: "tagpup-worker", prompt: itemized(4) });
@@ -121,6 +138,174 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.equal(run({ subagent_type: "tagpup-worker", prompt: 42 }).status, 0);
   assert.equal(run(null).status, 0);
   assert.equal(run(undefined, "not json").status, 0);
+});
+
+/** The event gathering plan's shape: the plan approved as a whole, and a decision line per unit chosen. */
+const GATHER_PLAN = [
+  "# Event gathering",
+  "Status: approved by the owner 2026-12-15 (design walkthrough).",
+  "Decision for F1, F2 (the gather file, holding): DECISIONS 2026-12-15",
+  "- Decision for cut 3: owner, 2026-12-16: \"yes, the phone queue too\"",
+  "Decision for G9: the owner liked it",
+  "Decision (owner, 2026-11-16): Refresh syncs the folder.",
+  "Uncuttable for F2: the hold and its release are one transaction",
+  "Uncuttable for F3:",
+  "| T1 | Takeout reader (JSON pairing, Exif wins) | Files | ~400 | F1 | 2 |",
+].join("\n");
+
+/** The ways a plan's author writes the line: lists, bold, nested asides, a date wrapped onto the next lines. */
+const WRITTEN_PLAN = [
+  "Decision for F4 and F5, F6 & F7, F8/F9: DECISIONS 2026-12-15",
+  "* **Decision for F10 (the queue (phone)):** owner, 2026-12-16: \"yes\"",
+  "**Decision for F11**: DECISIONS 2026-12-17",
+  "Decision for W1, W2: the owner chose both in the walkthrough, when the questions were",
+  "answered (DECISIONS 2026-12-15).",
+  "Decision for W3: the owner chose it in the walkthrough, which ran long,",
+  "and the notes say so in more than one place,",
+  "and the date of that walkthrough is",
+  "2026-12-15.",
+  "Decision for W6: the owner liked it",
+  "Decision for W7: DECISIONS 2026-12-15",
+  "Decision for W4: the owner liked it",
+  "Status: approved 2026-12-15",
+  "Uncuttable for W5:",
+  "  one migration and its readers, in one transaction",
+].join("\r\n");
+
+test("a plan cites the owner's decision for a unit in a dated Decision line; the brief names its unit", () => {
+  assert.equal(unitNamed("Worktree: x\nUnit: F2\nUnit: F3"), "F2");
+  assert.equal(unitNamed("Unit:  Cut 3 (the phone queue)."), "Cut 3");
+  assert.equal(unitNamed("A unit: F2, in prose\nUnit:"), null);
+  assert.equal(unitNamed(undefined), null);
+  assert.equal(unitNamed("- **Unit:** F2"), "F2");
+  assert.equal(unitNamed("> **Unit**: Cut 3: the tabs"), "Cut 3", "a unit id ends at its colon, as in the plan");
+  assert.equal(unitNamed("Unit: F10 (the queue (phone)) first"), "F10 first", "nested asides dropped whole");
+  for (const unit of ["F1", "f2", "Cut 3", "cut  3"]) assert.equal(decides(GATHER_PLAN, unit), true, unit);
+  for (const unit of ["T1", "G9", "owner", "F3", "", null]) assert.equal(decides(GATHER_PLAN, unit), false, unit);
+  for (const unit of ["F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "W1", "W2", "W7"]) {
+    assert.equal(decides(WRITTEN_PLAN, unit), true, unit);
+  }
+  for (const unit of ["W3", "W4", "W6", "phone", "the queue"]) assert.equal(decides(WRITTEN_PLAN, unit), false, unit);
+  assert.equal(uncuttable(WRITTEN_PLAN, "W5"), true, "a reason wrapped to the next line");
+  assert.equal(uncuttable(GATHER_PLAN, "F2"), true);
+  assert.equal(uncuttable(GATHER_PLAN, "F3"), false, "an uncuttable line with no reason");
+  assert.equal(uncuttable(GATHER_PLAN, "F1"), false);
+});
+
+test("a worker for a unit the plan cites no owner's decision for is refused: the Takeout reader again", () => {
+  const read = (rel) => (rel === "docs/plans/event-gathering.md" ? GATHER_PLAN : null);
+  const there = () => true;
+  const brief = (unit) => `${ONE}\nPlan: docs/plans/event-gathering.md\n${unit === undefined ? "" : `Unit: ${unit}`}`;
+  const takeout = reasonToBlock("tagpup-worker", brief("T1"), there, { readPlan: read });
+  assert.match(takeout, /event-gathering\.md cites no owner's decision for the unit `T1`/);
+  assert.match(takeout, /`Decision for T1: <the evidence>`/);
+  assert.match(reasonToBlock("tagpup-worker-small", brief("G9"), there, { readPlan: read }), /`G9`/, "no date");
+  assert.match(reasonToBlock("tagpup-worker", brief(), there, { readPlan: read }), /names no unit of it/);
+  assert.equal(reasonToBlock("tagpup-worker", brief("F2"), there, { readPlan: read }), null);
+  assert.equal(reasonToBlock("tagpup-worker", brief("cut 3"), there, { readPlan: read }), null);
+  assert.equal(reasonToBlock("tagpup-reviewer", brief("T1"), there, { readPlan: read }), null);
+
+  const unread = () => null;
+  assert.equal(reasonToBlock("tagpup-worker", brief("T1"), there, { readPlan: unread }), null, "judged only on a plan read");
+  assert.equal(reasonToBlock("tagpup-worker", ONE + "\nUnit: T1", there, { readPlan: read }), null, "no Plan line");
+  const two = `${brief("F1")}\nPlan: docs/plans/other.md`;
+  assert.equal(reasonToBlock("tagpup-worker", two, there, { readPlan: (rel) => read(rel) ?? "# Other\n" }), null,
+               "one cited plan deciding the unit is enough");
+  assert.match(reasonToBlock("tagpup-worker", HALF + "\nPlan: docs/plans/event-gathering.md\nUnit: F1", () => false,
+                             { readPlan: read }), /cites no plan that is committed/);
+});
+
+/** One assistant call of `tokens` context, as Claude Code writes it. */
+const call = (tokens, sidechain = false, text = "x") => JSON.stringify({
+  type: "assistant", isSidechain: sidechain, message: { role: "assistant", content: [{ type: "text", text }],
+    usage: { input_tokens: 10, cache_read_input_tokens: tokens - 110, cache_creation_input_tokens: 100, output_tokens: 5 } },
+});
+/** A compaction as Claude Code records it (the keys of a real boundary record and summary, 2026-12-18; no text). */
+const BOUNDARY = JSON.stringify({ parentUuid: null, logicalParentUuid: "u1", isSidechain: false, type: "system",
+                                  subtype: "compact_boundary", content: "Conversation compacted", level: "info",
+                                  compactMetadata: { trigger: "auto", preTokens: 310000 }, uuid: "u2" });
+const SUMMARY = JSON.stringify({ parentUuid: "u2", isSidechain: false, type: "user", isCompactSummary: true,
+                                 message: { role: "user", content: "This session is being continued" }, uuid: "u3" });
+
+/** A main session's transcript whose last call carried `context` tokens, after an earlier small one and a worker's. */
+function transcript(dir, context, before = []) {
+  const file = path.join(dir, `session-${context}-${before.length}.jsonl`);
+  writeFileSync(file, [...before, call(1000), JSON.stringify({ type: "user", message: { content: "go" } }), call(context),
+                       call(400000, true)].join("\n") + "\n");
+  return file;
+}
+
+test("a main session past 250k of context launches no worker: it writes its handoff and the owner clears", () => {
+  const none = () => false;
+  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT + 1 });
+  assert.match(refused, /250k tokens of context, over 250k/);
+  assert.match(refused, /Write the handoff memory; the owner clears/);
+  assert.match(reasonToBlock("tagpup-worker-small", ONE, none, { context: 400000 }), /400k tokens/);
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT }), null);
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: null }), null);
+  assert.equal(reasonToBlock("tagpup-reviewer", ONE, none, { context: 400000 }), null, "a reviewer is not a worker");
+  assert.equal(reasonToBlock("tagpup-owner-files", ONE, none, { context: 400000 }), null);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
+  assert.deepEqual(sessionState(transcript(dir, 260000)), { context: 260000, compacted: false },
+                   "the main session's last call, not the worker's");
+  assert.deepEqual(sessionState(path.join(dir, "gone.jsonl")), { context: null, compacted: false });
+  assert.deepEqual(sessionState(undefined), { context: null, compacted: false });
+});
+
+test("a session that has compacted launches no worker, however small its context since", () => {
+  const none = () => false;
+  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: 40000, compacted: true });
+  assert.match(refused, /has compacted its context.*Write the handoff memory; the owner clears/s);
+  assert.equal(reasonToBlock("tagpup-reviewer", ONE, none, { compacted: true }), null);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-compacted-"));
+  assert.deepEqual(sessionState(transcript(dir, 40000, [BOUNDARY, SUMMARY])), { context: 40000, compacted: true });
+  assert.equal(sessionState(transcript(dir, 40000, [BOUNDARY])).compacted, true, "the boundary alone");
+  assert.equal(sessionState(transcript(dir, 40000, [SUMMARY])).compacted, true, "the summary alone");
+  const early = [BOUNDARY, ...Array.from({ length: 3000 }, () => call(5000, false, "y".repeat(4000)))];
+  assert.equal(sessionState(transcript(dir, 40000, early)).compacted, true, "a compaction 12 MB before the end");
+  const quoted = call(3000, false, `the record ${BOUNDARY} and ${SUMMARY}, quoted in a message`);
+  assert.equal(sessionState(transcript(dir, 40000, [quoted])).compacted, false, "a message quoting the records");
+});
+
+test("as a hook: refused with exit 2 from a session past 250k; a transcript that cannot be read allows", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  const run = (transcriptPath) => spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ tool_name: "Agent", cwd: dir, transcript_path: transcriptPath,
+                            tool_input: { subagent_type: "tagpup-worker", prompt: ONE } }), encoding: "utf8", env,
+  });
+  const refused = run(transcript(dir, 312000));
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /312k tokens of context, over 250k.*the owner clears/s);
+  assert.equal(run(transcript(dir, 249000)).status, 0);
+  const afterCompaction = run(transcript(dir, 30000, [BOUNDARY, SUMMARY]));
+  assert.equal(afterCompaction.status, 2);
+  assert.match(afterCompaction.stderr, /has compacted its context.*the owner clears/s);
+  assert.equal(run(path.join(dir, "gone.jsonl")).status, 0);
+  writeFileSync(path.join(dir, "broken.jsonl"), "{not json\n\u0000\n");
+  assert.equal(run(path.join(dir, "broken.jsonl")).status, 0);
+  assert.equal(run(42).status, 0);
+});
+
+test("a plan is read at HEAD of the first root holding it; a git that cannot run allows", () => {
+  const shown = [];
+  const show = (root, rel) => {
+    shown.push(`${root}:${rel}`);
+    const at = { "project:docs/plans/a.md": null, "cwd:docs/plans/a.md": "# A\n", "project:docs/plans/b.md": undefined,
+                 "cwd:docs/plans/b.md": null };
+    return `${root}:${rel}` in at ? at[`${root}:${rel}`] : null;
+  };
+  const plans = plansAtHead(["project", undefined, "cwd"], show);
+  assert.equal(plans.read("docs/plans/a.md"), "# A\n");
+  assert.equal(plans.exists("docs/plans/a.md"), true);
+  assert.equal(plans.exists("docs/plans/b.md"), true, "git could not run under one root: allowed");
+  assert.equal(plans.read("docs/plans/b.md"), null, "and nothing read to judge");
+  assert.equal(plans.exists("docs/plans/c.md"), false);
+  assert.deepEqual(shown.filter((s) => s.endsWith("a.md")), ["project:docs/plans/a.md", "cwd:docs/plans/a.md"],
+                   "each plan shown once per root");
 });
 
 test("the hook is registered on the Agent tool, and the agents it names are the project's", () => {

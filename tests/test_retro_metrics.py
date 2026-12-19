@@ -346,6 +346,15 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         code, said = run("--budget", "3", "--allow-over", "one migration, cannot be cut")
         self.assertEqual(0, code)
         self.assertIn("Over budget: one migration, cannot be cut", said, "the line for the merge message")
+        self.assertNotIn("Uncuttable for", said, "it removes 10, more than the 4 it adds: the reason line is enough")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = retro_metrics.main(["--repo", self.repo, "--rev", "worktree-agent-cafe", "--branch", "main",
+                                       "--budget", "3", "--allow-over", "one migration"])
+        self.assertEqual(0, code)
+        self.assertIn("Over budget: one migration", printed.getvalue())
+        self.assertIn("`Plan: docs/plans/<name>.md` and `Unit: <id>`, the plan saying `Uncuttable for <id>: <reason>`",
+                      printed.getvalue(), "a branch adding more than it removes is told what else the hook wants")
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             run("--budget", "3", "--allow-over", " ")
         self.assertEqual(0, run("--budget", "4")[0], "the budget counts added lines: 10 removed are not over 4")

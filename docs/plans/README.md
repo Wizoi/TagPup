@@ -7,6 +7,22 @@ mechanism. Each worker launched for the feature cites the plan as a line `Plan: 
 without one. The plan is written by the main session with the owners of the domains it touches, and committed before
 the first launch. It is a page, not a design log: what it decides, not how it was argued.
 
+A unit is built only on the owner's decision (DECISIONS 2026-12-18; #5059: the Takeout reader was a unit of an approved
+plan that no decision chose, removed three days after it was built). The plan says it in one line a unit, or one line for
+several: `Decision for <unit>[, <unit>...]: <evidence>`, the evidence holding a date: a DECISIONS row's (`DECISIONS
+2026-12-15`) or the owner's words quoted with theirs (`owner, 2026-12-16: "yes, the phone queue too"`). A worker's brief
+names its unit in a line `Unit: <id>` beside its `Plan:` line, and `plan-first.mjs` refuses the launch when the plan it
+reads has no dated `Decision for` line naming that unit (a brief with no `Unit:` line is refused too). Approving the plan
+as a whole is not a unit's decision: write each unit the owner chose. A unit id holds no colon: in a `Unit:` line as in
+a plan's, the text after one is a note (`Unit: Cut 3: the tabs` is `Cut 3`). A plan's line may list units with commas,
+`and`, `&` or `/`, may be a list item or bold (`- **Decision for F1:** ...`), and its date may wrap onto the next two
+lines of the paragraph.
+
+A unit is cut to merges of about 1,200 added lines; the merge budget (`.claude/hooks/merge-budget.mjs`) accepts an
+`Over budget:` line only for a branch that removes at least as many lines as it adds, or for a unit the plan marks
+`Uncuttable for <unit>: <reason>`, cited in the merge message by its `Plan:` and `Unit:` lines (DECISIONS 2026-12-18;
+#5060).
+
 Copy this outline into `docs/plans/<feature>.md`:
 
 ```
@@ -16,6 +32,9 @@ Domains: <the owners it touches>; integration reviews the seams
 
 | Mechanism | The ONE place it lives (module, function) | Its owner | New or existing |
 | <e.g. write a clip's tags> | <tagpup/services/...> | <Files> | <existing: reuse> |
+
+Decision for <unit>, <unit>: <DECISIONS yyyy-mm-dd, or owner, yyyy-mm-dd: "their words">  (one line a decision)
+Uncuttable for <unit>: <why no cut into merges within the budget leaves the trunk whole>  (only where it is so)
 
 Steady-state writer: a photo or clip added or changed afterwards: which writer keeps it right, with no command run.
 One-offs: each script (or CLI command) run once, the service it calls (never its own copy of the mechanism), its dry
