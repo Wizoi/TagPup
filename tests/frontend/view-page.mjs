@@ -129,13 +129,15 @@ export function syntheticDates(thisYear = new Date().getFullYear()) {
   return { years: years.sort((a, b) => a.year - b.year), undated: 1180 };
 }
 
-/** A card as the server answers it: a library photo's, or for a negative id a gathering's candidate's, with what
- * services.library_view.gathering_cards gives every one (its candidate id, source, sender and status). */
+/** A card as the server answers it: a library photo's, or for a negative id a gathering's candidate's as
+ * services.library_view.gathering_cards answers one of an open gathering, pending: every key it gives, its picture the
+ * gathering's (/api/gather/picture), no path. */
 export const cardOf = (id, extra = {}) => ({
   id, name: `IMG_${id}.jpg`, path: `D:\\Library\\2020\\Event 01\\IMG_${id}.jpg`, taken: "2020:01:01 10:00:00",
   thumb: `/api/photo-thumb?id=${id}&v=1600000000.0`,
-  ...(id < 0 ? { candidate: -id, path: "", source: "onedrive", contributor: "orla.ironside@example.com", status: "pending",
-    stack: null, out_of_window: false, in_folder: false } : {}),
+  ...(id < 0 ? { candidate: -id, path: "", thumb: `/api/gather/picture?candidate=${-id}&view=thumb`, media: "photo", title: "",
+    status: "pending", source: "onedrive", contributor: "orla.ironside@example.com", size: 2400000, width: 4032, height: 3024,
+    stack: null, out_of_window: false, duplicate_of_photo_id: null, late: false, caption: "", describable: true, in_folder: false } : {}),
   ...extra,
 });
 export const recordOf = (id, extra = {}) => photoRecord({
