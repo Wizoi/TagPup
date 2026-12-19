@@ -161,6 +161,24 @@ class ReopeningAGathering(unittest.TestCase):
                                 query_string={"kind": "folder", "folder": self.folder, "show": "kept"})
         self.assertEqual(400, reply.status_code, "Show is a gathering's alone")
 
+    def test_a_copy_taken_outside_the_dates_is_set_aside_once(self):
+        self.seed()
+        c = self.c
+
+        def work(conn):
+            guest = conn.execute("SELECT id FROM contributors WHERE gathering_id = ?", (self.gid,)).fetchone()[0]
+            cid = gather.add_candidate(conn, self.gid, guest, "drop", "held-both", "sha-both", 1000, "photo", AT,
+                                       taken_at="2026-11-25T19:00:00Z")
+            self.assertEqual(1, gather_duplicates.mark_in_library(conn, cid, self.cake))
+            return cid
+        both = gather.write(self.gather_path, work)
+        reply = self.ids(order="taken")
+        self.assertEqual({"library": 2, "dates": 1}, reply["set_aside"], "counted in one bucket: the library's")
+        self.assertEqual(sorted([-c["in_library"], -both]), sorted(self.ids(order="taken", aside="library")["ids"]))
+        self.assertEqual([-c["outside"]], self.ids(order="taken", aside="dates")["ids"])
+        # Every candidate is shown, or counted once: the numbers add up to the gathering's.
+        self.assertEqual(3, sum(reply["set_aside"].values()))
+
     def test_finished_while_its_view_is_open_it_answers_what_it_held(self):
         self.seed()
         before = self.ids()

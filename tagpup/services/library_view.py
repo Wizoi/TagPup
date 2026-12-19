@@ -559,7 +559,7 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
     GATHERING_ORDERS: the candidate's taken_at, the photo's taken read in the gathering's zone), then library photos before
     candidates and each by its own id, all in the order's direction; the undated after. `set_aside` counts, whatever the
     Show, the candidates of each Set aside but Near matches (ASIDE's "library" and "dates": what each would list, of the
-    kind shown), so the page names what no Set aside leaves out. NotFound for a gathering not there or of another
+    kind shown; one in a library copy taken outside the dates is of "library" alone), so the page names what no Set aside leaves out. NotFound for a gathering not there or of another
     library; no gather file (nothing gathered yet) is an empty view."""
     if order not in GATHERING_ORDERS:
         raise Refused("A gathering is shown by Date Taken: order is taken or taken-desc.")
@@ -584,13 +584,15 @@ def gathering_ids(library, data_folder, source, order, show, aside, cap, withhel
             if imported_into == library.file_key and photo_id is not None:
                 imported[photo_id] = (taken_at, kind)
             continue
-        if not (status == gather.DUPLICATE and in_library is None) and source.only in (None, kind):
-            set_aside["library"] += in_library is not None
-            set_aside["dates"] += bool(out)
-        if (status == gather.DUPLICATE and in_library is None) \
-                or SHOWS[show] not in (None, status) or (aside == "library" and in_library is None) \
-                or (aside == "dates" and not out) or (aside == "near" and stack is None) \
-                or (aside is None and (in_library is not None or out)):
+        if status == gather.DUPLICATE and in_library is None:
+            continue   # a duplicate of a candidate shown: the one it repeats stands for it
+        # The one Set aside that takes it out of the plain view, the library first: it is listed under that alone and
+        # counted in that bucket alone, so the strip's numbers add up to the gathering.
+        reason = "library" if in_library is not None else "dates" if out else None
+        if reason and source.only in (None, kind):
+            set_aside[reason] += 1
+        if SHOWS[show] not in (None, status) or (aside == "near" and stack is None) \
+                or (aside in ("library", "dates") and reason != aside) or (aside is None and reason):
             continue
         items.append((taken_at, 1, candidate_id, -candidate_id, _local_taken(taken_at, zone), kind))
     if show == "all" and aside is None:
