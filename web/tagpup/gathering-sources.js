@@ -147,7 +147,7 @@ function countSource(g, source, asked = false) {
 function driveSaid(g, source) {
     const counted = state.gatherSelect.counts.get(countKey(g, source)) || {};
     const where = source.folder ? `in ${source.folder_name || 'the folder'}` : 'in the dates';
-    const found = counted.counting ? 'Counting what is there...' : counted.problem ? `Could not count: ${counted.problem}. Bring in still works.`
+    const found = counted.counting ? 'Counting what is there...' : counted.problem ? `Could not count: ${counted.problem.replace(/\.$/, '')}. Bring in still works.`
         : counted.count !== undefined ? `Found ${counted.count.toLocaleString()} ${where}. Nothing is copied until you press Bring in.` : '';
     if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
     if (source.state === 'done') {
