@@ -60,8 +60,10 @@ class AFolderMadeBesideTheEventFolders(unittest.TestCase):
         os.makedirs(elsewhere)
         self.assertEqual(photos.NOT_THE_LIBRARYS, self.make(elsewhere, "2026-11-22").refused)
         self.assertEqual([], os.listdir(elsewhere))
-        made = self.make(self.event, "Afternoon")
-        self.assertEqual(1, made.changed, "a folder the library holds may hold a new one")
+        self.assertEqual(photos.PARENT_IS_A_GALLERY % paths.stored(self.event),
+                         self.make(self.event, "Afternoon").refused, "a gallery holds no new folder")
+        made = self.make(self.vl.pictures, "Afternoon")
+        self.assertEqual(1, made.changed, "a folder holding the library's folders may hold a new one")
 
     def test_a_parent_the_owner_ignored_is_refused_and_the_ignore_stays(self):
         scans = os.path.join(self.vl.pictures, "Scans")
@@ -74,7 +76,7 @@ class AFolderMadeBesideTheEventFolders(unittest.TestCase):
         self.assertEqual((0, photos.PARENT_IGNORED % paths.stored(scans)), (refused.changed, refused.refused))
         self.assertEqual(["Old"], os.listdir(scans), "nothing made")
         self.assertEqual([paths.stored(scans)], settings_service.of(self.vl.library).ignored, "the ignore was kept")
-        self.assertEqual(1, self.make(os.path.join(self.vl.pictures, "Harbour Day"), "Dusk").changed)
+        self.assertEqual(1, self.make(self.vl.pictures, "Dusk").changed)
 
     def test_a_parent_gone_and_a_share_that_does_not_answer_make_nothing_and_say_which(self):
         inner = os.path.join(self.vl.pictures, "Gone", "Inner")
