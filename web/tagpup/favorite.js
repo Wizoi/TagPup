@@ -113,26 +113,41 @@ export function paintPhotoHeart(id) {
 }
 
 /**
- * Heart `ids` (`on`) or not, and say what the server did: its reply `{changed, hearted}`, or null when a write for one
- * of them is out already (nothing sent) or when it failed (said). The Collections panel's list is read
- * again after (its `listedIn`).
+ * The page's one write of hearts: `ids` hearted (`on`) or not, one write per photo at a time, the reply's `hearted`
+ * drawn. Resolves the server's reply `{changed, hearted}`; rejects, nothing sent, when a write for one of them is out
+ * already (`busy`, its sentence said), or with the server's sentence. The Collections panel's list is read again after
+ * (its `listedIn`). The heart's and the checklist's Favorites row (collections-add.js askCollections) both write here.
  */
-export function heart(ids, on) {
+export function heartWrite(ids, on) {
     const kept = state.favorites;
-    if (!ids.length) return Promise.resolve(null);
-    if (ids.some(id => kept.writing.has(id))) return Promise.resolve(null);
+    if (ids.some(id => kept.writing.has(id))) {
+        return Promise.reject(Object.assign(new Error('A heart of one of these is still being saved: try again in a moment.'), { said: true, busy: true }));
+    }
     kept.writes += 1;
     ids.forEach(id => { kept.writing.add(id); kept.lastWrite.set(id, kept.writes); });
     state.collections.listedIn = null;
     return sendCollections('favorite', { ids, on }).then((reply) => {
         ids.forEach(id => kept.writing.delete(id));
         learn(ids, reply.hearted, Infinity);
-        setStatus('ready', favoriteSaid(reply, on));
         return reply;
     }, (err) => {
         ids.forEach(id => kept.writing.delete(id));
-        setStatus('error', failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
-            : 'Not removed from Favorites: the server did not answer.'), { transient: false });
+        throw err;
+    });
+}
+
+/** A heart pressed: `ids` written (heartWrite) and what the server did said; null when one of them is being written
+ * already (nothing sent, nothing said) or when it failed (said). */
+export function heart(ids, on) {
+    if (!ids.length) return Promise.resolve(null);
+    return heartWrite(ids, on).then((reply) => {
+        setStatus('ready', favoriteSaid(reply, on));
+        return reply;
+    }, (err) => {
+        if (!err.busy) {
+            setStatus('error', failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
+                : 'Not removed from Favorites: the server did not answer.'), { transient: false });
+        }
         return null;
     });
 }

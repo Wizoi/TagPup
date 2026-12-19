@@ -22,7 +22,8 @@ import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
 import { publishAsAlbum } from './album-editor.js';
 import { baseName, folderOf } from './common/paths.js';
-import { ASKABLE, addAsked, addable, checklistSaid, collectionsAsked, folderAddedSaid, listPath, readCollections } from './common/collections-calls.js';
+import { heartWrite } from './favorite.js';
+import { ASKABLE, addAsked, addable, checklistSaid, collectionsAsked, folderAddedSaid, listPath, readCollections, sendCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;
@@ -76,6 +77,17 @@ export function paintCollections() {
     } else state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
 }
 
+/** A checklist's write: the panel's list forgotten, read again when next shown. The hearts are not read again: only
+ * Favorites holds them, and its row writes through the heart writer, which draws its reply. */
+function sendHere(verb, body) {
+    state.collections.listedIn = null;
+    return sendCollections(verb, body);
+}
+
+/** The desktop's one checklist of photos `ids` (the open photo's and the panel's), Favorites through the heart writer
+ * (favorite.js heartWrite: one write a photo at a time). */
+export const askCollections = (ids, stillHere) => collectionsAsked(ids, { title: 'Collections', send: sendHere, favorite: heartWrite, stillHere });
+
 /**
  * The selection asked as the checklist, and what its writes changed said on the panel's line once the panel is read
  * again: the server's counts; a write failing part way says those done and the server's sentence. Another view opened
@@ -88,7 +100,7 @@ function collectSelection() {
     const stillHere = () => state.library === view;
     const tell = (text, problem) => (stillHere() ? ask().then(() => say(text, problem))
         : setStatus(problem ? 'error' : 'ready', text, problem ? { transient: false } : undefined));
-    return collectionsAsked(ids, { title: 'Collections', send: changeCollections, stillHere })
+    return askCollections(ids, stillHere)
         .then(done => done && tell(checklistSaid(done, ids.length), false),
             err => tell([err.done && err.done.length ? checklistSaid(err.done, ids.length) : '',
                 failureSaid(err, 'Not saved: the server did not answer.')].filter(Boolean).join(' '), true));

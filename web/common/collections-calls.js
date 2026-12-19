@@ -134,17 +134,19 @@ function checklist(rows) {
  * Which collections hold the photos `ids`, asked as one checklist (owner, 2026-12-16 and 2026-12-18): each collection the
  * person may add to (their own, Favorites first -- offered before the first heart made it -- and those shared with them to
  * add to), ticked when it holds every one of them, part-ticked when it holds some, unticked when none. Save adds them all
- * to each ticked now and takes them all out of each unticked now, one write each through `send` (Favorites' through its
- * heart's verb, which makes it); a part-ticked one left part-ticked is not written. One holding all of them under a
+ * to each ticked now and takes them all out of each unticked now, one write each through `send` (Favorites' through
+ * `favorite(ids, on)`, its heart's verb, which makes it: a page's own heart writer); a part-ticked one left part-ticked
+ * is not written. One holding all of them under a
  * folder item is ticked and held: taking the photos out would leave them in (the folder's Remove, on the collection, is
  * the way). More than ASKABLE asked are not asked about (the light read's cap): every row starts part-ticked, as not
  * known. New collection makes one (a name asked), ticked, and asks again. Resolves the writes, `[{name, favorites,
- * shared, on, changed, stay}]` in the list's order, `changed` the server's count and `stay` how many stay through a
- * folder (`[]` when nothing was changed); null when the person cancelled, or when `stillHere()` says, after the list was
+ * shared, on, changed, stay}]` in the list's order, `changed` the server's count and `stay` its count of those staying
+ * through a folder (`[]` when nothing was changed); null when the person cancelled, or when `stillHere()` says, after the list was
  * read, that the page moved on (another photo shown, another view open). A write that fails rejects with the server's
  * sentence, its `done` the writes before it.
  */
-export async function collectionsAsked(ids, { title, send = sendCollections, stillHere = () => true }) {
+export async function collectionsAsked(ids, { title, send = sendCollections, favorite = (asked, on) => send('favorite', { ids: asked, on }),
+    stillHere = () => true }) {
     const asked = ids.length;
     const known = asked <= ASKABLE;
     const reply = await readCollections(listPath(known ? ids : []));
@@ -175,10 +177,10 @@ export async function collectionsAsked(ids, { title, send = sendCollections, sti
     for (const row of rows.filter(each => !each.held && each.now !== each.was)) {
         const on = row.now === ALL;
         try {
-            const answer = await (row.favorites ? send('favorite', { ids, on }) : send(on ? 'add' : 'remove', { id: row.id, photos: ids }));
+            const answer = await (row.favorites ? favorite(ids, on) : send(on ? 'add' : 'remove', { id: row.id, photos: ids }));
             done.push({ name: row.name, favorites: row.favorites, shared: row.shared, on,
                 changed: row.favorites ? answer.changed : on ? answer.added : answer.removed,
-                stay: on ? 0 : row.favorites ? answer.hearted.length : row.inFolders });
+                stay: on ? 0 : row.favorites ? answer.hearted.length : answer.stay });
         } catch (err) {
             throw Object.assign(err instanceof Error ? err : new Error(String(err)), { done });
         }

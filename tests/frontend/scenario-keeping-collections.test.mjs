@@ -401,7 +401,7 @@ describe("Collections, the panel's one checklist on a selection", () => {
    * The person's collections kept by the fake server as the service keeps them: each `{id, name, photos, folders,
    * favorites}` (`folders` the photos it holds under a folder item). The light read counts `holding` and `in_folders` of
    * the photos asked; add, remove and favorite change them and answer the server's counts (a photo under a folder item
-   * stays when taken out as a photo); favorite makes Favorites on its first heart.
+   * stays when taken out as a photo, remove's `stay` counting those); favorite makes Favorites on its first heart.
    */
   function keepCollections(ctx, given) {
     const all = given.map((kept) => ({ ...kept, photos: new Set(kept.photos || []), folders: new Set(kept.folders || []) }));
@@ -418,7 +418,10 @@ describe("Collections, the panel's one checklist on a selection", () => {
         holding: photos.filter((id) => has(kept, id)).length, in_folders: photos.filter((id) => kept.folders.has(id)).length })) };
     });
     ctx.server.first("/api/collections/add", (url, body) => ({ added: change(all.find((kept) => kept.id === body.id), body.photos, true) }));
-    ctx.server.first("/api/collections/remove", (url, body) => ({ removed: change(all.find((kept) => kept.id === body.id), body.photos, false) }));
+    ctx.server.first("/api/collections/remove", (url, body) => {
+      const kept = all.find((each) => each.id === body.id);
+      return { removed: change(kept, body.photos, false), stay: body.photos.filter((id) => kept.folders.has(id)).length };
+    });
     ctx.server.first("/api/collections/create", (url, body) => {
       all.push({ id: 3, name: body.name, photos: new Set(), folders: new Set() });
       return { id: 3, name: body.name, changed: 1 };
@@ -550,6 +553,44 @@ describe("Collections, the panel's one checklist on a selection", () => {
       ["2", "Kite days", "all", false, "1 through a folder"]]);
     assert.deepEqual(ctx.writes(), [["remove", { id: 2, photos: [12, 14] }]]);
     assert.equal(ctx.said(), "Removed 1 from Kite days. 1 stay, through a folder in Kite days.");
+  });
+
+  test("250 selected, a part-ticked row (not known) unticked: the server's count of those staying through a folder is said", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      question.tick("1");
+      question.tick("1");
+      return "save";
+    }, { ids: many(250), selectAll: true, collections: [{ id: 1, name: "Harbour summer", photos: many(100),
+      folders: many(250).slice(200) }] });
+    const hearts = () => ctx.server.urls().filter((u) => u.includes("/api/collections/favorites?")).length;
+    const before = hearts();
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes(), [["remove", { id: 1, photos: many(250) }]]);
+    assert.equal(hearts(), before, "the hearts read again though Favorites was not written");
+    assert.equal(ctx.said(), "Removed 100 from Harbour summer. 50 stay, through a folder in Harbour summer.",
+      "it said nothing of the 50 the folder keeps in it");
+  });
+
+  test("a card's heart being saved and the checklist's Favorites for the same photo: one write, and the checklist says so", async (t) => {
+    const ctx = await view(t, (question) => {
+      if (question.title !== "Collections") return true;
+      question.tick("9");
+      return "save";
+    }, { collections: [{ id: 9, name: "Favorites", favorites: true, photos: [] }, ...HARBOUR_AND_KITE] });
+    const releases = [];
+    ctx.server.first(/\/api\/collections\/favorite$/, (url, body) =>
+      new Promise((resolve) => releases.push(() => resolve({ changed: body.ids.length, hearted: body.ids }))));
+    click(ctx.window, ctx.cardById(12).querySelector(".thumbnail-heart"));
+    await ctx.settle(60);
+    click(ctx.window, ctx.icon);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes(), [["favorite", { ids: [12], on: true }]], "the checklist's write sent beside the heart's");
+    assert.equal(ctx.said(), "A heart of one of these is still being saved: try again in a moment.");
+    releases.forEach((release) => release());
+    await ctx.settle(60);
+    assert.ok(ctx.cardById(12).querySelector(".thumbnail-heart").classList.contains("hearted"));
   });
 
   test("rapid clicks on the icon ask once; New collection inside makes one, ticked, and Save adds the selection", async (t) => {
