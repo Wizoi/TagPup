@@ -485,7 +485,8 @@ def one(library, data_folder, gathering_id, held):
                                  for row in store.contributors(conn, gathering_id)]
         added = store.sources(conn, gathering_id)
         running = before | held(gathering_id)
-        shown["added"] = [_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor))
+        shown["added"] = [_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
+                                        _held(conn, to_paths, gathering_id, cursor.get("held")))
                           for keyed, cursor in added.items() for source, account_id, _place in (keyed,)]
         return shown
     found = gather.read(gather_path, work)
@@ -499,10 +500,32 @@ def one(library, data_folder, gathering_id, held):
 CUT_OFF = "Stopped part way when TagPup closed: Fetch again goes on from here."
 
 
-def _source_shown(source, account_id, cursor, running=False):
-    """The Source as the contract shows it: one state at a time with its own sentence. A source whose fetch runs or
-    waits (`running`, never a done one: store.to_fetch) is fetching, saying nothing of an earlier run (Google's "not
-    finished", a refusal); one whose row says fetching that no run holds is stopped, CUT_OFF."""
+def _held(conn, to_paths, gathering_id, counts):
+    """A Source's `held`: who holds the items its fetch skipped, from its cursor's counts by holder (`counts`,
+    gather_fetch.HELD: {"library" or a gathering's id: n}; None, a cursor kept before them, holds none):
+    {"library": n reached the library, "here": n this gathering holds, "gatherings": [{"id", "folder_name" (null: a
+    backfill), "open" (False: finished or cancelled since, its items let go), "count"}], most first}."""
+    counts = dict(counts or {})
+    shown = {"library": counts.pop("library", 0), "here": counts.pop(str(gathering_id), 0), "gatherings": []}
+    for holder, count in sorted(counts.items(), key=lambda each: (-each[1], int(each[0]))):
+        row = store.gathering(conn, int(holder))   # a gathering is never deleted: ended, its row stays
+        named = to_paths(row[10]) if row[10] is not None else None
+        shown["gatherings"].append({"id": row[0], "folder_name": os.path.basename(named) if named else None,
+                                    "open": gather.is_open(row[7]), "count": count})
+    return shown
+
+
+def held_shown(library, data_folder, gathering_id, counts):
+    """`_held` of `counts` read now (a count's, gather_fetch.count)."""
+    to_paths = _paths_of(library)
+    return gather.read(gather.file_in(data_folder), lambda conn: _held(conn, to_paths, gathering_id, counts))
+
+
+def _source_shown(source, account_id, cursor, running=False, held=None):
+    """The Source as the contract shows it: one state at a time with its own sentence, and who holds what its fetch
+    skipped (`held`, _held's; a source just started holds none). A source whose fetch runs or waits (`running`, never a
+    done one: store.to_fetch) is fetching, saying nothing of an earlier run (Google's "not finished", a refusal); one
+    whose row says fetching that no run holds is stopped, CUT_OFF."""
     state, said = cursor.get("state", store.WAITING), cursor.get("said")
     if running:
         state, said = store.FETCHING, None
@@ -511,6 +534,7 @@ def _source_shown(source, account_id, cursor, running=False):
     return {"source": source, "account_id": account_id, "state": state,
             "said": said, "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
+            "held": held or {"library": 0, "here": 0, "gatherings": []},
             "folder": cursor.get("folder") if source == "onedrive" else None,
             "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
 

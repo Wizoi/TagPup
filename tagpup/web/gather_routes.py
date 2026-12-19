@@ -243,14 +243,14 @@ def gather_onedrive_folders():
 
 @routes.get("/api/gather/sources/count")
 def gather_source_count():
-    """How many photos and videos an added OneDrive source holds in the gathering's window, before its Fetch copies any
-    (gather_fetch.count); `folder` a reference, never a path."""
+    """How many photos and videos an added OneDrive source would bring in from the gathering's window, and who holds
+    the rest, before its Fetch copies any (gather_fetch.count); `folder` a reference, never a path."""
     def counted():
         library, gathering_id = state.require(), _int(request.args.get("id"))
         keyed, _to_fetch = gatherings.added_source(library, _data(), gathering_id, request.args.get("source"),
                                                    _int(request.args.get("account"), 0),
                                                    request.args.get("folder", ""))
-        return {"count": gather_fetch.count(library, _data(), gathering_id, keyed)}
+        return gather_fetch.count(library, _data(), gathering_id, keyed)
     return _answered(counted)
 
 

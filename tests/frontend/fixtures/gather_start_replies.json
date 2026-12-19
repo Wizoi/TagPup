@@ -7,6 +7,11 @@
     "fetched": 0,
     "folder": "",
     "folder_name": "",
+    "held": {
+     "gatherings": [],
+     "here": 0,
+     "library": 0
+    },
     "said": null,
     "seen": 0,
     "source": "onedrive",
@@ -25,6 +30,11 @@
     "fetched": 0,
     "folder": "b!drive7:f-shared",
     "folder_name": "Shared regatta",
+    "held": {
+     "gatherings": [],
+     "here": 0,
+     "library": 0
+    },
     "said": null,
     "seen": 0,
     "source": "onedrive",
@@ -164,6 +174,11 @@
     "fetched": 0,
     "folder": null,
     "folder_name": null,
+    "held": {
+     "gatherings": [],
+     "here": 0,
+     "library": 0
+    },
     "said": null,
     "seen": 0,
     "source": "google_picker",

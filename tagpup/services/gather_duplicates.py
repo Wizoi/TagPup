@@ -124,9 +124,15 @@ def similar(one, other):
 
 
 def seen(cur, library, source, account_id, remote_id):
-    """The first candidate of a gathering of `library` (its file key) that `source` sent as `remote_id` through the
-    connection `account_id` (0: none), or None: asked before the item is fetched; one seen is not fetched again."""
+    """Who holds the item `source` sent as `remote_id` through the connection `account_id` (0: none) to a gathering of
+    `library` (its file key): a store.Holder (the gathering, and whether it reached the library), or None: asked before
+    the item is fetched; one seen is not fetched again."""
     return store.seen(cur, library, source, account_id, remote_id)
+
+
+def holders(cur, library, source, account_id, remote_ids):
+    """{remote id: store.Holder} of those of `remote_ids` `seen` would skip, in one read (a count's)."""
+    return store.holders(cur, library, source, account_id, remote_ids)
 
 
 def in_library(library_path, fingerprint, taken):

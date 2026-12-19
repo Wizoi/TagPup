@@ -182,15 +182,15 @@ def folders(data_folder, account_id, reference):
             "photos": sum(1 for child in children if _kind(child)), "more": url is not None}
 
 
-def count(data_folder, account_id, folder, window):
-    """How many photos and videos the OneDrive source of `folder` would list for its fetch (`listed`, narrowed to
-    `window`, None for every one): the by-date walk's ("") Camera Roll and every folder under it, or a chosen folder's
-    own children, a page at a time as the fetch walks them. Nothing downloaded, nothing changed at Microsoft. Refused,
-    SignInAgain, NotFound and Unavailable as `folders`."""
+def listed_ids(data_folder, account_id, folder, window):
+    """The remote ids of the photos and videos the OneDrive source of `folder` would list for its fetch (`listed`,
+    narrowed to `window`, None for every one): the by-date walk's ("") Camera Roll and every folder under it, or a chosen
+    folder's own children, a page at a time as the fetch walks them. Nothing downloaded, nothing changed at Microsoft.
+    Refused, SignInAgain, NotFound and Unavailable as `folders`."""
     folder = checked(folder)
     connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
     asked = _Asker(data_folder, account_id)
-    by_date, walk, found, at = folder == "", [], 0, None
+    by_date, walk, found, at = folder == "", [], [], None
     url = walk_url(None) if by_date else page_url(folder)
     while url:
         status, answer = asked.status(url)
@@ -198,7 +198,7 @@ def count(data_folder, account_id, folder, window):
             listing, below, following = [], [], None
         else:
             listing, below, following = listed(asked.checked(status, answer), window)
-        found += len(listing)
+        found += [each[0] for each in listing]
         if by_date:
             walk += [each for each in below if each not in walk]
         if following is None and walk:

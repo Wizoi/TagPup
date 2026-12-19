@@ -423,8 +423,8 @@ class TheSameItemPickedAgainLater(Gathering):
                                      remote_id="media-7", account_id=3)
 
         def seen(account_id=3, library_key=LIBRARY):
-            return gather.read(self.path, lambda cur: duplicates.seen(cur, library_key, "google_picker", account_id,
-                                                                      "media-7"))
+            return gather.read(self.path, lambda cur: getattr(duplicates.seen(
+                cur, library_key, "google_picker", account_id, "media-7"), "candidate_id", None))
         self.assertEqual(first_id, seen(), "a later session of the gathering: not fetched again")
         later = gather.write(self.path, lambda conn: gather.add_gathering(
             conn, LIBRARY, "@Pictures/2026/2026-11-23 Brunch", "2026-11-23T14:00:00Z", "2026-11-23T20:00:00Z",
@@ -444,7 +444,8 @@ class TheSameItemPickedAgainLater(Gathering):
                for n, name in enumerate(("rejected", "pending", "imported", "inlibrary"))}
 
         def seen(name):
-            return gather.read(self.path, lambda cur: duplicates.seen(cur, LIBRARY, "google_picker", 3, name))
+            return gather.read(self.path, lambda cur: getattr(duplicates.seen(cur, LIBRARY, "google_picker", 3, name),
+                                                              "candidate_id", None))
 
         def change(work):
             return gather.write(self.path, work)
