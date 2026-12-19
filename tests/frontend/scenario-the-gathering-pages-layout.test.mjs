@@ -9,8 +9,11 @@
  * strip under its header box and above its photos: Showing (one choice), the count of what it shows with the candidate
  * set aside outside the dates named (as the live gathering's 16 shown, 1 outside the dates), and the fetch's line, there on
  * Approve as on Select. Choices made fast: the last wins, no grid of an earlier one; a reload keeps the choice; a folder's
- * view after it has the navigator back and no strip. Every name is fictional.
+ * view after it has the navigator back and no strip. A gathering has no Selection details panel (DECISIONS 2026-12-19, "THE
+ * GATHERING VIEW HAS NO SELECTION DETAILS PANEL"): nothing is counted or asked for it, and the grid takes the width; a
+ * folder's view after it, quickly or not, has the panel back counting its selection. Every name is fictional.
  */
+import fs from "node:fs";
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { click, closeAllApps, testClock } from "./harness.mjs";
@@ -190,5 +193,43 @@ describe("the gathering page's layout", () => {
     const reloaded = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4&aside=dates" });
     assert.equal(reloaded.el("gather-showing-current").textContent, "Outside the dates", "a reload keeps the choice");
     assert.equal(reloaded.document.querySelector('#gather-showing-menu [data-aside="dates"]').getAttribute("aria-checked"), "true");
+  });
+
+  test("a gathering has no Selection details panel, the grid the width; a folder's view after it has the panel back, counting", async (t) => {
+    const ctx = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4", accounts: MICROSOFT });
+    // The page's own stylesheet, so what is shown is what the browser would show (jsdom lays nothing out: out of the row is
+    // what leaves the grid the width).
+    const sheet = ctx.document.createElement("style");
+    sheet.textContent = fs.readFileSync(new URL("../../web/tagpup/style.css", import.meta.url), "utf8");
+    ctx.document.head.appendChild(sheet);
+    const shown = (id) => ctx.window.getComputedStyle(id === "sidebar" ? ctx.document.querySelector("aside.sidebar") : ctx.el(id)).display !== "none";
+    // A candidate's card has no data-id (grid.js): the gathering's are told by their place, -1 first.
+    const pick = (id) => click(ctx.window, (id < 0 ? ctx.real()[-id - 1] : ctx.cardById(id)).querySelector(".thumbnail-checkbox"));
+    const asked = (part) => ctx.server.calls.filter((call) => call.url.includes(part)).length;
+    pick(-4);
+    pick(-5);
+    await ctx.settle(400);
+    assert.deepEqual(ctx.selectedIds(), [-4, -5], "two candidates selected");
+    assert.ok(!shown("folder-selection-sidebar"), "no Selection details panel in a gathering");
+    assert.ok(!shown("sidebar"), "nor a navigator");
+    assert.equal(ctx.el("selection-tags-list").textContent.trim(), "", "nothing painted in it: no 'Not counted'");
+    assert.equal(asked("/api/library/selection/tally"), 0, "nothing counted for it");
+    assert.equal(asked("/api/collections"), 0, "nor its collections asked");
+    assert.ok(!ctx.el("gather-decide-row").classList.contains("hidden"), "Keep, Reject and Undo follow the selection");
+    // Quickly to a folder's view and back, then to the folder's view to stay: the panel follows the view.
+    await ctx.popTo("?view=year&value=2026");
+    await ctx.popTo("?view=gathering&value=4");
+    assert.ok(!shown("folder-selection-sidebar"), "back in the gathering: no panel");
+    await ctx.popTo("?view=year&value=2026");
+    await ctx.settle(100);
+    assert.ok(shown("folder-selection-sidebar"), "a folder's view has its panel back");
+    assert.ok(shown("sidebar"));
+    ctx.bulk.tally = { total: 2, tags: [{ tag: "Trips/Harbour", count: 2 }], more_tags: 0, people: [], more_people: 0 };
+    pick(11);
+    pick(12);
+    await ctx.settle(700);
+    assert.equal(ctx.el("selection-summary-count").textContent, "Selected: 2");
+    assert.equal(asked("/api/library/selection/tally"), 1, "the folder's selection counted");
+    assert.match(ctx.el("selection-tags-list").textContent, /Trips\/Harbour \(2\)/, "with its counts");
   });
 });

@@ -3563,8 +3563,10 @@ button.detail-value.clickable {
 
 /* Collections (web/tagpup/collections-page.js): Recent's wall and cards, a photo's card smaller. */
 body.collections-open .app-content { display: none; }
-/* A gathering's view has no navigator (navigator.js navigatorFollows; DECISIONS 2026-12-19). */
-body.gathering-open .sidebar, body.gathering-open .sidebar-resizer { display: none; }
+/* A gathering's view has no navigator, and no Selection details panel nor its Details button: the grid takes the width
+   (navigator.js navigatorFollows; DECISIONS 2026-12-19, two rows). Leaving it, each comes back as it was. */
+body.gathering-open .sidebar, body.gathering-open .sidebar-resizer,
+body.gathering-open .folder-view-sidebar, body.gathering-open .details-toggle { display: none; }
 /* The head: the way back on a line of its own, then the name with what it holds under it, its actions to the right. */
 .collections-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
     padding: 28px max(20px, 4vw) 4px; }

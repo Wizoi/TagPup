@@ -139,9 +139,6 @@ export function selectionKinds() {
     return { photos: Math.max(0, selectionCount() - videos), videos };
 }
 
-/** What a selection in a gathering's view is not: the library's to tag, delete or collect. */
-export const GATHERING_SELECTED = "A gathering's photos are not in the library yet: keep or reject them here, and tag them in the library once saved.";
-
 /** The view's selection made exactly `ids`: what was selected by the view (Select all) stays what it was when more come. */
 export function pinIdSelection(ids) {
     const lib = state.library;
@@ -253,8 +250,6 @@ export function reconcileIdSelection() {
 function planRequest({ job = true } = {}) {
     const lib = state.library;
     if (!lib) return { how: null, sentence: 'No library view is open.' };
-    // A gathering's candidates are not the library's yet (gathering-view.js isCandidate): no selection request names them.
-    if (lib.kind === 'gathering') return { how: null, sentence: GATHERING_SELECTED };
     const count = selectionCount();
     if (count <= 0) return { how: null, sentence: '' };
     if (job && overBulkLimit(count)) return { how: null, sentence: overBulkLimit(count) };

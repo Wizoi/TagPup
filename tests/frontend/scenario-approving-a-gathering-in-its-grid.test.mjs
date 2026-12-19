@@ -186,7 +186,7 @@ describe("approving a gathering in its own grid", () => {
     assert.ok(!ctx.selectedIds().includes(-31));
     assert.ok(ctx.mark(1).classList.contains("decision-approved"));
     assert.match(ctx.statusLine(), /approved/);
-    // The selection's library requests are refused on the page: no tally of a gathering is asked.
+    // A gathering has no Selection details panel (selection.js): no tally of its selection is asked.
     assert.ok(!ctx.server.calls.some((call) => call.url.includes("/api/library/selection/tally")));
   });
 

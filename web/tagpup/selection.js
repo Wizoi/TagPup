@@ -17,6 +17,7 @@ import { namesAPerson } from './tags.js';
 import { isSelected, selectionCount, selectionProblem } from './selected.js';
 import { addTypedToSelection, editByPill, editPhotos } from './bulk-edit.js';
 import { paintDeleteSelection } from './bulk-run.js';
+import { gatheringOpen } from './gathering-view.js';
 import { paintSelectAll } from './grid.js';
 import { clearTally, selectionTallied } from './tally.js';
 import { paintVerbs } from './verbs.js';
@@ -36,7 +37,6 @@ function updateSelectionNote() {
 }
 
 export function updateSelectedThumbnailsCount() {
-    updateSelectionNote();
     paintDeleteSelection();     // the selection's Delete: in Organize, shown while something is selected
     // A folder's selection is paths; a library view's is photo ids, and the count is the ids' (selected.js).
     const count = selectionCount();
@@ -45,6 +45,14 @@ export function updateSelectedThumbnailsCount() {
     selectedThumbnailsCount.textContent = count ? `${shown} selected` : '';
     selectedThumbnailsCount.classList.toggle('hidden', count === 0);
     paintSelectAll();
+    // A gathering's view has no Selection details panel (DECISIONS 2026-12-19; navigator.js navigatorFollows): nothing
+    // is counted or asked for it, and only the verbs follow the selection (Keep, Reject and Undo). Leaving the gathering,
+    // the view opened paints the panel again.
+    if (gatheringOpen(state.library)) {
+        paintVerbs();
+        return;
+    }
+    updateSelectionNote();
     selectionSummaryCount.textContent = `Selected: ${shown}`;
     
     // The panel stays mounted whether or not anything is selected. It used to be
@@ -273,7 +281,6 @@ export function updateSelectedThumbnailsCount() {
  * selection carries is counted by the server (tally.js).
  */
 function showLibrarySelection() {
-    paintVerbs();     // a gathering's Keep, Reject and Undo are shown while a candidate is selected (verbs.js)
     if (selectionSuggestedPeopleList) selectionSuggestedPeopleList.innerHTML = '';
     if (selectionSuggestedTagsList) selectionSuggestedTagsList.innerHTML = '';
     // What the selection carries is counted by the server, 250 ms after the selection stops changing (tally.js); none, nothing.

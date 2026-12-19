@@ -11,7 +11,8 @@ export const GATHERING_FIELDS = ['taken'];
 /**
  * Is this id of a view a gathering's candidate (gathering_ids: its id negated)? A candidate is no photo of the library: no
  * library route is asked of it (grid.js gives its card no path, heart, face mark, usage or file; photo.js opens its own
- * picture; selected.js asks nothing of a selection in a gathering).
+ * picture; a gathering's view has no Selection details panel, selection.js, and offers only the verbs whose row names
+ * it, verbs.js; the server refuses a gathering as a selection's source, services.library_view SHOWN_ALONE).
  */
 export const isCandidate = (id) => Number(id) < 0;
 
