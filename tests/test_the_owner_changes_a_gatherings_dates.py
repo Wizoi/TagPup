@@ -22,7 +22,6 @@ from test_a_gathering_fetched_reviewed_and_imported import AGathering, jpeg  # n
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_fetch, gather_import, gatherings, https_json  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
@@ -102,8 +101,7 @@ class DatesChangedMidFetch(Redating):
 
     def look_in(self):
         """Look in: the folder added (or started over), then its own source fetched here, on this thread (S4)."""
-        with mock.patch.object(fetch_job.Fetcher, "ask"):
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.onedrive_added(self.onedrive, "folder-1")
         folder = next(key for key in self.sources() if key[0] == "onedrive")
         return gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False, folder)
 

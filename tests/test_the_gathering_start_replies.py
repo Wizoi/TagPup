@@ -76,12 +76,14 @@ class TheGatherViewsWayInReplies(AGathering):
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         google = self.connect("google", "g-1", "wren@example.org")
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies
-            self.held(replies, "add_onedrive_dates", "/harbour/api/gather/sources/add", id=made["id"], source="onedrive",
-                      account=onedrive, folder="", folder_name="")
-            added = self.held(replies, "add_onedrive_folder", "/harbour/api/gather/sources/add", id=made["id"],
-                              source="onedrive", account=onedrive, folder="b!drive7:f-shared", folder_name="Shared regatta")
-            self.assertEqual(("b!drive7:f-shared", "Shared regatta"),
-                             (added["source"]["folder"], added["source"]["folder_name"]))
+            chosen = self.held(replies, "onedrive_choose", "/harbour/api/gather/onedrive/choose", account=onedrive,
+                               folder="b!drive7:f-shared", folder_name="/Shared regatta")
+            self.assertEqual(("b!drive7:f-shared", "/Shared regatta"),
+                             (chosen["account"]["folder"], chosen["account"]["folder_name"]))
+            self.held(replies, "onedrive_choose_kept", "/harbour/api/gather/onedrive/choose", 400, account=onedrive,
+                      folder="", folder_name="")
+            self.held(replies, "onedrive_bring_in", "/harbour/api/gather/fetch", id=made["id"], source="onedrive",
+                      account=onedrive, again=True)
             self.held(replies, "google_session", "/harbour/api/gather/google/session", gathering=made["id"],
                       account=google)
             connected_accounts.refused_by_service(self.home.data, google)
