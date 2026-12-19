@@ -440,8 +440,8 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
     or waits, asked in that write), and Told with `still_approved` while it holds approved candidates. Cancel lets go of
     every candidate not imported, approved ones too, but a file another open gathering's candidate still wants
     (gather_imports.unwanted, the one rule); it is Told with `saving` while an import of it has begun (a name recorded:
-    gather_imports.placing, which refuses an ended gathering, so of an import and a Cancel at once the first write
-    wins and nothing is copied from a file let go); while its fetch runs or waits the end is written and the files are let go
+    gather_imports.placing, written after gatherings.save's open_row in the same write, so of an import and a Cancel at
+    once the first write wins and nothing is copied from a file let go); while its fetch runs or waits the end is written and the files are let go
     once it stops (the fetch job's let_go_of_ended), said by `fetching`. Told with `ended` for a gathering ended
     already (another press, another tab), with what an end cut off part way had left and this one let go (`files`,
     `bytes`). A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop
