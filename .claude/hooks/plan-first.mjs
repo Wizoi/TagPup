@@ -41,31 +41,76 @@ import { readFileSync } from "node:fs";
 import { compacted as recordsCompaction, lastContext } from "./context-budget.mjs";
 
 export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
-const DOMAIN_VALUE = /^[ \t>*-]*Domain:(.*)$/gim;
 const CHARTER = /tagpup-owner-([a-z]+)/gi;
-const PLAN_LINE = /^[ \t]*Plan:[ \t]*(docs\/plans\/[A-Za-z0-9_.-]+\.md)[ \t]*$/gm;
 const TEMPLATE = "docs/plans/README.md";
 export const MOST_ITEMS = 3;
 /** A main session past this context hands over before it delegates (DECISIONS 2026-12-18). */
 export const LAUNCH_LIMIT = 250000;
-const UNIT_LINE = /^[ \t>*-]*Unit:[ \t]*(\S[^\r\n]*)$/m;
-const DECISION_LINE = /^[ \t>*-]*Decision for ([^:\r\n]+):([^\r\n]*)$/gim;
-const UNCUTTABLE_LINE = /^[ \t>*-]*Uncuttable for ([^:\r\n]+):([^\r\n]*)$/gim;
-const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
-
-/** A unit as written, its trailing aside and stop dropped (`Cut 2 (the tabs).` is `Cut 2`); compared without case. */
-const unitClean = (unit) => unit.replace(/\(.*$/, "").replace(/[.,;:]+\s*$/, "").trim().replace(/\s+/g, " ");
-const unitKey = (unit) => unitClean(unit).toLowerCase();
 const ITEM = /^\d+[.)](\s|$)/;
 const FENCE = /^[ \t]*(```|~~~)/;
 
+/**
+ * A labelled line: the one rule for every label a brief, a merge message or a plan holds (`Domain:`, `Plan:`, `Unit:`,
+ * `Decision for <units>:`, `Uncuttable for <units>:`). List and quote marks may come before it (`- `, `* `, `> `), the
+ * label may be bold (`**Unit:**`, `**Unit**:`), and its value is the rest of the line. `label` is a regex source; a
+ * group in it comes before the value's.
+ */
+const labelled = (label, flags = "") =>
+  new RegExp(String.raw`^[ \t]*(?:[-*>][ \t]*)*(?:\*\*|__)?${label}(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(.*?)[ \t]*$`, flags);
+const DOMAIN = labelled("Domain", "i");
+const PLAN = labelled("Plan");
+const PLAN_PATH = /^(?:\.\/)?(docs\/plans\/[A-Za-z0-9_.-]+\.md)$/;
+const UNIT = labelled("Unit");
+/** A plan's units end at the label's first colon: a unit id holds none (`unitClean`). */
+const DECISION = labelled("Decision for ([^:]+?)", "i");
+const UNCUTTABLE = labelled("Uncuttable for ([^:]+?)", "i");
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+/** A decision's or a reason's text runs on over at most this many lines of its paragraph (prose wrapped at 120). */
+const RUN_ON = 2;
+/** A line that ends the paragraph: blank, a heading, a table row, a list item, or a label (`Status:`, `Decision (x):`). */
+const PARAGRAPH_ENDS = /^[ \t]*(?:$|#|\||[-*>] |(?:\*\*|__)?[A-Z][A-Za-z ]*(?:\([^)]*\))?(?:\*\*|__)?:)/;
+
+/** Each line of `text` that `pattern` matches: [the match, its index, the lines]. */
+function* matches(text, pattern) {
+  const lines = String(text ?? "").split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(pattern);
+    if (m) yield [m, i, lines];
+  }
+}
+
+/** `text` without its asides: each parenthetical, with those nested in it, becomes a space; an unclosed one runs to the end. */
+function withoutAsides(text) {
+  let depth = 0;
+  let kept = "";
+  for (const ch of String(text ?? "")) {
+    if (ch === "(") {
+      if (depth++ === 0) kept += " ";
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0) {
+      kept += ch;
+    }
+  }
+  return kept;
+}
+
+/** The parts of a list: split on commas, `and`, `&` and `/`, its asides dropped (`Files and Media (both charters)`). */
+const listParts = (value) => withoutAsides(value).split(/,|&|\/|\band\b/i);
+
+/**
+ * A unit as written: its asides dropped, cut at its first colon (a unit id holds none, in a brief as in a plan: `Cut 3:
+ * the tabs` is `Cut 3`), bold marks and a trailing stop trimmed, spaces collapsed. Compared without case (`unitKey`).
+ */
+const unitClean = (unit) => withoutAsides(unit).split(":")[0].replace(/^[\s*_]+|[\s*_.,;]+$/g, "").replace(/\s+/g, " ");
+const unitKey = (unit) => unitClean(unit).toLowerCase();
+
 /** The owners a brief names: the first word of each part of a `Domain:` value (split on `and`, `&`, `/`, commas), and each charter. */
 export function ownersNamed(prompt) {
-  const text = prompt || "";
+  const text = String(prompt || "");
   const owners = new Set();
-  for (const m of text.matchAll(DOMAIN_VALUE)) {
-    const value = m[1].replace(/\([^)]*\)/g, " ");
-    for (const part of value.split(/,|&|\/|\band\b/i)) {
+  for (const [m] of matches(text, DOMAIN)) {
+    for (const part of listParts(m[1])) {
       const word = part.trim().match(/^[A-Za-z]+/);
       if (word) owners.add(word[0].toLowerCase());
     }
@@ -79,36 +124,48 @@ export function crossesDomains(prompt) {
   return ownersNamed(prompt).size >= 2;
 }
 
-/** The plans a brief cites, as written: every `Plan: docs/plans/<name>.md` line but the template. */
+/** The plans a brief cites, as written: every `Plan: docs/plans/<name>.md` line (`./` or not) but the template. */
 export function citedPlans(prompt) {
-  return [...(prompt || "").matchAll(PLAN_LINE)].map((m) => m[1]).filter((p) => p.toLowerCase() !== TEMPLATE.toLowerCase());
+  const plans = [];
+  for (const [m] of matches(prompt, PLAN)) {
+    const plan = m[1].match(PLAN_PATH)?.[1];
+    if (plan && plan.toLowerCase() !== TEMPLATE.toLowerCase()) plans.push(plan);
+  }
+  return plans;
 }
 
-/** The plan unit a brief or a merge message names in its first `Unit: <id>` line, or null. */
+/** The plan unit a brief or a merge message names in its first `Unit: <id>` line holding one, or null. */
 export function unitNamed(text) {
-  const m = String(text ?? "").match(UNIT_LINE);
-  const unit = m ? unitClean(m[1]) : "";
-  return unit || null;
+  for (const [m] of matches(text, UNIT)) {
+    const unit = unitClean(m[1]);
+    if (unit) return unit;
+  }
+  return null;
 }
 
-/** The units a plan's lines matching `pattern` mark, each line kept only when its text after the colon `holds`. */
+/** The units a plan's lines matching `pattern` mark, each line kept only when its text (run on) `holds`. */
 function unitsMarked(planText, pattern, holds) {
   const units = new Set();
-  for (const m of String(planText ?? "").matchAll(pattern)) {
-    if (!holds(m[2])) continue;
-    for (const unit of m[1].replace(/\([^)]*\)/g, " ").split(",")) if (unitKey(unit)) units.add(unitKey(unit));
+  for (const [m, i, lines] of matches(planText, pattern)) {
+    let said = m[2];
+    for (const next of lines.slice(i + 1, i + 1 + RUN_ON)) {
+      if (PARAGRAPH_ENDS.test(next) || DECISION.test(next) || UNCUTTABLE.test(next)) break;
+      said += " " + next.trim();
+    }
+    if (!holds(said)) continue;
+    for (const part of listParts(m[1])) if (unitKey(part)) units.add(unitKey(part));
   }
   return units;
 }
 
 /** Whether the plan's text cites the owner's decision for `unit`: a `Decision for <units>:` line with a date. */
 export function decides(planText, unit) {
-  return Boolean(unit) && unitsMarked(planText, DECISION_LINE, (said) => DATE.test(said)).has(unitKey(unit));
+  return Boolean(unit) && unitsMarked(planText, DECISION, (said) => DATE.test(said)).has(unitKey(unit));
 }
 
 /** Whether the plan's text marks `unit` uncuttable with a reason: an `Uncuttable for <units>: <reason>` line. */
 export function uncuttable(planText, unit) {
-  return Boolean(unit) && unitsMarked(planText, UNCUTTABLE_LINE, (why) => /\w/.test(why)).has(unitKey(unit));
+  return Boolean(unit) && unitsMarked(planText, UNCUTTABLE, (why) => /\w/.test(why)).has(unitKey(unit));
 }
 
 /** The work items a brief numbers: its top-level lines `N.` or `N)`, outside fenced code. */
@@ -163,7 +220,10 @@ function undecided(prompt, plans, readPlan) {
   const record = "Ask the owner; record the decision (a DECISIONS row's date, or the owner's words quoted with their " +
     `date) in the plan as a line \`Decision for ${unit ?? "<unit>"}: <the evidence>\`, commit it, then launch ` +
     "(DECISIONS 2026-12-18; #5059: the Takeout reader was built with no decision choosing it, then removed).";
-  if (!unit) return `This brief cites ${names} and names no unit of it: put a line \`Unit: <id>\` in the brief. ${record}`;
+  if (!unit) {
+    return `This brief cites ${names} and names no unit of it: put a line \`Unit: <id>\` in the brief (an id holds no ` +
+      `colon). ${record}`;
+  }
   return `${names} cites no owner's decision for the unit \`${unit}\` this brief names. ${record}`;
 }
 

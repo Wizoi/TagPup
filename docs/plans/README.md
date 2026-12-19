@@ -13,7 +13,10 @@ several: `Decision for <unit>[, <unit>...]: <evidence>`, the evidence holding a 
 2026-12-15`) or the owner's words quoted with theirs (`owner, 2026-12-16: "yes, the phone queue too"`). A worker's brief
 names its unit in a line `Unit: <id>` beside its `Plan:` line, and `plan-first.mjs` refuses the launch when the plan it
 reads has no dated `Decision for` line naming that unit (a brief with no `Unit:` line is refused too). Approving the plan
-as a whole is not a unit's decision: write each unit the owner chose.
+as a whole is not a unit's decision: write each unit the owner chose. A unit id holds no colon: in a `Unit:` line as in
+a plan's, the text after one is a note (`Unit: Cut 3: the tabs` is `Cut 3`). A plan's line may list units with commas,
+`and`, `&` or `/`, may be a list item or bold (`- **Decision for F1:** ...`), and its date may wrap onto the next two
+lines of the paragraph.
 
 A unit is cut to merges of about 1,200 added lines; the merge budget (`.claude/hooks/merge-budget.mjs`) accepts an
 `Over budget:` line only for a branch that removes at least as many lines as it adds, or for a unit the plan marks

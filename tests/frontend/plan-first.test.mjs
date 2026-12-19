@@ -44,6 +44,8 @@ test("a brief across two domains, or naming the integration owner, crosses; one 
 test("the plans a brief cites: one per Plan line, the template is not a plan", () => {
   assert.deepEqual(citedPlans("Plan: docs/plans/convert.md\nPlan: docs/plans/clip-saves.md"),
                    ["docs/plans/convert.md", "docs/plans/clip-saves.md"]);
+  assert.deepEqual(citedPlans("- Plan: docs/plans/a.md\r\n* **Plan:** ./docs/plans/b.md\n> **Plan**: docs/plans/c.md  "),
+                   ["docs/plans/a.md", "docs/plans/b.md", "docs/plans/c.md"], "list marks, bold, ./, CRLF");
   assert.deepEqual(citedPlans("Plan: docs/plans/README.md"), []);
   assert.deepEqual(citedPlans("See the plan: docs/plans/convert.md, and Plan: docs/plans/../x.md"), []);
 });
@@ -151,13 +153,40 @@ const GATHER_PLAN = [
   "| T1 | Takeout reader (JSON pairing, Exif wins) | Files | ~400 | F1 | 2 |",
 ].join("\n");
 
+/** The ways a plan's author writes the line: lists, bold, nested asides, a date wrapped onto the next lines. */
+const WRITTEN_PLAN = [
+  "Decision for F4 and F5, F6 & F7, F8/F9: DECISIONS 2026-12-15",
+  "* **Decision for F10 (the queue (phone)):** owner, 2026-12-16: \"yes\"",
+  "**Decision for F11**: DECISIONS 2026-12-17",
+  "Decision for W1, W2: the owner chose both in the walkthrough, when the questions were",
+  "answered (DECISIONS 2026-12-15).",
+  "Decision for W3: the owner chose it in the walkthrough, which ran long,",
+  "and the notes say so in more than one place,",
+  "and the date of that walkthrough is",
+  "2026-12-15.",
+  "Decision for W6: the owner liked it",
+  "Decision for W7: DECISIONS 2026-12-15",
+  "Decision for W4: the owner liked it",
+  "Status: approved 2026-12-15",
+  "Uncuttable for W5:",
+  "  one migration and its readers, in one transaction",
+].join("\r\n");
+
 test("a plan cites the owner's decision for a unit in a dated Decision line; the brief names its unit", () => {
   assert.equal(unitNamed("Worktree: x\nUnit: F2\nUnit: F3"), "F2");
   assert.equal(unitNamed("Unit:  Cut 3 (the phone queue)."), "Cut 3");
   assert.equal(unitNamed("A unit: F2, in prose\nUnit:"), null);
   assert.equal(unitNamed(undefined), null);
+  assert.equal(unitNamed("- **Unit:** F2"), "F2");
+  assert.equal(unitNamed("> **Unit**: Cut 3: the tabs"), "Cut 3", "a unit id ends at its colon, as in the plan");
+  assert.equal(unitNamed("Unit: F10 (the queue (phone)) first"), "F10 first", "nested asides dropped whole");
   for (const unit of ["F1", "f2", "Cut 3", "cut  3"]) assert.equal(decides(GATHER_PLAN, unit), true, unit);
   for (const unit of ["T1", "G9", "owner", "F3", "", null]) assert.equal(decides(GATHER_PLAN, unit), false, unit);
+  for (const unit of ["F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "W1", "W2", "W7"]) {
+    assert.equal(decides(WRITTEN_PLAN, unit), true, unit);
+  }
+  for (const unit of ["W3", "W4", "W6", "phone", "the queue"]) assert.equal(decides(WRITTEN_PLAN, unit), false, unit);
+  assert.equal(uncuttable(WRITTEN_PLAN, "W5"), true, "a reason wrapped to the next line");
   assert.equal(uncuttable(GATHER_PLAN, "F2"), true);
   assert.equal(uncuttable(GATHER_PLAN, "F3"), false, "an uncuttable line with no reason");
   assert.equal(uncuttable(GATHER_PLAN, "F1"), false);
