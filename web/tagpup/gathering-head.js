@@ -18,7 +18,7 @@ import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { askOwner } from './common/dialog.js';
 import { READ_MOST, decideCandidates, decisionsSent } from './common/gather-decide.js';
-import { browserZone, dayWindow, wallOf } from './common/gather-dates.js';
+import { browserZone, datesSaid, dayWindow, wallOf } from './common/gather-dates.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
@@ -41,12 +41,6 @@ const post = (path, body) => api.fetch(path, { method: 'POST', headers: { 'Conte
 
 /** A guest link an end closed, said; none said of a link it did not close (closed earlier, or none). */
 const linkSaid = answer => (answer.link_closed ? ' Its guest link is closed.' : '');
-
-/** The gathering's dates as the owner reads them, in its own zone: "Dec 13, 2026 - Dec 14, 2026". */
-function datesSaid(gathering) {
-    const day = new Intl.DateTimeFormat(undefined, { timeZone: gathering.zone, month: 'short', day: 'numeric', year: 'numeric' });
-    return `${day.format(new Date(gathering.window_start))} – ${day.format(new Date(gathering.window_end))}`;
-}
 
 /** The head drawn from the gathering read (state.gatherHead.shown), or the sentence of why none could be. */
 function drawHead() {

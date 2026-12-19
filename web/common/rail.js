@@ -7,8 +7,9 @@
  * `#recent`, the folders of the photos taken last: docs/plans/recent-folders.md), Browse (TagPup's page of
  * this library), Collections (TagPup's page with `#collections`, the person's own: docs/plans/collections.md), Albums (TagPup's page
  * with `#albums`, the published albums: docs/plans/albums.md), Faces (the Faces page, /<library>/faces/: naming and matching faces; the people of
- * the library are browsed in Browse's navigator: DECISIONS 2026-12-11, THE FACE PAGE IS FACES), Gather (the workbench page's `#gather`, the
- * admin's review of an event's gathered photos: web/workbench/gather.js), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
+ * the library are browsed in Browse's navigator: DECISIONS 2026-12-11, THE FACE PAGE IS FACES), Gather (TagPup's page with
+ * `?view=gathering`, the admin's: a new gathering's Name step and the gatherings not finished, web/tagpup/gathering-name.js;
+ * docs/plans/gather-redesign.md, V4), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
  * Status (every library's, `/activity/`), Usage (the workbench page's `#usage`, the admin's: web/workbench/usage.js), History (the workbench page's `#history`, web/workbench/history.js) and
  * Settings (its `#settings`). The phone's page builds no header, so it has no rail.
  *
@@ -27,14 +28,15 @@
  */
 import { api } from './api.js';
 import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './me.js';
-import { buildElement } from './dom.js';
+import { buildElement, isPlainClick } from './dom.js';
 import { albumsShown } from './features.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
 
 /**
  * The rail's entries, in its order, one a line (the guard reads them): a page of this library (`page`, PAGE_PATHS,
- * with `hash` the view of it), or an address of the site's (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
+ * with `hash` the view of it, or `view` the kind of view of the library its address opens: Gather's `?view=gathering`), or an
+ * address of the site's (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
  * to be shown it (web/common/me.js: History a contributor's, the workbench's other views the admin's, the Status
  * page this PC's, Faces a contributor's at either door). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
  */
@@ -45,7 +47,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'collections', page: 'tagpup', hash: '#collections', label: 'Collections', title: 'Collections: your own sets of photos and folders' },
     { id: 'albums', page: 'tagpup', hash: '#albums', label: 'Albums', title: "Albums: the family's published albums, on their shelves" },
     { id: 'faces', page: 'faces', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people' },
-    { id: 'gather', page: 'workbench', hash: '#gather', needs: 'admin', label: 'Gather', title: "Gather: review an event's gathered photos and import the keepers" },
+    { id: 'gather', page: 'tagpup', hash: '', view: 'gathering', needs: 'admin', label: 'Gather', title: "Gather: an event's photos from Google Photos, OneDrive and guests, into a folder" },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
     { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
     { id: 'usage', page: 'workbench', hash: '#usage', foot: true, needs: 'admin', label: 'Usage', title: 'Usage: which photos and folders people look at' },
@@ -81,6 +83,15 @@ export function goByTheRail(id) {
 export function pageAddress(page, hash = '') {
     const library = libraryOfThePage() || rememberedLibrary();
     return (library ? '/' + encodeURIComponent(library) : '') + PAGE_PATHS[page] + hash;
+}
+
+/** What a page's own move of its address (a step of history, or the address replaced: no hashchange, no popstate) is said
+ * with: the rail's current entry follows it. */
+const ADDRESS_MOVED = 'tagpup:address-moved';
+
+/** Say the page moved its address itself (web/tagpup/history-entries.js: a view opened or closed in the page). */
+export function addressMoved() {
+    window.dispatchEvent(new Event(ADDRESS_MOVED));
 }
 
 /**
@@ -119,7 +130,7 @@ function wireWho(leave) {
     show();
     account.addEventListener('click', (event) => {
         openingAccountFrom();   // My account's Back comes straight here, a tab opened by Ctrl too (it copies the tab's storage)
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (!isPlainClick(event)) return;
         event.preventDefault();
         leave((gone) => {
             gone();
@@ -152,7 +163,7 @@ export function wireRail(page, leave) {
         if (entry.needs) link.dataset.needs = entry.needs;
         link.setAttribute('aria-label', entry.label);
         link.addEventListener('click', (event) => {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+            if (!isPlainClick(event)) {
                 if (!link.hasAttribute('href')) event.preventDefault();
                 return;   // a new tab or window, by the browser: this page stays
             }
@@ -171,15 +182,28 @@ export function wireRail(page, leave) {
         const hash = window.location.hash.split('?')[0];
         return RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === hash) ? hash : '';
     };
-    // A view of a page is current by its hash (the workbench's views.js gives a bare address the first view's); Status by its path.
+    /** The kind of view of the library the address opens (`?view=`), among the entries' (Gather's `gathering`): '' for
+     * any other, which is Browse's. */
+    const kindShown = () => {
+        const kind = new URLSearchParams(window.location.search).get('view');
+        return RAIL_ENTRIES.some(e => withinThePage(e) && e.view && e.view === kind) ? kind : '';
+    };
+    // A view of a page is current by its hash (the workbench's views.js gives a bare address the first view's); the page
+    // itself by the kind of view it shows (Browse any, Gather a gathering's); Status by its path.
     const isCurrent = (entry) => (entry.page ? withinThePage(entry) && entry.hash === viewShown()
+        && Boolean(entry.hash || (entry.view || '') === kindShown())
         : page === 'status' && entry.path === '/activity/');
 
-    /** The address of `entry`. */
+    /** The address of `entry`: within the page, a view's hash over what the page shows; Browse keeps the view shown, but
+     * a gathering's (the page with no view named); Gather keeps only its Name step (a gathering with no value), else opens
+     * it afresh. */
     function addressOf(entry) {
         if (entry.path) return entry.path;
-        if (withinThePage(entry)) return window.location.pathname + window.location.search + entry.hash;
-        return pageAddress(entry.page, entry.hash);
+        const opens = entry.view ? `?view=${entry.view}` : '';
+        if (!withinThePage(entry)) return pageAddress(entry.page, opens + entry.hash);
+        const kind = kindShown();
+        const keeps = entry.hash || (entry.view ? kind === entry.view && !new URLSearchParams(window.location.search).get('value') : !kind);
+        return window.location.pathname + (keeps ? window.location.search : opens) + entry.hash;
     }
 
     function draw() {
@@ -192,8 +216,10 @@ export function wireRail(page, leave) {
     }
 
     function choose(entry, link) {
-        if (isCurrent(entry)) return;
-        if (withinThePage(entry)) {
+        const { pathname, search } = window.location;
+        const here = addressOf(entry) === pathname + search + (entry.hash || '');
+        if (isCurrent(entry) && (entry.path || here)) return;   // shown already; Gather on an open gathering goes to its Name step
+        if (withinThePage(entry) && here) {
             // Another view of the workbench may leave edits behind: asked as a move to another page is.
             if (entry.page === 'workbench') leave(() => showHash(entry.hash), { page: entry.label });
             else showHash(entry.hash);
@@ -224,5 +250,6 @@ export function wireRail(page, leave) {
     window.addEventListener('hashchange', draw);
     // Back or Forward to an address that differs in more than its hash fires no hashchange in a browser, only popstate.
     window.addEventListener('popstate', draw);
+    window.addEventListener(ADDRESS_MOVED, draw);
     return nav;
 }

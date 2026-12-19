@@ -84,6 +84,7 @@ import { wireFavorites } from './favorite.js';
 import { wireGatheringDecide } from './gathering-decide.js';
 import { showGathering, wireGatheringHead } from './gathering-head.js';
 import { drawSelect, wireGatheringSelect } from './gathering-select.js';
+import { wireGatheringName } from './gathering-name.js';
 import { wireOpenPhotoMenu } from './open-photo-menu.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
@@ -220,6 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireGatheringDecide();
     wireGatheringHead();
     wireGatheringSelect();
+    wireGatheringName();
     wireOpenPhotoMenu();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();

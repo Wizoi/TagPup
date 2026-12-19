@@ -76,7 +76,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
       assert.equal(spacers[0].nextElementSibling, ctx.entry("status"), "the spacer stands before the foot's first entry");
       // Home and Browse are TagPup's page of the library, with the view's hash, from every page.
       assert.deepEqual(hrefs(ctx), {
-        home: `/${LIBRARY}/#today`, recent: `/${LIBRARY}/#recent`, browse: `/${LIBRARY}/`, collections: `/${LIBRARY}/#collections`, faces: `/${LIBRARY}/faces/`, gather: `/${LIBRARY}/workbench/#gather`, tags: `/${LIBRARY}/workbench/#tags`,
+        home: `/${LIBRARY}/#today`, recent: `/${LIBRARY}/#recent`, browse: `/${LIBRARY}/`, collections: `/${LIBRARY}/#collections`, faces: `/${LIBRARY}/faces/`, gather: `/${LIBRARY}/?view=gathering`, tags: `/${LIBRARY}/workbench/#tags`,
         status: "/activity/", usage: `/${LIBRARY}/workbench/#usage`, history: `/${LIBRARY}/workbench/#history`, users: `/${LIBRARY}/workbench/#users`, links: `/${LIBRARY}/workbench/#links`,
         settings: `/${LIBRARY}/workbench/#settings`,
       });

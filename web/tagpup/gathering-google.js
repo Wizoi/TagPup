@@ -1,6 +1,6 @@
 /**
  * The Select step's Google Photos card on the TagPup page (docs/plans/gather-redesign.md, V3; ported from
- * web/workbench/gather-add.js). Look in Google Photos asks POST /api/gather/google/session for the chosen account and opens
+ * the workbench's Add source, whose page is gone: V4). Look in Google Photos asks POST /api/gather/google/session for the chosen account and opens
  * its `picker_uri` at `/autoclose` in ONE window of its own, named, so a second press reuses it and no blank tab or popup
  * is left behind: opened at the press (a browser lets a window open only then), closed again when the session is refused
  * or the gathering is left before it is answered. Google's search does not take a range of dates (#5062): the card says

@@ -23,7 +23,7 @@
     var PHONE = '(hover: none) and (pointer: coarse)';
     // web/common/library.js VIEW_PARAMS, which a module cannot hand a classic script
     // (tests/frontend/scenario-opening-the-phone-page.test.mjs holds the two alike).
-    var VIEW_PARAMS = ['view', 'value', 'recursive', 'order', 'media', 'show', 'aside'];
+    var VIEW_PARAMS = ['view', 'value', 'recursive', 'order', 'media', 'show', 'aside', 'folder'];
 
     function aPhone() {
         return typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;

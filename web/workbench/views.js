@@ -12,6 +12,11 @@
  * last way out chosen wins. A change of the hash cannot be refused, so a view left by Back or a link is asked after the
  * address changed, and Stay puts back the address of the view shown.
  *
+ * Gather moved to TagPup's page (docs/plans/gather-redesign.md, V4): an address of the Gather view this page had -- a
+ * bookmark, a tab open across an update -- goes to the same place there, the address replaced: `#gather?id=N` the
+ * gathering, `#gather?folder=<path>` its Name step for the folder, `#gather` the Name step; a sentence with the link says
+ * so while it goes.
+ *
  * A view is shown only to a person who may use it: what its rail entry `needs` (web/common/rail.js, the one place it is
  * said; web/common/me.js `can`), so the page waits for /api/me before its first view (main.js). An address with no hash
  * is given the first view the person may use (a contributor's is History); one naming a view their role may not use
@@ -20,9 +25,9 @@
  * address names again when what the person may see of it changed.
  */
 import { buildElement } from './common/dom.js';
+import { viewAddress } from './common/library.js';
 import { can } from './common/me.js';
-import { RAIL_ENTRIES, showHash } from './common/rail.js';
-import { gatherView } from './gather.js';
+import { RAIL_ENTRIES, pageAddress, showHash } from './common/rail.js';
 import { historyView } from './history.js';
 import { linksView } from './links.js';
 import { settingsView } from './settings.js';
@@ -35,7 +40,6 @@ import { usersView } from './users.js';
 export const VIEWS = {
     settings: settingsView,
     tags: tagsView,
-    gather: gatherView,
     history: historyView,
     users: usersView,
     links: linksView,
@@ -61,10 +65,24 @@ function askedView() {
     return window.location.hash.replace(/^#/, '').split('?')[0];
 }
 
+/** Where an address of the Gather view this page had (`#gather?...`) is on TagPup's page: its gathering, or its Name step. */
+export function gatherMovedTo(hash) {
+    const words = new URLSearchParams(hash.split('?')[1] || '');
+    const id = words.get('id');
+    return pageAddress('tagpup', viewAddress('gathering', id, id ? [] : [['folder', words.get('folder')]]));
+}
+
 /** Show the view the address names, in place of the one shown. */
 export function showView() {
     state.started = true;
     const asked = askedView();
+    if (asked === 'gather') {
+        const to = gatherMovedTo(window.location.hash);
+        const link = buildElement('a', { text: 'Gather is on the TagPup page now: open it there.', attrs: { href: to } });
+        document.getElementById('view').replaceChildren(buildElement('p', { className: 'view-missing' }, [link]));
+        window.location.replace(to);
+        return;
+    }
     const first = Object.keys(VIEWS).find(mayUse);
     if (!asked && first) {
         showHash('#' + first);   // whose hashchange shows it

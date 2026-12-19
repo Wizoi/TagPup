@@ -1,6 +1,6 @@
 /**
- * A gathering's near-match stacks as both pages draw them, the one rule (docs/plans/gather-redesign.md, V3): the workbench's
- * Gather view (gather.js) draws each stack together, TagPup's compare overlay (gather-compare.js) shows each as a pair. A
+ * A gathering's near-match stacks, the one rule (docs/plans/gather-redesign.md, V3): TagPup's grid of a gathering
+ * (gathering-decide.js) keeps a stack together, its compare overlay (gather-compare.js) shows each as a pair. A
  * candidate's `stack` is its stack's larger original's id (the original's is its own: services/gather_duplicates), null
  * when it is in none.
  */

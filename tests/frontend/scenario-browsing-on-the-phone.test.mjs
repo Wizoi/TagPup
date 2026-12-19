@@ -296,14 +296,17 @@ describe("browsing a library on the phone", () => {
     assert.equal(asked(ctx, "/api/library/ids"), 0);
   });
 
-  test("the TagPup page's Name step address (a gathering with no value) says it is named there, asking nothing", async (t) => {
-    const ctx = await loadOnLibrary({ t, server: library(), url: `${PAGE}?view=gathering` });
+  for (const search of ["?view=gathering", `?view=gathering&folder=${encodeURIComponent("D:\\Pictures\\2026-11-27 Harvest Supper")}`]) {
+    test(`the TagPup page's Name step address (${search.includes("folder") ? "for a folder: Gather photos for this folder" : "the rail's Gather"}) says it is named there, asking nothing`, async (t) => {
+      const ctx = await loadOnLibrary({ t, server: library(), url: `${PAGE}${search}` });
 
-    assert.deepEqual(shown(ctx), ["browse"]);
-    assert.ok(!el(ctx, "browse-link-problem").classList.contains("hidden"));
-    assert.match(el(ctx, "browse-link-problem").textContent, /A new gathering is named on the TagPup page, not on the phone\./);
-    assert.equal(asked(ctx, "/api/library/ids"), 0, "no grid asking the server for a gathering it cannot name");
-  });
+      assert.deepEqual(shown(ctx), ["browse"]);
+      assert.ok(!el(ctx, "browse-link-problem").classList.contains("hidden"));
+      assert.match(el(ctx, "browse-link-problem").textContent, /A new gathering is named on the TagPup page, not on the phone\./);
+      assert.equal(asked(ctx, "/api/library/ids"), 0, "no grid asking the server for a gathering it cannot name");
+      assert.ok(!ctx.server.calls.some((call) => call.url.includes("/api/gather")), "nor its gatherings");
+    });
+  }
 
   test("a second tap on a row of a level already left opens nothing more, even on another row", async (t) => {
     const ctx = await loadOnLibrary({ t, server: library(), url: PAGE });

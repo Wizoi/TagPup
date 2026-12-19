@@ -51,9 +51,22 @@ export function takeNewLibraryWelcome() {
 
 /**
  * The parameters of an address that name a view of a library (web/tagpup/library-source.js): its source, its order and what it
- * shows (`media`). The one list: leaving a view, and going to another library, take all of them away (findings #697).
+ * shows (`media`; a gathering's `show` and `aside`, and `folder`, the folder its Name step was opened for: gathering-view.js).
+ * The one list: leaving a view, and going to another library, take all of them away (findings #697).
  */
-export const VIEW_PARAMS = Object.freeze(['view', 'value', 'recursive', 'order', 'media', 'show', 'aside']);
+export const VIEW_PARAMS = Object.freeze(['view', 'value', 'recursive', 'order', 'media', 'show', 'aside', 'folder']);
+
+/**
+ * The one spelling of a view's address (`?view=<kind>&value=<value>&...`): its kind, its value as text (none: null or ''),
+ * then `parts`, [[name, value]] of VIEW_PARAMS, each left out when empty. The TagPup page's views (library-source.js
+ * viewSearch) and the workbench's old Gather addresses (views.js gatherMovedTo) alike.
+ */
+export function viewAddress(kind, value, parts = []) {
+    const params = new URLSearchParams([['view', kind]]);
+    if (value !== null && value !== undefined && value !== '') params.set('value', value);
+    for (const [name, text] of parts) if (text) params.set(name, text);
+    return `?${params.toString()}`;
+}
 
 /** The parameter an address naming no library carries to say the page it was asked as (tagpup/web/workbench_routes.py),
  * and the pages it may name: the library chosen opens that page. */

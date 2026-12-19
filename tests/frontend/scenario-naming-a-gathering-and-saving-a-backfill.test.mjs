@@ -72,7 +72,7 @@ describe("naming a new gathering's folder", () => {
       window_end: "2026-12-14T23:59:59Z", zone: "Europe/London", sources: [], new_folder: "2026-12-13 Winter Concert" });
     release();
     await ctx.settle(100);
-    assert.equal(ctx.window.location.search, "?view=gathering&value=7&order=taken", "the gathering made opens in the step's place");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=7", "the gathering made opens in the step's place");
     assert.equal(ctx.state.library.naming, undefined);
   });
 
@@ -96,7 +96,7 @@ describe("naming a new gathering's folder", () => {
     await ctx.settle(100);
     assert.equal(ctx.posts("/api/gather/create")[1].body.folder, "D:\\Pictures\\2026\\2026-11-27 Harvest Supper");
     assert.equal(ctx.posts("/api/gather/create")[1].body.new_folder, undefined);
-    assert.equal(ctx.window.location.search, "?view=gathering&value=4&order=taken");
+    assert.equal(ctx.window.location.search, "?view=gathering&value=4");
   });
 
   test("a folder you have takes its days from its photos; a list that cannot be read is said and a path typed still goes", async (t) => {

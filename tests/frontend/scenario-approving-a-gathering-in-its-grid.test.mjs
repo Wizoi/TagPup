@@ -118,7 +118,7 @@ describe("approving a gathering in its own grid", () => {
     // A Show chip reopens the gathering showing that part, asked of the server.
     click(ctx.window, ctx.document.querySelector('#gather-show-chips [data-show="undecided"]'));
     await ctx.settle(100);
-    assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=3(&order=taken-desc)?&show=undecided$/);
+    assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=3&order=taken&show=undecided$/, "oldest first: its address names no order");
   });
 
   test("rapid clicks on a mark: sent one at a time in the order pressed, the last press wins, none lost", async (t) => {

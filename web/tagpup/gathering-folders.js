@@ -1,6 +1,6 @@
 /**
  * A folder of the library chosen on a gathering's steps on the TagPup page (docs/plans/gather-redesign.md, V3; ported from
- * web/workbench/gather-new.js folderChooser): a path typed, one of the library's folders offered as it is typed (GET
+ * the workbench's New gathering folder chooser, whose page is gone: V4): a path typed, one of the library's folders offered as it is typed (GET
  * /api/folder/indexed, read again each time the Name step or the suggested folders are drawn, so a folder made or added
  * since is offered; another library is another page), or Browse... at this PC. A new folder's place (the Name step's Inside,
  * Create folder's) offers every folder the library holds photos under, as photos.folder_to_make takes (a year folder too);

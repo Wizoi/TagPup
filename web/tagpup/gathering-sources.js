@@ -4,7 +4,7 @@
  * service's logo -- and the OneDrive card. gathering-google.js and gathering-drop.js draw the other two; gathering-select.js
  * puts them in the step.
  *
- * OneDrive (ported from web/workbench/gather-add.js and gather-sources.js): Look in OneDrive switches the account's Camera
+ * OneDrive (ported from the workbench's Add source and sources, whose page is gone: V4): Look in OneDrive switches the account's Camera
  * Roll by the dates on (POST /api/gather/sources/add, which fetches nothing); a source not fetched yet asks GET
  * /api/gather/sources/count once for its window ("Found N in the dates", nothing copied), a count that fails or is slow
  * said on the card, which stays usable; Bring in fetches that source alone (POST /api/gather/fetch). A source done, pressed,

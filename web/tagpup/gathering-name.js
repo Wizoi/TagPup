@@ -1,7 +1,7 @@
 /**
  * A gathering's Name step on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"; ported
- * from web/workbench/gather-new.js), at the gathering view's address with no value (`?view=gathering`: gathering-view.js
- * gatheringOf). The folder named first: a new folder (its name, inside which folder; made by its first Save:
+ * the workbench's New gathering's rules, whose page is gone: V4), at the gathering view's address with no value
+ * (`?view=gathering`: gathering-view.js gatheringOf), where the rail's Gather opens it. The folder named first: a new folder (its name, inside which folder; made by its first Save:
  * gatherings.create's `new_folder`, `planned`), a folder the library has (its dates from its photos' Date Taken, the
  * selection tally's, until the owner types one), or none, a backfill. Then its days and zone, and Next: select photos makes it
  * (POST /api/gather/create) and opens it, its address replacing the Name step's, so Back goes where the step was asked from.
@@ -12,16 +12,33 @@
  * into that folder. An update's 503 is waited out by api.js; a request the page never heard back from may have made the
  * gathering, said so: pressed again, a folder's opens, a backfill's would be a second. A reply after the step was left (another view, another library: another
  * page) is dropped. The step of a gathering made, pressed on the strip, says what it was named with.
+ *
+ * Opened for a folder (`?view=gathering&folder=<path>`, a folder's Gather photos for this folder: gather-folder.js), the
+ * folder's gathering not finished opens in the step's place, as Next would find it (GET /api/gather?folder=, this library's
+ * gatherings alone: another library holding the folder has its own); with none the step has the folder chosen and its days
+ * from its photos. Opened with no folder (the rail's Gather), the library's gatherings not finished are listed under the
+ * form (GET /api/gather), each a link to its view: a backfill is reached again only from here.
+ *
+ * Gather is the admin's (every /api/gather route is): to anyone else, and until the server has said who is asking
+ * (web/common/me.js), the step is a sentence that asks nothing, drawn again when the server says (`tagpup:me`); the phone
+ * says its own sentence of the address (mobile-browse.js).
  */
 import { api, failureSaid } from './common/api.js';
-import { buildElement, replaceContent } from './common/dom.js';
-import { browserZone, dayWindow } from './common/gather-dates.js';
+import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
+import { browserZone, datesSaid, dayWindow } from './common/gather-dates.js';
+import { can } from './common/me.js';
 import { folderOf } from './common/paths.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { folderField, forgetFolders } from './gathering-folders.js';
 import { parseExifDateToLocalDate } from './format.js';
+import { viewSearch } from './library-source.js';
+import { gatheringOf } from './gathering-view.js';
 import { gatherName } from './elements.js';
+
+/** A folder whose photos span more days than this is said under its days, to check: an event is a few days. */
+const SPAN_CHECKED_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The day of a Date Taken as the index records it, read by format.js parseExifDateToLocalDate: "2026-07-12", or ''. */
 const dayOf = (taken) => {
@@ -40,8 +57,11 @@ function say(form, text, problem = false, offer = null) {
     form.parts.status.classList.toggle('gather-problem', problem);
 }
 
+/** Gathering `id`'s view, as its address opens it. */
+const gatheringNumbered = id => gatheringOf(new URLSearchParams([['value', String(id)]]));
+
 /** Open gathering `id` in the Name step's place. */
-const openMade = id => upper.openLibraryView({ kind: 'gathering', value: String(id), recursive: false, order: 'taken' }, { history: 'replace' });
+const openMade = id => upper.openLibraryView(gatheringNumbered(id), { history: 'replace' });
 
 /** Fill From and To with the days of `folder`'s photos, unless the owner typed a date. */
 function readSpan(form, folder) {
@@ -54,9 +74,11 @@ function readSpan(form, folder) {
             say(form, 'The folder holds no photo with a Date Taken: give its days.');
             return;
         }
+        const last = dayOf(taken.max) || first;
         form.parts.from.value = first;
-        form.parts.to.value = dayOf(taken.max) || first;
-        say(form, '');
+        form.parts.to.value = last;
+        const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
+        say(form, days > SPAN_CHECKED_DAYS ? `This folder's photos span ${days.toLocaleString()} days: check From and To.` : '');
     }, (err) => {
         if (shown(form) && read === form.spanReads) say(form, failureSaid(err, "The folder's days could not be read: give them."), true);
     });
@@ -134,7 +156,7 @@ function drawChoice(form) {
 
 const field = (label, input) => buildElement('label', { className: 'gather-dates-field' }, [buildElement('span', { text: label }), input]);
 
-function drawForm(form) {
+function drawForm(form, folder = '') {
     const input = attrs => buildElement('input', { className: 'gather-name-input', attrs });
     const keep = { shown: () => shown(form), said: text => say(form, text, true) };
     forgetFolders();   // a folder made or added since the last step is offered
@@ -163,7 +185,54 @@ function drawForm(form) {
             field('Time zone', parts.zone), buildElement('datalist', { attrs: { id: 'gather-name-zones' } },
                 Intl.supportedValuesOf('timeZone').map(zone => buildElement('option', { attrs: { value: zone } })))]),
         parts.note, buildElement('div', { className: 'gather-card-buttons' }, [parts.next]), parts.status);
+    if (folder) {
+        how.value = 'have';
+        parts.have.value = folder;
+        readSpan(form, folder);
+    }
     drawChoice(form);
+}
+
+const gatheringsOf = query => api.fetch(`/api/gather${query}`).then(res => api.answered(res, 'The server did not answer.'))
+    .then(reply => (reply.gatherings || []).filter(each => each.open));
+
+/** The step opened for `folder`: its gathering not finished opened in the step's place, else the step with it chosen. */
+function nameFolder(form, folder) {
+    replaceContent(gatherName, buildElement('p', { className: 'gather-muted', text: 'Looking for a gathering of this folder...' }));
+    gatheringsOf(`?folder=${encodeURIComponent(folder)}`).then((open) => {
+        if (!shown(form)) return;
+        if (open.length) openMade(open[0].id);
+        else drawForm(form, folder);
+    }, (err) => {
+        if (!shown(form)) return;
+        drawForm(form, folder);   // its days' read says on the status line: this stays beside it
+        gatherName.append(buildElement('p', { className: 'gather-muted gather-problem',
+            text: failureSaid(err, 'Could not read whether this folder has a gathering: Next opens it if it has one.') }));
+    });
+}
+
+/** A gathering not finished as a link to its view: a plain click opens it in this page, a modified one is the browser's. */
+function gatheringLink(g) {
+    const spec = gatheringNumbered(g.id);
+    const link = buildElement('a', { text: g.folder_name || 'A backfill', attrs: { href: viewSearch(spec) } });
+    link.addEventListener('click', (event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        upper.openLibraryView(spec);
+    });
+    return buildElement('li', {}, [link, ` · ${datesSaid(g)} · ${(g.counts.pending || 0).toLocaleString()} undecided`]);
+}
+
+/** The library's gatherings not finished, under the step; none, nothing. */
+function listOpen(form) {
+    gatheringsOf('').then((open) => {
+        if (!shown(form) || !open.length) return;
+        gatherName.append(buildElement('div', { className: 'gather-name-open' }, [
+            buildElement('p', { className: 'gather-muted', text: 'Or open a gathering not finished:' }),
+            buildElement('ul', {}, open.map(gatheringLink))]));
+    }, (err) => {
+        if (shown(form)) gatherName.append(buildElement('p', { className: 'gather-muted', text: failureSaid(err, 'The gatherings not finished could not be listed.') }));
+    });
 }
 
 /** What the gathering `g` was named with, said on its Name step. */
@@ -184,8 +253,22 @@ export function drawName(mode) {
     if (mode === 'summary') {
         replaceContent(gatherName, buildElement('p', { className: 'gather-card-text', text: namedSaid(state.gatherHead.shown) }),
             buildElement('p', { className: 'gather-muted', text: 'Its days are changed from the ⋯ menu: Change dates.' }));
-    } else if (mode === 'form' && !(n.form && n.form.lib === state.library)) {
-        n.form = { lib: state.library, parts: null, busy: false, typed: false, spanReads: 0 };
-        drawForm(n.form);
+    } else if (mode === 'form' && !(n.form && n.form.lib === state.library && n.form.admin === can('admin'))) {
+        n.form = { lib: state.library, admin: can('admin'), parts: null, busy: false, typed: false, spanReads: 0 };
+        if (!n.form.admin) {
+            replaceContent(gatherName, buildElement('p', { className: 'gather-muted', text: "Gather is the admin's: a new gathering is named by the library's admin." }));
+        } else if (state.library.folder) {
+            nameFolder(n.form, state.library.folder);
+        } else {
+            drawForm(n.form);
+            listOpen(n.form);
+        }
     }
+}
+
+/** The Name step shown drawn again when the server says who is asking: a role known after the step was drawn. */
+export function wireGatheringName() {
+    document.addEventListener('tagpup:me', () => {
+        if (state.gatherName.form) drawName('form');
+    });
 }
