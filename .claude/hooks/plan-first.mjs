@@ -23,6 +23,13 @@
  * briefed from a compacted context): read from the payload's `transcript_path` by context-budget.mjs's reader (usage
  * only, never message text). A transcript that is missing or cannot be read says nothing and allows.
  *
+ * And a worker brief citing a plan is refused unless the plan cites the owner's decision for the unit the brief names
+ * (DECISIONS 2026-12-18, the retro's action 2; #5059: the Takeout reader was built as a unit of an approved plan, with
+ * no decision choosing it, and removed three days later). The brief names its unit in a line `Unit: <id>`; the plan
+ * holds a line `Decision for <id>[, <id>...]: <evidence>` whose evidence carries a date (a DECISIONS row's, or the
+ * owner's quoted words with theirs; docs/plans/README.md). It judges only a plan it read: a plan that cannot be read is
+ * left to the rule above. A brief with no `Plan:` line is not looked at by this rule.
+ *
  * Every other launch (one domain, no domain, an owner, a reviewer) is let through. Reads the hook payload on stdin;
  * exit 2 with a reason on stderr blocks the call. Anything that goes wrong in the hook itself allows the call: a
  * broken guard must not stop all delegation.
@@ -40,6 +47,14 @@ const TEMPLATE = "docs/plans/README.md";
 export const MOST_ITEMS = 3;
 /** A main session past this context hands over before it delegates (DECISIONS 2026-12-18). */
 export const LAUNCH_LIMIT = 250000;
+const UNIT_LINE = /^[ \t>*-]*Unit:[ \t]*(\S[^\r\n]*)$/m;
+const DECISION_LINE = /^[ \t>*-]*Decision for ([^:\r\n]+):([^\r\n]*)$/gim;
+const UNCUTTABLE_LINE = /^[ \t>*-]*Uncuttable for ([^:\r\n]+):([^\r\n]*)$/gim;
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+
+/** A unit as written, its trailing aside and stop dropped (`Cut 2 (the tabs).` is `Cut 2`); compared without case. */
+const unitClean = (unit) => unit.replace(/\(.*$/, "").replace(/[.,;:]+\s*$/, "").trim().replace(/\s+/g, " ");
+const unitKey = (unit) => unitClean(unit).toLowerCase();
 const ITEM = /^\d+[.)](\s|$)/;
 const FENCE = /^[ \t]*(```|~~~)/;
 
@@ -68,6 +83,33 @@ export function citedPlans(prompt) {
   return [...(prompt || "").matchAll(PLAN_LINE)].map((m) => m[1]).filter((p) => p.toLowerCase() !== TEMPLATE.toLowerCase());
 }
 
+/** The plan unit a brief or a merge message names in its first `Unit: <id>` line, or null. */
+export function unitNamed(text) {
+  const m = String(text ?? "").match(UNIT_LINE);
+  const unit = m ? unitClean(m[1]) : "";
+  return unit || null;
+}
+
+/** The units a plan's lines matching `pattern` mark, each line kept only when its text after the colon `holds`. */
+function unitsMarked(planText, pattern, holds) {
+  const units = new Set();
+  for (const m of String(planText ?? "").matchAll(pattern)) {
+    if (!holds(m[2])) continue;
+    for (const unit of m[1].replace(/\([^)]*\)/g, " ").split(",")) if (unitKey(unit)) units.add(unitKey(unit));
+  }
+  return units;
+}
+
+/** Whether the plan's text cites the owner's decision for `unit`: a `Decision for <units>:` line with a date. */
+export function decides(planText, unit) {
+  return Boolean(unit) && unitsMarked(planText, DECISION_LINE, (said) => DATE.test(said)).has(unitKey(unit));
+}
+
+/** Whether the plan's text marks `unit` uncuttable with a reason: an `Uncuttable for <units>: <reason>` line. */
+export function uncuttable(planText, unit) {
+  return Boolean(unit) && unitsMarked(planText, UNCUTTABLE_LINE, (why) => /\w/.test(why)).has(unitKey(unit));
+}
+
 /** The work items a brief numbers: its top-level lines `N.` or `N)`, outside fenced code. */
 export function workItems(prompt) {
   let fenced = false;
@@ -81,9 +123,10 @@ export function workItems(prompt) {
 
 /**
  * The reason to refuse launching `agentType` with `prompt`, or null; `exists(rel)` says whether a cited plan is there,
- * `context` is the context of the session's last call (null when unknown).
+ * `context` is the context of the session's last call (null when unknown), `readPlan(rel)` a cited plan's text or
+ * null when it cannot be read.
  */
-export function reasonToBlock(agentType, prompt, exists, { context = null } = {}) {
+export function reasonToBlock(agentType, prompt, exists, { context = null, readPlan = () => null } = {}) {
   if (!WORKERS.has(agentType)) return null;
   if (typeof context === "number" && context > LAUNCH_LIMIT) {
     return `This session's last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
@@ -96,14 +139,29 @@ export function reasonToBlock(agentType, prompt, exists, { context = null } = {}
       "another brief (DECISIONS 2026-12-09; #4200: a worker given more runs past its commit point). Launch this one " +
       "with the first three and say in it what remains.";
   }
-  if (!crossesDomains(prompt)) return null;
   const plans = citedPlans(prompt);
-  if (plans.some((p) => exists(p))) return null;
-  const named = plans.length ? ` (${plans.join(", ")} is not there, or not committed)` : "";
-  return `This brief names two domains, and cites no plan that is committed${named} (DECISIONS 2026-11-13; ` +
-    "#2925). Write the plan first, by docs/plans/README.md: the mechanisms, the one place each lives and its owner, the " +
-    "steady-state writer, what is a one-off and which service it calls. Then put a line `Plan: docs/plans/<name>.md` " +
-    "in the brief of every worker for the feature.";
+  if (crossesDomains(prompt) && !plans.some((p) => exists(p))) {
+    const named = plans.length ? ` (${plans.join(", ")} is not there, or not committed)` : "";
+    return `This brief names two domains, and cites no plan that is committed${named} (DECISIONS 2026-11-13; ` +
+      "#2925). Write the plan first, by docs/plans/README.md: the mechanisms, the one place each lives and its owner, " +
+      "the steady-state writer, what is a one-off and which service it calls. Then put a line " +
+      "`Plan: docs/plans/<name>.md` in the brief of every worker for the feature.";
+  }
+  return undecided(prompt, plans, readPlan);
+}
+
+/** The reason to refuse a brief whose cited plans, of those read, cite no owner's decision for its unit, or null. */
+function undecided(prompt, plans, readPlan) {
+  const read = plans.map((rel) => [rel, readPlan(rel)]).filter(([, text]) => typeof text === "string");
+  if (!read.length) return null;
+  const unit = unitNamed(prompt);
+  if (read.some(([, text]) => decides(text, unit))) return null;
+  const names = read.map(([rel]) => rel).join(", ");
+  const record = "Ask the owner; record the decision (a DECISIONS row's date, or the owner's words quoted with their " +
+    `date) in the plan as a line \`Decision for ${unit ?? "<unit>"}: <the evidence>\`, commit it, then launch ` +
+    "(DECISIONS 2026-12-18; #5059: the Takeout reader was built with no decision choosing it, then removed).";
+  if (!unit) return `This brief cites ${names} and names no unit of it: put a line \`Unit: <id>\` in the brief. ${record}`;
+  return `${names} cites no owner's decision for the unit \`${unit}\` this brief names. ${record}`;
 }
 
 /** Whether HEAD in `root` holds `rel`; a git that cannot run says yes (a broken guard allows). */
@@ -122,6 +180,20 @@ export function sessionContext(file) {
   }
 }
 
+/** A reader of a cited plan's text under the first of `roots` holding it, null when none can be read. */
+export function planReader(roots) {
+  return (rel) => {
+    for (const root of roots.filter(Boolean)) {
+      try {
+        return readFileSync(path.join(root, ...rel.split("/")), "utf8");
+      } catch {
+        // not under this root
+      }
+    }
+    return null;
+  };
+}
+
 /** A check that a plan (a path relative to the project) is a committed file under one of `roots`. */
 export function existsUnder(roots, isTracked = tracked) {
   return (rel) => roots.filter(Boolean).some((root) => existsSync(path.join(root, ...rel.split("/"))) && isTracked(root, rel));
@@ -136,9 +208,10 @@ function main() {
   }
   try {
     const input = payload?.tool_input || {};
-    const exists = existsUnder([process.env.CLAUDE_PROJECT_DIR, payload.cwd]);
+    const roots = [process.env.CLAUDE_PROJECT_DIR, payload.cwd];
     const context = sessionContext(payload.transcript_path);
-    const reason = reasonToBlock(input.subagent_type, input.prompt, exists, { context });
+    const reason = reasonToBlock(input.subagent_type, input.prompt, existsUnder(roots),
+                                 { context, readPlan: planReader(roots) });
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);

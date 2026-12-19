@@ -4,7 +4,8 @@
  * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
  * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
  * And a worker launched from a main session past 250k of context (#5058): the 2026-12-18 retro counted 17 compactions
- * of main sessions in a week.
+ * of main sessions in a week. And a brief for a plan unit the owner never chose (#5059): the Google Takeout reader, built
+ * as a unit of the approved event gathering plan on 2026-12-15 with no decision choosing it, removed 2026-12-18.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,8 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, reasonToBlock, sessionContext, workItems }
-  from "../../.claude/hooks/plan-first.mjs";
+import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, decides, reasonToBlock, sessionContext, uncuttable,
+  unitNamed, workItems } from "../../.claude/hooks/plan-first.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOK = path.join(ROOT, ".claude", "hooks", "plan-first.mjs");
@@ -114,7 +115,15 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.match(uncommitted.stderr, /not committed/);
   git("add", "docs/plans/convert.md");
   git("commit", "-q", "-m", "plan");
-  assert.equal(run(launch).status, 0);
+  const undecided = run(launch);
+  assert.equal(undecided.status, 2, "a plan read that cites no decision for the brief's unit");
+  assert.match(undecided.stderr, /names no unit of it/);
+  writeFileSync(path.join(project, "docs", "plans", "convert.md"),
+                "# Convert\nDecision for C1: DECISIONS 2026-11-12, the owner chose one convert service\n");
+  git("commit", "-q", "-am", "the owner's decision");
+  assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C1" }).status, 0);
+  assert.equal(run({ ...launch, prompt: launch.prompt + "\nUnit: C2" }).status, 2);
+  launch.prompt += "\nUnit: C1";
   assert.equal(run({ ...launch, prompt: HALF }).status, 2);
   assert.equal(run({ subagent_type: "tagpup-worker", prompt: ONE }).status, 0);
   const tooMany = run({ subagent_type: "tagpup-worker", prompt: itemized(4) });
@@ -124,6 +133,54 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.equal(run({ subagent_type: "tagpup-worker", prompt: 42 }).status, 0);
   assert.equal(run(null).status, 0);
   assert.equal(run(undefined, "not json").status, 0);
+});
+
+/** The event gathering plan's shape: the plan approved as a whole, and a decision line per unit chosen. */
+const GATHER_PLAN = [
+  "# Event gathering",
+  "Status: approved by the owner 2026-12-15 (design walkthrough).",
+  "Decision for F1, F2 (the gather file, holding): DECISIONS 2026-12-15",
+  "- Decision for cut 3: owner, 2026-12-16: \"yes, the phone queue too\"",
+  "Decision for G9: the owner liked it",
+  "Decision (owner, 2026-11-16): Refresh syncs the folder.",
+  "Uncuttable for F2: the hold and its release are one transaction",
+  "Uncuttable for F3:",
+  "| T1 | Takeout reader (JSON pairing, Exif wins) | Files | ~400 | F1 | 2 |",
+].join("\n");
+
+test("a plan cites the owner's decision for a unit in a dated Decision line; the brief names its unit", () => {
+  assert.equal(unitNamed("Worktree: x\nUnit: F2\nUnit: F3"), "F2");
+  assert.equal(unitNamed("Unit:  Cut 3 (the phone queue)."), "Cut 3");
+  assert.equal(unitNamed("A unit: F2, in prose\nUnit:"), null);
+  assert.equal(unitNamed(undefined), null);
+  for (const unit of ["F1", "f2", "Cut 3", "cut  3"]) assert.equal(decides(GATHER_PLAN, unit), true, unit);
+  for (const unit of ["T1", "G9", "owner", "F3", "", null]) assert.equal(decides(GATHER_PLAN, unit), false, unit);
+  assert.equal(uncuttable(GATHER_PLAN, "F2"), true);
+  assert.equal(uncuttable(GATHER_PLAN, "F3"), false, "an uncuttable line with no reason");
+  assert.equal(uncuttable(GATHER_PLAN, "F1"), false);
+});
+
+test("a worker for a unit the plan cites no owner's decision for is refused: the Takeout reader again", () => {
+  const read = (rel) => (rel === "docs/plans/event-gathering.md" ? GATHER_PLAN : null);
+  const there = () => true;
+  const brief = (unit) => `${ONE}\nPlan: docs/plans/event-gathering.md\n${unit === undefined ? "" : `Unit: ${unit}`}`;
+  const takeout = reasonToBlock("tagpup-worker", brief("T1"), there, { readPlan: read });
+  assert.match(takeout, /event-gathering\.md cites no owner's decision for the unit `T1`/);
+  assert.match(takeout, /`Decision for T1: <the evidence>`/);
+  assert.match(reasonToBlock("tagpup-worker-small", brief("G9"), there, { readPlan: read }), /`G9`/, "no date");
+  assert.match(reasonToBlock("tagpup-worker", brief(), there, { readPlan: read }), /names no unit of it/);
+  assert.equal(reasonToBlock("tagpup-worker", brief("F2"), there, { readPlan: read }), null);
+  assert.equal(reasonToBlock("tagpup-worker", brief("cut 3"), there, { readPlan: read }), null);
+  assert.equal(reasonToBlock("tagpup-reviewer", brief("T1"), there, { readPlan: read }), null);
+
+  const unread = () => null;
+  assert.equal(reasonToBlock("tagpup-worker", brief("T1"), there, { readPlan: unread }), null, "judged only on a plan read");
+  assert.equal(reasonToBlock("tagpup-worker", ONE + "\nUnit: T1", there, { readPlan: read }), null, "no Plan line");
+  const two = `${brief("F1")}\nPlan: docs/plans/other.md`;
+  assert.equal(reasonToBlock("tagpup-worker", two, there, { readPlan: (rel) => read(rel) ?? "# Other\n" }), null,
+               "one cited plan deciding the unit is enough");
+  assert.match(reasonToBlock("tagpup-worker", HALF + "\nPlan: docs/plans/event-gathering.md\nUnit: F1", () => false,
+                             { readPlan: read }), /cites no plan that is committed/);
 });
 
 /** A main session's transcript whose last call carried `context` tokens, after an earlier small one and a worker's. */

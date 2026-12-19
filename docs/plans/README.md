@@ -7,6 +7,14 @@ mechanism. Each worker launched for the feature cites the plan as a line `Plan: 
 without one. The plan is written by the main session with the owners of the domains it touches, and committed before
 the first launch. It is a page, not a design log: what it decides, not how it was argued.
 
+A unit is built only on the owner's decision (DECISIONS 2026-12-18; #5059: the Takeout reader was a unit of an approved
+plan that no decision chose, removed three days after it was built). The plan says it in one line a unit, or one line for
+several: `Decision for <unit>[, <unit>...]: <evidence>`, the evidence holding a date: a DECISIONS row's (`DECISIONS
+2026-12-15`) or the owner's words quoted with theirs (`owner, 2026-12-16: "yes, the phone queue too"`). A worker's brief
+names its unit in a line `Unit: <id>` beside its `Plan:` line, and `plan-first.mjs` refuses the launch when the plan it
+reads has no dated `Decision for` line naming that unit (a brief with no `Unit:` line is refused too). Approving the plan
+as a whole is not a unit's decision: write each unit the owner chose.
+
 Copy this outline into `docs/plans/<feature>.md`:
 
 ```
@@ -16,6 +24,8 @@ Domains: <the owners it touches>; integration reviews the seams
 
 | Mechanism | The ONE place it lives (module, function) | Its owner | New or existing |
 | <e.g. write a clip's tags> | <tagpup/services/...> | <Files> | <existing: reuse> |
+
+Decision for <unit>, <unit>: <DECISIONS yyyy-mm-dd, or owner, yyyy-mm-dd: "their words">  (one line a decision)
 
 Steady-state writer: a photo or clip added or changed afterwards: which writer keeps it right, with no command run.
 One-offs: each script (or CLI command) run once, the service it calls (never its own copy of the mechanism), its dry
