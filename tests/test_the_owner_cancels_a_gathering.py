@@ -3,7 +3,8 @@ photo not yet saved is let go, kept ones too, the guest link closed, and the sam
 gathering; photos already saved stay. A backfill holding one kept, pending, turned-down and duplicate photo (the live
 gathering's shape) is cancelled whole; a cancel while its fetch runs writes the end and lets go once the fetch stops,
 taking in nothing after; two presses at once end it once and let nothing go twice; Cancel then Finish and Finish then
-Cancel are each told how it ended; a kept photo whose import has copied its file stays with it, said; an update cut off
+Cancel are each told how it ended; Save in one tab and Cancel in another at once, either order, saves or lets go
+each kept photo whole, never both (a Cancel waits for a save under way, a save after a Cancel places nothing); an update cut off
 after the end lets go on the next end asked or the next start (a guest's chunk arriving as the link closes: the I41 file,
 tests/test_a_guest_drops_files_into_a_gathering.py).
 
@@ -18,11 +19,13 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_gathering_fetched_reviewed_and_imported import AGathering  # noqa: E402
 
+from tagpup import runtime as runtimes  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
-from tagpup.store import gather, gather_imports  # noqa: E402
+from tagpup.store import gather  # noqa: E402
 from tagpup.store import gather_review as review  # noqa: E402
 
 
@@ -70,9 +73,9 @@ class TheOwnerCancelsABackfill(ABackfillCancelled):
         self.assertEqual(4, len(self.held()))
 
         cancelled = self.cancel()
-        self.assertEqual((4, 4, size, 1, [], False),
+        self.assertEqual((4, 4, size, 1, False),
                          (cancelled["changed"], cancelled["files"], cancelled["bytes"], cancelled["link_closed"],
-                          cancelled["saving"], cancelled["fetching"]), cancelled)
+                          cancelled["fetching"]), cancelled)
         self.assertEqual([], self.held())
         self.assertEqual("cancelled", gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
         self.assertEqual({kept: "approved", pending: "pending", rejected: "rejected", duplicate: "duplicate"},
@@ -151,21 +154,43 @@ class ACancelWhileItsFetchRuns(ABackfillCancelled):
         self.assertIsNone(gather.read(self.gather_path, lambda conn: review.how_ended(conn, self.gathering)))
 
 
-class AKeptPhotoBeingSaved(ABackfillCancelled):
+class SaveAndCancelAtOnce(ABackfillCancelled):
+    """Save pressed in one tab (the phone, a second tab) and Cancel on the desktop at the same moment."""
 
-    def test_one_whose_import_copied_its_file_stays_with_it_said_and_the_sweep_keeps_it(self):
-        saving, pending = self.fetched(2)
-        self.post("decide", id=self.gathering, candidates=[saving], status="approved")
-        gather.write(self.gather_path, lambda conn: (   # an import cut off after its copy, as the import records it
-            gather_imports.placing(conn, saving, "IMG_0000.jpg", None),
-            gather_imports.copied(conn, saving, "IMG_0000.jpg")))
-        name = self.rows("SELECT held_name FROM candidates WHERE id = ?", saving)[0][0]
+    def save(self):
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            return self.post("import", id=self.gathering, folder=self.folder)
+
+    def test_a_save_under_way_holds_the_cancel_off_until_it_ends(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        real, told = holding.copy_into, []
+
+        def cancel_mid_copy(*args, **kwargs):   # Cancel lands while the save copies: its name is recorded
+            told.append(self.cancel(409))
+            return real(*args, **kwargs)
+        with mock.patch.object(holding, "copy_into", cancel_mid_copy):
+            saved = self.save()
+        self.assertEqual((1, 1), (told[0]["saving"], saved["changed"]), (told, saved))
+        self.assertIn("being saved", told[0]["error"])
+        self.assertEqual(["IMG_0000.jpg"], os.listdir(self.folder))
         cancelled = self.cancel()
-        self.assertEqual((1, [saving]), (cancelled["files"], cancelled["saving"]))
-        self.assertEqual([name], self.held())
-        self.assertEqual("approved", self.rows("SELECT status FROM candidates WHERE id = ?", saving)[0][0])
-        self.assertEqual(0, gather_import.swept(self.gather_path), "its import wants its file still")
-        self.assertEqual([name], self.held())
+        self.assertEqual(1, cancelled["files"], "the one not saved let go; the saved one stays in the folder")
+        self.assertEqual([], self.held())
+
+    def test_a_cancel_first_leaves_the_save_nothing_to_copy(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        real, cancelled = gather_import._free_name, []
+
+        def cancel_first(*args, **kwargs):   # Cancel lands after the save read its kept ones, before it names one
+            cancelled.append(self.cancel())
+            return real(*args, **kwargs)
+        with mock.patch.object(gather_import, "_free_name", cancel_first):
+            saved = self.save()
+        self.assertEqual((2, 0), (cancelled[0]["files"], saved["changed"]), (cancelled, saved))
+        self.assertEqual([], os.listdir(self.folder), "nothing placed from a file the cancel let go")
+        self.assertIsNone(self.rows("SELECT import_name FROM candidates WHERE id = ?", kept)[0][0])
 
 
 class AnUpdateMidCancel(ABackfillCancelled):

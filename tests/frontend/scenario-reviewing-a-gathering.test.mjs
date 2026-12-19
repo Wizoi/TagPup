@@ -650,7 +650,7 @@ describe("reviewing a gathering on the desktop", () => {
         return answer(409, { success: false, still_approved: 1, error: "1 approved ones are not imported yet: import them, or move them back, then finish the gathering." });
       }
       g.finished_at = "2026-11-25T10:00:00Z";
-      return { success: true, changed: 1, files: 1, bytes: 1572864, link_closed: 1, uploads: 0, saving: [], fetching: false };
+      return { success: true, changed: 1, files: 1, bytes: 1572864, link_closed: 1, uploads: 0, fetching: false };
     });
     const ctx = await gatherPage(t, server);
     const finishButton = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Finish this gathering");

@@ -52,6 +52,8 @@ STILL_APPROVED = "%d approved ones are not imported yet: import them, or move th
 FINISH, CANCEL = "finish", "cancel"
 NO_END = "A gathering ends by finish or cancel."
 ENDED = "This gathering is %s already."
+SAVING = ("%d kept photos are being saved: let the save end (or save again to carry it on), then cancel the "
+          "gathering.")
 NOT_PENDING = ("This candidate's tags, title and caption no longer change: only a pending one, or an approved one "
                "not yet being imported, does.")
 #: The service of the connection each source reads through.
@@ -417,13 +419,14 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
     arrives after it); then its unfinished uploads are removed (drop.remove_unfinished, as drop.close does) and its held
     files let go (let_go_of_ended). Finish asks first: Conflict while `fetching(gathering_id)` (its fetch or settle runs
     or waits, asked in that write), and Told with `still_approved` while it holds approved candidates. Cancel lets go of
-    every candidate not imported, approved ones too, but those whose import has begun (copied or placed: left approved
-    with their files to that import, said in `saving`) and a file another open gathering's candidate still wants
-    (gather_imports.unwanted, the one rule); while its fetch runs or waits the end is written and the files are let go
+    every candidate not imported, approved ones too, but a file another open gathering's candidate still wants
+    (gather_imports.unwanted, the one rule); it is Told with `saving` while an import of it has begun (a name recorded:
+    gather_imports.placing, which refuses an ended gathering, so of an import and a Cancel at once the first write
+    wins and nothing is copied from a file let go); while its fetch runs or waits the end is written and the files are let go
     once it stops (the fetch job's let_go_of_ended), said by `fetching`. Told with `ended` for a gathering ended
     already (another press, another tab), with what an end cut off part way had left and this one let go (`files`,
     `bytes`). A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop
-    link closed), `uploads` (the unfinished uploads removed), `saving` [candidate ids] and `fetching`."""
+    link closed), `uploads` (the unfinished uploads removed) and `fetching`."""
     if how not in (FINISH, CANCEL):
         raise Refused(NO_END)
     gather_path = gather.file_in(data_folder)
@@ -442,11 +445,15 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
             approved = store.counts(conn, gathering_id)[gather.APPROVED]
             if approved:
                 raise Told(STILL_APPROVED % approved, still_approved=approved)
+        else:
+            saving = store.saving(conn, gathering_id)
+            if saving:
+                raise Told(SAVING % saving, saving=saving)
         at = _now()
         store.finish(conn, gathering_id, at, cancelled=how == CANCEL)
-        return gather_drop.close(conn, gathering_id, at), store.saving(conn, gathering_id), busy
+        return gather_drop.close(conn, gathering_id, at), busy
     try:
-        link_closed, saving, busy = gather.write(gather_path, work)
+        link_closed, busy = gather.write(gather_path, work)
     except _Ended as why:
         files, size = (0, 0) if fetching(gathering_id) else let_go_of_ended(data_folder, gathering_id)
         raise Told(ENDED % why.how, ended=why.how, files=files, bytes=size) from None
@@ -454,8 +461,7 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
     busy = busy and fetching(gathering_id)   # stopped since the write: its job may have looked before the end landed
     files, size = (0, 0) if busy else let_go_of_ended(data_folder, gathering_id)
     result = Result(attempted=1, changed=files)
-    result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads, saving=saving,
-                          fetching=busy)
+    result.details.update(files=files, bytes=size, link_closed=link_closed, uploads=uploads, fetching=busy)
     return result
 
 

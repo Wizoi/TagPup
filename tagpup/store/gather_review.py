@@ -65,11 +65,11 @@ def held_names(conn, gathering_id):
 
 
 def saving(conn, gathering_id):
-    """The ids of the gathering's approved candidates whose import has begun (copied or placed: gather._NOT_COPIED's
-    other side): an end leaves them and their held files to that import."""
-    return [row[0] for row in conn.execute(
-        "SELECT id FROM candidates WHERE gathering_id = ? AND status = ? AND NOT " + gather._NOT_COPIED + " ORDER BY id",
-        (gathering_id, gather.APPROVED))]
+    """How many of the gathering's approved candidates an import has begun: its name in the folder recorded
+    (gather_imports.placing, its first write, before any copy) or placed, not yet imported. A Cancel waits for them."""
+    return conn.execute("SELECT COUNT(*) FROM candidates WHERE gathering_id = ? AND status = ?"
+                        " AND (import_name IS NOT NULL OR imported_photo_id IS NOT NULL)",
+                        (gathering_id, gather.APPROVED)).fetchone()[0]
 
 
 #: How a gathering ended (finish, how_ended).

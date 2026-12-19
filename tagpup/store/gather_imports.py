@@ -8,8 +8,8 @@ wanted while any candidate naming it, of a gathering not finished, is pending, a
 keep a duplicate after all) or rejected (a reject is undone by moving it back to pending, which must find its file).
 An imported one wants it no more; nor does a duplicate whose keeper (`duplicate_of`) is imported -- its file is let go
 with the keeper's, so the review moves it no more (let_go_with_keeper) -- nor any candidate of an ended gathering
-(tagpup.services.gatherings.end: finished or cancelled) but an approved one whose import has begun (copied or placed,
-gather._NOT_COPIED's other side), which a Cancel leaves to that import: a file the end could not remove is the sweep's.
+(tagpup.services.gatherings.end: finished or cancelled; neither ends one while an import of it has begun, and an
+import's placing refuses an ended one): a file the end could not remove is the sweep's.
 
 An approved candidate with `import_name` set and no `imported_photo_id` is placing: its import chose that name in its
 folder and may have copied its file there, or not yet. One with `imported_photo_id` set is placed: its file is in the
@@ -25,6 +25,9 @@ _WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE, gather.REJECTED)
 _KEEPER_IMPORTED = ("(c.status = '%s' AND EXISTS (SELECT 1 FROM candidates k WHERE k.id = c.duplicate_of"
                     " AND k.status = '%s'))" % (gather.DUPLICATE, gather.IMPORTED))
 
+#: A candidate (of `candidates`, unaliased) of a gathering not ended.
+_OF_AN_OPEN_GATHERING = ("EXISTS (SELECT 1 FROM gatherings g WHERE g.id = candidates.gathering_id AND g.%s)"
+                         % gather.OPEN)
 #: An approved candidate as an import reads it (approved()).
 _APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, file_name, sha256, size, kind, tags,"
                      " title, caption, imported_library, imported_photo_id, import_name, created_at")
@@ -84,11 +87,14 @@ def state(conn, candidate_id):
 def placing(conn, candidate_id, name, was=None):
     """Record `name` as the name in its folder that the approved, unplaced candidate's import places it at, where its
     recorded name is still `was` (None: none yet). The name recorded now -- another import's, when it recorded one
-    first -- or None when the candidate is no longer approved and unplaced."""
+    first -- or None when the candidate is no longer approved and unplaced, or its gathering has ended: the import's
+    first write, before any copy, so an end (gatherings.end, refused once a name is recorded) and an import are
+    ordered by the gather file's write lock, and nothing is copied from a file an end let go."""
     conn.execute("UPDATE candidates SET import_name = ?, import_copied = 0 WHERE id = ? AND status = ?"
-                 " AND imported_photo_id IS NULL AND import_name IS ?", (name, candidate_id, gather.APPROVED, was))
-    found = conn.execute("SELECT import_name FROM candidates WHERE id = ? AND status = ? AND imported_photo_id IS NULL",
-                         (candidate_id, gather.APPROVED)).fetchone()
+                 " AND imported_photo_id IS NULL AND import_name IS ? AND " + _OF_AN_OPEN_GATHERING,
+                 (name, candidate_id, gather.APPROVED, was))
+    found = conn.execute("SELECT import_name FROM candidates WHERE id = ? AND status = ? AND imported_photo_id IS NULL"
+                         " AND " + _OF_AN_OPEN_GATHERING, (candidate_id, gather.APPROVED)).fetchone()
     return found[0] if found else None
 
 
@@ -141,9 +147,8 @@ def unwanted(conn, held_names):
         return []
     wanted = {name for name, in conn.execute(
         "SELECT DISTINCT c.sha256 FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND (g.%s OR NOT %s) AND NOT %s"
-        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, gather._NOT_COPIED,
-           _KEEPER_IMPORTED),
+        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.%s AND NOT %s"
+        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, _KEEPER_IMPORTED),
         names + list(_WANTING))}
     return [name for name in names if name not in wanted]
 
