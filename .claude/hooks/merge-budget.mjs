@@ -4,7 +4,11 @@
  * and 2026-12-09; findings #1806, #4206): refuse the commit that makes a merge whose message
  *   - has a subject that is only a `Worktree:` line (the line belongs in the body, under the owner's subject), or
  *   - merges a branch adding more than LIMIT lines (`git diff --numstat --no-renames`, the merge base against the branch
- *     tip, the count `tools/retro_metrics.py --branch` makes) and has no `Over budget: <reason>` line,
+ *     tip, the count `tools/retro_metrics.py --branch` makes) and has no `Over budget: <reason>` line, or has one for a
+ *     branch that removes fewer lines than it adds and whose unit no cited plan marks uncuttable: the message's
+ *     `Plan: docs/plans/<name>.md` and `Unit: <id>` lines, the plan's `Uncuttable for <id>: <reason>` line, read at
+ *     HEAD or at the branch tip (DECISIONS 2026-12-18, the retro's action 3; #5060: 20 of 98 merges a week over the
+ *     budget with a reason line, the line routine under a deadline wave),
  *   - merges a branch over that budget that adds a one-off: a `scripts/` program (a file with a `__main__` block) or a
  *     `tagpup/` module that only `scripts/` name at the branch tip (tests aside), the service only a script calls.
  *     No `Over budget:` line lets it through (DECISIONS 2026-11-13, the retro's action 1; #2923: the one-time Convert
@@ -27,6 +31,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { citedPlans, uncuttable, unitNamed } from "./plan-first.mjs";
 
 export const LIMIT = 1200;
 const OVER_BUDGET = /^Over budget: \S/m;
@@ -47,11 +52,17 @@ function statesZeroLeft(message, file) {
   return (message || "").split(/\r?\n/).some((line) => name.test(line) && /(^|\s)0 left\b/.test(line));
 }
 
+/** Whether the message cites a plan unit that plan (`readPlan(rel)`, its text or null) marks uncuttable. */
+function citesUncuttable(message, readPlan) {
+  const unit = unitNamed(message);
+  return Boolean(unit) && citedPlans(message).some((rel) => uncuttable(readPlan(rel), unit));
+}
+
 /**
  * The reason to refuse a merge of `added` lines with this message, or null. `oneOff` holds the one-offs the branch
- * adds and deletes (`oneOffs`).
+ * adds and deletes (`oneOffs`); `removed` the lines it removes, `readPlan(rel)` a cited plan's text, null when absent.
  */
-export function reasonToBlock(message, added, oneOff = NO_ONE_OFF) {
+export function reasonToBlock(message, added, oneOff = NO_ONE_OFF, { removed = 0, readPlan = () => null } = {}) {
   const subject = (message || "").split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
   if (WORKTREE.test(subject.trim())) {
     return "The merge subject is only a `Worktree:` line. Write the subject first (what the merge does), then the " +
@@ -62,10 +73,17 @@ export function reasonToBlock(message, added, oneOff = NO_ONE_OFF) {
       "No `Over budget:` line lets a one-off through (DECISIONS 2026-11-13; #2923). Build the journaled service once, " +
       "as the feature's single place, in a merge within the budget, and make the one-time run its caller in another.";
   }
+  const narrow = "A line `Over budget: <reason>` lets it through only when the branch removes at least as many lines " +
+    "as it adds, or its plan marks the unit uncuttable: a line `Uncuttable for <unit>: <reason>` in the plan, cited in " +
+    "the merge message by `Plan: docs/plans/<name>.md` and `Unit: <unit>` (DECISIONS 2026-12-18; #5060).";
   if (added > LIMIT && !OVER_BUDGET.test(message || "")) {
     return `This branch adds ${added} lines, over the budget of ${LIMIT} (CLAUDE.md, "Keeping the project small"). ` +
-      "Cut it into merges that each leave the trunk whole, or put a line `Over budget: <reason>` in the merge message " +
-      "(`tools/retro_metrics.py --branch REF --allow-over REASON` prints it).";
+      `Cut it into merges that each leave the trunk whole. ${narrow} ` +
+      "(`tools/retro_metrics.py --branch REF --allow-over REASON` prints the reason line.)";
+  }
+  if (added > LIMIT && removed < added && !citesUncuttable(message, readPlan)) {
+    return `This branch adds ${added} lines and removes ${removed}, over the budget of ${LIMIT}, and its unit is not ` +
+      `one a cited plan marks uncuttable. Cut it into merges that each leave the trunk whole. ${narrow}`;
   }
   const unsettled = oneOff.deleted.filter((file) => !statesZeroLeft(message, file));
   if (unsettled.length) {
@@ -115,14 +133,30 @@ export function oneOffs(ref, cwd) {
   return { added, deleted };
 }
 
-/** Lines the branch `ref` adds against its merge base with HEAD. */
-export function addedLines(ref, cwd) {
+/** Lines the branch `ref` adds and removes against its merge base with HEAD (a binary file counts none). */
+export function changedLines(ref, cwd) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const base = git("merge-base", "HEAD", ref).trim();
+  const count = (field) => (/^\d+$/.test(field ?? "") ? Number(field) : 0);
   return git("diff", "--numstat", "--no-renames", base, ref).split(/\r?\n/).reduce((sum, line) => {
-    const added = line.split("\t")[0];
-    return sum + (/^\d+$/.test(added) ? Number(added) : 0);
-  }, 0);
+    const [added, removed] = line.split("\t");
+    return { added: sum.added + count(added), removed: sum.removed + count(removed) };
+  }, { added: 0, removed: 0 });
+}
+
+/** A reader of a plan's text in `cwd`'s repository at HEAD, else at `ref` (the branch tip); null at neither. */
+function planAt(ref, cwd) {
+  return (rel) => {
+    for (const at of ["HEAD", ref]) {
+      try {
+        return execFileSync("git", ["show", `${at}:${rel}`],
+                            { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      } catch {
+        // not there at this commit
+      }
+    }
+    return null;
+  };
 }
 
 /**
@@ -133,7 +167,8 @@ export function judgeCommit(messageFile, cwd) {
   if (!mergeInProgress(cwd)) return null;
   const message = readFileSync(path.resolve(cwd, messageFile), "utf8").split(/\r?\n/)
     .filter((line) => !line.startsWith("#")).join("\n");
-  return reasonToBlock(message, addedLines("MERGE_HEAD", cwd), oneOffs("MERGE_HEAD", cwd));
+  const { added, removed } = changedLines("MERGE_HEAD", cwd);
+  return reasonToBlock(message, added, oneOffs("MERGE_HEAD", cwd), { removed, readPlan: planAt("MERGE_HEAD", cwd) });
 }
 
 const STILL_IN_PROGRESS = "The merge is not committed and is still in progress: fix the message and `git commit` " +

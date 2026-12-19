@@ -15,6 +15,11 @@ names its unit in a line `Unit: <id>` beside its `Plan:` line, and `plan-first.m
 reads has no dated `Decision for` line naming that unit (a brief with no `Unit:` line is refused too). Approving the plan
 as a whole is not a unit's decision: write each unit the owner chose.
 
+A unit is cut to merges of about 1,200 added lines; the merge budget (`.claude/hooks/merge-budget.mjs`) accepts an
+`Over budget:` line only for a branch that removes at least as many lines as it adds, or for a unit the plan marks
+`Uncuttable for <unit>: <reason>`, cited in the merge message by its `Plan:` and `Unit:` lines (DECISIONS 2026-12-18;
+#5060).
+
 Copy this outline into `docs/plans/<feature>.md`:
 
 ```
@@ -26,6 +31,7 @@ Domains: <the owners it touches>; integration reviews the seams
 | <e.g. write a clip's tags> | <tagpup/services/...> | <Files> | <existing: reuse> |
 
 Decision for <unit>, <unit>: <DECISIONS yyyy-mm-dd, or owner, yyyy-mm-dd: "their words">  (one line a decision)
+Uncuttable for <unit>: <why no cut into merges within the budget leaves the trunk whole>  (only where it is so)
 
 Steady-state writer: a photo or clip added or changed afterwards: which writer keeps it right, with no command run.
 One-offs: each script (or CLI command) run once, the service it calls (never its own copy of the mechanism), its dry
