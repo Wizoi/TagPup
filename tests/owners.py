@@ -402,6 +402,11 @@ SCENARIOS = {
             "and said; the same account connected again for another folder is a second card; a past folder source "
             "(gathering 4's) shown under the card with no verb; back from a sign-in, its sentence said on Select once "
             "and taken out of the address."),
+    "V69": ("views", "The owner opens the TagPup page's menus in a narrow window: a gathering's Showing menu by the grid's "
+            "left edge and its head's menu by the right edge open whole, in the window and the grid's column, clear of "
+            "the details panel, under their buttons; the window narrowed or the grid scrolled while one is open, it "
+            "follows; the two opened and closed fast, the open one beside its own button; a library view's Sort by and "
+            "Actions open as they did."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -830,6 +835,7 @@ _SCENARIO_FILES = {
     "V65": "scenario-the-gathering-pages-layout",
     "V67": "scenario-picking-from-two-google-accounts",
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
+    "V69": "scenario-a-menu-stays-on-screen",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

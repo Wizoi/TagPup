@@ -1017,14 +1017,10 @@ button.detail-value.clickable {
     cursor: pointer;
 }
 
-/* Actions: not shown when nothing in it is (each item's offer is verbs.js's). Its menu hangs from its left edge. */
+/* Actions: not shown when nothing in it is (each item's offer is verbs.js's). Its menu lines up with its left edge
+   (actions-menu.js, popup-place.js). */
 .view-actions:not(:has(.actions-menu > [role="menuitem"]:not(.hidden))) {
     display: none;
-}
-
-.actions-menu {
-    left: 0;
-    right: auto;
 }
 
 .actions-menu [role="menuitem"] {
@@ -1110,10 +1106,11 @@ button.detail-value.clickable {
     max-width: 100%;
 }
 
-/* A radio menu in a view's header (web/tagpup/radio-menu.js): Sort by (#714, sort-menu.js) and Show (filter-menu.js). The menu
-   hangs below its button, right-aligned, groups of radio items, each showing its choice with a filled dot. */
+/* A radio menu in a view's header (web/tagpup/radio-menu.js): Sort by (#714, sort-menu.js) and Show (filter-menu.js), and a
+   gathering's Showing; groups of radio items, each showing its choice with a filled dot. Fixed, so the grid's scroller does not
+   cut it off: web/common/popup-place.js places it under its button, whole in the grid's column, scrolling when the window is
+   too short for it (#5308). The head's actions menus wear it too. */
 .radio-menu-anchor {
-    position: relative;
     display: inline-flex;
 }
 
@@ -1122,10 +1119,9 @@ button.detail-value.clickable {
 }
 
 .radio-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
+    position: fixed;
     z-index: 900;
+    overflow-y: auto;
     min-width: 190px;
     padding: 6px;
     display: flex;

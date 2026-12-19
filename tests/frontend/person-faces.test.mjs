@@ -211,7 +211,7 @@ describe("the popup of a suggested person's faces", () => {
     assert.equal(first.getAttribute("aria-describedby"), null);
   });
 
-  test("near the bottom of the window it opens above, and never past the right edge", async (t) => {
+  test("near the bottom of the window it opens above, and by the right edge it lines up with the button's right edge", async (t) => {
     const ctx = await openPhoto(t);
     const { window } = ctx;
     Object.defineProperty(window, "innerWidth", { value: 800, configurable: true });
@@ -224,7 +224,7 @@ describe("the popup of a suggested person's faces", () => {
     await ctx.wait(RESTS);
     const popup = ctx.popup();
     assert.equal(parseFloat(popup.style.top), 560 - 6 - 100, "below the button there was no room");
-    assert.equal(parseFloat(popup.style.left), 800 - 200 - 4, "the popup went past the right edge");
+    assert.equal(parseFloat(popup.style.left), 760 + 30 - 200, "no room to its right: under the button, its right edge the button's");
     window.Element.prototype.getBoundingClientRect = function () {
       return this.id === "person-faces-popup" ? rect(0, 0, 200, 100) : rect(10, 100, 30, 20);
     };

@@ -2,7 +2,9 @@
 // each a button whose own module does its work and whose offer is verbs.js's table (Suggest's, suggestions.js).
 // This only opens and closes it: its button opens it, and a click on an item (after the item's own work), Escape, a click
 // or the focus anywhere else, or Tab out of it closes it. The keys in it: ArrowDown and ArrowUp move between the items
-// shown and enabled; the page steps through photos on the arrow keys, so the menu keeps them.
+// shown and enabled; the page steps through photos on the arrow keys, so the menu keeps them. Where it opens is
+// web/common/popup-place.js's.
+import { placeBeside } from './common/popup-place.js';
 import { btnViewActions, viewActionsMenu } from './elements.js';
 
 const items = () => [...viewActionsMenu.querySelectorAll('[role="menuitem"]')]
@@ -27,6 +29,7 @@ export function closeActions({ returnFocus = false } = {}) {
 
 function openActions() {
     viewActionsMenu.classList.remove('hidden');
+    placeBeside(viewActionsMenu, btnViewActions);
     btnViewActions.setAttribute('aria-expanded', 'true');
     document.addEventListener('mousedown', onOutside, true);
     document.addEventListener('focusin', onOutside, true);

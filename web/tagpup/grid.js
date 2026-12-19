@@ -6,6 +6,7 @@ import { icon } from './common/icons.js';
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
 import { buildElement } from './common/dom.js';
+import { placeBeside } from './common/popup-place.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { baseName, pathKey } from './common/paths.js';
 import { upper } from './hooks.js';
@@ -102,14 +103,7 @@ export function showGridContextMenu(x, y, pathUnderCursor) {
     gridContextMenu.dataset.path = pathUnderCursor || '';
     gridContextMenu.classList.remove('hidden');
 
-    // Keep the menu inside the viewport rather than letting it run off the edge.
-    gridContextMenu.style.left = '0px';
-    gridContextMenu.style.top = '0px';
-    const rect = gridContextMenu.getBoundingClientRect();
-    const left = Math.min(x, window.innerWidth - rect.width - 8);
-    const top = Math.min(y, window.innerHeight - rect.height - 8);
-    gridContextMenu.style.left = `${Math.max(8, left)}px`;
-    gridContextMenu.style.top = `${Math.max(8, top)}px`;
+    placeBeside(gridContextMenu, { x, y });
 }
 
 /** The cards on screen show what is selected: the mark and the checkbox. */
