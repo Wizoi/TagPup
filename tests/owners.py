@@ -416,12 +416,14 @@ SCENARIOS = {
             "logo (Google Photos, OneDrive, the guest link) in a corner of its own and an (i) opening its details in the "
             "page (who sent it, from where, taken, size, decision), whole on screen by the window's edge and at a phone's "
             "width; presses fast on several cards' (i) leave one open, the same (i), a press outside or Escape closes it, "
-            "never opening or deciding the candidate; K, X and U while it is open decide nothing and close it; a card drawn "
-            "again keeps it, the view left takes it away."),
+            "never opening or deciding the candidate; K, X and U while it is open decide nothing and close it; Enter on "
+            "another card opens it over them and puts them away, so one Escape closes it; a card drawn again keeps it, the "
+            "view left takes it away."),
     "V73": ("views", "The owner approves a gathering in TagPup's grid in a real browser, on the desktop and on a phone that "
-            "chose the desktop page: no two marks of one card lie one over the other at a real card's size, each within its "
-            "picture (the select box, Near match, the source's logo and its (i), the decision, a clip's play mark, the "
-            "pencil); the play mark and Near match show; the (i) of the card by the right edge opens its details whole on "
+            "chose the desktop page: no two marks of one card lie one over the other at each card size (S, M, L), each "
+            "within its picture (the select box, Near match, the source's logo and its (i), the decision, a clip's play "
+            "mark, the pencil; the folder's own clip changed on disk: In folder, its heart, \"changed on disk\"); the play "
+            "mark and Near match show; the (i) of the card by the right edge opens its details whole on "
             "screen, two (i) pressed in quick succession leave the last one's open, Escape or a press outside puts them away."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),

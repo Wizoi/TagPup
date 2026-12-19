@@ -2,14 +2,16 @@
 2026-12-19, "A CANDIDATE'S CARD SHOWS ITS SOURCE AND AN INFO BUTTON"): what jsdom cannot see, because it lays nothing out
 and applies no stylesheet. The owner approves a gathering in its grid on the desktop (1440 x 900) and on a phone that
 chose the desktop page (390 x 844): no two marks of one card lie one over the other at a real card's size (the select
-box, a stacked candidate's Near match, the source's logo and its (i), the decision, a video's play mark, the pencil),
-each within its picture; a video's play mark and a stacked pair's Near match show; the (i) of the card by the window's
-right edge opens its details whole on screen, presses on two cards' (i) in quick succession leave the last one's open,
-and Escape or a press outside puts them away.
+box, a stacked candidate's Near match, the source's logo and its (i), the decision, a video's play mark, the pencil, the
+folder's own photo's In folder, heart and "changed on disk"), each within its picture, at each card size the owner picks
+(S, M, L); a video's play mark and a stacked pair's Near match show; the (i) of the card by the window's right edge opens
+its details whole on screen, presses on two cards' (i) in quick succession leave the last one's open, and Escape or a
+press outside puts them away.
 
 The gathering is made through the routes, its candidates taken in and settled as a fetch takes them in
 (gather_import.take_in, gather_fetch.arrive: a near pair stacked by the duplicate check), from the guest link, Google
-Photos and OneDrive; one kept and one skipped through the decide route. Chromium (Playwright) loads this PC's page,
+Photos and OneDrive; one kept and one skipped through the decide route. The folder holds a clip of its own, indexed and
+changed on disk since, the card with the most marks in one corner pair. Chromium (Playwright) loads this PC's page,
 every request answered by the app through Flask's test client: no port, no thread. A home of its own; fictional names.
 With TAGPUP_SCREENSHOTS naming a folder, each width's grid, and the grid with the details open, are saved there.
 """
@@ -38,6 +40,7 @@ LOCAL = "http://localhost:8090"
 SIGNED = {"X-TagPup": "1"}
 ZONE = "Europe/London"
 AT = "2026-12-19T09:00:00Z"
+FOLDER_CLIP = "VID_0100.mp4"
 #: held_clips.HeldClip's shape (F8, tagpup.services.held_clips).
 HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
 
@@ -149,6 +152,15 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
                          (dict(collections.Counter(row[0] for row in held)), sum(row[1] == "video" for row in held),
                           sum(row[2] for row in held)), "the gathering the scenario needs")
         self.assertEqual({"approved": 1, "rejected": 1, "pending": 10}, dict(collections.Counter(row[3] for row in held)))
+        # The folder's own clip, indexed, then written over on disk (a phone's export copied in again): drawn among the
+        # candidates with its play mark and In folder at its lower left, its heart and "changed on disk" at its lower right.
+        clip = os.path.join(self.folder, FOLDER_CLIP)
+        with open(clip, "wb") as handle:
+            handle.write(corpus.clip_of(next(iter(corpus.SHAPES))))
+        photo_rows.add_read(self.vl.conn, clip, {})
+        self.vl.conn.commit()
+        with open(clip, "ab") as handle:
+            handle.write(bytes(64))
         # A clip's poster is held_clips' to make (ffmpeg): one already made, as the second look at a clip finds it.
         poster = os.path.join(self.home.root, "poster.jpg")
         with open(poster, "wb") as handle:
@@ -200,11 +212,10 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
         self.assertGreaterEqual(len(cards), 2 if viewport is PHONE else 12, "the cards drawn")
         for card in cards:
             kinds = [mark["kind"] for mark in card["marks"]]
-            if "in-folder-mark" in kinds:   # the folder's own photo: no candidate, no source
-                continue
-            source = card["marks"][kinds.index("gather-source")]
-            self.assertLessEqual(source["height"], 30, ("the source's logo and its (i), a mark's size, not the picture's",
-                                                  viewport, card["name"], source))
+            if "gather-source" in kinds:   # a candidate's (the folder's own photo has no source)
+                source = card["marks"][kinds.index("gather-source")]
+                self.assertLessEqual(source["height"], 30, ("the source's logo and its (i), a mark's size, not the picture's",
+                                                      viewport, card["name"], source))
             for n, mark in enumerate(card["marks"]):
                 self.assertTrue(inside(mark, card["picture"]), (viewport, card["name"], mark, card["picture"]))
                 for other in card["marks"][n + 1:]:
@@ -236,7 +247,7 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
     def the_owner_reads_the_cards(self, viewport, phone, label):
         page = self.grid(viewport, phone)
         self.no_mark_over_another(page, viewport)
-        self.seen(page, page.locator(".thumbnail-card .thumbnail-play-mark"), viewport)   # the clip's, its one
+        self.seen(page, page.locator('.thumbnail-card[data-name="VID_0002.mov"] .thumbnail-play-mark'), viewport)   # the clip's
         for name in ("IMG_0003.jpg", "IMG_0003-small.jpg"):   # the stacked pair, each marked
             self.seen(page, page.locator('.thumbnail-card[data-name="%s"] .gather-near-mark' % name), viewport)
             self.no_mark_over_another(page, viewport)
@@ -260,6 +271,31 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
         outside = page.locator("#folder-view-top")   # the grid's header, beside the cards
         (outside.tap if phone else outside.click)(position={"x": 4, "y": 4})
         self.assertEqual(0, page.locator(".candidate-info").count(), "a press outside puts them away")
+
+    def at_each_size(self, viewport, phone, label):
+        """The grid at each card size the owner picks: no mark over another on any card, the folder's clip among them
+        with its four marks."""
+        page = self.grid(viewport, phone)
+        for size in ("small", "medium", "large"):
+            self.press(page, page.locator("#btn-size-" + size), phone)
+            scroller = "document.getElementById('folder-view-main')"
+            page.evaluate(scroller + ".scrollTop = " + scroller + ".scrollHeight")   # the undated clip: the view's last
+            page.locator('.thumbnail-card[data-name="%s"] .thumbnail-stale' % FOLDER_CLIP).wait_for(timeout=SETTLED_MS)
+            page.wait_for_timeout(200)   # the frame the grid is laid out again in
+            if size == "small":
+                self.shot(page, label + "-small")
+            with self.subTest(size=size):
+                cards = self.no_mark_over_another(page, viewport)
+                clip = next(card for card in cards if card["name"] == FOLDER_CLIP)
+                self.assertEqual({"thumbnail-checkbox-container", "thumbnail-play-mark", "in-folder-mark", "thumbnail-heart",
+                                  "thumbnail-stale"},
+                                 {mark["kind"] for mark in clip["marks"]}, (size, clip))
+
+    def test_on_the_desktop_at_each_card_size_no_mark_meets_another(self):
+        self.at_each_size(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_at_each_card_size_no_mark_meets_another(self):
+        self.at_each_size(PHONE, True, "phone")
 
     def test_on_the_desktop_each_cards_marks_lie_apart_and_the_details_open_whole_by_the_right_edge(self):
         self.the_owner_reads_the_cards(DESKTOP, False, "desktop")

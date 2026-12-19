@@ -1605,6 +1605,11 @@ button.detail-value.clickable {
 .corner-top-right { top: 6px; right: 6px; flex-direction: column; align-items: flex-end; }
 .corner-bottom-left { bottom: 6px; left: 6px; flex-direction: column-reverse; align-items: flex-start; }
 .corner-bottom-right { bottom: 6px; right: 6px; flex-direction: column-reverse; align-items: flex-end; }
+/* A lower left corner holding two marks (a clip's play mark above a folder photo's In folder or a candidate's decision)
+   reaches into the lower right's second row, where a folder clip changed on disk has its badge: there the lower right's
+   marks keep to the picture's width less the play mark's room (its 24px, the corners' insets, a gap), so on a narrow card
+   (S, a phone) "changed on disk" wraps beside the play mark, never over it. A wider card is untouched. */
+.thumbnail-img-wrapper:has(> .corner-bottom-left > :nth-child(2)) > .corner-bottom-right { max-width: calc(100% - 39px); }
 
 .thumbnail-checkbox-container {
     background: var(--scrim);
