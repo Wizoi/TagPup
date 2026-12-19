@@ -70,4 +70,5 @@ DRAWN; REAL LOGOS" (owner, 2026-12-18: "love it, lets build it").
 Decision for S6: DECISIONS 2026-12-18, "GATHER: A GUEST MAY BEGIN NEW UPLOADS AFTER THE LINK'S END" (owner,
 2026-12-18: "1 - b").
 
-Open, the owner's: whether the phone's review (mobile-review.js, `/api/gather/candidates`) moves onto the `gathering` kind now or stays until later.
+The phone's review (mobile-review.js, `/api/gather/candidates`) stays as it is this round and moves onto the
+`gathering` kind later (owner, 2026-12-18: "2 - later"); V4 keeps `/api/gather/candidates` as the phone's.
