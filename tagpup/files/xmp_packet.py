@@ -334,7 +334,9 @@ def _value(name, node):
 
 class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
-    (None for a packet with no wrapper). Whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to
+    (None for a packet with no wrapper). A packet whose root starts at its first byte, with no <?xpacket begin?>, and
+    ends in padding and <?xpacket end?> (1 kr_band row, 2026-12-19), is read and edited as a wrapped one, its half
+    wrapper kept, as ExifTool reads it. Whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to
     2,054 blanks, counted 2026-11-30) is taken, as ExifTool reads it, and an edit keeps it byte for byte after the end.
     A root of rdf:RDF with no x:xmpmeta, inside a whole wrapper (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29)
     or with none (the extended packet of a Pixel's motion photo that came through Google Photos: 31 photo_index rows,
@@ -348,7 +350,7 @@ class _Packet:
         self.data = data
         root = _tree(data)
         closing = _END.match(data, root.end, len(data.rstrip(b" \t\r\n")))
-        if _BEGIN.match(data[:root.start]) and closing:
+        if (root.start == 0 or _BEGIN.match(data[:root.start])) and closing:
             self.padding = (root.end, root.end + len(closing.group(1)))
         elif root.start == 0 and not data[root.end:].strip():
             self.padding = None

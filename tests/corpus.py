@@ -1688,6 +1688,29 @@ def google_photos_guid_case_differs(path, exiftool=None, _ffmpeg=None):
     return _google_photos_laid(path, "google_photos_guid_case_differs", named_of=str.upper)
 
 
+@_item(".jpg")
+def end_without_begin(path, exiftool=None, _ffmpeg=None):
+    """A main XMP packet with half a wrapper, laid as one live photo's is (captured 2026-12-19 from kr_band: its layout,
+    every value fictional): x:xmpmeta from its first byte, no <?xpacket begin?>, then a line break and 12,288 blanks of
+    padding and <?xpacket end='w'?>, naming an extension in uppercase, in two segments, that holds no field the library
+    reads. ExifTool reads it, and so does the library (refused before: "The packet's <?xpacket?> wrapper is not whole",
+    the row read empty and owed a fingerprint no bake could write, 0 / 0 / 0 / 0 / 1 (kr_band) / 0, 2026-12-19); an edit
+    pays from its padding and keeps the half wrapper."""
+    from tagpup.files import containers, xmp_packet
+    extended = (_XMP_OPEN + _descriptions(("xmlns:GCamera='http://ns.google.com/photos/1.0/camera/'",
+                                           "<GCamera:HdrPlusMakernote>%s</GCamera:HdrPlusMakernote>"
+                                           % ("A" * 67000))) + _XMP_CLOSE).encode("utf-8")
+    guid = hashlib.md5(extended).hexdigest().upper()
+    main = (_XMP_OPEN + _descriptions(
+        ("xmlns:xmpNote='http://ns.adobe.com/xmp/note/'", "<xmpNote:HasExtendedXMP>%s</xmpNote:HasExtendedXMP>" % guid),
+        ("xmlns:dc='http://purl.org/dc/elements/1.1/'", "<dc:subject><rdf:Bag><rdf:li>Trips/Dune</rdf:li></rdf:Bag>"
+                                                       "</dc:subject>"))
+        + _XMP_CLOSE.rstrip("\n")).encode("utf-8") + b"\r\n" + b" " * 12288 + b"<?xpacket end='w'?>"
+    parts = [segment(0xE1, containers.XMP_EXTENSION_HEAD + part) for part in xmp_packet.parts(extended)]
+    exif = _exif_of(laid_tiff("<", ifd0=[(0x010F, 2, b"Pixfone\0"), (0x0110, 2, b"PF 3\0")]))
+    return _before_picture(path, "end_without_begin", exif, _xmp_of(main), *parts)
+
+
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.
 _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 

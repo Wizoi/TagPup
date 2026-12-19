@@ -83,7 +83,7 @@ FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 #: rewrite joins the extension into the packet, edits the whole and splits it anew (segment_edits._xmp_rewritten), so
 #: its extension segments are the write's. A re-bake over a bake that spans one (extended_xmp holds a bake of 40).
 EXTENSION_JOINED = {("extension_holds_subject", "keyword added"), ("extended_xmp", "a bake of 1"),
-                    ("no_wrapper_extended", "a bake of 40")}
+                    ("no_wrapper_extended", "a bake of 40"), ("end_without_begin", "a bake of 40")}
 
 #: The suite's own operations beside oracle.OPERATIONS (decision 3 of the plan).
 TITLE = "Gulls over the breakwater"
@@ -134,6 +134,7 @@ WRITES = {
     "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
     "no_exif": (("turned right", "Date Taken set", "keyword added"), R, {}),
     "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
+    "end_without_begin": (("keyword added", "a bake of 1", "a bake of 40"), P, {"a bake of 40": R}),
     "google_photos_extended": (("keyword added", "caption set", "title set"), R, {}),
     "google_photos_reordered": (("keyword added",), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
