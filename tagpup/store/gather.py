@@ -335,6 +335,14 @@ def making(conn, gathering_id, at):
                         " AND planned IS NOT NULL AND finished_at IS NULL", (at, gathering_id)).rowcount
 
 
+def unmarked(conn, gathering_id, at):
+    """`making`'s mark taken off the gathering `gathering_id` (its folder NULL again, planned kept), by the Save that
+    wrote it when its make made nothing: the next Save looks at the disk again, so a folder made at the planned name
+    meanwhile is another's. 1 when it did, else 0 (pointed meanwhile, not marked, finished, or none)."""
+    return conn.execute("UPDATE gatherings SET folder = NULL, updated_at = ? WHERE id = ? AND folder = planned"
+                        " AND finished_at IS NULL", (at, gathering_id)).rowcount
+
+
 def gatherings_of(conn, library, folder):
     """[(id, window_start, window_end, zone)] of the gatherings of `folder` in `library`, oldest first."""
     return conn.execute("SELECT id, window_start, window_end, zone FROM gatherings WHERE library = ? AND folder = ?"

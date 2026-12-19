@@ -296,7 +296,9 @@ def saved_into(library, data_folder, gathering_id):
 
     Cut off part way (a crash, an update mid-Save): the folder is made only after the gathering is marked as making it
     (gather.making: folder set, planned kept), so a folder at the planned name of a marked gathering is its own and the
-    next Save finds it, adds it if need be and points; unmarked, a folder there is another's. Two Saves at once: the
+    next Save finds it, adds it if need be and points; unmarked, a folder there is another's. A make that made nothing
+    (its share, its parent) lets go of the mark this Save wrote (gather.unmarked), so no folder made there after is
+    taken as its own. Two Saves at once: the
     mark is written in the gather file's write (once), the disk makes one folder (the second finds it taken: its own),
     and the pointing is asked again in its write, so neither undoes what the other chose."""
     gather_path = gather.file_in(data_folder)
@@ -304,7 +306,7 @@ def saved_into(library, data_folder, gathering_id):
     row = gather.read(gather_path, lambda conn: _planned_open(conn, library, gathering_id))
     if row is None:
         return result
-    planned = row[9]
+    planned, marked = row[9], 0
     folder = _paths_of(library)(planned)
     if row[2] is None:   # no Save has begun making it: a folder there now is another's
         state = shares.folder_state(folder)
@@ -317,13 +319,15 @@ def saved_into(library, data_folder, gathering_id):
 
         def mark(conn):
             if _planned_open(conn, library, gathering_id) is None:   # ended, or made by another Save, meanwhile
-                return False
-            gather.making(conn, gathering_id, _now())   # 0 when another Save marked it first: one mark
-            return True
-        if not gather.write(gather_path, mark):
+                return None
+            return gather.making(conn, gathering_id, _now())   # 0 when another Save marked it first: one mark
+        marked = gather.write(gather_path, mark)
+        if marked is None:
             return result
     made = photos.make_folder(library, os.path.dirname(folder), os.path.basename(folder))
     if made.refused and made.refused_kind != CONFLICT:   # nothing made: its share, its parent, a rule
+        if marked:   # this Save's mark let go: the next looks again (a mark of a Save cut off is kept: its folder may stand)
+            gather.write(gather_path, lambda conn: gather.unmarked(conn, gathering_id, _now()))
         return made
     made = _held_as_made(library, made)   # taken: this gathering's own, made by a Save cut off or beside this one
     if made.refused and made.refused_kind != CONFLICT:

@@ -223,6 +223,19 @@ class TheFolderIsNotThereToMake(ANewFolderNamed):
         self.assertEqual((0, 1), self.row(), "nothing marked: the next Save begins again")
         self.assertEqual(1, self.save()["changed"])
 
+    def test_the_share_dropping_between_the_look_and_the_make_leaves_no_mark(self):
+        """The look finds no folder; the share stops answering before the make; then someone makes one at that name."""
+        self.kept(1)
+
+        def away(library, parent, name):
+            return shares.folder_refusal(os.path.join(parent, name), "unanswered")
+        with mock.patch.object(photos, "make_folder", side_effect=away):
+            self.assertIn("not answering", self.save(503)["error"])
+        self.assertEqual((0, 1), self.row(), "the mark let go with nothing made")
+        os.makedirs(self.planned)
+        self.assertEqual(self.planned, self.save(409)["folder"], "a folder made after is another's, said")
+        self.assertEqual([], os.listdir(self.planned), "never filed into unasked")
+
 
 if __name__ == "__main__":
     unittest.main()
