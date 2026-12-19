@@ -63,7 +63,7 @@ export const waitingCount = () => Math.max(0, state.review.total - state.review.
 // ---- the list of gatherings ----
 
 function drawList(reply) {
-    const tiles = reply.gatherings.filter(gathering => !gathering.finished_at).map((gathering) => {
+    const tiles = reply.gatherings.filter(gathering => gathering.open).map((gathering) => {
         const tile = buildElement('button', { className: 'today-tile review-gathering', attrs: { type: 'button' } }, [
             buildElement('span', { className: 'today-tile-words' }, [
                 buildElement('b', { text: gatheringName(gathering) }),
@@ -138,7 +138,7 @@ function cardOf(candidate) {
 }
 
 /** Is the open gathering finished (on the desktop), as last read: nothing of it can be reviewed. */
-const isFinished = () => Boolean(state.review.open && state.review.open.finished_at);
+const isFinished = () => Boolean(state.review.open && !state.review.open.open);
 
 /** The candidate shown: the first of the queue, or null; none of a finished gathering. */
 const shownCandidate = () => (isFinished() ? null : state.review.queue[0] || null);
@@ -218,7 +218,7 @@ export function drawReview() {
     drawStack(candidate);
     if (review.open && !reviewEl('review-said').classList.contains('problem')) {
         const name = gatheringName(review.open);
-        const nothing = review.open.finished_at ? `${name} is finished: nothing more to review.` : `Nothing left to review in ${name}.`;
+        const nothing = !review.open.open ? `${name} is finished: nothing more to review.` : `Nothing left to review in ${name}.`;
         reviewSay(candidate || review.reading || waiting ? '' : nothing);
     }
     // A full page read last, and few left to show: the next ones, from the start of what is still pending.

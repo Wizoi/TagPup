@@ -142,7 +142,7 @@ function drawQueue() {
     const unseen = [...g.selected].filter(id => !loaded.has(id)).length;
     g.parts.picked.textContent = g.selected.size ? `${g.selected.size} selected${unseen ? `, ${unseen} of them not shown` : ''}` : '';
     if (!g.dirty) drawDetails(g.parts.details, g.candidates.find(each => each.id === g.open), hooks, g.gathering);
-    else if (g.gathering && g.gathering.finished_at) lockEditor(g.parts.details);
+    else if (g.gathering && !g.gathering.open) lockEditor(g.parts.details);
 }
 
 /** A read of the queue as filtered: `limit` candidates from `offset`. */
@@ -241,7 +241,7 @@ function readGathering() {
         g.fetching = Boolean(fetching);
         g.gathering = shown;
         g.parts.title.textContent = shown.folder_name || 'A backfill';
-        g.parts.deciding.hidden = Boolean(shown.finished_at);
+        g.parts.deciding.hidden = !shown.open;
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
         drawSources(g.parts.sources, fetching, hooks);
         drawAdding(g.parts.adding, hooks);
@@ -388,8 +388,8 @@ function showList(main) {
         const listed = each => buildElement('li', {}, [
             buildElement('a', { text: each.folder_name || 'A backfill', attrs: { href: `#gather?id=${each.id}` } }),
             buildElement('span', { className: 'gather-muted', text: ` ${windowOf(each)}. ${countsOf(each.counts)}.` })]);
-        const open = gatherings.filter(each => !each.finished_at);
-        const finished = gatherings.filter(each => each.finished_at);
+        const open = gatherings.filter(each => each.open);
+        const finished = gatherings.filter(each => !each.open);
         replaceContent(list, ...(!gatherings.length ? [buildElement('p', { className: 'gather-muted', text: 'No gathering in this library yet.' })]
             : [open.length ? buildElement('ul', { className: 'gather-list' }, open.map(listed)) : null,
                 finished.length ? buildElement('h3', { text: 'Finished' }) : null,

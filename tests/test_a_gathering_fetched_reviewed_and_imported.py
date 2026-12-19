@@ -373,7 +373,9 @@ class TheOwnerFinishesAGathering(AGathering):
         self.assertEqual((2, sizes[rejected] + sizes[pending]), (finished["files"], finished["bytes"]))
         folder = gather_import.holding_folder(gather_path)
         self.assertEqual([False, False], [os.path.isfile(holding.path_of(folder, held[each])) for each in (rejected, pending)])
-        self.assertIsNotNone(self.get("one", id=self.gathering)["gathering"]["finished_at"])
+        shown = self.get("one", id=self.gathering)["gathering"]
+        self.assertIsNotNone(shown["finished_at"])
+        self.assertFalse(shown["open"])
         self.post("decide", 400, id=self.gathering, candidates=[rejected], status="pending")
         self.post("finish", 400, id=self.gathering)
         self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)

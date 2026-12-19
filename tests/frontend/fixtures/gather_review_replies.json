@@ -25,6 +25,7 @@
     "folder": "D:\\Pictures\\Harbour Night",
     "folder_name": "Harbour Night",
     "id": 2,
+    "open": true,
     "sources": [
      "drop"
     ],
@@ -45,6 +46,7 @@
     "folder": "D:\\Pictures\\Harbour Day",
     "folder_name": "Harbour Day",
     "id": 1,
+    "open": true,
     "sources": [
      "google_picker"
     ],
@@ -97,6 +99,7 @@
    "folder": "D:\\Pictures\\Harbour Day",
    "folder_name": "Harbour Day",
    "id": 1,
+   "open": true,
    "sources": [
     "google_picker"
    ],

@@ -72,7 +72,7 @@ function cardAct(word, name, candidate, status) {
  */
 export function candidateCard(candidate, { selected = false, wanted = '', inStack = false, gathering = null } = {}) {
     const status = wanted || candidate.status;
-    const open = !(gathering && gathering.finished_at) && (status === 'pending' || status === 'approved' || status === 'rejected');
+    const open = !(gathering && !gathering.open) && (status === 'pending' || status === 'approved' || status === 'rejected');
     const marks = marksOf(candidate);
     return buildElement('div', {
         className: `gather-card gather-${status}${candidate.out_of_window ? ' gather-out' : ''}${selected ? ' gather-selected' : ''}`,

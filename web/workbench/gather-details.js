@@ -94,7 +94,7 @@ export function drawDetails(container, candidate, hooks, gathering = null) {
         candidate.width ? buildElement('p', { text: `${candidate.width} × ${candidate.height}, ${Math.round((candidate.size || 0) / 1024).toLocaleString()} KB` }) : null,
         ...marksOf(candidate).map(text => buildElement('p', { className: 'gather-mark', text })),
     ];
-    const finished = Boolean(gathering && gathering.finished_at);
+    const finished = Boolean(gathering && !gathering.open);
     if (finished || (candidate.status !== 'pending' && candidate.status !== 'approved')) {
         const kept = [candidate.tags.length ? `Tags: ${candidate.tags.join(', ')}` : '', candidate.title ? `Title: ${candidate.title}` : '',
             candidate.caption ? `Caption: ${candidate.caption}` : ''].filter(Boolean);

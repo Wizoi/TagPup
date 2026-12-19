@@ -402,7 +402,9 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
             self.assertTrue(fetch_job.FETCHER.wait(30))
         for gathering_id in (self.gathering, other):
             self.post("finish", id=gathering_id)
-            self.assertIsNotNone(self.get("one", id=gathering_id)["gathering"]["finished_at"])
+            shown = self.get("one", id=gathering_id)["gathering"]
+            self.assertIsNotNone(shown["finished_at"])
+            self.assertFalse(shown["open"])
 
 
 class TwoRelativesAccountsSendOnePhoto(fetched.AGathering):

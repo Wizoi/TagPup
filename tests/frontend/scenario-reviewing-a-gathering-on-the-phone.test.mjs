@@ -63,7 +63,7 @@ const FINISHED = answer(400, { success: false, error: "This gathering is finishe
 
 /** The gathering's own read, finished on the desktop from now on. */
 function finishedFromNow(ctx) {
-  ctx.server.first("/api/gather/one", (url) => ({ ...R.one, gathering: { ...R.one.gathering, id: Number(param(url, "id")), finished_at: "2026-12-15T10:00:00Z" } }));
+  ctx.server.first("/api/gather/one", (url) => ({ ...R.one, gathering: { ...R.one.gathering, id: Number(param(url, "id")), finished_at: "2026-12-15T10:00:00Z", open: false } }));
 }
 
 /** The phone on library alpha, its gathering routes answered from `held` (the model); `decide` may answer otherwise. */
@@ -253,7 +253,7 @@ describe("reviewing a gathering on the phone", () => {
   });
 
   test("a finished gathering is not listed; one finished after the list was read opens as finished, no candidate shown", async (t) => {
-    const finished = (g) => ({ ...g, finished_at: "2026-12-15T10:00:00Z" });
+    const finished = (g) => ({ ...g, finished_at: "2026-12-15T10:00:00Z", open: false });
     let one = (url) => ({ ...R.one, gathering: { ...R.one.gathering, id: Number(param(url, "id")) } });
     const ctx = await phone(t);
     ctx.server.first("/api/gather/one", (url) => one(url));

@@ -38,7 +38,7 @@ const ACCOUNTS = [
 function gatheringOf(id, own = {}) {
   return { id, folder: FOLDER, folder_name: "Regatta", window_start: "2026-07-11T23:00:00Z", window_end: "2026-07-14T22:59:59Z",
     zone: "Europe/London", sources: [], counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 },
-    created_at: "2026-12-16T00:00:00Z", finished_at: null, contributors: [], added: [], ...own };
+    created_at: "2026-12-16T00:00:00Z", finished_at: null, open: true, contributors: [], added: [], ...own };
 }
 
 /** The gather routes over `made` {id: gathering}; `instead(url, body)` a reply in place of the route's, or null. */
@@ -424,7 +424,7 @@ describe("starting a gathering", () => {
   });
 
   test("a folder with a gathering not finished opens it, and makes none", async (t) => {
-    const fake = server({ made: { 4: gatheringOf(4), 2: gatheringOf(2, { finished_at: "2026-08-01T00:00:00Z" }) } });
+    const fake = server({ made: { 4: gatheringOf(4), 2: gatheringOf(2, { finished_at: "2026-08-01T00:00:00Z", open: false }) } });
     const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
     assert.equal(ctx.window.location.hash, "#gather?id=4");
     assert.equal(ctx.sent("/api/gather/create").length, 0);
