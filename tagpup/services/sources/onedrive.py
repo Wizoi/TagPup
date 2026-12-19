@@ -1,13 +1,13 @@
-"""A OneDrive account as a source of an event gathering (docs/plans/event-gathering.md, O1), two ways:
+"""A OneDrive account as a source of an event gathering (docs/plans/event-gathering.md, O1): the one folder its
+connection scans (DECISIONS 2026-12-19; chosen once after signing in, `choose`), walked one way whichever it is: the
+folder and every folder under it, one folder at a time, a page at a time (`walk_url`), the folders still to list kept
+in the source's cursor (tagpup.services.gather_fetch), so a stop goes on from the page it stopped in.
 
-- By date, the default (the source's `folder` ""): the photos and videos of the account's Camera Roll (Graph's special
-  folder `cameraroll`, where OneDrive's phone apps upload) and of every folder under it, those taken within the
-  gathering's window (`listed`). The walk lists one folder at a time, a page at a time (`walk_url`), the folders still
-  to list kept in the source's cursor (tagpup.services.gather_fetch), so a stop goes on from the page it stopped in.
-- A chosen folder (its reference, as `folders` lists it): the photos and videos directly in it (its children; a
-  subfolder is not walked, F5): a folder a family shared for the event. On an event's gathering only those near its
-  dates, by the same window (the owner, 2026-12-18: a shared folder of years brought every year into one event's
-  queue); on a backfill's (a gathering of no folder) every one, whatever its time.
+- Its Camera Roll, first offered (the folder ""): Graph's special folder `cameraroll`, where OneDrive's phone apps
+  upload; only the photos and videos taken within the gathering's window (`listed`).
+- A chosen folder (its reference, as `folders` lists it): a folder a family shared, say. On an event's gathering only
+  those near its dates, by the same window (the owner, 2026-12-18: a shared folder of years brought every year into
+  one event's queue); on a backfill's (a gathering of no folder) every one, whatever its time.
 
 A folder's reference is its item id on the account's own drive, or `<drive id>:<item id>` for a folder another account
 shared and this one added to its drive (Graph's `remoteItem`: listed at the drive that holds it); `folders` takes ""
@@ -59,7 +59,8 @@ FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com", ".microsoftp
 STALE_PAGE = (400, 404, 410)
 NOT_A_FOLDER = "That is not a OneDrive folder."
 NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
-NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
+NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: connect it again and choose a folder instead."
+NO_FOLDER = "This account's OneDrive folder is not there any more: connect the account again for another."
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -86,24 +87,23 @@ def page_url(folder, next_link=None):
     return next_link or _item(folder) + "/children?$top=%d" % TOP
 
 
-class NoCameraRoll(NotFound):
-    """The by-date walk's start, the Camera Roll, is not there."""
+class NoStart(NotFound):
+    """The walk's start, the connection's folder (its Camera Roll or the one chosen), is not there."""
 
 
-def gone(by_date, at, status):
-    """Whether a by-date walk's page `at` (None: the Camera Roll) answered 404 because its folder was deleted since it
-    was listed: none to take, the walk goes on. NoCameraRoll when the Camera Roll itself is not there. The one rule
-    of the fetch's walk and the count's."""
-    if not (by_date and status == 404):
+def gone(folder, at, status):
+    """Whether the walk of `folder`'s page `at` (None: `folder` itself) answered 404 because its folder was deleted
+    since it was listed: none to take, the walk goes on. NoStart when `folder` itself is not there."""
+    if status != 404:
         return False
     if at is None:
-        raise NoCameraRoll(NO_CAMERA_ROLL)
+        raise NoStart(NO_FOLDER if folder else NO_CAMERA_ROLL)
     return True
 
 
-def walk_url(at, next_link=None):
-    """A page of the by-date walk: the Camera Roll's (`at` None), or a folder's under it."""
-    return next_link or (CAMERA_ROLL if at is None else page_url(at))
+def walk_url(folder, at, next_link=None):
+    """A page of the walk of `folder` ("" its Camera Roll): its own (`at` None), or a folder's under it."""
+    return next_link or (page_url(at) if at is not None else page_url(folder) if folder else CAMERA_ROLL)
 
 
 def _kind(item):
@@ -127,13 +127,13 @@ def items(answer):
     return found, answer.get("@odata.nextLink") or None
 
 
-def listed(answer, window):
-    """A page of a folder's children, the by-date walk's or a chosen folder's: `items` of those whose time (the module)
-    is within `window` (start, end: the gathering's UTC instants) widened by MARGIN, every one when `window` is None;
-    the references of its subfolders; and the next page's link."""
+def listed(answer, window, drive=""):
+    """A page of a folder's children: `items` of those whose time (the module) is within `window` (start, end: the
+    gathering's UTC instants) widened by MARGIN, every one when `window` is None; the references of its subfolders (on
+    the drive `drive` of a folder shared with the account, "" its own); and the next page's link."""
     children = answer.get("value") or ()
     found, following = items(answer)
-    below = [item["id"] for item in children if "folder" in item and item.get("id")]
+    below = [drive + ":" + item["id"] if drive else item["id"] for item in children if "folder" in item and item.get("id")]
     if window is None:
         return found, below, following
     low, high = _shifted(window[0], -MARGIN), _shifted(window[1], MARGIN)
@@ -182,31 +182,10 @@ def folders(data_folder, account_id, reference):
             "photos": sum(1 for child in children if _kind(child)), "more": url is not None}
 
 
-def listed_ids(data_folder, account_id, folder, window):
-    """The remote ids of the photos and videos the OneDrive source of `folder` would list for its fetch (`listed`,
-    narrowed to `window`, None for every one): the by-date walk's ("") Camera Roll and every folder under it, or a chosen
-    folder's own children, a page at a time as the fetch walks them. Nothing downloaded, nothing changed at Microsoft.
-    Refused, SignInAgain, NotFound and Unavailable as `folders`."""
-    folder = checked(folder)
-    connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
-    asked = _Asker(data_folder, account_id)
-    by_date, walk, found, at = folder == "", [], [], None
-    url = walk_url(None) if by_date else page_url(folder)
-    while url:
-        status, answer = asked.status(url)
-        if gone(by_date, at, status):
-            listing, below, following = [], [], None
-        else:
-            listing, below, following = listed(asked.checked(status, answer), window)
-        found += [each[0] for each in listing]
-        if by_date:
-            walk += [each for each in below if each not in walk]
-        if following is None and walk:
-            at = walk.pop(0)
-            url = page_url(at)
-        else:
-            url = following
-    return found
+def choose(data_folder, account_id, folder, folder_name):
+    """The folder the connection `account_id` scans, chosen once after signing in ("" its Camera Roll, else a folder's
+    reference as `folders` lists it): connected_accounts.choose_folder's Result. Refused for a reference that is none."""
+    return connected_accounts.choose_folder(data_folder, account_id, checked(folder), folder_name)
 
 
 def _folder_of(child, drive):

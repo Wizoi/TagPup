@@ -48,7 +48,10 @@ What each table holds (wave 2 adds functions over them, never tables):
   accounts file, or a typed name for a family member who has none), the account's stable id at the service
   (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
   it) and the name or address it shows, its token (encrypted by tagpup.services.connected_accounts; never read but to
-  use it: `ACCOUNT_COLUMNS` leaves it out).
+  use it: `ACCOUNT_COLUMNS` leaves it out). A OneDrive connection scans one folder of the account (`folder`: ""
+  its Camera Roll, else the folder's reference; NULL until the owner chooses it, once, after signing in; `folder_name`
+  as the chooser showed it), the same for every gathering; a second folder is the account connected again, a
+  connection of its own (connected_accounts_once keys the folder too). A Google connection's is "", none.
 - `source_cursors`: where a source goes on from, by source and gathering or account (0: none) and its place (`place`:
   a OneDrive folder's reference, "" its Camera Roll by date and every other source's): a Picker session's id, a delta
   link, as the service gave it, and when it was kept. One account's Camera Roll and a folder shared with it are two
@@ -71,7 +74,7 @@ FOLDER = "gather"
 FILE = "gather.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
@@ -238,16 +241,30 @@ _ENDS = (
 )
 _TABLES += _ENDS
 
+#: The one folder a OneDrive connection scans (DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN ACCOUNT AND A FOLDER"):
+#: every connection kept before scans "" (its Camera Roll, the by-date source's; none for Google), the column's
+#: default; a new Microsoft connection is written NULL, its folder still to choose (tagpup.services.connected_accounts).
+#: Connected once by owner, service, account and folder, so the account connected again is a second folder's.
+_FOLDERS = (
+    "ALTER TABLE connected_accounts ADD COLUMN folder TEXT DEFAULT ''",
+    "ALTER TABLE connected_accounts ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
+    "DROP INDEX connected_accounts_once",
+    """CREATE UNIQUE INDEX connected_accounts_once
+           ON connected_accounts(owner_person_id, service, service_account_id, folder) WHERE status != 'removed'""",
+)
+_TABLES += _FOLDERS
+
 #: What each version adds to the one before it, by the version it makes: additions (a table, a column, an index), and
 #: a key widened by making its table again with every row (3).
 #: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished). 2 to 3: a source's place.
 #: 3 to 4: a gathering's planned folder and cancelled_at, NULL for every one kept before (none cancelled); a candidate's
-#: late, 0 for each kept before.
-_UPGRADES = {2: _FINISHED, 3: _PLACES, 4: _ENDS}
+#: late, 0 for each kept before. 4 to 5: a connection's folder, "" for every one kept before (its Camera Roll), and
+#: its index widened by it.
+_UPGRADES = {2: _FINISHED, 3: _PLACES, 4: _ENDS, 5: _FOLDERS}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
 ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "
-                   "last_used_at, created_at")
+                   "last_used_at, created_at, folder, folder_name")
 
 _FILE = home_file.HomeFile("The gather file", _TABLES, SCHEMA_VERSION, _UPGRADES)
 

@@ -270,16 +270,18 @@ export const state = {
     // `problem` why not), `asked` the number of the read whose reply counts, `out` the press whose request is out ('save',
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
     gatherHead: { shown: null, problem: '', asked: 0, out: '' },
-    // A gathering's Select step (gathering-select.js, gathering-sources.js, gathering-google.js, gathering-drop.js), all of the
+    // A gathering's Select step (gathering-select.js, gathering-sources.js, gathering-google.js, gathering-onedrive.js, gathering-drop.js), all of the
     // gathering `for` (another shown makes it new): `step` the owner's ('select', 'approve'; '' until its first draw, which
     // takes Select for a gathering holding no candidate), `accounts` /api/connected's (null unread, {problem}) and `reading`
-    // while asked, `account` OneDrive's one chosen, `counts` OneDrive's count by source and window ({counting} | {count} | {problem}), `out` the presses out (a
-    // source's key, 'google|<account>', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks`
+    // while asked, `back` the words a connection's callback left in the address until the read that says their sentence
+    // ({code, service}, common/connected-back.js), `out` the presses out (a source's key: 'google|<account>', 'onedrive|<account>',
+    // 'onedrive-choose|<account>', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks`
     // Google's poller ({accounts, closed: the asks since an account's window closed, until, wait, timer, asking, again}),
-    // `windows` each Google account's picker window and `held` its address when the browser held it back, by account, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave, while the link
-    // listed is that make's}), else null, `browse` OneDrive's Choose a folder ({account, reply: the folder read, null while read}) and `browseReads` its reads asked, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
-    gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
-        picks: null, windows: new Map(), held: new Map(), drop: null, linkDays: 7, dropAsks: 0, browse: null, browseReads: 0 },
+    // `windows` each Google account's picker window, `held` its address when the browser held it back and `refused` its ask
+    // for picks refused ({said, signIn}, until its card is pressed again), by account, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave, while the link
+    // listed is that make's}), else null, `browse` a OneDrive connection's Choose another folder ({account, reply: the folder read, null while read}) and `browseReads` its reads asked, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
+    gatherSelect: { for: 0, step: '', accounts: null, reading: false, back: null, out: new Set(), said: '', poll: null,
+        picks: null, windows: new Map(), held: new Map(), refused: new Map(), drop: null, linkDays: 7, dropAsks: 0, browse: null, browseReads: 0 },
     // A gathering's Name step (gathering-name.js): `form` the step drawn on the view with no value ({ lib, parts, busy, typed,
     // spanReads }), null when none is shown; `folders` the library's folders read for the folder fields, read again
     // each time the step or the suggested folders are drawn (gathering-folders.js).

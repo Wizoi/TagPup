@@ -3,7 +3,8 @@ docs/plans/event-gathering.md, N1), made here by the real routes: a gathering cr
 that has one not finished (409 with its id), a Create refused; a planned folder's first Save finding a folder at its
 name (409 `folder`), and that folder, made in Explorer and held by nothing, chosen as the gathering's (Choose the folder:
 added to the library and pointed at); OneDrive added by the gathering's dates and by a chosen
-folder; a Google Picker session made, and refused for a connection to sign in again (409 `sign_in_again`); a drop link
+folder, and the account connected again refused the folder its first connection scans, then that connection removed
+(the card's Remove this connection); a Google Picker session made, and refused for a connection to sign in again (409 `sign_in_again`); a drop link
 made. Held to the file by tests/page_fixtures.py; the times, the tokens and the folder's path are the only parts made
 the same each run. Fictional names and example.org only.
 """
@@ -76,12 +77,22 @@ class TheGatherViewsWayInReplies(AGathering):
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         google = self.connect("google", "g-1", "wren@example.org")
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies
-            self.held(replies, "add_onedrive_dates", "/harbour/api/gather/sources/add", id=made["id"], source="onedrive",
-                      account=onedrive, folder="", folder_name="")
-            added = self.held(replies, "add_onedrive_folder", "/harbour/api/gather/sources/add", id=made["id"],
-                              source="onedrive", account=onedrive, folder="b!drive7:f-shared", folder_name="Shared regatta")
-            self.assertEqual(("b!drive7:f-shared", "Shared regatta"),
-                             (added["source"]["folder"], added["source"]["folder_name"]))
+            chosen = self.held(replies, "onedrive_choose", "/harbour/api/gather/onedrive/choose", account=onedrive,
+                               folder="b!drive7:f-shared", folder_name="/Shared regatta")
+            self.assertEqual(("b!drive7:f-shared", "/Shared regatta"),
+                             (chosen["account"]["folder"], chosen["account"]["folder_name"]))
+            self.held(replies, "onedrive_choose_kept", "/harbour/api/gather/onedrive/choose", 400, account=onedrive,
+                      folder="", folder_name="")
+            self.held(replies, "onedrive_bring_in", "/harbour/api/gather/fetch", id=made["id"], source="onedrive",
+                      account=onedrive, again=True)
+            again = self.connect("microsoft", "m-1", "wren@example.org")   # connected again: its folder still to choose
+            self.assertNotEqual(onedrive, again)
+            self.held(replies, "onedrive_choose_same", "/harbour/api/gather/onedrive/choose", 400, account=again,
+                      folder="b!drive7:f-shared", folder_name="/Shared regatta")
+            gone = self.held(replies, "onedrive_let_go", "/api/connected/remove", id=again)
+            self.assertEqual(1, gone["changed"])
+            self.assertEqual([onedrive], [row["id"] for row in connected_accounts.listed(self.home.data)
+                                          if row["service"] == "microsoft"], "the first connection kept")
             self.held(replies, "google_session", "/harbour/api/gather/google/session", gathering=made["id"],
                       account=google)
             connected_accounts.refused_by_service(self.home.data, google)

@@ -130,11 +130,6 @@ def seen(cur, library, source, account_id, remote_id):
     return store.seen(cur, library, source, account_id, remote_id)
 
 
-def holders(cur, library, source, account_id, remote_ids):
-    """{remote id: store.Holder} of those of `remote_ids` `seen` would skip, in one read (a count's)."""
-    return store.holders(cur, library, source, account_id, remote_ids)
-
-
 def in_library(library_path, fingerprint, taken):
     """The id of the photo of the library at `library_path` whose fingerprint row is `fingerprint` (a Picture's: the hash
     of the file's upright decode) and that was taken within NEAR_SECONDS of `taken` (the file's Date Taken as the library

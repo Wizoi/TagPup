@@ -182,8 +182,12 @@ class AGathering(unittest.TestCase):
         code = self.services.grant(asked, service, account_id, address)
         self.client.get("/api/connected/%s/callback" % service, base_url=LOCAL,
                         query_string={"state": asked["state"], "code": code})
-        return next(row["id"] for row in connected_accounts.listed(self.home.data)
-                    if row["service_account_id"] == account_id)
+        return max(row["id"] for row in connected_accounts.listed(self.home.data)
+                   if row["service_account_id"] == account_id)   # connected again: a second folder's, the newest
+
+    def choose(self, account, folder, folder_name="", expect=200):
+        """The connection's one folder chosen once after signing in, as the OneDrive card's Use this folder does."""
+        return self.post("onedrive/choose", expect, account=account, folder=folder, folder_name=folder_name)
 
     def picks(self, count, shade=40):
         for n in range(count):
@@ -197,11 +201,21 @@ class AGathering(unittest.TestCase):
         self.fetch_source("google_picker", account)
         return added
 
-    def add_onedrive(self, account, folder, gathering=None, **more):
-        """A OneDrive source added, then its Fetch pressed, as the page's Use this folder does."""
+    def add_onedrive(self, account, folder, gathering=None, folder_name=""):
+        """The connection's folder chosen when it is still to choose, then the card's one press, Bring in new photos (its
+        source added and fetched in one: POST /api/gather/fetch with again)."""
         gathering = self.gathering if gathering is None else gathering
-        self.post("sources/add", id=gathering, source="onedrive", account=account, folder=folder, **more)
-        self.fetch_source("onedrive", account, folder, gathering=gathering)
+        scans = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == account)["folder"]
+        if scans is None:
+            self.choose(account, folder, folder_name)
+        self.assertEqual(folder, scans if scans is not None else folder, "a second folder is the account connected again")
+        self.post("fetch", id=gathering, source="onedrive", account=account, again=True)
+
+    def onedrive_added(self, account, folder="", gathering=None):
+        """The card's one press taken with the fetch job held back: the connection's source added, waiting, nothing
+        fetched (its fetch is the test's own press, `fetch_source`)."""
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.add_onedrive(account, folder, gathering)
 
     def fetch_source(self, source, account, folder="", expect=200, gathering=None):
         """The source's own Fetch pressed (POST /api/gather/fetch naming it)."""
@@ -1144,7 +1158,7 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         drive.answers[party] = 429
         self.assertIn("asked TagPup to wait", self.folders(503, folder=party)["error"])
 
-    def test_a_chosen_folder_fetches_its_own_photos_and_videos_not_its_subfolders(self):
+    def test_a_chosen_folder_fetches_its_photos_and_videos_and_its_subfolders_ones_as_the_camera_roll_is_walked(self):
         drive = self.services
         party = drive.folder_in(drive.ROOT, "Harbour Day shared")
         inner = drive.folder_in(party, "More")
@@ -1155,11 +1169,11 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         chosen = self.folders(folder=party)["folder"]["id"]
         self.add_onedrive(self.account, chosen)
         self.wait()
-        self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg"], sorted(c["original_name"] for c in self.queue()),
-                         "every photo directly in it; no subfolder, no text file")
+        self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg", "IMG_0012.jpg"], sorted(c["original_name"] for c in self.queue()),
+                         "every photo in it and under it, one walk (DECISIONS 2026-12-19); no text file")
         self.assertEqual("done", self.added()[0]["state"])
-        self.post("sources/add", 400, id=self.gathering, source="onedrive", account=self.account,
-                  folder="C:\\Pictures")
+        again = self.connect("microsoft", "m-1", "wren@example.org")
+        self.assertIn("not a OneDrive folder", self.choose(again, "C:\\Pictures", expect=400)["error"])
 
 
 class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
@@ -1219,78 +1233,6 @@ class TheOwnerChoosesAFamilysFolderOfYears(AOneDrive):
         self.assertEqual([], self.names(self.gathering), "the event's gathering had none of it")
 
 
-class TheOwnerCountsAOneDriveSourceBeforeFetchingIt(AOneDrive):
-    """A source card's count (/api/gather/sources/count; plan gather-redesign, S4, read by V3): how many an added
-    OneDrive source holds, walked and narrowed as its Fetch walks it, so the count is what Fetch then brings; nothing
-    downloaded and nothing written before it; a source not OneDrive's or not added refused, Microsoft not answering
-    said."""
-
-    def count(self, folder, expect=200, **query):
-        asked = dict({"id": self.gathering, "source": "onedrive", "account": self.account, "folder": folder}, **query)
-        return self.check(self.client.get("/harbour/api/gather/sources/count", base_url=LOCAL, query_string=asked),
-                          expect)
-
-    def test_the_count_is_what_its_fetch_then_brings_and_nothing_is_copied_before(self):
-        self.enterContext(mock.patch.object(onedrive, "TOP", 2))   # a chosen folder's children, page after page
-        drive = self.services
-        month = drive.folder_in(drive.folder_in(drive.CAMERA, "2026"), "11")
-        shared = drive.folder_in(drive.ROOT, "Family shared")
-        shade = iter(range(30, 250, 20))
-        for parent, name, taken, created in (
-                (drive.CAMERA, "IN_WINDOW.jpg", "2026-11-22T10:00:00Z", None),
-                (drive.CAMERA, "LAST_YEAR.jpg", "2025-11-22T10:00:00Z", None),
-                (drive.CAMERA, "NO_EXIF.jpg", None, "2026-11-22T15:30:00Z"),
-                (month, "IN_A_SUBFOLDER.jpg", "2026-11-22T18:00:00Z", None),
-                (month, "NEXT_MONTH.jpg", "2026-12-22T18:00:00Z", None),
-                (shared, "THE_DAY.jpg", "2026-11-22T11:00:00Z", None),
-                (shared, "YEARS_AGO.jpg", "2019-11-22T11:00:00Z", None),
-                (shared, "THE_EVENING.jpg", "2026-11-22T19:00:00Z", None)):
-            drive.file_in(parent, name, jpeg(self.sent, name, (next(shade), 90, 90)), taken,
-                          created or "2020-01-01T00:00:00Z")
-        for folder in ("", shared):
-            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=folder)
-        self.assertEqual((3, 2), (self.count("")["count"], self.count(shared)["count"]),
-                         "by date: the Camera Roll and its folders near the window; the family's folder near it too")
-        self.assertEqual(([], []), (drive.downloads, self.queue()), "nothing copied before its Fetch")
-        self.assertEqual(["waiting", "waiting"], [s["state"] for s in self.added()], "nothing written")
-        self.press_fetch()
-        self.wait()
-        self.assertEqual(5, len(self.queue()), "Fetch brought what the counts said")
-        self.assertEqual([(0, 3), (0, 2)], [(c["count"], c["held"]["here"]) for c in (self.count(""), self.count(shared))],
-                         "those it brought are not offered again: said as this gathering's")
-
-    def test_a_by_date_count_walks_as_its_fetch_does_no_camera_roll_said_and_a_folder_deleted_meanwhile_passed_over(self):
-        drive = self.services
-        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
-        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (second, "FOUR.jpg", 190)):
-            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
-        real, listed = onedrive.listed, []
-
-        def deleting_a_after_the_roll_is_listed(*args):
-            found = real(*args)
-            if not listed:
-                listed.append(1)
-                for node in [each for each, node in drive.nodes.items() if each == first or node["parent"] == first]:
-                    del drive.nodes[node]   # the owner deletes folder A while the walk is under way
-            return found
-        with mock.patch.object(onedrive, "listed", deleting_a_after_the_roll_is_listed):
-            self.assertEqual(2, self.count("")["count"], "the folder gone, the walk went on to B, as the fetch's")
-        del drive.nodes[drive.CAMERA]
-        self.assertEqual(gather_fetch.NO_CAMERA_ROLL, self.count("", 404)["error"])
-
-    def test_a_source_not_onedrive_or_not_added_is_refused_and_microsoft_not_answering_is_said(self):
-        self.assertEqual(gatherings.NO_SUCH_SOURCE, self.count("", 404)["error"])
-        google = self.connect("google", "g-1", "wren@example.org")
-        self.post("sources/add", id=self.gathering, source="google_picker", account=google, session="sess-1")
-        refused = self.count("", 400, source="google_picker", account=google)
-        self.assertEqual(gather_fetch.NOT_COUNTED, refused["error"])
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
-        self.services.down = True
-        self.count("", 503)
-        self.assertEqual("waiting", [s for s in self.added() if s["source"] == "onedrive"][0]["state"])
-
-
 class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
     """The default OneDrive source (`folder` ""): the Camera Roll and every folder under it, by the window."""
 
@@ -1320,19 +1262,21 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         self.assertEqual("done", self.added()[0]["state"])
         self.assertEqual(4, len(drive.downloads), "nothing out of the window downloaded")
 
-    def test_a_shared_folder_of_the_same_account_is_a_source_beside_it(self):
+    def test_a_shared_folder_is_the_same_account_connected_again_a_source_beside_it(self):
         drive = self.services
         shared = drive.folder_in(drive.ROOT, "Harbour Day shared")
         drive.file_in(drive.CAMERA, "MINE.jpg", jpeg(self.sent, "m.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
         drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2026-11-22T14:00:00Z")
         self.add_onedrive(self.account, "")
         self.wait()
-        self.add_onedrive(self.account, shared, folder_name=self.folders(folder=shared)["folder"]["name"])
+        again = self.connect("microsoft", "m-1", "wren@example.org")   # a second folder: the account connected again
+        self.assertNotEqual(self.account, again)
+        self.add_onedrive(again, shared, folder_name=self.folders(folder=shared)["folder"]["name"])
         self.wait()
         self.assertEqual(["MINE.jpg", "THEIRS.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual([("", "", "done"), (shared, "Harbour Day shared", "done")],
                          sorted((s["folder"], s["folder_name"], s["state"]) for s in self.added()))
-        self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="onedrive", account=self.account,
+        self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="onedrive", account=again,
                                       folder=shared)["changed"])
         self.assertEqual([""], [s["folder"] for s in self.added()], "the one named removed, the Camera Roll kept")
 
@@ -1386,11 +1330,9 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         self.assertEqual(["FOUR.jpg", "ONE.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual("done", self.added()[0]["state"], "the folder gone, the walk went on to B and ended")
 
-    def test_an_account_with_no_camera_roll_is_told_to_choose_a_folder(self):
+    def test_an_account_with_no_camera_roll_is_told_to_connect_again_for_a_folder(self):
         drive = self.services
         del drive.nodes[drive.CAMERA]
         self.add_onedrive(self.account, "")
         self.wait()
-        self.assertEqual(("stopped", gather_fetch.NO_CAMERA_ROLL),
-                         (self.added()[0]["state"], self.added()[0]["said"]))
-        self.assertEqual("This OneDrive account has no Camera Roll: choose a folder instead.", gather_fetch.NO_CAMERA_ROLL)
+        self.assertEqual(("stopped", onedrive.NO_CAMERA_ROLL), (self.added()[0]["state"], self.added()[0]["said"]))

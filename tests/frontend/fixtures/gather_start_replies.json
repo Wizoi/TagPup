@@ -1,50 +1,4 @@
 {
- "add_onedrive_dates": {
-  "reply": {
-   "source": {
-    "account_id": 1,
-    "failed": 0,
-    "fetched": 0,
-    "folder": "",
-    "folder_name": "",
-    "held": {
-     "gatherings": [],
-     "here": 0,
-     "library": 0
-    },
-    "said": null,
-    "seen": 0,
-    "source": "onedrive",
-    "state": "waiting",
-    "updated_at": "2026-12-16T09:30:00Z"
-   },
-   "success": true
-  },
-  "status": 200
- },
- "add_onedrive_folder": {
-  "reply": {
-   "source": {
-    "account_id": 1,
-    "failed": 0,
-    "fetched": 0,
-    "folder": "b!drive7:f-shared",
-    "folder_name": "Shared regatta",
-    "held": {
-     "gatherings": [],
-     "here": 0,
-     "library": 0
-    },
-    "said": null,
-    "seen": 0,
-    "source": "onedrive",
-    "state": "waiting",
-    "updated_at": "2026-12-16T09:30:00Z"
-   },
-   "success": true
-  },
-  "status": 200
- },
  "choose_planned_there": {
   "reply": {
    "changed": 1,
@@ -196,6 +150,57 @@
    "success": false
   },
   "status": 409
+ },
+ "onedrive_bring_in": {
+  "reply": {
+   "fetching": true,
+   "success": true
+  },
+  "status": 200
+ },
+ "onedrive_choose": {
+  "reply": {
+   "account": {
+    "account_name": "wren@example.org",
+    "created_at": "2026-12-16T09:30:00Z",
+    "folder": "b!drive7:f-shared",
+    "folder_name": "/Shared regatta",
+    "for_name": "Wren Ashby",
+    "for_person_id": null,
+    "id": 1,
+    "last_used_at": null,
+    "owner_person_id": 1,
+    "service": "microsoft",
+    "service_account_id": "m-1",
+    "status": "connected"
+   },
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "onedrive_choose_kept": {
+  "reply": {
+   "error": "This connection's folder is chosen already: for another folder, connect the account again.",
+   "success": false
+  },
+  "status": 400
+ },
+ "onedrive_choose_same": {
+  "reply": {
+   "error": "This account is connected for that folder already.",
+   "success": false
+  },
+  "status": 400
+ },
+ "onedrive_let_go": {
+  "reply": {
+   "changed": 1,
+   "revoked": false,
+   "said": "Removed. Microsoft offers no way for an app to revoke its access: to end it there too, remove TagPup from the account's app permissions.",
+   "success": true
+  },
+  "status": 200
  },
  "save_planned_there": {
   "reply": {

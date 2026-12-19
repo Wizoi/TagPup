@@ -16,8 +16,10 @@
  *
  * The picks come in only once the owner presses Done there, so the step's one poller asks POST /api/gather/fetch for each
  * Google account pressed every `poll_after` seconds while its source waits or is fetched, reading the gathering after each.
- * An account leaves the poller once its source is neither waiting nor fetched, or its window was closed with nothing picked
- * (CLOSED_ASKS asks after it closed, the source still waiting, said); the poller stops once no account is left, the
+ * An account leaves the poller once its source is neither waiting nor fetched, its window was closed with nothing picked
+ * (CLOSED_ASKS asks after it closed, the source still waiting, said), or its ask was refused: said on its own card, naming
+ * the account and the press that picks again (an account to sign in again: its status line alone says so), until that card
+ * is pressed again (`refused`); the poller stops once no account is left, the
  * gathering is left or ended, or PICKING_MOST_MS has passed (Google's session lasts no longer); stopped, it draws the step,
  * so a OneDrive source still fetched is read again by the step's own 4 s read. The poller never sends `again`: only the
  * owner's own press does (DECISIONS 2026-12-18); a Google source starts over by a new pick.
@@ -27,7 +29,8 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings } from './gathering-sources.js';
+import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
+    toSettings } from './gathering-sources.js';
 
 /** How long the page asks for Google's picks: a picking session lasts about this long. */
 export const PICKING_MOST_MS = 30 * 60 * 1000;
@@ -81,6 +84,14 @@ function letGo(id, p, added) {
     }
 }
 
+/** The account `account`'s ask for its picks refused, while the gathering `id` is shown: kept for its card to say (the
+ * server's sentence, or the fallback's). The ask (POST /api/gather/fetch) never answers sign_in_again: an account Google
+ * turns away is marked so by its fetch or session, and its card's status line says it. */
+function refusedFor(id, account, err) {
+    if (!stillShown(id)) return;
+    state.gatherSelect.refused.set(account, { said: failureSaid(err, 'The server did not answer.') });
+}
+
 /** One round of the poller for the gathering `id`: each account pressed asked, the gathering read, the next round set. */
 function pickRound(id) {
     const sel = state.gatherSelect;
@@ -93,10 +104,9 @@ function pickRound(id) {
     clearTimeout(p.timer);
     p.asking = true;
     return Promise.all([...p.accounts].map(account => sourcesAsk('/api/gather/fetch', { id, source: 'google_picker', account, folder: '' })
-        .catch((err) => {   // one account's refused ask lets that account go, with its own line: the others are polled on
+        .catch((err) => {   // one account's refused ask lets that account go, said on its own card: the others are polled on
             p.accounts.delete(account);
-            const named = accountOf(account);
-            refusedOn(id, err, `The picks${named ? ` of ${accountSaid(named)}` : ''} were not asked for: press Look in Google Photos once you have picked.`);
+            refusedFor(id, account, err);
         })))
         .then(() => reread()).then(() => {
             p.asking = false;
@@ -130,6 +140,7 @@ function lookInGoogle(g, account) {
         if (opened) opened.opener = null;
     } catch (_) { /* the window shows Google's page already: it is not ours to reach */ }
     sel.held.delete(account.id);
+    sel.refused.delete(account.id);
     return pressOnce(g.id, key, () => sourcesAsk('/api/gather/google/session', { gathering: g.id, account: account.id })
         .then(({ picker_uri: picker, poll_after: every }) => {
             if (!stillShown(g.id)) {
@@ -181,13 +192,19 @@ function connectLink(g, any) {
 function accountCard(g, account, source, parts, more) {
     const sel = state.gatherSelect;
     const body = [account ? buildElement('p', { className: 'gather-card-account', text: accountSaid(account) }) : null, ...parts];
-    if (account && account.status === 'needs_sign_in') {
+    const verb = source ? 'Pick more in Google Photos' : 'Look in Google Photos';
+    const refused = account && sel.refused.get(account.id);
+    const signIn = Boolean(account && account.status === 'needs_sign_in');
+    if (refused) {   // an account to sign in again has no verb: the line under it says why, once
+        body.push(buildElement('p', { className: 'gather-problem', text: signIn ? `The picks of ${accountSaid(account)} were not asked for.`
+            : `${refused.said} The picks of ${accountSaid(account)} were not asked for: press ${verb} to pick again.` }));
+    }
+    if (signIn) {
         body.push(buildElement('p', { className: 'gather-problem' }, ['This account needs signing in again in ', toSettings(), '.']));
     } else if (account) {
         body.push(buildElement('p', { className: 'gather-card-text', text: "Opens Google's own window. Google's search does not take a range of "
             + `dates: browse to ${pickerDays(g)} there and pick the photos, then press Done. The window closes and they come in here.` }),
-        buildElement('div', { className: 'gather-card-buttons' }, [cardButton(source ? 'Pick more in Google Photos' : 'Look in Google Photos',
-            () => lookInGoogle(g, account), { primary: true, disabled: sel.out.has(pressKey(account.id)) })]));
+        buildElement('div', { className: 'gather-card-buttons' }, [cardButton(verb, () => lookInGoogle(g, account), { primary: true, disabled: sel.out.has(pressKey(account.id)) })]));
         const held = sel.held.get(account.id);
         if (held) {
             body.push(buildElement('p', {}, ['The browser held the window back: ',
@@ -208,9 +225,9 @@ export function googleCards(g) {
     const [listed, parts] = connectedOf('google');
     const sources = (g.added || []).filter(each => each.source === 'google_picker');
     const accounts = listed || [];
-    const gone = sources.filter(each => !accounts.some(account => account.id === each.account_id));
+    const gone = goneSources(g, 'google_picker', accounts);
     const cards = [...accounts.map(account => [account, sources.find(each => each.account_id === account.id), []]),
-        ...gone.map(source => [null, source, listed ? [buildElement('p', { className: 'gather-muted', text: 'This Google account is no longer connected.' })] : parts.map(part => part.cloneNode(true))])];
+        ...gone.map(source => [null, source, listed ? [goneNote('Google')] : parts.map(part => part.cloneNode(true))])];
     if (!cards.length) cards.push([null, null, listed ? [buildElement('p', { text: 'No Google account is connected.' })] : parts]);
     const last = cards.length - 1;
     return cards.map(([account, source, said], at) => accountCard(g, account, source, said, listed && at === last ? [connectLink(g, accounts.length > 0)] : []));

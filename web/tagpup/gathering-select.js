@@ -2,8 +2,8 @@
  * A gathering's steps on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"): the
  * step strip in its head (Name the folder: gathering-name.js's, the step itself on the view with no value, what the
  * gathering was named with once made; Select photos; Approve) and the
- * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-sources.js's
- * OneDrive, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
+ * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
+ * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
  * and stays while its sources bring the first ones in (the step changes only at the owner's press); + Add more or the
  * strip's Select shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
@@ -14,13 +14,17 @@
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it. The page
  * given the focus back while the step is shown reads the connected accounts again: one connected or removed in another
- * window (Connect another Google account's) shows on its card with no reload.
+ * window (Connect another Google account's) shows on its card with no reload. Back from a connection's sign-in begun on
+ * the step (a OneDrive card's Connect or Sign in again), the page opens on Select, the callback's sentence said once
+ * (common/connected-back.js; readAccounts).
  */
 import { replaceContent, buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { reread } from './gathering-decide.js';
 import { count, heldOnes, newOnes } from './gathering-view.js';
-import { driveCard, readAccounts, stillShown } from './gathering-sources.js';
+import { readAccounts, stillShown } from './gathering-sources.js';
+import { takeCallbackWords } from './common/connected-back.js';
+import { driveCards } from './gathering-onedrive.js';
 import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
@@ -37,8 +41,8 @@ function forgetFor(id) {
     const sel = state.gatherSelect;
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
-    Object.assign(sel, { for: id, step: '', counts: new Map(), out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
-        drop: null, browse: null });
+    Object.assign(sel, { for: id, step: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
+        refused: new Map(), back: null, drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 
@@ -85,7 +89,10 @@ export function drawSelect() {
         drawName(naming ? 'form' : '');
         return;
     }
-    if (!sel.step) sel.step = heldOnes(g) ? 'approve' : 'select';
+    if (!sel.step) {   // the first draw: back from a sign-in begun on Select, Select again
+        sel.back = takeCallbackWords();
+        sel.step = sel.back || !heldOnes(g) ? 'select' : 'approve';
+    }
     const step = sel.step;
     btnGatherStepName.setAttribute('aria-current', String(step === 'name'));
     drawName(step === 'name' ? 'summary' : '');
@@ -96,7 +103,7 @@ export function drawSelect() {
     gatherSelect.classList.toggle('hidden', step !== 'select');
     if (step !== 'select') return;
     if (sel.accounts === null) readAccounts();
-    replaceContent(gatherSelectCards, ...googleCards(g), driveCard(g), dropCard(g));
+    replaceContent(gatherSelectCards, ...googleCards(g), ...driveCards(g), dropCard(g));
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 

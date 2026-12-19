@@ -82,9 +82,7 @@ AWAY = "%s: Fetch again later."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
-NO_CAMERA_ROLL = onedrive.NO_CAMERA_ROLL
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
-NOT_COUNTED = "Only a OneDrive source is counted before it is fetched."
 UNCHECKED = "candidates not yet checked for duplicates"
 
 
@@ -239,36 +237,14 @@ def to_fetch(data_folder, gathering_id, only):
                             lambda conn: store.to_fetch(store.source(conn, gathering_id, *only)), False))
 
 
-def near(window, by_date, event):
+def near(window, camera_roll, event):
     """The window a OneDrive listing keeps only the items near (onedrive.listed), None for every item: the
-    gathering's for the by-date walk, whose meaning it is, and for a chosen folder on an event's gathering (the
-    owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. The fetch's
-    and the count's one rule. A stopped walk listed again is narrowed alike, so it brings nothing twice (`seen`) and
-    skips none."""
-    return window if by_date or event else None
+    gathering's for the Camera Roll, whose meaning it is, and for a chosen folder on an event's gathering (the
+    owner, 2026-12-18, "only near the dates"); None for a chosen folder on a backfill's, the whole folder. A stopped
+    walk listed again is narrowed alike, so it brings nothing twice (`seen`) and skips none."""
+    return window if camera_roll or event else None
 
 
-def count(library, data_folder, gathering_id, only):
-    """How many photos and videos the OneDrive source `only` (source, account_id, place) would bring in, before any is
-    copied (plan gather-redesign, S4): its listing walked whole, narrowed as the fetch's (`near`), less those the fetch
-    would skip (gather_duplicates.seen's rule, asked once for the listing): {"count": the ones that would come in,
-    "held": who holds the rest, as a Source's (gatherings.held_shown)}. Nothing downloaded, nothing written. Refused for
-    a source that is not OneDrive's; NotFound for a gathering not there or another library's; the listing's refusals
-    as onedrive.folders'."""
-    source, account_id, place = only
-    if source != "onedrive":
-        raise Refused(NOT_COUNTED)
-    gather_path = gather_path_of(data_folder)
-    row = gather.read(gather_path, lambda conn: gatherings.owned(conn, library, gathering_id))
-    event = row[10] is not None   # an event folder, made or planned (gather.EVENT_FOLDER): the fetch's rule
-    listed = onedrive.listed_ids(data_folder, account_id, place, near((row[3], row[4]), place == "", event))
-    held = gather.read(gather_path, lambda conn: gather_duplicates.holders(conn, library.file_key, source, account_id,
-                                                                            listed), {})
-    counts = {}
-    for holder in held.values():
-        counts[held_by(holder)] = counts.get(held_by(holder), 0) + 1
-    return {"count": sum(1 for remote_id in listed if remote_id not in held),
-            "held": gatherings.held_shown(library, data_folder, gathering_id, counts)}
 
 
 class _Run:
@@ -399,8 +375,8 @@ class _Run:
         if status == 429:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
 
-    def _near(self, by_date):
-        return near(self.window, by_date, self.event)
+    def _near(self, camera_roll):
+        return near(self.window, camera_roll, self.event)
 
     def _pages(self):
         """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
@@ -408,13 +384,13 @@ class _Run:
         start, what came in skipped as seen."""
         lister = LISTERS[self.source]
         where = self.cursor.get("session") or self.cursor.get("folder")
-        by_date = self.source == "onedrive" and where == ""
+        walked = self.source == "onedrive"   # its folder and every folder under it, Camera Roll or chosen
         missed, listed_again = 0, False
         while True:
             self._still()
             self._recount()
-            if by_date:
-                url = onedrive.walk_url(self.cursor.get("at"), self.cursor.get("page"))
+            if walked:
+                url = onedrive.walk_url(where, self.cursor.get("at"), self.cursor.get("page"))
             else:
                 url = lister.page_url(where, self.cursor.get("page"))
             bearer = self._token()
@@ -430,20 +406,21 @@ class _Run:
                 marks = self.cursor.get(COUNTED) or {}
                 self.keep(page=None, **{COUNTED: dict(marks, page=marks.get("folder"))})
                 continue
-            try:
-                gone = onedrive.gone(by_date, self.cursor.get("at"), status)   # a folder deleted since it was listed
-            except onedrive.NoCameraRoll as why:
+            try:   # a folder deleted since it was listed
+                gone = walked and onedrive.gone(where, self.cursor.get("at"), status)
+            except onedrive.NoStart as why:
                 raise _SourceStopped(str(why)) from None
             if not gone:
                 self._no_item_of_its_own(status, lister)
                 if status != 200 or answer is None:
                     raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
             if self.source == "onedrive":
-                found, below, following = ([], [], None) if gone else onedrive.listed(answer, self._near(by_date))
+                found, below, following = ([], [], None) if gone else onedrive.listed(
+                    answer, self._near(where == ""), where.rpartition(":")[0])
             else:
                 (found, following), below = lister.items(answer), []
             walk = None
-            if by_date:
+            if walked:
                 walk = self.cursor.get("walk") or []
                 walk = walk + [folder for folder in below if folder not in walk]
             for remote_id, name, kind, taken, url, compressed in found:
@@ -464,12 +441,12 @@ class _Run:
                     self.cursor["failed"] = self.cursor.get("failed", 0) + 1
                     self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
                 self.keep()
-            if following is None and walk:   # this folder done: the next under the Camera Roll
+            if following is None and walk:   # this folder done: the next under the walk's start
                 self.keep(at=walk[0], walk=walk[1:], page=None, **self._mark("page", "folder"))
                 continue
             if following is None:
                 if missed:   # Fetch again lists from the start: the missed ones again, counted from none
-                    self.cursor.update(page=None, **({"at": None, "walk": []} if by_date else {}),
+                    self.cursor.update(page=None, **({"at": None, "walk": []} if walked else {}),
                                        **{COUNTED: dict.fromkeys(("page", "folder"), {"seen": 0, HELD: {}})})
                 return missed
-            self.keep(page=following, **({"walk": walk} if by_date else {}), **self._mark("page"))
+            self.keep(page=following, **({"walk": walk} if walked else {}), **self._mark("page"))

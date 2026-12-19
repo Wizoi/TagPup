@@ -241,17 +241,17 @@ def gather_onedrive_folders():
                                               request.args.get("folder", "")))
 
 
-@routes.get("/api/gather/sources/count")
-def gather_source_count():
-    """How many photos and videos an added OneDrive source would bring in from the gathering's window, and who holds
-    the rest, before its Fetch copies any (gather_fetch.count); `folder` a reference, never a path."""
-    def counted():
-        library, gathering_id = state.require(), _int(request.args.get("id"))
-        keyed, _to_fetch = gatherings.added_source(library, _data(), gathering_id, request.args.get("source"),
-                                                   _int(request.args.get("account"), 0),
-                                                   request.args.get("folder", ""))
-        return gather_fetch.count(library, _data(), gathering_id, keyed)
-    return _answered(counted)
+@routes.post("/api/gather/onedrive/choose")
+def gather_onedrive_choose():
+    """The one folder a OneDrive connection scans for every gathering, chosen once after signing in
+    (onedrive.choose): `folder` a reference ("" its Camera Roll), never a path."""
+    def chosen():
+        body = _body()
+        result = onedrive.choose(_data(), _int(body.get("account")), body.get("folder"), body.get("folder_name", ""))
+        if result.refused:
+            raise Refused(result.refused)
+        return {"changed": result.changed, "account": result.details["account"]}
+    return _answered(chosen)
 
 
 @routes.post("/api/gather/sources/add")
@@ -259,10 +259,8 @@ def gather_source_add():
     def added():
         body = _body()
         source = body.get("source")
-        return {"source": gatherings.add_source(
-            state.require(), _data(), _int(body.get("id")), source, account_id=_int(body.get("account"), 0),
-            where=body.get("session") if source == "google_picker" else body.get("folder"),
-            folder_name=body.get("folder_name", ""))}
+        return {"source": gatherings.add_source(state.require(), _data(), _int(body.get("id")), source,
+                                                account_id=_int(body.get("account"), 0), where=body.get("session"))}
     return _answered(added)
 
 

@@ -2,7 +2,7 @@
 skips what reached the library or an open gathering holds). Two open gatherings: a backfill that brought a Google
 account's picks and a OneDrive Camera Roll's photos, and an event's gathering whose picks and dates overlap. The
 event's Google source says who holds the picks it skipped (the open backfill, and how many), never a bare count; its
-OneDrive count offers only the photos that would come in and says who holds the rest; a page listed again after a stop
+OneDrive source brings only the photos the backfill does not hold and says who holds the rest; a page listed again after a stop
 counts its skipped items once. The backfill finished, the event's sources say the holder ended, and the owner's own
 press (a new Picker session, Look again) brings in only what the backfill held, every earlier decision as it was. The
 replies the page draws are held to its scenario's fixture (tests/frontend/fixtures/gather_held_replies.json).
@@ -51,9 +51,6 @@ class TwoOpenGatheringsHoldingOneAccountsItems(AOneDrive):
     def source(self, kind):
         return next(s for s in self.added() if s["source"] == kind)
 
-    def count(self):
-        return self.get("sources/count", id=self.gathering, source="onedrive", account=self.account, folder="")
-
     def statuses(self, gathering):
         return gather.read(gather.file_in(self.home.data), lambda conn: conn.execute(
             "SELECT id, remote_id, status FROM candidates WHERE gathering_id = ? ORDER BY id", (gathering,)).fetchall())
@@ -73,15 +70,12 @@ class TwoOpenGatheringsHoldingOneAccountsItems(AOneDrive):
                          "the four picks the backfill holds named with it, the new one brought in")
         replies["google_held_open"] = picked
 
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="", folder_name="")
-        counted = self.count()
-        self.assertEqual((1, self.held_by_backfill(3)), (counted["count"], counted["held"]),
-                         "Bring in offers the one photo that would come in; the three the backfill holds said")
-        replies["count_held_open"] = counted
-        self.fetch_source("onedrive", self.account)
+        self.add_onedrive(self.account, "")   # Bring in new photos
         self.wait()
         drive = self.source("onedrive")
-        self.assertEqual((1, self.held_by_backfill(3)), (drive["fetched"], drive["held"]), "what the count said came")
+        self.assertEqual((1, self.held_by_backfill(3)), (drive["fetched"], drive["held"]),
+                         "the one photo not held came; the three the backfill holds said")
+        replies["onedrive_held_open"] = drive
 
         backfill = self.statuses(self.backfill)
         self.post("decide", id=self.backfill, candidates=[backfill[0][0]], status="rejected")
@@ -91,8 +85,6 @@ class TwoOpenGatheringsHoldingOneAccountsItems(AOneDrive):
         self.assertEqual(self.held_by_backfill(4, still_open=False), self.source("google_picker")["held"],
                          "the holder ended since: said, its items let go")
         replies["google_held_ended"] = self.source("google_picker")
-        self.assertEqual((3, {"library": 0, "here": 1, "gatherings": []}),
-                         (self.count()["count"], self.count()["held"]), "what the backfill held is offered now")
 
         # Pick more in Google Photos: a new session added (gatherings.picker_session's add), as its press makes one
         self.post("sources/add", id=self.gathering, source="google_picker", account=self.google, session="sess-3")
@@ -111,7 +103,7 @@ class TwoOpenGatheringsHoldingOneAccountsItems(AOneDrive):
         self.hold_replies(replies)
 
     def test_a_page_listed_again_after_a_stop_counts_what_it_skipped_once(self):
-        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="", folder_name="")
+        self.onedrive_added(self.account)
         original, stopped = gather_fetch._Run._take, []
 
         def stopping_at_the_first(run, *args):
