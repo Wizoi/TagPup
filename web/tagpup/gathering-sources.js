@@ -1,8 +1,9 @@
 /**
  * The Select step's source cards on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18): what the
- * three cards share -- the step's own line, a press out per source, the connected accounts and the card's frame with its
- * service's logo -- and the OneDrive card. gathering-google.js and gathering-drop.js draw the other two; gathering-select.js
- * puts them in the step.
+ * cards share -- the step's own line, a press out per source, the connected accounts (read again without forgetting the
+ * last read, so a read again on the page's focus draws no "Reading" between) and the card's frame with its service's logo
+ * -- and the OneDrive card. gathering-google.js draws a card per Google account and gathering-drop.js the guest drop link;
+ * gathering-select.js puts them in the step.
  *
  * OneDrive (ported from the workbench's Add source and sources, whose page is gone: V4): Look in OneDrive switches the account's Camera
  * Roll by the dates on (POST /api/gather/sources/add, which fetches nothing); a source not fetched yet asks GET
@@ -67,12 +68,12 @@ export function pressOnce(id, key, work) {
     });
 }
 
-/** Read the connected accounts (a refusal kept as `problem`), one read at a time, and draw the step after. */
+/** Read the connected accounts (a refusal kept as `problem`), one read at a time, the last read kept until it is answered,
+ * and draw the step after. */
 export function readAccounts() {
     const sel = state.gatherSelect;
     if (sel.reading) return Promise.resolve();
     sel.reading = true;
-    sel.accounts = null;
     return sourcesAsk('/api/connected').then(({ accounts }) => { sel.accounts = accounts; },
         (err) => { sel.accounts = { problem: failureSaid(err, 'The connected accounts could not be read.') }; })
         .then(() => {
@@ -101,20 +102,30 @@ export function sourceCard(kind, logo, name, line, body, good = false) {
         ...body]);
 }
 
-/** The service's accounts, the one chosen (kept by service), or why there is none: [account or null, the parts to show]. */
-export function accountChoice(service) {
-    const sel = state.gatherSelect;
-    const listed = sel.accounts;
+/** An account as its card names it: the name or address the connection shows, and whose it is when that is said. */
+export const accountSaid = account => `${account.account_name}${account.for_name ? ` (${account.for_name})` : ''}`;
+
+/** The service's connected accounts as the step read them last, or why they are not known: [the accounts (perhaps none) or
+ * null, the parts to show while they are not known]. */
+export function connectedOf(service) {
+    const listed = state.gatherSelect.accounts;
     if (!listed) return [null, [buildElement('p', { className: 'gather-muted', text: 'Reading the connected accounts...' })]];
     if (listed.problem) return [null, [buildElement('p', { className: 'gather-problem', text: listed.problem })]];
-    const mine = listed.filter(each => each.service === service);
+    return [listed.filter(each => each.service === service), []];
+}
+
+/** The service's accounts, the one chosen (kept by service), or why there is none: [account or null, the parts to show]. */
+function accountChoice(service) {
+    const sel = state.gatherSelect;
+    const [mine, unknown] = connectedOf(service);
+    if (!mine) return [null, unknown];
     if (!mine.length) return [null, [buildElement('p', {}, [`No ${SERVICE_NAME[service]} account is connected. Connect one in `, toSettings(), '.'])]];
     const picked = mine.find(each => each.id === sel.account[service]) || mine[0];
     sel.account[service] = picked.id;
     const parts = [];
     if (mine.length > 1) {
         const select = buildElement('select', { className: 'gather-card-select', attrs: { 'aria-label': `${SERVICE_NAME[service]} account` } },
-            mine.map(each => buildElement('option', { text: `${each.account_name}${each.for_name ? ` (${each.for_name})` : ''}`, attrs: { value: each.id } })));
+            mine.map(each => buildElement('option', { text: accountSaid(each), attrs: { value: each.id } })));
         select.value = String(picked.id);
         select.addEventListener('change', () => {
             sel.account[service] = Number(select.value);

@@ -1774,6 +1774,7 @@ button.detail-value.clickable {
 .gather-card-logo { width: 40px; height: 40px; flex: none; }
 .gather-card-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
 .gather-card-name { font-weight: var(--weight-strong); }
+.gather-card-account { margin: 0; font-size: var(--text-small); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .gather-card-line { color: var(--text-muted); font-size: var(--text-caption); }
 .gather-card-good { color: var(--ok); }
 .gather-card-text { margin: 0; color: var(--text-secondary); font-size: var(--text-small); line-height: 1.5; }

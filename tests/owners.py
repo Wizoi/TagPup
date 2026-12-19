@@ -390,6 +390,12 @@ SCENARIOS = {
             "every step; rapid choices, the last winning; a reload keeping the choice; a folder's view after it with the "
             "navigator back and no strip."),
     "V66": ("views", "The owner presses the size toggle L, M, S and L again in a library view: the cards take each size's height, rapid presses ending at the last."),
+    "V67": ("views", "The owner gathers from two Google accounts on a gathering's Select step on the TagPup page: a card "
+            "each naming its account, no account select; picking in B's card runs B's source alone, its line on B's "
+            "card, A's result kept; A's picker still open when B is pressed stays in its own window; rapid presses on "
+            "both cards start each once; an account removed meanwhile keeps its result with no verb; Connect another "
+            "Google account opens Settings in a window of its own, an admin's alone, the new card shown on focus with "
+            "no reload."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -810,6 +816,7 @@ _SCENARIO_FILES = {
     "V63": "scenario-naming-a-gathering-and-saving-a-backfill",
     "V64": "scenario-gathering-from-a-folder-and-the-rail",
     "V65": "scenario-the-gathering-pages-layout",
+    "V67": "scenario-picking-from-two-google-accounts",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
