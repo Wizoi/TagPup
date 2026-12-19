@@ -282,8 +282,11 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
         self.assertEqual((len(bare), False, {"dc:description": "Rain"}),
                          (len(edited), b"xmpmeta" in edited, xp.read(edited)))
         self.assertIsNone(xp.checked(edited, bare, {"dc:description": "Rain"}))
-        with self.subTest("unwrapped, it is refused as before"):
-            self.assertIsInstance(xp.read(re.sub(rb"<\?xpacket[^>]*\?>\n?", b"", bare), also=True), containers.Refusal)
+        with self.subTest("unwrapped, read as well: the extended packet of a Pixel's motion photo through Google Photos"):
+            unwrapped = re.sub(rb"<\?xpacket[^>]*\?>\n?", b"", bare).rstrip(b" \n") + b"\n"
+            self.assertEqual({"dc:description": "A day at the lake"}, xp.read(unwrapped, also=True))
+            edited = self.edited(unwrapped, {"dc:description": "Rain"}, grow=True).body
+            self.assertEqual((False, {"dc:description": "Rain"}), (b"xmpmeta" in edited, xp.read(edited)))
 
     def test_blanks_after_the_wrappers_end_are_read_and_kept_by_an_edit(self):
         # 27 / 0 / 0 / 0 packets an EXIF's IFD0 holds: ExifTool reads them, and the library's write of such a packet

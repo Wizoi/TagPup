@@ -336,9 +336,10 @@ class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
     (None for a packet with no wrapper). Whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to
     2,054 blanks, counted 2026-11-30) is taken, as ExifTool reads it, and an edit keeps it byte for byte after the end.
-    A root of rdf:RDF with no x:xmpmeta inside a whole wrapper (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29)
-    is taken as an x:xmpmeta's rdf:RDF, for a read and an edit: the edit lays no x:xmpmeta round it, as ExifTool's write
-    lays none round a root it found so (WriteXMP.pl, XMP_NO_XMPMETA). `reading`: a read alone (read's `also`), which
+    A root of rdf:RDF with no x:xmpmeta, inside a whole wrapper (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29)
+    or with none (the extended packet of a Pixel's motion photo that came through Google Photos: 31 photo_index rows,
+    2026-12-19), is taken as an x:xmpmeta's rdf:RDF, for a read and an edit: the edit lays no x:xmpmeta round it, as
+    ExifTool's write lays none round a root it found so (WriteXMP.pl, XMP_NO_XMPMETA). `reading`: a read alone (read's `also`), which
     finds a property's local name in any case."""
 
     def __init__(self, data, names=_NAMES, reading=False):
@@ -354,10 +355,10 @@ class _Packet:
         else:
             raise _Refused("The packet's <?xpacket?> wrapper is not whole, or bytes lie outside it.")
         rdf = [node for node in root.children if node.name() == (RDF, "RDF")]
-        if self.padding is not None and root.name() == (RDF, "RDF"):
+        if root.name() == (RDF, "RDF"):
             rdf = [root]
         elif root.name() != (_META, "xmpmeta") or len(rdf) != 1:
-            raise _Refused("The packet holds no rdf:RDF inside an x:xmpmeta, nor one alone inside a whole wrapper.")
+            raise _Refused("The packet holds no rdf:RDF inside an x:xmpmeta, nor one alone.")
         self.root, self.rdf, self.descriptions = root, rdf[0], rdf[0].children
         if not self.descriptions or any(node.name() != (RDF, "Description") for node in self.descriptions):
             raise _Refused("The packet's rdf:RDF holds something other than rdf:Description, or nothing.")
@@ -406,12 +407,17 @@ def joined(named, parts):
     """The extended packet the extension segments' `parts` join into -- each part the body after its head
     (containers.XMP_EXTENSION_HEAD): its GUID, 32 hex digits; the whole packet's length and this part's offset, 4 bytes
     each, big-endian; its bytes -- laid by offset, whatever their order in the file, as ExifTool joins them; `named` (the
-    main packet's EXTENDED) every part's GUID and the joined bytes' MD5. A Refusal (EXTENSION_NOT_WHOLE) otherwise: a part
-    missing, twice or cut, another GUID, a digest that differs, a GUID naming no part, a part no GUID names."""
+    main packet's EXTENDED) every part's GUID and the joined bytes' MD5, each hex digit in either case, as ExifTool reads
+    them: ExifTool's write names them in uppercase (parts), a Pixel's motion photo that came through Google Photos in
+    lowercase, in its segments and its main packet alike (31 photo_index rows, 2026-12-19). A Refusal
+    (EXTENSION_NOT_WHOLE) otherwise: a part missing, twice or cut, another GUID, a digest that differs, a GUID naming no
+    part, a part no GUID names."""
+    named = named.upper() if isinstance(named, str) else None
     pieces, total = {}, None
     for part in parts:
         length, offset = struct.unpack(">II", part[32:40]) if len(part) >= 40 else (None, None)
-        if part[:32].decode("latin-1") != named or length is None or total not in (None, length) or offset in pieces:
+        if (part[:32].decode("latin-1").upper() != named or length is None or total not in (None, length)
+                or offset in pieces):
             return containers.Refusal(EXTENSION_NOT_WHOLE)
         total, pieces[offset] = length, part[40:]
     data = b""
