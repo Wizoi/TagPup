@@ -5,7 +5,9 @@
  * makes one POST /api/gather/create and opens the gathering made in the step's place; a folder with a gathering not
  * finished (409 `gathering`) opens that one; a new folder whose name a folder holds already (409 `folder`) is offered as
  * the gathering's folder. A reply after the step was left is dropped; a library switched mid-step is another page, and B's
- * Name step lists B's folders. Every name is fictional.
+ * Name step lists B's folders. A backfill's Save shows its suggested folders: one the library has takes every kept one;
+ * Create folder pressed twice fast sends one, and a reply naming the folder (taken by another tab) offers Save into it. An
+ * event's Save that found its folder gone offers Choose the folder (#5168). Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -122,5 +124,80 @@ describe("naming a new gathering's folder", () => {
     const b = await naming(t, { library: "other" });
     assert.ok(b.server.calls.filter((call) => call.url.includes("/api/folder/indexed")).every((call) => call.url.startsWith("/other/")));
     assert.equal(b.field("Folder name").value, "", "nothing typed on A is on B");
+  });
+});
+
+/** A gathering as GET /api/gather/one answers it: `counts` by status. */
+const gathering = (id, counts, extra = {}) => ({
+  id, folder: null, folder_name: null, planned: null, window_start: "2026-10-31T23:00:00Z", window_end: "2026-12-31T23:59:59Z",
+  zone: "Europe/London", sources: [], counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0, ...counts },
+  created_at: "2026-12-01T09:00:00Z", finished_at: null, cancelled_at: null, open: true, contributors: [], added: [], ...extra,
+});
+
+async function backfill(t, held) {
+  const ctx = await loadViewPage(t, { search: "?view=gathering&value=3",
+    onIds: () => ({ source: {}, total: 1, ids: [-101], videos: [], complete: true, of: 1, months: [], undated: 0 }) });
+  ctx.server.on("/api/folder/indexed", FOLDERS);
+  ctx.server.on("/api/gather/one", () => ({ success: true, gathering: ctx.held, fetching: false }));
+  ctx.held = held;
+  ctx.el = (id) => ctx.document.getElementById(id);
+  ctx.button = (text) => [...ctx.el("gather-save").querySelectorAll("button")].find((b) => b.textContent === text);
+  ctx.posts = (route) => ctx.server.calls.filter((call) => call.method === "POST" && call.url.includes(route));
+  ctx.statusLine = () => ctx.el("status-text").textContent;
+  await ctx.module("gathering-head.js").readHead();
+  await ctx.settle(60);
+  return ctx;
+}
+
+describe("saving a backfill into folders", () => {
+  test("two Saves of one backfill into one new folder: one sent, the folder taken elsewhere offered to save into", async (t) => {
+    const ctx = await backfill(t, gathering(3, { pending: 4, approved: 3 }));
+    ctx.server.on("/api/gather/suggestions", { success: true, gathering: 3, suggestions: [
+      { first: "2026-11-08T09:00:00Z", last: "2026-11-08T12:00:00Z", candidates: [101], photos: 1, videos: 0, people: 1,
+        folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", folder_name: "2026-11-08 Cup Final", sentence: "Nov 8: 1 photo, from 1 person. Add to 2026-11-08 Cup Final?", new_name: null, parent: null },
+      { first: "2026-08-15T09:00:00Z", last: "2026-08-15T18:00:00Z", candidates: [102, 103], photos: 2, videos: 0, people: 2,
+        folder: null, folder_name: null, sentence: "Aug 15: 2 photos, from 2 people. Create folder?", new_name: "2026-08-15", parent: "D:\\Pictures" }] });
+    assert.equal(ctx.el("btn-gather-save").textContent, "Save 3 to folders");
+    click(ctx.window, ctx.el("btn-gather-save"));
+    await ctx.settle(60);
+    assert.match(ctx.el("gather-save").textContent, /Create folder\?/);
+    let release;
+    ctx.server.first("/api/gather/import", () => new Promise((resolve) => { release = () => resolve(answer(409, { success: false,
+      error: "There is a folder named 2026-08-15 in D:\\Pictures already: choose another name, or import into that one.",
+      new_folder: "D:\\Pictures\\2026-08-15" })); }));
+    click(ctx.window, ctx.button("Create folder"));
+    click(ctx.window, ctx.button("Create folder"));
+    await ctx.settle(60);
+    assert.equal(ctx.posts("/api/gather/import").length, 1, "one Create folder however fast the presses");
+    assert.deepEqual(ctx.posts("/api/gather/import")[0].body,
+      { id: 3, folder: "D:\\Pictures", new_folder: "2026-08-15", candidates: [102, 103] });
+    release();
+    await ctx.settle(200);
+    assert.match(ctx.statusLine(), /There is a folder named 2026-08-15/);
+    ctx.server.first("/api/gather/import", { success: true, changed: 2, imported: { 102: 12, 103: 13 }, not_imported: [],
+      files_written: 2, skipped: [], errors: [], indexing: true, new_folder: "D:\\Pictures\\2026-08-15" });
+    click(ctx.window, ctx.button("Save into 2026-08-15"));
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/import")[1].body, { id: 3, folder: "D:\\Pictures\\2026-08-15", candidates: [102, 103] });
+    click(ctx.window, ctx.button("Save into 2026-11-08 Cup Final"));
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/import")[2].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final" });
+  });
+
+  test("an event's Save that found its folder gone offers Choose the folder, which points the gathering at it", async (t) => {
+    const ctx = await backfill(t, gathering(3, { approved: 2 }, { folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", folder_name: "2026-11-08 Cup Final" }));
+    ctx.server.first("/api/gather/import", answer(400, { success: false, folder_gone: true,
+      error: "The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the folder where it is now, then import." }));
+    click(ctx.window, ctx.el("btn-gather-save"));
+    await ctx.settle(200);
+    assert.match(ctx.el("gather-save").textContent, /The event folder is not where it was\. Choose the folder where it is now/);
+    const field = ctx.el("gather-save").querySelector('[aria-label="The event folder where it is now"]');
+    field.value = "D:\\Pictures\\2026\\2026-11-08 Cup Final (moved)";
+    ctx.server.first("/api/gather/folder", { success: true, changed: 1, gathering: { ...ctx.held, folder_name: "2026-11-08 Cup Final (moved)" } });
+    click(ctx.window, ctx.button("Choose the folder"));
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/folder")[0].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final (moved)" });
+    assert.match(ctx.statusLine(), /The gathering's folder is 2026-11-08 Cup Final \(moved\) now: Save again\./);
+    assert.ok(ctx.el("gather-save").classList.contains("hidden"));
   });
 });

@@ -1789,6 +1789,7 @@ button.detail-value.clickable {
 .gather-name-row[hidden] { display: none; }
 .gather-field-row { display: inline-flex; gap: 6px; align-items: center; }
 .gather-name-input { min-width: 16rem; }
+.gather-save-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .gather-name .gather-muted { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
 .gather-dates-field { display: flex; flex-direction: column; gap: 4px; }
 .gather-chip-group { display: inline-flex; gap: 6px; }

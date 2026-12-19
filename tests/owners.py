@@ -376,7 +376,9 @@ SCENARIOS = {
             "first Save, a folder the library has with its days from its photos, or a backfill; Next pressed fast makes "
             "one gathering, opened in the step's place; a folder with a gathering not finished opens that one, a folder "
             "standing at the new one's name is offered; the library's folders unread said, a path typed still taken; a "
-            "reply after the step was left draws nothing, and a library switched mid-step is another page."),
+            "reply after the step was left draws nothing, and a library switched mid-step is another page; a backfill "
+            "saved into its suggested folders, two Saves into one new folder sending one and the folder taken "
+            "elsewhere offered to save into; Choose the folder after a Save found it gone."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
