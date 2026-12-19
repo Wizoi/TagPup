@@ -426,10 +426,11 @@ export function leaveSearch() {
     else closeViewAsNewPlace();
 }
 
-/** Ask the library for this view's order again, keeping the place near the same photo. */
+/** Ask the library for this view's order again, keeping the place near the same photo. A gathering's Name step holds no
+ * order until the gathering is made (beginView reads none): an index ended, Refresh or a Delete asks nothing of it. */
 export function refreshLibraryView() {
     const lib = state.library;
-    if (!lib || lib.invalid || lib.loading) return Promise.resolve(false);
+    if (!lib || lib.invalid || lib.naming || lib.loading) return Promise.resolve(false);
     const extent = state.grid ? state.grid.extent() : null;
     const anchor = extent ? lib.ids[extent.viewFrom] : undefined;
     forgetCards(lib);

@@ -30,6 +30,7 @@ export const btnDetailsToggle = document.getElementById('btn-details-toggle');
 export const btnDetailsClose = document.getElementById('btn-details-close');
 // The head's one checkbox: all selected, some, or none (grid.js selectAllOrNone, paintSelectAll).
 export const selectAllBox = document.getElementById('select-all-thumbnails');
+export const selectAllLabel = document.getElementById('select-all-box');
 // The head's Actions menu (actions-menu.js): Suggest, Show in library, Smart Rename.
 export const btnViewActions = document.getElementById('btn-view-actions');
 export const viewActionsMenu = document.getElementById('view-actions-menu');

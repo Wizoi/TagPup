@@ -48,7 +48,8 @@ function drawHead() {
     const g = h.shown;
     const open = Boolean(g && g.open);
     const naming = Boolean(state.library && state.library.naming);
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : naming ? 'New gathering' : '';
+    // The Name step's one heading is the strip's ("New gathering", library-source.js viewLabel): the head names a gathering made.
+    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
     if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;

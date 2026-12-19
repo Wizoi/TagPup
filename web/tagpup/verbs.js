@@ -16,7 +16,7 @@ import { isCandidate } from './gathering-view.js';
 import { albumsShown } from './common/features.js';
 import {
     btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherChips, gatherDecideRow, gatherHead, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
-    renamePanel, selectionDateGroup, timeshiftPanel
+    renamePanel, selectAllLabel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
 /** A verb where the page stands: on; off, with why; off with Add beside it; not offered. */
@@ -61,7 +61,7 @@ const oneFolder = () => {
 };
 /** Keep, Reject and Undo in a gathering: while a candidate (its id negated) is selected (docs/plans/gather-redesign.md, V2). */
 const candidatesSelected = () => (state.library.ids.some(id => isCandidate(id) && isIdSelected(id)) ? ON : ABSENT);
-/** A gathering's chips: none on its Name step, which holds nothing to show yet. */
+/** A gathering's filter and select-all box: none on its Name step, which holds nothing to show or select yet. */
 const aGatheringMade = () => (state.library.naming ? ABSENT : ON);
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
@@ -124,6 +124,11 @@ const ROWS = {
     gatherFolder: {
         control: btnGatherFolder, kind: 'button',
         view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
+    },
+    // The select all-or-none box of row two (grid.js paints it): nothing to select on a gathering's Name step.
+    selectAll: {
+        control: selectAllLabel, kind: 'part',
+        view: ON, gathering: aGatheringMade, folder: ON, looked: ON, nothing: ABSENT,
     },
     // A gathering's Show and Set aside chips, and the selection's Keep, Reject and Undo (gathering-decide.js).
     gatherChips: {

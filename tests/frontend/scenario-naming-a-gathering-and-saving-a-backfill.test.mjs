@@ -48,7 +48,6 @@ async function naming(t, { library = "photo_index", folders = () => FOLDERS } = 
 describe("naming a new gathering's folder", () => {
   test("the Name step: no candidate asked; a new folder made by Next pressed fast once, the gathering opened in its place", async (t) => {
     const ctx = await naming(t);
-    assert.equal(ctx.el("gather-head-name").textContent, "New gathering");
     assert.equal(ctx.el("btn-gather-step-name").getAttribute("aria-current"), "true");
     assert.ok(ctx.el("btn-gather-step-select").disabled && ctx.el("btn-gather-step-approve").disabled);
     assert.ok(ctx.el("gather-chips").hidden || ctx.el("gather-chips").classList.contains("hidden"), "no chips: nothing to show yet");

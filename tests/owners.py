@@ -383,6 +383,12 @@ SCENARIOS = {
             "answers its own; the workbench's old Gather addresses go to the same place, a gathering oldest first as every "
             "way in opens it; a contributor told Gather is the admin's; the rail follows the view opened in the page, its "
             "Gather on an open gathering opening the Name step; a Ctrl-click on a listed gathering is the browser's."),
+    "V65": ("views", "The owner works on the gathering page's layout on the TagPup page: the Name step with no navigator, one "
+            "heading and no select-all box, an index ending while it is open asking nothing of it; To anchored to From "
+            "on the Name step and in Change dates; a gathering opened while a source fetches shows one strip above the "
+            "photos with the Showing menu, the count of what it shows and the set aside named, and the fetch's line on "
+            "every step; rapid choices, the last winning; a reload keeping the choice; a folder's view after it with the "
+            "navigator back and no strip."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -795,6 +801,7 @@ _SCENARIO_FILES = {
     "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
     "V63": "scenario-naming-a-gathering-and-saving-a-backfill",
     "V64": "scenario-gathering-from-a-folder-and-the-rail",
+    "V65": "scenario-the-gathering-pages-layout",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
