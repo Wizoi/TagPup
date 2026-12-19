@@ -46,10 +46,11 @@ The old workbench page serves until V4. S1 and V1 can be built at once (differen
   out_of_window, duplicate_of_photo_id, in_folder, late`), Show and Set aside as a parameter of the ids request, order
   `taken_at` then id; refused in a union or a search; `view_rules.json` follows. Scenario: reopening a gathering whose
   folder is live (the folder's photos greyed `in_folder`, no id twice, order total). ~600.
-- **V2 (Views, page)**: `#gather?gathering=<id>` opens the view; decision mark; hover details; Keep / Reject / Undo
-  decision shown only with a selection, K / X / U; `gather-decide.js` moved; grid.js's `data-path`, heart and face mark
-  guarded on the kind in one place. Scenarios: rapid clicks on marks (last press wins, none lost); a selection of 30
-  kept while a fetch adds more. ~700.
+- **V2 (Views, page)**: V1's `?view=gathering&value=<id>` opens the view, the one address of a view (Back, reload
+  and Ctrl-click follow it; no hash spelling beside it, main session 2026-12-18), and V3 links in by it; decision
+  mark; hover details; Keep / Reject / Undo decision shown only with a selection, K / X / U; `gather-decide.js`
+  moved; grid.js's `data-path`, heart and face mark guarded on the kind in one place. Scenarios: rapid clicks on
+  marks (last press wins, none lost); a selection of 30 kept while a fetch adds more. ~700.
 - **S4 (Integration)**: fetch one source on its press (`only=`), `GET /api/gather/sources/count`, Google start-over
   without a stale FETCHING_NOW (#5063). Scenario: Look in on one source restarts no other. ~500.
 - **S5 (Integration)**: `create` with a planned new folder and `saved_into` on the first Save; two Saves at once make one

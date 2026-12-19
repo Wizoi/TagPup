@@ -14,7 +14,7 @@
 import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { SOURCE_NAMES } from './gather-card.js';
+import { SOURCE_SAID } from './common/gather-decide.js';
 import { state } from './state.js';
 
 const STATE_WORDS = Object.freeze({ waiting: 'Waiting to be fetched', fetching: 'Fetching', done: 'Done', stopped: 'Stopped' });
@@ -33,7 +33,7 @@ export function sizeSaid(bytes) {
 
 /** What a source reads: OneDrive's by the gathering's dates (`folder` '') or a folder, said by its `folder_name`; else its name. */
 function sourceName(source) {
-    const name = SOURCE_NAMES[source.source] || source.source;
+    const name = SOURCE_SAID[source.source] || source.source;
     if (source.source !== 'onedrive') return name;
     return `${name} · ${source.folder ? `folder ${source.folder_name}` : 'photos from these dates'}`;
 }

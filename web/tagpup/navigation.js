@@ -11,6 +11,7 @@ import { libraryStepTarget } from './library-source.js';
 import { undoLastOperation } from './undo.js';
 import { backToView } from './view-left.js';
 import { heartByKey } from './favorite.js';
+import { decideByKey } from './gathering-decide.js';
 
 /**
  * Move the selection through the list by a number of steps.
@@ -158,6 +159,11 @@ export function wireKeyboard() {
         // F hearts the open photo, else the grid's card the keys are on (favorite.js).
         if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
             if (heartByKey()) e.preventDefault();
+            return;
+        }
+        // K, X and U keep, reject and undo a gathering's candidates selected (gathering-decide.js), while that row is shown.
+        if (!e.repeat && decideByKey(e.key)) {
+            e.preventDefault();
             return;
         }
 

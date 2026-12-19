@@ -1709,6 +1709,54 @@ button.detail-value.clickable {
 
 /* A card's face mark (face-mark.js): a small people icon at the picture's upper right when every face is named, dotted when
    one still waits for a name. In place of the "AI" badge, which read as a picture made by AI (owner 2026-12-16). */
+/* A gathering's cards (decision-mark.js): the decision in the picture's lower left corner, a rejected card dimmed, a
+   photo the folder holds already greyed and marked In folder. */
+.decision-mark {
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    z-index: 2;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 2px solid var(--on-scrim);
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+.decision-mark.decision-approved { background: var(--ok); border-color: var(--ok); color: var(--bg-primary); }
+.decision-mark.decision-rejected { background: var(--danger); border-color: var(--danger); color: var(--bg-primary); }
+.decision-mark.saving { opacity: 0.6; border-style: dashed; }
+.thumbnail-card.decided-rejected .thumbnail-img-wrapper img { opacity: 0.4; }
+.thumbnail-card.in-folder .thumbnail-img-wrapper img { filter: grayscale(1); opacity: 0.6; }
+.in-folder-mark {
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    z-index: 2;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    font-size: 12px;
+    pointer-events: none;
+}
+.gather-decide-row { display: inline-flex; gap: 6px; }
+.gather-chips { display: flex; flex-wrap: wrap; gap: 16px; padding: 6px 0 2px; }
+.gather-chip-group { display: inline-flex; gap: 6px; }
+.gather-chip {
+    padding: 3px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+.gather-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
 .thumbnail-face-mark {
     position: absolute;
     top: 6px;

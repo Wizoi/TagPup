@@ -19,6 +19,7 @@ import { addTypedToSelection, editByPill, editPhotos } from './bulk-edit.js';
 import { paintDeleteSelection } from './bulk-run.js';
 import { paintSelectAll } from './grid.js';
 import { clearTally, selectionTallied } from './tally.js';
+import { paintVerbs } from './verbs.js';
 import { drawDateTaken, drawJumpNote, showPanelFor } from './selection-panel.js';
 import { askSelectionFaces } from './selection-faces.js';
 import { paintCollections } from './collections-add.js';
@@ -272,6 +273,7 @@ export function updateSelectedThumbnailsCount() {
  * selection carries is counted by the server (tally.js).
  */
 function showLibrarySelection() {
+    paintVerbs();     // a gathering's Keep, Reject and Undo are shown while a candidate is selected (verbs.js)
     if (selectionSuggestedPeopleList) selectionSuggestedPeopleList.innerHTML = '';
     if (selectionSuggestedTagsList) selectionSuggestedTagsList.innerHTML = '';
     // What the selection carries is counted by the server, 250 ms after the selection stops changing (tally.js); none, nothing.

@@ -25,7 +25,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { baseName } from './common/paths.js';
-import { decisionsSent } from './gather-decide.js';
+import { decisionsSent } from './common/gather-decide.js';
 import { folderChooser } from './gather-new.js';
 import { state } from './state.js';
 
@@ -88,7 +88,7 @@ function importApproved(hooks, cluster = null) {
         }
         if (reply && reply.new_folder && cluster) g.made.set(cluster.key, reply.new_folder);
     };
-    decisionsSent()
+    decisionsSent(g)
         .then(() => api.fetch('/api/gather/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
         .then(res => (res.ok ? api.answered(res, 'The server did not answer.').then(answer => (keep(answer), answer))
             : res.clone().json().then(keep, () => null).then(() => api.answered(res, 'The server did not answer.'))))

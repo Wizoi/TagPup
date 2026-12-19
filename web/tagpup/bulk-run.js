@@ -25,7 +25,7 @@ import { refreshHeldCards } from './library-source.js';
 import { endedSentence, showEnded } from './common/batch-strip.js';
 import { doneWords, itemsOf } from './bulk-words.js';
 import { whereWritten } from './write-queue.js';
-import { deleteNeedsRows, ON, offered } from './verbs.js';
+import { ABSENT, deleteNeedsRows, ON, offered } from './verbs.js';
 import { selectionCount } from './selected.js';
 import { folderPhotosDeleted } from './folder.js';
 import { updatePeopleDatalist, updateTagsDatalist } from './tags.js';
@@ -71,8 +71,9 @@ export function paintDeleteSelection() {
     if (!button) return;
     // Shown while something is selected, in a view and a folder alike: the head keeps its room otherwise.
     const inFolder = !state.library;
-    button.classList.toggle('hidden', selectionCount() === 0 || (inFolder && !state.scannedFolder));
-    const inert = offered('deleteSelected').offer !== ON;     // verbs.js's table: a folder looked at has no row to delete by
+    const offer = offered('deleteSelected').offer;
+    button.classList.toggle('hidden', selectionCount() === 0 || (inFolder && !state.scannedFolder) || offer === ABSENT);
+    const inert = offer !== ON;     // verbs.js's table: a folder looked at has no row to delete by
     const busy = bulkBusy();
     button.disabled = busy;
     if (inert) button.setAttribute('aria-disabled', 'true');

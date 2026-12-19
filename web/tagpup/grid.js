@@ -25,6 +25,9 @@ import { countSaid, renderFileList, visiblePhotos } from './folder.js';
 import { openLibraryPhoto, selectPhoto } from './photo.js';
 import { isVideo } from './media.js';
 import { faceMark } from './face-mark.js';
+import { markGathered } from './decision-mark.js';
+import { decideByMark, openCandidate, wantedOf } from './gathering-decide.js';
+import { isCandidate } from './gathering-view.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { askHearts, cardHeart } from './favorite.js';
@@ -398,13 +401,19 @@ function buildThumbnailCard(photo) {
     // card, and a save from it would write a title over tags it lacks. Asked of the view, not of the card: a folder's
     // clip carries a `thumb` too (its poster) and is a folder's card, selected by its path.
     const inLibrary = Boolean(state.library);
+    // A gathering's candidate is no photo of the library (gathering-view.js isCandidate), the one place its card is told
+    // apart: no path (the context menu's Open and Explorer find none), no data-id (the heart's reads and F find none), no
+    // usage, face mark, heart or file asked for; selected by its id like any card, and opened as its own picture.
+    const candidate = inLibrary && isCandidate(photo.id);
+    const ofLibrary = inLibrary && !candidate;
     const selected = inLibrary ? isIdSelected(photo.id) : isSelected(photo.path);
     if (selected) {
         card.classList.add('selected');
     }
-    card.setAttribute('data-path', photo.path);
-    if (inLibrary) card.setAttribute('data-id', String(photo.id));
-    if (inLibrary) usage.watch(card, photo.id);
+    if (!candidate) card.setAttribute('data-path', photo.path);
+    if (ofLibrary) card.setAttribute('data-id', String(photo.id));
+    if (candidate) card.setAttribute('data-candidate', String(photo.candidate));
+    if (ofLibrary) usage.watch(card, photo.id);
 
     const chkContainer = document.createElement('div');
     chkContainer.className = 'thumbnail-checkbox-container';
@@ -426,7 +435,7 @@ function buildThumbnailCard(photo) {
     imgWrapper.className = 'thumbnail-img-wrapper';
 
     // Its faces: all named, or one still waiting for a name (face-mark.js).
-    const marked = faceMark(photo.faces, 'thumbnail-face-mark');
+    const marked = candidate ? null : faceMark(photo.faces, 'thumbnail-face-mark');
     if (marked) imgWrapper.appendChild(marked);
 
     // A video's card says so; its picture is the video's poster, its middle frame (services/thumbnails; media.js plays it).
@@ -445,15 +454,16 @@ function buildThumbnailCard(photo) {
     // index has not recorded has none yet: the grey card with its play mark, asking for nothing, until the folder is
     // scanned again after the index records it. A folder's photo is its file.
     const img = document.createElement('img');
+    // A candidate's is its gathering's (/api/gather/picture), none once the gathering is finished: a grey card.
     if (photo.thumb) img.dataset.src = api.image(photo.thumb);
-    else if (isVideo(photo)) img.classList.add('failed');
+    else if (isVideo(photo) || candidate) img.classList.add('failed');
     else img.dataset.src = photoFileUrl(photo, 300);
     img.alt = '';           // the card's label says what it is
     // A picture that cannot be had (the file is gone, the share is away) is a grey card, not a broken-image icon.
     img.addEventListener('error', () => img.classList.add('failed'));
     imgWrapper.appendChild(img);
     // A library card's heart (favorite.js): shown when hearted, else on hover.
-    if (inLibrary) imgWrapper.appendChild(cardHeart(photo.id));
+    if (ofLibrary) imgWrapper.appendChild(cardHeart(photo.id));
     card.appendChild(imgWrapper);
     if (photo.stale) {
         markStale(card, photo);
@@ -591,7 +601,8 @@ function buildThumbnailCard(photo) {
     btnDetail.append(icon('search'));
     btnDetail.addEventListener('click', (e) => {
         e.stopPropagation();
-        selectPhoto(photo.path);
+        if (candidate) openCandidate(photo.id);
+        else selectPhoto(photo.path);
     });
     infoRow.appendChild(btnDetail);
 
@@ -599,6 +610,10 @@ function buildThumbnailCard(photo) {
     card.dataset.name = fullName;
     card.dataset.date = dateVal === 'Unknown' ? '' : dateVal;
     labelCard(card, selected);
+    // A gathering's card: a candidate's decision mark and hover, a folder photo's In folder (decision-mark.js).
+    if (inLibrary && state.library.kind === 'gathering') {
+        markGathered(card, imgWrapper, photo, { wanted: candidate ? wantedOf(photo) : undefined, press: () => decideByMark(photo), takenSaid: card.dataset.date });
+    }
 
     // Click toggles card selection
     card.addEventListener('click', (e) => {
