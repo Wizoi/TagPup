@@ -92,7 +92,12 @@ function pickRound(id) {
     }
     clearTimeout(p.timer);
     p.asking = true;
-    return Promise.all([...p.accounts].map(account => sourcesAsk('/api/gather/fetch', { id, source: 'google_picker', account, folder: '' })))
+    return Promise.all([...p.accounts].map(account => sourcesAsk('/api/gather/fetch', { id, source: 'google_picker', account, folder: '' })
+        .catch((err) => {   // one account's refused ask lets that account go, with its own line: the others are polled on
+            p.accounts.delete(account);
+            const named = accountOf(account);
+            refusedOn(id, err, `The picks${named ? ` of ${accountSaid(named)}` : ''} were not asked for: press Look in Google Photos once you have picked.`);
+        })))
         .then(() => reread()).then(() => {
             p.asking = false;
             if (sel.picks !== p || !stillShown(id)) return null;
@@ -205,7 +210,7 @@ export function googleCards(g) {
     const accounts = listed || [];
     const gone = sources.filter(each => !accounts.some(account => account.id === each.account_id));
     const cards = [...accounts.map(account => [account, sources.find(each => each.account_id === account.id), []]),
-        ...gone.map(source => [null, source, listed ? [buildElement('p', { className: 'gather-muted', text: 'This Google account is no longer connected.' })] : parts])];
+        ...gone.map(source => [null, source, listed ? [buildElement('p', { className: 'gather-muted', text: 'This Google account is no longer connected.' })] : parts.map(part => part.cloneNode(true))])];
     if (!cards.length) cards.push([null, null, listed ? [buildElement('p', { text: 'No Google account is connected.' })] : parts]);
     const last = cards.length - 1;
     return cards.map(([account, source, said], at) => accountCard(g, account, source, said, listed && at === last ? [connectLink(g, accounts.length > 0)] : []));

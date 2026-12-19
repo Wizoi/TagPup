@@ -10,7 +10,7 @@
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { click, closeAllApps, testClock } from "./harness.mjs";
+import { answer, click, closeAllApps, testClock } from "./harness.mjs";
 import { loadViewPage, cardOf, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -54,7 +54,8 @@ async function open(t, { added, accounts = [A, B, DRIVE] }) {
   ctx.accounts = accounts;
   ctx.windows = windows;
   ctx.server.first("/api/gather/one", () => ({ success: true, gathering: ctx.g.held, fetching: false }))
-    .first("/api/connected", () => ({ success: true, accounts: ctx.accounts, said: null, can_return: true, no_address: "" }))
+    .first("/api/connected", () => (ctx.accounts === null ? answer(503, { success: false, error: "The accounts are not readable now." })
+      : { success: true, accounts: ctx.accounts, said: null, can_return: true, no_address: "" }))
     .first(/\/api\/drop$/, () => ({ success: true, links: [] }))
     .first("/api/gather/sources/count", () => ({ success: true, count: 0 }))
     .first("/api/gather/google/session", (url, body) => {   // the server puts the account's source, waiting, before it answers
@@ -132,6 +133,28 @@ describe("gathering from two Google accounts", () => {
     const stopped = ctx.posts("/api/gather/fetch").length;
     await ctx.settle(15000);
     assert.equal(ctx.posts("/api/gather/fetch").length, stopped, "the poller stopped");
+  });
+
+  test("one account's refused ask lets that account go with its own line; the other's poller goes on and its Done is read", async (t) => {
+    const ctx = await open(t, { added: [] });
+    ctx.server.first("/api/gather/fetch", (url, body) => (body.account === 9
+      ? answer(503, { success: false, error: "Google did not answer." }) : { success: true, fetching: true }));
+    click(ctx.window, ctx.button(4));
+    click(ctx.window, ctx.button(9));
+    await ctx.settle(100);
+    assert.match(ctx.said(), /Google did not answer\./, "B's refusal said");
+    const before = ctx.posts("/api/gather/fetch").filter((body) => body.account === 4).length;
+    ctx.g.held = gathering([picker(4, "done", 7), picker(9, "waiting")]);   // Done pressed in A's window
+    await ctx.settle(5100);
+    assert.ok(ctx.posts("/api/gather/fetch").filter((body) => body.account === 4).length > before, "A's poller went on");
+    assert.equal(ctx.line(4), "Brought in 7", "A's Done read");
+    assert.equal(ctx.posts("/api/gather/google/session").filter((body) => body.account === 4).length, 1, "A's session not started again");
+    assert.equal(ctx.posts("/api/gather/fetch").filter((body) => body.account === 9).length, 1, "B asked once, then let go");
+  });
+
+  test("two sources whose accounts are gone while the accounts are unread: each card says so", async (t) => {
+    const ctx = await open(t, { added: [picker(4, "done", 12), picker(9, "done", 5)], accounts: null });
+    for (const account of [4, 9]) assert.match(ctx.card(account).textContent, /The accounts are not readable now\./, `card ${account} says it`);
   });
 
   test("an account removed meanwhile keeps its result with no verb; a connected one shows on focus with no reload", async (t) => {
