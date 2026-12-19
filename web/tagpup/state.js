@@ -268,6 +268,15 @@ export const state = {
     // `problem` why not), `asked` the number of the read whose reply counts, `out` the press whose request is out ('save',
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
     gatherHead: { shown: null, problem: '', asked: 0, out: '' },
+    // A gathering's Select step (gathering-select.js, gathering-sources.js, gathering-google.js, gathering-drop.js), all of the
+    // gathering `for` (another shown makes it new): `step` the owner's ('select', 'approve'; '' none: Select while it holds no
+    // candidate), `accounts` /api/connected's (null unread, {problem}) and `reading` while asked, `account` the one chosen by
+    // service, `counts` OneDrive's count by source and window ({counting} | {count} | {problem}), `out` the presses out (a
+    // source's key, 'google', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks` Google's
+    // poller ({accounts, until, wait, timer, asking, again, closed}), `window` Google's one window and `held` its address when
+    // the browser held it back, `drop` the guest link ({reading, link, problem, made: what /api/drop/make gave}), else null.
+    gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
+        picks: null, window: null, held: '', drop: null },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and

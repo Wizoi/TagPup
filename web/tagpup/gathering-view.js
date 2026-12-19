@@ -18,6 +18,13 @@ export const isCandidate = (id) => Number(id) < 0;
 /** A candidate's own picture, as large as it is shown (gather_routes /api/gather/picture, view full). */
 export const candidatePicture = (candidate) => `/api/gather/picture?candidate=${candidate}&view=full`;
 
+/** The photos a gathering (GET /api/gather/one's) brought that are new to the library and not saved yet, set aside or not:
+ * the head's "N new", the Cancel dialog's and the Select step's. A duplicate is not new. */
+export function newOnes(gathering) {
+    const counts = (gathering && gathering.counts) || {};
+    return (counts.pending || 0) + (counts.approved || 0) + (counts.rejected || 0);
+}
+
 /** A gathering's view as its address names it, or { error }: its id, by Date Taken alone, and what it shows. */
 export function gatheringOf(params, order, media) {
     const value = (params.get('value') || '').trim();

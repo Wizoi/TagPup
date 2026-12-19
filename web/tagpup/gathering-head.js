@@ -10,7 +10,7 @@
  * longer open in the view is dropped. Another library is another page (common/library.js goToLibrary): nothing of this
  * one is sent once it is chosen.
  *
- * The step strip and "+ Add more" (V3b) take their place in the head's row, before Save.
+ * + Add more, the step strip and the Select step under them are gathering-select.js's, drawn with the head.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
@@ -21,7 +21,8 @@ import { state } from './state.js';
 import { setStatus } from './status.js';
 import { DECIDE_HOOKS, reread, showGatheringChips } from './gathering-decide.js';
 import { idsRequest } from './library-source.js';
-import { isCandidate } from './gathering-view.js';
+import { isCandidate, newOnes } from './gathering-view.js';
+import { drawSelect } from './gathering-select.js';
 import {
     btnGatherCancel, btnGatherDates, btnGatherFinish, btnGatherKeepAll, btnGatherMenu, btnGatherSave, gatherHeadCounts,
     gatherHeadDates, gatherHeadName, gatherMenu
@@ -38,10 +39,6 @@ function post(path, body) {
 }
 
 const count = (gathering, status) => ((gathering && gathering.counts) || {})[status] || 0;
-
-/** The photos a gathering brought that are new to the library and not saved yet, set aside or not: the head's "N new" and
- * the Cancel dialog's. A duplicate is not new; the grid shows those set aside under their Set aside alone. */
-const newOnes = gathering => count(gathering, 'pending') + count(gathering, 'approved') + count(gathering, 'rejected');
 
 /** A guest link an end closed, said; none said of a link it did not close (closed earlier, or none). */
 const linkSaid = answer => (answer.link_closed ? ' Its guest link is closed.' : '');
@@ -76,6 +73,7 @@ function drawHead() {
     btnGatherSave.title = g && !g.folder_name ? 'A backfill is saved into folders from the suggested folders of the Gather page'
         : g && g.planned ? `Save the kept photos into ${g.folder_name}, a new folder the first Save makes` : 'Save the kept photos into the folder';
     btnGatherKeepAll.disabled = !count(g, 'pending');
+    drawSelect();
 }
 
 /** Read the gathering the view shows and draw the head; a reply after another view opened is dropped. */
@@ -163,7 +161,7 @@ function changeDates(g) {
         Intl.supportedValuesOf('timeZone').map(each => buildElement('option', { attrs: { value: each } })));
     const fields = buildElement('div', { className: 'gather-dates' }, [field('From', from), field('To', to), field('Time zone', zoneInput), zones,
         buildElement('p', { text: 'Photos outside new dates stay in this gathering, under Set aside: Outside the dates. Those you kept stay kept. Nothing is deleted.' }),
-        buildElement('p', { text: 'Making the dates wider brings in nothing by itself.' })]);
+        buildElement('p', { text: 'Widening brings nothing in by itself: press a source to fetch the new days.' })]);
     return askOwner({ title: 'Change dates', field: fields, key: `gather-dates-${g.id}`, className: 'gather-dates-question',
         choices: [['back', 'Back'], ['change', 'Change dates']], primary: 'change', cancel: 'back' }).then((choice) => {
         if (choice !== 'change') return null;

@@ -51,6 +51,16 @@ export const btnGatherKeepAll = document.getElementById('btn-gather-keep-all');
 export const btnGatherDates = document.getElementById('btn-gather-dates');
 export const btnGatherFinish = document.getElementById('btn-gather-finish');
 export const btnGatherCancel = document.getElementById('btn-gather-cancel');
+// A gathering's steps and its Select step (gathering-select.js): + Add more, the strip, the source cards, the summary.
+export const btnGatherAdd = document.getElementById('btn-gather-add');
+export const gatherSteps = document.getElementById('gather-steps');
+export const btnGatherStepSelect = document.getElementById('btn-gather-step-select');
+export const btnGatherStepApprove = document.getElementById('btn-gather-step-approve');
+export const gatherSelect = document.getElementById('gather-select');
+export const gatherSelectCards = document.getElementById('gather-select-cards');
+export const gatherSelectSummary = document.getElementById('gather-select-summary');
+export const gatherSelectSaid = document.getElementById('gather-select-said');
+export const btnGatherNext = document.getElementById('btn-gather-next');
 // The photo panel's way back to the grid of a library view (view-left.js, #780)
 export const btnPhotoBack = document.getElementById('btn-photo-back');
 export const selectedThumbnailsCount = document.getElementById('selected-thumbnails-count');

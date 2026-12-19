@@ -1752,6 +1752,36 @@ button.detail-value.clickable {
 .gather-head-counts { color: var(--text-secondary); font-size: 0.85rem; }
 .gather-head-actions { margin-left: auto; display: inline-flex; gap: 6px; }
 .gather-menu-danger { color: var(--danger); }
+/* A gathering's steps and its Select step (gathering-select.js): the strip under the head's row, the source cards in three
+   columns, each with its service's logo, and the summary row. */
+.gather-steps { flex-basis: 100%; display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: var(--text-small); }
+.gather-steps li + li::before { content: ""; display: inline-block; width: 28px; height: 1px; margin-right: 10px; vertical-align: middle; background: var(--border-color); }
+.gather-step { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
+.gather-step-done { cursor: default; color: var(--ok); }
+.gather-step[aria-current="true"] { color: var(--accent-text); font-weight: var(--weight-strong); }
+.gather-step-dot { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-size: var(--text-caption); }
+.gather-step-done .gather-step-dot { color: var(--on-accent); background: var(--ok); border-color: var(--ok); }
+.gather-step[aria-current="true"] .gather-step-dot { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.gather-select { flex-basis: 100%; display: flex; flex-direction: column; gap: 14px; padding: 6px 0; }
+.gather-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.gather-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); }
+.gather-card-top { display: flex; align-items: center; gap: 12px; }
+.gather-card-logo { width: 40px; height: 40px; flex: none; }
+.gather-card-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
+.gather-card-name { font-weight: var(--weight-strong); }
+.gather-card-line { color: var(--text-muted); font-size: var(--text-caption); }
+.gather-card-good { color: var(--ok); }
+.gather-card-text { margin: 0; color: var(--text-secondary); font-size: var(--text-small); line-height: 1.5; }
+.gather-card-mono { margin: 0; padding: 7px 10px; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-primary); font-family: var(--font-mono); font-size: var(--text-small); overflow-wrap: anywhere; }
+.gather-card-row { display: flex; flex-direction: column; gap: 8px; }
+.gather-card-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.gather-card-select { align-self: flex-start; }
+.gather-select-summary { display: flex; align-items: center; gap: 20px; padding: 10px 16px; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); font-size: var(--text-small); }
+.gather-select-summary .btn { margin-left: auto; }
+.gather-summary-new { color: var(--text-secondary); }
+.gather-select-said { margin: 0; min-height: 1.2em; font-size: var(--text-small); color: var(--text-secondary); }
+.gather-select-said.gather-problem, .gather-card .gather-problem { color: var(--danger); }
+.gather-card .gather-muted, .gather-select .gather-muted { color: var(--text-muted); }
 .gather-dates { display: grid; gap: 10px; }
 .gather-dates-field { display: flex; flex-direction: column; gap: 4px; }
 .gather-chip-group { display: inline-flex; gap: 6px; }
