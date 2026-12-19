@@ -323,7 +323,9 @@ SCENARIOS = {
             "Date Taken alone and nothing of the library asked of a candidate; rapid clicks on a mark sent one at a time, "
             "the last press winning; a duplicate said Already in the library and kept anyway; a card saved in another "
             "tab said Imported; a selection kept while a fetch adds more; a bulk Reject longer than the window; the "
-            "arrows stepping over the candidates; a refusal said with the cards as the server holds them; a finished "
+            "arrows stepping over the candidates; a candidate opened large in the library's zoom, never a tab, a "
+            "video's clip playing over its poster and stopped by an arrow or Escape, K deciding nothing under it, F still "
+            "hearting the open photo under its own zoom; a refusal said with the cards as the server holds them; a finished "
             "gathering's cards without pictures, read-only; a decision pressed before leaving goes to its own gathering."),
     "V54": ("views", "The owner reviews a gathering on the phone: Review, an admin's tab, lists the gatherings; one opened "
             "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
