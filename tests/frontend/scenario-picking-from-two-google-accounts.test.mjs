@@ -59,7 +59,6 @@ async function open(t, { added, accounts = [A, B, DRIVE] }) {
     .first("/api/connected", () => (ctx.accounts === null ? answer(503, { success: false, error: "The accounts are not readable now." })
       : { success: true, accounts: ctx.accounts, said: null, can_return: true, no_address: "" }))
     .first(/\/api\/drop$/, () => ({ success: true, links: [] }))
-    .first("/api/gather/sources/count", () => ({ success: true, count: 0 }))
     .first("/api/gather/google/session", (url, body) => {   // the server puts the account's source, waiting, before it answers
       const g = ctx.g.held;
       ctx.g.held = gathering([...g.added.filter((each) => each.account_id !== body.account), picker(body.account, "waiting")]);
