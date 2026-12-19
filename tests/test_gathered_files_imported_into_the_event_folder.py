@@ -22,13 +22,14 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import photo_rows  # noqa: E402
 from test_file_journal import write_outside  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
-from tagpup.files import field_values, holding, names, shares  # noqa: E402
+from tagpup.files import containers, field_values, holding, in_place, names, shares, xmp_packet  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
 from tagpup.store import gather, gather_imports, photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
@@ -312,6 +313,45 @@ class AnImportCutOffIsCarriedOnAtItsName(AGathering):
         again = self.import_now()
         self.assertEqual(1, again.changed, again)
         self.assert_one_file(photo, "IMG_1104.jpg")
+
+
+class AWriteRefusedIsSavedAgainOnceItReads(AGathering):
+    """#5314, as the owner met it: gathering 4's Save wrote 34 of 65, its Pixel motion photos that came through Google
+    Photos (their extension's GUID in lowercase) refused by the reader, each placed in the folder and left approved, "to
+    import again". Once the reader reads them, Save again writes each where it was placed: one file at one name, its
+    row holding its fields, both its extension segments kept whole."""
+
+    def test_a_save_refused_on_its_layout_is_placed_once_and_written_by_the_next_save(self):
+        sent = corpus.of("google_photos_extended", self.sources, None)
+        photo = self.take_in(sent, "PXL_20240714_154208.MP.jpg")
+        self.approve(photo, ["Trips/Harbour"])
+        joined = xmp_packet.joined
+
+        def as_before(named, parts):   # the reader before #5314: a GUID in lowercase named no part
+            if named is not None and named != named.upper():
+                return containers.Refusal(xmp_packet.EXTENSION_NOT_WHOLE)
+            return joined(named, parts)
+        with mock.patch.object(xmp_packet, "joined", side_effect=as_before):
+            refused = self.import_now()
+        self.assertEqual((0, [("candidate %d" % photo, )]), (refused.changed, [each[:1] for each in refused.errors]))
+        target = os.path.join(self.folder, "PXL_20240714_154208.MP.jpg")
+        placed = photos.ensure_row(self.vl.conn, target)
+        self.assertEqual((gather.APPROVED, placed), self.candidate(photo)[:2], "it stays approved, to import again")
+        self.assertEqual(["PXL_20240714_154208.MP.jpg"], self.in_folder())
+
+        again = self.import_now()
+        self.assertEqual((1, []), (again.changed, again.errors), again)
+        self.assertEqual(["PXL_20240714_154208.MP.jpg"], self.in_folder(), "no second copy")
+        self.assertEqual((gather.IMPORTED, placed), self.candidate(photo)[:2])
+        (tags, raw, taken), = self.vl.conn.execute("SELECT tags, raw_metadata, taken FROM photos WHERE id = ?",
+                                                   (placed,)).fetchall()
+        self.assertEqual((["Trips/Harbour"], "2024:07:14 15:42:08", "2024:07:14 15:42:08"),
+                         (json.loads(tags), json.loads(raw).get("EXIF:DateTimeOriginal"), taken))
+        _kind, layout, header = in_place.header_held(target)
+        guids = {header[each.offset + 4 + len(containers.XMP_EXTENSION_HEAD):][:32]
+                 for each in layout.of_kind("xmp-extension")}
+        self.assertEqual((2, 1, True), (len(layout.of_kind("xmp-extension")), len(guids), guids.pop().islower()),
+                         "its extension kept byte for byte, its GUID in lowercase")
 
 
 class AStackKeptAndImported(AGathering):
