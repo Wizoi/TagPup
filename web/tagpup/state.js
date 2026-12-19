@@ -279,6 +279,9 @@ export const state = {
     // listed is that make's}), else null, `linkDays` the days a new link is open (the owner's, kept for the page) and `dropAsks` the reads of the link sent so far (a make counts as one: a read from before it is dropped).
     gatherSelect: { for: 0, step: '', accounts: null, reading: false, account: {}, counts: new Map(), out: new Set(), said: '', poll: null,
         picks: null, window: null, held: '', drop: null, linkDays: 7, dropAsks: 0 },
+    // A gathering's Name step (gathering-name.js): `form` the step drawn on the view with no value ({ lib, parts, busy, typed,
+    // spanReads }), null when none is shown.
+    gatherName: { form: null },
     // A candidate's title and caption row (gather-describe-row.js): `open` the candidate it shows ({ gathering, candidate,
     // name, title, caption } as its card said them, null when closed), `saving` while a save is out, `parts` its elements.
     gatherDescribe: { open: null, saving: false, parts: null },

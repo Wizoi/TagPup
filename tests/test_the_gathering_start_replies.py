@@ -50,13 +50,17 @@ class TheGatherViewsWayInReplies(AGathering):
     def test_the_replies_the_way_in_answers_from(self):
         replies = {}
         window = {"window_start": "2026-12-01T00:00:00Z", "window_end": "2026-12-02T00:00:00Z", "zone": "Europe/London"}
-        made = self.held(replies, "create", "/harbour/api/gather/create", folder=self.held_folder("Harbour Night"),
-                         sources=[], **window)["gathering"]
+        night = self.held_folder("Harbour Night")
+        made = self.held(replies, "create", "/harbour/api/gather/create", folder=night, sources=[], **window)["gathering"]
         again = self.held(replies, "create_open", "/harbour/api/gather/create", 409, folder=self.folder, sources=[],
                           **window)
         self.assertEqual(self.gathering, again["gathering"], "the folder's gathering not finished, by its id")
         self.held(replies, "create_refused", "/harbour/api/gather/create", 400,
                   folder=os.path.join(self.home.root, "not held"), sources=[], **window)
+        there = self.held(replies, "create_folder_there", "/harbour/api/gather/create", 409, folder=os.path.dirname(night),
+                          new_folder="Harbour Night", sources=[], **window)
+        self.assertEqual(os.path.normcase(night), os.path.normcase(there["folder"]),
+                         "a new folder's name a folder holds already: that folder offered, by its path")
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         google = self.connect("google", "g-1", "wren@example.org")
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # the fetches are the fetch tests'; here only the replies

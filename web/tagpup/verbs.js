@@ -61,6 +61,8 @@ const oneFolder = () => {
 };
 /** Keep, Reject and Undo in a gathering: while a candidate (its id negated) is selected (docs/plans/gather-redesign.md, V2). */
 const candidatesSelected = () => (state.library.ids.some(id => isCandidate(id) && isIdSelected(id)) ? ON : ABSENT);
+/** A gathering's chips: none on its Name step, which holds nothing to show yet. */
+const aGatheringMade = () => (state.library.naming ? ABSENT : ON);
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
  * Time shift in a view: the selection's photos, by the cameras the tally lists (Decided 8: the server narrows to the camera
@@ -126,7 +128,7 @@ const ROWS = {
     // A gathering's Show and Set aside chips, and the selection's Keep, Reject and Undo (gathering-decide.js).
     gatherChips: {
         control: gatherChips, kind: 'part',
-        view: ABSENT, gathering: ON, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
+        view: ABSENT, gathering: aGatheringMade, folder: ABSENT, looked: ABSENT, nothing: ABSENT,
     },
     // A gathering's head: its name, counts, dates, Save and menu (gathering-head.js).
     gatherHead: {

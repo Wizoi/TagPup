@@ -292,7 +292,7 @@ export function viewSearch(spec) {
     params.set('view', spec.kind);
     if (spec.kind === 'any_of') params.set('value', unionText(spec.value));
     else if (spec.kind === 'search') params.set('value', searchText(spec.value));
-    else if (!VALUELESS.includes(spec.kind)) params.set('value', spec.value);
+    else if (!VALUELESS.includes(spec.kind) && spec.value !== null) params.set('value', spec.value);   // null: a gathering's Name step
     if (spec.recursive) params.set('recursive', '1');
     if (spec.order && spec.order !== DEFAULT_ORDER) params.set('order', spec.order);
     if (spec.media && spec.media !== DEFAULT_MEDIA) params.set('media', spec.media);
@@ -371,7 +371,7 @@ function searchLabel(value) {
 /** What a view is called, in the header. */
 export function viewLabel(spec) {
     if (spec.kind === 'all') return 'The whole library';
-    if (spec.kind === 'gathering') return 'Gathering';
+    if (spec.kind === 'gathering') return spec.value ? 'Gathering' : 'New gathering';
     if (spec.kind === 'untagged') return UNTAGGED.view;
     if (spec.kind === 'search') return searchLabel(spec.value || {});
     if (spec.kind === 'any_of') {

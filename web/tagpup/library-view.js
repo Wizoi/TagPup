@@ -294,6 +294,10 @@ function beginView(spec, history, scrollTop) {
         lib.invalid = true;
         lib.status = 'error';
         lib.message = spec.error;
+    } else if (spec.naming) {   // a gathering's Name step: nothing to read until it is made (gathering-name.js)
+        lib.naming = true;
+        lib.status = 'naming';
+        lib.message = 'Name the folder above, then select its photos.';
     }
     state.library = lib;
     state.shownSource = null;
@@ -310,7 +314,7 @@ function beginView(spec, history, scrollTop) {
     upper.navigatorFollows();  // the sidebar shows the source, in the tab it belongs to
     openFolderView();          // the grid, empty: 'Opening the view...' until the order is here
     libraryChanged();
-    if (lib.invalid) {
+    if (lib.invalid || lib.naming) {
         clearSyncInfo();
         return;
     }

@@ -50,10 +50,11 @@ function drawHead() {
     const h = state.gatherHead;
     const g = h.shown;
     const open = Boolean(g && g.open);
-    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : '';
+    const naming = Boolean(state.library && state.library.naming);
+    gatherHeadName.textContent = g ? g.folder_name || 'A backfill' : naming ? 'New gathering' : '';
     gatherHeadDates.textContent = g ? datesSaid(g) : '';
     gatherHeadDates.hidden = !g;
-    if (!g) gatherHeadCounts.textContent = h.problem;
+    if (!g) gatherHeadCounts.textContent = naming ? '' : h.problem;
     else {
         gatherHeadCounts.textContent = [`${newOnes(g)} new`, `${count(g, 'approved')} kept`, `${count(g, 'rejected')} rejected`,
             count(g, 'imported') ? `${count(g, 'imported')} saved` : '', g.cancelled_at ? 'Cancelled' : open ? '' : 'Finished']

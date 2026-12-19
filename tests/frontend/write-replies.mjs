@@ -96,7 +96,7 @@ export const WRITE_ROUTES = [
   { route: "a gathering's Change dates (POST /api/gather/dates)", is: at("api/gather/dates", "POST"),
     replies: gather("dates", "dates_refused") },
   { route: "a gathering's Create (POST /api/gather/create)", is: at("api/gather/create", "POST"),
-    replies: start("create", "create_open", "create_refused") },
+    replies: start("create", "create_open", "create_refused", "create_folder_there") },
   { route: "a source added (POST /api/gather/sources/add)", is: at("api/gather/sources/add", "POST"),
     replies: start("add_onedrive_dates", "add_onedrive_folder") },
   { route: "a Google Picker session (POST /api/gather/google/session)", is: at("api/gather/google/session", "POST"),

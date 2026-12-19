@@ -372,6 +372,11 @@ SCENARIOS = {
             "the last press winning and none lost, a pair's other frame decided elsewhere meanwhile shown as the "
             "server holds it, then switches library mid-overlay and nothing of A lands on B; and gives a candidate "
             "a title and caption from its card's pencil, Close letting an unsaved edit go."),
+    "V63": ("views", "The owner names a new gathering's folder on its Name step on the TagPup page: a new folder made by its "
+            "first Save, a folder the library has with its days from its photos, or a backfill; Next pressed fast makes "
+            "one gathering, opened in the step's place; a folder with a gathering not finished opens that one, a folder "
+            "standing at the new one's name is offered; the library's folders unread said, a path typed still taken; a "
+            "reply after the step was left draws nothing, and a library switched mid-step is another page."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -782,6 +787,7 @@ _SCENARIO_FILES = {
     "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
     "V61": "scenario-selecting-sources-for-a-gathering",
     "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
+    "V63": "scenario-naming-a-gathering-and-saving-a-backfill",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
