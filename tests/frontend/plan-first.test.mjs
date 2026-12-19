@@ -290,6 +290,32 @@ test("as a hook: refused with exit 2 from a session past 250k; a transcript that
   assert.equal(run(42).status, 0);
 });
 
+test("a launch from a subagent is judged by its own transcript, not the main session's (#5348)", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-subagent-"));
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  const main = transcript(dir, 312000);                       // the main session is past the limit
+  const subs = path.join(dir, path.basename(main, ".jsonl"), "subagents");
+  mkdirSync(subs, { recursive: true });
+  const own = (id, context, before = []) => writeFileSync(path.join(subs, `agent-${id}.jsonl`),
+    [...before, call(1000, true), call(context, true)].join("\n") + "\n");
+  const run = (agentId) => spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ tool_name: "Agent", cwd: dir, transcript_path: main, agent_id: agentId,
+                            tool_input: { subagent_type: "tagpup-worker", prompt: ONE } }), encoding: "utf8", env,
+  });
+  own("small1", 90000);
+  assert.equal(run("small1").status, 0, "an orchestrator with a small context launches");
+  own("big1", 300000);
+  const refused = run("big1");
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /300k tokens of context, over 250k.*Checkpoint its state file and stop.*relaunches/s);
+  assert.doesNotMatch(refused.stderr, /\/clear/);
+  own("comp1", 40000, [BOUNDARY, SUMMARY]);
+  assert.match(run("comp1").stderr, /has compacted its context.*Checkpoint its state file/s);
+  assert.equal(run("nofile").status, 0, "a subagent transcript that is missing allows");
+  assert.equal(run(undefined).status, 2, "a launch from the main session is still judged by its own");
+});
+
 test("a plan is read at HEAD of the first root holding it; a git that cannot run allows", () => {
   const shown = [];
   const show = (root, rel) => {

@@ -22,7 +22,9 @@
  * context (DECISIONS 2026-12-18, the retro's action 1; #5058: 17 compactions of main sessions in a week, and a worker
  * briefed from a compacted context): read from the payload's `transcript_path` by context-budget.mjs's reader (usage
  * only, never message text). A session whose transcript records a compaction is refused the same way, whatever its
- * last call carried (context-budget.mjs's `compacted`). A transcript that is missing or cannot be read allows.
+ * last call carried (context-budget.mjs's `compacted`). A transcript that is missing or cannot be read allows. A
+ * launch from a subagent (the payload carries `agent_id`: an orchestrator) is judged by that subagent's own transcript,
+ * not the main session's, and told to checkpoint and stop rather than /clear (#5348).
  *
  * And a worker brief citing a plan is refused unless the plan cites the owner's decision for the unit the brief names
  * (DECISIONS 2026-12-18, the retro's action 2; #5059: the Takeout reader was built as a unit of an approved plan, with
@@ -38,7 +40,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { compacted as recordsCompaction, lastContext } from "./context-budget.mjs";
+import { compacted as recordsCompaction, lastContext, subagentTranscript } from "./context-budget.mjs";
 
 export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
 const CHARTER = /tagpup-owner-([a-z]+)/gi;
@@ -184,10 +186,13 @@ export function workItems(prompt) {
  * `context` is the context of the session's last call (null when unknown), `compacted` whether the session has
  * compacted, `readPlan(rel)` a cited plan's text or null when it cannot be read.
  */
-export function reasonToBlock(agentType, prompt, exists, { context = null, compacted = false, readPlan = () => null } = {}) {
+export function reasonToBlock(agentType, prompt, exists, { context = null, compacted = false, readPlan = () => null, subagent = false } = {}) {
   if (!WORKERS.has(agentType)) return null;
-  const handOver = "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff memory; the " +
-    "owner clears (/clear), and the next session launches the worker.";
+  const handOver = subagent
+    ? "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Checkpoint its state file and stop; the " +
+      "main session relaunches it."
+    : "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff memory; the " +
+      "owner clears (/clear), and the next session launches the worker.";
   if (typeof context === "number" && context > LAUNCH_LIMIT) {
     return `This session's last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
       `${LAUNCH_LIMIT / 1000}k ${handOver}`;
@@ -231,11 +236,11 @@ function undecided(prompt, plans, readPlan) {
  * The session's state in the transcript at `file`: `context`, its last call's (null when it cannot be read), and
  * `compacted`, whether it records a compaction (false when it cannot be read).
  */
-export function sessionState(file) {
+export function sessionState(file, sidechain = false) {
   const state = { context: null, compacted: false };
   if (typeof file !== "string" || !file) return state;
   try {
-    state.context = lastContext(file);
+    state.context = lastContext(file, sidechain);
   } catch {
     // unread: says nothing
   }
@@ -285,9 +290,11 @@ function main() {
   try {
     const input = payload?.tool_input || {};
     const plans = plansAtHead([process.env.CLAUDE_PROJECT_DIR, payload.cwd]);
-    const { context, compacted } = sessionState(payload.transcript_path);
+    const subagent = Boolean(payload.agent_id);
+    const file = subagent ? subagentTranscript(payload.transcript_path, payload.agent_id) : payload.transcript_path;
+    const { context, compacted } = sessionState(file, subagent);
     const reason = reasonToBlock(input.subagent_type, input.prompt, plans.exists,
-                                 { context, compacted, readPlan: plans.read });
+                                 { context, compacted, readPlan: plans.read, subagent });
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);
