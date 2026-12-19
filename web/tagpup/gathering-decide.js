@@ -56,21 +56,23 @@ function readUnmoved(lib) {
     return Promise.all(asking);
 }
 
-/** The view's ids and the cards on screen read again: what the server holds now, the selection kept. */
-function reread() {
+/** The view's ids, the cards on screen and the head read again: what the server holds now, the selection kept. Resolved
+ * once all three are (the head's press waits for it: gathering-head.js). */
+export function reread() {
     const lib = state.library;
     if (!lib || lib.kind !== 'gathering') return Promise.resolve();
     return loadLibraryIds(lib, true).then(() => {
         if (lib !== state.library) return null;
         upper.renderThumbnails();
         upper.updateSelectedThumbnailsCount();
-        return refreshHeldCards().then(() => readUnmoved(lib));
+        return Promise.all([upper.showGathering(), refreshHeldCards().then(() => readUnmoved(lib))]);
     }).then(drawn);
 }
 
 const said = (text, { problem } = {}) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
 
-const HOOKS = Object.freeze({ said, drawn, reread, shown });
+/** What the gatherings' one sender asks of this page (common/gather-decide.js): the head's Keep all undecided too. */
+export const DECIDE_HOOKS = Object.freeze({ said, drawn, reread, shown });
 
 /** The status a candidate's card shows now: the one pressed and not answered, else the server's. */
 export const wantedOf = (photo) => state.gatherDecide.wanted.get(photo.candidate);
@@ -84,7 +86,7 @@ export function decideSelected(status) {
     if (!candidates.length) return false;
     // What was selected stays so when the ids are read again with more candidates in them (Select all is by the view).
     pinIdSelection(selected);
-    decideCandidates(state.gatherDecide, candidates.map(id => -id), status, HOOKS);
+    decideCandidates(state.gatherDecide, candidates.map(id => -id), status, DECIDE_HOOKS);
     return true;
 }
 
@@ -92,7 +94,7 @@ export function decideSelected(status) {
 export function decideByMark(photo) {
     if (!state.gatherDecide.id) return;
     const next = NEXT[wantedOf(photo) || photo.status];
-    if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, HOOKS);   // an imported card is settled
+    if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, DECIDE_HOOKS);   // an imported card is settled
 }
 
 /** K, X or U: the row's verb, while it is offered. Whether the key was one of them. */

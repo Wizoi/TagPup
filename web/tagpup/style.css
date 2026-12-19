@@ -1746,6 +1746,14 @@ button.detail-value.clickable {
 }
 .gather-decide-row { display: inline-flex; gap: 6px; }
 .gather-chips { display: flex; flex-wrap: wrap; gap: 16px; padding: 6px 0 2px; }
+/* A gathering's head (gathering-head.js): its name, counts and dates chip, Save and its menu on the right. */
+.gather-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 0 2px; }
+.gather-head-name { font-size: 1.1rem; font-weight: 600; }
+.gather-head-counts { color: var(--text-secondary); font-size: 0.85rem; }
+.gather-head-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.gather-menu-danger { color: var(--danger); }
+.gather-dates { display: grid; gap: 10px; }
+.gather-dates-field { display: flex; flex-direction: column; gap: 4px; }
 .gather-chip-group { display: inline-flex; gap: 6px; }
 .gather-chip {
     padding: 3px 12px;

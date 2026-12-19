@@ -18,6 +18,8 @@ test("every reply a route's fixture holds is one the route makes", () => {
     "a gathering's decision": ["/library/api/gather/decide", "POST"], "a gathering's review": ["/library/api/gather/describe", "POST"],
     "a gathering's import": ["/library/api/gather/import", "POST"], "a gathering's Fetch again": ["/library/api/gather/fetch", "POST"],
     "a gathering's Finish": ["/library/api/gather/finish", "POST"],
+    "a gathering's Cancel": ["/library/api/gather/cancel", "POST"],
+    "a gathering's Change dates": ["/library/api/gather/dates", "POST"],
     "a gathering's Choose the folder": ["/library/api/gather/folder", "POST"],
     "a gathering's Create": ["/library/api/gather/create", "POST"], "a source added": ["/library/api/gather/sources/add", "POST"],
     "a Google Picker session": ["/library/api/gather/google/session", "POST"], "a drop link made": ["/library/api/drop/make", "POST"],

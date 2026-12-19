@@ -39,6 +39,18 @@ export const gatherDecideRow = document.getElementById('gather-decide-row');
 export const gatherChips = document.getElementById('gather-chips');
 export const gatherShowChips = document.getElementById('gather-show-chips');
 export const gatherAsideChips = document.getElementById('gather-aside-chips');
+// A gathering's head (gathering-head.js): its name, counts and dates, Save and the menu.
+export const gatherHead = document.getElementById('gather-head');
+export const gatherHeadName = document.getElementById('gather-head-name');
+export const gatherHeadCounts = document.getElementById('gather-head-counts');
+export const gatherHeadDates = document.getElementById('gather-head-dates');
+export const btnGatherSave = document.getElementById('btn-gather-save');
+export const btnGatherMenu = document.getElementById('btn-gather-menu');
+export const gatherMenu = document.getElementById('gather-menu');
+export const btnGatherKeepAll = document.getElementById('btn-gather-keep-all');
+export const btnGatherDates = document.getElementById('btn-gather-dates');
+export const btnGatherFinish = document.getElementById('btn-gather-finish');
+export const btnGatherCancel = document.getElementById('btn-gather-cancel');
 // The photo panel's way back to the grid of a library view (view-left.js, #780)
 export const btnPhotoBack = document.getElementById('btn-photo-back');
 export const selectedThumbnailsCount = document.getElementById('selected-thumbnails-count');

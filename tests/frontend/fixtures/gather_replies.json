@@ -1,4 +1,57 @@
 {
+ "cancel": {
+  "reply": {
+   "bytes": 0,
+   "changed": 0,
+   "fetching": false,
+   "files": 0,
+   "link_closed": 0,
+   "success": true,
+   "uploads": 0
+  },
+  "status": 200
+ },
+ "cancel_ended": {
+  "reply": {
+   "bytes": 0,
+   "ended": "finished",
+   "error": "This gathering is finished already.",
+   "files": 0,
+   "success": false
+  },
+  "status": 409
+ },
+ "dates": {
+  "reply": {
+   "changed": 0,
+   "gathering": {
+    "cancelled_at": null,
+    "counts": null,
+    "created_at": null,
+    "finished_at": null,
+    "folder": null,
+    "folder_name": null,
+    "id": null,
+    "open": null,
+    "planned": null,
+    "sources": null,
+    "window_end": null,
+    "window_start": null,
+    "zone": null
+   },
+   "inside": 3,
+   "outside": 0,
+   "success": true
+  },
+  "status": 200
+ },
+ "dates_refused": {
+  "reply": {
+   "error": "A gathering's window is two times, its start before its end.",
+   "success": false
+  },
+  "status": 400
+ },
  "decide": {
   "reply": {
    "changed": 2,
