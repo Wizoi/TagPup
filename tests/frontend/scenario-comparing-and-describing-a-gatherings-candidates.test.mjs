@@ -13,6 +13,7 @@
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { click, closeAllApps, answer, testClock } from "./harness.mjs";
 import { loadViewPage, cardOf, pageErrors } from "./view-page.mjs";
 
@@ -28,7 +29,7 @@ const SENDERS = ["Wren Halloway", "Rowan Ashdown", "Hazel Gantry"];
 function gathering(candidates = 6) {
   const held = new Map();
   for (let n = 1; n <= candidates; n++) {
-    held.set(n, { status: n === 3 ? "rejected" : "pending", title: "", caption: "", tags: n === 1 ? ["Events/Harbour Day"] : [], stack: null });
+    held.set(n, { status: n === 3 ? "rejected" : "pending", title: "", caption: "", tags: n === 1 ? ["Events/Harbour Day"] : [], stack: null, copying: false });
   }
   return { held, described: [], decided: [], hold: false, waiting: [] };
 }
@@ -40,7 +41,7 @@ const candidateCard = (g, n) => {
   return {
     id: -n, candidate: n, name: `PXL_${n}.jpg`, path: "", taken: `2026:06:14 10:00:${String(n * 2).padStart(2, "0")}`,
     thumb: `/api/gather/picture?candidate=${n}&view=thumb`, media: "photo", title: c.title, caption: c.caption,
-    describable: ["pending", "approved"].includes(c.status), status: c.status, source: n % 2 ? "google_picker" : "drop", contributor: SENDERS[n % 3], size: 1000000 * (7 - n),
+    describable: ["pending", "approved"].includes(c.status) && !c.copying, status: c.status, source: n % 2 ? "google_picker" : "drop", contributor: SENDERS[n % 3], size: 1000000 * (7 - n),
     width: 4032, height: 3024, stack: c.stack, out_of_window: false, duplicate_of_photo_id: c.status === "duplicate" ? 11 : null, late: false, in_folder: false,
   };
 };
@@ -219,6 +220,44 @@ describe("comparing and describing a gathering's candidates", () => {
     click(ctx.window, ctx.button("Close"));
     await ctx.settle(20);
     assert.equal(leaving(), false);
+  });
+
+  test("the pencil follows the card's describable, not its status: an approved candidate the import is copying has none", async (t) => {
+    const g = gathering();
+    g.held.get(2).status = "approved";
+    g.held.get(4).status = "approved";
+    g.held.get(4).copying = true;      // Save to the folder pressed, the import copying it: approved, not describable
+    const ctx = await open(t, g);
+    assert.ok(ctx.pencil(1) && ctx.pencil(2), "pending and approved, not copied: offered");
+    assert.equal(ctx.pencil(4), null, "approved and being copied: the server would refuse it, so no pencil");
+    assert.equal(ctx.pencil(3), null, "rejected: none");
+  });
+
+  test("the describe row sits in the sticky foot of the scroller and opening it does not scroll the grid", async (t) => {
+    const ctx = await open(t, gathering(30));
+    click(ctx.window, ctx.pencil(1));      // the row is built at its first press
+    await ctx.settle(20);
+    const scroller = ctx.row().parentElement;
+    const css = fs.readFileSync(new URL("../../web/tagpup/style.css", import.meta.url), "utf8");
+    const rule = css.match(/\.gather-describe-row\s*\{[^}]*\}/)[0];
+    assert.match(rule, /position:\s*sticky/);
+    assert.match(rule, /bottom:\s*0/);
+    scroller.scrollTop = 40;
+    let scrolled = 0;
+    ctx.window.Element.prototype.scrollIntoView = () => { scrolled++; };
+    const focused = [];
+    const focus = ctx.title().focus.bind(ctx.title());
+    ctx.title().focus = (options) => { focused.push(options); focus(options); };
+    click(ctx.window, ctx.pencil(1));      // the same pencil again
+    await ctx.settle(20);
+    ctx.title().value = "";
+    click(ctx.window, ctx.button("Close"));
+    await ctx.settle(20);
+    click(ctx.window, ctx.pencil(2));      // another card's
+    await ctx.settle(20);
+    assert.deepEqual(focused.map((o) => o && o.preventScroll), [true, true], "every focus leaves the scroll alone");
+    assert.equal(scrolled, 0);
+    assert.equal(scroller.scrollTop, 40);
   });
 
   test("K leaves a library duplicate of the pair alone; a Near match mark whose stack is settled says so", async (t) => {
