@@ -741,7 +741,9 @@ class TheReviewPageReadsTheseReplies(AGathering):
         finished["bytes"] = 0   # the JPEG encoder's bytes, not the shape: the page test reads its own
         held("decide_finished", "decide", 400, id=self.gathering, candidates=[third], status="pending")
         held("cancel_ended", "cancel", 409, id=self.gathering)   # ended already (another tab): said with how
-        found["cancel"] = found["finish"]   # a cancel answers what it changed as finish does (gatherings.end)
+        pier = self.post("create", folder=self.held_folder("Pier Night"), window_start="2026-11-22T00:00:00Z",
+                         window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        held("cancel", "cancel", id=pier)   # an open gathering cancelled, as POST /api/gather/cancel answers it
         text = json.dumps(found, indent=1, sort_keys=True) + "\n"
         page_fixtures.hold_to(self, page_fixtures.path_of("gather_replies.json"), text,
                               "tests.test_a_gathering_fetched_reviewed_and_imported", "the Gather view")

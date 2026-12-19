@@ -2,9 +2,9 @@
  "cancel": {
   "reply": {
    "bytes": 0,
-   "changed": 2,
+   "changed": 0,
    "fetching": false,
-   "files": 2,
+   "files": 0,
    "link_closed": 0,
    "success": true,
    "uploads": 0
