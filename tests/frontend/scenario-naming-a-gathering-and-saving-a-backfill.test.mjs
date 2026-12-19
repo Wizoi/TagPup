@@ -104,6 +104,24 @@ describe("naming a new gathering's folder", () => {
     assert.equal(ctx.field("To").value, "2026-11-09");
   });
 
+  test("a create never answered: a folder's press again opens it; a backfill's says a second may be made", async (t) => {
+    const ctx = await naming(t);
+    ctx.type("Folder name", "2026-12-13 Winter Concert", "input");
+    ctx.type("Inside", "D:\\Pictures\\2026");
+    ctx.type("From", "2026-12-13", "input");
+    ctx.type("To", "2026-12-14", "input");
+    ctx.server.first("/api/gather/create", () => Promise.reject(new TypeError("Failed to fetch")));
+    click(ctx.window, ctx.next());
+    await ctx.settle(60);
+    assert.match(ctx.said(), /may be made\. Press again: a folder's gathering is opened, never made twice\./);
+    ctx.type("The folder", "backfill");
+    ctx.server.first("/api/gather/create", () => Promise.reject(new TypeError("Failed to fetch")));
+    click(ctx.window, ctx.next());
+    await ctx.settle(60);
+    assert.doesNotMatch(ctx.said(), /never made twice/, "a backfill has no folder to be made once by");
+    assert.match(ctx.said(), /may be made\. Look in the list of gatherings before pressing again: a second backfill would be made\./);
+  });
+
   test("switching library mid-step: a reply after the step was left draws nothing; B's step is B's own", async (t) => {
     const a = await naming(t);
     a.type("The folder", "backfill");

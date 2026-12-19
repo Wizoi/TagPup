@@ -10,7 +10,7 @@
  * many arrive, a planned one too: a folder (or a new folder) with a gathering not finished is answered 409 `gathering`, and
  * that one opens. A new folder whose name a folder holds already is answered 409 `folder`, its path: the step offers Gather
  * into that folder. An update's 503 is waited out by api.js; a request the page never heard back from may have made the
- * gathering, said so: pressed again, a folder's opens. A reply after the step was left (another view, another library: another
+ * gathering, said so: pressed again, a folder's opens, a backfill's would be a second. A reply after the step was left (another view, another library: another
  * page) is dropped. The step of a gathering made, pressed on the strip, says what it was named with.
  */
 import { api, failureSaid } from './common/api.js';
@@ -78,15 +78,17 @@ function asked(form) {
         ...(how.value === 'new' ? { new_folder: name.value.trim() } : {}) } };
 }
 
-/** A 409's offer: a gathering not finished of that folder opened; a folder standing at the new one's name offered. */
-function refusedCreate(form, err) {
+/** A 409's offer: a gathering not finished of that folder opened; a folder standing at the new one's name offered. A request
+ * never answered may have made it: pressed again, a folder's (`body.folder`) is opened, a backfill's would be a second. */
+function refusedCreate(form, err, body) {
     const extra = err.extra || {};
     if (extra.gathering) {
         openMade(extra.gathering);
         return;
     }
     if (!extra.folder) {
-        say(form, failureSaid(err, 'The server did not answer: the gathering may be made. Press again: a folder\'s gathering is opened, never made twice.'), true);
+        say(form, failureSaid(err, body.folder ? 'The server did not answer: the gathering may be made. Press again: a folder\'s gathering is opened, never made twice.'
+            : 'The server did not answer: the gathering may be made. Look in the list of gatherings before pressing again: a second backfill would be made.'), true);
         return;
     }
     const into = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Gather into that folder', attrs: { type: 'button' } });
@@ -113,7 +115,7 @@ function create(form) {
     post('/api/gather/create', body).then(({ gathering }) => {
         if (shown(form)) openMade(gathering.id);
     }, (err) => {
-        if (shown(form)) refusedCreate(form, err);
+        if (shown(form)) refusedCreate(form, err, body);
     }).finally(() => {
         form.busy = false;
         if (shown(form)) form.parts.next.disabled = false;
