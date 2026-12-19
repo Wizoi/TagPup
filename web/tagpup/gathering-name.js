@@ -190,8 +190,9 @@ function nameFolder(form, folder) {
         else drawForm(form, folder);
     }, (err) => {
         if (!shown(form)) return;
-        drawForm(form, folder);
-        say(form, failureSaid(err, 'Could not read whether this folder has a gathering: Next opens it if it has one.'), true);
+        drawForm(form, folder);   // its days' read says on the status line: this stays beside it
+        gatherName.append(buildElement('p', { className: 'gather-muted gather-problem',
+            text: failureSaid(err, 'Could not read whether this folder has a gathering: Next opens it if it has one.') }));
     });
 }
 

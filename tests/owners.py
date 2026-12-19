@@ -379,6 +379,12 @@ SCENARIOS = {
             "reply after the step was left draws nothing, and a library switched mid-step is another page; a backfill "
             "saved into its suggested folders, two Saves into one new folder sending one and the folder taken "
             "elsewhere offered to save into; Choose the folder after a Save found it gone."),
+    "V64": ("views", "The owner follows Gather photos for this folder and the rail's Gather on the TagPup page: the folder's "
+            "Name step a step of history, its gathering not finished opened in its place, else the folder chosen with its "
+            "days, its gatherings unreadable said; the rail's Gather the Name step with the gatherings not finished, a "
+            "backfill too; a library switched on the folder's step takes none of it, another library holding the folder "
+            "answers its own; the workbench's old Gather addresses go to the same place; the phone says the step is the "
+            "TagPup page's."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -790,6 +796,7 @@ _SCENARIO_FILES = {
     "V61": "scenario-selecting-sources-for-a-gathering",
     "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
     "V63": "scenario-naming-a-gathering-and-saving-a-backfill",
+    "V64": "scenario-gathering-from-a-folder-and-the-rail",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
