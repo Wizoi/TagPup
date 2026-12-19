@@ -17,7 +17,8 @@
   "untagged",
   "day",
   "any_of",
-  "search"
+  "search",
+  "gathering"
  ],
  "member_kinds": [
   "all",

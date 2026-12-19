@@ -73,10 +73,10 @@ function openSearch() {
     return lib && !lib.invalid && lib.kind === 'search' ? lib : null;
 }
 
-/** The sidebar's selection a search may look within: the source of the view open, when the navigator's rows are it. */
+/** The sidebar's selection a search may look within: the source of the view open, when the navigator's rows are it (a gathering's never is). */
 function withinSource() {
     const lib = state.library;
-    if (!lib || lib.invalid || lib.kind === 'search' || lib.kind === 'all') return null;
+    if (!lib || lib.invalid || lib.kind === 'search' || lib.kind === 'all' || lib.kind === 'gathering') return null;
     return state.nav.followed;
 }
 
