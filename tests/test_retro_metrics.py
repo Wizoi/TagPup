@@ -96,8 +96,9 @@ def at_noon(day):
 
 
 def build_transcripts(folder):
-    def record(kind, model, out, msg_id, day=IN_THE_WINDOW, sidechain=False, **usage):
+    def record(kind, model, out, msg_id, day=IN_THE_WINDOW, sidechain=False, entrypoint="claude-vscode", **usage):
         return {"type": kind, "timestamp": at_noon(day), "sessionId": "s-1", "isSidechain": sidechain,
+                "entrypoint": entrypoint,
                 "message": {"id": msg_id, "model": model, "role": kind,
                             "content": [{"type": "text", "text": CANARY},
                                         {"type": "tool_use", "input": {"file_path": CANARY}}],
@@ -111,6 +112,7 @@ def build_transcripts(folder):
     files = [("s-1.jsonl", main)]
     for agent, kind, branch, stopped, calls in SUBAGENTS:
         records = [record("assistant", "fable-test-1", 2, "%s-%d" % (agent, n), sidechain=True, input_tokens=1,
+                          entrypoint=CANARY if agent == "a4" else "claude-vscode",
                           cache_creation_input_tokens=0, cache_read_input_tokens=0) for n in range(calls)]
         if agent == "a1":
             records.append(compaction("manual", 90000))
@@ -295,9 +297,20 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
 
     def test_main_sessions_and_their_compactions(self):
         a = self.report["usage"]["agents"]
-        self.assertEqual({"s-1": {"calls": 1, "average_context": 1110, "max_context": 1110, "compactions": 1,
+        self.assertEqual({"s-1": {"app": "claude-vscode", "calls": 1, "average_context": 1110, "max_context": 1110, "compactions": 1,
                                   "compactions_auto": 1, "tokens_before_compaction": [170000]}}, a["main_sessions"])
         self.assertEqual((1110, 1), (a["main_average_context"], a["subagent_compactions"]))
+
+    def test_tokens_by_the_app_that_ran_the_session(self):
+        # Retro 2026-12-18: the owner asked how the desktop app's Code sessions went against the VS Code chat's.
+        a = self.report["usage"]["agents"]
+        self.assertEqual(["claude-vscode"], list(a["by_app"]), "a subagent counts under its session's app")
+        app = a["by_app"]["claude-vscode"]
+        self.assertEqual((1, 1, 10), (app["main_sessions"], app["main"]["calls"], app["subagents"]["runs"]))
+        records, _ = retro_metrics.transcript_facts(self.transcripts)
+        self.assertEqual({"claude-vscode", "other"}, {r["entrypoint"] for r in records}, "an odd name is masked")
+        with open(self.out, encoding="utf-8") as handle:
+            self.assertIn("### BY APP", handle.read())
 
     def test_workers(self):
         self.assertEqual({"count": 1, "median": 3, "p90": 3, "max": 3, "over_budget": 0, "removed": 0, "old_median": 3,

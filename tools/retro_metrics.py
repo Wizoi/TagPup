@@ -11,8 +11,8 @@ The default window is the last 14 days, the default revision HEAD. Every number 
 how it was counted; nothing is recalled (docs/RETRO.md, phase 2: the data file). Days are the machine's local
 dates, of the commit date (git) and of the record's timestamp (transcripts).
 
-The transcripts hold real names. Of each record only the usage numbers, the model, the timestamp, the session id and
-the sidechain flag are taken, of a compaction its trigger and token count, and of a subagent's meta file its agent type,
+The transcripts hold real names. Of each record only the usage numbers, the model, the timestamp, the session id, the
+sidechain flag and the app that ran it (`entrypoint`, a short lowercase name or masked) are taken, of a compaction its trigger and token count, and of a subagent's meta file its agent type,
 its worktree branch (a `worktree-agent-<hex>` name, any other is masked) and whether the owner stopped it
 (`transcript_facts`); no message text, tool input or output, brief or description is kept, printed or written, with
 one exception: of the result of a subagent's own `git commit` call (a Bash call whose command holds `git commit`) the
@@ -374,6 +374,15 @@ def local_day(timestamp):
     return moment(timestamp).date().isoformat()
 
 
+def entrypoint_of(record):
+    """The app that ran the session, as the harness names it (`claude-desktop`, `claude-vscode`, `cli`): a short
+    lowercase name, any other value masked as `other`, none `unknown`."""
+    name = record.get("entrypoint")
+    if not name:
+        return "unknown"
+    return name if isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) else "other"
+
+
 def transcript_facts(folder):
     """(messages, compactions). One message per assistant message (its repeated content-block records folded, the
     largest output kept): {model, day, at (epoch seconds), session, agent_file, sidechain, tokens..., cache_1h,
@@ -408,6 +417,7 @@ def transcript_facts(folder):
                             at=int(moment(record["timestamp"]).timestamp()),
                             session=str(record.get("sessionId")), agent_file=os.path.basename(path) if below else None,
                             sidechain=bool(record.get("isSidechain")) or below,
+                            entrypoint=entrypoint_of(record),
                             cache_1h=int(cache.get("ephemeral_1h_input_tokens") or 0))
                 kept.update({k: int(usage.get(k) or 0) for k in TOKENS})
                 key = message.get("id") or record.get("requestId") or (path, number)
@@ -609,11 +619,22 @@ def agents_section(records, compactions, repo, rev):
     if loose:
         per_state[NO_BRANCH] = dict(tally(loose), branches=0)
     main =[r for r in records if r["agent_type"] == MAIN]
+    # A session's app is its main records' most common entrypoint; its subagents are counted under it.
+    app_of = {}
+    for s in {r["session"] for r in main}:
+        names = [r["entrypoint"] for r in main if r["session"] == s]
+        app_of[s] = max(sorted(set(names)), key=names.count)
+    by_app = {}
+    for app in sorted(set(app_of.values()) | {r["entrypoint"] for r in records if r["session"] not in app_of}):
+        mine = [r for r in records if app_of.get(r["session"], r["entrypoint"]) == app]
+        by_app[app] = dict(tally(mine), main_sessions=sum(1 for v in app_of.values() if v == app),
+                           main=tally([r for r in mine if r["agent_type"] == MAIN]),
+                           subagents=tally([r for r in mine if r["agent_type"] != MAIN]))
     sessions = {}
     for s in sorted({r["session"] for r in main}):
         context = [sum(r[k] for k in TOKENS) - r["output_tokens"] for r in main if r["session"] == s]
         mine = [c for c in compactions if c["main"] and c["session"] == s]
-        sessions[s[:8]] = {"calls": len(context), "average_context": round(sum(context) / len(context)),
+        sessions[s[:8]] = {"app": app_of[s], "calls": len(context), "average_context": round(sum(context) / len(context)),
                            "max_context": max(context), "compactions": len(mine),
                            "compactions_auto": sum(1 for c in mine if c["trigger"] == "auto"),
                            "tokens_before_compaction": [c["pre_tokens"] for c in mine]}
@@ -626,6 +647,7 @@ def agents_section(records, compactions, repo, rev):
         "stopped_by_the_owner": tally([r for r in records if r["stopped"]]),
         "worker_restarts": restarts,
         "main_sessions": sessions,
+        "by_app": by_app,
         "main_average_context": round(sum(contexts) / len(contexts)) if contexts else 0,
         "subagent_compactions": sum(1 for c in compactions if not c["main"]),
     }
@@ -897,10 +919,18 @@ def agents_markdown(a, split, other_merges):
                "transcripts); average context per call %d tokens (input, cache write and cache read). Compactions are the "
                "`compact_boundary` records (`compactMetadata.trigger`, `preTokens`); subagent compactions: %d.\n\n"
                % (len(a["main_sessions"]), a["main_average_context"], a["subagent_compactions"]))
-    out.append(table(["session", "calls", "average context", "max context", "compactions", "of them auto",
+    out.append(table(["session", "app", "calls", "average context", "max context", "compactions", "of them auto",
                       "tokens before each"],
-                     [[s, v["calls"], v["average_context"], v["max_context"], v["compactions"], v["compactions_auto"],
-                       ", ".join(str(n) for n in v["tokens_before_compaction"])] for s, v in a["main_sessions"].items()]))
+                     [[s, v["app"], v["calls"], v["average_context"], v["max_context"], v["compactions"],
+                       v["compactions_auto"], ", ".join(str(n) for n in v["tokens_before_compaction"])]
+                      for s, v in a["main_sessions"].items()]))
+    out.append("\n### BY APP\n\nThe app that ran each main session: its records' `entrypoint` (`claude-desktop` the "
+               "desktop app's Code tab, `claude-vscode` the VS Code extension, `cli` the terminal); a session's "
+               "subagents are counted under its app.\n\n"
+               + table(["app", "main sessions", "main calls", "main tokens", "subagent runs", "subagent tokens",
+                        "all tokens", "cost USD"],
+                       [[app, v["main_sessions"], v["main"]["calls"], v["main"]["tokens"], v["subagents"]["runs"],
+                         v["subagents"]["tokens"], v["tokens"], money(v)] for app, v in a["by_app"].items()]))
     return "".join(out)
 
 
