@@ -319,9 +319,9 @@ def point_at(conn, gathering_id, folder, at):
 
 
 def redate(conn, gathering_id, window_start, window_end, zone, at):
-    """The gathering `gathering_id`, not finished, now of the window `window_start`..`window_end` set in `zone`: the one
+    """The gathering `gathering_id`, not ended (OPEN: finished or cancelled both set finished_at), now of the window `window_start`..`window_end` set in `zone`: the one
     write of a gathering's window after it is made (gatherings.redate). No candidate is written: whether one is out of
-    the window is read against it as it is now (_OUT_OF_WINDOW). 1 when it changed, else 0 (a finished one, none, or
+    the window is read against it as it is now (_OUT_OF_WINDOW). 1 when it changed, else 0 (an ended one, none, or
     those dates already)."""
     return conn.execute("UPDATE gatherings SET window_start = ?, window_end = ?, zone = ?, updated_at = ? WHERE id = ? AND "
                         + OPEN + " AND (window_start != ? OR window_end != ? OR zone != ?)",

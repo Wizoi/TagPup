@@ -241,6 +241,12 @@ class ARedateRefused(Redating):
         self.assertEqual(gatherings.FINISHED, refused["error"])
         self.assertEqual(LONDON_DAY, self.window())
 
+    def test_a_cancelled_gathering_is_refused_as_cancelled_and_keeps_its_dates(self):
+        self.post("cancel", id=self.gathering)
+        refused = self.redate(DECEMBER, 400)
+        self.assertEqual(gatherings.CANCELLED, refused["error"])
+        self.assertEqual(LONDON_DAY, self.window())
+
     def test_dates_out_of_order_a_zone_unknown_or_another_gathering_change_nothing(self):
         self.assertEqual(gatherings.NO_WINDOW, self.redate((DECEMBER[1], DECEMBER[0], DECEMBER[2]), 400)["error"])
         self.assertEqual(gatherings.NO_WINDOW, self.redate(("4 December", DECEMBER[1], DECEMBER[2]), 400)["error"])

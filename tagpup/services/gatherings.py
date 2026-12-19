@@ -203,7 +203,7 @@ def redate(library, data_folder, gathering_id, window_start, window_end, zone):
     and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
     dates already), "gathering": its shown dict, "inside", "outside": how many of its candidates are taken inside and
     outside the dates now, counted in that write (gather.window_counts)}. NotFound for none or another library's;
-    Refused for a finished one."""
+    Refused for an ended one, said as finished or cancelled (open_row)."""
     _window_checked(window_start, window_end, zone)
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
