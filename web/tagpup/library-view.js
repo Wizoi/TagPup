@@ -27,6 +27,7 @@ import {
 } from './elements.js';
 import { setStatus } from './status.js';
 import { heldSaid, paintVerbs, standing } from './verbs.js';
+import { clearTally } from './tally.js';
 import { hasUnsavedEdits, leavePhotoThen, leaveThen, openPhotoWrite } from './edits.js';
 import {
     countSaid, openFolderView, scanFolder, updateCurrentFolderLabel, updateListStats, updatePhotoPosition
@@ -290,8 +291,10 @@ function beginView(spec, history, scrollTop) {
     // not (it takes the place's index), and the place is the search's now.
     const back = !spec.error && spec.kind === 'search' ? searchBackOf(previous, spec) + (history === 'push' && onPhotoPlace() ? 1 : 0) : 0;
     if (history === 'replace') leavePhotoPlace(back);   // opened in the place of a photo's: the place is the view's now
-    if (previous) destroyLibrary(previous);
-    else quietTheFolder();
+    if (previous) {
+        destroyLibrary(previous);
+        clearTally();      // a count of the view left, still waiting or out, is not asked or answered into the next
+    } else quietTheFolder();
     const lib = newLibrary(spec.error ? { kind: 'all' } : spec);
     if (spec.error) {
         lib.invalid = true;

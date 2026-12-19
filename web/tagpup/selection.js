@@ -41,13 +41,10 @@ export function updateSelectedThumbnailsCount() {
     // A folder's selection is paths; a library view's is photo ids, and the count is the ids' (selected.js).
     const count = selectionCount();
     paintSelectAll();     // the head's checkbox: all, some or none, and its label how many
+    paintVerbs();         // what each verb offers of this selection, in every standing (a gathering's Keep and Reject too)
     // A gathering's view has no Selection details panel (DECISIONS 2026-12-19; navigator.js navigatorFollows): nothing
-    // is counted or asked for it, and only the verbs follow the selection (Keep, Reject and Undo). Leaving the gathering,
-    // the view opened paints the panel again.
-    if (gatheringOpen(state.library)) {
-        paintVerbs();
-        return;
-    }
+    // is counted or asked for it. Leaving the gathering, the view opened paints the panel again.
+    if (gatheringOpen(state.library)) return;
     updateSelectionNote();
     selectionSummaryCount.textContent = `Selected: ${count.toLocaleString()}`;
     
