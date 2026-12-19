@@ -13,6 +13,7 @@ it, and a family's OneDrive folder brings only the photos near its dates.
 Google is faked at tagpup.services.https_json (the I39 file's AGathering); a library in a home of its own, Flask's test
 client. Fictional names only.
 """
+import datetime
 import os
 import sys
 import unittest
@@ -27,6 +28,7 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.services import gather_clusters, gatherings, libraries, photos  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 NIGHT = "Harbour Night"
@@ -76,6 +78,12 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
         self.assertFalse(os.path.exists(self.planned), "nothing made until the first Save")
         listed = self.check(self.client.get("/harbour/api/gather", base_url=LOCAL))["gatherings"]
         self.assertEqual(self.planned, listed[0]["planned"])
+
+    def test_its_drop_link_is_listed_with_the_new_folder(self):
+        gathering = self.named()["gathering"]["id"]
+        closes = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        drop.make(self.home.data, gathering, closes)
+        self.assertEqual([self.planned], [row["folder"] for row in drop.listed(self.home.data)["links"]])
 
     def test_a_name_or_place_create_folder_refuses_is_refused_at_the_start(self):
         self.assertIn("not a name Windows takes", self.named("Harbour: Night", 400)["error"])
@@ -186,6 +194,8 @@ class TheFirstSaveMakesTheFolder(ANewFolderNamed):
         with mock.patch.object(libraries, "add", return_value=refused):
             said = self.save(400)
         self.assertNotIn("folder", said, "only a folder that stood there before is offered (the 409)")
+        self.assertTrue(said["error"].endswith(gatherings.SAVE_AGAIN), said["error"])
+        self.assertNotIn("import into it", said["error"], "the next Save adds it, the owner adds nothing")
         self.assertTrue(os.path.isdir(self.planned))
         self.assertEqual(1, self.save()["changed"])
         self.assertTrue(libraries.holds(self.vl.library, self.planned))

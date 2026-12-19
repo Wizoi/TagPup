@@ -67,7 +67,7 @@ def links(cursor):
     gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files
     they sent (candidates of the drop source), counted per gathering (contributors_by_gathering, candidates_queue)."""
     return cursor.execute(
-        "SELECT g.id, g.library, g.folder, g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
+        "SELECT g.id, g.library, COALESCE(g.folder, g.planned), g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
         " g.drop_closed_at,"
         " (SELECT COUNT(*) FROM contributors k WHERE k.gathering_id = g.id AND k.source = ?),"
         " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?)"

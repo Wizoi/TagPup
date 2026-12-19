@@ -239,7 +239,9 @@ def point_at(library, data_folder, gathering_id, folder):
 
 #: new_folder's refusals.
 NONE_APPROVED = "None of these is approved: approve the ones to file, then Create folder."
-NOT_ADDED = "The folder %s was made, but not added to the library: %s Add it, then import into it."
+NOT_ADDED = "The folder %s was made, but not added to the library: %s %s"
+ADD_THEN_IMPORT = "Add it, then import into it."   # Create folder's: the owner adds it
+SAVE_AGAIN = "Save again to add it."   # a planned gathering's first Save: the next Save adds it itself
 
 
 def _not_indexed(_folders):
@@ -269,14 +271,14 @@ def new_folder(library, data_folder, gathering_id, parent, name, candidates):
     made = photos.make_folder(library, parent, name)
     if made.refused and not (made.refused_kind == CONFLICT and made.details.get("folder")):
         return made
-    return _held_as_made(library, made)   # a folder taken and held already is the page's to import into, as it is
+    return _held_as_made(library, made, ADD_THEN_IMPORT)   # a folder taken and held already is the page's to import into, as it is
 
 
-def _held_as_made(library, made):
+def _held_as_made(library, made, then):
     """`made`, photos.make_folder's Result with its folder standing (made, or taken: CONFLICT), the folder added to the
     library as Add adds one (libraries.add, which takes it off the ignored list), not indexed (_not_indexed), when the
     library does not hold it yet; refused NOT_ADDED, `changed` 0, when the library does not hold it after (what it did,
-    not what it asked). Create folder's (new_folder) and a planned folder's first Save's (saved_into)."""
+    not what it asked), `then` the sentence's end for the case. Create folder's (new_folder) and a planned folder's first Save's (saved_into)."""
     folder = made.details["folder"]
     if libraries.holds(library, folder):
         return made
@@ -284,7 +286,8 @@ def _held_as_made(library, made):
     if added.refused or not libraries.holds(library, folder):
         made.changed = 0
         made.refuse(NOT_ADDED % (os.path.basename(folder),
-                                 added.refused or "the library does not hold it (its share may not have answered)."))
+                                 added.refused or "the library does not hold it (its share may not have answered).",
+                                 then))
     return made
 
 
@@ -339,7 +342,7 @@ def saved_into(library, data_folder, gathering_id):
         if marked:   # this Save's mark let go: the next looks again (a mark of a Save cut off is kept: its folder may stand)
             gather.write(gather_path, lambda conn: gather.unmarked(conn, gathering_id, _now()))
         return made
-    made = _held_as_made(library, made)   # taken: this gathering's own, made by a Save cut off or beside this one
+    made = _held_as_made(library, made, SAVE_AGAIN)   # taken: this gathering's own, made by a Save cut off or beside this one
     if made.refused and made.refused_kind != CONFLICT:
         return made
 
