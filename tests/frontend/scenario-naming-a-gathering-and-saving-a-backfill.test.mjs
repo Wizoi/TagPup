@@ -55,7 +55,7 @@ describe("naming a new gathering's folder", () => {
     assert.deepEqual(ctx.idsAsked, [], "the Name step asks for no ids");
     assert.equal(ctx.server.calls.filter((call) => call.url.includes("/api/gather/")).length, 0);
     assert.deepEqual([...ctx.document.querySelectorAll("#gather-name-inside option")].map((o) => o.value),
-      ["D:\\Pictures\\2026", "D:\\Pictures\\2026\\2026-11-27 Harvest Supper"], "Inside: every folder the library holds photos under, a year folder too");
+      ["D:\\Pictures\\2026"], "Inside: a folder holding no photos of its own, never a gallery");
     assert.deepEqual([...ctx.document.querySelectorAll("#gather-name-have option")].map((o) => o.value),
       ["D:\\Pictures\\2026\\2026-11-27 Harvest Supper"], "A folder you have: those holding photos of their own");
     ctx.type("Folder name", "2026-12-13 Winter Concert", "input");

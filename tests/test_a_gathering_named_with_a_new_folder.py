@@ -23,6 +23,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
 import test_a_gathering_fetched_reviewed_and_imported as i39  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
 
@@ -96,6 +97,15 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
         self.assertEqual(photos.NO_FOLDER_NAME, self.named("  ", 400)["error"])
         self.assertFalse(os.path.exists(self.planned))
 
+    def test_a_new_folder_is_made_inside_a_container_never_inside_a_gallery(self):
+        """Pictures holds no photo directly (a container); Harbour Day holds the library's rows (a gallery)."""
+        refused = self.named(parent=self.folder, expect=400)["error"]
+        self.assertEqual(photos.PARENT_IS_A_GALLERY % self.folder, refused)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, NIGHT)))
+        self.assertEqual(photos.PARENT_IS_A_GALLERY % self.folder, photos.make_folder(self.vl.library, self.folder, NIGHT).refused)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, NIGHT)))
+        self.assertEqual(self.planned, self.named()["gathering"]["planned"], "inside the container it is planned")
+
     def test_a_second_gathering_naming_the_same_new_folder_opens_the_first(self):
         first = self.named()["gathering"]["id"]
         refused = self.named(expect=409)
@@ -118,9 +128,9 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
 class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
 
     def test_its_suggestions_are_the_photos_out_of_its_dates_a_new_folder_offered_beside_it(self):
-        """Named Harbour Night inside Harbour Day: an afternoon of the night itself and one three days later, each as
+        """Named Harbour Night inside Pictures: an afternoon of the night itself and one three days later, each as
         many photos as a suggestion needs."""
-        self.gathering = self.named(parent=self.folder)["gathering"]["id"]
+        self.gathering = self.named()["gathering"]["id"]
         for n in range(gather_clusters.FEWEST_ITEMS):
             self.services.add("picker", "day-%d" % n, "DAY_%d.jpg" % n, i39.jpeg(self.sent, "d%d.jpg" % n, (25 * n, 90, 60)),
                               "2026-11-22T1%d:00:00.000Z" % n)
@@ -130,7 +140,7 @@ class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
         self.wait()
         late = sorted(c["id"] for c in self.queue() if c["original_name"].startswith("LATE_"))
         suggested = self.get("suggestions", id=self.gathering)["suggestions"]
-        self.assertEqual([(late, None, self.folder)], [(sorted(s["candidates"]), s["folder"], s["parent"])
+        self.assertEqual([(late, None, self.vl.pictures)], [(sorted(s["candidates"]), s["folder"], s["parent"])
                                                        for s in suggested],
                          "the night's own photos are not offered elsewhere; the new folder beside the planned one")
 
@@ -179,6 +189,15 @@ class TheFirstSaveMakesTheFolder(ANewFolderNamed):
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], sorted(os.listdir(self.planned)))
         self.assertEqual([NIGHT], [n for n in os.listdir(self.vl.pictures) if n.startswith("Harbour N")])
         self.assertEqual({"imported": 2}, {k: v for k, v in self.shown()["counts"].items() if v}, kept)
+
+    def test_named_inside_a_folder_that_became_a_gallery_the_first_save_is_refused_and_makes_nothing(self):
+        self.kept(1)
+        photo_rows.hold(self.vl.conn, self.vl.pictures)   # a photo indexed directly in Pictures since it was named
+        self.vl.conn.commit()
+        said = self.save(400)
+        self.assertEqual(photos.PARENT_IS_A_GALLERY % self.vl.pictures, said["error"])
+        self.assertFalse(os.path.exists(self.planned))
+        self.assertEqual((0, 1), self.row(), "not marked as making it: still the folder to be")
 
     def test_cut_off_before_the_folder_was_added_the_next_save_adds_it(self):
         self.kept(1)
