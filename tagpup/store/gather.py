@@ -298,24 +298,36 @@ def set_status(conn, candidate_id, new, *, by_import=False):
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
 
-def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at):
-    """A gathering of the folder `folder` (its row form; None: a backfill's, of no folder) of `library` (its file key),
-    with `sources` switched on. Its id."""
+def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at, planned=None):
+    """A gathering of the folder `folder` (its row form; None: a backfill's, of no folder, or one named with a new folder,
+    `planned`, its row form, made by its first Save) of `library` (its file key), with `sources` switched on. Its id."""
     gathering_id = conn.execute(
-        "INSERT INTO gatherings (library, folder, window_start, window_end, zone, created_by, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (library, folder, window_start, window_end, zone, created_by, at, at)).lastrowid
+        "INSERT INTO gatherings (library, folder, planned, window_start, window_end, zone, created_by, created_at,"
+        " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (library, folder, planned, window_start, window_end, zone, created_by, at, at)).lastrowid
     conn.executemany("INSERT INTO gathering_sources (gathering_id, source) VALUES (?, ?)",
                      [(gathering_id, source) for source in sources])
     return gathering_id
 
 
 def point_at(conn, gathering_id, folder, at):
-    """The gathering `gathering_id`, of a folder and not finished, now of the folder `folder` (its row form): the one
-    write of a gathering's folder, after its folder was renamed or moved outside TagPup (gatherings.point_at). 1 when it
-    changed, else 0 (a backfill's, a finished one, none, or that folder already)."""
-    return conn.execute("UPDATE gatherings SET folder = ?, updated_at = ? WHERE id = ? AND folder IS NOT NULL"
-                        " AND folder != ? AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
+    """The gathering `gathering_id`, of a folder or named with a new one (planned) and not finished, now of the folder
+    `folder` (its row form), planned cleared: the one write of a gathering's folder, after its folder was renamed or
+    moved outside TagPup, or chosen in place of the planned one (gatherings.point_at), and after its first Save made the
+    planned one (gatherings.saved_into). 1 when it changed, else 0 (a backfill's, a finished one, none, or that folder
+    already)."""
+    return conn.execute("UPDATE gatherings SET folder = ?, planned = NULL, updated_at = ? WHERE id = ?"
+                        " AND (folder IS NOT NULL OR planned IS NOT NULL) AND (folder IS NOT ? OR planned IS NOT NULL)"
+                        " AND finished_at IS NULL", (folder, at, gathering_id, folder)).rowcount
+
+
+def making(conn, gathering_id, at):
+    """The gathering `gathering_id`, named with a new folder (planned) and not finished, marked as making it: its folder
+    set to the planned one, planned kept until point_at clears it. Written before the folder is made, so a folder at
+    the planned name of a gathering so marked is its own (a Save cut off part way), and of one not marked another's
+    (gatherings.saved_into). 1 when it marked it, else 0 (marked already, nothing planned, finished, or none)."""
+    return conn.execute("UPDATE gatherings SET folder = planned, updated_at = ? WHERE id = ? AND folder IS NULL"
+                        " AND planned IS NOT NULL AND finished_at IS NULL", (at, gathering_id)).rowcount
 
 
 def gatherings_of(conn, library, folder):

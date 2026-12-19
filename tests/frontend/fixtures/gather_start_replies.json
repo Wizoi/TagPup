@@ -54,6 +54,7 @@
     "folder_name": "Harbour Night",
     "id": 2,
     "open": true,
+    "planned": null,
     "sources": [],
     "window_end": "2026-12-16T09:30:00Z",
     "window_start": "2026-12-16T09:30:00Z",

@@ -27,6 +27,7 @@
     "folder_name": "Harbour Night",
     "id": 2,
     "open": true,
+    "planned": null,
     "sources": [
      "drop"
     ],
@@ -49,6 +50,7 @@
     "folder_name": "Harbour Day",
     "id": 1,
     "open": true,
+    "planned": null,
     "sources": [
      "google_picker"
     ],
@@ -103,6 +105,7 @@
    "folder_name": "Harbour Day",
    "id": 1,
    "open": true,
+   "planned": null,
    "sources": [
     "google_picker"
    ],

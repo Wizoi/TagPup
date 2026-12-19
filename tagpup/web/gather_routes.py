@@ -86,7 +86,7 @@ def gather_create():
         body = _body()
         return {"gathering": gatherings.create(state.require(), _data(), body.get("folder"), body.get("window_start"),
                                                body.get("window_end"), body.get("zone"), body.get("sources"),
-                                               _asker())}
+                                               _asker(), new_folder=body.get("new_folder"))}
     return _answered(made)
 
 
@@ -176,7 +176,9 @@ def gather_import_approved():
     """The approved candidates imported (gather_import.import_approved): every one, or a suggested folder's alone
     (`candidates`), into the folder named (`folder`) or the gathering's own; with `new_folder`, a name, Create folder:
     that folder made in `folder` and added first (gatherings.new_folder), every reply after it naming it (`new_folder`),
-    as a refusal of one taken does, so the page offers to import into the one there."""
+    as a refusal of one taken does, so the page offers to import into the one there. With neither, a gathering named
+    with a new folder has it made and is pointed at it first (gatherings.saved_into); a folder that stood there is
+    said with `folder`, its path, for the page to offer it."""
     library = state.require()
     made = {}
     try:
@@ -189,6 +191,10 @@ def gather_import_approved():
             if new.refused:
                 return responses.refused(new, **made)
             folder = new.details["folder"]
+        elif not folder:
+            saved = gatherings.saved_into(library, _data(), gathering_id)
+            if saved.refused:
+                return responses.refused(saved, **{key: saved.details[key] for key in ("folder",) if key in saved.details})
     except responses.ANSWERED as why:
         return responses.of(why)
     queue = state.runtime().index_queues.of(library)

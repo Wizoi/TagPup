@@ -50,7 +50,8 @@ function gatheringOf(id, g) {
     window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
     contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
       { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
-    finished_at: g.finished_at || null, cancelled_at: g.cancelled_at || null, open: g.open ?? !g.finished_at };
+    finished_at: g.finished_at || null, cancelled_at: g.cancelled_at || null, planned: g.planned || null,
+    open: g.open ?? !g.finished_at };
 }
 
 /** GET /api/gather/candidates of `rows` as `asked` (URLSearchParams) filters and pages them; the route gives at most 1000. */

@@ -40,6 +40,17 @@ def a_gathering(conn, folder=FOLDER):
                                 "America/Toronto", ("drop", "google_picker"), ADMIN, AT)
 
 
+def an_older_gathering(conn, folder=FOLDER):
+    """a_gathering in a file of version 1 to 3, as the code of those versions wrote it: no planned folder (version 4's)."""
+    gathering_id = conn.execute(
+        "INSERT INTO gatherings (library, folder, window_start, window_end, zone, created_by, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (LIBRARY, folder, "2026-11-22T14:00:00Z", "2026-11-22T23:00:00Z",
+                                             "America/Toronto", ADMIN, AT, AT)).lastrowid
+    conn.executemany("INSERT INTO gathering_sources (gathering_id, source) VALUES (?, ?)",
+                     [(gathering_id, source) for source in ("drop", "google_picker")])
+    return gathering_id
+
+
 def a_sender(conn, gathering_id, name="Marisol Venn"):
     return gather.add_contributor(conn, gathering_id, name, "drop", AT)
 
@@ -160,7 +171,7 @@ class AFileItCannotTrust(GatherFileCase):
                 "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
                 " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'google', 'g-1001',"
                 " 'rowan.example@gmail.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
-            return a_gathering(conn)
+            return an_older_gathering(conn)
         with mock.patch.object(gather, "_FILE", home_file.HomeFile("The gather file", v1, 1, {})):
             gathering_id = gather.write(self.path, rows)
             self.assertEqual(1, self.version())
@@ -259,7 +270,7 @@ class TheRulesTheSchemaHolds(GatherFileCase):
                 "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
                 " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'microsoft', 'm-1001',"
                 " 'rowan.example@outlook.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
-            gathering_id = a_gathering(conn)
+            gathering_id = an_older_gathering(conn)
             for source, cursor in (("google_picker", '{"session": "s-1"}'), ("onedrive", '{"folder": "AAAA!7"}')):
                 conn.execute("INSERT INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
                              " VALUES (?, ?, 1, ?, ?)", (source, gathering_id, cursor, AT))
@@ -289,7 +300,7 @@ class TheRulesTheSchemaHolds(GatherFileCase):
         self.path = os.path.join(os.path.dirname(self.path), "older", gather.FILE)   # this case's own, made at v3
 
         def rows(conn):
-            finished, open_one = a_gathering(conn), a_gathering(conn, folder=None)
+            finished, open_one = an_older_gathering(conn), an_older_gathering(conn, folder=None)
             conn.execute("UPDATE gatherings SET finished_at = ? WHERE id = ?", (AT, finished))
             gather.add_candidate(conn, open_one, a_sender(conn, open_one), "drop", "ab" * 32, "ab" * 32, 10, "photo", AT)
             return finished, open_one

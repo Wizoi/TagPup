@@ -1,0 +1,188 @@
+"""The owner names a gathering's folder at its start as a new one, made only by the first Save (Integration, I47;
+docs/plans/gather-redesign.md, S5; DECISIONS 2026-12-18, "Gather is a folder that does not exist yet"): named, it is
+checked as Create folder checks a name and nothing is made, the Gathering saying the folder to be (`planned`); a second
+gathering naming the same new folder is refused at its start, and one naming a folder that stands there already is
+offered that folder; Cancel before any Save leaves nothing to remove. The first Save makes the folder, adds it to the
+library and files the kept photos into it; an update cutting a Save off between making the folder and pointing the
+gathering at it, the Save replayed once, still makes one folder and files each photo once, and so do two Saves at once;
+a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it; the
+parent's share away at Save is said and nothing is made.
+
+Google is faked at tagpup.services.https_json (the I39 file's AGathering); a library in a home of its own, Flask's test
+client. Fictional names only.
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
+
+from tagpup import runtime as runtimes  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
+from tagpup.files import shares  # noqa: E402
+from tagpup.services import gatherings, libraries, photos  # noqa: E402
+from tagpup.store import gather  # noqa: E402
+
+NIGHT = "Harbour Night"
+
+
+class ANewFolderNamed(AGathering):
+    """The I39 library (Pictures/Harbour Day held), a gathering named with the new folder Pictures/Harbour Night."""
+
+    def setUp(self):
+        super().setUp()
+        self.planned = os.path.join(self.vl.pictures, NIGHT)
+        self.account = self.connect("google", "g-1", "wren@example.org")
+
+    def named(self, name=NIGHT, expect=200, parent=None):
+        return self.post("create", expect, folder=self.vl.pictures if parent is None else parent, new_folder=name,
+                         window_start="2026-11-22T00:00:00Z", window_end="2026-11-23T00:00:00Z", zone="Europe/London",
+                         sources=[])
+
+    def kept(self, count):
+        """A gathering named with Harbour Night, `count` photos fetched from Google and every one kept."""
+        self.gathering = self.named()["gathering"]["id"]
+        self.picks(count)
+        self.add_picker(self.account)
+        self.wait()
+        kept = [c["id"] for c in self.queue()]
+        self.post("decide", id=self.gathering, candidates=kept, status="approved")
+        return kept
+
+    def save(self, expect=200):
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            return self.post("import", expect, id=self.gathering)
+
+    def row(self):
+        return gather.read(gather.file_in(self.home.data), lambda conn: conn.execute(
+            "SELECT folder IS NOT NULL, planned IS NOT NULL FROM gatherings WHERE id = ?", (self.gathering,)).fetchone())
+
+    def shown(self):
+        return self.get("one", id=self.gathering)["gathering"]
+
+
+class TheOwnerNamesANewFolder(ANewFolderNamed):
+
+    def test_named_it_is_the_folder_to_be_and_nothing_is_made(self):
+        shown = self.named()["gathering"]
+        self.assertEqual((self.planned, None, None), (shown["planned"], shown["folder"], shown["folder_name"]))
+        self.assertFalse(os.path.exists(self.planned), "nothing made until the first Save")
+        listed = self.check(self.client.get("/harbour/api/gather", base_url=LOCAL))["gatherings"]
+        self.assertEqual(self.planned, listed[0]["planned"])
+
+    def test_a_name_or_place_create_folder_refuses_is_refused_at_the_start(self):
+        self.assertIn("not a name Windows takes", self.named("Harbour: Night", 400)["error"])
+        elsewhere = os.path.join(self.home.root, "Elsewhere")
+        os.makedirs(elsewhere)
+        self.assertEqual(photos.NOT_THE_LIBRARYS, self.named(parent=elsewhere, expect=400)["error"])
+        self.assertEqual(photos.NO_FOLDER_NAME, self.named("  ", 400)["error"])
+        self.assertFalse(os.path.exists(self.planned))
+
+    def test_a_second_gathering_naming_the_same_new_folder_opens_the_first(self):
+        first = self.named()["gathering"]["id"]
+        refused = self.named(expect=409)
+        self.assertEqual((gatherings.ONE_OPEN, first), (refused["error"], refused["gathering"]))
+
+    def test_a_folder_standing_at_that_name_is_offered_not_gathered_into(self):
+        os.makedirs(self.planned)
+        refused = self.named(expect=409)
+        self.assertEqual(self.planned, refused["folder"])
+        self.assertEqual(gatherings.PLANNED_THERE % (NIGHT, self.vl.pictures), refused["error"])
+
+    def test_cancelled_before_any_save_nothing_was_made_and_the_name_is_free_again(self):
+        self.gathering = self.named()["gathering"]["id"]
+        cancelled = self.post("cancel", id=self.gathering)
+        self.assertEqual(0, cancelled["files"])
+        self.assertFalse(os.path.exists(self.planned))
+        self.assertEqual(self.planned, self.named()["gathering"]["planned"], "a cancelled one holds no name")
+
+
+class TheFirstSaveMakesTheFolder(ANewFolderNamed):
+
+    def test_it_is_made_added_and_filed_into_and_the_gathering_points_at_it(self):
+        self.kept(2)
+        saved = self.save()
+        self.assertEqual(2, saved["changed"])
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], sorted(os.listdir(self.planned)))
+        self.assertTrue(libraries.holds(self.vl.library, self.planned))
+        shown = self.shown()
+        self.assertEqual((self.planned, NIGHT, None), (shown["folder"], shown["folder_name"], shown["planned"]))
+        self.assertEqual(0, self.save()["changed"], "a second Save has nothing more to file")
+
+    def test_an_update_mid_save_replayed_once_makes_one_folder_and_files_each_once(self):
+        """The server is updated between making the folder and pointing the gathering at it; the page waits out the
+        503 and replays the Save once."""
+        kept = self.kept(2)
+        real = gather.point_at
+        with mock.patch.object(gather, "point_at", side_effect=SystemExit("the server stopped for its update")):
+            with self.assertRaises(SystemExit):
+                self.save()
+        self.assertTrue(os.path.isdir(self.planned))
+        self.assertEqual((1, 1), self.row(), "marked as making it: the folder there is its own")
+        with mock.patch.object(gather, "point_at", side_effect=real) as pointed:
+            saved = self.save()
+        self.assertEqual((2, 1), (saved["changed"], pointed.call_count))
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], sorted(os.listdir(self.planned)))
+        self.assertEqual([NIGHT], [n for n in os.listdir(self.vl.pictures) if n.startswith("Harbour N")])
+        self.assertEqual({"imported": 2}, {k: v for k, v in self.shown()["counts"].items() if v}, kept)
+
+    def test_cut_off_before_the_folder_was_added_the_next_save_adds_it(self):
+        self.kept(1)
+        with mock.patch.object(libraries, "add", side_effect=SystemExit("the server stopped for its update")):
+            with self.assertRaises(SystemExit):
+                self.save()
+        self.assertFalse(libraries.holds(self.vl.library, self.planned))
+        self.assertEqual(1, self.save()["changed"])
+        self.assertTrue(libraries.holds(self.vl.library, self.planned))
+        self.assertEqual(self.planned, self.shown()["folder"])
+
+    def test_two_saves_at_once_make_one_folder(self):
+        self.kept(2)
+        real, beside = photos.make_folder, []
+
+        def second_save_first(library, parent, name):   # the other Save makes the folder while this one is about to
+            if not beside:
+                beside.append(None)
+                beside[0] = gatherings.saved_into(library, self.home.data, self.gathering)
+            return real(library, parent, name)
+        with mock.patch.object(photos, "make_folder", side_effect=second_save_first):
+            saved = self.save()
+        self.assertEqual((1, self.planned), (beside[0].changed, beside[0].details["folder"]), "the other made it")
+        self.assertEqual(2, saved["changed"], "this one found it made, its own, and filed into it")
+        self.assertEqual([NIGHT], [n for n in os.listdir(self.vl.pictures) if n.startswith("Harbour N")])
+        self.assertEqual((1, 0), self.row())
+
+
+class TheFolderIsNotThereToMake(ANewFolderNamed):
+
+    def test_one_made_at_that_name_by_someone_else_is_said_until_the_owner_chooses_it(self):
+        self.kept(1)
+        os.makedirs(self.planned)
+        refused = self.save(409)
+        self.assertEqual((self.planned, gatherings.PLANNED_THERE % (NIGHT, self.vl.pictures)),
+                         (refused["folder"], refused["error"]))
+        self.assertEqual([], os.listdir(self.planned), "never filed into unasked")
+        self.assertEqual((0, 1), self.row())
+        photo_rows.hold(self.vl.conn, self.planned)   # the owner adds it to the library and chooses it
+        self.vl.conn.commit()
+        chosen = self.post("folder", id=self.gathering, folder=self.planned)
+        self.assertEqual((1, self.planned, None), (chosen["changed"], chosen["gathering"]["folder"],
+                                                   chosen["gathering"]["planned"]))
+        self.assertEqual(1, self.save()["changed"])
+        self.assertEqual(["IMG_0000.jpg"], os.listdir(self.planned))
+
+    def test_the_parents_share_away_at_save_is_said_and_nothing_is_made(self):
+        self.kept(1)
+        with mock.patch.object(shares, "folder_state", return_value="unanswered"):
+            refused = self.save(503)
+        self.assertIn("not answering", refused["error"])
+        self.assertFalse(os.path.exists(self.planned))
+        self.assertEqual((0, 1), self.row(), "nothing marked: the next Save begins again")
+        self.assertEqual(1, self.save()["changed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
