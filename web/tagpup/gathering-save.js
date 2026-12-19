@@ -2,8 +2,8 @@
  * Saving a gathering's kept photos where its head's Save alone cannot (docs/plans/gather-redesign.md, V3; #5168; ported from
  * web/workbench/gather-import.js), over POST /api/gather/import, GET /api/gather/suggestions and POST /api/gather/folder:
  * the one sender of a Save, its reply said on the status line. A backfill (no folder) is saved into folders from its
- * suggested folders: one the library has takes every kept one; a new one (Create folder: its name and where it is made, the
- * server's, editable) is made and takes its cluster's kept ones, and a reply naming it (made, or there from another tab or a
+ * suggested folders, each taking its cluster's kept ones alone: one the library has, or a new one (Create folder: its name and
+ * where it is made, the server's, editable) made for it, and a reply naming it (made, or there from another tab or a
  * second press) keeps it for the suggestion, which then offers Save into it. An event's Save that found its folder gone
  * (renamed or moved outside TagPup: `folder_gone`) offers Choose the folder, pointing the gathering at it for Save again.
  * Each press is the head's one press out (gathering-head.js `pressed`), so two Saves never go at once; the server makes one
@@ -75,8 +75,8 @@ function suggestionRow(g, suggestion, hooks) {
     const key = keyOf(g, suggestion);
     const into = (folder, body) => saveButton(`Save into ${baseName(folder)}`, () => hooks.press('save', () => saveWith(g, body, key)));
     let offer;
-    if (suggestion.folder) offer = into(suggestion.folder, { id: g.id, folder: suggestion.folder });
-    else if (s.made.has(key)) offer = into(s.made.get(key), { id: g.id, folder: s.made.get(key), candidates: suggestion.candidates });
+    const there = suggestion.folder || s.made.get(key);
+    if (there) offer = into(there, { id: g.id, folder: there, candidates: suggestion.candidates });
     else {
         if (!s.fields.has(key)) {
             s.fields.set(key, { name: buildElement('input', { className: 'gather-name-input', attrs: { type: 'text', value: suggestion.new_name || '', 'aria-label': 'The new folder\'s name' } }),

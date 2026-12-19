@@ -5,7 +5,7 @@
  * makes one POST /api/gather/create and opens the gathering made in the step's place; a folder with a gathering not
  * finished (409 `gathering`) opens that one; a new folder whose name a folder holds already (409 `folder`) is offered as
  * the gathering's folder. A reply after the step was left is dropped; a library switched mid-step is another page, and B's
- * Name step lists B's folders. A backfill's Save shows its suggested folders: one the library has takes every kept one;
+ * Name step lists B's folders. A backfill's Save shows its suggested folders: one the library has takes its cluster alone;
  * Create folder pressed twice fast sends one, and a reply naming the folder (taken by another tab) offers Save into it. An
  * event's Save that found its folder gone offers Choose the folder (#5168). Every name is fictional.
  */
@@ -150,7 +150,7 @@ async function backfill(t, held) {
 }
 
 describe("saving a backfill into folders", () => {
-  test("two Saves of one backfill into one new folder: one sent, the folder taken elsewhere offered to save into", async (t) => {
+  test("Save into a folder the library has sends its cluster alone; two Saves into one new folder: one sent, the folder taken elsewhere offered", async (t) => {
     const ctx = await backfill(t, gathering(3, { pending: 4, approved: 3 }));
     ctx.server.on("/api/gather/suggestions", { success: true, gathering: 3, suggestions: [
       { first: "2026-11-08T09:00:00Z", last: "2026-11-08T12:00:00Z", candidates: [101], photos: 1, videos: 0, people: 1,
@@ -161,6 +161,12 @@ describe("saving a backfill into folders", () => {
     click(ctx.window, ctx.el("btn-gather-save"));
     await ctx.settle(60);
     assert.match(ctx.el("gather-save").textContent, /Create folder\?/);
+    ctx.server.first("/api/gather/import", { success: true, changed: 1, imported: { 101: 11 }, not_imported: [],
+      files_written: 1, skipped: [], errors: [], indexing: true });
+    click(ctx.window, ctx.button("Save into 2026-11-08 Cup Final"));
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/import")[0].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final", candidates: [101] },
+      "the Cup Final cluster alone: the Aug 15 photos are not filed into it");
     let release;
     ctx.server.first("/api/gather/import", () => new Promise((resolve) => { release = () => resolve(answer(409, { success: false,
       error: "There is a folder named 2026-08-15 in D:\\Pictures already: choose another name, or import into that one.",
@@ -168,8 +174,8 @@ describe("saving a backfill into folders", () => {
     click(ctx.window, ctx.button("Create folder"));
     click(ctx.window, ctx.button("Create folder"));
     await ctx.settle(60);
-    assert.equal(ctx.posts("/api/gather/import").length, 1, "one Create folder however fast the presses");
-    assert.deepEqual(ctx.posts("/api/gather/import")[0].body,
+    assert.equal(ctx.posts("/api/gather/import").length, 2, "one Create folder however fast the presses");
+    assert.deepEqual(ctx.posts("/api/gather/import")[1].body,
       { id: 3, folder: "D:\\Pictures", new_folder: "2026-08-15", candidates: [102, 103] });
     release();
     await ctx.settle(200);
@@ -178,10 +184,7 @@ describe("saving a backfill into folders", () => {
       files_written: 2, skipped: [], errors: [], indexing: true, new_folder: "D:\\Pictures\\2026-08-15" });
     click(ctx.window, ctx.button("Save into 2026-08-15"));
     await ctx.settle(200);
-    assert.deepEqual(ctx.posts("/api/gather/import")[1].body, { id: 3, folder: "D:\\Pictures\\2026-08-15", candidates: [102, 103] });
-    click(ctx.window, ctx.button("Save into 2026-11-08 Cup Final"));
-    await ctx.settle(200);
-    assert.deepEqual(ctx.posts("/api/gather/import")[2].body, { id: 3, folder: "D:\\Pictures\\2026\\2026-11-08 Cup Final" });
+    assert.deepEqual(ctx.posts("/api/gather/import")[2].body, { id: 3, folder: "D:\\Pictures\\2026-08-15", candidates: [102, 103] });
   });
 
   test("an event's Save that found its folder gone offers Choose the folder, which points the gathering at it", async (t) => {
