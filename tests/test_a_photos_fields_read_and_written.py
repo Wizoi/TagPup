@@ -83,7 +83,7 @@ FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 #: rewrite joins the extension into the packet, edits the whole and splits it anew (segment_edits._xmp_rewritten), so
 #: its extension segments are the write's. A re-bake over a bake that spans one (extended_xmp holds a bake of 40).
 EXTENSION_JOINED = {("extension_holds_subject", "keyword added"), ("extended_xmp", "a bake of 1"),
-                    ("no_wrapper_extended", "a bake of 40")}
+                    ("no_wrapper_extended", "a bake of 40"), ("end_without_begin", "a bake of 40")}
 
 #: The suite's own operations beside oracle.OPERATIONS (decision 3 of the plan).
 TITLE = "Gulls over the breakwater"
@@ -134,6 +134,9 @@ WRITES = {
     "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
     "no_exif": (("turned right", "Date Taken set", "keyword added"), R, {}),
     "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
+    "end_without_begin": (("keyword added", "a bake of 1", "a bake of 40"), P, {"a bake of 40": R}),
+    "google_photos_extended": (("keyword added", "caption set", "title set"), R, {}),
+    "google_photos_reordered": (("keyword added",), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
     "thumb_turn": (("turned right", "mirrored"), P, {}),
     "png": (PHOTO, R, {}),
@@ -175,10 +178,12 @@ READ_ONLY = ("cut_short", "xmp_lowercase_names")
 #: not whole), a tag held in two IFDs it does not choose between, an EXIF block its walk cannot follow (no live file
 #: holds one: DECISIONS 2026-11-29), a file with no picture or no JPEG. S5 reads every other JPEG item as ExifTool's whole
 #: read (J2): a thumbnail outside its block (exif_thumbnail_outside), an extension joined (extended_xmp,
-#: extended_xmp_parts, extension_reordered), the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
+#: extended_xmp_parts, extension_reordered; google_photos_extended and google_photos_reordered, its GUID in lowercase,
+#: #5314), the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
 OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "no_picture": segment_edits.NO_PICTURE,
-               **dict.fromkeys(("extension_part_missing", "extension_part_twice", "extension_guid_unnamed"),
-                                xmp_packet.EXTENSION_NOT_WHOLE),
+               **dict.fromkeys(("extension_part_missing", "extension_part_twice", "extension_guid_unnamed",
+                                "google_photos_digest_differs", "google_photos_guid_case_differs"),
+                               xmp_packet.EXTENSION_NOT_WHOLE),
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_PHOTO_READ),
                **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd", "exif_next_cut"),
                                exif_block.UNFOLLOWED + " Nothing was read from it."),

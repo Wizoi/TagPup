@@ -37,6 +37,7 @@ from tagpup.jobs import watching  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import sync  # noqa: E402
 from tagpup.store import db, faces_detected, journal, people, taxonomy  # noqa: E402
+from tagpup.store import photos as store_photos  # noqa: E402
 
 #: When every file was last written, before the test changes any.
 THEN = 1_700_000_000
@@ -478,6 +479,54 @@ class ChangedFiles(SyncTestCase):
             self.assertEqual(["Rowan Thackeray"], people_of(conn, path))
         finally:
             conn.close()
+
+
+class ARowReadEmpty(SyncTestCase):
+    """A photo the index's reader refused is recorded read empty and stamped (field_values.Fields.whole: a lasting
+    failure), so no stamp of its file ever tells sync to read it: #5314, a Pixel's motion photo through Google Photos,
+    its extension's GUID in lowercase, 31 photo_index rows held raw_metadata {} and no Date Taken. Once a reader reads
+    it, the next sync reads it again and its row holds its fields, with no command run; one still refused keeps its row
+    as the index left it and is not counted unreadable."""
+
+    def refused(self, path):
+        """A row for `path` as the index records a file its reader refused: nothing read, stamped (the real writer)."""
+        conn = db.connect(self.db_path)
+        try:
+            photo_rows.added(conn, path)
+            store_photos.record_indexed(conn, path, metadata.empty(
+                path, "Its XMP goes on in extension segments that are not whole", photo_rows.stamp_of(path)))
+            conn.commit()
+            return store_photos.ensure_row(conn, path)
+        finally:
+            conn.close()
+
+    def test_a_row_read_empty_is_read_again_once_its_file_reads(self):
+        path = self.photo(self.trip, "PXL_20240714_154208.jpg")
+        photo_id = self.refused(path)
+        self.assertEqual([("{}", None)], self.query("SELECT raw_metadata, taken FROM photos WHERE id = ?", (photo_id,)))
+        still = self.run_sync()
+        self.assertEqual(([path], 0, 1, [photo_id]), (self.reads.read, still.details["counts"]["unreadable"],
+                                                      still.details["counts"]["read_empty"],
+                                                      still.details["ids"]["read_empty"]))
+        self.assertEqual(0, still.details["counts"]["to_write"], "a file still refused keeps its row")
+
+        # The reader reads it now (the fix of #5314): its file is as it was, its stamp still its row's.
+        self.truth["PXL_20240714_154208.jpg"] = {"SourceFile": path, "EXIF:DateTimeOriginal": "2024:07:14 15:42:08",
+                                                 "XMP:Subject": ["Places/Harbour"]}
+        dry = self.run_sync()
+        self.assertEqual(([path], 0, 1, [photo_id]), (self.reads.read, dry.details["counts"]["changed"],
+                                                      dry.details["counts"]["read_empty"], dry.details["ids"]["to_write"]))
+        self.assertEqual([("{}", None)], self.query("SELECT raw_metadata, taken FROM photos WHERE id = ?", (photo_id,)),
+                         "a dry run wrote the row")
+        result = self.run_sync(apply=True)
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual(1, result.details["changed"]["from_files"])
+        (raw, taken, tags), = self.query("SELECT raw_metadata, taken, tags FROM photos WHERE id = ?", (photo_id,))
+        self.assertEqual(("2024:07:14 15:42:08", "2024:07:14 15:42:08", ["Places/Harbour"]),
+                         (json.loads(raw)["EXIF:DateTimeOriginal"], taken, json.loads(tags)))
+
+        again = self.run_sync()
+        self.assertEqual(([], 0), (self.reads.read, again.details["counts"]["read_empty"]), "read once, then settled")
 
 
 class MovedFiles(SyncTestCase):

@@ -1569,6 +1569,148 @@ def no_wrapper_extended(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "no_wrapper_extended", exif, _xmp_of(main), *parts)
 
 
+#: The main XMP packet of a Pixel's motion photo that came through Google Photos, as one live file lays it (captured
+#: 2026-12-19 from photo_index, its values a camera's, none a person's): no <?xpacket?> wrapper, the descriptions'
+#: namespaces and attributes in its order, its extension's GUID in lowercase where %s stands.
+_GOOGLE_MAIN = """<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:xmp="http://ns.adobe.com/xap/1.0/" \
+xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/" \
+xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:Container="http://ns.google.com/photos/1.0/container/" \
+xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" \
+xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" xmlns:xmpNote="http://ns.adobe.com/xmp/note/">
+  <rdf:Description rdf:about="" GCamera:GFileMetadata="SgQIAxAB" GCamera:MotionPhoto="1" \
+GCamera:MotionPhotoPresentationTimestampUs="300074" GCamera:MotionPhotoVersion="1" hdrgm:Version="1.0" \
+xmpNote:HasExtendedXMP="%s">
+    <Container:Directory>
+      <rdf:Bag>
+        <rdf:li>
+          <rdf:Description>
+            <Item:Length>0</Item:Length>
+            <Item:Mime>image/jpeg</Item:Mime>
+            <Item:Padding>0</Item:Padding>
+            <Item:Semantic>Primary</Item:Semantic>
+          </rdf:Description>
+        </rdf:li>
+        <rdf:li>
+          <rdf:Description>
+            <Item:Length>155873</Item:Length>
+            <Item:Mime>image/jpeg</Item:Mime>
+            <Item:Padding>0</Item:Padding>
+            <Item:Semantic>GainMap</Item:Semantic>
+          </rdf:Description>
+        </rdf:li>
+      </rdf:Bag>
+    </Container:Directory>
+  </rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+"""
+#: Its extended packet: a root of rdf:RDF, no x:xmpmeta and no wrapper, holding the HDR+ maker note alone (%s).
+_GOOGLE_EXTENDED = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:xmp="http://ns.adobe.com/xap/1.0/" \
+xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/" \
+xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/">
+  <rdf:Description rdf:about="" GCamera:HdrPlusMakernote="%s"/>
+</rdf:RDF>
+"""
+#: The bytes of the extended packet each of Google's extension segments holds: 65,400, where ExifTool cuts at 65,458
+#: (xmp_packet.PART_MOST).
+GOOGLE_PART = 65400
+
+
+def _google_photos_laid(path, name, lay=lambda parts: parts, extended_of=lambda extended: extended,
+                        named_of=lambda guid: guid):
+    """A laid item: a Pixel's motion photo that came through Google Photos, as 31 photo_index rows lay their headers
+    (captured 2026-12-19 from one of them: segments and XMP text, its picture and maker note made here): a JFIF APP0, an
+    EXIF segment, an APP13 holding an empty IPTC resource and its digest, the main XMP packet (_GOOGLE_MAIN) and its
+    extension in two segments of GOOGLE_PART and the rest, each naming the extension's MD5 in lowercase hex, as the main
+    packet does. Left out: the APP11 (JUMBF), APP2 (ICC, gain map, MPF) segments and the gain map after the picture,
+    which no read of a field turns on. `lay(the extension's segments)` lays them in the file; `extended_of(extended)`
+    the bytes they hold, after their GUID is the digest of the extended packet as made; `named_of(guid)` the GUID the
+    main packet's HasExtendedXMP names."""
+    import base64
+    import random
+    from tagpup.files import containers
+    note = base64.b64encode(random.Random(SEED).randbytes(87207)).decode("ascii")
+    extended = (_GOOGLE_EXTENDED % note).encode("utf-8")
+    guid = hashlib.md5(extended).hexdigest()
+    held = extended_of(extended)
+    parts = [segment(0xE1, containers.XMP_EXTENSION_HEAD + guid.encode("ascii") + struct.pack(">II", len(held), at)
+                     + held[at:at + GOOGLE_PART]) for at in range(0, len(held), GOOGLE_PART)]
+    exif = _exif_of(laid_tiff("<", ifd0=[(0x010F, 2, b"Pixfone\0"), (0x0110, 2, b"PF 8 Pro\0")],
+                              exif=[(0x9003, 2, b"2024:07:14 15:42:08\0")]))
+    iptc = iptc_segment(resource(0x0404, b""), resource(0x0425, bytes(range(16))))
+    main = _xmp_of((_GOOGLE_MAIN % named_of(guid)).encode("utf-8"))
+
+    def build(target):
+        import damaged_photos
+        data = damaged_photos.whole_jpeg(target, seed=SEED, size=NOISE)
+        app0 = data[2:4 + struct.unpack(">H", data[4:6])[0]]
+        assert app0[:2] == b"\xff\xe0", "PIL's JPEG starts with its JFIF APP0"
+        with open(target, "wb") as handle:
+            handle.write(data[:2] + app0 + exif + iptc + main + b"".join(lay(parts)) + data[2 + len(app0):])
+    return made(path, ["laid", name], build)
+
+
+@_item(".jpg")
+def google_photos_extended(path, exiftool=None, _ffmpeg=None):
+    """A Pixel's motion photo that came through Google Photos (_google_photos_laid): its extension's GUID in lowercase,
+    in two segments of Google's size, its extended packet a root of rdf:RDF with no wrapper. ExifTool reads it, and so
+    does the library since #5314 (refused before, EXTENSION_NOT_WHOLE: 31 / 0 / 0 / 0 rows read empty, 2026-12-19);
+    a write keeps both parts byte for byte."""
+    return _google_photos_laid(path, "google_photos_extended")
+
+
+@_item(".jpg")
+def google_photos_reordered(path, exiftool=None, _ffmpeg=None):
+    """`google_photos_extended`, its extension's parts last first: joined by their offsets, in either case. 0 / 0 / 0 /
+    0; user action: a program that lays the parts so."""
+    return _google_photos_laid(path, "google_photos_reordered", lay=lambda parts: list(reversed(parts)))
+
+
+@_item(".jpg")
+def google_photos_digest_differs(path, exiftool=None, _ffmpeg=None):
+    """`google_photos_extended`, one byte of its maker note changed after the GUID was taken: a digest that differs in
+    either case, the refusal arm (xmp_packet.EXTENSION_NOT_WHOLE). 0 / 0 / 0 / 0; user action: a program that edits the
+    extension and leaves its GUID."""
+    def changed(extended):
+        at = extended.index(b'HdrPlusMakernote="') + 40
+        return extended[:at] + (b"B" if extended[at:at + 1] != b"B" else b"C") + extended[at + 1:]
+    return _google_photos_laid(path, "google_photos_digest_differs", extended_of=changed)
+
+
+@_item(".jpg")
+def google_photos_guid_case_differs(path, exiftool=None, _ffmpeg=None):
+    """`google_photos_extended`, its main packet naming the extension's GUID in uppercase where its segments hold it in
+    lowercase: a part's GUID is compared with HasExtendedXMP exactly, as ExifTool compares them, and the case folded only
+    where the digest is compared, so its parts are another GUID's, the refusal arm (xmp_packet.EXTENSION_NOT_WHOLE).
+    0 / 0 / 0 / 0 (the 31 live files hold one GUID in one case in both places, 2026-12-19); user action: a program that
+    rewrites the main packet and spells the GUID anew."""
+    return _google_photos_laid(path, "google_photos_guid_case_differs", named_of=str.upper)
+
+
+@_item(".jpg")
+def end_without_begin(path, exiftool=None, _ffmpeg=None):
+    """A main XMP packet with half a wrapper, laid as one live photo's is (captured 2026-12-19 from kr_band: its layout,
+    every value fictional): x:xmpmeta from its first byte, no <?xpacket begin?>, then a line break and 12,288 blanks of
+    padding and <?xpacket end='w'?>, naming an extension in uppercase, in two segments, that holds no field the library
+    reads. ExifTool reads it, and so does the library (refused before: "The packet's <?xpacket?> wrapper is not whole",
+    the row read empty and owed a fingerprint no bake could write, 0 / 0 / 0 / 0 / 1 (kr_band) / 0, 2026-12-19); an edit
+    pays from its padding and keeps the half wrapper."""
+    from tagpup.files import containers, xmp_packet
+    extended = (_XMP_OPEN + _descriptions(("xmlns:GCamera='http://ns.google.com/photos/1.0/camera/'",
+                                           "<GCamera:HdrPlusMakernote>%s</GCamera:HdrPlusMakernote>"
+                                           % ("A" * 67000))) + _XMP_CLOSE).encode("utf-8")
+    guid = hashlib.md5(extended).hexdigest().upper()
+    main = (_XMP_OPEN + _descriptions(
+        ("xmlns:xmpNote='http://ns.adobe.com/xmp/note/'", "<xmpNote:HasExtendedXMP>%s</xmpNote:HasExtendedXMP>" % guid),
+        ("xmlns:dc='http://purl.org/dc/elements/1.1/'", "<dc:subject><rdf:Bag><rdf:li>Trips/Dune</rdf:li></rdf:Bag>"
+                                                       "</dc:subject>"))
+        + _XMP_CLOSE.rstrip("\n")).encode("utf-8") + b"\r\n" + b" " * 12288 + b"<?xpacket end='w'?>"
+    parts = [segment(0xE1, containers.XMP_EXTENSION_HEAD + part) for part in xmp_packet.parts(extended)]
+    exif = _exif_of(laid_tiff("<", ifd0=[(0x010F, 2, b"Pixfone\0"), (0x0110, 2, b"PF 3\0")]))
+    return _before_picture(path, "end_without_begin", exif, _xmp_of(main), *parts)
+
+
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.
 _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 

@@ -785,6 +785,20 @@ def rows_under(conn, folder):
 
 # ---- What sync and the re-read of a row read --------------------------------------------------
 
+def read_empty(conn, folder=None):
+    """{id} of the photos (under `folder`, or every one) whose row is read empty: raw_metadata `{}`, what the index
+    records of a file its reader refused, stamped (field_values.Fields.whole: a lasting failure), never of one it read,
+    whose record names its SourceFile at least. Sync reads them again (tagpup.services.sync.look), so a file a later
+    reader reads gets its fields with no command run (#5314: 31 photo_index rows, 2026-12-19). A scan of the table, no
+    index: 0.13 s on photo_index's 60,468 rows, warm (2026-12-19)."""
+    query, params = "SELECT p.id FROM photos p WHERE p.raw_metadata = '{}'", []
+    if folder:
+        where, under = store_roots.sql_under(conn, "p.path", folder)
+        query += " AND " + where
+        params += list(under)
+    return {photo_id for (photo_id,) in conn.execute(query, params)}
+
+
 def stamps(conn, folder=None, with_vectors=None, vector_stamps=None, with_kind=False):
     """(id, path as stored, mtime, size) of every photo, or of those under `folder`: what sync
     (tagpup.services.sync) and the indexer (services.search.PhotoIndex) compare with the disk. With `with_kind`, each
