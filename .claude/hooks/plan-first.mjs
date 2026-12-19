@@ -18,6 +18,11 @@
  * `N)` at the first column, outside fenced code; nested or indented numbering and bullets are steps of an item, not
  * items (the 2026-12-09 retro, action 1; #4200: workers ran past their commit point on 65 of 109 runs).
  *
+ * And it refuses launching either worker from a main session whose last call carried more than LAUNCH_LIMIT tokens of
+ * context (DECISIONS 2026-12-18, the retro's action 1; #5058: 17 compactions of main sessions in a week, and a worker
+ * briefed from a compacted context): read from the payload's `transcript_path` by context-budget.mjs's reader (usage
+ * only, never message text). A transcript that is missing or cannot be read says nothing and allows.
+ *
  * Every other launch (one domain, no domain, an owner, a reviewer) is let through. Reads the hook payload on stdin;
  * exit 2 with a reason on stderr blocks the call. Anything that goes wrong in the hook itself allows the call: a
  * broken guard must not stop all delegation.
@@ -25,6 +30,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { lastContext } from "./context-budget.mjs";
 
 export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
 const DOMAIN_VALUE = /^[ \t>*-]*Domain:(.*)$/gim;
@@ -32,6 +38,8 @@ const CHARTER = /tagpup-owner-([a-z]+)/gi;
 const PLAN_LINE = /^[ \t]*Plan:[ \t]*(docs\/plans\/[A-Za-z0-9_.-]+\.md)[ \t]*$/gm;
 const TEMPLATE = "docs/plans/README.md";
 export const MOST_ITEMS = 3;
+/** A main session past this context hands over before it delegates (DECISIONS 2026-12-18). */
+export const LAUNCH_LIMIT = 250000;
 const ITEM = /^\d+[.)](\s|$)/;
 const FENCE = /^[ \t]*(```|~~~)/;
 
@@ -71,9 +79,17 @@ export function workItems(prompt) {
   return items;
 }
 
-/** The reason to refuse launching `agentType` with `prompt`, or null; `exists(rel)` says whether a cited plan is there. */
-export function reasonToBlock(agentType, prompt, exists) {
+/**
+ * The reason to refuse launching `agentType` with `prompt`, or null; `exists(rel)` says whether a cited plan is there,
+ * `context` is the context of the session's last call (null when unknown).
+ */
+export function reasonToBlock(agentType, prompt, exists, { context = null } = {}) {
   if (!WORKERS.has(agentType)) return null;
+  if (typeof context === "number" && context > LAUNCH_LIMIT) {
+    return `This session's last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
+      `${LAUNCH_LIMIT / 1000}k (DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff ` +
+      "memory; the owner clears (/clear), and the next session launches the worker.";
+  }
   const items = workItems(prompt);
   if (items > MOST_ITEMS) {
     return `This brief has ${items} numbered work items; a brief is at most three numbered items, cut the rest into ` +
@@ -96,6 +112,16 @@ export function tracked(root, rel) {
   return r.error ? true : r.status === 0;
 }
 
+/** The context of the session's last call in the transcript at `file`, or null when it cannot be read. */
+export function sessionContext(file) {
+  if (typeof file !== "string" || !file) return null;
+  try {
+    return lastContext(file);
+  } catch {
+    return null;
+  }
+}
+
 /** A check that a plan (a path relative to the project) is a committed file under one of `roots`. */
 export function existsUnder(roots, isTracked = tracked) {
   return (rel) => roots.filter(Boolean).some((root) => existsSync(path.join(root, ...rel.split("/"))) && isTracked(root, rel));
@@ -111,7 +137,8 @@ function main() {
   try {
     const input = payload?.tool_input || {};
     const exists = existsUnder([process.env.CLAUDE_PROJECT_DIR, payload.cwd]);
-    const reason = reasonToBlock(input.subagent_type, input.prompt, exists);
+    const context = sessionContext(payload.transcript_path);
+    const reason = reasonToBlock(input.subagent_type, input.prompt, exists, { context });
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);

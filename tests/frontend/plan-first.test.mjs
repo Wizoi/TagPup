@@ -3,6 +3,8 @@
  * DECISIONS 2026-11-13). The scenario is the one the retro found: Convert briefed as two worker halves the same
  * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
  * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
+ * And a worker launched from a main session past 250k of context (#5058): the 2026-12-18 retro counted 17 compactions
+ * of main sessions in a week.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +13,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WORKERS, citedPlans, crossesDomains, reasonToBlock, workItems } from "../../.claude/hooks/plan-first.mjs";
+import { LAUNCH_LIMIT, WORKERS, citedPlans, crossesDomains, reasonToBlock, sessionContext, workItems }
+  from "../../.claude/hooks/plan-first.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOK = path.join(ROOT, ".claude", "hooks", "plan-first.mjs");
@@ -121,6 +124,53 @@ test("as a hook: refused with exit 2 until the plan is written, and a broken pay
   assert.equal(run({ subagent_type: "tagpup-worker", prompt: 42 }).status, 0);
   assert.equal(run(null).status, 0);
   assert.equal(run(undefined, "not json").status, 0);
+});
+
+/** A main session's transcript whose last call carried `context` tokens, after an earlier small one and a worker's. */
+function transcript(dir, context) {
+  const call = (tokens, sidechain = false) => JSON.stringify({
+    type: "assistant", isSidechain: sidechain, message: { role: "assistant", content: [{ type: "text", text: "x" }],
+      usage: { input_tokens: 10, cache_read_input_tokens: tokens - 110, cache_creation_input_tokens: 100, output_tokens: 5 } },
+  });
+  const file = path.join(dir, "session.jsonl");
+  writeFileSync(file, [call(1000), JSON.stringify({ type: "user", message: { content: "go" } }), call(context),
+                       call(400000, true)].join("\n") + "\n");
+  return file;
+}
+
+test("a main session past 250k of context launches no worker: it writes its handoff and the owner clears", () => {
+  const none = () => false;
+  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT + 1 });
+  assert.match(refused, /250k tokens of context, over 250k/);
+  assert.match(refused, /Write the handoff memory; the owner clears/);
+  assert.match(reasonToBlock("tagpup-worker-small", ONE, none, { context: 400000 }), /400k tokens/);
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT }), null);
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: null }), null);
+  assert.equal(reasonToBlock("tagpup-reviewer", ONE, none, { context: 400000 }), null, "a reviewer is not a worker");
+  assert.equal(reasonToBlock("tagpup-owner-files", ONE, none, { context: 400000 }), null);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
+  assert.equal(sessionContext(transcript(dir, 260000)), 260000, "the main session's last call, not the worker's");
+  assert.equal(sessionContext(path.join(dir, "gone.jsonl")), null);
+  assert.equal(sessionContext(undefined), null);
+});
+
+test("as a hook: refused with exit 2 from a session past 250k; a transcript that cannot be read allows", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  const run = (transcriptPath) => spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ tool_name: "Agent", cwd: dir, transcript_path: transcriptPath,
+                            tool_input: { subagent_type: "tagpup-worker", prompt: ONE } }), encoding: "utf8", env,
+  });
+  const refused = run(transcript(dir, 312000));
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /312k tokens of context, over 250k.*the owner clears/s);
+  assert.equal(run(transcript(dir, 249000)).status, 0);
+  assert.equal(run(path.join(dir, "gone.jsonl")).status, 0);
+  writeFileSync(path.join(dir, "broken.jsonl"), "{not json\n\u0000\n");
+  assert.equal(run(path.join(dir, "broken.jsonl")).status, 0);
+  assert.equal(run(42).status, 0);
 });
 
 test("the hook is registered on the Agent tool, and the agents it names are the project's", () => {
