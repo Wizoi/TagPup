@@ -9,7 +9,11 @@
  * none lost, and the view is read again from the server after: a selection of 30 kept while a fetch adds candidates keeps the
  * 30; a refusal says the server's sentence and shows the cards as the server holds them; a finished gathering's cards are
  * shown, its decisions refused and said; a decision pressed before the owner leaves for another view still goes to its own
- * gathering. Every name is fictional.
+ * gathering. A bulk decision of a gathering longer than the window says nothing false of a candidate below it already in
+ * the status pressed, and still names one the server would not move. With one of the folder's own photos open, the arrows
+ * step over the candidates to the next photo the panel opens (a candidate is its own picture, never a tab per press), as a
+ * delete's next photo does. The fake server answers a candidate's card only when the gathering's are asked (kind), as the
+ * server does. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -28,7 +32,9 @@ const SENDERS = ["Wren Halloway", "Rowan Ashdown", "Hazel Gantry"];
 function gathering({ candidates = 6, folder = [101, 102], finished = false } = {}) {
   const held = new Map();
   for (let n = 1; n <= candidates; n++) held.set(n, n === 2 ? "approved" : n === 3 ? "rejected" : "pending");
-  return { held, folder, finished, decided: [], hold: false, waiting: [], refuse: null };
+  // `order` the view's ids when given (the folder's photos and the candidates by Date Taken), `importing` candidates whose
+  // import has begun: the server leaves them where they are (gatherings.decide).
+  return { held, folder, finished, decided: [], hold: false, waiting: [], refuse: null, order: null, importing: new Set() };
 }
 
 /** The card the server answers for a candidate (services.library_view.gathering_cards), in the card record shape. */
@@ -44,18 +50,22 @@ async function open(t, g, search = "?view=gathering&value=3") {
     search,
     onIds: (url) => {
       if (!url.includes("kind=gathering")) return { source: {}, total: 3, ids: [11, 12, 13], videos: [], complete: true, of: 3 };
-      const ids = [...g.folder, ...[...g.held.keys()].map((n) => -n)];
+      const ids = g.order || [...g.folder, ...[...g.held.keys()].map((n) => -n)];
       return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0 };
     },
-    onCards: (asked, url) => ({
-      cards: asked.map((id) => (id < 0 ? (g.held.has(-id) ? candidateCard(g, -id) : null) : cardOf(id, url.includes("kind=gathering") ? { in_folder: true } : {}))).filter(Boolean),
-    }),
+    // A candidate's card is the gathering's: the library has no photo of a negative id (library_view.gathering_cards).
+    onCards: (asked, url) => {
+      const ofGathering = url.includes("kind=gathering&value=3&");
+      return {
+        cards: asked.map((id) => (id < 0 ? (ofGathering && g.held.has(-id) ? candidateCard(g, -id) : null) : cardOf(id, ofGathering ? { in_folder: true } : {}))).filter(Boolean),
+      };
+    },
   });
   ctx.server.first("/api/gather/decide", (url, body) => {
     const reply = () => {
       if (g.refuse) return answer(400, { success: false, error: g.refuse });
       g.decided.push(body);
-      const moved = body.candidates.filter((n) => g.held.has(n) && g.held.get(n) !== body.status);
+      const moved = body.candidates.filter((n) => g.held.has(n) && g.held.get(n) !== body.status && !g.importing.has(n));
       moved.forEach((n) => g.held.set(n, body.status));
       return { success: true, changed: moved.length, unchanged: body.candidates.filter((n) => !moved.includes(n)) };
     };
@@ -152,6 +162,26 @@ describe("approving a gathering in its own grid", () => {
     assert.match(ctx.statusLine(), /approved/);
     // The selection's library requests are refused on the page: no tally of a gathering is asked.
     assert.ok(!ctx.server.calls.some((call) => call.url.includes("/api/library/selection/tally")));
+  });
+
+  test("a bulk Reject of a gathering longer than the window: one already rejected below it is no 'Not moved', one importing is", async (t) => {
+    const g = gathering({ candidates: 60 });
+    g.held.set(58, "rejected");
+    g.held.set(59, "approved");
+    g.importing.add(59);
+    const ctx = await open(t, g);
+    // A first decision: the view read again after it keeps the window's cards alone (refreshHeldCards).
+    click(ctx.window, ctx.mark(1));
+    await ctx.settle(300);
+    assert.ok(!ctx.state.library.cards.has(-58), "candidate 58 is below the window: its card is not held");
+    click(ctx.window, ctx.document.getElementById("select-all-thumbnails"));
+    await ctx.settle(20);
+    ctx.key(ctx.document.body, "x");
+    await ctx.settle(300);
+    assert.equal(g.decided.length, 2);
+    assert.equal(g.held.get(58), "rejected");
+    assert.equal(ctx.statusLine(), "Not moved: PXL_59.jpg. An imported one, or one whose import has begun, keeps its place.",
+      "only the one the server would not move is said, by its name; 58 was rejected already");
   });
 
   test("a decide refused: the server's sentence said, the cards as the server holds them", async (t) => {

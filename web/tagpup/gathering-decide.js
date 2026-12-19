@@ -17,7 +17,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { setStatus } from './status.js';
 import { gatherAsideChips, gatherShowChips, gatherDecideRow } from './elements.js';
-import { loadLibraryIds, refreshHeldCards } from './library-source.js';
+import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library-source.js';
 import { isIdSelected, pinIdSelection } from './selected.js';
 import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
@@ -42,6 +42,20 @@ function drawn() {
     });
 }
 
+/**
+ * The cards of the candidates the server left unchanged that the view does not hold (scrolled past, or out of the Show),
+ * asked of it: `shown` answers for the cards held alone, and the sender says each unchanged one not in the status asked as
+ * not moved, so it must read what the server holds of each, not "not shown" (one already in that status is no problem).
+ */
+function readUnmoved(lib) {
+    if (lib !== state.library) return null;
+    const g = state.gatherDecide;
+    const missing = [...new Set(g.unmoved.filter(each => each.gathering === g.id).map(each => -each.id))].filter(id => !lib.cards.has(id));
+    const asking = [];
+    for (let start = 0; start < missing.length; start += BATCH) asking.push(refetchCards(missing.slice(start, start + BATCH)));
+    return Promise.all(asking);
+}
+
 /** The view's ids and the cards on screen read again: what the server holds now, the selection kept. */
 function reread() {
     const lib = state.library;
@@ -50,7 +64,7 @@ function reread() {
         if (lib !== state.library) return null;
         upper.renderThumbnails();
         upper.updateSelectedThumbnailsCount();
-        return refreshHeldCards();
+        return refreshHeldCards().then(() => readUnmoved(lib));
     }).then(drawn);
 }
 
