@@ -54,7 +54,7 @@ async function open(t, g, search = "?view=gathering&value=3") {
     onIds: (url) => {
       if (!url.includes("kind=gathering")) return { source: {}, total: 3, ids: [11, 12, 13], videos: [], complete: true, of: 3 };
       const ids = g.order || [...g.folder, ...[...g.held.keys()].map((n) => -n)];
-      return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0 };
+      return { source: {}, total: ids.length, ids, videos: g.videos || [], complete: true, of: ids.length, months: [], undated: 0 };
     },
     // A candidate's card is the gathering's: the library has no photo of a negative id (library_view.gathering_cards).
     onCards: (asked, url) => {
@@ -290,6 +290,9 @@ describe("approving a gathering in its own grid", () => {
     ctx.key(ctx.document.body, "k");
     await ctx.settle(60);
     assert.deepEqual(g.decided, [], "K while it covers the window decides nothing");
+    for (const key of ["x", "u", "Delete"]) ctx.key(ctx.document.body, key);
+    await ctx.settle(60);
+    assert.deepEqual(g.decided, [], "nor do X, U or Delete");
     // Leaving the view puts it away.
     await ctx.popTo("?view=year&value=2020");
     assert.equal(ctx.zoomed(), null);
@@ -298,6 +301,32 @@ describe("approving a gathering in its own grid", () => {
     assert.deepEqual(ctx.photosAsked, []);
     assert.ok(!ctx.server.calls.some((call) => /photo-faces|photo-file\?id=-/.test(call.url)), "no library route of a candidate");
     assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
+  test("a candidate shown large when others are decided elsewhere: the arrow goes to its neighbour, none skipped", async (t) => {
+    const g = gathering({ candidates: 5, folder: [] });
+    g.order = [-1, -2, -3, -4, -5];
+    const ctx = await open(t, g);
+    const showing = () => Number((ctx.zoomed() || "").match(/candidate=(\d+)&view=full$/)?.[1] || 0);
+    click(ctx.window, ctx.candidate(3).querySelector(".btn-thumbnail-detail"));
+    assert.equal(showing(), 3);
+    g.order = [-4, -5];   // the phone decided 1, 2 and the shown 3 out of the Show
+    await ctx.module("gathering-decide.js").reread();
+    await ctx.settle(60);
+    ctx.key(ctx.document.body, "ArrowRight");
+    assert.equal(showing(), 4, "the candidate that followed the shown one, not the one after it");
+  });
+
+  test("a video candidate whose poster is not made yet (202): the zoom says so, not that it could not be loaded", async (t) => {
+    const g = gathering({ candidates: 2, folder: [] });
+    g.videos = [-2];
+    const ctx = await open(t, g);
+    click(ctx.window, ctx.candidate(2).querySelector(".btn-thumbnail-detail"));
+    const img = ctx.document.getElementById("image-zoom-img");
+    img.dispatchEvent(new ctx.window.Event("error"));
+    const said = ctx.document.querySelector("#image-zoom .image-zoom-note").textContent;
+    assert.match(said, /poster|being made/i);
+    assert.doesNotMatch(said, /could not be loaded/);
   });
 
   test("the folder's own photo open in a gathering: its zoom is the open photo's original, as before, its arrows still", async (t) => {

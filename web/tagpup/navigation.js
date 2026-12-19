@@ -2,8 +2,7 @@
 import { can } from './common/me.js';
 import { state } from './state.js';
 import { pathKey } from './common/paths.js';
-import { dialogOpen } from './common/dialog.js';
-import { imageZoomOpen } from './common/image-zoom.js';
+import { somethingOver } from './common/dialog.js';
 import { btnDeletePhoto, btnDeleteSelection, inputAddPerson, inputAddTag, mainVideo, photoList, photoSearch } from './elements.js';
 import { hasUnsavedEdits, leavePhotoThen, letHeldMoveGo, openPhotoWrite } from './edits.js';
 import { carryTagsForward, openLibraryPhoto, selectPhoto } from './photo.js';
@@ -101,11 +100,11 @@ function canPress(button) {
 /**
  * The Delete key presses the red Delete button that is showing, as a click does (its confirmation, its busy and Just look
  * rules are the button's own): the open photo's, else the selection's (the smaller delete first). Not a held key (one press, one
- * question), not in a field (there it edits text), not over the zoom, not with the button hidden or disabled.
+ * question), not in a field (there it edits text), not with the button hidden or disabled.
  */
 function pressDelete(e) {
     if (e.repeat || e.defaultPrevented) return;
-    if (keystrokeBelongsToField(e.target) || e.target === photoSearch || imageZoomOpen()) return;
+    if (keystrokeBelongsToField(e.target) || e.target === photoSearch) return;
     if (state.faceBoxes.open !== null || ownsItsKeys(document.activeElement)) return;
     const button = [btnDeletePhoto, btnDeleteSelection].find(canPress);
     if (!button) return;
@@ -116,7 +115,8 @@ function pressDelete(e) {
 export function wireKeyboard() {
     document.addEventListener('keydown', (e) => {
         if (state.leavePrompt) return;   // "Save changes?" is open; its keys are its own
-        if (dialogOpen()) return;        // so are any other dialog's (web/common/dialog.js)
+        // so are any other dialog's, the enlarged photo's (it closes on Escape before this hears it) and an open menu's (web/common/dialog.js)
+        if (somethingOver()) return;
         // Escape lets a move waiting for the photo's save go, before it means anything else (edits.js).
         if (e.key === 'Escape' && state.faceBoxes.open === null && !keystrokeBelongsToField(e.target) && letHeldMoveGo()) {
             e.preventDefault();
@@ -148,7 +148,7 @@ export function wireKeyboard() {
         // first keeps it: the zoom (it hears it before this does), a face's panel, and a field it was pressed in -- which empties
         // itself and lets go of the focus, so the focus is no longer where the key was pressed: the event's target says.
         if (e.key === 'Escape') {
-            if (!e.defaultPrevented && state.library && state.activePhotoPath && !imageZoomOpen() && state.faceBoxes.open === null
+            if (!e.defaultPrevented && state.library && state.activePhotoPath && state.faceBoxes.open === null
                 && !keystrokeBelongsToField(e.target)) {
                 e.preventDefault();
                 backToView();

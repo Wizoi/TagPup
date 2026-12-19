@@ -40,6 +40,8 @@ const zoom = {
     image: null,
     boxEl: null,
     note: null,
+    /** What it says when nothing loads, when its opener knows why. */
+    unavailable: '',
     /** The layer a page draws over the picture in (zoomedPicture). */
     layer: null,
     /** What to return the focus to on close. */
@@ -178,14 +180,15 @@ function placeBox() {
  * Open the zoom on `src`, the original. `preview` is the copy the page already shows,
  * `box` the face's [x1, y1, x2, y2] in the original's pixels, `opener` what gets the
  * focus back (the focused element when omitted), `step` what the arrows ask (none: they
- * do nothing). Opening it again replaces what it shows, and what the arrows ask.
+ * do nothing), `unavailable` what it says when nothing loads (the default: the photo could not be loaded). Opening it again replaces what it shows, and what the arrows ask.
  */
-export function openImageZoom(src, { preview = '', box = null, opener = null, step = null } = {}) {
+export function openImageZoom(src, { preview = '', box = null, opener = null, step = null, unavailable = '' } = {}) {
     if (!zoom.overlay || !src) return;
     if (!imageZoomOpen()) zoom.opener = opener || document.activeElement;
     zoom.preview = preview;
     zoom.box = box;
     zoom.step = step;
+    zoom.unavailable = unavailable;
     zoom.fellBack = false;
     say('');
     zoom.boxEl.classList.add('hidden');
@@ -271,7 +274,7 @@ export function wireImageZoom() {
         image.removeAttribute('src');
         image.style.backgroundImage = '';
         zoom.boxEl.classList.add('hidden');
-        say('This photo could not be loaded.');
+        say(zoom.unavailable || 'This photo could not be loaded.');
     });
     window.addEventListener('resize', () => {
         placeBox();

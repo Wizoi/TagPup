@@ -105,11 +105,11 @@ export function decideByMark(photo) {
     if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, DECIDE_HOOKS);   // an imported card is settled
 }
 
-/** K, X or U: the row's verb, while it is offered and the zoom does not cover the window (the selection it decides is not
- * the candidate shown large). Whether the key was one of them. */
+/** K, X or U: the row's verb, while it is offered (a key under the zoom or a dialog is never heard: navigation.js). Whether the key
+ * was one of them. */
 export function decideByKey(key) {
     const status = KEYS[String(key).toLowerCase()];
-    if (!status || imageZoomOpen() || offered('decide').offer !== ON) return false;
+    if (!status || offered('decide').offer !== ON) return false;
     return decideSelected(status);
 }
 
@@ -117,9 +117,14 @@ export function decideByKey(key) {
  * behind it while it comes (a card not read yet: none); a video's poster, since the zoom plays no clip. */
 function showLarge(lib, id, at) {
     const card = lib.cards.get(id);
-    state.candidateLarge = { lib, id, at };
-    openImageZoom(api.image(candidatePicture(-id, lib.videos.has(id) ? 'thumb' : 'full')),
-        { preview: card && card.thumb ? api.image(card.thumb) : '', step: stepLarge });
+    const clip = lib.videos.has(id);
+    // `seen`: the ids as they were when it was shown, to find its neighbour when it is gone from them by the time an arrow is pressed.
+    state.candidateLarge = { lib, id, at, seen: lib.ids.slice() };
+    // A clip's poster is made on first ask and answers 202 till then: the picture fails, and the zoom says why.
+    openImageZoom(api.image(candidatePicture(-id, clip ? 'thumb' : 'full')), {
+        preview: card && card.thumb ? api.image(card.thumb) : '', step: stepLarge,
+        unavailable: clip ? 'This clip\'s poster is still being made; close this and open it again in a moment.' : '',
+    });
 }
 
 /** An arrow while a candidate is shown large: the shown candidate `delta` (1 or -1) from it in the view's order now; past
@@ -131,8 +136,15 @@ function stepLarge(delta) {
     const ids = open.lib.ids;
     const now = ids.indexOf(open.id);
     // The folder's photos are stepped over: the panel opens those (library-source.js openableFrom, the other way round).
-    const from = now !== -1 ? now + delta : Math.min(open.at + Math.min(delta, 0), ids.length - 1);
-    const next = openableFrom(ids, from, delta, isCandidate);
+    let next = now !== -1 ? openableFrom(ids, now + delta, delta, isCandidate) : -1;
+    if (now === -1) {
+        // Gone from the ids (decided out of the Show, here or elsewhere): the first candidate past its place as it was shown
+        // that the ids still hold, walked in the order it was shown in.
+        const held = new Set(ids);
+        for (let at = open.at + delta; at >= 0 && at < open.seen.length; at += delta) {
+            if (held.has(open.seen[at]) && isCandidate(open.seen[at])) { next = ids.indexOf(open.seen[at]); break; }
+        }
+    }
     if (next !== -1) showLarge(open.lib, ids[next], next);
 }
 
