@@ -45,7 +45,7 @@ NOT_PLAYABLE = "This video cannot be played."
 #: A candidate's pictures (the contract's `view`) and their longest side: its thumbnail, as the library's are, and the
 #: full view, as large as a public link's picture.
 VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
-PICKS = {"google_picker": "session", "onedrive": "folder"}
+PICKS = store.PICKS
 FINISHED = "This gathering is finished: its held files were let go."
 CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
@@ -248,8 +248,8 @@ def redate(library, data_folder, gathering_id, window_start, window_end, zone):
     whether a candidate is outside the dates is read against the window as it is now (gather._OUT_OF_WINDOW), so a
     narrowing deletes nothing (those outside it sit behind Set aside's "outside the dates", a kept one still kept, no
     held file let go); after a widening a fetch skips a source walked to its end and resumes a stopped one with the new
-    window for the rest of its listing (gather_fetch._Run), and a source started over (sources/add) walks the new dates
-    from its start; a fetch running keeps the window and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
+    window for the rest of its listing (gather_fetch._Run), and a source started over (sources/add, or a done OneDrive
+    source pressed `again`: added_source) walks the new dates from its start; a fetch running keeps the window and zone it read as it began (gather_fetch.fetch). Of two at once the last written wins. {"changed": 0 | 1 (0: those
     dates already), "gathering": its shown dict, "inside", "outside": how many of its candidates are taken inside and
     outside the dates now, counted in that write (gather.window_counts)}. NotFound for none or another library's;
     Refused for an ended one, said as finished or cancelled (open_row)."""
@@ -748,7 +748,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
             replaced.append(now["session"])
         contributor = store.contributor_of(conn, gathering_id, source, account_id, who, person_id, _now())
         store.switch_on(conn, gathering_id, source)
-        kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)
+        kept = store.from_start(dict(cursor, contributor=contributor))
         store.put_source(conn, gathering_id, source, account_id, kept, _now(), place)
         return _source_shown(source, account_id, dict(kept, updated_at=_now()))
     shown = gather.write(gather_path, work)
@@ -835,19 +835,27 @@ def source_key(source, account_id=0, folder=""):
 NO_SUCH_SOURCE = "That source is not one of this gathering's any more."
 
 
-def added_source(library, data_folder, gathering_id, source, account_id=0, folder=""):
+def added_source(library, data_folder, gathering_id, source, account_id=0, folder="", again=False):
     """(The key (source_key) of a source added to the gathering, which a press names (its Fetch, its count), and
-    whether a press fetches it now: store.to_fetch, False for a done one). NotFound for a gathering not there or of
-    another library, or a source not added to it."""
+    whether a press fetches it now: store.to_fetch, False for a done one). `again`, the owner's own press (never the
+    page's asking): a done OneDrive source started over in this one write (store.runs_again), its window the
+    gathering's when its run begins; a second such press finds it started, not done, and queues behind it: one run.
+    NotFound for a gathering not there or of another library, or a source not added to it; Refused for an ended one
+    pressed `again`."""
     keyed = source_key(source, account_id, folder)
 
     def work(conn):
-        owned(conn, library, gathering_id)
-        return store.source(conn, gathering_id, *keyed)
-    cursor = gather.read(gather.file_in(data_folder), work)
-    if cursor is None:
+        (open_row if again else owned)(conn, library, gathering_id)
+        cursor = store.source(conn, gathering_id, *keyed)
+        if again and store.runs_again(source, cursor):
+            store.put_source(conn, gathering_id, *keyed[:2], store.from_start(cursor), _now(), keyed[2])
+            return True
+        return None if cursor is None else store.to_fetch(cursor)
+    gather_path = gather.file_in(data_folder)
+    to_fetch = gather.write(gather_path, work) if again else gather.read(gather_path, work)
+    if to_fetch is None:
         raise NotFound(NO_SUCH_SOURCE)
-    return keyed, store.to_fetch(cursor)
+    return keyed, to_fetch
 
 
 def remove_source(library, data_folder, gathering_id, source, account_id, folder=""):

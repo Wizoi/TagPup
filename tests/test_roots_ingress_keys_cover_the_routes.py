@@ -68,8 +68,9 @@ NOT_A_PATH = frozenset({
     # refuses one Windows would change: a separator among them)
     "window_start", "window_end", "zone", "sources", "candidates", "caption", "source", "session", "folder_name",
     "new_folder",
-    # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below)
-    "account",
+    # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below);
+    # a source's Fetch pressed by the owner, a done OneDrive source run again (a flag)
+    "account", "again",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model", "cloud",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",

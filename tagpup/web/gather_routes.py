@@ -290,12 +290,14 @@ def gather_source_remove():
 def gather_fetch_again():
     """The one source the body names fetched on the job's thread (its own press: no other source begun); a done one is
     not queued (gatherings.added_source), the gathering's candidates never checked settled instead, as a fetch checks
-    them first."""
+    them first, unless the body says `again` (the owner's own press, never the page's asking): a done OneDrive source
+    is then started over and fetched."""
     def again():
         library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
         keyed, to_fetch = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
-                                                  _int(body.get("account"), 0), body.get("folder", ""))
+                                                  _int(body.get("account"), 0), body.get("folder", ""),
+                                                  again=body.get("again") is True)
         if to_fetch:
             fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
         elif gathering_id in gather_fetch.left_unsettled(_data(), library):

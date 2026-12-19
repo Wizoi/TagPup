@@ -234,10 +234,30 @@ def source(conn, gathering_id, source_name, account_id, place=""):
 
 def to_fetch(cursor):
     """Does a press fetch the source whose cursor is `cursor`: added and not done. A done source is fetched again only
-    once it is started over (put_source: a new session or folder). The one rule, asked where a press is taken
-    (gatherings.added_source), where its run begins (gather_fetch._Run._begin) and where a source is shown fetching
-    (gatherings.one)."""
+    once it is started over: a new session or folder (put_source), or the owner's own press on a done OneDrive source
+    (runs_again, in that press's write). The one rule, asked where a press is taken (gatherings.added_source), where its
+    run begins (gather_fetch._Run._begin) and where a source is shown fetching (gatherings.one): none of them, nor the
+    page's asking for Google's picks, presses a done source again."""
     return cursor is not None and cursor.get("state") != DONE
+
+
+#: What a source's cursor says of the source itself, kept when it starts over; the rest is a run's (page, walk, said,
+#: counts).
+PICKS = {"google_picker": "session", "onedrive": "folder"}   # the key of what a source is told to fetch
+OWN = (*PICKS.values(), "folder_name", "contributor")
+
+
+def from_start(cursor):
+    """`cursor`'s own keys (OWN) and none of a run's: the source listed from its start, waiting, its counts this run's."""
+    return dict({key: cursor[key] for key in OWN if key in cursor}, state=WAITING, fetched=0, seen=0, failed=0)
+
+
+def runs_again(source_name, cursor):
+    """Does the owner's own press run the source again (DECISIONS 2026-12-18, "GATHER: A DONE SOURCE RUNS AGAIN ON THE
+    OWNER'S PRESS"): a done OneDrive source, listed from its start (from_start) over the gathering's window as it is
+    then, what it brought before skipped as seen (gather_duplicates.seen) and none of it changed. Not a Picker session:
+    one fetched whole is deleted at Google, so its again is a new session (gatherings.picker_session)."""
+    return source_name == "onedrive" and cursor is not None and not to_fetch(cursor)
 
 
 def put_source(conn, gathering_id, source_name, account_id, cursor, at, place=""):
