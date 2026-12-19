@@ -24,7 +24,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
-import { GATHERING_ORDER, cardsWhose, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
+import { GATHERING_ORDER, cardsWhose, gatheringCountSaid, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -623,23 +623,9 @@ export function kindsSaid({ photos, videos }) {
  */
 export function viewCountSaid(lib) {
     const read = lib.status === 'ready' || lib.status === 'empty';
-    if (lib.kind === 'gathering') return gatheringCountSaid(lib, read);
+    if (lib.kind === 'gathering') return gatheringCountSaid(lib, lib.media !== DEFAULT_MEDIA && read);
     const said = lib.media === 'video' && !lib.total ? '0 videos' : kindsSaid(libraryKinds(lib));
     return lib.media !== DEFAULT_MEDIA && read ? `${said} (of ${lib.of.toLocaleString()})` : said;
-}
-
-/**
- * A gathering's count, in its filter strip: what its grid shows (its candidates are no photos of the library), and with no
- * Set aside chosen what that leaves out, as the server counted it (gathering_ids `set_aside`): "16 shown, 1 outside the
- * dates", so it is not read against the head's "17 new" (status counts) as one number.
- */
-function gatheringCountSaid(lib, read) {
-    let said = `${lib.total.toLocaleString()} shown`;
-    if (lib.media !== DEFAULT_MEDIA && read) said += ` (of ${lib.of.toLocaleString()})`;
-    const aside = (!lib.aside && lib.setAside) || {};
-    if (aside.dates) said += `, ${aside.dates.toLocaleString()} outside the dates`;
-    if (aside.library) said += `, ${aside.library.toLocaleString()} already in the library`;
-    return said;
 }
 
 // ---- The grid's source ----------------------------------------------------------------
