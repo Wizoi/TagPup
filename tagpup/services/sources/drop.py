@@ -243,7 +243,8 @@ def _open(closed_at):
 # ---- the admin's ----
 
 def make(data_folder, gathering_id, closes_at):
-    """A new drop link for the gathering, open until `closes_at` (an instant to come, _INSTANT), behind a passcode made
+    """A new drop link for the gathering, its date `closes_at` (an instant to come, _INSTANT: a file taken past it is
+    marked late, `_late`), open until the owner's Close or the gathering's end, behind a passcode made
     for it (PASSCODE_CHARACTERS of PASSCODE_ALPHABET), replacing the link it had: {gathering, token, path, closes_at,
     passcode}, the token and the passcode given here alone. The old link's unfinished uploads are removed. NotFound for
     no such gathering; Refused for a closing instant that cannot be, and Refused(FINISHED) for a finished gathering."""
@@ -294,8 +295,8 @@ def close(data_folder, gathering_id):
 
 
 def reopen(data_folder, gathering_id, closes_at=None):
-    """Open the gathering's drop link again under its token and passcode, until `closes_at` (None: the instant it was
-    set to, which must be to come). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
+    """Open the gathering's drop link again under its token and passcode, its date `closes_at` (None: the date it had,
+    which must be to come: one it would be past at once, `_late`, is refused). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
     the old one; Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
     closes = None if closes_at in (None, "") else _closing(closes_at)
@@ -307,7 +308,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
         if not gather.is_open(link[4]):
             raise Refused(FINISHED)
         until = closes or link[2]
-        if until <= _now():
+        if _late(until, _now()):
             raise Refused(CLOSED_ALREADY)
         return gather_drop.reopen(conn, gathering_id, until, _now())
     return {"changed": gather.write(_gather_path(data_folder), opened)}
