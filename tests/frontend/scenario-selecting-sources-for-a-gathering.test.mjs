@@ -2,7 +2,7 @@
  * Owner scenario V61: selecting a gathering's sources on its Select step on the TagPup page (docs/plans/gather-redesign.md,
  * V3; DECISIONS 2026-12-18). A gathering with no candidates opens on Select: the strip's Select current, the Google
  * Photos, OneDrive and guest drop link cards with the services' own logos, and the summary (the OneDrive cards themselves:
- * V68, scenario-a-onedrive-source-is-an-account-and-a-folder.test.mjs). Google's picker opens in one named window, and its
+ * V68, scenario-a-onedrive-source-is-an-account-and-a-folder.test.mjs). Google's picker opens in its account's named window, and its
  * poller never sends `again`; a window closed with nothing picked stops it, said. The drop card shows a link made here with
  * Copy link and Show QR, and Close link asks, then closes it. A library switched mid-gathering on Select is another page:
  * nothing of library A's sources, presses or drop link reaches B; another gathering opened mid-press says nothing of the
@@ -100,7 +100,7 @@ describe("selecting a gathering's sources", () => {
     click(ctx.window, ctx.button("google", "Look in Google Photos"));
     await ctx.settle(100);
     assert.equal(ctx.windows.length, 1, "a press while the session is asked opens no second window");
-    assert.equal(ctx.windows[0].name, "tagpup-google-picker");
+    assert.equal(ctx.windows[0].name, "tagpup-google-picker-4");
     assert.equal(ctx.windows[0].location.href, "https://photos.google.com/picker/s-1/autoclose");
     assert.equal(ctx.posts("/api/gather/session").length + ctx.posts("/api/gather/google/session").length, 1);
     await ctx.settle(5100);
