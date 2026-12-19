@@ -234,6 +234,16 @@ describe("starting a gathering", () => {
     assert.equal(ctx.said(), "Fetching the photos of Shared regatta from OneDrive (ada@example.com).");
   });
 
+  test("a gathering named with a new folder says its chosen OneDrive folder comes near its dates, as an event's", async (t) => {
+    testClock(t);
+    const planned = gatheringOf(4, { folder: null, folder_name: "Regatta", planned: "D:\\Pictures\\Regatta" });
+    const ctx = await page(t, server({ made: { 4: planned } }), "?id=4");
+    await ctx.press("OneDrive");
+    await ctx.press("Choose a folder...");
+    await ctx.press("Shared regatta (40)");
+    assert.match(ctx.document.querySelector(".gather-browse").textContent, /only the photos near Jul 12 2026 to Jul 14 2026 will come\./);
+  });
+
   test("a OneDrive source's Fetching line goes once a read shows it done or stopped, not at a read of an earlier run", async (t) => {
     testClock(t);
     const g = gatheringOf(4);

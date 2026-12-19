@@ -277,6 +277,11 @@ _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 #: it of a row read.
 OPEN = "finished_at IS NULL"
 
+#: A gathering's event folder, its row form: its folder, or the new folder it was named with (planned) until its first
+#: Save has made it; NULL for a backfill's alone. The one spelling of "a gathering of a folder" (an event's) against a
+#: backfill's: gather_review._GATHERING's last column, which the services read, and to_cluster.
+EVENT_FOLDER = "COALESCE(folder, planned)"
+
 
 def is_open(finished_at):
     """Is a gathering whose row was read with `finished_at` not finished (OPEN, of a value read)?"""
@@ -376,18 +381,18 @@ UNFILED = (PENDING, APPROVED)
 
 
 def to_cluster(conn, gathering_id):
-    """((library, folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of the
-    gathering, or
-    None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a gathering of a folder,
-    out of its window as it is now; for a backfill's (folder NULL) every dated one. By time taken, then id."""
-    gathering = conn.execute("SELECT library, folder, window_start, window_end, zone FROM gatherings WHERE id = ?",
-                             (gathering_id,)).fetchone()
+    """((library, event folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of
+    the gathering, or None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a
+    gathering of a folder or named with a new one (EVENT_FOLDER), out of its window as it is now; for a backfill's every
+    dated one. By time taken, then id."""
+    gathering = conn.execute("SELECT library, " + EVENT_FOLDER + ", window_start, window_end, zone FROM gatherings"
+                             " WHERE id = ?", (gathering_id,)).fetchone()
     if gathering is None:
         return None
     candidates = conn.execute(
         "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
         " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
+        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (? OR %s)"
         " ORDER BY c.taken_at, c.id" % (",".join("?" * len(UNFILED)), _OUT_OF_WINDOW),
-        (gathering_id,) + UNFILED).fetchall()
+        (gathering_id,) + UNFILED + (gathering[1] is None,)).fetchall()
     return tuple(gathering), candidates

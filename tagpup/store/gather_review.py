@@ -15,7 +15,10 @@ from tagpup.store import gather
 #: A source's states (the contract's Source.state).
 WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
 
-_GATHERING = "id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned"
+#: A gathering's row: its event folder (gather.EVENT_FOLDER) last, the one answer to "a gathering of a folder, made or
+#: planned, or a backfill's" its readers ask.
+_GATHERING = ("id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned, "
+              + gather.EVENT_FOLDER)
 _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
               " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
               " c.tags, c.title, c.caption, c.imported_photo_id" % gather._OUT_OF_WINDOW)
@@ -25,8 +28,8 @@ CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_nam
 
 
 def gatherings(conn, library, folder=None):
-    """[(id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned)] of
-    `library`'s gatherings, newest first;
+    """[(id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned,
+    event folder)] of `library`'s gatherings, newest first;
     of the folder `folder` (row form) only, when given."""
     if folder is None:
         return conn.execute("SELECT " + _GATHERING + " FROM gatherings WHERE library = ? ORDER BY id DESC",

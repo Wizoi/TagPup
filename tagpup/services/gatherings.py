@@ -124,10 +124,12 @@ def _folder_row(library, folder):
 
 def _shown(library, gather_path, row, conn, rows_to_paths):
     """A gathering's dict: `planned` the new folder it was named with until its first Save has made it (saved_into),
-    `folder` null till then."""
-    gathering_id, _library, folder, start, end, zone, created_at, finished_at, cancelled_at, planned = row
+    `folder` null till then; `folder_name` its event folder's name (gather.EVENT_FOLDER: its folder's, or the planned
+    one's), null for a backfill's alone: the pages' one test of an event's gathering."""
+    gathering_id, _library, folder, start, end, zone, created_at, finished_at, cancelled_at, planned, event = row
     path = rows_to_paths(folder) if folder is not None and planned is None else None
-    return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
+    named = rows_to_paths(event) if event is not None else None
+    return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(named) if named else None,
             "planned": rows_to_paths(planned) if planned is not None else None,
             "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
             "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at,
@@ -210,7 +212,7 @@ def point_at(library, data_folder, gathering_id, folder):
 
     def work(conn):
         row = open_row(conn, library, gathering_id)
-        if row[2] is None and row[9] is None:
+        if row[10] is None:   # no event folder, made or planned (gather.EVENT_FOLDER)
             raise Refused(NO_EVENT_FOLDER)
         already = store.open_of_folder(conn, library.file_key, row_folder)
         if already not in (None, gathering_id):

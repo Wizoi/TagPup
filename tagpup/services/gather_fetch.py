@@ -200,7 +200,7 @@ def fetch(library, data_folder, gathering_id, stopping):
     row = _open_row(library, gather_path, gathering_id, result)
     if row is None:
         return result
-    window, zone, event = (row[3], row[4]), row[5], row[2] is not None   # a gathering of no folder: a backfill's
+    window, zone, event = (row[3], row[4]), row[5], row[10] is not None   # no event folder, made or planned: a backfill's
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         _settled(result, library, gather_path, gathering_id, zone, reader, stopping)

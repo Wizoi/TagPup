@@ -68,7 +68,7 @@ function importApproved(hooks, cluster = null) {
         hooks.said('An import is under way: wait for it to finish.', { problem: true });
         return;
     }
-    if (!cluster && !gathering.folder && !g.folder) {
+    if (!cluster && !gathering.folder_name && !g.folder) {   // folder_name: an event's, its folder made or planned
         hooks.said('Pick the folder this backfill is imported into, from the suggested folders below.', { problem: true });
         return;
     }
@@ -79,7 +79,7 @@ function importApproved(hooks, cluster = null) {
     drawImport(hooks);
     hooks.said('Importing...', { act });
     const body = cluster ? { id: gathering.id, ...cluster.body }
-        : gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
+        : gathering.folder_name ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
     let gone = false;
     const keep = reply => {
         if (reply && reply.folder_gone && !cluster) {
@@ -225,7 +225,8 @@ export function drawImport(hooks) {
     const button = buildElement('button', { className: 'btn btn-primary gather-import',
         text: importing ? 'Importing...' : `Import ${approved} approved`, attrs: { type: 'button', disabled: importing || !approved } });
     button.addEventListener('click', () => importApproved(hooks));
-    const into = g.gathering.folder ? `Into ${g.gathering.folder_name || g.gathering.folder}.`
+    const into = g.gathering.planned ? `Into ${g.gathering.folder_name}, a new folder this import makes.`
+        : g.gathering.folder_name ? `Into ${g.gathering.folder_name}.`
         : g.folder ? `Into ${g.folder}.` : 'A backfill: pick its folder from the suggested folders.';
     const suggestions = g.suggestions || [];
     replaceContent(g.parts.importing, button, buildElement('span', { className: 'gather-muted gather-into', text: ` ${into}` }),

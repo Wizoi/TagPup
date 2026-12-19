@@ -6,7 +6,9 @@ offered that folder; Cancel before any Save leaves nothing to remove. The first 
 library and files the kept photos into it; an update cutting a Save off between making the folder and pointing the
 gathering at it, the Save replayed once, still makes one folder and files each photo once, and so do two Saves at once;
 a folder someone else made at that name before the Save is said, never filed into, until the owner chooses it; the
-parent's share away at Save is said and nothing is made.
+parent's share away at Save is said and nothing is made. Before its first Save it is an event's gathering, not a
+backfill's: its name is the new folder's, its suggestions are only the photos out of its dates, a new one offered beside
+it, and a family's OneDrive folder brings only the photos near its dates.
 
 Google is faked at tagpup.services.https_json (the I39 file's AGathering); a library in a home of its own, Flask's test
 client. Fictional names only.
@@ -18,12 +20,13 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
+import test_a_gathering_fetched_reviewed_and_imported as i39  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import shares  # noqa: E402
-from tagpup.services import gatherings, libraries, photos  # noqa: E402
+from tagpup.services import gather_clusters, gatherings, libraries, photos  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 NIGHT = "Harbour Night"
@@ -68,7 +71,8 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
 
     def test_named_it_is_the_folder_to_be_and_nothing_is_made(self):
         shown = self.named()["gathering"]
-        self.assertEqual((self.planned, None, None), (shown["planned"], shown["folder"], shown["folder_name"]))
+        self.assertEqual((self.planned, None, NIGHT), (shown["planned"], shown["folder"], shown["folder_name"]),
+                         "named with the new folder, not a backfill")
         self.assertFalse(os.path.exists(self.planned), "nothing made until the first Save")
         listed = self.check(self.client.get("/harbour/api/gather", base_url=LOCAL))["gatherings"]
         self.assertEqual(self.planned, listed[0]["planned"])
@@ -98,6 +102,42 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
         self.assertEqual(0, cancelled["files"])
         self.assertFalse(os.path.exists(self.planned))
         self.assertEqual(self.planned, self.named()["gathering"]["planned"], "a cancelled one holds no name")
+
+
+class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
+
+    def test_its_suggestions_are_the_photos_out_of_its_dates_a_new_folder_offered_beside_it(self):
+        """Named Harbour Night inside Harbour Day: an afternoon of the night itself and one three days later, each as
+        many photos as a suggestion needs."""
+        self.gathering = self.named(parent=self.folder)["gathering"]["id"]
+        for n in range(gather_clusters.FEWEST_ITEMS):
+            self.services.add("picker", "day-%d" % n, "DAY_%d.jpg" % n, i39.jpeg(self.sent, "d%d.jpg" % n, (25 * n, 90, 60)),
+                              "2026-11-22T1%d:00:00.000Z" % n)
+            self.services.add("picker", "late-%d" % n, "LATE_%d.jpg" % n,
+                              i39.jpeg(self.sent, "l%d.jpg" % n, (25 * n, 200, 220)), "2026-11-25T12:0%d:00.000Z" % n)
+        self.add_picker(self.account)
+        self.wait()
+        late = sorted(c["id"] for c in self.queue() if c["original_name"].startswith("LATE_"))
+        suggested = self.get("suggestions", id=self.gathering)["suggestions"]
+        self.assertEqual([(late, None, self.folder)], [(sorted(s["candidates"]), s["folder"], s["parent"])
+                                                       for s in suggested],
+                         "the night's own photos are not offered elsewhere; the new folder beside the planned one")
+
+
+class AFamilysFolderForANewFolder(i39.AOneDrive, ANewFolderNamed):
+    """A gathering named with a new folder, a Microsoft account connected (the I39 file's fake Graph): `account`."""
+
+    def test_only_the_photos_near_its_dates_come_before_its_first_save(self):
+        dated = i39.TheOwnerChoosesAFamilysFolderOfYears.DATED
+        drive = self.services
+        party = drive.folder_in(drive.ROOT, "Family shared")
+        for shade, (name, (taken, created, _near)) in zip(range(30, 250, 35), dated.items()):
+            drive.file_in(party, name, i39.jpeg(self.sent, name, (shade, 80, 80)), taken, created)
+        self.gathering = self.named()["gathering"]["id"]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=party)
+        self.wait()
+        self.assertEqual(sorted(name for name, (_taken, _created, near) in dated.items() if near),
+                         sorted(c["original_name"] for c in self.queue()), "near its dates, as an event's")
 
 
 class TheFirstSaveMakesTheFolder(ANewFolderNamed):
