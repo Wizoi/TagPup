@@ -63,7 +63,8 @@ function gatheringIds(url) {
 }
 const FETCHING = gathering(4, { pending: 16, approved: 1 }, { added: [{ source: "onedrive", account_id: 7, folder: "", folder_name: "",
   state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z" }] });
-const MICROSOFT = [{ id: 7, service: "microsoft", account_name: "wren.ashby@example.org", for_name: null, status: "connected" }];
+const MICROSOFT = [{ id: 7, service: "microsoft", account_name: "wren.ashby@example.org", for_name: null, status: "connected",
+  folder: "", folder_name: "" }];
 
 /** `input` given `value` as typed. */
 const typeInto = (ctx, input, value) => {
@@ -134,8 +135,7 @@ describe("the gathering page's layout", () => {
 
   test("the filter strip: Showing above the photos, what it shows counted, the fetch's line on every step", async (t) => {
     const ctx = await openGathering(t, { held: FETCHING, ids: gatheringIds, search: "?view=gathering&value=4", accounts: MICROSOFT });
-    ctx.server.first("/api/gather/sources/count", { success: true, count: 46 })
-      .first("/api/gather/fetch", { success: true, fetching: true });   // the fetch goes on while the owner looks
+    ctx.server.first("/api/gather/fetch", { success: true, fetching: true });   // the fetch goes on while the owner looks
     const strip = ctx.el("gather-strip");
     const grid = ctx.el("thumbnails-grid");
     assert.ok(!strip.classList.contains("hidden"), "a gathering made has its filter strip");
@@ -147,12 +147,12 @@ describe("the gathering page's layout", () => {
     // A source pressed on Select: its line stays in sight on Approve.
     click(ctx.window, ctx.el("btn-gather-add"));
     await ctx.settle(100);
-    click(ctx.window, [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Bring in 46"));
+    click(ctx.window, [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Bring in new photos"));
     await ctx.settle(60);
     click(ctx.window, ctx.el("btn-gather-step-approve"));
     await ctx.settle(60);
     assert.ok(ctx.el("gather-select").classList.contains("hidden"), "on Approve");
-    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from OneDrive/, "the fetch's line on Approve too");
+    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from Camera Roll/, "the fetch's line on Approve too");
     // One choice: its items, and a choice reopening the gathering showing that part.
     const choose = (selector) => {
       click(ctx.window, ctx.el("btn-gather-showing"));
@@ -164,7 +164,7 @@ describe("the gathering page's layout", () => {
     await ctx.settle(100);
     assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=4&order=taken&show=undecided$/);
     assert.equal(ctx.el("gather-strip-count").textContent, "15 shown, 1 outside the dates");
-    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from OneDrive/, "the line stays through a choice");
+    assert.match(ctx.el("gather-select-said").textContent, /Bringing in from Camera Roll/, "the line stays through a choice");
     // Rapid choices, their reads answered late: the last wins, no grid of an earlier one.
     ctx.hold.ids = true;
     choose('[data-show="kept"]');
