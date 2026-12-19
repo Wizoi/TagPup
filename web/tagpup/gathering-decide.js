@@ -91,7 +91,8 @@ export function decideSelected(status) {
 /** A card's mark pressed: its candidate stepped from the status it shows to the next. */
 export function decideByMark(photo) {
     if (!state.gatherDecide.id) return;
-    decideCandidates(state.gatherDecide, [photo.candidate], NEXT[wantedOf(photo) || photo.status], HOOKS);
+    const next = NEXT[wantedOf(photo) || photo.status];
+    if (next) decideCandidates(state.gatherDecide, [photo.candidate], next, HOOKS);   // an imported card is settled
 }
 
 /** K, X or U: the row's verb, while it is offered. Whether the key was one of them. */

@@ -12,9 +12,9 @@ import { fileSizeSaid } from './format.js';
 /**
  * Each status a candidate of a gathering's view has, as the owner reads it: a duplicate of a library photo is listed under Set
  * aside "Already in the library" (library_view.gathering_ids; an imported one is shown as its library photo, a duplicate of
- * another candidate nowhere).
+ * another candidate nowhere); one saved in another tab and fetched since is 'imported', settled, and its mark presses nothing.
  */
-export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided', duplicate: 'Already in the library' });
+export const DECISION_SAID = Object.freeze({ approved: 'Kept', rejected: 'Rejected', pending: 'Undecided', duplicate: 'Already in the library', imported: 'Imported' });
 
 const GLYPH = Object.freeze({ approved: 0x2713, rejected: 0x2715 });
 

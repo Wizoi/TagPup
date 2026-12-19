@@ -158,6 +158,18 @@ describe("approving a gathering in its own grid", () => {
     assert.ok(ctx.mark(5).classList.contains("decision-approved"));
   });
 
+  test("a card saved in another tab and scrolled into view: said Imported, its press sends nothing", async (t) => {
+    const g = gathering();
+    g.held.set(5, "imported");
+    const ctx = await open(t, g);
+    assert.ok(ctx.mark(5).classList.contains("decision-imported"));
+    assert.equal(ctx.mark(5).title, "Imported: click to change");
+    assert.match(ctx.candidate(5).querySelector(".thumbnail-img-wrapper").title, /Imported$/);
+    click(ctx.window, ctx.mark(5));
+    await ctx.settle(300);
+    assert.deepEqual(g.decided, [], "an imported card is settled: nothing asked of the server");
+  });
+
   test("a selection of 30 kept while a fetch adds more: the ids read again, the selection the 30", async (t) => {
     const g = gathering({ candidates: 30 });
     const ctx = await open(t, g);
