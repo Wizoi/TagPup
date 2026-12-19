@@ -184,6 +184,35 @@ describe("approving a gathering in its own grid", () => {
       "only the one the server would not move is said, by its name; 58 was rejected already");
   });
 
+  test("arrows from an open folder photo step over the candidates; a delete's next photo too", async (t) => {
+    const g = gathering({ candidates: 2, folder: [101, 102, 103] });
+    g.order = [101, -1, -2, 102, -3, 103];
+    g.held.set(3, "pending");
+    const ctx = await open(t, g);
+    const tabs = [];
+    ctx.window.open = (url) => tabs.push(url);
+    await ctx.module("photo.js").openLibraryPhoto(101);
+    await ctx.settle(100);
+    for (let i = 0; i < 3; i++) {
+      ctx.key(ctx.document.body, "ArrowRight");
+      await ctx.settle(100);
+      if (i === 0) assert.equal(ctx.state.library.activeId, 102, "one press: the next folder photo, the two candidates stepped over");
+    }
+    assert.equal(ctx.state.library.activeId, 103, "the last photo of the view: it stays");
+    ctx.key(ctx.document.body, "ArrowLeft");
+    await ctx.settle(100);
+    assert.equal(ctx.state.library.activeId, 102);
+    assert.deepEqual(tabs, [], "no candidate opened in a tab by a step");
+    assert.deepEqual(ctx.photosAsked.filter((id) => !(id > 0)), [], "no candidate asked of the library, the photo before 102 is 101");
+    assert.ok(ctx.candidate(2), "no candidate dropped from the view");
+    // Deleted, the open photo's next one is the next photo the panel opens, not the candidate after it.
+    click(ctx.window, ctx.document.getElementById("btn-delete-photo"));
+    await ctx.settle(200);
+    assert.equal(ctx.state.library.activeId, 103);
+    assert.deepEqual(tabs, []);
+    assert.deepEqual(ctx.libraryRoutesClean(), []);
+  });
+
   test("a decide refused: the server's sentence said, the cards as the server holds them", async (t) => {
     const g = gathering();
     const ctx = await open(t, g);

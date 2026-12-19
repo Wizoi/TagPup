@@ -23,7 +23,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { forgetSelectedIds, newIdSelection, reconcileIdSelection } from './selected.js';
 import { dropFromMonths } from './date-strip.js';
-import { cardsWhose, gatheringOf, gatheringParts } from './gathering-view.js';
+import { cardsWhose, gatheringOf, gatheringParts, isCandidate } from './gathering-view.js';
 
 /**
  * The kinds a view is, as GET /api/library/ids names them: the sources a navigator row holds -- `keyword_only` a keyword's
@@ -952,6 +952,15 @@ export function refreshHeldCards() {
     return Promise.all(asking);
 }
 
+/**
+ * The first place in `ids` from `at` going `step` (1 or -1) that the photo panel opens, or -1 past either end: a gathering's
+ * candidates are stepped over (each opens as its own picture in a tab: gathering-decide.js openCandidate).
+ */
+export function openableFrom(ids, at, step) {
+    for (let i = at; i >= 0 && i < ids.length; i += step) if (!isCandidate(ids[i])) return i;
+    return -1;
+}
+
 /** Which photo comes `delta` after the open one in the view's order: its id, or null at either end. */
 export function libraryStepTarget(delta) {
     const lib = state.library;
@@ -962,7 +971,8 @@ export function libraryStepTarget(delta) {
     let next;
     if (at === -1) next = delta > 0 ? 0 : lib.ids.length - 1;
     else next = Math.min(Math.max(at + delta, 0), lib.ids.length - 1);
-    return next === at ? null : lib.ids[next];
+    next = openableFrom(lib.ids, next, delta > 0 ? 1 : -1);
+    return next === -1 || next === at ? null : lib.ids[next];
 }
 
 /** Where the open photo is in the view: { index, total } (1-based), or null. */

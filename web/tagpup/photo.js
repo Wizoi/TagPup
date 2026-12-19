@@ -47,7 +47,7 @@ import { removeFromSelection } from './selected.js';
 import { applyPhotoStale, holdDeletes } from './stale.js';
 import { bigClip, forGoodQuestion } from './bulk-words.js';
 import { isVideo, showMedia, stopVideo } from './media.js';
-import { applyEditedRecords, fetchLibraryRecord, forgetPhoto, libraryIdOfPath, refetchCards } from './library-source.js';
+import { applyEditedRecords, fetchLibraryRecord, forgetPhoto, libraryIdOfPath, openableFrom, refetchCards } from './library-source.js';
 import { backToView, notePhoto, rememberView } from './view-left.js';
 import { showSmartRenameParts } from './rename-one.js';
 import { showPhotoPath } from './photo-path.js';
@@ -368,12 +368,13 @@ function showLibraryRecord(lib, record) {
 /**
  * The view holds only the open photo, so the one before it in the view's order (a photo or a clip, whatever it is) is read
  * from the library when the open one is shown, for "Same as previous" (finding #2832: it was never offered in a view). Said
- * only while that photo is still the open one; a photo the library no longer has is dropped by fetchLibraryRecord.
+ * only while that photo is still the open one; a photo the library no longer has is dropped by fetchLibraryRecord. In a
+ * gathering's view it is the photo before that the panel opens: a candidate is no photo of the library (openableFrom).
  */
 function readPreviousOf(lib, id) {
-    const index = lib.ids.indexOf(id);
-    if (index <= 0) return;
-    readLibraryRecord(lib.ids[index - 1]).then(record => {
+    const before = openableFrom(lib.ids, lib.ids.indexOf(id) - 1, -1);
+    if (before === -1) return;
+    readLibraryRecord(lib.ids[before]).then(record => {
         if (!record || lib !== state.library || lib.activeId !== id) return;
         lib.previous = { of: id, record, from: record.filename || baseName(record.path) };
         updateCarryForwardState();
@@ -950,8 +951,10 @@ async function deleteOpenPhoto() {
             if (lib.activeId === asked.id) lib.activeId = null;   // the last photo open is gone, open or not
             removeFromSelection([path]);
             forgetPhoto(asked.id);
-            const nextId = nextOf(lib.ids, at);
-            if (wasOpen) { if (nextId === undefined) backToView(); else openLibraryPhoto(nextId); }
+            // the next photo the panel opens, else the one before (a gathering's candidates stepped over)
+            const after = openableFrom(lib.ids, at, 1);
+            const next = after === -1 ? openableFrom(lib.ids, at - 1, -1) : after;
+            if (wasOpen) { if (next === -1) backToView(); else openLibraryPhoto(lib.ids[next]); }
             statusDot.className = 'status-indicator-dot';
             statusText.textContent = data.message || 'Ready';
         } else if (data.success) {
