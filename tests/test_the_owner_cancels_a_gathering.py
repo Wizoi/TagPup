@@ -4,7 +4,8 @@ gathering; photos already saved stay. A backfill holding one kept, pending, turn
 gathering's shape) is cancelled whole; a cancel while its fetch runs writes the end and lets go once the fetch stops,
 taking in nothing after; two presses at once end it once and let nothing go twice; Cancel then Finish and Finish then
 Cancel are each told how it ended; Save in one tab and Cancel in another at once, either order, saves or lets go
-each kept photo whole, never both (a Cancel waits for a save under way, a save after a Cancel places nothing); an update cut off
+each kept photo whole, never both (a Cancel waits for a save under way, a save after a Cancel places nothing and is told
+it was cancelled, a save of a gathering not there is told so); an update cut off
 after the end lets go on the next end asked or the next start (a guest's chunk arriving as the link closes: the I41 file,
 tests/test_a_guest_drops_files_into_a_gathering.py).
 
@@ -27,6 +28,10 @@ from tagpup.services import gather_fetch, gather_import, gatherings  # noqa: E40
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.store import gather_review as review  # noqa: E402
+
+
+#: Where the guest's requests come from, as the drop link's routes give it.
+GUEST_ADDRESS = "100.64.0.7"
 
 
 def soon(days=7):
@@ -160,9 +165,17 @@ class ACancelWhileItsFetchRuns(ABackfillCancelled):
 class SaveAndCancelAtOnce(ABackfillCancelled):
     """Save pressed in one tab (the phone, a second tab) and Cancel on the desktop at the same moment."""
 
-    def save(self):
+    def save(self, expect=200):
         with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            return self.post("import", id=self.gathering, folder=self.folder)
+            return self.post("import", expect, id=self.gathering, folder=self.folder)
+
+    def told_cancelled(self, saved, kept):
+        """The save refused whole with the Cancel's sentence: no kept photo shown as settled, nothing placed."""
+        self.assertEqual(gatherings.CANCELLED, saved["error"], saved)
+        self.assertNotIn("skipped", saved, "no kept photo shown as settled")
+        self.assertEqual([], os.listdir(self.folder), "nothing copied from a cancelled gathering's candidate")
+        self.assertEqual([("approved", None, None)],
+                         self.rows("SELECT status, imported_photo_id, import_name FROM candidates WHERE id = ?", kept))
 
     def test_a_save_under_way_holds_the_cancel_off_until_it_ends(self):
         kept, _pending = self.fetched(2)
@@ -181,7 +194,7 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
         self.assertEqual(1, cancelled["files"], "the one not saved let go; the saved one stays in the folder")
         self.assertEqual([], self.held())
 
-    def test_a_cancel_first_leaves_the_save_nothing_to_copy(self):
+    def test_a_cancel_landing_after_the_save_read_its_kept_ones_is_told_as_cancelled_and_nothing_copied(self):
         kept, _pending = self.fetched(2)
         self.post("decide", id=self.gathering, candidates=[kept], status="approved")
         real, cancelled = gather_import._free_name, []
@@ -190,10 +203,49 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
             cancelled.append(self.cancel())
             return real(*args, **kwargs)
         with mock.patch.object(gather_import, "_free_name", cancel_first):
-            saved = self.save()
-        self.assertEqual((2, 0), (cancelled[0]["files"], saved["changed"]), (cancelled, saved))
-        self.assertEqual([], os.listdir(self.folder), "nothing placed from a file the cancel let go")
-        self.assertIsNone(self.rows("SELECT import_name FROM candidates WHERE id = ?", kept)[0][0])
+            saved = self.save(400)
+        self.assertEqual(2, cancelled[0]["files"], cancelled)
+        self.told_cancelled(saved, kept)
+
+    def test_a_cancel_landing_before_a_save_that_shares_its_bytes_with_an_open_gathering_places_nothing(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        # one photo sent to two gatherings: a guest drops the same bytes at the other, open one's link, so the Cancel
+        # keeps the held file
+        other = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z",
+                          window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        held_name = self.rows("SELECT held_name FROM candidates WHERE id = ?", kept)[0][0]
+        with open(holding.path_of(self.holding, held_name), "rb") as handle:
+            data = handle.read()
+        made = drop.make(self.home.data, other, soon())
+        link = drop.lookup(self.home.data, made["token"], GUEST_ADDRESS)
+        guest = drop.welcome(self.home.data, link, made["token"], "Ivy Marlow", GUEST_ADDRESS)["guest"]
+        upload = drop.begin(self.home.data, link, made["token"], guest, "IMG_0000.jpg", len(data), GUEST_ADDRESS)["upload"]
+        self.assertTrue(drop.receive(self.home.data, link, upload, 0, data, GUEST_ADDRESS)["new"])
+        self.assertEqual([(held_name,)], self.rows("SELECT held_name FROM candidates WHERE gathering_id = ?", other))
+        real, cancelled = gather_import._free_name, []
+
+        def cancel_first(*args, **kwargs):   # Cancel lands after the save read its kept ones, before it names one
+            cancelled.append(self.cancel())
+            return real(*args, **kwargs)
+        with mock.patch.object(gather_import, "_free_name", cancel_first):
+            saved = self.save(400)
+        self.assertEqual(1, cancelled[0]["files"], "the other gathering's candidate keeps the shared held file")
+        self.assertIn(held_name, self.held())
+        self.told_cancelled(saved, kept)
+
+    def test_a_save_pressed_in_a_tab_opened_before_the_cancel_is_told_it_was_cancelled(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.cancel()
+        self.told_cancelled(self.post("import", 400, id=self.gathering, folder=self.folder), kept)
+
+    def test_a_save_of_a_gathering_not_there_is_told_so(self):
+        kept, _pending = self.fetched(2)
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        told = self.post("import", 404, id=self.gathering + 1000, folder=self.folder)   # a stale id, another library's
+        self.assertEqual(gatherings.NO_SUCH, told["error"])
+        self.assertEqual([], os.listdir(self.folder))
 
 
 class AnUpdateMidCancel(ABackfillCancelled):

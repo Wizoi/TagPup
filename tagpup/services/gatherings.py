@@ -303,6 +303,23 @@ def open_row(conn, library, gathering_id):
     return row
 
 
+def save(library, data_folder, gathering_id, fields, folder=None, indexing=None, candidates=None):
+    """Save: the gathering's approved candidates imported (gather_import.import_approved: `fields`, `folder`,
+    `indexing` and `candidates` are its; its Result). The one place a Save asks whether the gathering may be imported,
+    open_row: in the one read that finds its approved candidates, and again in the write that records each one's name
+    before its copy (gather_imports.placing), so a Cancel or Finish landing before a name is recorded is raised as how it
+    ended (Refused), never shown as each kept photo settled, and nothing is placed; one landing after is refused itself
+    (end's SAVING). NotFound for a gathering not there or of another library."""
+    def asked(conn):
+        return open_row(conn, library, gathering_id)[2]
+    gather_path = gather.file_in(data_folder)
+    kept = gather.read(gather_path, lambda conn: (asked(conn), gather_imports.approved(conn, gathering_id)))
+    if kept is None:
+        raise NotFound(NO_SUCH)
+    return gather_import.import_approved(library, fields, gather_path, gathering_id, kept, asked, folder=folder,
+                                         indexing=indexing, candidates=candidates)
+
+
 def one(library, data_folder, gathering_id):
     """The shown dict of the gathering with its `contributors` and `added` sources."""
     gather_path = gather.file_in(data_folder)
@@ -453,8 +470,8 @@ def end(library, data_folder, gathering_id, how, fetching=lambda gathering_id: F
     or waits, asked in that write), and Told with `still_approved` while it holds approved candidates. Cancel lets go of
     every candidate not imported, approved ones too, but a file another open gathering's candidate still wants
     (gather_imports.unwanted, the one rule); it is Told with `saving` while an import of it has begun (a name recorded:
-    gather_imports.placing, which refuses an ended gathering, so of an import and a Cancel at once the first write
-    wins and nothing is copied from a file let go); while its fetch runs or waits the end is written and the files are let go
+    gather_imports.placing, written after gatherings.save's open_row in the same write, so of an import and a Cancel at
+    once the first write wins and nothing is copied from a file let go); while its fetch runs or waits the end is written and the files are let go
     once it stops (the fetch job's let_go_of_ended), said by `fetching`. Told with `ended` for a gathering ended
     already (another press, another tab), with what an end cut off part way had left and this one let go (`files`,
     `bytes`). A Result: `changed` the files removed, details `files` and `bytes` removed, `link_closed` (1: its open drop

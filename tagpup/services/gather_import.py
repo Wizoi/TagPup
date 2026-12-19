@@ -2,7 +2,7 @@
 from (docs/plans/event-gathering.md, F2; the holding area is tagpup.files.holding, the rows tagpup.store.gather).
 
     taken = gather_import.take_in(gather_path, gathering_id, contributor_id, "drop", stream, "IMG_0412.jpg")
-    result = gather_import.import_approved(library, fields, gather_path, gathering_id, indexing=queue)
+    result = gatherings.save(library, data_folder, gathering_id, fields, indexing=queue)   # asks, then import_approved
 
 **Taking in** (take_in): every source hands its bytes here. They are written to a part, hashed as written, and claimed
 under their hash in the transaction of the gather file that adds the candidate, so a release (release) cannot come
@@ -46,7 +46,8 @@ said (STILL_READ). **Swept** (swept): every held file no candidate wants, asked 
 and removed the same way, at the end of every release and once as the server starts, on a thread of its own
 (tagpup.runtime.sweep_holding); a sweep does not wait for a read it stops: the next sweep removes that file.
 
-Refused, nothing placed: a gathering of another library; a backfill (no folder) with no folder named; a folder the
+Refused, nothing placed: a gathering its caller's ask refuses (gatherings.save: not there, another library's, or
+ended); a backfill (no folder) with no folder named; a folder the
 library does not hold; a folder not there (renamed or moved outside TagPup: the owner points the gathering at it again;
 the plan's decision); one on a share that does not answer; one the index queue covers (`indexing`, the library's
 IndexQueue: its index or bake writes the folder's files; the import is asked again once it ends). A share that stops
@@ -83,8 +84,6 @@ PHOTO_READ = tuple(dict.fromkeys(tagging.KEYWORD_READ + tuple(core_fields.title_
 CLIP_READ = tuple(core_fields.asked_of_a_clip(tagging.KEYWORD_READ + tuple(core_fields.title_fields(""))
                                               + (core_fields.CLIP_TITLE, core_fields.PRESERVED_NAME)))
 
-NO_GATHERING = "There is no such gathering."
-OTHER_LIBRARY = "This gathering belongs to another library: open that library to import it."
 NAME_A_FOLDER = "Choose the folder to import into: this gathering has no event folder."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
 FOLDER_GONE = ("The event folder is not where it was: it may have been renamed or moved outside TagPup. Choose the "
@@ -279,8 +278,13 @@ class _Settled(Exception):
     """This candidate was imported, or is no longer approved, by another hand: nothing is done to it."""
 
 
-def import_approved(library, fields, gather_path, gathering_id, folder=None, indexing=None, candidates=None):
+def import_approved(library, fields, gather_path, gathering_id, kept, ask, folder=None, indexing=None, candidates=None):
     """Import the approved candidates of `gathering_id` into its event folder in `library` (the module's three steps).
+    `kept`, (the gathering's folder in its row form, its approved candidates as gather_imports.approved gives them),
+    read in one read with `ask`: the caller's question of the gathering (gatherings.save's, open_row), a function of the
+    gather file's connection that raises for a gathering not to import, asked again in the write that records each
+    candidate's name (placing), so an end landing between is raised by it, nothing placed (this module cannot import
+    gatherings, which imports it).
     `fields` is the operation's Fields (field_values.opened); `folder`, a path: the folder named in the request wins,
     else the gathering's own (a backfill, a gathering of no folder, names one: a suggested folder's, or one Create folder
     made); `indexing`, the library's index queue of this process (a folder it covers is refused); `candidates`, ids:
@@ -289,18 +293,10 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     `folder` the folder imported into (the index reads the new rows: tagpup.jobs.indexing, without subfolders),
     `files_written` the files whose fields the write changed, `not_imported` the ids left approved."""
     result = Result()
-    found = gather.read(gather_path, lambda conn: (gather_imports.gathering(conn, gathering_id),
-                                                  gather_imports.approved(conn, gathering_id)), (None, []))
-    owner, rows = found
-    if owner is None:
-        result.refuse(NO_GATHERING)
-        return result
-    if owner[0] != library.file_key:
-        result.refuse(OTHER_LIBRARY)
-        return result
-    own = not folder and owner[1] is not None
+    row_folder, rows = kept
+    own = not folder and row_folder is not None
     if own:
-        folder = _folder_of(library, owner[1])
+        folder = _folder_of(library, row_folder)
     if candidates is not None:
         wanted = set(candidates)
         rows = [row for row in rows if row[0] in wanted]
@@ -313,7 +309,7 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     placed, settled = {}, set()
     for at, candidate in enumerate(candidates):
         try:
-            path = _place(library, gather_path, folder, candidate, indexing)
+            path = _place(library, gather_path, folder, candidate, indexing, ask)
         except _Stopped as stopped:
             for left in candidates[at:]:
                 result.fail(left.label(), str(stopped) if left is candidate else COPY_FAILED % "the import stopped")
@@ -375,7 +371,7 @@ def _refusal(library, folder, indexing, own=False):
     return None
 
 
-def _place(library, gather_path, folder, candidate, indexing):
+def _place(library, gather_path, folder, candidate, indexing, ask):
     """Step 1 for `candidate`: the path its file is at in `folder`, placed now or by an import before. Raises _Stopped
     when the folder's share stopped answering or an index began to cover it, _NotNow (a sentence) when it is not placed
     now, _Settled when another import ended it or it is no longer approved."""
@@ -390,7 +386,7 @@ def _place(library, gather_path, folder, candidate, indexing):
             path = _placed_at(library, gather_path, candidate)
             if path is not None:
                 return path
-        return _placed_now(library, gather_path, folder, candidate)
+        return _placed_now(library, gather_path, folder, candidate, ask)
 
 
 def _placed_at(library, gather_path, candidate):
@@ -423,8 +419,9 @@ def _placed_at(library, gather_path, candidate):
     return None
 
 
-def _placed_now(library, gather_path, folder, candidate):
-    """Place `candidate` at its recorded name, or at a free one recorded first (the module, step 1): its path."""
+def _placed_now(library, gather_path, folder, candidate, ask):
+    """Place `candidate` at its recorded name, or at a free one recorded first (the module, step 1): its path. The
+    record asks `ask` in its write: an end landed since the import's read is raised by it, not taken as settled."""
     target, mine = None, False
     if candidate.import_name:
         target = os.path.join(paths.stored(folder), candidate.import_name)
@@ -436,13 +433,16 @@ def _placed_now(library, gather_path, folder, candidate):
     if target is None:
         target, mine = _free_name(library, folder, candidate)
         name = os.path.basename(target)
-        recorded = gather.write(gather_path, lambda conn: gather_imports.placing(conn, candidate.id, name,
-                                                                                 candidate.import_name))
+
+        def record(conn):
+            ask(conn)
+            return gather_imports.placing(conn, candidate.id, name, candidate.import_name)
+        recorded = gather.write(gather_path, record)
         if recorded is None:
             raise _Settled(SETTLED)
         if recorded != name:   # another import recorded its name first: that one
             candidate.import_name = recorded
-            return _placed_now(library, gather_path, folder, candidate)
+            return _placed_now(library, gather_path, folder, candidate, ask)
         candidate.import_name = name
     copied = False
     if not mine:

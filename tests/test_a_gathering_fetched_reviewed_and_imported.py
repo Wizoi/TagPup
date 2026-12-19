@@ -683,10 +683,10 @@ class TheReviewPageReadsTheseReplies(AGathering):
         pointed["gathering"] = dict.fromkeys(pointed["gathering"])   # its shape: its folder and times are this run's
         real_place = gather_import._place
 
-        def cut_off(library, gather_path, folder, candidate, indexing):
+        def cut_off(library, gather_path, folder, candidate, *rest):
             if candidate.id == second:
                 raise gather_import._Stopped("Its share stopped answering: the import stopped here.")
-            return real_place(library, gather_path, folder, candidate, indexing)
+            return real_place(library, gather_path, folder, candidate, *rest)
         with mock.patch.object(gather_import, "_place", cut_off), \
                 mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             cut = held("import_cut_off", "import", id=self.gathering)
@@ -858,12 +858,12 @@ class TheOwnerTagsWhileReviewing(AGathering):
         real = gather_import._place
         data, library = self.home.data, self.vl.library
 
-        def tagged_on_the_way(library_, gather_path, folder, candidate, indexing):
+        def tagged_on_the_way(library_, gather_path, folder, candidate, *rest):
             if candidate.id == self.second:   # the first is placed: left; the second is not yet: taken
                 left = gatherings.describe(library, data, self.gathering, self.first, ["Events/Late"], "", "")
                 taken = gatherings.describe(library, data, self.gathering, self.second, ["People/Wren Ashby"], "", "")
                 self.assertEqual((0, 1), (left.changed, taken.changed))
-            return real(library_, gather_path, folder, candidate, indexing)
+            return real(library_, gather_path, folder, candidate, *rest)
         with mock.patch.object(gather_import, "_place", tagged_on_the_way):
             self.import_approved(2)
         self.assertEqual([], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
