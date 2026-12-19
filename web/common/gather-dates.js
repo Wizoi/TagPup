@@ -25,7 +25,7 @@ export function wallOf(ms, zone) {
 const asUtc = wall => Date.parse(`${wall}Z`);
 
 /** The instant whose wall clock in `zone` is `wall` ("2026-07-12T00:00", seconds optional), as the server takes it: "...Z". */
-export function instantOf(wall, zone) {
+function instantOf(wall, zone) {
     const guess = asUtc(wall.length === 16 ? `${wall}:00` : wall);
     let at = guess - (asUtc(wallOf(guess, zone)) - guess);
     at = guess - (asUtc(wallOf(at, zone)) - at);
@@ -34,7 +34,7 @@ export function instantOf(wall, zone) {
 
 /** A window of whole days, the days "2026-07-12" `first` and `last`, as wall clocks: from the first's 00:00:00 to the last's
  * 23:59:59 (DECISIONS 2026-12-18: a gathering's dates are days). */
-export const dayEdges = (first, last) => [`${first}T00:00:00`, `${last}T23:59:59`];
+const dayEdges = (first, last) => [`${first}T00:00:00`, `${last}T23:59:59`];
 
 /** That window in `zone` as the server takes it: { window_start, window_end }; a RangeError for a zone this browser does
  * not know, or a day not given whole. */

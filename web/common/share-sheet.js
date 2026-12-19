@@ -88,7 +88,7 @@ function addressOf(link) {
  * browser refuses the clipboard, to press Ctrl+C on it, selected. `noun` names it; `label` the field. The share sheet's
  * address.
  */
-export function copyRow(value, { label, noun, tell: told }) {
+function copyRow(value, { label, noun, tell: told }) {
     const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value, 'aria-label': label } });
     const copy = sheetButton('Copy', () => {
         field.select();
