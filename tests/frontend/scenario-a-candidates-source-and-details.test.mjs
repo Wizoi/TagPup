@@ -10,7 +10,9 @@
  * Presses fast on several cards' (i) leave one popover open, the last pressed; the same (i) again, a press outside or Escape
  * puts it away (DECISIONS 2026-12-19); it never opens the candidate large and never decides it. K, X, U and Delete while it is
  * open put it away and do nothing else (which card a key would act on is not the one whose details show); every other key --
- * F5, Ctrl+R, Ctrl+C, Tab, an arrow -- is the page's as ever, the details left open. A card drawn again by a read while its
+ * F5, Ctrl+R, Ctrl+C, Tab, an arrow -- is the page's as ever, the details left open. Enter on another card opens it over the
+ * view and puts the details away, so one Escape closes what it opened (a candidate shown large, a folder photo) and a second
+ * is not needed. A card drawn again by a read while its
  * details are open keeps them, saying what it says now, beside its new (i) at once; a card a read leaves out, or the view
  * left, takes them away at once.
  *
@@ -286,9 +288,38 @@ describe("a candidate's source and details", () => {
       const event = ctx.key(ctx.document.body, key, init);
       assert.ok(!event.defaultPrevented, `${key}: the browser's to act on`);
     }
-    ctx.key(ctx.document.body, "ArrowRight");
-    assert.deepEqual(reached, ["F5", "r", "c", "Tab", "ArrowRight"], "each key reached the page");
+    // An arrow on the grid's card moves the grid's focus, opening nothing: the details stay. (One with no card focused opens
+    // the view's first photo over them, and so puts them away: Enter's test, below.)
+    ctx.candidate(3).focus();
+    ctx.key(ctx.candidate(3), "ArrowRight");
+    assert.deepEqual(reached, ["F5", "r", "c", "Tab"], "each key reached the page");
+    assert.equal(ctx.document.activeElement, ctx.candidate(4), "and the arrow the grid: its focus moved on");
     assert.equal(ctx.details().dataset.candidate, "3", "the details stay open");
+  });
+
+  test("details open, Enter on another card opens it and puts them away: one Escape closes the zoom, one leaves the photo", async (t) => {
+    const ctx = await open(t, gathering());
+    drawn(ctx, wideLayout());
+    ctx.press(ctx.info(3));
+    const card = ctx.candidate(4);
+    card.focus();   // arrowed to: the arrow is the page's, the details stay (above)
+    ctx.key(card, "Enter");
+    await ctx.settle(20);
+    assert.ok(ctx.zoomed(), "the candidate shown large");
+    assert.equal(ctx.details(), null, "the details put away under it");
+    ctx.key(ctx.document.body, "Escape");
+    await ctx.settle(20);
+    assert.ok(!ctx.zoomed(), "one Escape closes the zoom");
+    // The folder's own photo opened by Enter over the view: the details go, and Escape is Back to the view at once.
+    ctx.press(ctx.info(3));
+    const folderCard = ctx.document.querySelector(`#thumbnails-grid .thumbnail-card[data-id="${FOLDER_PHOTO}"]`);
+    folderCard.focus();
+    ctx.key(folderCard, "Enter");
+    assert.ok(await ctx.until(() => Boolean(ctx.state.activePhotoPath)), "the folder photo opened over the view");
+    assert.equal(ctx.details(), null, "the details put away under it");
+    ctx.key(ctx.document.body, "Escape");
+    assert.ok(await ctx.until(() => !ctx.state.activePhotoPath), "one Escape is Back to the view");
+    assert.equal(ctx.state.library.kind, "gathering");
   });
 
   test("a card drawn again while its details are open keeps them, saying what it says now; the view left, they go", async (t) => {
