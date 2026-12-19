@@ -1800,6 +1800,8 @@ button.detail-value.clickable {
 .gather-kind-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 @media (max-width: 600px) {
     .gather-kinds { grid-template-columns: 1fr; }
+    /* 16rem and Inside's Browse button were wider than a phone's step: the cards and fields ran off the screen. */
+    .gather-name-input { min-width: 0; }
 }
 /* A gathering's kind beside its name: in its head (gathering-head.js) and on the Name step's list of gatherings not finished. */
 .gather-kind { display: inline-flex; margin-right: 6px; color: var(--accent-text); vertical-align: middle; }

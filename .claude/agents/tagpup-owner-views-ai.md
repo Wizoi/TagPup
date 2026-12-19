@@ -85,7 +85,7 @@ Read `.claude/agents/tagpup-reviewer.md` and review as it says: read-only; name 
 Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong` a wrong result the owner sees, `low`; only the first two block a merge), `file:line`, a concrete failure scenario with concrete inputs, the evidence, and confidence (confirmed, likely, possible); as a row for docs/findings.md with `| ? |`. Say plainly when nothing blocks, and what you checked. At most two rounds; the second asks which single place should own this.
 
 ## Scenarios (tests/owners.py)
-Scenario ids: V1 V2 V3 V4 V5 V6 V7 V8 V9 V11 V12 V13 V14 V17 V18 V20 V21 V22 V23 V24 V25 V26 V27 V28 V29 V30 V31 V32 V33 V34 V36 V37 V38 V39 V40 V41 V42 V43 V44 V45 V46 V47 V48 V49 V50 V51 V52 V53 V54 V55 V56 V58 V59 V60 V61 V62 V63 V64 V65 V66 V67 V68 V69 V72. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
+Scenario ids: V1 V2 V3 V4 V5 V6 V7 V8 V9 V11 V12 V13 V14 V17 V18 V20 V21 V22 V23 V24 V25 V26 V27 V28 V29 V30 V31 V32 V33 V34 V36 V37 V38 V39 V40 V41 V42 V43 V44 V45 V46 V47 V48 V49 V50 V51 V52 V53 V54 V55 V56 V58 V59 V60 V61 V62 V63 V64 V65 V66 V67 V68 V69 V72 V74. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,

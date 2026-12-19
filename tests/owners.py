@@ -418,6 +418,9 @@ SCENARIOS = {
             "presses fast leave the last; a name typed stays while another card is chosen and Next sends the chosen card's; "
             "stacked at phone width; each open gathering's kind as its icon, named, on the open list and in its header, "
             "read from the reply as it is now; a library switched on the step is another page with its own step."),
+    "V74": ("views", "The owner chooses a new gathering's kind in a real browser, on the desktop and on the phone's Desktop "
+            "view: three cards each with its icon drawn, side by side on the desktop and stacked on the phone, the step "
+            "and its fields within the screen; taps between the cards fast leave the last chosen, and Next goes on with it."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -848,6 +851,7 @@ _SCENARIO_FILES = {
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
     "V69": "scenario-a-menu-stays-on-screen",
     "V72": "scenario-choosing-a-new-gatherings-kind",
+    "V74": "test_choosing_a_gathering_s_kind_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1094,6 +1098,7 @@ _SIZES = {
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
+        "test_choosing_a_gathering_s_kind_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
