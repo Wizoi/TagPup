@@ -20,12 +20,13 @@ import { folderOf } from './common/paths.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { folderField } from './gathering-folders.js';
+import { parseExifDateToLocalDate } from './format.js';
 import { gatherName } from './elements.js';
 
-/** The day of a Date Taken as the index records it ("2026:07:12 10:04:00"), "2026-07-12", or ''. */
-const dayOf = taken => {
-    const found = /^(\d{4})\D(\d{2})\D(\d{2})/.exec(taken || '');
-    return found ? `${found[1]}-${found[2]}-${found[3]}` : '';
+/** The day of a Date Taken as the index records it, read by format.js parseExifDateToLocalDate: "2026-07-12", or ''. */
+const dayOf = (taken) => {
+    const at = taken ? parseExifDateToLocalDate(taken) : null;
+    return at ? [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(n => String(n).padStart(2, '0')).join('-') : '';
 };
 
 const post = (path, body) => api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
