@@ -1757,7 +1757,8 @@ button.detail-value.clickable {
 .gather-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); }
 .gather-card-top { display: flex; align-items: center; gap: 12px; }
 .gather-card-logo { width: 40px; height: 40px; flex: none; }
-.gather-card-logo.source-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
+/* A gather card's glyph in its frame: a Select step's source card's and a candidate's guest link (decision-mark.js sourceLogo). */
+.gather-glyph { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-tertiary); color: var(--accent-text); }
 .gather-card-name { font-weight: var(--weight-strong); }
 .gather-card-account { margin: 0; font-size: var(--text-small); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .gather-card-line { color: var(--text-muted); font-size: var(--text-caption); }
@@ -1834,7 +1835,7 @@ button.detail-value.clickable {
     background: var(--scrim);
 }
 .gather-source-logo { display: block; width: 16px; height: 16px; flex: none; }
-.gather-source-logo.source-glyph { display: inline-flex; align-items: center; justify-content: center; color: var(--on-scrim); font-size: 12px; }
+.gather-source-logo.gather-glyph { display: inline-flex; font-size: 12px; }
 .gather-info {
     width: 18px;
     height: 18px;

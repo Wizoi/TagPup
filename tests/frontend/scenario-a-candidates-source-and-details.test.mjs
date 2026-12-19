@@ -129,7 +129,7 @@ describe("a candidate's source and details", () => {
     const logo = (n) => ctx.candidate(n).querySelector(".gather-source .gather-source-logo");
     assert.equal(logo(1).getAttribute("src"), "common/icons/google-photos.svg");
     assert.equal(logo(3).getAttribute("src"), "common/icons/onedrive.svg");
-    assert.ok(logo(2).classList.contains("source-glyph"), "the guest link: the sprite's link icon in a frame");
+    assert.ok(logo(2).classList.contains("gather-glyph"), "the guest link: the sprite's link icon in a gather card's glyph frame");
     assert.equal(logo(2).querySelector("use").getAttribute("href"), "common/icons/icons.svg#link");
     assert.equal(ctx.info(2).getAttribute("aria-label"), "Details: from the drop link");
     for (const n of [1, 2, 3]) {

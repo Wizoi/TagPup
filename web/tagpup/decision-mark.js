@@ -30,13 +30,13 @@ export const glyphOf = status => (GLYPH[status] ? String.fromCodePoint(GLYPH[sta
 
 /**
  * The logo of the source `source` (common/gather-decide.js SOURCE_SAID): its service's image, or for the drop link, which has
- * none, the sprite's link icon in a frame (`source-glyph`), as `className`; the words beside it say which source it is. A
+ * none, the sprite's link icon in a gather card's glyph frame (`gather-glyph`), as `className`; the words beside it say which source it is. A
  * Select step's source card (gathering-sources.js) and a candidate's card.
  */
 export function sourceLogo(source, className) {
     const { logo } = SOURCE_SAID[source];
     return logo ? buildElement('img', { className, attrs: { src: `common/icons/${logo}`, alt: '' } })
-        : buildElement('span', { className: `${className} source-glyph` }, [icon('link')]);
+        : buildElement('span', { className: `${className} gather-glyph` }, [icon('link')]);
 }
 
 /**
