@@ -29,7 +29,7 @@ import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { candidateCard, stacked } from './gather-card.js';
-import { decide, keepOne, READ_MOST } from './gather-decide.js';
+import { decideCandidates, keepOne, READ_MOST } from './common/gather-decide.js';
 import { drawDetails, lockEditor } from './gather-details.js';
 import { drawAdding } from './gather-add.js';
 import { drawImport, readSuggestions } from './gather-import.js';
@@ -66,7 +66,14 @@ function pressed() {
     return state.gather.acts;
 }
 
-const hooks = Object.freeze({ said: sayGather, act: pressed, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids) });
+/** A candidate of the queue read, as the sender asks it (common/gather-decide.js): its status and the name it was sent under. */
+function shownCandidate(id) {
+    const found = state.gather.candidates.find(each => each.id === id);
+    return found && { status: found.status, name: found.original_name };
+}
+
+const hooks = Object.freeze({ said: sayGather, act: pressed, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids),
+    shown: shownCandidate });
 
 function askGather(path) {
     return api.fetch(path).then(res => api.answered(res, 'The server did not answer.'));
@@ -298,8 +305,8 @@ function onGridClick(event) {
     if (!candidate) return;
     if (button) {
         pressed();
-        if (button.dataset.act === 'keep') keepOne(candidate, hooks);
-        else decide([candidate.id], button.dataset.act, hooks);
+        if (button.dataset.act === 'keep') keepOne(g, candidate, hooks);
+        else decideCandidates(g, [candidate.id], button.dataset.act, hooks);
         return;
     }
     if (g.dirty && g.open !== candidate.id) {
@@ -346,7 +353,7 @@ function showOne(main) {
     };
     const deciding = status => () => {
         pressed();
-        decide([...g.selected], status, hooks);
+        decideCandidates(g, [...g.selected], status, hooks);
     };
     parts.deciding.append(toolButton('Approve', deciding('approved')), toolButton('Reject', deciding('rejected')),
         toolButton('Back to pending', deciding('pending')));
