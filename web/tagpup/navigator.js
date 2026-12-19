@@ -59,6 +59,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { sidebarPaneLibrary } from './elements.js';
 import { openFolder } from './folder.js';
+import { gatheringOpen } from './gathering-view.js';
 import { closeViewOntoFolder, openLibraryView } from './library-view.js';
 import { DEFAULT_ORDER, MAX_MEMBERS, addressTooLong } from './library-source.js';
 import {
@@ -375,7 +376,7 @@ function selectTab(name, { focus = false, load = true } = {}) {
 export function navigatorFollows() {
     const nav = state.nav;
     const lib = state.library;
-    document.body.classList.toggle('gathering-open', Boolean(lib && !lib.invalid && lib.kind === 'gathering'));
+    document.body.classList.toggle('gathering-open', gatheringOpen(lib));
     nav.filter.leaving = false;   // the search left is gone: the next click acts on what is open now
     nav.followed = lib && !lib.invalid ? { kind: lib.kind, value: lib.value, recursive: lib.recursive } : null;
     if (lib && !lib.invalid) {

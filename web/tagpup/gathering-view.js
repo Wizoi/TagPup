@@ -61,6 +61,16 @@ export function gatheringParts(spec) {
         ['aside', spec.aside || '']].filter(([, value]) => value);
 }
 
+/** A gathering is the view that is open, its Name step too (the navigator is hidden for both). */
+export function gatheringOpen(lib) {
+    return Boolean(lib && !lib.invalid && lib.kind === 'gathering');
+}
+
+/** The gathering open, made: not its Name step, which holds nothing yet to show, filter or select. */
+export function gatheringMade(lib) {
+    return gatheringOpen(lib) && !lib.naming;
+}
+
 /** A view's Show and Set aside, for a menu that reopens it in another order or filter: {} for the library's. */
 export function gatheringShown(lib) {
     return lib.kind === 'gathering' ? { show: lib.show, aside: lib.aside } : {};

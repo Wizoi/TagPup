@@ -19,7 +19,7 @@ import { setStatus } from './status.js';
 import { btnGatherShowing, gatherDecideRow, gatherShowingCurrent, gatherShowingMenu } from './elements.js';
 import { BATCH, loadLibraryIds, refetchCards, refreshHeldCards } from './library-source.js';
 import { isIdSelected, pinIdSelection } from './selected.js';
-import { candidatePicture, gatheringShown, isCandidate } from './gathering-view.js';
+import { candidatePicture, gatheringMade, gatheringShown, isCandidate } from './gathering-view.js';
 import { repaintMark } from './decision-mark.js';
 import { describeFollowsView } from './gather-describe-row.js';
 import { compareFollowsView, openCompare } from './gather-compare.js';
@@ -123,7 +123,7 @@ export function openCandidate(id) {
 }
 
 /** The gathering open, made (not its Name step): the one Showing is drawn for. */
-const filtered = lib => Boolean(lib && !lib.invalid && lib.kind === 'gathering' && !lib.naming);
+const filtered = gatheringMade;
 
 /** Showing's items checked as the view shows: its Set aside, else its Show (an older address naming both: its Set aside).
  * The item checked. */

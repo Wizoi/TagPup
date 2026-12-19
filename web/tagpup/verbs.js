@@ -12,7 +12,7 @@
 import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
 import { isIdSelected, selectionCount } from './selected.js';
-import { isCandidate } from './gathering-view.js';
+import { gatheringMade, isCandidate } from './gathering-view.js';
 import { albumsShown } from './common/features.js';
 import {
     btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, gatherDecideRow, gatherHead, gatherStrip, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
@@ -62,7 +62,7 @@ const oneFolder = () => {
 /** Keep, Reject and Undo in a gathering: while a candidate (its id negated) is selected (docs/plans/gather-redesign.md, V2). */
 const candidatesSelected = () => (state.library.ids.some(id => isCandidate(id) && isIdSelected(id)) ? ON : ABSENT);
 /** A gathering's filter and select-all box: none on its Name step, which holds nothing to show or select yet. */
-const aGatheringMade = () => (state.library.naming ? ABSENT : ON);
+const aGatheringMade = () => (gatheringMade(state.library) ? ON : ABSENT);
 const photosToShift = () => (state.folderPhotos.length ? ON : [OFF, () => 'This folder holds no photos to shift']);
 /**
  * Time shift in a view: the selection's photos, by the cameras the tally lists (Decided 8: the server narrows to the camera
