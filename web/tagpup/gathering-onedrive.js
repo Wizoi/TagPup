@@ -12,7 +12,8 @@
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { broughtLine, cardButton, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings } from './gathering-sources.js';
+import { accountSaid, broughtLine, cardButton, connectedOf, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings }
+    from './gathering-sources.js';
 
 const VERB = 'Bring in new photos';
 
@@ -107,7 +108,7 @@ function lineOf(source, account) {
 function accountCard(g, account) {
     const added = (g.added || []).filter(each => each.source === 'onedrive' && each.account_id === account.id);
     const source = added.find(each => !each.past);
-    const name = `OneDrive: ${account.account_name}${account.for_name ? ` (${account.for_name})` : ''}`;
+    const name = `OneDrive: ${accountSaid(account)}`;
     const body = [];
     let line = account.folder === null ? 'Choose its folder' : folderSaid(account);
     if (account.status === 'needs_sign_in') {
@@ -131,13 +132,9 @@ function accountCard(g, account) {
 
 /** The OneDrive cards of the gathering `g`: one per Microsoft connection, then Connect a OneDrive account. */
 export function driveCards(g) {
-    const listed = state.gatherSelect.accounts;
+    const [mine, unknown] = connectedOf('microsoft');
+    if (!mine) return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', '', unknown)];
     const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
-    if (!Array.isArray(listed)) {
-        const said = listed && listed.problem ? listed.problem : 'Reading the connected accounts...';
-        return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', '', [buildElement('p', { className: 'gather-muted', text: said })])];
-    }
-    const mine = listed.filter(each => each.service === 'microsoft');
     const more = buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]);
     if (!mine.length) {
         return [sourceCard('onedrive', 'onedrive.svg', 'OneDrive', 'No account connected', [buildElement('p', {},
