@@ -407,17 +407,15 @@ def joined(named, parts):
     """The extended packet the extension segments' `parts` join into -- each part the body after its head
     (containers.XMP_EXTENSION_HEAD): its GUID, 32 hex digits; the whole packet's length and this part's offset, 4 bytes
     each, big-endian; its bytes -- laid by offset, whatever their order in the file, as ExifTool joins them; `named` (the
-    main packet's EXTENDED) every part's GUID and the joined bytes' MD5, each hex digit in either case, as ExifTool reads
-    them: ExifTool's write names them in uppercase (parts), a Pixel's motion photo that came through Google Photos in
-    lowercase, in its segments and its main packet alike (31 photo_index rows, 2026-12-19). A Refusal
-    (EXTENSION_NOT_WHOLE) otherwise: a part missing, twice or cut, another GUID, a digest that differs, a GUID naming no
-    part, a part no GUID names."""
-    named = named.upper() if isinstance(named, str) else None
+    main packet's EXTENDED) every part's GUID, byte for byte, and the joined bytes' MD5, each hex digit in either case, as
+    ExifTool compares them: ExifTool's write names the GUID in uppercase (parts), a Pixel's motion photo that came through
+    Google Photos in lowercase, in its segments and its main packet alike (31 photo_index rows, 2026-12-19). A Refusal
+    (EXTENSION_NOT_WHOLE) otherwise: a part missing, twice or cut, another GUID (one in another case among them), a
+    digest that differs, a GUID naming no part, a part no GUID names."""
     pieces, total = {}, None
     for part in parts:
         length, offset = struct.unpack(">II", part[32:40]) if len(part) >= 40 else (None, None)
-        if (part[:32].decode("latin-1").upper() != named or length is None or total not in (None, length)
-                or offset in pieces):
+        if part[:32].decode("latin-1") != named or length is None or total not in (None, length) or offset in pieces:
             return containers.Refusal(EXTENSION_NOT_WHOLE)
         total, pieces[offset] = length, part[40:]
     data = b""
@@ -425,7 +423,7 @@ def joined(named, parts):
         if offset != len(data):
             return containers.Refusal(EXTENSION_NOT_WHOLE)
         data += pieces[offset]
-    if len(data) != total or hashlib.md5(data).hexdigest().upper() != named:
+    if len(data) != total or hashlib.md5(data).hexdigest().upper() != named.upper():
         return containers.Refusal(EXTENSION_NOT_WHOLE)
     return data
 

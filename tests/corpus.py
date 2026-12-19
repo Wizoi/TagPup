@@ -1617,14 +1617,16 @@ xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:GCamera="http://ns.google
 GOOGLE_PART = 65400
 
 
-def _google_photos_laid(path, name, lay=lambda parts: parts, extended_of=lambda extended: extended):
+def _google_photos_laid(path, name, lay=lambda parts: parts, extended_of=lambda extended: extended,
+                        named_of=lambda guid: guid):
     """A laid item: a Pixel's motion photo that came through Google Photos, as 31 photo_index rows lay their headers
     (captured 2026-12-19 from one of them: segments and XMP text, its picture and maker note made here): a JFIF APP0, an
     EXIF segment, an APP13 holding an empty IPTC resource and its digest, the main XMP packet (_GOOGLE_MAIN) and its
     extension in two segments of GOOGLE_PART and the rest, each naming the extension's MD5 in lowercase hex, as the main
     packet does. Left out: the APP11 (JUMBF), APP2 (ICC, gain map, MPF) segments and the gain map after the picture,
     which no read of a field turns on. `lay(the extension's segments)` lays them in the file; `extended_of(extended)`
-    the bytes they hold, after their GUID is the digest of the extended packet as made."""
+    the bytes they hold, after their GUID is the digest of the extended packet as made; `named_of(guid)` the GUID the
+    main packet's HasExtendedXMP names."""
     import base64
     import random
     from tagpup.files import containers
@@ -1637,7 +1639,7 @@ def _google_photos_laid(path, name, lay=lambda parts: parts, extended_of=lambda 
     exif = _exif_of(laid_tiff("<", ifd0=[(0x010F, 2, b"Pixfone\0"), (0x0110, 2, b"PF 8 Pro\0")],
                               exif=[(0x9003, 2, b"2024:07:14 15:42:08\0")]))
     iptc = iptc_segment(resource(0x0404, b""), resource(0x0425, bytes(range(16))))
-    main = _xmp_of((_GOOGLE_MAIN % guid).encode("utf-8"))
+    main = _xmp_of((_GOOGLE_MAIN % named_of(guid)).encode("utf-8"))
 
     def build(target):
         import damaged_photos
@@ -1674,6 +1676,16 @@ def google_photos_digest_differs(path, exiftool=None, _ffmpeg=None):
         at = extended.index(b'HdrPlusMakernote="') + 40
         return extended[:at] + (b"B" if extended[at:at + 1] != b"B" else b"C") + extended[at + 1:]
     return _google_photos_laid(path, "google_photos_digest_differs", extended_of=changed)
+
+
+@_item(".jpg")
+def google_photos_guid_case_differs(path, exiftool=None, _ffmpeg=None):
+    """`google_photos_extended`, its main packet naming the extension's GUID in uppercase where its segments hold it in
+    lowercase: a part's GUID is compared with HasExtendedXMP exactly, as ExifTool compares them, and the case folded only
+    where the digest is compared, so its parts are another GUID's, the refusal arm (xmp_packet.EXTENSION_NOT_WHOLE).
+    0 / 0 / 0 / 0 (the 31 live files hold one GUID in one case in both places, 2026-12-19); user action: a program that
+    rewrites the main packet and spells the GUID anew."""
+    return _google_photos_laid(path, "google_photos_guid_case_differs", named_of=str.upper)
 
 
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.

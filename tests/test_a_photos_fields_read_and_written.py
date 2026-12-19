@@ -181,7 +181,8 @@ READ_ONLY = ("cut_short", "xmp_lowercase_names")
 #: #5314), the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
 OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "no_picture": segment_edits.NO_PICTURE,
                **dict.fromkeys(("extension_part_missing", "extension_part_twice", "extension_guid_unnamed",
-                                "google_photos_digest_differs"), xmp_packet.EXTENSION_NOT_WHOLE),
+                                "google_photos_digest_differs", "google_photos_guid_case_differs"),
+                               xmp_packet.EXTENSION_NOT_WHOLE),
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_PHOTO_READ),
                **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd", "exif_next_cut"),
                                exif_block.UNFOLLOWED + " Nothing was read from it."),
