@@ -37,3 +37,6 @@ machine_roots.json
 # Local working output and notes (they name files and folders of real people): never committed
 reports/
 research_notes/
+
+# Agents' scratch output (copies of branches, logs, probes): local working files, never committed
+scratchpad/

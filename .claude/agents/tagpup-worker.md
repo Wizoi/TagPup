@@ -59,8 +59,8 @@ of them, missed:
 - **Every test file has one owner**: a test file you add (or rename, or delete) is added to (or removed from)
   `tests/owners.py` (owner, kind, scenario ids; `tests/test_the_test_map.py` fails the merge otherwise), and a
   finding number cited in a test you delete must be cited by the scenario test that covers it (the ratchet).
-- **Scratch files go in your own subfolder** of the scratchpad (`scratchpad/<your-branch-name>/`), never a generic name in the
-  shared folder.
+- **Scratch files go in your own subfolder** of the session's scratchpad directory (the absolute path your environment
+  names, `<scratchpad>/<your-branch-name>/`), never a generic name in the shared folder, never a folder in a checkout.
 - **Moved code is new code**: code that moves from `scripts/` (a spike, a harness) into `tagpup/` meets this whole list
   and the write path's owner (batching, a share that stops answering) as if written today, and each test the move
   deletes names its successor.
