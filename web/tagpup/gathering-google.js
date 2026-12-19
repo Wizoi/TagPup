@@ -9,12 +9,14 @@
  * The picks come in only once the owner presses Done there, so the step's one poller asks POST /api/gather/fetch for each
  * Google account pressed every `poll_after` seconds while its source waits or is fetched, reading the gathering after each,
  * and stops once none waits, the gathering is left or ended, PICKING_MOST_MS has passed (Google's session lasts no longer),
- * or the window was closed with nothing picked (CLOSED_ASKS asks after it closed, the source still waiting). The poller
+ * or the window was closed with nothing picked (CLOSED_ASKS asks after it closed, the source still waiting); stopped, it
+ * draws the step, so a OneDrive source still fetched is read again by the step's own 4 s read. The poller
  * never sends `again`: only the owner's own press does (DECISIONS 2026-12-18); a Google source starts over by a new pick.
  */
 import { buildElement } from './common/dom.js';
 import { failureSaid } from './common/api.js';
 import { state } from './state.js';
+import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
 import { accountChoice, cardButton, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown } from './gathering-sources.js';
 
@@ -31,6 +33,14 @@ export function pickerDays(g) {
     const first = day(Date.parse(g.window_start));
     const last = day(Math.max(Date.parse(g.window_start), Date.parse(g.window_end) - 1000));
     return first === last ? first : `${first} to ${last}`;
+}
+
+/** The poller `p` stopped, if it is still the step's: the step drawn, which sets its 4 s read of a source still fetched. */
+function stopPicks(p) {
+    const sel = state.gatherSelect;
+    if (sel.picks !== p) return;
+    sel.picks = null;
+    upper.drawSelect();
 }
 
 /** One round of the poller for the gathering `id`: each account pressed asked, the gathering read, the next round set. */
@@ -55,19 +65,19 @@ function pickRound(id) {
             const g = state.gatherHead.shown;
             const mine = ((g && g.open && g.id === id && g.added) || []).filter(each => each.source === 'google_picker' && p.accounts.has(each.account_id));
             const waiting = mine.some(each => each.state === 'waiting');
-            if (!waiting && !mine.some(each => each.state === 'fetching')) sel.picks = null;
+            if (!waiting && !mine.some(each => each.state === 'fetching')) stopPicks(p);
             else if (waiting && sel.window && sel.window.closed && ++p.closed > CLOSED_ASKS) {
-                sel.picks = null;
                 sayStep(id, "Google's window was closed with nothing picked: press Look in Google Photos to pick.", true);
+                stopPicks(p);
             } else if (Date.now() + p.wait > p.until) {
-                sel.picks = null;
                 sayStep(id, "Google's picking time ran out: press Look in Google Photos to pick again.", true);
+                stopPicks(p);
             } else p.timer = setTimeout(() => pickRound(id), p.wait);
             return null;
         }, (err) => {
             p.asking = false;
-            if (sel.picks === p) sel.picks = null;
             sayStep(id, failureSaid(err, 'The picks were not asked for: press Look in Google Photos once you have picked.'), true);
+            stopPicks(p);
         });
 }
 

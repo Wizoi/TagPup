@@ -269,8 +269,9 @@ export const state = {
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
     gatherHead: { shown: null, problem: '', asked: 0, out: '' },
     // A gathering's Select step (gathering-select.js, gathering-sources.js, gathering-google.js, gathering-drop.js), all of the
-    // gathering `for` (another shown makes it new): `step` the owner's ('select', 'approve'; '' none: Select while it holds no
-    // candidate), `accounts` /api/connected's (null unread, {problem}) and `reading` while asked, `account` the one chosen by
+    // gathering `for` (another shown makes it new): `step` the owner's ('select', 'approve'; '' until its first draw, which
+    // takes Select for a gathering holding no candidate), `accounts` /api/connected's (null unread, {problem}) and `reading`
+    // while asked, `account` the one chosen by
     // service, `counts` OneDrive's count by source and window ({counting} | {count} | {problem}), `out` the presses out (a
     // source's key, 'google', 'drop'), `said` the step's line, `poll` the read again while a source is fetched, `picks` Google's
     // poller ({accounts, until, wait, timer, asking, again, closed}), `window` Google's one window and `held` its address when

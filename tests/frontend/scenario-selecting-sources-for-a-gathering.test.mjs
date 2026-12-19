@@ -7,7 +7,9 @@
  * `again`; a window closed with nothing picked stops it, said. The drop card shows a link made here with Copy link and
  * Show QR, and Close link asks, then closes it. A library switched mid-gathering on Select is another page: nothing of
  * library A's sources, counts or drop link reaches B; another gathering opened mid-count draws nothing of the first's.
- * Every name is fictional.
+ * While a source is fetched the gathering is read every 4 s, on after Google's poller stops, and the step stays where the
+ * owner is when the first candidates land. A guest link is made for the days chosen; one with no public name says so; a
+ * link made again on another page shows none of this page's earlier address. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -149,8 +151,11 @@ describe("selecting a gathering's sources", () => {
     const ctx = await open(t, { held: gathering(3), links });
     assert.match(ctx.card("drop").textContent, /Past its date, .*: files sent now come in marked late · 3 people sent 28/, "gathering 3's link, not 9's");
     assert.ok(ctx.button("drop", "Make a new link") && !ctx.button("drop", "Copy link"), "its address was given once, when it was made");
-    ctx.server.first("/api/drop/make", (url, body) => ({ success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop",
-      closes_at: body.closes_at, passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null }));
+    ctx.server.first("/api/drop/make", (url, body) => {
+      links[1] = link(3, { closes_at: body.closes_at });
+      return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop",
+        closes_at: body.closes_at, passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null };
+    });
     ctx.dialogs.answer = () => true;
     click(ctx.window, ctx.button("drop", "Make a new link"));
     await ctx.settle(100);
@@ -172,6 +177,47 @@ describe("selecting a gathering's sources", () => {
     assert.deepEqual(ctx.posts("/api/drop/close").map((call) => call.body), [{ gathering: 3 }]);
     assert.equal(ctx.said(), "The guest link is closed. 1 unfinished uploads removed.");
     assert.match(ctx.card("drop").textContent, /Closed · 3 people sent 28/);
+  });
+
+  test("a OneDrive source fetched while Google's picks come in: read every 4 s, on after Google's poller stops", async (t) => {
+    const ctx = await open(t, { held: gathering(3, {}, { added: [drive("fetching", { fetched: 12 })] }) });
+    assert.match(ctx.card("onedrive").textContent, /Bringing in: 12 so far/);
+    ctx.server.first("/api/gather/google/session", () => {
+      ctx.g.held = gathering(3, {}, { added: [drive("fetching", { fetched: 12 }), picker("waiting")] });
+      return { success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5, source: picker("waiting") };
+    });
+    click(ctx.window, ctx.button("google", "Look in Google Photos"));
+    await ctx.settle(100);
+    ctx.g.held = gathering(3, {}, { added: [drive("fetching", { fetched: 20 }), picker("done")] });   // Done pressed in Google's window
+    await ctx.settle(5100);   // the poller's round sees Google done and stops
+    ctx.g.held = gathering(3, {}, { added: [drive("fetching", { fetched: 30 }), picker("done")] });
+    const reads = ctx.asked("/api/gather/one").length;
+    await ctx.settle(4100);
+    assert.ok(ctx.asked("/api/gather/one").length > reads, "the gathering read again 4 s after Google's poller stopped");
+    assert.match(ctx.card("onedrive").textContent, /Bringing in: 30 so far/);
+    ctx.g.held = gathering(3, {}, { added: [drive("done", { fetched: 46 }), picker("done")] });
+    await ctx.settle(4100);
+    assert.match(ctx.card("onedrive").textContent, /Brought in 46\./);
+    const done = ctx.asked("/api/gather/one").length;
+    await ctx.settle(20000);
+    assert.equal(ctx.asked("/api/gather/one").length, done, "no read once nothing is fetched");
+    assert.ok(ctx.posts("/api/gather/fetch").every((call) => !("again" in call.body)), "no read nor round sends again");
+  });
+
+  test("the first candidates landing under the owner on Select leave the step on Select until Next", async (t) => {
+    const ctx = await open(t, { held: gathering(3, {}, { added: [drive("waiting")] }) });
+    assert.ok(ctx.selectShown());
+    ctx.server.first("/api/gather/fetch", () => {
+      ctx.g.held = gathering(3, { pending: 12 }, { added: [drive("fetching", { fetched: 12 })] });
+      return { success: true, fetching: true };
+    });
+    click(ctx.window, ctx.button("onedrive", "Bring in 46"));
+    await ctx.settle(100);
+    assert.ok(ctx.selectShown(), "Select stays while its sources bring the first candidates in");
+    assert.match(ctx.card("onedrive").textContent, /Bringing in: 12 so far/);
+    assert.match(ctx.document.getElementById("gather-select-summary").textContent, /12 gathered12 new/);
+    click(ctx.window, ctx.document.getElementById("btn-gather-next"));
+    assert.ok(!ctx.selectShown(), "Next: approve goes to the grid");
   });
 
   test("switching library mid-gathering on Select: nothing of A's sources, counts or drop link reaches B", async (t) => {

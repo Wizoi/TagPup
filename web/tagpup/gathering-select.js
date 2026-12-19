@@ -3,10 +3,13 @@
  * step strip in its head (Name the folder, done here: the Name step is a later cut; Select photos; Approve) and the
  * Select step under it: the source cards (gathering-sources.js's OneDrive, gathering-google.js's Google Photos,
  * gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
- * gathered, new, and those the library has, set aside. Select shows for a gathering open with no candidates yet, and on
- * the head's + Add more or the strip's Select; Approve, or Next, goes back to the grid. Drawn from the gathering the head
+ * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
+ * and stays while its sources bring the first ones in (the step changes only at the owner's press); + Add more or the
+ * strip's Select shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
  * read (gathering-head.js readHead calls drawSelect), so a gathering ended in another tab shows no Select. While one of its
- * sources is fetched the gathering is read again every FETCHING_READ_MS (the grid's new cards and the cards' counts).
+ * sources is fetched the gathering is read again every FETCHING_READ_MS (the grid's new cards and the cards' counts), one
+ * reader at a time: while Google's poller asks for picks its rounds read it, and once it stops it draws the step, which
+ * sets this read again.
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it.
  */
@@ -46,6 +49,10 @@ function summary(g) {
 /** Read the gathering again in FETCHING_READ_MS while a source of it is fetched and Google's poller is not reading it. */
 function readWhileFetched(g) {
     const sel = state.gatherSelect;
+    if (sel.picks) {
+        clearTimeout(sel.poll);
+        sel.poll = null;
+    }
     if (sel.poll || sel.picks || !(g.added || []).some(each => each.state === 'fetching')) return;
     sel.poll = setTimeout(() => {
         sel.poll = null;
@@ -66,7 +73,8 @@ export function drawSelect() {
         gatherSelect.classList.add('hidden');
         return;
     }
-    const step = sel.step || (heldOnes(g) ? 'approve' : 'select');
+    if (!sel.step) sel.step = heldOnes(g) ? 'approve' : 'select';
+    const step = sel.step;
     btnGatherStepSelect.setAttribute('aria-current', String(step === 'select'));
     btnGatherStepApprove.setAttribute('aria-current', String(step === 'approve'));
     btnGatherNext.textContent = `Next: approve ${newOnes(g).toLocaleString()}`;
