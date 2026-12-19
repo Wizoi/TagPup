@@ -186,6 +186,28 @@ describe("saving and ending a gathering from its head", () => {
       "the one outside the dates is not kept: the owner never saw it");
   });
 
+  test("Keep all undecided waits for a reject still out: the one just rejected is not kept", async (t) => {
+    const ctx = await open(t, { held: gathering(3, { pending: 2 }) });
+    let sent;
+    ctx.server.first("/api/gather/decide", (url, body) => (body.status === "rejected"
+      ? new Promise((resolve) => { sent = () => resolve({ success: true, changed: 1, unchanged: [] }); })
+      : { success: true, changed: body.candidates.length, unchanged: [] }));
+    // The ids the grid shows undecided: the server's, as it holds them once the reject has landed.
+    ctx.server.first((url) => url.includes("/api/library/ids") && url.includes("show=undecided"),
+      () => ({ source: {}, total: 1, ids: [-102], videos: [], complete: true, of: 1, months: [], undated: 0 }));
+    ctx.module("gathering-decide.js").decideByMark({ candidate: 101, status: "approved" });   // a mark pressed: approved steps to rejected
+    await ctx.settle(20);
+    await ctx.menu("btn-gather-keep-all");
+    await ctx.settle(60);
+    assert.deepEqual(ctx.server.calls.filter((call) => call.url.includes("/api/library/ids") && call.url.includes("show=undecided")), [],
+      "the ids are not asked while the reject is out");
+    sent();
+    await ctx.settle(200);
+    assert.deepEqual(ctx.posts("/api/gather/decide").map((call) => call.body),
+      [{ id: 3, candidates: [101], status: "rejected" }, { id: 3, candidates: [102], status: "approved" }],
+      "the rejected one is not kept");
+  });
+
   test("Finish's Save first saves, then finishes; nothing else is pressed while it saves; no link said closed that was not", async (t) => {
     const ctx = await open(t, { held: gathering(3, { pending: 1, approved: 2 }) });
     let finishes = 0;

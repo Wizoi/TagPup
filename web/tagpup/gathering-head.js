@@ -138,7 +138,8 @@ function saveKept(g) {
 function keepAll(g) {
     const lib = state.library;
     if (!lib || state.gatherDecide.id !== g.id) return null;
-    return api.fetch(...idsRequest({ ...lib, show: 'undecided', aside: '' })).then(res => api.answered(res, NO_ANSWER)).then(({ ids }) => {
+    return decisionsSent(state.gatherDecide).then(() => api.fetch(...idsRequest({ ...lib, show: 'undecided', aside: '' })))
+        .then(res => api.answered(res, NO_ANSWER)).then(({ ids }) => {
         const undecided = ids.filter(isCandidate).map(id => -id);
         if (!undecided.length) {
             said('Nothing undecided is shown: those set aside are kept from their own Set aside.');
