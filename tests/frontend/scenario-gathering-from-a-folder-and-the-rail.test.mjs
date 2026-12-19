@@ -100,6 +100,11 @@ describe("the ways in to Gather", () => {
     const links = [...ctx.el("gather-name").querySelectorAll(".gather-name-open a")];
     assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute("href")]), [["A backfill", "?view=gathering&value=3"]], "the finished ones are not listed");
     assert.match(links[0].parentElement.textContent, /113 undecided/);
+    const ctrl = new ctx.window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    links[0].dispatchEvent(ctrl);
+    assert.ok(!ctrl.defaultPrevented, "a Ctrl-click is the browser's: a new tab at the link's address");
+    await ctx.settle(20);
+    assert.equal(ctx.window.location.search, "?view=gathering", "this page stays");
     click(ctx.window, links[0]);
     await ctx.settle(100);
     assert.equal(ctx.window.location.search, "?view=gathering&value=3");

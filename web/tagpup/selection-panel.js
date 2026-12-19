@@ -9,7 +9,7 @@
 // TAGGING, below: the people and tag editing tools the panel always had (9d-2's bulk add and take off, the chips' x), in a section that
 // starts closed and whose choice this browser remembers. Organize's panel is not split: its tagging stays open, with Suggest's
 // auto-apply, which a library view does not have.
-import { buildElement, replaceContent } from './common/dom.js';
+import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
 import { personLabelOf, samePerson, sortedTags } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
@@ -74,11 +74,6 @@ export function wireSelectionPanel() {
 
 function jumpNote(text) {
     return buildElement('span', { style: QUIET, text });
-}
-
-/** A plain click opens the view in this page; a click with a modifier, or a middle click, is the browser's (a new tab, from the address). */
-function isPlainClick(event) {
-    return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
 
 function jumpLink(spec, label, count, title) {

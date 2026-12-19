@@ -8,6 +8,7 @@
  * Sign out ends this browser's session and goes to /signin, as the rail's does.
  */
 import { api } from '../common/api.js';
+import { isPlainClick } from '../common/dom.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom } from '../common/me.js';
 
@@ -106,7 +107,7 @@ function wireBack() {
     const library = rememberedLibrary();
     back.href = from || (library ? '/' + library + '/' : '/');   // the library's front page, not this page in it
     back.addEventListener('click', (event) => {
-        if (!from || history.length < 2 || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (!from || history.length < 2 || !isPlainClick(event)) return;
         event.preventDefault();
         history.back();
     });

@@ -5,6 +5,7 @@
 // is chosen follows the state -- the mode and the person chosen in it -- and is painted wherever the address is written
 // (shared.js updateURLParams); a click asks sidebar.js, which owns the mode, to open the tab's view.
 import { api } from './common/api.js';
+import { isPlainClick } from './common/dom.js';
 import { compareTagNames } from './common/vocabulary.js';
 import { state } from './state.js';
 import { BUCKET, isBucket } from './rules.js';
@@ -170,7 +171,7 @@ export function wireTabs(open) {
     });
     tabList.addEventListener('click', e => {
         const el = e.target.closest('[role="tab"]');
-        if (!el || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+        if (!el || !isPlainClick(e)) return;
         e.preventDefault();
         open(TABS.find(tab => tab.key === el.dataset.tab));
     });

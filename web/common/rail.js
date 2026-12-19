@@ -28,7 +28,7 @@
  */
 import { api } from './api.js';
 import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './me.js';
-import { buildElement } from './dom.js';
+import { buildElement, isPlainClick } from './dom.js';
 import { albumsShown } from './features.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
@@ -130,7 +130,7 @@ function wireWho(leave) {
     show();
     account.addEventListener('click', (event) => {
         openingAccountFrom();   // My account's Back comes straight here, a tab opened by Ctrl too (it copies the tab's storage)
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (!isPlainClick(event)) return;
         event.preventDefault();
         leave((gone) => {
             gone();
@@ -163,7 +163,7 @@ export function wireRail(page, leave) {
         if (entry.needs) link.dataset.needs = entry.needs;
         link.setAttribute('aria-label', entry.label);
         link.addEventListener('click', (event) => {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+            if (!isPlainClick(event)) {
                 if (!link.hasAttribute('href')) event.preventDefault();
                 return;   // a new tab or window, by the browser: this page stays
             }

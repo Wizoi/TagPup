@@ -20,7 +20,7 @@
  * form (GET /api/gather), each a link to its view: a backfill is reached again only from here.
  */
 import { api, failureSaid } from './common/api.js';
-import { buildElement, replaceContent } from './common/dom.js';
+import { buildElement, isPlainClick, replaceContent } from './common/dom.js';
 import { browserZone, datesSaid, dayWindow } from './common/gather-dates.js';
 import { folderOf } from './common/paths.js';
 import { state } from './state.js';
@@ -205,7 +205,7 @@ function gatheringLink(g) {
     const spec = gatheringNumbered(g.id);
     const link = buildElement('a', { text: g.folder_name || 'A backfill', attrs: { href: viewSearch(spec) } });
     link.addEventListener('click', (event) => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (!isPlainClick(event)) return;
         event.preventDefault();
         upper.openLibraryView(spec);
     });

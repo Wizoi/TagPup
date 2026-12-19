@@ -18,6 +18,12 @@
  * fixed string into innerHTML, outerHTML or insertAdjacentHTML.
  */
 
+/** A plain click (the main button, no Ctrl, Meta, Shift or Alt) is the page's to handle; any other is the browser's (a new
+ * tab or window, a download, from the link's address). */
+export function isPlainClick(event) {
+    return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
 /**
  * A new `tag` element. `options`: `className`, `id`, `text` (its text), `title`,
  * `style` (the style attribute, as written in markup), `attrs` (attributes by name;
