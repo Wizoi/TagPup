@@ -134,9 +134,10 @@ first. Read docs/DEVELOPMENT.md, "Performance work", before claiming anything go
 A worker's standing rules (how the work fails, one-way choices, findings, what it runs, its report) are in
 `.claude/agents/tagpup-worker.md`; delegate multi-file work to it in a worktree, and the brief says only the task, the
 domain and which files are its, plus what is particular to the task. Commit before launching any background agent.
-A stage of more than two units runs under one background `tagpup-orchestrator` (`.claude/agents/tagpup-orchestrator.md`:
-its state file, the unit's path, throughput, merging, what it sends the main session); the main session relays,
-answers and installs.
+A stage of two or more units is planned and closed by a background `tagpup-orchestrator`
+(`.claude/agents/tagpup-orchestrator.md`) and run by the main session as the `tagpup-stage` workflow
+(`.claude/workflows/tagpup-stage.js`: each unit on its own, merges as each passes, one test run at the end); the main
+session relays, answers, runs the workflow and installs.
 - Edit through `tools/patch.py` from a script written with the Write tool, never a shell heredoc (a hook refuses one
   holding an escape), one script per concern (patch, lint, test).
 - Before briefing a new tool, script or module, find the existing owner: grep `tagpup/services/`, the MCP server's

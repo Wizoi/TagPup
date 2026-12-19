@@ -21,6 +21,13 @@ or "Roots and machines" still resolves.
 | [ARCHITECTURE_identity.md](ARCHITECTURE_identity.md) | Identity by id (stage 1) and People by id, stage 2: a person is a tag-tree node's id |
 | [ARCHITECTURE_faces_and_naming.md](ARCHITECTURE_faces_and_naming.md) | Faces on the photo, Name faces from tags, the face-region backlog, the owner's decisions for the AI pipeline |
 
+## How the work is run
+
+[orchestration-research-2026-12-19.md](orchestration-research-2026-12-19.md): our main session + orchestrator +
+worker/reviewer pipeline compared with what practitioners running many Claude agents do, our measured stage times
+(2026-12-18..19), and the changes the owner approved; the reasoning behind `.claude/agents/tagpup-orchestrator.md` and
+`.claude/workflows/tagpup-stage.js`.
+
 ## Closed findings
 
 [../findings.md](../findings.md) holds the open findings. A row whose status closed (fixed, built, decided,

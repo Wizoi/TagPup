@@ -103,15 +103,29 @@ A bug you fix gets a test that fails on the old code first
 
 ## Before you report
 While you work, run only the tests you touched and `python tools/affected_tests.py`.
-Before you report, run `python -m ruff check .` and `python tools/run_tests.py --fast` (the
+**A build** ends with `python -m ruff check .` and `python tools/run_tests.py --fast` (the
 fast tier) ONCE, after your last code change, plus every test file you added or changed on its
-own (the scenario and slow tiers when your change is in one). Do NOT run the whole suite: it runs
+own (the scenario and slow tiers when your change is in one). **A fix round, a quick review's
+lows or any change after a review** runs only the files it touched and what `affected_tests.py`
+names, never `--fast`: the stage ends with one run on the merged trunk (#5350; fix agents spent
+260 of 465 minutes in tests, 2026-12-18..19). Do NOT run the whole suite: it runs
 only on GitHub, nightly on the trunk, and what it breaks comes back to you (owner, 2026-10-11; 2026-12-11).
-A change after a review runs only the files it touched; a docs-only commit needs no run.
-Report: your commits, the decisions you made, the exact result of each run, anything left
-undone and why. Every number you report about the live libraries is
-one you counted yourself this task. Keep it to what the main session needs to review
-and commit.
+A docs-only commit needs no run.
+
+**Show it working, not that it is done** (owner, 2026-12-19). A change to a page (`web/`) is
+looked at in a real browser before you report: add or extend a scenario test that opens the
+page in Chromium at desktop (1440x900) and phone (390x844) width, as
+`tests/test_a_stranger_sees_the_shared_page_in_a_browser.py` does (Playwright, Flask's test
+client, a home of its own, fictional names), save a screenshot of each width to your scratch
+folder and Read it, and say what you saw. The owner's walks of the installed app found 12 wrong
+results no review caught (#5252-#5262, #5308-#5313), all visible only in a browser: menus off
+screen, an error on screen, a count off by one.
+
+Report: a first line `DONE`, `DONE_WITH_CONCERNS: <which>`, `NEEDS_CONTEXT: <the question>` or
+`BLOCKED: <why>`; then your commits, the decisions you made, the exact output of each run
+(not "tests pass"), the screenshots you read, anything left undone and why. Every number you
+report about the live libraries is one you counted yourself this task. Keep it to what the
+main session needs to review and commit.
 
 ## A domain pass: sweep, do, check yourself (owner, 2026-10-15)
 When the brief is a whole domain's queue, or any change that removes a kind of thing (a probe, a branch, a copy of a rule, a

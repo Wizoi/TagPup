@@ -1,0 +1,224 @@
+export const meta = {
+  name: 'tagpup-stage',
+  description: 'Run a planned TagPup stage: each unit builds, is reviewed, fixed and merged on its own; one test run at the end',
+  whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs").',
+  phases: [
+    { title: 'Units', detail: 'per unit, no barrier: build, reviews, fix, quick review, merge as it passes' },
+    { title: 'Stage end', detail: 'one --fast + node run on the merged trunk, GitHub full suite, bisect a red run' },
+  ],
+}
+
+// Why a script: an orchestrator's parallel Agent calls come back only when the slowest does, so every unit waited for
+// the slowest of its batch at each stage (about 600 unit-minutes over 2026-12-18..19), and a subagent cannot run a
+// Workflow or hear from a background child (#5349). pipeline() moves each unit on its own; merges are serialized
+// through one promise chain, each as its unit passes; a unit waits only for the units it depends on (R2, R7).
+//
+// args: { stage, plan, repo, mergeWorktree, stateDir, units: [{ id, branch, worktree, brief, agentType, reviewers,
+//         dependsOn }] } -- written by the planning run; `brief` is a file path; `reviewers` are agent types beside
+//         tagpup-reviewer (the owners of the domains the unit touches); `dependsOn` lists unit ids, overlapping files
+//         included.
+
+const A = args
+const REPO = A.repo
+const TIMES = 'Run `date +%T` when you start and when you finish; give them as started and ended.'
+
+const STATUS = { type: 'string', enum: ['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_CONTEXT', 'BLOCKED'] }
+const TIMED = { started: { type: 'string' }, ended: { type: 'string' } }
+const BUILD = {
+  type: 'object',
+  properties: {
+    status: STATUS, base_sha: { type: 'string' }, head_sha: { type: 'string' },
+    files: { type: 'array', items: { type: 'string' } },
+    proof: { type: 'string', description: 'what you ran and what it printed (tests, screenshots read), not a claim' },
+    notes: { type: 'string' }, ...TIMED,
+  },
+  required: ['status', 'base_sha', 'head_sha', 'proof', 'started', 'ended'],
+}
+const ROW = {
+  type: 'object',
+  properties: { severity: { type: 'string', enum: ['data', 'wrong', 'low'] }, row: { type: 'string' } },
+  required: ['severity', 'row'],
+}
+const REVIEW = {
+  type: 'object',
+  properties: { rows: { type: 'array', items: ROW }, sound: { type: 'string' }, ...TIMED },
+  required: ['rows', 'started', 'ended'],
+}
+const FIX = {
+  type: 'object',
+  properties: { status: STATUS, head_sha: { type: 'string' }, proof: { type: 'string' }, notes: { type: 'string' }, ...TIMED },
+  required: ['status', 'head_sha', 'proof', 'started', 'ended'],
+}
+const MERGE = {
+  type: 'object',
+  properties: { merged: { type: 'boolean' }, sha: { type: 'string' }, findings: { type: 'string' }, notes: { type: 'string' }, ...TIMED },
+  required: ['merged', 'started', 'ended'],
+}
+const END = {
+  type: 'object',
+  properties: {
+    trunk_sha: { type: 'string' }, fast: { type: 'string' }, node: { type: 'string' },
+    github_run: { type: 'string' }, broke: { type: 'string' }, open: { type: 'string' }, ...TIMED,
+  },
+  required: ['trunk_sha', 'fast', 'node', 'open'],
+}
+
+const serious = rows => rows.filter(r => r.severity !== 'low')
+const rowsText = rows => rows.map(r => r.row).join('\n')
+
+function buildPrompt(u) {
+  return `Build unit ${u.id} of ${A.stage}. Your brief is ${u.brief}: read it and do what it says.
+Worktree: run \`git -C ${REPO} fetch -q origin\`, then \`git -C ${REPO} worktree add ${u.worktree} -b ${u.branch} origin/main\`
+and work only there. If that worktree already exists (an earlier run), carry on from its commits instead.
+base_sha is the origin/main commit you branched from. ${TIMES}
+End with a status: DONE, DONE_WITH_CONCERNS (say which), NEEDS_CONTEXT (the question, for the owner) or BLOCKED (why).`
+}
+
+function reviewPrompt(u, b, who) {
+  return `Review unit ${u.id} of ${A.stage} as ${who}: the plan ${A.plan}, its Unit ${u.id}, and the diff
+\`git -C ${u.worktree} diff ${b.base_sha}..${b.head_sha}\`. You are not shown the builder's report: judge the change, not
+its description. Correctness, data and what the owner sees; not style. Return each finding as a row in docs/findings.md's
+format, \`| ? | <today> ${who} on ${u.id} | <data:/wrong:/low:> ... | open |\`, a low with \`live: N\` or \`user action:\`.
+${TIMES}`
+}
+
+function fixPrompt(u, rows, agentType) {
+  return `Fix round for unit ${u.id} of ${A.stage}, in ${u.worktree} (branch ${u.branch}). First put these review rows into
+docs/findings_pending/${u.branch}.md with tools/add_findings.py --branch-file, then fix every data and wrong row (each fix
+with a test that fails on the old code) and fix or decide each low, closing each row in that file:
+${rowsText(rows)}
+Run only the tests your change touches and tools/affected_tests.py, not --fast: the stage ends with one run. ${TIMES}`
+}
+
+function quickPrompt(u, before, after) {
+  return `Quick review of unit ${u.id}'s fix commits \`git -C ${u.worktree} log ${before}..${after}\`: is each data or wrong row
+in docs/findings_pending/${u.branch}.md fixed, with a test that fails without it, and did the fix break anything next to it?
+Rows as in a review, Found column \`<today> tagpup-quick-reviewer on ${u.id}\`. ${TIMES}`
+}
+
+function mergePrompt(u) {
+  return `Merge branch ${u.branch} (unit ${u.id} of ${A.stage}, plan ${A.plan}) in the merge worktree ${A.mergeWorktree}, never
+the main checkout. \`git fetch -q origin && git merge --ff-only origin/main\`, then \`git merge --no-ff ${u.branch}\`:
+resolve conflicts by keeping both units' intent and read the result. Number and close the branch's findings in the merge
+commit itself (tools/add_findings.py --take docs/findings_pending/${u.branch}.md, then --archive). The message names the
+plan, \`Unit: ${u.id}\` and the findings closed. Stage by path. No test run: the stage ends with one. Push origin main;
+then, if \`git -C ${REPO} status --porcelain\` shows no tracked change, \`git -C ${REPO} merge --ff-only origin/main\`.
+If the push is refused because main moved, fetch, merge again, push again. ${TIMES}`
+}
+
+const merged = {}           // unit id -> promise of its merge result (null when it never merged)
+let chain = Promise.resolve()
+function mergeInTurn(u) {
+  const turn = chain.then(() => agent(mergePrompt(u), {
+    label: `merge:${u.id}`, phase: 'Units', schema: MERGE, agentType: 'tagpup-worker-small',
+  }))
+  chain = turn.catch(() => null)
+  return turn
+}
+
+const byId = Object.fromEntries(A.units.map(u => [u.id, u]))
+const order = []
+const visit = (u, seen = new Set()) => {
+  if (order.includes(u) || seen.has(u.id)) return
+  seen.add(u.id)
+  for (const d of u.dependsOn || []) if (byId[d]) visit(byId[d], seen)
+  order.push(u)
+}
+A.units.forEach(u => visit(u))
+
+let settle = {}
+for (const u of order) merged[u.id] = new Promise(resolve => { settle[u.id] = resolve })
+
+// A stage that throws would drop its unit and leave the units depending on it waiting for ever: catch it as a state.
+const safe = fn => async (s, u) => {
+  try { return await fn(s, u) } catch (e) {
+    const unit = s && s.u ? s.u : u
+    settle[unit.id](null)
+    return { ...(s && s.u ? s : { u: unit }), state: `error: ${e && e.message}` }
+  }
+}
+
+phase('Units')
+const results = await pipeline(order,
+  safe(async (u) => {
+    const deps = await Promise.all((u.dependsOn || []).map(d => merged[d]))
+    if (deps.some(m => !m || !m.merged)) return { u, state: 'blocked: a unit it depends on did not merge' }
+    const b = await agent(buildPrompt(u), { label: `build:${u.id}`, phase: 'Units', schema: BUILD, agentType: u.agentType })
+    if (!b || b.status === 'NEEDS_CONTEXT' || b.status === 'BLOCKED') return { u, b, state: b ? b.status : 'build died' }
+    return { u, b }
+  }),
+  safe(async (s) => {
+    if (s.state) return s
+    const { u, b } = s
+    const who = ['tagpup-reviewer', ...(u.reviewers || [])]
+    const reviews = await parallel(who.map(w => () => agent(reviewPrompt(u, b, w), {
+      label: `review:${u.id}:${w.replace('tagpup-', '')}`, phase: 'Units', schema: REVIEW, agentType: w,
+    })))
+    const rows = reviews.filter(Boolean).flatMap(r => r.rows)
+    return { ...s, reviews, rows }
+  }),
+  safe(async (s) => {
+    if (s.state) return s
+    const { u, b, rows } = s
+    if (!rows.length) return { ...s, head: b.head_sha }
+    const fixType = serious(rows).length ? u.agentType : 'tagpup-worker-small'
+    const f = await agent(fixPrompt(u, rows, fixType), { label: `fix:${u.id}`, phase: 'Units', schema: FIX, agentType: fixType })
+    if (!f || f.status === 'BLOCKED' || f.status === 'NEEDS_CONTEXT') return { ...s, f, state: f ? f.status : 'fix died' }
+    if (!serious(rows).length) return { ...s, f, head: f.head_sha }      // lows only: no quick review (owner, 2026-12-19)
+    let q = await agent(quickPrompt(u, b.head_sha, f.head_sha), {
+      label: `qr:${u.id}`, phase: 'Units', schema: REVIEW, agentType: 'tagpup-quick-reviewer',
+    })
+    let head = f.head_sha
+    if (q && serious(q.rows).length) {
+      // A third repair does worse than a fresh start: a new worker on a stronger model, briefed from the plan and rows.
+      const r = await agent(fixPrompt(u, q.rows, 'tagpup-worker') +
+        `\nYou are a fresh worker: read the plan ${A.plan} Unit ${u.id}, the brief ${u.brief} and the rows; the earlier fix did not hold.`,
+        { label: `restart:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker', model: 'fable' })
+      if (!r || r.status !== 'DONE') return { ...s, f, q, r, state: 'blocked: the quick review\'s finding survived a fresh worker' }
+      const q2 = await agent(quickPrompt(u, head, r.head_sha), {
+        label: `qr2:${u.id}`, phase: 'Units', schema: REVIEW, agentType: 'tagpup-quick-reviewer',
+      })
+      if (q2 && serious(q2.rows).length) return { ...s, f, q, r, q2, state: 'blocked: data/wrong after two rounds' }
+      head = r.head_sha
+      q = q2
+    } else if (q && q.rows.length) {
+      const l = await agent(fixPrompt(u, q.rows, 'tagpup-worker-small'), {
+        label: `lows:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker-small',
+      })
+      if (l && l.status === 'DONE') head = l.head_sha
+    }
+    return { ...s, f, q, head }
+  }),
+  safe(async (s) => {
+    if (s.state) { settle[s.u.id](null); return s }
+    const m = await mergeInTurn(s.u)
+    settle[s.u.id](m)
+    return { ...s, m, state: m && m.merged ? `merged ${m.sha}` : 'merge failed' }
+  }),
+)
+
+phase('Stage end')
+const mergedShas = results.filter(Boolean).filter(s => s.m && s.m.merged).map(s => `${s.u.id} ${s.m.sha}`)
+let end = null
+if (mergedShas.length) {
+  end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. In ${A.mergeWorktree} (fetched, on origin/main):
+run \`.venv/Scripts/python.exe tools/run_tests.py --fast\` and \`node --test tests/frontend/*.test.mjs\` ONCE each, then
+\`gh workflow run tests.yml --ref main -f tier=all\` and give its run id. If a run fails: re-run the failing file alone; if it
+still fails, \`git bisect\` it over the stage's merge commits above to name the merge that broke it, fix it as a commit of its
+own (a test with it), push, and run the failing file again. A file that fails only for a count it remembers (tests removed on
+purpose by a merged unit) is re-run once with --accept-fewer, saying so. Quote \`tools/add_findings.py --open\`. ${TIMES}`,
+    { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
+}
+
+return {
+  stage: A.stage,
+  units: results.map((s, i) => s ? {
+    id: s.u.id, state: s.state, build: s.b && [s.b.started, s.b.ended, s.b.status],
+    findings: s.rows ? `${serious(s.rows).length} data/wrong, ${s.rows.length - serious(s.rows).length} low` : null,
+    reviews: s.reviews ? s.reviews.map(r => r && [r.started, r.ended]) : null,
+    fix: s.f && [s.f.started, s.f.ended], qr: s.q && [s.q.started, s.q.ended],
+    merge: s.m && [s.m.started, s.m.ended, s.m.sha],
+    notes: [s.b && s.b.notes, s.f && s.f.notes, s.m && s.m.notes].filter(Boolean).join(' | '),
+  } : { id: order[i].id, state: 'died' }),
+  end,
+}
