@@ -11,7 +11,7 @@
  * sends `again` (the owner's press: DECISIONS 2026-12-18, #5138): only what is not taken in yet comes. One press out a
  * source at a time (`out`), so presses sent fast make one request; a reply for a gathering no longer shown is dropped.
  * A connection Microsoft turned away (409 `sign_in_again`) is said, pointing to Settings, and the accounts read again.
- * Choose a folder... browses the account's folders (GET /api/gather/onedrive/folders: a folder by its reference, never a
+ * Choose a folder… browses the account's folders (GET /api/gather/onedrive/folders: a folder by its reference, never a
  * path) and Use this folder adds that folder as a source of its own (sources/add with its reference and name), counted
  * like the dates' one; a read after the last asked, or for a gathering no longer shown, is dropped, a read refused said.
  */
@@ -265,6 +265,6 @@ export function driveCard(g) {
     }
     const browse = state.gatherSelect.browse;
     if (account && browse && browse.account === account.id) body.push(...browseRows(g, account));
-    else if (account) body.push(buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Choose a folder...', () => browseTo(g, account, ''))]));
+    else if (account) body.push(buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Choose a folder…', () => browseTo(g, account, ''))]));
     return sourceCard('onedrive', 'onedrive.svg', 'OneDrive', line, body, counted.count !== undefined || (byDate && byDate.state === 'done'));
 }

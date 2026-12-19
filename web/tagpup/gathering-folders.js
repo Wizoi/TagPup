@@ -8,17 +8,16 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { can } from './common/me.js';
-
-let listed = null;
+import { state } from './state.js';
 
 /** The library's folders holding photos, as their paths; a failed read is asked again by the next field. */
 export function libraryFolders() {
-    if (!listed) {
-        listed = api.fetch('/api/folder/indexed').then(res => api.answered(res, 'The server did not answer.'))
+    if (!state.gatherName.folders) {
+        state.gatherName.folders = api.fetch('/api/folder/indexed').then(res => api.answered(res, 'The server did not answer.'))
             .then(reply => reply.folders.filter(each => each.own_photos > 0).map(each => each.path));
-        listed.catch(() => { listed = null; });
+        state.gatherName.folders.catch(() => { state.gatherName.folders = null; });
     }
-    return listed;
+    return state.gatherName.folders;
 }
 
 /**

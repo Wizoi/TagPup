@@ -79,14 +79,14 @@ describe("selecting a gathering's sources", () => {
     const ctx = await open(t, { held: gathering(3) });
     const reads = [];
     ctx.server.first("/api/gather/onedrive/folders", (url) => new Promise((resolve) => { reads.push({ url, resolve }); }));
-    click(ctx.window, ctx.button("onedrive", "Choose a folder..."));
+    click(ctx.window, ctx.button("onedrive", "Choose a folder…"));
     await ctx.settle(20);
     reads[0].resolve({ success: true, folder: { id: "b!drive7:root", name: "", path: "" }, parent: null, photos: 0, more: false,
       folders: [{ id: "b!drive7:f-shared", name: "Shared regatta", child_count: 48 }, { id: "b!drive7:f-old", name: "Old", child_count: 3 }] });
     await ctx.settle(20);
     click(ctx.window, ctx.button("onedrive", "Old (3)"));
     click(ctx.window, ctx.button("onedrive", "Close"));   // closed while Old is read: that read is dropped
-    click(ctx.window, ctx.button("onedrive", "Choose a folder..."));
+    click(ctx.window, ctx.button("onedrive", "Choose a folder…"));
     await ctx.settle(20);
     reads[1].resolve({ success: true, folder: { id: "b!drive7:f-old", name: "Old", path: "Old" }, parent: "", photos: 3, more: false, folders: [] });
     await ctx.settle(20);
