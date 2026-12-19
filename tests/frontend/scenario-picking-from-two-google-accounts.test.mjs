@@ -5,7 +5,8 @@
  * row of (gathering, account); no account select. Picking in account B's card runs B's source alone and says it on B's
  * card while A's card keeps what A brought in; a picker of A still open when B is pressed stays in its own window; rapid
  * presses on both cards start each account's session once. One account's ask for its picks refused is said on that
- * account's card, naming it and the press that picks again, until that card is pressed. An account removed meanwhile keeps its card's past result
+ * account's card, naming it and the press that picks again, until that card is pressed; an account to sign in again
+ * meanwhile says so once. An account removed meanwhile keeps its card's past result
  * with no verb; Connect another Google account opens Settings, Connected accounts in a window of its own, an admin's alone,
  * and the new account's card shows when the page has the focus back, with no reload. Every name and address is fictional.
  */
@@ -161,6 +162,23 @@ describe("gathering from two Google accounts", () => {
     click(ctx.window, ctx.button(9));
     await ctx.settle(100);
     assert.equal(problem(9), null, "B pressed again: its refusal is gone");
+  });
+
+  test("an account refused its ask and turned away by Google meanwhile: its card says to sign it in again once", async (t) => {
+    const ctx = await open(t, { added: [] });
+    ctx.server.first("/api/gather/fetch", (url, body) => {
+      if (body.account !== 9) return { success: true, fetching: true };
+      ctx.accounts = [A, { ...B, status: "needs_sign_in" }, DRIVE];   // its token refused by another gathering's fetch
+      return answer(503, { success: false, error: "Google did not answer." });
+    });
+    click(ctx.window, ctx.button(9));
+    await ctx.settle(100);
+    ctx.window.dispatchEvent(new ctx.window.FocusEvent("focus"));   // the accounts read again
+    await ctx.settle(100);
+    assert.deepEqual([...ctx.card(9).querySelectorAll(".gather-problem")].map((each) => each.textContent),
+      ["The picks of tamsin.oakes@example.com (Tamsin Oakes) were not asked for.",
+        "This account needs signing in again in Settings, Connected accounts."], "signing in again said once, no press offered");
+    assert.equal(ctx.button(9), null, "no verb while it needs signing in");
   });
 
   test("two sources whose accounts are gone while the accounts are unread: each card says so", async (t) => {

@@ -18,7 +18,8 @@
  * Google account pressed every `poll_after` seconds while its source waits or is fetched, reading the gathering after each.
  * An account leaves the poller once its source is neither waiting nor fetched, its window was closed with nothing picked
  * (CLOSED_ASKS asks after it closed, the source still waiting, said), or its ask was refused: said on its own card, naming
- * the account and the press that picks again, until that card is pressed again (`refused`); the poller stops once no account is left, the
+ * the account and the press that picks again (an account to sign in again: its status line alone says so), until that card
+ * is pressed again (`refused`); the poller stops once no account is left, the
  * gathering is left or ended, or PICKING_MOST_MS has passed (Google's session lasts no longer); stopped, it draws the step,
  * so a OneDrive source still fetched is read again by the step's own 4 s read. The poller never sends `again`: only the
  * owner's own press does (DECISIONS 2026-12-18); a Google source starts over by a new pick.
@@ -28,8 +29,8 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, readAccounts, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
-    toSettings, toSignInAgain } from './gathering-sources.js';
+import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
+    toSettings } from './gathering-sources.js';
 
 /** How long the page asks for Google's picks: a picking session lasts about this long. */
 export const PICKING_MOST_MS = 30 * 60 * 1000;
@@ -84,12 +85,11 @@ function letGo(id, p, added) {
 }
 
 /** The account `account`'s ask for its picks refused, while the gathering `id` is shown: kept for its card to say (the
- * server's sentence, or the fallback's), and the accounts read again for a connection to sign in again. */
+ * server's sentence, or the fallback's). The ask (POST /api/gather/fetch) never answers sign_in_again: an account Google
+ * turns away is marked so by its fetch or session, and its card's status line says it. */
 function refusedFor(id, account, err) {
     if (!stillShown(id)) return;
-    const signIn = toSignInAgain(err);
-    state.gatherSelect.refused.set(account, { said: failureSaid(err, 'The server did not answer.'), signIn });
-    if (signIn) readAccounts();
+    state.gatherSelect.refused.set(account, { said: failureSaid(err, 'The server did not answer.') });
 }
 
 /** One round of the poller for the gathering `id`: each account pressed asked, the gathering read, the next round set. */
@@ -194,11 +194,12 @@ function accountCard(g, account, source, parts, more) {
     const body = [account ? buildElement('p', { className: 'gather-card-account', text: accountSaid(account) }) : null, ...parts];
     const verb = source ? 'Pick more in Google Photos' : 'Look in Google Photos';
     const refused = account && sel.refused.get(account.id);
-    if (refused) {
-        body.push(buildElement('p', { className: 'gather-problem', text: `${refused.said} The picks of ${accountSaid(account)} were not asked for: `
-            + `${refused.signIn ? 'sign it in again in Settings, Connected accounts, then pick again' : `press ${verb} to pick again`}.` }));
+    const signIn = Boolean(account && account.status === 'needs_sign_in');
+    if (refused) {   // an account to sign in again has no verb: the line under it says why, once
+        body.push(buildElement('p', { className: 'gather-problem', text: signIn ? `The picks of ${accountSaid(account)} were not asked for.`
+            : `${refused.said} The picks of ${accountSaid(account)} were not asked for: press ${verb} to pick again.` }));
     }
-    if (account && account.status === 'needs_sign_in') {
+    if (signIn) {
         body.push(buildElement('p', { className: 'gather-problem' }, ['This account needs signing in again in ', toSettings(), '.']));
     } else if (account) {
         body.push(buildElement('p', { className: 'gather-card-text', text: "Opens Google's own window. Google's search does not take a range of "
