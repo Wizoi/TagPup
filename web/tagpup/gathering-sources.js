@@ -132,7 +132,7 @@ export function accountChoice(service) {
 /**
  * Who holds what a source skipped or a count left out (`held`, the server's: gather_duplicates.seen's answer), each said; `seen`, the
  * source's skipped count, says what no holder names (a source fetched before holders were kept) as skipped; `again`, the card's press
- * that brings in what a gathering ended since held.
+ * that brings in what a gathering ended since let go.
  */
 function heldSaid(held, seen, again) {
     const h = held || { library: 0, here: 0, gatherings: [] };
@@ -140,7 +140,7 @@ function heldSaid(held, seen, again) {
     const said = h.gatherings.map((each) => {
         const name = each.folder_name ? `the ${each.open ? 'open ' : ''}gathering “${each.folder_name}”` : `${each.open ? 'an open' : 'a'} backfill`;
         return each.open ? `${n(each.count)} ${each.count === 1 ? 'is' : 'are'} held by ${name}`
-            : `${n(each.count)} ${each.count === 1 ? 'was' : 'were'} held by ${name}, ended since: ${again} brings them in`;
+            : `${n(each.count)} ${each.count === 1 ? 'was' : 'were'} held by ${name}, ended since: ${again} brings in any it let go`;
     });
     if (h.library) said.push(`${n(h.library)} already in the library`);
     if (h.here) said.push(`${n(h.here)} already in this gathering`);

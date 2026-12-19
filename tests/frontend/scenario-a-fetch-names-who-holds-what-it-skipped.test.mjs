@@ -60,6 +60,6 @@ describe("a fetch names who holds what it skipped", () => {
   test("the backfill ended: the Google card says so and which press brings its picks in", async (t) => {
     const ctx = await open(t, [HELD.google_held_ended]);
     assert.equal(ctx.card("google").querySelector(".gather-card-line").textContent,
-      "Brought in 1; 4 were held by a backfill, ended since: Pick more in Google Photos brings them in");
+      "Brought in 1; 4 were held by a backfill, ended since: Pick more in Google Photos brings in any it let go");
   });
 });
