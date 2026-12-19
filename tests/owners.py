@@ -167,7 +167,7 @@ SCENARIOS = {
     "V18": ("views", "Somebody works the main page by the keyboard alone: Tab reaches every control the mouse does, in reading order, nothing unseen (a closed dialog), the file list one stop, an opened dialog holds the focus and gives it back."),
     "V21": ("views", "Somebody presses Refresh on an open folder: it is synced first and its list read again once, the status line saying what was found and whether the full check that removes a gone file started, ran already, or could not; three presses during a slow answer send one, another folder opened meanwhile drops the answer, a sync that fails or is refused still reads the list and says so, and unsaved edits are asked about before anything is sent."),
     "V22": ("views", "Somebody edits a folder's selection in Organize -- Add tag, a pill's Apply or Remove, a suggestion chip -- as a library view's: asked every time by name and count, Cancel sending nothing; one request of the paths as the folder lists them, the folder read again after; while one is out the controls say the busy sentence and a click asks nothing; a click while the question is open asks nothing more, two clicks on one pill make one request; a photo changed meanwhile is among its errors; a folder the library does not hold says files only in the question and the end sentence; more than 5,000 refused with the sentence; an answer that never comes says the edit may still be written."),
-    "V23": ("views", "On the phone page somebody walks Folders, Keywords, People or Dates down one level at a time and Back up one at a time, to the list of libraries at the top and never off the page; Show these photos and a search of words open the grid on that view (a folder with its subfolders); a section that could not be read says so with Try again, a slow reply never draws over a newer one, two quick taps open one level, an empty search does nothing, and an address naming a view opens its photos."),
+    "V23": ("views", "On the phone page somebody walks Folders, Keywords, People or Dates down one level at a time and Back up one at a time, to the list of libraries at the top and never off the page; Show these photos and a search of words open the grid on that view (a folder with its subfolders); a section that could not be read says so with Try again, a slow reply never draws over a newer one, two quick taps open one level, an empty search does nothing, and an address naming a view opens its photos; the TagPup page's Name step address, for a folder too, says it is named there."),
     "V24": ("views", "On the phone page somebody opens a view of tens of thousands of photos and scrolls through its thumbnails: only the window in view has its cards asked, the next as it is scrolled to; the order or Photos/Clips chosen reads the view again from the top and a reply for the order left is dropped; a clip shows its play mark and a stale photo its badge; a tap opens the photo, two quick taps one step, and Back is the grid where it was left with nothing asked again; ids or cards that could not be read say so with a Try again that works, and an empty view says why."),
     "V25": ("views", "On the phone page somebody taps a thumbnail and looks at the photo large, swiping left and right through the view: rapid swipes go as many photos on in one step of history, the first and last go no further, a photo whose card is still being read waits for it and a reply for one swiped past is dropped, a tap zooms the file whole, and Back after the swipes is the grid with the card swiped to in view; a missing file, a picture or card that could not be read and a clip that will not play each say so and the swipe goes on; under the picture its facts (Date Taken, a title clamped to three lines with more, the people and keywords as chips, Edit) and, pulled up, the rest: a photo with no date or no keywords, 40 keywords, a clip and a record that could not be read each say what they hold, a swipe is refused while the sheet is up, rapid swipes read the facts one at a time, and a phone on its side keeps the picture's height."),
     "V26": ("views", "On the phone page somebody opens a photo's Edit sheet and adds and takes off people and keywords, "
@@ -318,27 +318,24 @@ SCENARIOS = {
             "folder's, of an event's shape, of two the one taken nearest; a "
             "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
             "never; another library's gathering refused."),
-    "V53": ("views", "The owner reviews an event's gathering on the desktop: each card says who sent it, by what, out "
-            "of the window dimmed at the end; a near-match stack drawn together, the larger first, kept to one; rapid "
-            "Approve and Reject clicks end as the last said, sent one at a time; a reject refused for a placed one "
-            "said by name; tags and a caption given while pending; an import cut off half way said a photo at a "
-            "time; another gathering opened mid-load shows only its own; two tabs see each other's writes; each "
-            "card's picture by its id, a video's poster being made said and asked again, the details' video playing "
-            "through a decision; each source's state and why it stopped, Fetch again, read again while fetched; "
-            "Finish asked first, its refusal said, then the files and bytes let go; a finished gathering listed apart "
-            "and opened read-only, one finished in another tab said so at the next refusal."),
+    "V53": ("views", "The owner approves an event's gathering in its own grid on the TagPup page: its address opens it "
+            "with each card's mark, who sent it on hover, the folder's own photos In folder, the Show and Set aside chips, "
+            "Date Taken alone and nothing of the library asked of a candidate; rapid clicks on a mark sent one at a time, "
+            "the last press winning; a duplicate said Already in the library and kept anyway; a card saved in another "
+            "tab said Imported; a selection kept while a fetch adds more; a bulk Reject longer than the window; the "
+            "arrows stepping over the candidates; a refusal said with the cards as the server holds them; a finished "
+            "gathering's cards without pictures, read-only; a decision pressed before leaving goes to its own gathering."),
     "V54": ("views", "The owner reviews a gathering on the phone: Review, an admin's tab, lists the gatherings; one opened "
             "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
             "swipes each leave at once and are sent one at a time in order, said until answered; a candidate already "
             "filed is refused and said, a server's sentence puts the candidate back; Undo after the answer puts a kept "
             "or turned-down one back; a stack keeps one; a gathering switched mid-load draws the second; an empty queue says so; a finished gathering is not listed, nor its candidates shown; a video is said as being made until it plays; a swipe broken off decides nothing, a decision with "
             "no network waits and is sent once back online."),
-    "V55": ("views", "The owner, in a folder, gathers more of its photos: Gather photos for this folder opens the "
-            "folder's gathering not finished, or the form with its dates from the folder's photos and the browser's zone; "
-            "one gathering however fast the clicks on Create, one made meanwhile in another tab opened instead; a refusal "
-            "said; Add source shown: Google's days to search for, the picker in its own tab and the fetch started; "
-            "OneDrive by the gathering's dates or a folder browsed; the drop link with its passcode and QR code; another "
-            "gathering opened mid-browse; an account that needs signing in again; a backfill from an empty library."),
+    "V55": ("views", "The owner starts a gathering and the page draws the server's own replies, made by the real routes: "
+            "a gathering created, a second Create of a folder with one not finished answered with its id, a Create "
+            "refused; a planned folder's first Save finding a folder at its name, and that folder chosen as the "
+            "gathering's; OneDrive added by the gathering's dates and by a chosen folder; a Google session made, and "
+            "refused for a connection to sign in again; a drop link made."),
     "V56": ("views", "A guest drops photos and videos into an event's gathering from a phone: the drop link's page asks the "
             "passcode (a wrong one said), then the name; files picked at once are sent in parts, at most three open, "
             "each with its bar; a begin told to wait (429) asks again, a part whose answer a dropped connection lost "
@@ -383,8 +380,9 @@ SCENARIOS = {
             "Name step a step of history, its gathering not finished opened in its place, else the folder chosen with its "
             "days, its gatherings unreadable said; the rail's Gather the Name step with the gatherings not finished, a "
             "backfill too; a library switched on the folder's step takes none of it, another library holding the folder "
-            "answers its own; the workbench's old Gather addresses go to the same place; the phone says the step is the "
-            "TagPup page's."),
+            "answers its own; the workbench's old Gather addresses go to the same place, a gathering oldest first as every "
+            "way in opens it; a contributor told Gather is the admin's; the rail follows the view opened in the page, its "
+            "Gather on an open gathering opening the Name step; a Ctrl-click on a listed gathering is the browser's."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),

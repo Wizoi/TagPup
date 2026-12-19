@@ -5,11 +5,16 @@
  * none, the step has the folder chosen and its days from its photos. The rail's Gather opens the Name step with no folder,
  * the library's gatherings not finished listed under it, a backfill too, each a link to its view. A library switched on the
  * step opened for a folder is another page with none of it; another library holding the same folder answers its own
- * gatherings. The workbench's old Gather addresses (a bookmark, a tab open across an update) go to the same place here, and
- * the phone told of the step's address says it is named on the TagPup page. Every name is fictional.
+ * gatherings. The workbench's old Gather addresses (a bookmark, a tab open across an update) go to the same place here, a
+ * gathering oldest first as every way in opens it; to a contributor the step says Gather is the admin's. The rail follows
+ * the view opened in the page, and its Gather pressed on an open gathering opens the Name step. GET /api/gather's
+ * gatherings are the real route's (fixtures/gather_review_replies.json `listed`, tests/test_the_phone_review_replies.py);
+ * the phone's sentence of the step's address is scenario V23's. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { click, closeAllApps, loadApp, FakeServer, flush, pageExports, testClock } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
@@ -23,12 +28,18 @@ const FOLDER = "D:\\Pictures\\2026\\2026-11-27 Harvest Supper";
 const FOLDERS = { success: true, folders: [{ path: "D:\\Pictures\\2026", own_photos: 0 }, { path: FOLDER, own_photos: 212 }] };
 const LISTED = /\/api\/gather(\?|$)/;
 
-/** A gathering as GET /api/gather lists it (gatherings._shown). */
+const R = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures", "gather_review_replies.json"), "utf8"));
+const REAL = R.listed.gatherings[0];
+
+/** A gathering as GET /api/gather lists it: the real route's (gatherings._shown), its id, folder, end and undecided set. */
 const gathering = (id, { folder = null, open = true, pending = 0 } = {}) => ({
-  id, folder, folder_name: folder ? folder.split("\\").pop() : null, planned: null, window_start: "2026-11-27T00:00:00Z",
-  window_end: "2026-11-28T23:59:59Z", zone: "Europe/London", sources: [], counts: { pending, approved: 0, rejected: 0, imported: 0, duplicate: 0 },
-  created_at: "2026-11-29T10:00:00Z", finished_at: open ? null : "2026-12-01T10:00:00Z", cancelled_at: null, open,
+  ...REAL, id, folder, folder_name: folder ? folder.split("\\").pop() : null, planned: null, open,
+  finished_at: open ? null : "2026-12-01T10:00:00Z", counts: { ...REAL.counts, pending },
 });
+for (const key of ["id", "folder", "folder_name", "planned", "open", "finished_at", "counts", "zone", "window_start", "window_end"]) {
+  assert.ok(Object.hasOwn(REAL, key), `GET /api/gather's gathering still says ${key}`);
+}
+assert.ok(Object.hasOwn(REAL.counts, "pending"));
 
 /** The TagPup page of `library` on `search`, its gatherings `listed(url)`. */
 async function page(t, { library = "photo_index", search = `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`, listed = () => ({ success: true, gatherings: [] }), me } = {}) {
@@ -139,14 +150,6 @@ describe("the ways in to Gather", () => {
     assert.ok(a.server.calls.every((call) => !call.url.startsWith("/other/")));
   });
 
-  test("the phone told of the step's address says it is named on the TagPup page", async (t) => {
-    const ctx = await page(t, { search: "" });
-    const { gatheringOf } = pageExports(ctx.window, "web/tagpup/gathering-view.js");
-    const spec = gatheringOf(new URLSearchParams([["folder", FOLDER]]), "taken", "both");
-    assert.equal(spec.naming, true, "the phone says the Name step's sentence of it (mobile-browse.js)");
-    assert.equal(spec.folder, FOLDER);
-    assert.ok(pageExports(ctx.window, "web/common/library.js").VIEW_PARAMS.includes("folder"));
-  });
 });
 
 describe("the workbench's old Gather addresses", () => {
