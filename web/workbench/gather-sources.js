@@ -106,7 +106,7 @@ function button(text, onClick, className = 'btn btn-secondary') {
 }
 
 /** Draw the sources of the gathering shown, each one's Fetch again and Finish, into `container`. `hooks`: `said`, `reread`. */
-export function drawSources(container, _fetching, hooks) {
+export function drawSources(container, hooks) {
     const g = state.gather;
     const gathering = g.gathering;
     if (!container || !gathering) return;
