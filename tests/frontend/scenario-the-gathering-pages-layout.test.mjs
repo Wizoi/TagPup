@@ -164,7 +164,7 @@ describe("the gathering page's layout", () => {
       click(ctx.window, ctx.document.querySelector(`#gather-showing-menu ${selector}`));
     };
     assert.deepEqual([...ctx.document.querySelectorAll("#gather-showing-menu [role=menuitemradio]")].map((item) => item.textContent),
-      ["All", "Undecided", "Kept", "Rejected", "Already in the library", "Outside the dates", "Near matches to check"]);
+      ["All", "Undecided", "Kept", "Rejected", "Saved", "Already in the library", "Outside the dates", "Near matches to check"]);
     choose('[data-show="undecided"]');
     await ctx.settle(100);
     assert.match(ctx.idsAsked.at(-1), /kind=gathering&value=4&order=taken&show=undecided$/);

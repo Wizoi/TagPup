@@ -1,7 +1,9 @@
 /**
- * A gathering's steps on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18, "three steps"): the
- * step strip in its head (Name the folder: gathering-name.js's, the step itself on the view with no value, what the
- * gathering was named with once made; Select photos; Approve) and the
+ * A gathering's steps on the TagPup page (docs/plans/gather-redesign.md, V3, Y10; DECISIONS 2026-12-18, 2026-12-19): the
+ * step strip in its head, 1 Name (gathering-name.js's, the step itself on the view with no value, what the gathering was
+ * named with once made), 2 Select, 3 Approve (done once it has saved and no kept one waits to be saved), 4 Finish
+ * (gathering-finish.js's: pressable at any time, never jumped to, its grid the gathering's Saved; done once finished, and
+ * shown, read-only, for a finished gathering, whose other steps are off) and the
  * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
  * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
@@ -29,8 +31,10 @@ import { driveCards } from './gathering-onedrive.js';
 import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
+import { drawFinish } from './gathering-finish.js';
+import { upper } from './hooks.js';
 import {
-    btnGatherNext, btnGatherStepApprove, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
+    btnGatherNext, btnGatherStepApprove, btnGatherStepFinish, btnGatherStepName, btnGatherStepSelect, gatherSelect, gatherSelectCards, gatherSelectSaid,
     gatherSelectSummary, gatherSteps
 } from './elements.js';
 
@@ -42,7 +46,7 @@ function forgetFor(id) {
     const sel = state.gatherSelect;
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
-    Object.assign(sel, { for: id, step: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
+    Object.assign(sel, { for: id, step: '', finishSaid: '', out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
         refused: new Map(), back: null, drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
@@ -78,6 +82,12 @@ function selectDone(g) {
     return (g.added || []).some(each => each.fetched > 0);
 }
 
+/** A step's mark: its number, or a tick once done. */
+function marked(button, done, number) {
+    button.classList.toggle('gather-step-done', done);
+    button.firstElementChild.textContent = done ? '\u2713' : number;
+}
+
 /** Draw the strip and the Select step for the gathering the head read (state.gatherHead.shown). */
 export function drawSelect() {
     const g = state.gatherHead.shown;
@@ -85,19 +95,23 @@ export function drawSelect() {
     const sel = state.gatherSelect;
     if (sel.for !== id) forgetFor(id);
     const open = Boolean(g && g.open && g.id === id);
+    const finished = Boolean(g && g.id === id && !g.open && !g.cancelled_at);
     const naming = Boolean(state.library && state.library.naming);
-    gatherSteps.hidden = !open && !naming;
+    gatherSteps.hidden = !open && !naming && !finished;
     btnGatherStepName.classList.toggle('gather-step-done', !naming);
     btnGatherStepName.firstElementChild.textContent = naming ? '1' : '\u2713';
-    btnGatherStepSelect.disabled = naming;
-    btnGatherStepApprove.disabled = naming;
-    const done = open && selectDone(g);
-    btnGatherStepSelect.classList.toggle('gather-step-done', done);
-    btnGatherStepSelect.firstElementChild.textContent = done ? '\u2713' : '2';
+    btnGatherStepSelect.disabled = naming || finished;
+    btnGatherStepApprove.disabled = naming || finished;
+    btnGatherStepFinish.disabled = naming;
+    marked(btnGatherStepSelect, finished || (open && selectDone(g)), '2');
+    marked(btnGatherStepApprove, finished || (open && !count(g, 'approved') && count(g, 'imported') > 0), '3');
+    marked(btnGatherStepFinish, finished, '4');
     if (!open) {
         gatherSelect.classList.add('hidden');
         btnGatherStepName.setAttribute('aria-current', String(naming));
+        btnGatherStepFinish.setAttribute('aria-current', String(finished && sel.step === 'finish'));
         drawName(naming ? 'form' : '');
+        drawFinish(finished && sel.step === 'finish' ? g : null, () => stepTo('approve'));
         return;
     }
     if (!sel.step) {   // the first draw: back from a sign-in begun on Select, Select again
@@ -109,6 +123,8 @@ export function drawSelect() {
     drawName(step === 'name' ? 'summary' : '');
     btnGatherStepSelect.setAttribute('aria-current', String(step === 'select'));
     btnGatherStepApprove.setAttribute('aria-current', String(step === 'approve'));
+    btnGatherStepFinish.setAttribute('aria-current', String(step === 'finish'));
+    drawFinish(step === 'finish' ? g : null, () => stepTo('approve'));
     btnGatherNext.textContent = `Next: approve ${newOnes(g).toLocaleString()}`;
     readWhileFetched(g);
     gatherSelect.classList.toggle('hidden', step !== 'select');
@@ -118,12 +134,20 @@ export function drawSelect() {
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
+/** The grid of a step: step 4's the gathering's Saved, Approve's every one again after it; the others keep the Show chosen. */
+function gridOf(step) {
+    const lib = state.library;
+    const show = step === 'finish' ? 'saved' : step === 'approve' && lib.show === 'saved' ? 'all' : lib.show;
+    if (show !== lib.show) upper.openLibraryView({ kind: lib.kind, value: lib.value, recursive: false, order: lib.order, media: lib.media, show, aside: '' });
+}
+
 /** The owner's step: Name (the strip's: what the gathering was named with), Select (the strip's Select; the
- * accounts asked again after a failed read, the guest link read again, made on another page perhaps) or Approve (the
- * strip's, Next). */
+ * accounts asked again after a failed read, the guest link read again, made on another page perhaps), Approve (the
+ * strip's, Next, step 4's Back to Approve) or Finish (the strip's). */
 function stepTo(step) {
     const sel = state.gatherSelect;
     sel.step = step;
+    gridOf(step);
     if (step === 'select' && sel.accounts && sel.accounts.problem) sel.accounts = null;
     if (step === 'select' && sel.drop && !sel.drop.reading) readDropLink(sel.for);
     drawSelect();
@@ -133,6 +157,7 @@ export function wireGatheringSelect() {
     btnGatherStepName.addEventListener('click', () => { if (!state.library || !state.library.naming) stepTo('name'); });
     btnGatherStepSelect.addEventListener('click', () => stepTo('select'));
     btnGatherStepApprove.addEventListener('click', () => stepTo('approve'));
+    btnGatherStepFinish.addEventListener('click', () => stepTo('finish'));
     btnGatherNext.addEventListener('click', () => stepTo('approve'));
     window.addEventListener('focus', () => {
         if (state.gatherSelect.for && !gatherSelect.classList.contains('hidden')) readAccounts();

@@ -82,7 +82,7 @@ import { wireCollections } from './collections-page.js';
 import { wireAlbums } from './albums-page.js';
 import { wireFavorites } from './favorite.js';
 import { wireGatheringDecide } from './gathering-decide.js';
-import { showGathering, wireGatheringHead } from './gathering-head.js';
+import { pressGathering, showGathering, wireGatheringHead } from './gathering-head.js';
 import { drawSelect, wireGatheringSelect } from './gathering-select.js';
 import { wireGatheringName } from './gathering-name.js';
 import { wireOpenPhotoMenu } from './open-photo-menu.js';
@@ -98,7 +98,7 @@ Object.assign(upper, {
     renderFileList, renderPhotoFaces, renderPhotoFacesHere, renderSuggestionsPanel, renderSyncInfo, renderTags, renderThumbnails, searchFollows, searchVocabularyChanged,
     selectPhoto,
     leaveLibraryView, leaveTodayFor, libraryChanged, libraryViewPainted, manageFolders, narrowToday, navigatorCountsChanged, navigatorFollows,
-    openLibraryPhoto, openLibraryView, restoreViewAsLeft,
+    openLibraryPhoto, openLibraryView, pressGathering, restoreViewAsLeft,
     photosDeleted, selectionWritten, reloadChangedPhoto, showGathering, showMediaFilter, showSortOrder, suggestFollows, todayChanged,
     updateCameraHighlights, updateCarryForwardState, updateFolderAutoApplyState,
     updateSelectedThumbnailsCount, updateSuggestButtonState

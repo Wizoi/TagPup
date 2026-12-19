@@ -55,7 +55,6 @@ export const btnGatherMenu = document.getElementById('btn-gather-menu');
 export const gatherMenu = document.getElementById('gather-menu');
 export const btnGatherKeepAll = document.getElementById('btn-gather-keep-all');
 export const btnGatherDates = document.getElementById('btn-gather-dates');
-export const btnGatherFinish = document.getElementById('btn-gather-finish');
 export const btnGatherCancel = document.getElementById('btn-gather-cancel');
 // A gathering's steps and its Select step (gathering-select.js): the strip, the source cards, the summary.
 export const gatherSteps = document.getElementById('gather-steps');
@@ -64,6 +63,8 @@ export const gatherName = document.getElementById('gather-name');
 export const gatherSave = document.getElementById('gather-save');
 export const btnGatherStepSelect = document.getElementById('btn-gather-step-select');
 export const btnGatherStepApprove = document.getElementById('btn-gather-step-approve');
+export const btnGatherStepFinish = document.getElementById('btn-gather-step-finish');
+export const gatherFinish = document.getElementById('gather-finish');
 export const gatherSelect = document.getElementById('gather-select');
 export const gatherSelectCards = document.getElementById('gather-select-cards');
 export const gatherSelectSummary = document.getElementById('gather-select-summary');

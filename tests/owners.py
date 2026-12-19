@@ -412,6 +412,11 @@ SCENARIOS = {
             "the details panel, under their buttons; the window narrowed or the grid scrolled while one is open, it "
             "follows; the two opened and closed fast, the open one beside its own button; a library view's Sort by and "
             "Actions open as they did."),
+    "V71": ("views", "The owner finishes a gathering at its step 4 on the TagPup page: the strip reads Name, Select, "
+            "Approve, Finish and the head's menu has no Finish; step 4 says what was saved, the kept ones not saved, the "
+            "undecided let go and the open guest link's uploads, as the server counts them, its grid the Saved; Save 2 and "
+            "finish pressed fast sends one finish and shows it done; a Save cut short leaves it open, the count read "
+            "again, why said, the button still there; nothing kept is a plain Finish; a finished gathering is read-only."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -847,6 +852,7 @@ _SCENARIO_FILES = {
     "V67": "scenario-picking-from-two-google-accounts",
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
     "V69": "scenario-a-menu-stays-on-screen",
+    "V71": "scenario-finishing-a-gathering-at-its-step-4",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

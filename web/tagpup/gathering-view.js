@@ -3,7 +3,7 @@
 // ASIDE) and whose its cards are. Its candidates are their ids negated; it is shown by itself, never in a union or a search.
 
 /** What a gathering's view shows (Show), and which set aside it shows alone (Set aside). */
-export const GATHERING_SHOWS = ['all', 'undecided', 'kept', 'rejected'];
+export const GATHERING_SHOWS = ['all', 'undecided', 'kept', 'rejected', 'saved'];
 export const GATHERING_ASIDE = ['library', 'dates', 'near'];
 /** The one field a gathering is sorted by (services.library_view.GATHERING_ORDERS: Date Taken, either way; #5088). */
 export const GATHERING_FIELDS = ['taken'];

@@ -219,13 +219,19 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
   undecided** keeps exactly the undecided ones the grid shows (`/api/library/ids` with `show=undecided`, then
   `/api/gather/decide`): none set aside as taken outside the dates or held by the library, both frames of a near match;
   **Change dates...** (From, To, a time zone; `/api/gather/dates`, whole days from 00:00:00 to 23:59:59 in the zone,
-  `web/common/gather-dates.js` `dayWindow`) says after how many photos fall outside, nothing deleted; **Finish**
-  (`/api/gather/finish`) asks, when kept ones are not saved (409 `still_approved`), to save them first and then finish, or
-  let them go (rejected) and finish; **Cancel this gathering...** asks with the dialog's words, then `/api/gather/cancel`.
+  `web/common/gather-dates.js` `dayWindow`) says after how many photos fall outside, nothing deleted (Finish is step 4's);
+  **Cancel this gathering...** asks with the dialog's words, then `/api/gather/cancel`.
   A guest link is said closed only when the reply's `link_closed` says so; one ended in another tab (409 `ended`) is said
   so. One press at a time: Save and the menu are off while a press's request is out and until the head is read again.
 - **A gathering's steps** *(docs/plans/gather-redesign.md, V3)*: under the head (`web/tagpup/gathering-select.js`), the
-  strip **Name the folder** (done), **Select photos**, **Approve**. **Select** shows first for
+  strip **Name** (done), **Select**, **Approve** (done once it has saved and no kept one waits), **Finish** (step 4,
+  `web/tagpup/gathering-finish.js`, DECISIONS 2026-12-19: pressable at any time, never jumped to, done once finished; it
+  shows the count saved, the grid then showing the gathering's Saved (`show=saved`), the kept ones not saved, **N undecided
+  will be let go** with **Back to Approve**, and while its guest link is open **Finishing closes the guest link (N uploads
+  so far)**, every count `/api/gather/one`'s; its one button **Save N and finish** while kept ones wait, else **Finish**,
+  sends `/api/gather/finish` once, the server saving first and finishing only when every one was placed; a Save refused or
+  cut short leaves it open, why said, the button staying; a finished gathering shows the step read-only, its other steps
+  off; a backfill's kept ones are saved from Save first). **Select** shows first for
   an open gathering with no candidates, staying while the first ones come in, and on the strip's Select, its one way in
   (DECISIONS 2026-12-19; it reads the guest link again, and the accounts after a failed read; the page given the focus back reads the accounts again);
   Approve or **Next: approve N** goes back to the grid. **Select photos** shows done, like Name the folder, once a Google

@@ -435,18 +435,20 @@
                                         <div id="gather-menu" class="radio-menu actions-menu hidden" role="menu" aria-label="Gathering" data-own-keys>
                                             <button id="btn-gather-keep-all" type="button" role="menuitem">Keep all undecided</button>
                                             <button id="btn-gather-dates" type="button" role="menuitem">Change dates&hellip;</button>
-                                            <button id="btn-gather-finish" type="button" role="menuitem">Finish: save nothing more, close the link</button>
                                             <button id="btn-gather-cancel" type="button" role="menuitem" class="gather-menu-danger">Cancel this gathering&hellip;</button>
                                         </div>
                                     </span>
                                 </span>
                                 <ol id="gather-steps" class="gather-steps" aria-label="Steps" hidden>
-                                    <li><button id="btn-gather-step-name" type="button" class="gather-step gather-step-done" aria-current="false"><span class="gather-step-dot" aria-hidden="true">&#x2713;</span>Name the folder</button></li>
-                                    <li><button id="btn-gather-step-select" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">2</span>Select photos</button></li>
+                                    <li><button id="btn-gather-step-name" type="button" class="gather-step gather-step-done" aria-current="false"><span class="gather-step-dot" aria-hidden="true">&#x2713;</span>Name</button></li>
+                                    <li><button id="btn-gather-step-select" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">2</span>Select</button></li>
                                     <li><button id="btn-gather-step-approve" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">3</span>Approve</button></li>
+                                    <li><button id="btn-gather-step-finish" type="button" class="gather-step" aria-current="false"><span class="gather-step-dot" aria-hidden="true">4</span>Finish</button></li>
                                 </ol>
                                 <section id="gather-name" class="gather-select gather-name hidden" aria-label="Name the folder"></section>
                                 <section id="gather-save" class="gather-select hidden" aria-label="Save into folders"></section>
+                                <!-- Step 4, Finish: what was saved, what waits, what is let go, its one button (web/tagpup/gathering-finish.js). -->
+                                <section id="gather-finish" class="gather-select hidden" aria-label="Finish"></section>
                                 <section id="gather-select" class="gather-select hidden" aria-label="Select photos">
                                     <div id="gather-select-cards" class="gather-cards"></div>
                                     <div id="gather-select-summary" class="gather-select-summary"><button id="btn-gather-next" type="button" class="btn btn-accent btn-sm">Next: approve</button></div>
@@ -509,6 +511,7 @@
                                         <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="undecided">Undecided</button>
                                         <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="kept">Kept</button>
                                         <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="rejected">Rejected</button>
+                                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-show="saved" title="The photos this gathering saved to the library">Saved</button>
                                     </div>
                                     <div role="separator" class="radio-menu-separator"></div>
                                     <div role="group" aria-labelledby="gather-showing-aside">
