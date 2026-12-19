@@ -10,8 +10,9 @@ Choose the folder takes it as it stands (added to the library, held by nothing b
 while a folder elsewhere still has to be the library's, a folder at that name removed again before Choose is refused and
 never made, and another library's gathering adds nothing to this one; the parent's share away at Save is said and
 nothing is made. Before its first Save it is an event's gathering, not a
-backfill's: its name is the new folder's, its suggestions are only the photos out of its dates, a new one offered beside
-it, and a family's OneDrive folder brings only the photos near its dates.
+backfill's: its name is the new folder's, it is offered no suggested folders (its photos out of its dates are kept or
+rejected under Outside the dates; the owner, 2026-12-19), and a family's OneDrive folder brings only the photos near its
+dates.
 
 Google is faked at tagpup.services.https_json (the I39 file's AGathering); a library in a home of its own, Flask's test
 client. Fictional names only.
@@ -127,9 +128,10 @@ class TheOwnerNamesANewFolder(ANewFolderNamed):
 
 class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
 
-    def test_its_suggestions_are_the_photos_out_of_its_dates_a_new_folder_offered_beside_it(self):
+    def test_its_photos_out_of_its_dates_are_offered_no_folder(self):
         """Named Harbour Night inside Pictures: an afternoon of the night itself and one three days later, each as
-        many photos as a suggestion needs."""
+        many photos as a backfill's suggestion needs (eight): the late ones wait under Outside the dates, and the
+        suggested folders, asked while it is open (a page from before the update), are none."""
         self.gathering = self.named()["gathering"]["id"]
         for n in range(gather_clusters.FEWEST_ITEMS):
             self.services.add("picker", "day-%d" % n, "DAY_%d.jpg" % n, i39.jpeg(self.sent, "d%d.jpg" % n, (25 * n, 90, 60)),
@@ -138,11 +140,9 @@ class BeforeItsFirstSaveItIsAnEventsGathering(ANewFolderNamed):
                               i39.jpeg(self.sent, "l%d.jpg" % n, (25 * n, 200, 220)), "2026-11-25T12:0%d:00.000Z" % n)
         self.add_picker(self.account)
         self.wait()
-        late = sorted(c["id"] for c in self.queue() if c["original_name"].startswith("LATE_"))
-        suggested = self.get("suggestions", id=self.gathering)["suggestions"]
-        self.assertEqual([(late, None, self.vl.pictures)], [(sorted(s["candidates"]), s["folder"], s["parent"])
-                                                       for s in suggested],
-                         "the night's own photos are not offered elsewhere; the new folder beside the planned one")
+        self.assertEqual(8, sum(c["original_name"].startswith("LATE_") for c in self.queue()), "the late ones are queued")
+        self.assertEqual([], self.get("suggestions", id=self.gathering)["suggestions"],
+                         "an event's photos out of its dates were offered a folder")
 
 
 class AFamilysFolderForANewFolder(i39.AOneDrive, ANewFolderNamed):

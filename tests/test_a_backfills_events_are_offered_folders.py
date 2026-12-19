@@ -1,10 +1,12 @@
-"""Out-of-window shots are offered a folder (tagpup.services.gather_clusters; docs/plans/event-gathering.md, F4).
+"""A backfill's events are offered folders at Save (tagpup.services.gather_clusters; docs/plans/event-gathering.md, F4).
 
-The owner gathers a wedding: three guests sent the next afternoon's brunch too, outside the window, and the queue
-offers them as one new folder, said in the gathering's zone; five photos from one person are offered nothing; an
-afternoon inside the days of a folder the library has is offered to that folder, the narrowest of an event's shape,
-never a year's folder of everything; a year-long backfill of 60,000 candidates is cut into one cluster per
-event-like day in one pass, the library read once. Undated candidates and those already settled are never clustered.
+The owner backfills the month of a wedding: three guests sent the next afternoon's brunch, and Save offers it as one
+new folder, said in the gathering's zone; seven photos from one person are offered nothing; an afternoon inside the
+days of a folder the library has is offered to that folder, the narrowest of an event's shape, never a year's folder
+of everything; a year-long backfill of 60,000 candidates is cut into one cluster per event-like day in one pass, the
+library read once. Undated candidates and those already settled are never clustered. A gathering of the wedding's
+folder is offered none: its photos out of its dates are kept or rejected under Outside the dates (the owner,
+2026-12-19).
 
 Candidates are seeded through the gather file's own writers (tagpup.store.gather), photos as the indexer records them
 (tests/view_library.py). The gathering's zone is read by zoneinfo from a zone file this test writes (a Python on
@@ -28,7 +30,7 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
-from tagpup.services import gather_clusters  # noqa: E402
+from tagpup.services import gather_clusters, settings  # noqa: E402
 from tagpup.store import db, gather  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
@@ -96,6 +98,10 @@ class Gathering(unittest.TestCase):
             return ids
         return gather.write(self.gather_path, add)
 
+    def backfill(self):
+        """A backfill (a gathering of no folder) of November and December."""
+        return self.gathering(None, "2026-11-01 00:00", "2026-12-31 23:59")
+
     def suggestions(self, gathering_id):
         return gather_clusters.suggest(self.vl.library, self.gather_path, gathering_id)["suggestions"]
 
@@ -104,10 +110,10 @@ class AWedding(Gathering):
     def setUp(self):
         super().setUp()
         self.wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00", "2026:11:22 22:45:00")
-        self.id = self.gathering(self.wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        self.id = self.backfill()
         self.guests = self.senders(self.id, "Marisol Venn", "Tobiah Crane", "Odile Farrow")
 
-    def test_an_afternoon_of_out_of_window_shots_from_three_guests_is_one_new_folder(self):
+    def test_an_afternoon_from_three_guests_is_one_new_folder(self):
         first, second, third = self.guests
         brunch = []
         # 2:10 to 5:40 PM the next day, a pause of under two hours in it; 18 photos and 3 videos among three guests.
@@ -115,7 +121,7 @@ class AWedding(Gathering):
         for n, minute in enumerate(minutes):
             at = (datetime.datetime(2026, 11, 23, 14, 10) + datetime.timedelta(minutes=minute)).strftime("%Y-%m-%d %H:%M")
             brunch += self.sent(self.id, self.guests[n % 3], at, kind="video" if n >= 18 else "photo")
-        self.sent(self.id, first, "2026-11-22 16:00", "2026-11-22 21:00")      # in the window: the queue's, not a cluster's
+        self.sent(self.id, first, "2026-11-22 16:00", "2026-11-22 21:00")      # five hours apart: two runs too small
         self.sent(self.id, second, None, None)                                  # undated: never clustered
         settled = self.sent(self.id, third, "2026-11-23 15:00", "2026-11-23 15:05", "2026-11-23 15:15")
         # Approved is still to be filed: clustered. Rejected, imported and a duplicate are settled: never.
@@ -129,7 +135,7 @@ class AWedding(Gathering):
         offered = found[0]
         self.assertEqual("Nov 23, 2:10 to 5:40 PM: 18 photos, 3 videos, from 3 people. Create folder?", offered["sentence"])
         self.assertEqual(brunch, offered["candidates"],
-                         "a settled, undated or in-window candidate was clustered, or an approved one was not")
+                         "a settled, undated or lone candidate was clustered, or an approved one was not")
         self.assertEqual((18, 3, 3, None, None), (offered["photos"], offered["videos"], offered["people"],
                                                   offered["folder"], offered["folder_name"]))
         self.assertEqual((instant("2026-11-23 14:10"), instant("2026-11-23 17:40")), (offered["first"], offered["last"]))
@@ -159,6 +165,28 @@ class AWedding(Gathering):
         self.assertEqual(["Nov 24, 9:00 to 9:40 AM: 3 photos, from 2 people. Create folder?"],
                          [each["sentence"] for each in found])
 
+    def test_a_new_folder_is_offered_in_the_librarys_first_root(self):
+        """Save of a backfill in a library with two roots: the afternoon matching no folder is offered a new one made in
+        the first root; an afternoon inside the wedding's folder names no parent."""
+        second = os.path.join(self.vl.home.root, "harbour", "Elsewhere")
+        settings.change(self.vl.library, {"library.roots": "\n".join([self.vl.pictures, second])})
+        self.sent(self.id, self.guests[0], *("2026-11-25 1%d:00" % n for n in range(8)))
+        self.sent(self.id, self.guests[1], *("2026-11-22 16:%02d" % (5 * n) for n in range(8)))
+
+        new, filed = sorted(self.suggestions(self.id), key=lambda s: s["folder"] is not None)
+
+        self.assertEqual(os.path.normcase(os.path.normpath(self.vl.pictures)),
+                         os.path.normcase(os.path.normpath(new["parent"] or "")), "a new folder is made in the first root")
+        self.assertEqual((None, None), (filed["new_name"], filed["parent"]))
+
+    def test_a_gathering_of_the_wedding_s_folder_is_offered_none(self):
+        """Its brunch, out of its dates, is kept or rejected under Outside the dates, never offered a folder."""
+        event = self.gathering(self.wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        guest, other = self.senders(event, "Marisol Venn", "Tobiah Crane")
+        self.sent(event, guest, *("2026-11-23 1%d:00" % n for n in range(8)))
+        self.sent(event, other, "2026-11-23 10:30", "2026-11-22 18:00")
+        self.assertEqual([], self.suggestions(event), "an event's photos out of its dates were offered a folder")
+
     def test_another_librarys_gathering_or_one_gone_is_not_found(self):
         other = ViewLibrary(self, "lighthouse", home=self.vl.home)
         with self.assertRaises(NotFound):   # the same answer as every gather route's (gatherings.owned)
@@ -173,8 +201,7 @@ class AnExistingFolder(Gathering):
         self.folder("2026-11-22 Wedding weekend", "2026:11:22 12:00:00", "2026:11:23 20:00:00")
         # Both overlap the cluster's times (none apart): the narrower is offered.
         brunch = self.folder("2026-11-23 Brunch", "2026:11:23 10:00:00", "2026:11:23 14:00:00")
-        wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
-        gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        gathering_id = self.backfill()
         guest, = self.senders(gathering_id, "Marisol Venn")
         self.sent(gathering_id, guest, *("2026-11-23 %d:00" % hour for hour in range(13, 21)))   # 1 to 8 PM: 8 photos
         self.sent(gathering_id, guest, *("2026-12-20 1%d:00" % n for n in range(8)))           # only the year's folder
@@ -208,8 +235,7 @@ class AnExistingFolder(Gathering):
     def test_a_folder_of_three_days_is_offered_and_one_of_four_is_not(self):
         self.folder("2026-11-01 Long weekend", "2026:11:01 09:00:00", "2026:11:03 18:00:00")
         self.folder("2026-11-10 Four days away", "2026:11:10 09:00:00", "2026:11:13 18:00:00")
-        wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
-        gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        gathering_id = self.backfill()
         guest, = self.senders(gathering_id, "Marisol Venn")
         self.sent(gathering_id, guest, *("2026-11-02 1%d:00" % n for n in range(8)))
         self.sent(gathering_id, guest, *("2026-11-11 1%d:00" % n for n in range(8)))
@@ -219,8 +245,7 @@ class AnExistingFolder(Gathering):
     def test_of_two_folders_of_the_cluster_s_day_the_one_taken_nearest_its_times_is_offered(self):
         self.folder("2026-11-28 Morning swim", "2026:11:28 08:00:00", "2026:11:28 10:00:00")       # made first
         self.folder("2026-11-28 Evening party", "2026:11:28 18:00:00", "2026:11:28 22:00:00")
-        wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
-        gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        gathering_id = self.backfill()
         guest, = self.senders(gathering_id, "Marisol Venn")
         self.sent(gathering_id, guest, *("2026-11-28 %d:00" % hour for hour in range(16, 24)))   # 4 to 11 PM
         self.sent(gathering_id, guest, *("2026-11-28 07:%02d" % (5 * n) for n in range(8)))      # 7:00 to 7:35 AM

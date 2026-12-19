@@ -1,6 +1,8 @@
-"""Time clusters to suggested folders (docs/plans/event-gathering.md, F4): a gathering's candidates taken outside its
-window, grouped by time into the folders the owner is offered ("Nov 22, 2:10 to 5:40 PM: 18 photos, 3 videos, from 3
-people. Create folder?"); a backfill's (a gathering of no folder), every dated one.
+"""Time clusters to suggested folders (docs/plans/event-gathering.md, F4): a backfill's (a gathering of no folder) dated
+candidates, grouped by time into the folders the owner is offered at Save ("Nov 22, 2:10 to 5:40 PM: 18 photos, 3
+videos, from 3 people. Create folder?"). A gathering of a folder is offered none: its photos taken out of its dates are
+kept or rejected under the Outside the dates filter (the owner, 2026-12-19; DECISIONS, "AN EVENT GATHERING OFFERS NO
+SUGGESTED FOLDERS").
 
 The owner's rules (2026-12-15):
 * **A cluster** is a run of candidates by time taken with no gap longer than GAP between one and the next (the gap read
@@ -25,7 +27,6 @@ cut at its gaps, a sort and one pass.
 """
 import collections
 import datetime
-import os
 
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused
@@ -53,8 +54,8 @@ _Cluster = collections.namedtuple("_Cluster", "ids people kinds first last")
 
 def suggest(library, gather_path, gathering_id):
     """{"gathering", "suggestions": [{"first", "last", "candidates", "photos", "videos", "people", "folder",
-    "folder_name", "sentence", "new_name", "parent"}]} of the gathering `gathering_id` in the gather file at `gather_path`, of `library` (a
-    Library): each cluster offered, oldest first: its first and last time taken (UTC instants), its candidates' ids in
+    "folder_name", "sentence", "new_name", "parent"}]} of the backfill `gathering_id` in the gather file at `gather_path`, of `library` (a
+    Library): each cluster offered, oldest first, none for a gathering of a folder (gather.to_cluster): its first and last time taken (UTC instants), its candidates' ids in
     time order, how many photos, videos and contributors, and the folder it is offered to (as the library holds its
     path, and its name), None for a new folder; a new one's name, its day or days ("2026-11-22", "2026-11-22 to
     2026-11-23", as most of the owner's folder names begin) and where it is made (_parent), else None. NotFound for a gathering that is not there or of another library
@@ -65,14 +66,14 @@ def suggest(library, gather_path, gathering_id):
     found = gather.read(gather_path, read)
     if found is None:
         raise NotFound(gatherings.NO_SUCH)
-    (_library, row_folder, window_start, window_end, zone_name), candidates = found
+    (_library, window_start, window_end, zone_name), candidates = found
     zone = _zone(zone_name)
     window = {_local(window_start, zone).year, _local(window_end, zone).year}
     clusters = [cluster for cluster in _clusters(candidates)
                 if len(cluster.ids) >= FEWEST_ITEMS or len(cluster.people) >= FEWEST_PEOPLE]
     spans = [(_local(cluster.first, zone), _local(cluster.last, zone)) for cluster in clusters]
     homes = _homes(library, spans)
-    parent = _parent(library, row_folder) if None in homes else None   # row_folder: its event folder, made or planned
+    parent = _parent(library) if None in homes else None
     suggestions = []
     for cluster, (first, last), home in zip(clusters, spans, homes):
         photos = cluster.kinds.get("photo", 0)
@@ -150,16 +151,14 @@ def _homes(library, spans):
     return homes
 
 
-def _parent(library, row_folder):
-    """Where a new folder is made, a path: beside the event folder (`row_folder`, its row form), else in the library's
-    first root (its settings' library.roots); None for a backfill of a library with no root (the owner picks)."""
-    roots = [] if row_folder is not None else settings.read(library).roots
-    if row_folder is None and not roots:
+def _parent(library):
+    """Where a new folder is made, a path: in the library's first root (its settings' library.roots); None for a library
+    with no root (the owner picks)."""
+    roots = settings.read(library).roots
+    if not roots:
         return None
     conn = library_view.opened(library)
     try:
-        if row_folder is not None:
-            return os.path.dirname(store_roots.from_row(conn, row_folder))
         return store_roots.from_row(conn, roots[0])
     finally:
         conn.close()

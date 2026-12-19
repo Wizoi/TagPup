@@ -814,7 +814,7 @@ _SCENARIO_FILES = {
     "V49": "scenario-publishing-an-album",
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
-    "V52": "test_out_of_window_shots_are_offered_a_folder",
+    "V52": "test_a_backfills_events_are_offered_folders",
     "V53": "scenario-approving-a-gathering-in-its-grid",
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "test_the_gathering_start_replies",
@@ -1032,7 +1032,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
-        "test_out_of_window_shots_are_offered_a_folder test_a_folder_made_for_the_library "
+        "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "

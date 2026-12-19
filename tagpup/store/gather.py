@@ -394,8 +394,8 @@ def add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256,
          at)).lastrowid
 
 
-#: A candidate `c` taken outside its gathering `g`'s window as it is now: the one reading of it, the queue's and the
-#: time clusters'. NULL for an undated one.
+#: A candidate `c` taken outside its gathering `g`'s window as it is now: the one reading of it, the queue's and its
+#: counts'. NULL for an undated one.
 _OUT_OF_WINDOW = "(c.taken_at < g.window_start OR c.taken_at > g.window_end)"
 
 
@@ -425,18 +425,19 @@ UNFILED = (PENDING, APPROVED)
 
 
 def to_cluster(conn, gathering_id):
-    """((library, event folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of
-    the gathering, or None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a
-    gathering of a folder or named with a new one (EVENT_FOLDER), out of its window as it is now; for a backfill's every
-    dated one. By time taken, then id."""
-    gathering = conn.execute("SELECT library, " + EVENT_FOLDER + ", window_start, window_end, zone FROM gatherings"
-                             " WHERE id = ?", (gathering_id,)).fetchone()
+    """((library, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of the gathering,
+    or None when there is none: a backfill's candidates still to be filed (UNFILED) that are dated, by time taken, then
+    id; none of a gathering of a folder or named with a new one (EVENT_FOLDER): its photos out of its dates are kept or
+    rejected in the queue, never clustered (the owner, 2026-12-19)."""
+    gathering = conn.execute("SELECT library, window_start, window_end, zone, " + EVENT_FOLDER + " IS NULL"
+                             " FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
     if gathering is None:
         return None
+    if not gathering[4]:
+        return tuple(gathering[:4]), []
     candidates = conn.execute(
         "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
-        " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (? OR %s)"
-        " ORDER BY c.taken_at, c.id" % (",".join("?" * len(UNFILED)), _OUT_OF_WINDOW),
-        (gathering_id,) + UNFILED + (gathering[1] is None,)).fetchall()
-    return tuple(gathering), candidates
+        " JOIN contributors k ON k.id = c.contributor_id"
+        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL"
+        " ORDER BY c.taken_at, c.id" % ",".join("?" * len(UNFILED)), (gathering_id,) + UNFILED).fetchall()
+    return tuple(gathering[:4]), candidates
