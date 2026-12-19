@@ -13,7 +13,7 @@ from flask import Blueprint, jsonify, request
 
 from tagpup import config as tagpup_config
 from tagpup import runtime as runtimes
-from tagpup.core.result import Refused
+from tagpup.core.result import CONFLICT, Refused
 from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import gather_clusters, gather_import, gatherings
 from tagpup.services import photos as photo_actions
@@ -194,7 +194,8 @@ def gather_import_approved():
         elif not folder:
             saved = gatherings.saved_into(library, _data(), gathering_id)
             if saved.refused:
-                return responses.refused(saved, **{key: saved.details[key] for key in ("folder",) if key in saved.details})
+                return responses.refused(saved, **({"folder": saved.details["folder"]}   # the folder there, to offer
+                                                   if saved.refused_kind == CONFLICT else {}))
     except responses.ANSWERED as why:
         return responses.of(why)
     queue = state.runtime().index_queues.of(library)

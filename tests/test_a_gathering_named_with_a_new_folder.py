@@ -179,6 +179,17 @@ class TheFirstSaveMakesTheFolder(ANewFolderNamed):
         self.assertTrue(libraries.holds(self.vl.library, self.planned))
         self.assertEqual(self.planned, self.shown()["folder"])
 
+    def test_made_but_not_added_is_said_without_a_folder_to_offer_and_the_next_save_adds_it(self):
+        self.kept(1)
+        refused = Result()
+        refused.refuse("the share did not answer")
+        with mock.patch.object(libraries, "add", return_value=refused):
+            said = self.save(400)
+        self.assertNotIn("folder", said, "only a folder that stood there before is offered (the 409)")
+        self.assertTrue(os.path.isdir(self.planned))
+        self.assertEqual(1, self.save()["changed"])
+        self.assertTrue(libraries.holds(self.vl.library, self.planned))
+
     def test_two_saves_at_once_make_one_folder(self):
         self.kept(2)
         real, beside = photos.make_folder, []
