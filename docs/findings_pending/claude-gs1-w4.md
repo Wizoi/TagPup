@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-19 W4 (claude/gs1-w4) | low: a chosen OneDrive folder's subfolders are now walked, as the Camera Roll's always were (F5 said a chosen folder's subfolder is not walked): the brief's "the by-date Camera Roll walk and a chosen folder become one walk" (DECISIONS 2026-12-19) built as one walk of the connection's folder and every folder under it, narrowed by the existing rule (gather_fetch.near: the window for the Camera Roll and on an event's gathering, the whole folder on a backfill's, DECISIONS 2026-12-18 kept). live: 1 folder source (gathering 4), now a past result never run again. | decided: one walk per DECISIONS 2026-12-19; the narrowing rule unchanged |
+| B-2 | 2026-12-19 W4 (claude/gs1-w4) | low: two connections of one Microsoft account whose folders nest (its Camera Roll and a folder under it) are two account ids, so gather_duplicates.seen's remote-id rule does not see one's items as the other's: an item reached through both can come into two open gatherings. Within one gathering the settle's duplicate check pairs it; at import the library's duplicate check refuses the second. live: 0 second connections of an account. | decided: nothing lost; a second connection is the owner's own choice of another folder |
+| B-3 | 2026-12-19 W4 (claude/gs1-w4) | low: tagpup/services/gather_duplicates.holders has no caller once gather_fetch.count (the OneDrive count) is removed by W4; it is Files' file, not this branch's. live: 0 callers. | decided: no live instance, not built |
+| B-4 | 2026-12-19 W4 (claude/gs1-w4) | low: the TagPup page does not say a connection's callback sentence (`connected=<code>&service=` in its address): a OneDrive sign-in begun from the card's Connect a OneDrive account and cancelled at Microsoft, or a different account, comes back with no sentence; the card list itself shows what was connected. user action: press Connect a OneDrive account, cancel at Microsoft. W3b's Connect from the Select step meets the same address. | open |
