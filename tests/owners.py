@@ -383,6 +383,7 @@ SCENARIOS = {
             "answers its own; the workbench's old Gather addresses go to the same place, a gathering oldest first as every "
             "way in opens it; a contributor told Gather is the admin's; the rail follows the view opened in the page, its "
             "Gather on an open gathering opening the Name step; a Ctrl-click on a listed gathering is the browser's."),
+    "V66": ("views", "The owner presses the size toggle L, M, S and L again in a library view: the cards take each size's height, rapid presses ending at the last."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -790,6 +791,7 @@ _SCENARIO_FILES = {
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
     "V59": "test_reopening_a_gathering_whose_folder_is_live",
+    "V66": "library-view",
     "V60": "scenario-saving-and-ending-a-gathering-from-its-head",
     "V61": "scenario-selecting-sources-for-a-gathering",
     "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
