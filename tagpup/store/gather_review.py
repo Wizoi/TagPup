@@ -18,10 +18,10 @@ WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
 _GATHERING = "id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at"
 _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
               " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
-              " c.tags, c.title, c.caption, c.imported_photo_id" % gather._OUT_OF_WINDOW)
+              " c.tags, c.title, c.caption, c.imported_photo_id, c.late" % gather._OUT_OF_WINDOW)
 CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_name", "kind", "size", "width", "height",
                   "taken_at", "out_of_window", "status", "stack", "duplicate_of", "duplicate_of_photo_id", "compressed",
-                  "tags", "title", "caption", "imported_photo_id")
+                  "tags", "title", "caption", "imported_photo_id", "late")
 
 
 def gatherings(conn, library, folder=None):

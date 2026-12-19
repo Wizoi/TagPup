@@ -155,6 +155,7 @@
    "id",
    "imported_photo_id",
    "kind",
+   "late",
    "original_name",
    "out_of_window",
    "size",

@@ -33,7 +33,7 @@ function candidate(id, own = {}) {
   return { id, contributor_id: 1, contributor: "Wren Ashby", source: "google_picker", original_name: `IMG_${id}.jpg`,
     kind: "photo", size: 1000 * id, width: 400, height: 300, taken_at: `2026-11-22T1${id % 10}:00:00Z`, out_of_window: false,
     status: "pending", stack: null, duplicate_of: null, duplicate_of_photo_id: null, compressed: false, tags: [], title: null,
-    caption: null, imported_photo_id: null, ...own };
+    caption: null, imported_photo_id: null, late: false, ...own };
 }
 
 /** A source of a gathering (the contract's Source), as GET /api/gather/one's `added` holds it. */

@@ -319,7 +319,7 @@ def candidates(library, data_folder, gathering_id, status=None, stack=None, out_
 def _candidate_shown(row):
     """The contract's Candidate of a tuple of store.CANDIDATE_KEYS."""
     each = dict(zip(store.CANDIDATE_KEYS, row))
-    each.update(out_of_window=bool(each["out_of_window"]), compressed=bool(each["compressed"]),
+    each.update(out_of_window=bool(each["out_of_window"]), compressed=bool(each["compressed"]), late=bool(each["late"]),
                 tags=json.loads(each["tags"]) if each["tags"] else [])
     return each
 
