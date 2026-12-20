@@ -27,7 +27,6 @@ import os
 import secrets
 import sys
 import time
-import webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
@@ -37,7 +36,7 @@ from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup import logs  # noqa: E402
 from tagpup import resource_records  # noqa: E402
-from tagpup.core import resources  # noqa: E402
+from tagpup.core import processes, resources  # noqa: E402
 from tagpup.core import library as libraries  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
@@ -88,11 +87,15 @@ def open_page(url):
     the server" -- with the reloader, its child; without it, this process, which
     main() marks as the child for that reason. `restarting` means "this is a restart,
     they already have a tab open".
+
+    Handed to the desktop's shell: explorer.exe gives the address to the Explorer already running and ends, so the
+    browser it opens is no child of the server -- whose watch counts its own tree, and would count a browser's dozens
+    of processes and its handles as the server's (tagpup.jobs.resource_watch).
     """
     serving = bool(os.environ.get("TAGPUP_WEB_RELOADED_CHILD"))
     restarting = bool(os.environ.get("TAGPUP_WEB_RELOADED"))
     if serving and not restarting:
-        webbrowser.open(url)
+        processes.start(["explorer.exe", url], what="browser")
 
 
 def release(sockets):

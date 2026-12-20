@@ -25,6 +25,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
+import tagpup_web  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import resource_records  # noqa: E402
@@ -131,6 +132,19 @@ class TheServerWatchesItsOwnTree(unittest.TestCase):
 
         self.lifecycle.resume()   # a drain that gave the server back: the watch starts again, a start of its own
         wait_until(lambda: len(records(resource_records.START)) == 2, what="the start after the resume")
+
+
+class ThePageItOpens(unittest.TestCase):
+    """TagPup.cmd starts the server with `--open tagpup`; at a fresh login no browser runs yet, and the one opened
+    from the server (ShellExecute) would be its child: of its tree, an unexpected child, its figures the server's."""
+
+    def test_the_browser_is_handed_to_the_shell_and_is_no_child_of_the_server(self):
+        with mock.patch.dict(os.environ, {"TAGPUP_WEB_RELOADED_CHILD": "1"}), \
+                mock.patch("webbrowser.open") as from_the_server, mock.patch.object(processes, "start") as started:
+            os.environ.pop("TAGPUP_WEB_RELOADED", None)
+            tagpup_web.open_page("http://127.0.0.1:8090/")
+        self.assertFalse(from_the_server.called, "opened by the server, the browser is a process of its tree")
+        started.assert_called_once_with(["explorer.exe", "http://127.0.0.1:8090/"], what="browser")
 
 
 def stand_in_card(on_card=(), used=3000, reserved=None, said=None):
