@@ -66,6 +66,20 @@ its BLAS on one thread (tests/__init__.py). A run killed, or a file ended, ends 
 would have deleted their files' temporary homes; the next run deletes them at its start, and says how many
 (own_home.left_by_ended_processes), with the homes of the files a killed run was running.
 
+Every run holding the lock writes down what it used (docs/plans/resource-health.md, "The three layers": the test
+layer), in the machine's resource records (tagpup.resource_records: layer test, source run, the file
+test-run-<pid>-<day>.jsonl): a `start` naming the checkout, with the machine's totals; a `sample` each SAMPLE_EVERY
+seconds of the run's job -- its sockets by state, UDP, the TIME_WAITs on its ports and how many a minute, its children,
+the most handles and threads in one process, its private bytes, and the card (tagpup.ml.gpu.card_use) -- each lane's
+file looked at against the same netstat; each file's `end`, with its peaks and the ports it listened on; a `leak` for a
+file whose process ended while its job still held a process of its own (NO_LEAK: not its tests/own_home.py reaper,
+meant to outlive it, nor a console host) -- the file, the pids and the ports they listen on -- and for what is still
+running LEFT_WITHIN
+seconds after the last file; and the run's `end`. A look that fails is written as a sample saying why, and the run
+goes on; a run killed part-way leaves its records whole and no `end`, which a reader takes for "ended unrecorded". The
+report ends with the run's resource lines: the peaks, the file with the most of each, and what was left -- the lines
+GitHub's nightly log keeps. Nothing fails for what it used (the ceilings act from a later unit).
+
 Prints each file that failed, with its output, and one line of totals, and keeps the
 same in data/logs/run_tests-<time>.log (not in git; the last ten failed runs), naming
 the file: a failure that happens once in six runs is otherwise gone with the console
@@ -73,6 +87,7 @@ the file: a failure that happens once in six runs is otherwise gone with the con
 unittest's summary, or holds none -- fails. Exits 1 when any file failed.
 """
 import argparse
+import atexit
 import concurrent.futures
 import contextlib
 import json
@@ -88,7 +103,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from tagpup.core import byte_lock, dates, processes  # noqa: E402
+from tagpup import resource_records  # noqa: E402
+from tagpup.core import byte_lock, dates, processes, resources  # noqa: E402
+from tagpup.ml import gpu  # noqa: E402
 from tests import corpus, exiftool_replay, own_home, owners, tiers  # noqa: E402
 TESTS = os.path.join(ROOT, "tests")
 FRONTEND = os.path.join(TESTS, "frontend")
@@ -163,6 +180,23 @@ HELD_WITHIN = 30
 #: case is about 90 s (own_home.end_processes' rounds of a process listing, then _reap's 60 s of rmtree retries for a
 #: folder a dying server still holds): a green run must not end one mid-delete and leave its homes in %TEMP%.
 LEFT_WITHIN = 120
+#: How often a run's records look at what its processes use (seconds): a look each tick, the next tick counted from the
+#: last one, not from the look's end. A look costs 1-5 s in a --fast run (netstat, nvidia-smi twice, a snapshot a lane:
+#: 50 samples in 369 s, gaps of 6-10 s when the wait followed the look, 2026-12-20).
+SAMPLE_EVERY = 5.0
+#: How long the run's end waits for a look under way (seconds); a look still going is written as not waited for: its
+#: answer is thrown away, and netstat and nvidia-smi may each hold LOOK_DEADLINE.
+STOP_WAITS = 5.0
+#: What a file's job may hold once its process has ended that is no leak of it, by its command line: a tests/own_home.py
+#: reaper (own_home._reap_after_exit: `<python> .../own_home.py --reap <pid> <list>`), meant to outlive it; and a console
+#: host, the hidden console of a process of the job (tagpup.core.processes gives each child one), which lives while that
+#: process does: the process is the leak, or the reaper, never its console.
+NO_LEAK = re.compile(r"own_home\.py\S*\s+--reap\s|\\conhost\.exe\b", re.I)
+#: How long what is left in a file's job once its process has ended is given to end by itself before it is a leak
+#: (seconds): a process of the file still tearing down is in its job for some milliseconds (2026-12-20).
+SETTLE = 1.0
+#: The run under way's records (alone_on_this_machine's Recording), or None: a test calling run() records nothing.
+RECORDING = {"run": None}
 
 
 def test_files(names=None):
@@ -374,8 +408,10 @@ def run_file(command, env):
     wait_for_commit()
     started = time.time()
     job = processes.Job()
+    recording, use = RECORDING["run"], None
     try:
         child = processes.start(command, job=job, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        use = recording.file_began(command[-1], job, child.pid) if recording else None
         read = []
         reader = threading.Thread(target=_read_into, args=(child.stdout, read), daemon=True)
         reader.start()
@@ -383,12 +419,16 @@ def run_file(command, env):
         try:
             code = child.wait(timeout=FILE_TIMEOUT)
         except subprocess.TimeoutExpired:
+            if use:
+                recording.file_ended(use, None)
             ended = job.end()
             child.wait(timeout=KILLED_WITHIN)
             code = 1
             said = ("\n[run_tests] timed out after %d s: ended it and every process it started (%d process(es): %s)"
                     % (FILE_TIMEOUT, len(ended), _ids(ended)))
         else:
+            if use:
+                recording.file_ended(use, code)
             reader.join(HELD_WITHIN)
             if reader.is_alive():
                 ended = job.end()
@@ -398,6 +438,8 @@ def run_file(command, env):
                 print("note: %s:%s" % (command[-1], said.replace("\n[run_tests]", "")), flush=True)
         reader.join(KILLED_WITHIN)
     finally:
+        if use:
+            recording.file_ended(use, None)   # a file that raised on its way: closed before its job is let go
         job.close()
     output = b"".join(read).decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
     return code, output + said, time.time() - started
@@ -512,8 +554,16 @@ def alone_on_this_machine():
             print("Deleted %d temporary home(s) and file(s) left by test processes ended before their reaper (a run "
                   "killed, or a file at its timeout)%s." % (deleted, "; %d left for a later run: a running process may hold them" % left
                                                             if left else ""), flush=True)
-        yield
-        wait_for_what_the_files_left()
+        recording = RECORDING["run"] = Recording()
+        recording.begin()
+        try:
+            yield
+            recording.stop()   # first: the sampler's own tools are not what the files left
+            wait_for_what_the_files_left()
+        finally:
+            recording.stop()
+            print("\n".join(recording.finish()), flush=True)
+            RECORDING["run"] = None
     finally:
         held.release()
 
@@ -528,8 +578,245 @@ def wait_for_what_the_files_left():
         if time.monotonic() >= deadline:
             print("note: %d process(es) the files started still ran %d s after the last file ended; they end with the "
                   "run" % (len(left), LEFT_WITHIN), flush=True)
+            if RECORDING["run"]:
+                RECORDING["run"].left_at_the_end(left)
             return
         time.sleep(0.25)
+
+
+class Recording:
+    """What a run used, written down as it runs (the module's account; docs/plans/resource-health.md): begin(), then
+    file_began / file_ended around each file, left_at_the_end, stop() and finish(). Its sampler is one thread, one look
+    at a time; nothing it does raises into a file or the run -- a look that fails is a sample saying why, a record that
+    cannot be written is counted and said in the report."""
+
+    def __init__(self, writer=None):
+        self.writer = writer or resource_records.Writer(resources.TEST, "run", one_file=True)
+        self.began = time.time()
+        self.lock = threading.Lock()
+        self.files = []          # the FileUse of each file running
+        self.peaks = {}          # {limit: the run's most}
+        self.most = {}           # {limit: (the most of one file, that file)}
+        self.card = {"used_mb": None, "total_mb": None, "ours": set(), "said": None}
+        self.leaks = []          # a sentence each
+        self.samples = self.failed = self.unwritten = 0
+        self.first_unwritten = None
+        self.stopping = threading.Event()
+        self.thread = self.previous = None
+        self.abandoned = False   # a look the run's end did not wait for: it writes nothing
+        self.clock = time.monotonic
+
+    def tree(self):
+        return {"pid": os.getpid(), "what": "run", "started": processes.started(os.getpid())}
+
+    def write(self, kind, **fields):
+        try:
+            self.writer.write(kind, **fields)
+        except OSError as e:
+            with self.lock:
+                self.unwritten += 1
+                self.first_unwritten = self.first_unwritten or str(e)
+
+    def snapshot(self, pids):
+        """resources.snapshot of `pids` now, or one saying why it could not be looked at: never the run's failure."""
+        try:
+            return resources.snapshot(pids, self.began)
+        except Exception as e:
+            return {"said": "The look failed: %s: %s" % (type(e).__name__, e)}
+
+    def begin(self):
+        """The run's `start` -- the checkout, the machine's totals -- and its sampler, looking at once. The card's look
+        reads who holds the turn, in a folder of the run's own under test (tagpup.ml.gpu.folder, made now and removed by
+        gpu at this process's exit): listed for the next run to delete, should this one be killed before then; and the
+        run's list let go once it is gone (forget_own_list, registered before gpu's removal, so run after it)."""
+        if not os.environ.get(gpu.ENV):
+            atexit.register(own_home.forget_own_list)
+            made = gpu.folder()
+            if made == gpu._test_folder:   # the run's own; never the owner's folder, whatever the flag says
+                own_home.delete_after_exit(made)
+        self.write(resource_records.START, tree=self.tree(), checkout=ROOT, **self.snapshot([os.getpid()]))
+        self.thread = threading.Thread(target=self._sample, name="resource records", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopping.set()
+        if self.thread is not None:
+            self.thread.join(STOP_WAITS)
+            if self.thread.is_alive():
+                self.abandoned = True
+                with self.lock:
+                    self.samples += 1
+                    self.failed += 1
+                self.write(resource_records.SAMPLE, tree=self.tree(),
+                           said="The look under way was not waited for (%g s after the last file): the run ended."
+                           % STOP_WAITS)
+
+    def _sample(self):
+        tick = self.clock()
+        while not self.stopping.is_set():
+            try:
+                self.look()
+            except Exception as e:   # never a file's failure, nor the run's: written, and the next look goes on
+                with self.lock:
+                    self.samples += 1
+                    self.failed += 1
+                self.write(resource_records.SAMPLE, tree=self.tree(), said="The look failed: %s: %s"
+                           % (type(e).__name__, e))
+            tick = max(tick + SAMPLE_EVERY, self.clock())   # the next tick; a look longer than one looks again at once
+            self.stopping.wait(max(0.0, tick - self.clock()))
+
+    def look(self):
+        """One sample: the run's job against one netstat, the card, and each running file's job against that netstat."""
+        looked = resources.sockets()   # before the listing: netstat is no member of the job by then
+        members = processes.job_members() or [os.getpid()]
+        found = resources.snapshot(members, self.began, looked)
+        figures = self._figures(found, self.previous)
+        self.previous = found
+        card = gpu.card_use()
+        ours = sorted(set(card["on_card"] or ()) & set(members)) if card["on_card"] is not None else None
+        with self.lock:
+            files = list(self.files)
+            self.samples += 1
+            self.failed += bool(found["said"])
+            self._most(self.peaks, figures)
+            for name in ("used_mb", "total_mb"):
+                if card[name] is not None:
+                    self.card[name] = max(self.card[name] or 0, card[name])
+            self.card["ours"].update(ours or ())
+            self.card["said"] = card["said"] or self.card["said"]
+        for use in files:
+            with use.lock:
+                if not use.open:
+                    continue
+                pids = use.job.members()
+            if pids:
+                one = resources.snapshot(pids, use.began, looked)
+                with use.lock:
+                    if use.open:
+                        self._most(use.peaks, self._figures(one, use.previous, tree_only=True))
+                        use.listening.update(one["listening"] or ())
+                        use.previous = one
+        if self.abandoned:
+            return
+        self.write(resource_records.SAMPLE, tree=self.tree(), files=len(files),
+                   time_wait_a_minute=figures.get("time_wait_churn"),
+                   gpu={"used_mb": card["used_mb"], "total_mb": card["total_mb"], "ours_on_card": ours,
+                        "said": card["said"]},
+                   **found)
+
+    @staticmethod
+    def _figures(snapshot, earlier, tree_only=False):
+        """{limit: value} of each ceiling of the test layer a snapshot has a figure for (resources.over at 0: every one,
+        so the figures recorded are the ones the ceilings judge); `tree_only`, the tree's alone, not the machine's
+        totals (a ceiling that never acts), which are no file's."""
+        return {past["limit"]: past["value"] for past in resources.over(snapshot, resources.TEST, earlier, at=0)
+                if past["acts"] or not tree_only}
+
+    @staticmethod
+    def _most(peaks, figures):
+        for limit, value in figures.items():
+            peaks[limit] = max(peaks.get(limit, value), value)
+
+    def file_began(self, what, job, pid):
+        use = FileUse(what, job, pid)
+        with self.lock:
+            self.files.append(use)
+        return use
+
+    def file_ended(self, use, code):
+        """A file's `end` -- its peaks, the ports it listened on -- and, when its process ended by itself (`code` not
+        None) with a process of its own still in its job, a `leak`. Taken before its job is ended or let go; once."""
+        with use.lock:
+            if not use.open:
+                return
+            use.open = False
+            try:
+                left = [pid for pid in use.job.members() if pid != use.pid]
+            except OSError as e:
+                left, use.said = [], "Its job could not be listed: %s." % e
+        with self.lock:
+            self.files.remove(use)
+            for limit, value in use.peaks.items():
+                if value > self.most.get(limit, (-1, None))[0]:
+                    self.most[limit] = (value, use.what)
+        try:
+            self._file_record(use, code, left)
+        except Exception as e:   # never the file's failure
+            self.write(resource_records.END, tree=use.tree(), said="Its record failed: %s: %s" % (type(e).__name__, e))
+
+    def _file_record(self, use, code, left):
+        if left and code is not None:
+            lines = processes.command_lines()
+            if lines is None:   # the listing failed: not known that nothing runs, nor what; no leak is claimed
+                use.said = "Its job could not be classified: the machine's processes could not be listed."
+                left = []
+            left = [pid for pid in left if not NO_LEAK.search(lines.get(pid) or "")]
+            deadline = time.monotonic() + SETTLE
+            while left and time.monotonic() < deadline:
+                time.sleep(0.05)
+                alive = set(use.job.members())
+                left = [pid for pid in left if pid in alive]
+        listening = []
+        if left and code is not None:
+            listening = self.snapshot(left).get("listening") or []
+            said = "%s ended (code %d) leaving %d process(es) of its own running: %s%s" % (
+                use.what, code, len(left), _ids(left),
+                ", listening on %s" % ", ".join(map(str, listening)) if listening else "")
+            with self.lock:
+                self.leaks.append(said)
+            self.write(resource_records.LEAK, tree=use.tree(), left=left, listening=listening, said=said)
+        self.write(resource_records.END, tree=use.tree(), code=code, seconds=round(time.time() - use.began),
+                   peak=use.peaks, listening=sorted(use.listening | set(listening)), left=len(left),
+                   said=use.said or (None if code is not None else "Ended by the run (its timeout, or the run's end)."))
+
+    def left_at_the_end(self, left):
+        """What the files left still running LEFT_WITHIN seconds after the last ended: a `leak` of the run."""
+        listening = self.snapshot(left).get("listening") or []
+        said = "%d process(es) the files started still ran %d s after the last file ended: %s%s" % (
+            len(left), LEFT_WITHIN, _ids(left), ", listening on %s" % ", ".join(map(str, listening)) if listening else "")
+        with self.lock:
+            self.leaks.append(said)
+        self.write(resource_records.LEAK, tree=self.tree(), left=left, listening=listening, said=said)
+
+    def finish(self):
+        """The run's `end`, and the report's resource lines."""
+        with self.lock:
+            peaks, most, card, leaks = dict(self.peaks), dict(self.most), dict(self.card), list(self.leaks)
+        self.write(resource_records.END, tree=self.tree(), peak=peaks, leaks=len(leaks), samples=self.samples,
+                   failed_looks=self.failed, gpu={"used_mb": card["used_mb"], "total_mb": card["total_mb"],
+                                                  "ours_on_card": sorted(card["ours"])},
+                   **self.snapshot([os.getpid()]))
+        names = list(dict.fromkeys(c.limit for c in resources.CEILINGS if resources.TEST in c.layers))
+        lines = ["Resources (%s; a look about each %g s: %d sample(s), %d said what they could not see):"
+                 % (self.writer.path(), SAMPLE_EVERY, self.samples, self.failed),
+                 "  the run's processes at most: " + (", ".join("%s %s" % (n, peaks[n]) for n in names if n in peaks)
+                                                       or "nothing looked at"),
+                 "  the file with the most: " + (", ".join("%s %s (%s)" % (n, most[n][0], most[n][1])
+                                                           for n in names if n in most) or "none looked at"),
+                 "  the card: " + ("%s of %s MiB at most, %s" % (card["used_mb"], card["total_mb"], (
+                     "the run's processes on it: %s" % _ids(sorted(card["ours"])) if card["ours"]
+                     else "none of the run's processes on it")) if card["total_mb"] is not None
+                     else "not looked at (%s)" % (card["said"] or "no sample")),
+                 "  left behind: %s" % ("none" if not leaks else "%d leak(s)" % len(leaks))]
+        lines += ["  leak: %s" % said for said in leaks]
+        if self.unwritten:
+            lines.append("  %d record(s) could not be written: %s" % (self.unwritten, self.first_unwritten))
+        return lines
+
+
+class FileUse:
+    """One test file's use while it runs: its job, its peaks over the samples, the ports it listened on."""
+
+    def __init__(self, what, job, pid):
+        self.what, self.job, self.pid = what, job, pid
+        self.began = time.time()
+        self.started = processes.started(pid)
+        self.lock = threading.Lock()
+        self.open = True
+        self.peaks, self.listening, self.previous, self.said = {}, set(), None, None
+
+    def tree(self):
+        return {"pid": self.pid, "what": self.what, "started": self.started}
 
 
 def remove(folder):

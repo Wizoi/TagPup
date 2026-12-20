@@ -231,8 +231,10 @@ class AFictionalCheckout:
         self.lock = os.path.join(self.root, "run.lock")
         self.temp = os.path.join(self.root, "temp")
         os.makedirs(self.temp)
+        self.resources = os.path.join(self.root, "resources")   # its runs' records, never the owner's
         self.env = dict(os.environ, TAGPUP_TEST_RUN_LOCK=self.lock, FICTIONAL_LOG=self.log, FICTIONAL_PIDS=self.pids,
-                        TAGPUP_REAL_CHECKOUT=WORKSPACE_DIR, TEMP=self.temp, TMP=self.temp, TMPDIR=self.temp)
+                        TAGPUP_REAL_CHECKOUT=WORKSPACE_DIR, TEMP=self.temp, TMP=self.temp, TMPDIR=self.temp,
+                        TAGPUP_RESOURCES=self.resources)
 
     def start_run(self, *argv):
         return processes.start([sys.executable, "-c", RUN, TOOLS, self.root, "--no-retry", *argv], env=self.env,
@@ -327,13 +329,13 @@ class TheRunIsKilledMidFile(unittest.TestCase):
                            what="the file, its child and its reaper ended with the run")
         left = sorted(os.listdir(checkout.temp))
         for prefix in ("tagpup_home_", "tagpup_run_tests_", "tagpup_corpus_", "tagpup_exiftool_counts_",
-                       "tagpup_homes_%d-" % test_process, "tagpup_homes_%d-" % runner):
+                       "tagpup_gpu_test_", "tagpup_homes_%d-" % test_process, "tagpup_homes_%d-" % runner):
             self.assertEqual(1, len([name for name in left if name.startswith(prefix)]), (prefix, left))
 
         following = checkout.start_run("test_fictional_takes_its_time")
         output = following.communicate(timeout=180)[0]
         self.assertEqual(0, following.returncode, output)
-        self.assertIn("Deleted 4 temporary home(s) and file(s) left by test processes ended before their reaper", output)
+        self.assertIn("Deleted 5 temporary home(s) and file(s) left by test processes ended before their reaper", output)
         self.assertEqual([], [name for name in left if os.path.exists(os.path.join(checkout.temp, name))],
                          "what the killed run left is gone")
         own = "tagpup_homes_%d-" % int(output.split()[1])
