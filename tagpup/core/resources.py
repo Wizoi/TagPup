@@ -244,7 +244,11 @@ def _churn(snapshot):
 #: "What a ceiling stops"). Every other is OTHER, recorded and never ended: a repo-run server, which the launcher started
 #: and left, lives for days with no parent, and so does a CLI index from a console since closed.
 SHELL_IMAGES = frozenset({"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "sleep.exe"})
-SHELL, OTHER = "shell", "other"
+SHELL, OTHER, BOUNDED = "shell", "other", "bounded"
+
+#: What a tree of a SHELL may hold besides shells: a sleep, a ping and the console host, the loops' own waiting. A tree holding more (a
+#: python: an index a dead session's background shell runs) is OTHER, because ending the shell ends it too.
+SHELL_TREE_IMAGES = SHELL_IMAGES | {"ping.exe", "conhost.exe"}
 
 #: Which folder an orphan's command line named: the checkout, a worktree of it, or a Claude scratch folder of either.
 CHECKOUT, WORKTREE, SCRATCH = "checkout", "worktree", "scratch"
@@ -394,11 +398,30 @@ def _parent_ended(began, parent, table):
 
 def _orphan(pid, began, under, table, kept):
     image = table[pid][1]
-    kind = SHELL if image.lower() in SHELL_IMAGES else OTHER
+    kind, because = _class(pid, table)
     what = os.path.splitext(image)[0].lower()
     seconds = max(0, round(time.time() - (began - _EPOCH_AS_FILETIME) / 1e7))
     why = next((kept[one] for one in tree_of(pid, table) if one in kept), None)
     age = "%d min" % (seconds // 60) if seconds < 7200 else "%d h" % (seconds // 3600)
     return {"tree": {"pid": pid, "what": what, "started": began}, "class": kind, "under": under, "seconds": seconds,
-            "kept": why, "said": "An orphan %s (%s) under the %s, %s old: its parent ended%s." % (
-                "shell" if kind == SHELL else "process", what, under, age, "; kept, %s" % why if why else "")}
+            "kept": why, "said": "An orphan %s (%s) under the %s, %s old: its parent ended%s%s." % (
+                "shell" if kind == SHELL else "process", what, under, age, "; kept, %s" % why if why else "",
+                "; %s" % because if because else "")}
+
+
+def _class(pid, table):
+    """(SHELL, OTHER or BOUNDED, why not a shell or None) of an orphan. SHELL only when it is a shell or a sleep and every
+    process under it is a shell, a sleep, a ping or a console host: a tree holding a python is an index or a server, never ended with a
+    loop. BOUNDED: a `timeout` is its root, its parent or its sibling (MSYS `timeout` forks and its stub ends, so the
+    shell it runs is an orphan of a gone parent while its deadline lives): the loop ends by itself."""
+    image = table[pid][1].lower()
+    parent = table[pid][0]
+    if image == "timeout.exe" or any(
+            one_image.lower() == "timeout.exe" and (one == parent or one_parent == parent)
+            for one, (one_parent, one_image) in table.items() if one != pid):
+        return BOUNDED, "it carries a deadline (timeout) and ends by itself"
+    if image not in SHELL_IMAGES:
+        return OTHER, None
+    if any(table[one][1].lower() not in SHELL_TREE_IMAGES for one in tree_of(pid, table) if one in table):
+        return OTHER, "a program other than a shell runs under it"
+    return SHELL, None

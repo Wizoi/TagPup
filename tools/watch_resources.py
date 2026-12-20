@@ -82,15 +82,16 @@ def sweep(checkout=ROOT, say=print):
         writer.write(resource_records.SAMPLE, children=None, said=found["failed"])
         say(found["failed"])
         return 1
-    for orphan in found["orphans"]:
+    kept_ones = [orphan for orphan in found["orphans"] if orphan["kept"]]
+    named = [orphan for orphan in found["orphans"] if not orphan["kept"]]
+    for orphan in named:   # a kept one (the live server) is counted, not written each sweep
         writer.write(resource_records.CHILD, **orphan)
     cut = "More than %d orphans: the oldest %d are named." % ((resources.ORPHANS_AT_MOST,) * 2) if found["cut"] else None
     said = " ".join(sentence for sentence in [found["said"], *unread, cut] if sentence) or None
-    shells = sum(1 for orphan in found["orphans"] if orphan["class"] == resources.SHELL)
-    writer.write(resource_records.SAMPLE, children=len(found["orphans"]), said=said)
-    say("%d orphan(s) under %d folder(s): %d shell, %d other, %d kept." % (
-        len(found["orphans"]), found["folders"], shells, len(found["orphans"]) - shells,
-        sum(1 for orphan in found["orphans"] if orphan["kept"])))
+    shells = sum(1 for orphan in named if orphan["class"] == resources.SHELL)
+    writer.write(resource_records.SAMPLE, children=len(named), kept=len(kept_ones), said=said)
+    say("%d orphan(s) under %d folder(s): %d shell, %d other or bounded, %d kept." % (
+        len(found["orphans"]), found["folders"], shells, len(named) - shells, len(kept_ones)))
     for orphan in found["orphans"]:
         say("  %(pid)8d  " % orphan["tree"] + orphan["said"])
     if said:
@@ -122,12 +123,22 @@ def _image(table, pid):
     return os.path.splitext(table.get(pid, (None, ""))[1])[0].lower() or None
 
 
+def _measurer(table):
+    """This process and every one under it, with the venv's python.exe launcher above it (the same program, and it names
+    the checkout too): the watcher is not one of the processes it measures."""
+    top = os.getpid()
+    while table and _image(table, table.get(top, (None, ""))[0]) == "python":
+        top = table[top][0]
+    return set(resources.tree_of(top, table)) if table else {os.getpid()}
+
+
 def sample(looked_for, server, late=0):
     """One sample as a JSON-able dict (the record's shape, docs/plans/resource-health.md)."""
     table = resources.process_table() or {}
     lines = processes.command_lines(python_only=True) or {}
     ours = [pid for pid, line in lines.items() if resources.named(line, looked_for)]
-    ours = sorted({one for pid in ours for one in resources.tree_of(pid, table)} if table else ours)
+    ours = {one for pid in ours for one in resources.tree_of(pid, table)} if table else set(ours)
+    ours = sorted(ours - _measurer(table))   # not the measurer
     looked = resources.sockets()
     tagpup = resources.snapshot(ours, looked=looked)
     del tagpup["children"]   # the TagPup processes are not one tree
@@ -158,6 +169,7 @@ def watch(seconds, server=False, out=None, taken=None, say=print):
     looked_for = looked_for + [(launcher.default_installed(), INSTALLED)]
     if said:
         say(said)
+    say("The watcher's own process and its children are not counted among the TagPup processes.")
     taken = [] if taken is None else taken
     handle = open(out, "x", encoding="utf-8") if out else None
     try:

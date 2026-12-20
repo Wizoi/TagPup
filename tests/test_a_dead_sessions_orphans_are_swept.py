@@ -76,14 +76,13 @@ class ASessionDiesLeavingALoopAndTheLauncherLeavesAServer(unittest.TestCase):
         self.assertEqual(0, watch_resources.sweep(self.checkout, say=said.append))
         records = resource_records.read()["records"]
         children = {record["tree"]["pid"]: record for record in records if record["kind"] == resource_records.CHILD}
-        self.assertEqual({self.started["server"], self.started["shell"]}, set(children), said)
-        shell, server = children[self.started["shell"]], children[self.started["server"]]
+        self.assertEqual({self.started["shell"]}, set(children), "the live server is counted, not written: " + str(said))
+        shell = children[self.started["shell"]]
         self.assertEqual((resources.SHELL, "cmd", None, resources.CHECKOUT),
                          (shell["class"], shell["tree"]["what"], shell["kept"], shell["under"]))
-        self.assertEqual((resources.OTHER, "a server of the registry", resources.DEV),
-                         (server["class"], server["kept"], server["layer"]))
         swept = [record for record in records if record["kind"] == resource_records.SAMPLE]
-        self.assertEqual(2, swept[0]["children"])
+        self.assertEqual((1, 1), (swept[0]["children"], swept[0]["kept"]), "the server kept, said in the printed lines")
+        self.assertTrue(any("a server of the registry" in line for line in said), said)
         self.assertIn("The worktrees could not be listed", swept[0]["said"], "not a git checkout: said, and looked under")
         self.assertNotIn(self.checkout.lower().replace("\\", "/"), json.dumps(records).lower().replace("\\\\", "/"),
                          "no folder in a record")
@@ -127,6 +126,31 @@ class HowTheSweepFails(unittest.TestCase):
             found["orphans"][0]["class"], found["orphans"][0]["tree"]["what"], found["orphans"][0]["under"]))
         self.assertGreaterEqual(found["orphans"][0]["seconds"], 7200)
         self.assertIn("only the checkout was looked for", found["said"])
+
+    def test_a_background_index_under_a_dead_shell_is_not_a_shell_to_end(self):
+        table = {10: (99, "cmd.exe"), 11: (10, "python.exe"), 12: (11, "python.exe"), 20: (99, "bash.exe"),
+                 21: (20, "sleep.exe")}
+        lines = {10: "cmd /c cd C:/work/Harbour && python tagpup_cli.py index", 20: "bash -c 'cd C:/work/Harbour; sleep 9'"}
+        started = {10: filetime(7200), 11: filetime(7200), 12: filetime(7200), 20: filetime(60), 21: filetime(60)}
+        found = self.sweep(table, lines, started)
+        self.assertEqual({10: resources.OTHER, 20: resources.SHELL},
+                         {orphan["tree"]["pid"]: orphan["class"] for orphan in found["orphans"]})
+        self.assertIn("a program other than a shell", found["orphans"][0]["said"])
+
+    def test_a_loop_bounded_by_timeout_is_bounded_never_a_shell_to_end(self):
+        table = {10: (99, "timeout.exe"), 20: (98, "bash.exe"), 30: (98, "timeout.exe"), 40: (97, "bash.exe")}
+        lines = {10: "timeout 590 bash -c 'cd C:/work/Harbour; sleep 9'", 20: "bash -c 'cd C:/work/Harbour; sleep 9'",
+                 40: "bash -c 'cd C:/work/Harbour; sleep 9'"}
+        started = {10: filetime(300), 20: filetime(300), 30: filetime(300), 40: filetime(300)}
+        found = self.sweep(table, lines, started)
+        self.assertEqual({10: resources.BOUNDED, 20: resources.BOUNDED, 40: resources.SHELL},
+                         {orphan["tree"]["pid"]: orphan["class"] for orphan in found["orphans"]},
+                         "20 shares its gone parent with a live timeout (the stub's fork); 40 has none")
+
+    def test_the_watcher_is_not_among_the_processes_it_measures(self):
+        me = os.getpid()
+        table = {5: (1, "python.exe"), me: (5, "python.exe"), me + 1: (me, "netstat.exe"), 7: (1, "python.exe")}
+        self.assertEqual({5, me, me + 1}, watch_resources._measurer(table))
 
     def test_a_loop_polling_the_projects_scratch_folder_is_found(self):
         scratch = os.path.join(tempfile.gettempdir(), "claude", "C--work-Harbour", "session", "scratchpad")
