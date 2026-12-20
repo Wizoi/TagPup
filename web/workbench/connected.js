@@ -35,7 +35,7 @@ import { state } from './state.js';
 /** The services, by their name in the routes (connected_accounts.SERVICES, held alike by tests/test_connecting_accounts.py). */
 export const SERVICES = Object.freeze([
     { id: 'google', title: 'Google Photos', at: 'Google', setIn: { hash: '#users', where: 'Users, Sign-in settings' } },
-    { id: 'microsoft', title: 'OneDrive', at: 'Microsoft' },
+    { id: 'microsoft', title: 'OneDrive', at: 'Microsoft', scansFolder: true },
 ]);
 
 const STATUS = { connected: 'Connected', needs_sign_in: 'Needs signing in again: press Sign in again' };
@@ -130,6 +130,19 @@ function whoseOf(account) {
     return account.for_person_id === account.owner_person_id ? 'The admin\'s own' : 'A family member\'s account';
 }
 
+/**
+ * The one folder a OneDrive connection scans for every gathering (DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN
+ * ACCOUNT AND A FOLDER"): `folder` null until chosen on a gathering's step 2, "" its Camera Roll, else the folder by
+ * the name the chooser showed. Another folder is the account connected again.
+ */
+function folderLine(account) {
+    const said = account.folder === null || account.folder === undefined
+        ? 'Folder not chosen yet: choose it on a gathering\'s Select step'
+        : `Scans ${account.folder ? account.folder_name : 'Camera Roll'}`;
+    return buildElement('div', { className: 'connected-folder settings-info', text: said,
+        title: 'Chosen once for this connection; for another folder, add the account again' });
+}
+
 function accountRow(account, service, canReturn) {
     const named = account.account_name || 'An account with no name given';
     return buildElement('li', { className: 'connected-account', data: { account: account.id } }, [
@@ -139,6 +152,7 @@ function accountRow(account, service, canReturn) {
             `Connected ${day(account.created_at)}`,
             account.last_used_at ? `last used ${day(account.last_used_at)}` : 'not used yet',
         ].join(', ') }),
+        service.scansFolder ? folderLine(account) : null,
         buildElement('div', { className: `connected-state connected-${account.status}`,
             text: STATUS[account.status] || account.status }),
         buildElement('div', { className: 'settings-buttons' }, [

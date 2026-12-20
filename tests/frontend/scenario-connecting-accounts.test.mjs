@@ -6,7 +6,7 @@
  * added, one removed; one signed in again; a callback with an error, and a sign-in back after the connection was
  * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS up
  * front and offers no sign-in; rapid clicks send one request; a family member's account is added under their typed
- * name and listed as theirs; a stale reply is dropped, and Settings left mid-write waits the write out; at this PC Google's
+ * name and listed as theirs; each OneDrive account names the one folder it scans; a stale reply is dropped, and Settings left mid-write waits the write out; at this PC Google's
  * client is said with a link to Users' Sign-in settings, and Microsoft's, not set, says so and takes one; elsewhere
  * the clients are said to be set from this PC. Fictional names only.
  */
@@ -153,6 +153,22 @@ describe("the owner adds two Google accounts, then removes one", () => {
     const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=microsoft#settings`);
     assert.equal(back.document.querySelector('.connected-account[data-account="13"] .connected-whose').textContent, " Plover Dunn's account");
     assert.equal(back.document.querySelector('.connected-account[data-account="14"] .connected-whose').textContent, " The admin's own");
+  });
+
+  test("each OneDrive account names the one folder it scans; a Google account names none", async (t) => {
+    const held = [account(31, "microsoft", "plover.dunn@example.net", { folder: "", folder_name: "" }),
+                  account(32, "microsoft", "plover.dunn@example.net", { folder: "ref-7", folder_name: "Lake trip scans" }),
+                  account(33, "microsoft", "wren.holloway@example.com", { folder: null, folder_name: "" }),
+                  account(34, "google", "wren.holloway@example.com", { folder: "", folder_name: "" })];
+    const ctx = await connectedPage(t, connectedServer(held));
+    const folderOf = (id) => {
+      const line = ctx.document.querySelector(`.connected-account[data-account="${id}"] .connected-folder`);
+      return line ? line.textContent : null;
+    };
+    assert.equal(folderOf(31), "Scans Camera Roll");
+    assert.equal(folderOf(32), "Scans Lake trip scans");
+    assert.equal(folderOf(33), "Folder not chosen yet: choose it on a gathering's Select step");
+    assert.equal(folderOf(34), null, "a Google connection scans no folder");
   });
 
   test("No at the question removes nothing; a OneDrive removed says the service could not revoke it", async (t) => {

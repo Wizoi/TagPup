@@ -6,7 +6,7 @@
  * or while its photos come in, start nothing new. A connection just signed in waits for its folder, chosen once: Use
  * Camera Roll, or Choose another folder... and Use this folder, or Remove this connection (the account connected again
  * for the folder its first connection scans, refused). The same account connected again for another folder is a
- * second card. A gathering whose source scanned a folder its connection no longer scans (the owner's gathering 4) shows
+ * second card, each card's name then carrying its folder. A gathering whose source scanned a folder its connection no longer scans (the owner's gathering 4) shows
  * that past result under the card with no verb of its own; a source whose connection was removed in Settings keeps a card
  * of its own with its result and no verb, as a Google account's does (V67). Back from a connection's sign-in, the callback's sentence is
  * said on the Select step once and taken out of the address. The server's own replies are the fixtures
@@ -193,7 +193,9 @@ describe("a OneDrive source is an account and a folder", () => {
     const ctx = await open(t, { held: gathering(3), accounts: [ROLL, SHARED] });
     const cards = ctx.cards();
     assert.equal(cards.length, 2, "a card per connection");
-    assert.deepEqual(cards.map((card) => card.getAttribute("aria-label")), Array(2).fill("OneDrive: wren@example.org (Wren Ashby)"));
+    assert.deepEqual(cards.map((card) => card.getAttribute("aria-label")),
+                     ["OneDrive: wren@example.org (Wren Ashby) (Camera Roll)", "OneDrive: wren@example.org (Wren Ashby) (/Shared regatta)"],
+                     "one account's two cards each name their folder");
     assert.deepEqual(cards.map(ctx.line), ["Camera Roll", "/Shared regatta"]);
     assert.deepEqual(cards.map(ctx.buttons), [["Bring in new photos"], ["Bring in new photos", "Connect a OneDrive account"]]);
     click(ctx.window, ctx.button(cards[1], "Bring in new photos"));
