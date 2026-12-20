@@ -98,7 +98,8 @@ def gather_dates():
 def gather_one():
     def read():
         gathering_id = _int(request.args.get("id"))
-        return {"gathering": gatherings.one(state.require(), _data(), gathering_id, held=fetch_job.FETCHER.held),
+        return {"gathering": gatherings.one(state.require(), _data(), gathering_id, held=fetch_job.FETCHER.held,
+                                            asker=_asker()),
                 "fetching": fetch_job.FETCHER.fetching(gathering_id)}
     return _answered(read)
 
@@ -111,7 +112,8 @@ def gather_candidates():
         total, found = gatherings.candidates(
             state.require(), _data(), _int(request.args.get("id")), request.args.get("status") or None,
             _int(request.args.get("stack")), None if out not in ("0", "1") else out == "1",
-            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST))
+            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST),
+            asker=_asker())
         return {"candidates": found, "total": total, "offset": offset}
     return _answered(read)
 
@@ -269,7 +271,7 @@ def gather_suggestions():
 def gather_onedrive_folders():
     """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
     a path ("" the drive's root)."""
-    return _answered(lambda: onedrive.folders(_data(), _int(request.args.get("account")),
+    return _answered(lambda: onedrive.folders(_data(), _asker(), _int(request.args.get("account")),
                                               request.args.get("folder", "")))
 
 
@@ -279,7 +281,8 @@ def gather_onedrive_choose():
     (onedrive.choose): `folder` a reference ("" its Camera Roll), never a path."""
     def chosen():
         body = _body()
-        result = onedrive.choose(_data(), _int(body.get("account")), body.get("folder"), body.get("folder_name", ""))
+        result = onedrive.choose(_data(), _asker(), _int(body.get("account")), body.get("folder"),
+                                 body.get("folder_name", ""))
         if result.refused:
             raise Refused(result.refused)
         return {"changed": result.changed, "account": result.details["account"]}
@@ -292,7 +295,8 @@ def gather_source_add():
         body = _body()
         source = body.get("source")
         return {"source": gatherings.add_source(state.require(), _data(), _int(body.get("id")), source,
-                                                account_id=_int(body.get("account"), 0), where=body.get("session"))}
+                                                account_id=_int(body.get("account"), 0), where=body.get("session"),
+                                                asker=_asker())}
     return _answered(added)
 
 
@@ -304,7 +308,7 @@ def gather_google_session():
     def made():
         body = _body()
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
-                                         _int(body.get("account"), 0))
+                                         _int(body.get("account"), 0), _asker())
     return _answered(made)
 
 
@@ -322,13 +326,13 @@ def gather_fetch_again():
     """The one source the body names fetched on the job's thread (its own press: no other source begun); a done one is
     not queued (gatherings.added_source), the gathering's candidates never checked settled instead, as a fetch checks
     them first, unless the body says `again` (the owner's own press, never the page's asking): a done OneDrive source
-    is then started over and fetched."""
+    is then started over and fetched. A source of a connection not the asker's is refused before the job is asked."""
     def again():
         library, body = state.require(), _body()
         gathering_id = _int(body.get("id"))
         keyed, to_fetch = gatherings.added_source(library, _data(), gathering_id, body.get("source"),
                                                   _int(body.get("account"), 0), body.get("folder", ""),
-                                                  again=body.get("again") is True)
+                                                  again=body.get("again") is True, asker=_asker())
         if to_fetch:
             fetch_job.FETCHER.ask(library, _data(), gathering_id, keyed)
         elif gathering_id in gather_fetch.left_unsettled(_data(), library):

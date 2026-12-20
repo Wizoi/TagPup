@@ -161,6 +161,11 @@ def _about_a_person(person_id, work, reply=None):
     return jsonify({"success": True, "changed": result.changed, **(reply(result) if reply else {})})
 
 
+def _connections_removed(result):
+    """How many connected accounts a lowering or a turning off removed (accounts._connections_ended)."""
+    return {"connections_removed": result.details.get("connections_removed", 0)}
+
+
 @routes.post("/api/accounts/invite")
 def invite():
     """A new invite for {"person_id"}: the link given this once; their earlier link, password and sessions end (a
@@ -192,11 +197,12 @@ def may_share():
 @routes.post("/api/accounts/admin")
 def admin():
     """{"person_id", "admin": bool}: the person made an admin or no longer one, every session of theirs ended
-    (accounts.set_admin); refused for the last admin who can sign in and for one asking to join. The admin's at the
-    private address (auth.NEEDS; capped at the public door) and this PC's."""
+    (accounts.set_admin), and one lowered loses their connected accounts (`connections_removed`, how many); refused
+    for the last admin who can sign in and for one asking to join. The admin's at the private address (auth.NEEDS;
+    capped at the public door) and this PC's."""
     body = _body()
     return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_admin(
-        path, person_id, body.get("admin"), by, address))
+        path, person_id, body.get("admin"), by, address), _connections_removed)
 
 
 @routes.post("/api/accounts/email")
@@ -278,9 +284,10 @@ def remove_request():
 
 @routes.post("/api/accounts/disable")
 def disable():
-    """{"person_id"}: they may no longer sign in, their sessions ended. The last admin who can sign in is refused."""
+    """{"person_id"}: they may no longer sign in, their sessions ended, their connected accounts removed
+    (`connections_removed`, how many). The last admin who can sign in is refused."""
     body = _body()
-    return _about_a_person(body.get("person_id"), accounts.disable)
+    return _about_a_person(body.get("person_id"), accounts.disable, _connections_removed)
 
 
 @routes.post("/api/accounts/sign-out-everywhere")

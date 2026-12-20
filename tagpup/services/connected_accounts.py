@@ -7,7 +7,11 @@ comes back with a code, exchanged here with the service's client (tagpup.service
 this PC, the one Google's sign-in uses too) for an access token and a refresh token. Who the account is comes from the
 service itself, asked with that token (Google's userinfo, Microsoft Graph's /me): its stable id (`service_account_id`)
 and the address it shows. Each connection records its admin (`owner_person_id`) and whose account it is: a person of
-the accounts file picked, or a typed name for one who has none; the admin's own when neither is given. An admin holds
+the accounts file picked, or a typed name for one who has none; the admin's own when neither is given. A connection
+is its admin's own (#5402; DECISIONS 2026-12-19): each look at one names the admin asking (`listed`, `connection`,
+`begin` signing one in again, `choose_folder`, `remove`), and another admin's answers exactly as one not there; a
+gathering's source names whose its connection is (`whose`) and never another admin's account. An admin lowered or
+turned off loses theirs (`remove_every`, from tagpup.services.accounts once its write commits). An admin holds
 several of one service; the same account connected again by the same admin is that connection signed in again, but a
 OneDrive one's: a connection scans one folder of its account, chosen once after signing in (`choose_folder`; its Camera
 Roll first offered), so the account connected again is a new connection for another folder (DECISIONS 2026-12-19), and
@@ -38,6 +42,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+from typing import NamedTuple, Optional
 
 from tagpup.core import dpapi
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
@@ -218,8 +223,8 @@ def begin(data_folder, owner_person_id, service, redirect_uri_of, for_person_id=
         return result
     hint = None
     if account_id is not None:
-        row = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id))
-        if row is None or row["status"] == gather.REMOVED:
+        row = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id, owner_person_id))
+        if row is None or row["status"] == gather.REMOVED:   # another admin's too: the same answer
             result.refuse(NO_SUCH)
             return result
         service, for_person_id, for_name, hint = row["service"], None, None, row["account_name"]
@@ -345,7 +350,7 @@ def _keep(conn, ceremony, service, account, sealed):
     """The connection written in one transaction: (SAID code, the connection's id, or None when nothing was kept)."""
     found, shown = account
     if ceremony["account_id"] is not None:
-        row = store.one(conn, ceremony["account_id"])
+        row = store.one(conn, ceremony["account_id"], ceremony["owner"])
         if row is None or row["status"] == gather.REMOVED:
             return "gone", None
         if row["service_account_id"] != found:
@@ -363,17 +368,18 @@ def _keep(conn, ceremony, service, account, sealed):
 
 # --- what a page and a source read ---
 
-def listed(data_folder):
-    """Every connection not removed, as dicts of gather.ACCOUNT_COLUMNS (never the token); [] when the gather file is
-    not there yet. Unavailable when it cannot be read."""
-    return gather.read(_gather_file(data_folder), store.listed, nothing=[])
-
-
-def connection(data_folder, account_id, service):
-    """The connection `account_id` as `listed` shows it, for a source of `service` to read through: Refused with a
-    sentence when it is not there, is removed, or is another service's. Unavailable when the gather file cannot be
+def listed(data_folder, asker):
+    """The connections of the admin `asker` not removed, as dicts of gather.ACCOUNT_COLUMNS (never the token): another
+    admin's are not listed; [] for no asker, and when the gather file is not there yet. Unavailable when it cannot be
     read."""
-    shown = next((row for row in listed(data_folder) if row["id"] == account_id), None)
+    return gather.read(_gather_file(data_folder), lambda cursor: store.listed(cursor, asker), nothing=[])
+
+
+def connection(data_folder, asker, account_id, service):
+    """The connection `account_id` of the admin `asker` as `listed` shows it, for a source of `service` to read
+    through: Refused with a sentence when it is not there, is removed, is another admin's (NOT_CONNECTED, the same
+    answer) or is another service's. Unavailable when the gather file cannot be read."""
+    shown = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id, asker))
     if shown is None or shown["status"] == gather.REMOVED:
         raise Refused(NOT_CONNECTED)
     if shown["service"] != service:
@@ -381,11 +387,74 @@ def connection(data_folder, account_id, service):
     return shown
 
 
-def choose_folder(data_folder, account_id, folder, folder_name):
-    """The one folder the OneDrive connection `account_id` scans for every gathering, chosen once (`folder`: "" its
+#: Whose the connection a gathering's source reads through is, to the admin asking (`whose`): theirs, another admin's
+#: (its account's address never named to them), or removed (or never there).
+YOURS, ANOTHER, GONE = "yours", "another", "removed"
+#: How a source of a connection not the asking admin's, and its sender, are named to them: its service and the admin who
+#: connected it, as Users names them (owner, 2026-12-20: admins know each other; only the address stays hidden).
+BY_ANOTHER = "%s account, connected by %s"
+#: What such a source says in place of a sentence naming its account's address (one to sign in again: NEEDS_SIGN_IN).
+SIGN_IN_BY_ANOTHER = "Needs signing in again by %s."
+#: The connecting admin, when their name cannot be read (the accounts file unavailable, or the person gone).
+SOME_ADMIN = "another admin"
+
+
+class Whose(NamedTuple):
+    """A connection as one admin may be told of it (`whose`): `connection` YOURS, ANOTHER or GONE; `folder`, the folder
+    it scans (None removed); `yours`, whether it is the asking admin's (removed or not); `by`, the display name of the
+    admin who connected it; `account_name`, kept only to hide it (`said_to`), never sent."""
+    connection: str
+    folder: Optional[str]
+    yours: bool
+    by: str
+    account_name: Optional[str]
+
+
+#: A connection not in the gather file: removed, nobody's.
+NONE = Whose(GONE, None, False, SOME_ADMIN, None)
+
+
+def admins_named(data_folder):
+    """{person id: display name} of everyone in the accounts file, as Users shows them, for `whose`; {} when it cannot
+    be read (each connecting admin is then SOME_ADMIN)."""
+    try:
+        return {person["id"]: person["display_name"] for person in accounts.people(accounts.file_in(data_folder))}
+    except Unavailable as e:
+        logger.warning("The admins' names are not read: %s", e)
+        return {}
+
+
+def whose(cursor, asker, names):
+    """{connection id: Whose} of every connection, to the admin `asker`, read with `cursor`, the caller's own read of the
+    gather file (tagpup.services.gatherings), each admin named from `names` (admins_named). A connection not in it is
+    NONE."""
+    return {account_id: Whose(GONE if status == gather.REMOVED else YOURS if owner == asker else ANOTHER,
+                              None if status == gather.REMOVED else folder, owner == asker,
+                              names.get(owner) or SOME_ADMIN, account_name)
+            for account_id, owner, status, folder, account_name in store.whose(cursor)}
+
+
+def named(known, account_id, service, name):
+    """The name a source of the connection `account_id` of `service`, or its sender, is shown by to the admin `known`
+    (whose's) was read for: `name` for their own connection; for another admin's, removed or not, its service and that
+    admin (BY_ANOTHER), never its address: an admin sees only the accounts they set up (#5402)."""
+    held = known.get(account_id, NONE)
+    return name if held.yours else BY_ANOTHER % (LABELS[service], held.by)
+
+
+def said_to(known, account_id, said):
+    """A source's sentence as the admin `known` was read for may read it: one naming another admin's account (a sign-in
+    it needs: NEEDS_SIGN_IN) is SIGN_IN_BY_ANOTHER, naming that admin; any other as it is."""
+    held = known.get(account_id, NONE)
+    named_there = said and not held.yours and held.account_name and held.account_name in said
+    return SIGN_IN_BY_ANOTHER % held.by if named_there else said
+
+
+def choose_folder(data_folder, asker, account_id, folder, folder_name):
+    """The one folder the admin `asker`'s OneDrive connection `account_id` scans for every gathering, chosen once (`folder`: "" its
     Camera Roll, else a reference the source checked: tagpup.services.sources.onedrive.choose, the one caller), with its
     name as the chooser showed it. Result: changed 1 and details["account"], the connection as `listed` shows it.
-    Refused with a sentence, nothing changed, for a connection not there or not Microsoft's, one whose folder is chosen
+    Refused with a sentence, nothing changed, for a connection not there, another admin's or not Microsoft's, one whose folder is chosen
     already (two presses at once: the second), a name too long, or the account connected for that folder already.
     Unavailable when the gather file cannot be written."""
     result = Result(attempted=1)
@@ -394,7 +463,7 @@ def choose_folder(data_folder, account_id, folder, folder_name):
         return result
 
     def work(conn):
-        row = store.one(conn, account_id)
+        row = store.one(conn, account_id, asker)
         if row is None or row["status"] == gather.REMOVED:
             return NO_SUCH
         if row["service"] not in FOLDERED:
@@ -409,7 +478,7 @@ def choose_folder(data_folder, account_id, folder, folder_name):
         result.refuse(refused)
         return result
     result.changed = 1
-    result.details["account"] = connection(data_folder, account_id, MICROSOFT)
+    result.details["account"] = connection(data_folder, asker, account_id, MICROSOFT)
     return result
 
 
@@ -427,21 +496,20 @@ def access_token(data_folder, account_id, refused=None):
     the gather file cannot be read."""
     path = _gather_file(data_folder)
     with _lock_of(account_id):
-        row = gather.read(path, lambda cursor: (store.one(cursor, account_id), store.token_of(cursor, account_id)))
-        shown, kept = row if row is not None else (None, None)
-        if shown is None or shown["status"] == gather.REMOVED:
+        kept = gather.read(path, lambda cursor: store.token_of(cursor, account_id))
+        if kept is None or kept[1] == gather.REMOVED:
             raise NotFound("connection %s" % account_id)
-        service = shown["service"]
-        if shown["status"] == gather.NEEDS_SIGN_IN:
-            raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], shown["account_name"]))
-        held = _opened(kept[2])
+        service, status, account_name, sealed = kept
+        if status == gather.NEEDS_SIGN_IN:
+            raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
+        held = _opened(sealed)
         if held is None or not held.get("access_token"):
-            return _needs_sign_in(path, account_id, service, shown["account_name"], "its token cannot be opened here")
+            return _needs_sign_in(path, account_id, service, account_name, "its token cannot be opened here")
         if held["access_token"] != refused and float(held.get("expires_at") or 0) - EARLY > time.time():
             if not gather.write(path, lambda conn: store.used(conn, account_id, _now())):
                 raise NotFound("connection %s" % account_id)
             return held["access_token"]
-        return _refreshed(data_folder, path, account_id, service, shown["account_name"], held)
+        return _refreshed(data_folder, path, account_id, service, account_name, held)
 
 
 def _refreshed(data_folder, path, account_id, service, account_name, held):
@@ -498,18 +566,20 @@ def refused_by_service(data_folder, account_id):
 
 # --- removing ---
 
-def remove(data_folder, account_id):
-    """The connection `account_id` removed: its token revoked at the service where it offers revocation (Google), then
-    marked removed and its token dropped. Result: changed 1, or 0 for one removed already or not there; refused with a
-    sentence, nothing changed, when the service does not answer the revocation; details["revoked"] whether it was
-    revoked there, and details["said"], a sentence when it could not be (Microsoft). Unavailable when the gather file
-    cannot be read."""
+def remove(data_folder, asker, account_id, away_removes=False):
+    """The admin `asker`'s connection `account_id` removed: its token revoked at the service where it offers revocation
+    (Google), then marked removed and its token dropped. Result: changed 1, or 0 for one removed already, not there or
+    another admin's (the same answer; nothing asked of the service); refused with a sentence, nothing changed, when the
+    service does not answer the revocation, unless `away_removes` (remove_every): then removed all the same, not
+    revoked; details["revoked"] whether it was revoked there, and details["said"], a sentence when it could not be
+    (Microsoft). Unavailable when the gather file cannot be read."""
     result = Result(attempted=1)
     path = _gather_file(data_folder)
-    row = gather.read(path, lambda cursor: store.token_of(cursor, account_id))
+    row = gather.read(path, lambda cursor: None if store.one(cursor, account_id, asker) is None
+                      else store.token_of(cursor, account_id))
     if row is None or row[1] == gather.REMOVED:
         return result
-    service, _status, kept = row
+    service, _status, _name, kept = row
     held = _opened(kept) if kept is not None else None
     revoke = ENDPOINTS[service]["revoke"]
     result.details["revoked"] = False
@@ -520,8 +590,10 @@ def remove(data_folder, account_id):
             status, answer = _ask(revoke, form={"token": held.get("refresh_token") or held["access_token"]})
         except Unavailable as e:
             logger.warning("%s did not answer the revocation: %s", LABELS[service], e)
-            result.refuse(AWAY % LABELS[service])
-            return result
+            if not away_removes:
+                result.refuse(AWAY % LABELS[service])
+                return result
+            status, answer = None, {}
         # 400 invalid_token: revoked or expired there already, which is what was asked.
         result.details["revoked"] = status == 200 or answer.get("error") == "invalid_token"
     if not result.details["revoked"] and "said" not in result.details:
@@ -530,4 +602,21 @@ def remove(data_folder, account_id):
     if result.changed:
         logger.info("A %s connection (%d) was removed; revoked there: %s.", LABELS[service], account_id,
                     result.details["revoked"])
+    return result
+
+
+def remove_every(data_folder, person_id):
+    """Every connection of the person `person_id` removed through `remove`, its revocation asked as there but its token
+    dropped whatever the service answers, or if it does not answer: an admin lowered or turned off (owner, 2026-12-20),
+    asked by tagpup.services.accounts once that write has committed. Result: attempted and changed, how many;
+    details["not_revoked"]: the ids of those removed whose service revokes (Google) but did not confirm it. Unavailable
+    when the gather file cannot be read or written (those removed before it stay removed)."""
+    result, not_revoked = Result(), []
+    for row in listed(data_folder, person_id):
+        one = remove(data_folder, person_id, row["id"], away_removes=True)
+        result.attempted += 1
+        result.changed += one.changed
+        if one.changed and ENDPOINTS[row["service"]]["revoke"] is not None and not one.details["revoked"]:
+            not_revoked.append(row["id"])
+    result.details["not_revoked"] = not_revoked
     return result

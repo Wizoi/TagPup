@@ -1,6 +1,7 @@
 {
  "google_held_ended": {
   "account_id": 2,
+  "connection": "yours",
   "failed": 0,
   "fetched": 1,
   "folder": null,
@@ -26,6 +27,7 @@
  },
  "google_held_open": {
   "account_id": 2,
+  "connection": "yours",
   "failed": 0,
   "fetched": 1,
   "folder": null,
@@ -51,6 +53,7 @@
  },
  "onedrive_held_open": {
   "account_id": 1,
+  "connection": "yours",
   "failed": 0,
   "fetched": 1,
   "folder": "",

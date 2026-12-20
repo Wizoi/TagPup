@@ -289,6 +289,7 @@
   ],
   "source": [
    "account_id",
+   "connection",
    "failed",
    "fetched",
    "folder",

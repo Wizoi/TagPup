@@ -122,6 +122,11 @@ def file_in(data_folder):
     return os.path.join(data_folder, FOLDER, FILE)
 
 
+def home_of(path):
+    """The data folder of the home whose accounts file is `path` (file_in's inverse)."""
+    return os.path.dirname(os.path.dirname(path))
+
+
 def _version(conn):
     return conn.execute("PRAGMA user_version").fetchone()[0]
 

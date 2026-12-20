@@ -484,29 +484,38 @@ def save(library, data_folder, gathering_id, fields, folder=None, indexing=None,
                                          indexing=indexing, candidates=candidates)
 
 
-def one(library, data_folder, gathering_id, held):
+def one(library, data_folder, gathering_id, held, asker):
     """The shown dict of the gathering with its `contributors`, its `guest_link` while its drop link is open
     ({"files": the files its guests sent}, else None: what a Finish closes) and `added` sources, those in `held(gathering_id)` (the
     keys of the sources whose fetch runs or waits: tagpup.jobs.gather_fetch.Fetcher.held, asked before and after the
     read, so a run begun or ended during it is not missed) shown fetching (_source_shown). `held` has no default: a
-    caller that named no runs would show a source under way as stopped, CUT_OFF."""
+    caller that named no runs would show a source under way as stopped, CUT_OFF. Each source says whose its connection
+    is to the admin `asker` (`connection`: connected_accounts.whose, read in this one read), and `past`, a OneDrive
+    source of a folder its connection does not scan. Another admin's account's address is never sent: its sender is
+    named by its service and that admin (_senders), its sentence by connected_accounts.said_to."""
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
-    scans = {row["id"]: row["folder"] for row in connected_accounts.listed(data_folder)}
+    names = connected_accounts.admins_named(data_folder)
     before = held(gathering_id)
 
     def work(conn):
         shown = _shown(library, gather_path, owned(conn, library, gathering_id), conn, to_paths)
         files = gather_drop.open_files(conn, gathering_id)
         shown["guest_link"] = None if files is None else {"files": files}
-        shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
-                                 for row in store.contributors(conn, gathering_id)]
+        whose = connected_accounts.whose(conn, asker, names)
+        senders = _senders(conn, gathering_id, whose)
+        shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row),
+                                      display_name=senders[row[0]]) for row in store.contributors(conn, gathering_id)]
         added = store.sources(conn, gathering_id)
         running = before | held(gathering_id)
-        shown["added"] = [dict(_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
-                                             _held(conn, to_paths, gathering_id, cursor.get("held"))),
-                               past=source == "onedrive" and scans.get(account_id) != place)
-                          for keyed, cursor in added.items() for source, account_id, place in (keyed,)]
+        shown["added"] = []
+        for keyed, cursor in added.items():
+            source, account_id, place = keyed
+            known = whose.get(account_id, connected_accounts.NONE)
+            one_source = _source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
+                                       _held(conn, to_paths, gathering_id, cursor.get("held")))
+            shown["added"].append(dict(one_source, said=connected_accounts.said_to(whose, account_id, one_source["said"]),
+                                       connection=known.connection, past=source == "onedrive" and known.folder != place))
         return shown
     found = gather.read(gather_path, work)
     if found is None:
@@ -552,21 +561,36 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
             "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
 
 
+def _senders(conn, gathering_id, whose):
+    """{contributor id: the name the admin `whose` (connected_accounts.whose) was read for is shown}: a guest's and the
+    admin's own connection's as kept, another admin's connection's by its service and that admin
+    (connected_accounts.named). The one rule of a sender's name in a reply: the gathering's contributors and its queue's
+    `contributor`."""
+    return {contributor_id: connected_accounts.named(whose, account_id, SERVICE_OF[source], name)
+            if source in SERVICE_OF else name
+            for contributor_id, name, _person, source, account_id in store.contributors(conn, gathering_id)}
+
+
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
-               offset=0, limit=200):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
+               offset=0, limit=200, *, asker):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` named
+    as the admin `asker` may see it (_senders)."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
 
+    names = connected_accounts.admins_named(data_folder)
+
     def work(conn):
         owned(conn, library, gathering_id)
-        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
+        return (store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit),
+                _senders(conn, gathering_id, connected_accounts.whose(conn, asker, names)))
     found = gather.read(gather.file_in(data_folder), work)
     if found is None:
         raise NotFound(NO_SUCH)
-    total, rows = found
-    return total, [_candidate_shown(row) for row in rows]
+    (total, rows), senders = found
+    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]))
+                   for each in map(_candidate_shown, rows)]
 
 
 def _candidate_shown(row):
@@ -814,8 +838,8 @@ def _started(conn, gathering_id, keyed, shown, cursor):
     return kept
 
 
-def add_source(library, data_folder, gathering_id, source, account_id=0, where=None):
-    """Add a connection's Picker session (`where`) to the gathering as its google_picker source, or start it over (a
+def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, *, asker):
+    """Add the admin `asker`'s connection's Picker session (`where`) to the gathering as its google_picker source, or start it over (a
     OneDrive source starts on its card's one press instead: added_source). Its sender made; the Source shown, waiting:
     its fetch is its own press's (/api/gather/fetch). Started over while its fetch runs, the run stops at its next item
     and writes nothing over the new start (its STARTED stamp: gather_review.move_source), what it took in kept; the
@@ -828,7 +852,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         raise Refused("Name the Picker session to fetch.")
     if not google_picker.is_session(where):   # it goes into Google's addresses
         raise Refused(NOT_A_SESSION)
-    shown = _connection(data_folder, source, account_id)
+    shown = _connection(data_folder, asker, source, account_id)
 
     replaced = []   # the Picker session this start replaces, ended at Google after the write
 
@@ -845,23 +869,24 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
     return shown
 
 
-def _connection(data_folder, source, account_id):
-    """The shown row of the connection `account_id` a `source` reads through (connected_accounts.connection)."""
-    return connected_accounts.connection(data_folder, account_id, SERVICE_OF[source])
+def _connection(data_folder, asker, source, account_id):
+    """The shown row of the admin `asker`'s connection `account_id` a `source` reads through
+    (connected_accounts.connection: Refused for one not there, or another admin's)."""
+    return connected_accounts.connection(data_folder, asker, account_id, SERVICE_OF[source])
 
 
-def picker_session(library, data_folder, gathering_id, account_id):
-    """A new Google Picker session asked for with the connection `account_id`'s token and added as the gathering's
+def picker_session(library, data_folder, gathering_id, account_id, asker):
+    """A new Google Picker session asked for with the admin `asker`'s connection `account_id`'s token and added as the gathering's
     google_picker source in the same call (add_source: a second press starts that source over with the new session):
     {"session", "picker_uri", "poll_after", "source": the Source as add_source shows it} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
     once the person has picked. Refused (nothing asked of Google) for a gathering finished, a connection not there or
     of the other service; SignInAgain when the connection needs signing in again, or Google refuses its token twice
     (then marked so); Unavailable when Google does not answer. A session made and then not added (the gathering
     finished meanwhile) is deleted at Google, best effort."""
-    _connection(data_folder, "google_picker", account_id)
+    _connection(data_folder, asker, "google_picker", account_id)
     if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
         raise NotFound(NO_SUCH)
-    status, answer = _of_the_connection(data_folder, account_id, lambda: connected_accounts.asked(
+    status, answer = _of_the_connection(data_folder, asker, account_id, lambda: connected_accounts.asked(
         data_folder, account_id, google_picker.open_session, connected_accounts.access_token(data_folder, account_id)))
     if status == 429:
         raise Unavailable("Google asked TagPup to wait")
@@ -876,14 +901,14 @@ def picker_session(library, data_folder, gathering_id, account_id):
         raise Unavailable(NO_SESSION)
     session, picker_uri, poll_after = made
     try:
-        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session)
+        shown = add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session, asker=asker)
     except Exception:   # not added: the session made for it is not left at Google
         end_session(data_folder, account_id, session)
         raise
     return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after, "source": shown}
 
 
-def _of_the_connection(data_folder, account_id, work):
+def _of_the_connection(data_folder, asker, account_id, work):
     """What `work()` answers, asking Google with the connection's token: SignInAgain when Google refused it twice or it
     needs signing in again (marked so), Refused when it gives none otherwise (its client not set here) or is gone."""
     try:
@@ -893,8 +918,8 @@ def _of_the_connection(data_folder, account_id, work):
     except NotFound:
         raise Refused(connected_accounts.NOT_CONNECTED) from None
     except connected_accounts.NotUsable as why:
-        shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
-        if shown is not None and shown["status"] == gather.NEEDS_SIGN_IN:
+        if connected_accounts.connection(data_folder, asker, account_id,
+                                         connected_accounts.GOOGLE)["status"] == gather.NEEDS_SIGN_IN:
             raise SignInAgain(_SIGN_IN_AGAIN) from None
         raise Refused(str(why)) from None
 
@@ -923,25 +948,27 @@ def source_key(source, account_id=0, folder=""):
 NO_SUCH_SOURCE = "That source is not one of this gathering's any more."
 
 
-def added_source(library, data_folder, gathering_id, source, account_id=0, folder="", again=False):
+def added_source(library, data_folder, gathering_id, source, account_id=0, folder="", again=False, *, asker):
     """(The key (source_key) of a source added to the gathering, which a press names (its Fetch), and whether a press
     fetches it now: store.to_fetch, False for a done one). A OneDrive source is its connection's one folder's
     (connected_accounts.choose_folder), whatever `folder` a request names. `again`, the owner's own press (never the
     page's asking): the OneDrive card's one verb, Bring in new photos, adds its source in this one write when the
     gathering has none, or starts a done one over (store.runs_again), its window the gathering's when its run begins;
     a second such press finds it started, not done, and queues behind it: one run. NotFound for a gathering not there or
-    of another library, or a source not added to it; Refused for an ended one pressed `again`, or a OneDrive connection
-    not there, of another service or whose folder is still to choose."""
-    shown = _connection(data_folder, source, account_id) if source == "onedrive" else None
-    if shown is not None and shown["folder"] is None:
+    of another library, or a source not added to it; Refused for an ended one pressed `again`, a connection not the
+    admin `asker`'s (not there, removed, another admin's: the fetch is never asked), of another service, or a OneDrive
+    one whose folder is still to choose."""
+    shown = _connection(data_folder, asker, source, account_id) if source in SERVICE_OF else None
+    scans = shown if source == "onedrive" else None
+    if scans is not None and scans["folder"] is None:
         raise Refused(CHOOSE_FOLDER)
-    keyed = source_key(source, account_id, shown["folder"] if shown is not None else folder)
+    keyed = source_key(source, account_id, scans["folder"] if scans is not None else folder)
 
     def work(conn):
         (open_row if again else owned)(conn, library, gathering_id)
         cursor = store.source(conn, gathering_id, *keyed)
-        if again and cursor is None and shown is not None:   # the card's first press: its folder over the dates
-            _started(conn, gathering_id, keyed, shown, {"folder": keyed[2], "folder_name": shown["folder_name"]})
+        if again and cursor is None and scans is not None:   # the card's first press: its folder over the dates
+            _started(conn, gathering_id, keyed, scans, {"folder": keyed[2], "folder_name": scans["folder_name"]})
             return True
         if again and store.runs_again(source, cursor):
             store.put_source(conn, gathering_id, *keyed[:2], store.from_start(cursor), _now(), keyed[2])

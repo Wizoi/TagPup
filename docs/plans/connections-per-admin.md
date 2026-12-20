@@ -58,7 +58,7 @@ page changes nothing at the providers: no one-way change there.
 
 | Unit | What | Domain | Lines (est.) | After |
 |---|---|---|---|---|
-| C1 | The owner rule in the service and every caller above; `gatherings.one`'s `connection` field; SPEC `/api/connected`, `/api/gather/one`; scenario test I53 | Integration | ~450 | - |
+| C1 | The owner rule in the service and every caller above; `gatherings.one`'s `connection` field; SPEC `/api/connected`, `/api/gather/one`; scenario test I58 | Integration | ~450 | - |
 | C2 | The gear and its Accounts dialog on the gathering page; the cards read `connection`; Settings' list removed; browser test | Views, Integration | ~800 added, ~350 removed | C1 |
 
 **C1, the owner rule.** `store/connected_accounts.one(cursor, account_id, owner)` and `listed(cursor, owner)` carry the
@@ -67,7 +67,7 @@ predicate; `connection()` and `listed()` take the asker (None asks nothing: `[]`
 `added_source` (every source naming a connection, Google's too) and `onedrive.folders` / `choose` take the asker from
 their route. Another admin's connection answers exactly as one not there (NO_SUCH, NOT_CONNECTED), never "not yours".
 `gatherings.one` adds each source's `connection`: `"yours"`, `"another"` (another admin's, no account name sent),
-`"removed"`. Test `tests/test_a_connection_is_its_admins_own.py` (I53, Integration, in owners.py), two admins made
+`"removed"`. Test `tests/test_a_connection_is_its_admins_own.py` (I58, Integration, in owners.py), two admins made
 through `accounts.set_admin`, each signed in at the private door (as `test_connecting_accounts` does): admin B lists
 none of A's; sign-in-again, remove, folders, choose, sources/add, google/session and fetch of A's id each answer as not
 there, Google never asked to revoke, `FETCHER.ask` never called; A's gathering naming A's connection, opened by B,

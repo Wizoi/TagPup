@@ -138,7 +138,8 @@ class AGathering(unittest.TestCase):
         self.vl.conn.commit()
         self.home = self.vl.home
         self.enterContext(accounts.cheap_hashing_for_tests())
-        accounts.make_first_admin(accounts.file_in(self.home.data), "warden", "Ada Warden", "a long meadow walk")
+        self.admin = accounts.make_first_admin(accounts.file_in(self.home.data), "warden", "Ada Warden",
+                                               "a long meadow walk").details["person_id"]   # this PC acts as them
         connected_accounts.forget()
         self.addCleanup(connected_accounts.forget)
         self.services = Services()
@@ -182,7 +183,7 @@ class AGathering(unittest.TestCase):
         code = self.services.grant(asked, service, account_id, address)
         self.client.get("/api/connected/%s/callback" % service, base_url=LOCAL,
                         query_string={"state": asked["state"], "code": code})
-        return max(row["id"] for row in connected_accounts.listed(self.home.data)
+        return max(row["id"] for row in connected_accounts.listed(self.home.data, self.admin)
                    if row["service_account_id"] == account_id)   # connected again: a second folder's, the newest
 
     def choose(self, account, folder, folder_name="", expect=200):
@@ -205,7 +206,7 @@ class AGathering(unittest.TestCase):
         """The connection's folder chosen when it is still to choose, then the card's one press, Bring in new photos (its
         source added and fetched in one: POST /api/gather/fetch with again)."""
         gathering = self.gathering if gathering is None else gathering
-        scans = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == account)["folder"]
+        scans = next(row for row in connected_accounts.listed(self.home.data, self.admin) if row["id"] == account)["folder"]
         if scans is None:
             self.choose(account, folder, folder_name)
         self.assertEqual(folder, scans if scans is not None else folder, "a second folder is the account connected again")
@@ -352,7 +353,8 @@ class ASourceRemovedWhileFetched(AGathering):
             original(run, *args)
             if run.cursor.get("session") == "sess-1":
                 gatherings.remove_source(self.vl.library, data, self.gathering, "google_picker", account)
-                gatherings.add_source(self.vl.library, data, self.gathering, "google_picker", account, where="sess-2")
+                gatherings.add_source(self.vl.library, data, self.gathering, "google_picker", account, where="sess-2",
+                                      asker=self.admin)
         with mock.patch.object(gather_fetch._Run, "_take", started_over):
             self.add_picker(account)
             self.wait()
@@ -609,7 +611,7 @@ class TheOwnerPicksFromGoogle(AGathering):
         refused = self.session(account, 409)
         self.assertEqual((True, connected_accounts.REFUSED_SIGN_IN % "Google"), (refused["sign_in_again"], refused["error"]),
                          "one sentence, as the fetch says it")
-        status = next(row["status"] for row in connected_accounts.listed(self.home.data) if row["id"] == account)
+        status = next(row["status"] for row in connected_accounts.listed(self.home.data, self.admin) if row["id"] == account)
         self.assertEqual((gather.NEEDS_SIGN_IN, []), (status, self.added()))
 
     def test_a_finished_gathering_is_said_and_google_not_asked(self):
@@ -1136,7 +1138,7 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         reply = self.folders(409, folder="")
         self.assertEqual((connected_accounts.REFUSED_SIGN_IN % "Microsoft", True),
                          (reply["error"], reply["sign_in_again"]), "409, never a 401")
-        shown = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == self.account)
+        shown = next(row for row in connected_accounts.listed(self.home.data, self.admin) if row["id"] == self.account)
         self.assertEqual("needs_sign_in", shown["status"])
         reply = self.folders(409, folder="")
         self.assertIn("needs to be signed in again", reply["error"])
