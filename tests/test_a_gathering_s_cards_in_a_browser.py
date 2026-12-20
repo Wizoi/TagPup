@@ -33,6 +33,7 @@ from view_library import ViewLibrary  # noqa: E402
 from tagpup.files import field_values  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts, gather_fetch, gather_import, gatherings  # noqa: E402
+from tagpup.services.clip_makings import Made  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -41,8 +42,7 @@ SIGNED = {"X-TagPup": "1"}
 ZONE = "Europe/London"
 AT = "2026-12-19T09:00:00Z"
 FOLDER_CLIP = "VID_0100.mp4"
-#: clip_makings.Made's shape (F8, tagpup.services.held_clips).
-HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
+HeldClip = Made
 
 #: Each card's marks and its picture, as the browser lays them out.
 CARDS_LAID_OUT = """() => {

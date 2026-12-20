@@ -20,7 +20,6 @@ Google and Microsoft are faked at tagpup.services.https_json (`ask` and `downloa
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
 the fetch runs on the job's own thread, waited for. Fictional names and example.org only.
 """
-import collections
 import io
 import json
 import os
@@ -46,6 +45,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.files import field_values, holding, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
+from tagpup.services.clip_makings import Made  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.services.sources import google_picker, onedrive  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
@@ -773,8 +773,7 @@ def keywords(path):
     return sorted({held} if isinstance(held, str) else set(held))
 
 
-#: clip_makings.Made's shape (F8, tagpup.services.held_clips).
-HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
+HeldClip = Made
 
 
 class TheOwnerSeesEachCandidate(AGathering):
