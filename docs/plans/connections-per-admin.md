@@ -24,6 +24,12 @@ Decision for C1: owner, 2026-12-20, approved C1 ("C1 per-admin rule"), with Q1 a
 
 Decision for C2: owner, 2026-12-20, approved C2 ("C2 accounts gear"), with Q2 answered "Select step only".
 
+Decision for C2a: owner, 2026-12-20, C2 built at 1,428 added lines and refused by the merge budget: "Cut into two merges"
+-- "(a) the gear beside the Settings list, (b) the Settings list removed; ~700 lines each, each re-reviewed".
+
+Decision for C2b: owner, 2026-12-20, the same answer: "Cut into two merges" -- "(a) the gear beside the Settings list,
+(b) the Settings list removed; ~700 lines each, each re-reviewed".
+
 Steady-state writer: a connection made afterwards is written by `finish` with `owner_person_id` the ceremony's admin, as
 today; `owner_person_id` has no other writer (no UPDATE names it), so a check then a write never races a change of owner.
 One-offs: none. The live rows already name the acting admin.
@@ -60,6 +66,11 @@ page changes nothing at the providers: no one-way change there.
 |---|---|---|---|---|
 | C1 | The owner rule in the service and every caller above; `gatherings.one`'s `connection` field; SPEC `/api/connected`, `/api/gather/one`; scenario test I58 | Integration | ~450 | - |
 | C2 | The gear and its Accounts dialog on the gathering page; the cards read `connection`; Settings' list removed; browser test | Views, Integration | ~800 added, ~350 removed | C1 |
+| C2a | C2's first merge (owner, 2026-12-20): the gear and Your accounts on the Select step, the cards read `connection`, the server's sentences point at the gear, the browser test (I59); Settings' list stays beside it, both reading `/api/connected` | Views, Integration | under 1,200 added | C1 |
+| C2b | C2's second merge: Settings' list removed (Settings keeps the services' clients, a line pointing at the gear, the no-ceremony callback's sentence), its tests moved to the dialog, SPEC's Settings text, the Apple plan's rows | Integration, Views | small added, ~300 removed | C2a |
+
+C2 was built whole on `claude/connections-c2-gear` (reviewed, every `wrong` fixed) and is merged as C2a then C2b, cut
+from that branch's code, not built again.
 
 **C1, the owner rule.** `store/connected_accounts.one(cursor, account_id, owner)` and `listed(cursor, owner)` carry the
 predicate; `connection()` and `listed()` take the asker (None asks nothing: `[]`, NotFound), and `begin`, `remove` and
