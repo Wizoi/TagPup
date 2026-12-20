@@ -8,7 +8,8 @@ whichever connection deletes it, and a rename moves nothing.
 
 A row holds what the panel shows -- tags, people, title -- and the suggester's own
 output (`raw`), from which a folder's consensus is taken again as photos are added.
-`before_consensus` says `raw` is still as the suggester made it. A photo whose
+`before_consensus` says `raw` is still as the suggester made it, which names the people its faces were compared with
+(`people_known`, TagSuggester.people_known): a run suggests again for a photo made with others (#5386). A photo whose
 suggestion failed has a row with its `error`, so the next run tries it again.
 """
 import json

@@ -150,7 +150,7 @@ SCENARIOS = {
             "left."),
     "V1": ("views", "A view lists each photo once, in the owner's order, with its count; a clip by its XMP date first, then its QuickTime one, a date of zeros no date; under the Photos / Videos filter its photos or its clips alone, the source's whole count beside."),
     "V2": ("views", "A typed search ANDs its words and ranks nothing."),
-    "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written."),
+    "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written; a face named after the folder was analysed offered at the next start on the photos already analysed that show the person, a photo analysed since not analysed again, a face named while a run goes offered by the next run."),
     "V4": ("views", "One process at a time has a model on the graphics card; the waiter is told who holds it."),
     "V5": ("views", "The navigator's counts are the photos under a node, each once."),
     "V6": ("views", "The server goes idle: models, vectors and caches are let go, and the next ask loads them again."),
@@ -818,7 +818,7 @@ _SCENARIO_FILES = {
     "V2": "test_library_search",
     # test_a_clip_is_matched_on_its_best_frame: Suggest's neighbours, a clip among them at its best frame (M2).
     "V3": "test_analyse_only_looks_are_kept test_analyse_only_suggest test_suggest_then_apply_all "
-          "test_a_clip_is_matched_on_its_best_frame",
+          "test_a_clip_is_matched_on_its_best_frame test_suggest_offers_a_person_named_since",
     "V4": "test_one_gpu_at_a_time test_one_gpu_jobs",
     "V5": "test_selection_scenarios test_photos_with_no_tag",
     "V6": "test_models_released_when_idle",
@@ -1115,8 +1115,8 @@ _SIZES = {
         "test_sandbox_roots test_scenario_two_libraries_share_a_folder test_schema test_search_words "
         "test_server_lists_are_alphabetical test_service_faces test_service_page_images test_service_smart_rename "
         "test_service_tags test_setting_a_root test_snapshots test_store_taxonomy_add_path "
-        "test_suggest_index_stays_current test_suggest_reads_people_once test_suggest_respects_face_decisions "
-        "test_suggest_status_replies test_suggester_scoring test_suggestions_keep_hierarchy "
+        "test_suggest_index_stays_current test_suggest_offers_a_person_named_since test_suggest_reads_people_once "
+        "test_suggest_respects_face_decisions test_suggest_status_replies test_suggester_scoring test_suggestions_keep_hierarchy "
         "test_switching_a_librarys_face_model test_sync_records test_the_runtime_keeps_models_by_settings "
         "test_the_tree_is_the_librarys test_thumbnails test_thumbs_cli test_today_across_the_years "
         "test_view_indexes "
