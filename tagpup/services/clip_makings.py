@@ -1,8 +1,10 @@
 """Making a clip ready to play into a folder: its poster and what a browser plays of it, made off the request thread, one
 making a destination (docs/plans/hevc-playable-copy.md, H2a). Its caller says where the clip is, where what is made of it
-goes and how its source is read: tagpup.services.held_clips for an event gathering's held clip in review (F8).
+goes, how its source is read and when what plays is a copy: tagpup.services.held_clips for an event gathering's held clip
+in review (F8), tagpup.services.photos.playable_copy for a library's HEVC clip this browser does not decode (H2b: no
+poster, a copy kept in the library's cache, tagpup.files.thumbs).
 
-    asked = clip_makings.Asked(source, ".mov", poster, copy, reading, gone)
+    asked = clip_makings.Asked(source, ".mov", poster, copy, reading, gone, clip_makings.unplayable)
     made = clip_makings.ask(asked, config.locate_ffmpeg)
     # Made(poster=None, playable=None, media_type=None, converted=False, under_way=True, problem=None)
     made = clip_makings.ask(asked, config.locate_ffmpeg)   # later
@@ -15,14 +17,16 @@ destination starts its making on a thread of its own; an ask while it runs, from
 destination at a time in the process: two requests at once start one); an ask after it ended answers what it made.
 `extension` is the clip's name's (`.mov`): what a browser opens is told by the container's name as well as its codecs.
 - `poster`: the path of a JPEG of the clip, its sharpest bright moment (tagpup.files.thumbs.poster, at most thumbs.SIZE
-  on a side, upright), once made; None before then or when none can be made.
-- `playable`: the path a browser plays, once known: the source itself when a browser plays it as it is
-  (tagpup.files.convertible says, from its codecs: an HEVC phone .MOV plays as it is), else a copy converted to H.264
-  and AAC (tagpup.files.clip_convert, the one writer of a clip by ffmpeg); `media_type` the type to send it as;
-  `converted` True for the copy. None while it is worked out or converted, and when the clip cannot be played.
+  on a side, upright), once made; None before then, when none can be made, and when none is asked (`Asked.poster` None).
+- `playable`: the path a browser plays, once known: the source itself when the caller's `Asked.copies` says no copy
+  is needed from its codecs (held_clips: `unplayable`, tagpup.files.convertible's plan: an HEVC phone .MOV plays as it
+  is), else a copy converted to H.264 and AAC (tagpup.files.clip_convert, the one writer of a clip by ffmpeg);
+  `media_type` the type to send it as; `converted` True for the copy. None while it is worked out or converted, and
+  when the clip cannot be played.
 - `under_way`: the making runs; ask again for more.
 - `problem`: a sentence when something could not be made (it names no file); with `under_way` False and no poster or
-  playable, nothing more will come of this file as it is.
+  playable, nothing more will come of this file as it is unless `again`: the problem is the moment's, the next ask
+  makes it again (a route's 503).
 
 **The caller's read guard** (`Asked.reading`): every read of the source, and every write of what is made of it, runs
 inside it. It yields a threading.Event its owner sets to stop the making (held_clips: holding.reading, set by a release),
@@ -40,7 +44,17 @@ there (the caller's `gone`). A source let go while it is made has its ffmpeg sto
 kills its tree at its next progress line, ffprobe and a poster's ffmpeg within a quarter of a second, video_frames).
 Interrupted part-way (the server closed, an update), what was made is whole or not there: the poster renamed into place
 whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed into place once verified; a
-temp a crash left is removed by the next making of that destination. After a restart the first ask finds the poster and
+temp a crash left is removed by the next making of that destination, and any other of its folder older than
+thumbs.TEMPORARY_AGE that no making of this process claims when a conversion starts there (_swept). The room asked
+for is on the copy's drive (clip_convert.room_for). A copy is kept only when the source's stamp (shares.stamp_of)
+after its verify is the one read before its streams: a source written meanwhile (by this process or any other) has
+its copy dropped and says CHANGED, made again at the next ask.
+
+**A write of the source** (stop): the one door every write of a file passes calls stop(source) before it touches the
+file (tagpup.services.file_changes: a field write's _carry, rename_all; file_only.send, a delete; convert, Convert and
+Make smaller), so that ffmpeg lets the file go (Windows renames and deletes no file a program holds open) and nothing
+is kept of the bytes before the write: every making of that source is stopped, waited for STOP_WAIT at most, says
+CHANGED, and is made again at the next ask. After a restart the first ask finds the poster and
 the copy on the disk and makes only what is missing. Conversions run one at a time in the process, with the library's
 Convert (clip_convert.CONVERSIONS; each uses every core), posters as many as thumbs lets, and the reads of what a clip
 holds (video_frames.streams) STREAMS_AT_ONCE: a review of a Picker session's many clips starts no more ffprobes. The
@@ -54,22 +68,28 @@ never waits behind a conversion it did not stop.
 """
 import os
 import threading
+import time
 from typing import Callable, NamedTuple, Optional
 
 from tagpup.core import paths
 from tagpup.core.result import Unavailable
-from tagpup.files import clip_convert, convertible, holding, images, thumbs, video_frames
+from tagpup.files import clip_convert, convertible, holding, images, shares, thumbs, video_frames
 
 #: The makings of finished clips remembered, at most (a Picker session brings up to 2,000 items).
 MOST_KEPT = 4000
 MAKING_THREAD = "clip making"
 #: Reads of what a clip holds (video_frames.streams) at once in this process.
 STREAMS_AT_ONCE = 2
+#: Seconds stop waits, at most, for the makings it stopped to end (holding.RELEASE_WAIT's reasoning: a conversion ends
+#: at its next progress line, ffprobe and a poster within a quarter of a second, a check of a copy's length by its own
+#: deadline).
+STOP_WAIT = holding.RELEASE_WAIT
 
 CONVERTED_ELSEWHERE = "This video is being converted by another TagPup just now: ask again in a moment."
 NOT_CONVERTED = "This video could not be made playable: %s."
 NO_POSTER = "No picture of this video could be made: %s"
 STOPPED = "This video was not made ready: TagPup was updating. Ask again."
+CHANGED = "This video was changed while its playable copy was made, so the copy was not kept: ask again."
 
 
 def _not_converted(problem):
@@ -77,16 +97,24 @@ def _not_converted(problem):
     return NOT_CONVERTED % problem.rstrip(".")
 
 
+def unplayable(extension, video, audio):
+    """Does a clip whose name ends in `extension`, of a picture `video` and a sound `audio` (ffprobe's codecs), play
+    from a copy: convertible's plan of it is not NOTHING (held_clips' `Asked.copies`)."""
+    return convertible.plan_for(extension, video, audio).action != convertible.NOTHING
+
+
 class Asked(NamedTuple):
     """A clip asked to be made ready to play: `source` the clip, `extension` its name's; `poster` and `copy` where its
-    poster and its converted copy are kept (`copy` is the making's key); `reading` a callable giving the caller's read
-    guard (see the module) and `gone` the sentence when it yields None."""
+    poster (None: none asked) and its converted copy are kept (`copy` is the making's key); `reading` a callable giving
+    the caller's read guard (see the module) and `gone` the sentence when it yields None; `copies`(extension, video,
+    audio), does what plays need a copy (`unplayable`; photos.playable_copy: convertible.plays_from_a_copy)."""
     source: str
     extension: str
-    poster: str
+    poster: Optional[str]
     copy: str
     reading: Callable
     gone: str
+    copies: Callable
 
 
 class Made(NamedTuple):
@@ -97,12 +125,16 @@ class Made(NamedTuple):
     converted: bool
     under_way: bool
     problem: Optional[str]
+    again: bool = False
 
 
 class _Making:
     """One making of a destination: its thread, and what it found."""
 
-    def __init__(self):
+    def __init__(self, source=None, copy=None):
+        self.source = source   # paths.key of the clip it reads (stop)
+        self.copy = copy       # where its copy goes (_swept: its temp is claimed)
+        self.written = False   # its source is being written (stop): it keeps nothing
         self.thread = None
         self.poster = None
         self.playable = None
@@ -121,7 +153,8 @@ class _Making:
         """What it made so far. Whether it runs is read first: an answer read as it ends says what it ended with, never
         the fields from before its end beside "not under way"."""
         under_way = self.thread is not None and self.thread.is_alive()
-        return Made(self.poster, self.playable, self.media_type, self.converted, under_way, self.problem)
+        return Made(self.poster, self.playable, self.media_type, self.converted, under_way, self.problem,
+                    bool(self.problem) and self.again)
 
 
 _lock = threading.Lock()
@@ -141,7 +174,7 @@ def ask(asked, find_ffmpeg, wait=None):
             tools = find_ffmpeg()
             if tools.problem:
                 raise Unavailable(tools.problem)
-            making = _makings[destination] = _Making()
+            making = _makings[destination] = _Making(paths.key(asked.source), asked.copy)
             making.thread = threading.Thread(target=_make, args=(asked._replace(extension=asked.extension.lower()),
                                                                  tools, making),
                                              name=MAKING_THREAD, daemon=True)
@@ -182,6 +215,23 @@ def reopen():
         _halted = False
 
 
+def stop(source, wait=STOP_WAIT):
+    """Before a write of the file at `source` (however its path is spelled): stop every making that reads it and wait
+    `wait` seconds at most for each to end (the module, "A write of the source"); each keeps nothing and says CHANGED.
+    How many were under way. Asks nothing of the file."""
+    key = paths.key(source)
+    with _lock:
+        under_way = [making for making in _makings.values() if making.source == key and making.thread.is_alive()]
+        for making in under_way:
+            making.written = True
+            if making.stop is not None:
+                making.stop.set()
+    end = time.monotonic() + wait
+    for making in under_way:
+        making.thread.join(max(0.0, end - time.monotonic()))
+    return len(under_way)
+
+
 def _make(asked, tools, making):
     """The making of `making`: the clip's streams read, its poster made, its playable answer found or converted."""
     try:
@@ -192,23 +242,28 @@ def _make(asked, tools, making):
             with _lock:
                 making.stop = stop
                 making.halted = making.halted or _halted   # a drain asked before its reading began, or holds
-            if making.halted:   # nothing made: the drain waits for no making it did not stop
-                making.problem, making.again = STOPPED, True
+            if making.halted or making.written:   # nothing made: the drain or the write waits for nothing it began
+                making.problem, making.again = (STOPPED if making.halted else CHANGED), True
                 return
             _made(asked, tools, making, stop)
             if stop.is_set() and making.halted:   # an update: a poster made whole is kept
                 making.playable = making.media_type = None
                 making.converted = False
                 making.problem, making.again = STOPPED, True
-            elif stop.is_set():   # let go meanwhile: what it made goes with its source
+            elif stop.is_set():   # let go or written meanwhile: what it made goes with its source
                 making.poster = making.playable = making.media_type = None
-                making.problem, making.again = asked.gone, True
+                making.converted = False
+                making.problem, making.again = (CHANGED if making.written else asked.gone), True
     except Exception as problem:   # told at the next ask, which makes it again
         making.problem, making.again = _not_converted(str(getattr(problem, "strerror", None) or problem)), True
 
 
 def _made(asked, tools, making, stop):
     source = asked.source
+    before = shares.stamp_of(source)   # the copy is kept only of these bytes (_converted)
+    if not isinstance(before, tuple):
+        making.problem, making.again = asked.gone, True
+        return
     while not _streams_turns.acquire(timeout=video_frames.STOP_POLL):
         if stop.is_set():
             return
@@ -220,7 +275,7 @@ def _made(asked, tools, making, stop):
         making.problem, making.again = streams.problem, streams.whose != video_frames.THE_FILE
         return
     poster = asked.poster
-    if not holding.is_made(poster):
+    if poster is not None and not holding.is_made(poster):
         try:
             picture = thumbs.poster(source, tools, seconds=thumbs.WARM_POSTER_SECONDS, stop=stop)
         except thumbs.NoPoster as e:
@@ -231,14 +286,13 @@ def _made(asked, tools, making, stop):
             picture = None
         if picture is not None and not stop.is_set():
             holding.keep_made(poster, picture)
-    making.poster = poster if holding.is_made(poster) else None
-    plan = convertible.plan_for(asked.extension, streams.video, streams.audio)
-    if plan.action == convertible.NOTHING:
+    making.poster = poster if poster is not None and holding.is_made(poster) else None
+    if not asked.copies(asked.extension, streams.video, streams.audio):
         making.playable, making.media_type = source, images.VIDEO_TYPES.get(asked.extension)
         return
     copy = asked.copy
     if not holding.is_made(copy):
-        problem = _converted(tools, source, copy, streams, stop)
+        problem = _converted(tools, source, copy, streams, stop, before)
         if problem:
             if not stop.is_set():
                 making.problem, making.again = problem
@@ -246,14 +300,16 @@ def _made(asked, tools, making, stop):
     making.playable, making.media_type, making.converted = copy, images.VIDEO_TYPES[clip_convert.EXTENSION], True
 
 
-def _converted(tools, source, copy, streams, stop):
-    """None once the clip at `source` is converted into `copy` and verified, else (the sentence said, is it the
-    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files, and a copy its verify refuses, as
-    every conversion of the file would make it, unless the verify was stopped), stopped by `stop`."""
+def _converted(tools, source, copy, streams, stop, before):
+    """None once the clip at `source`, stamped `before` (shares.stamp_of), is converted into `copy`, verified, and
+    still so stamped; else (the sentence said, is it the moment's: every problem but ffmpeg's refusal of the file,
+    clip_convert.the_files, and a copy its verify refuses, as every conversion of the file would make it, unless the
+    verify was stopped), stopped by `stop`."""
     if stop.is_set():
         return _not_converted(clip_convert.STOPPED), True
-    size = os.path.getsize(source)   # unbounded: inside the caller's read guard; held_clips': the holding area, this PC's
-    room = clip_convert.room_for(source, size)
+    size = before[1]
+    _swept(os.path.dirname(copy))
+    room = clip_convert.room_for(copy, size)
     if room:
         return _not_converted(room), True
     temp = clip_convert.temp_of(copy)
@@ -273,5 +329,32 @@ def _converted(tools, source, copy, streams, stop):
     problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
     if problem:
         return _not_converted(problem + (clip_convert.removed(temp) or "")), problem == clip_convert.STOPPED
+    if stop.is_set() or shares.stamp_of(source) != before:   # written meanwhile: not a copy of the file as it is
+        clip_convert.removed(temp)
+        return (_not_converted(clip_convert.STOPPED) if stop.is_set() else CHANGED), True
     holding.keep_made_file(temp, copy)
     return None
+
+
+def _swept(folder):
+    """Remove the temps a crash left in `folder`, a folder of this PC's where copies are made (the library's cache, the
+    holding area's made/): clip_convert.temp_of names older than thumbs.TEMPORARY_AGE that no making of this process
+    claims. One another process's ffmpeg holds open is not removed (Windows) and is left to it."""
+    with _lock:
+        claimed = {paths.key(clip_convert.temp_of(making.copy)) for making in _makings.values()
+                   if making.copy and making.thread.is_alive()}
+    cutoff = time.time() - thumbs.TEMPORARY_AGE
+    try:
+        listing = os.scandir(folder)   # unbounded: a folder of this PC's (the cache, the holding area)
+    except OSError:
+        return
+    with listing:
+        for entry in listing:
+            if not entry.name.endswith(clip_convert.SUFFIX) or paths.key(entry.path) in claimed:
+                continue
+            try:
+                old = entry.stat().st_mtime < cutoff
+            except OSError:
+                continue
+            if old:
+                clip_convert.removed(entry.path)

@@ -128,9 +128,9 @@ NOT_FLUSHED = "its converted copy could not be written to its disk (%s); the ori
 #: Added to a problem (this module's, or convert's) when the copy could not be removed: a sentence of its own, after one
 #: that claims no removal of the copy (#2884).
 TEMP_LEFT = ". Its unfinished copy could not be removed just now (%s); it is removed when the change is settled."
-NO_ROOM = ("there is not room for its converted copy on the original's drive: about {:,} MB needed, {:,} MB free (1 GB "
-           "kept spare); nothing was converted")
-ROOM_UNKNOWN = "how much room the original's drive has could not be read (%s); nothing was converted"
+NO_ROOM = ("there is not room for its converted copy on the drive it is made on: about {:,} MB needed, {:,} MB free "
+           "(1 GB kept spare); nothing was converted")
+ROOM_UNKNOWN = "how much room the drive its copy is made on has could not be read (%s); nothing was converted"
 
 
 def target_of(source):
@@ -143,11 +143,12 @@ def temp_of(target):
     return target + SUFFIX
 
 
-def room_for(source, size):
-    """None when the volume of the clip at `source` (`size` bytes) has room for its converted copy (ROOM times its size,
-    SPARE_BYTES kept); else why not, a sentence. One bounded look (shares.bounded): a share asleep is said, not waited
-    on."""
-    folder = os.path.dirname(source)
+def room_for(beside, size):
+    """None when the volume of the folder of `beside` (the clip itself, for a copy made beside it; the copy, for one made
+    elsewhere: tagpup.services.clip_makings) has room for the converted copy of a clip of `size` bytes (ROOM times its
+    size, SPARE_BYTES kept); else why not, a sentence. One bounded look (shares.bounded): a share asleep is said, not
+    waited on."""
+    folder = os.path.dirname(beside)
     state, free = shares.bounded(folder, lambda: shutil.disk_usage(folder).free, shares.LISTING_WAIT)
     if state != "ok":
         return ROOM_UNKNOWN % ("the share did not answer" if state == "away" else (free.strerror or free))

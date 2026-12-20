@@ -83,7 +83,7 @@ from tagpup.core.result import (CHANGED_ON_DISK, CHANGED_ON_DISK_SENTENCE, Confl
                                 Unavailable)
 from tagpup.files import (clip_convert, convertible, field_values, images, lock_owners, names, shares,
                           video_frames)
-from tagpup.services import batches, file_changes, tagging
+from tagpup.services import batches, clip_makings, file_changes, tagging
 from tagpup.services import photos as photo_actions
 from tagpup.store import db, file_journal, photos, taxonomy
 
@@ -202,6 +202,7 @@ def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
     result.details.update(photo=ready.photo_id, path=target, size_before=ready.stamp[1])
     temp = clip_convert.temp_of(target)
     with file_changes.exclusively():
+        clip_makings.stop(source)   # a making of its playable copy lets the file go first (clip_makings, stop)
         why = _taken(library, source, target)
         before = file_changes.fingerprint(source)
         if not why:

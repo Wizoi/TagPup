@@ -32,8 +32,8 @@ import os
 
 from tagpup.core import fields as core_fields, paths
 from tagpup.core.result import Result
-from tagpup.files import field_values, lock_owners, names, recycle_bin
-from tagpup.services import batches, file_changes
+from tagpup.files import field_values, images, lock_owners, recycle_bin
+from tagpup.services import batches, clip_makings, file_changes
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +246,7 @@ def rename(renames, aside):
     from History: if the process dies between its two passes, run Smart Rename on the folder again (it
     regenerates the same names); a file left named tmp_rename_* is a photo waiting for its new name.
     Raises names.RenameFailed. Returns file_changes.Renamed: nothing moved in any index."""
-    done, moved_aside = names.rename_all(renames, aside=aside)
+    done, moved_aside = file_changes.rename_all(renames, aside=aside)
     return file_changes.Renamed(done, moved_aside, 0, [], None)
 
 
@@ -267,6 +267,8 @@ def send(photo_path, for_good, result, fresh=True):
     """recycle_bin.delete_file(photo_path, for_good, fresh) into `result`: what it did in its details (`through_this_pc`,
     `no_bin_reason`, `copy`, `for_good`, `why_for_good`), and the dict; or None, `result` refused -- a file deleted for good
     only once confirmed, unconfirmed (recycle_bin.NotKept: details `not_kept`, its name, and `bin_full`, 1 when only this PC's Bin is full) -- or failed. The one way a delete of one file is told."""
+    if images.is_clip(photo_path):
+        clip_makings.stop(photo_path)   # a making of its playable copy lets the file go first (clip_makings, stop)
     try:
         went = recycle_bin.delete_file(photo_path, for_good=for_good, fresh=fresh)
     except recycle_bin.NotKept as e:

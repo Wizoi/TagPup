@@ -1644,8 +1644,9 @@ def thumbs_warm(ctx, folder, limit, apply_):
         applied = library_actions.bring_up_to_date(library.path)
         if applied:
             console.print("Brought the library up to date: %s." % ", ".join(applied), markup=False, soft_wrap=True)
-    held, size = thumbnails.stats(library)
-    console.print("Thumbnail cache of %s: %d thumbnail(s), %s, in %s." % (library.name, held, _megabytes(size), library.thumbs),
+    held, size, copies, copied = thumbnails.stats(library)
+    console.print("Thumbnail cache of %s: %d thumbnail(s), %s, in %s; %d playable cop(ies) of HEVC clips, %s, in %s." % (
+        library.name, held, _megabytes(size), library.thumbs, copies, _megabytes(copied), library.playable),
                   markup=False, soft_wrap=True)
 
     def progress(counts):
