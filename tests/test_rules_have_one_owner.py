@@ -735,8 +735,9 @@ class NothingOfTheProductReachesExifTool(unittest.TestCase):
 
 
 #: What loads numpy (and with it OpenBLAS's per-thread buffers): numpy and faiss themselves, and the product's layers that
-#: import them.
-LOADS_NUMPY = ("numpy", "faiss", "tagpup.services", "tagpup.ml")
+#: import them (tagpup.store through face_tags, tagpup.files through bake, tagpup.runtime and tagpup.jobs through both).
+LOADS_NUMPY = ("numpy", "faiss", "tagpup.services", "tagpup.ml", "tagpup.store", "tagpup.files", "tagpup.runtime",
+               "tagpup.jobs")
 
 
 def programs():
@@ -765,7 +766,8 @@ def sets_math_threads_late(source):
 class EachProgramSetsItsMathThreadsFirst(unittest.TestCase):
     """A program that loads numpy commits 2.4 GB of OpenBLAS thread buffers unless it names its thread count first
     (tagpup.core.math_threads). The scenario test starts three programs by name; this one reads every program, so a new
-    one that loads numpy is asked too."""
+    one that loads numpy is asked too. It reads each program's own imports against LOADS_NUMPY, not what they import in
+    turn, and not scripts/: a script reaches numpy through scripts/sandbox.py, which sets WORKING first."""
 
     def test_every_program_that_loads_numpy_sets_its_threads_first(self):
         found = programs()
@@ -777,7 +779,8 @@ class EachProgramSetsItsMathThreadsFirst(unittest.TestCase):
 
     def test_the_guard_sees_a_late_and_a_missing_call(self):
         first = "from tagpup.core import math_threads\n"
-        self.assertIsNone(sets_math_threads_late("import os\nfrom tagpup.store import db\n"))
+        self.assertIsNone(sets_math_threads_late("import os\nfrom tagpup.core import paths\n"))
+        self.assertIn("never calls", sets_math_threads_late("import os\nfrom tagpup.store import write_audit\n"))
         self.assertIn("never calls", sets_math_threads_late("import os\nfrom tagpup.services import inspect\n"))
         self.assertIn("before math_threads.use", sets_math_threads_late(
             first + "from tagpup.ml import gpu\nmath_threads.use(1)\n"))

@@ -65,12 +65,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import sandbox  # noqa: E402
-
 import _root  # noqa: E402,F401
 from tagpup.core import math_threads  # noqa: E402
 
 math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (tagpup.core.math_threads)
+
+import sandbox  # noqa: E402
 
 import numpy as np  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
