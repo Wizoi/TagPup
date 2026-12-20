@@ -490,26 +490,32 @@ def one(library, data_folder, gathering_id, held, asker):
     keys of the sources whose fetch runs or waits: tagpup.jobs.gather_fetch.Fetcher.held, asked before and after the
     read, so a run begun or ended during it is not missed) shown fetching (_source_shown). `held` has no default: a
     caller that named no runs would show a source under way as stopped, CUT_OFF. Each source says whose its connection
-    is to the admin `asker` (`connection`: connected_accounts.whose, read in this one read; another admin's account is
-    never named), and `past`, a OneDrive source of a folder its connection does not scan."""
+    is to the admin `asker` (`connection`: connected_accounts.whose, read in this one read), and `past`, a OneDrive
+    source of a folder its connection does not scan. Another admin's account's address is never sent: its sender is
+    named by its service and that admin (_senders), its sentence by connected_accounts.said_to."""
     gather_path = gather.file_in(data_folder)
     to_paths = _paths_of(library)
+    names = connected_accounts.admins_named(data_folder)
     before = held(gathering_id)
 
     def work(conn):
         shown = _shown(library, gather_path, owned(conn, library, gathering_id), conn, to_paths)
         files = gather_drop.open_files(conn, gathering_id)
         shown["guest_link"] = None if files is None else {"files": files}
-        shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
-                                 for row in store.contributors(conn, gathering_id)]
+        whose = connected_accounts.whose(conn, asker, names)
+        senders = _senders(conn, gathering_id, whose)
+        shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row),
+                                      display_name=senders[row[0]]) for row in store.contributors(conn, gathering_id)]
         added = store.sources(conn, gathering_id)
-        whose = connected_accounts.whose(conn, asker)
         running = before | held(gathering_id)
-        shown["added"] = [dict(_source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
-                                             _held(conn, to_paths, gathering_id, cursor.get("held"))),
-                               connection=said, past=source == "onedrive" and scans != place)
-                          for keyed, cursor in added.items() for source, account_id, place in (keyed,)
-                          for said, scans in (whose.get(account_id, (connected_accounts.GONE, None)),)]
+        shown["added"] = []
+        for keyed, cursor in added.items():
+            source, account_id, place = keyed
+            known = whose.get(account_id, connected_accounts.NONE)
+            one_source = _source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
+                                       _held(conn, to_paths, gathering_id, cursor.get("held")))
+            shown["added"].append(dict(one_source, said=connected_accounts.said_to(whose, account_id, one_source["said"]),
+                                       connection=known.connection, past=source == "onedrive" and known.folder != place))
         return shown
     found = gather.read(gather_path, work)
     if found is None:
@@ -555,21 +561,36 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
             "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
 
 
+def _senders(conn, gathering_id, whose):
+    """{contributor id: the name the admin `whose` (connected_accounts.whose) was read for is shown}: a guest's and the
+    admin's own connection's as kept, another admin's connection's by its service and that admin
+    (connected_accounts.named). The one rule of a sender's name in a reply: the gathering's contributors and its queue's
+    `contributor`."""
+    return {contributor_id: connected_accounts.named(whose, account_id, SERVICE_OF[source], name)
+            if source in SERVICE_OF else name
+            for contributor_id, name, _person, source, account_id in store.contributors(conn, gathering_id)}
+
+
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
-               offset=0, limit=200):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
+               offset=0, limit=200, *, asker):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` named
+    as the admin `asker` may see it (_senders)."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
 
+    names = connected_accounts.admins_named(data_folder)
+
     def work(conn):
         owned(conn, library, gathering_id)
-        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
+        return (store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit),
+                _senders(conn, gathering_id, connected_accounts.whose(conn, asker, names)))
     found = gather.read(gather.file_in(data_folder), work)
     if found is None:
         raise NotFound(NO_SUCH)
-    total, rows = found
-    return total, [_candidate_shown(row) for row in rows]
+    (total, rows), senders = found
+    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]))
+                   for each in map(_candidate_shown, rows)]
 
 
 def _candidate_shown(row):

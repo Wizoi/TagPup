@@ -42,6 +42,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+from typing import NamedTuple, Optional
 
 from tagpup.core import dpapi
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
@@ -387,16 +388,66 @@ def connection(data_folder, asker, account_id, service):
 
 
 #: Whose the connection a gathering's source reads through is, to the admin asking (`whose`): theirs, another admin's
-#: (its account never named to them), or removed (or never there).
+#: (its account's address never named to them), or removed (or never there).
 YOURS, ANOTHER, GONE = "yours", "another", "removed"
+#: How a source of a connection not the asking admin's, and its sender, are named to them: its service and the admin who
+#: connected it, as Users names them (owner, 2026-12-20: admins know each other; only the address stays hidden).
+BY_ANOTHER = "%s account, connected by %s"
+#: What such a source says in place of a sentence naming its account's address (one to sign in again: NEEDS_SIGN_IN).
+SIGN_IN_BY_ANOTHER = "Needs signing in again by %s."
+#: The connecting admin, when their name cannot be read (the accounts file unavailable, or the person gone).
+SOME_ADMIN = "another admin"
 
 
-def whose(cursor, asker):
-    """{connection id: (YOURS, ANOTHER or GONE, the folder it scans: None for a removed one)} of every connection, to the
-    admin `asker`, read with `cursor`, the caller's own read of the gather file (tagpup.services.gatherings.one). A
-    connection not in it is GONE."""
-    return {account_id: (GONE, None) if status == gather.REMOVED else (YOURS if owner == asker else ANOTHER, folder)
-            for account_id, owner, status, folder in store.whose(cursor)}
+class Whose(NamedTuple):
+    """A connection as one admin may be told of it (`whose`): `connection` YOURS, ANOTHER or GONE; `folder`, the folder
+    it scans (None removed); `yours`, whether it is the asking admin's (removed or not); `by`, the display name of the
+    admin who connected it; `account_name`, kept only to hide it (`said_to`), never sent."""
+    connection: str
+    folder: Optional[str]
+    yours: bool
+    by: str
+    account_name: Optional[str]
+
+
+#: A connection not in the gather file: removed, nobody's.
+NONE = Whose(GONE, None, False, SOME_ADMIN, None)
+
+
+def admins_named(data_folder):
+    """{person id: display name} of everyone in the accounts file, as Users shows them, for `whose`; {} when it cannot
+    be read (each connecting admin is then SOME_ADMIN)."""
+    try:
+        return {person["id"]: person["display_name"] for person in accounts.people(accounts.file_in(data_folder))}
+    except Unavailable as e:
+        logger.warning("The admins' names are not read: %s", e)
+        return {}
+
+
+def whose(cursor, asker, names):
+    """{connection id: Whose} of every connection, to the admin `asker`, read with `cursor`, the caller's own read of the
+    gather file (tagpup.services.gatherings), each admin named from `names` (admins_named). A connection not in it is
+    NONE."""
+    return {account_id: Whose(GONE if status == gather.REMOVED else YOURS if owner == asker else ANOTHER,
+                              None if status == gather.REMOVED else folder, owner == asker,
+                              names.get(owner) or SOME_ADMIN, account_name)
+            for account_id, owner, status, folder, account_name in store.whose(cursor)}
+
+
+def named(known, account_id, service, name):
+    """The name a source of the connection `account_id` of `service`, or its sender, is shown by to the admin `known`
+    (whose's) was read for: `name` for their own connection; for another admin's, removed or not, its service and that
+    admin (BY_ANOTHER), never its address: an admin sees only the accounts they set up (#5402)."""
+    held = known.get(account_id, NONE)
+    return name if held.yours else BY_ANOTHER % (LABELS[service], held.by)
+
+
+def said_to(known, account_id, said):
+    """A source's sentence as the admin `known` was read for may read it: one naming another admin's account (a sign-in
+    it needs: NEEDS_SIGN_IN) is SIGN_IN_BY_ANOTHER, naming that admin; any other as it is."""
+    held = known.get(account_id, NONE)
+    named_there = said and not held.yours and held.account_name and held.account_name in said
+    return SIGN_IN_BY_ANOTHER % held.by if named_there else said
 
 
 def choose_folder(data_folder, asker, account_id, folder, folder_name):

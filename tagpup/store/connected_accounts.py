@@ -33,9 +33,10 @@ def one(cursor, account_id, owner_person_id):
 
 
 def whose(cursor):
-    """(id, owner_person_id, status, folder) of every connection, removed ones too: whose the connection a gathering's
-    source reads through is (tagpup.services.connected_accounts.whose)."""
-    return cursor.execute("SELECT id, owner_person_id, status, folder FROM connected_accounts").fetchall()
+    """(id, owner_person_id, status, folder, account_name) of every connection, removed ones too: whose the connection a
+    gathering's source reads through is, and the address another admin is never shown
+    (tagpup.services.connected_accounts.whose)."""
+    return cursor.execute("SELECT id, owner_person_id, status, folder, account_name FROM connected_accounts").fetchall()
 
 
 def token_of(cursor, account_id):

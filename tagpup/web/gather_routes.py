@@ -112,7 +112,8 @@ def gather_candidates():
         total, found = gatherings.candidates(
             state.require(), _data(), _int(request.args.get("id")), request.args.get("status") or None,
             _int(request.args.get("stack")), None if out not in ("0", "1") else out == "1",
-            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST))
+            _int(request.args.get("contributor")), offset, min(_int(request.args.get("limit"), 200), MOST),
+            asker=_asker())
         return {"candidates": found, "total": total, "offset": offset}
     return _answered(read)
 
