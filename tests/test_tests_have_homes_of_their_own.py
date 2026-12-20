@@ -217,10 +217,10 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
         for name, value in tagpup_config.own_home_environment(home.root).items():
             self.assertEqual(value, os.environ.get(name), name)
         env = tagpup_config.own_home_environment(r"C:\x")
-        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS", "TAGPUP_RECYCLE_BIN",
-                          *tagpup_config.DOOR_VARIABLES}, set(env))
+        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
+                          "TAGPUP_RECYCLE_BIN", *tagpup_config.DOOR_VARIABLES}, set(env))
         self.assertEqual({""}, {env[name] for name in tagpup_config.DOOR_VARIABLES}, "a home of its own named a door")
-        for name in ("TAGPUP_SERVERS", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS"):
+        for name in ("TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS"):
             self.assertEqual(os.path.normcase(r"C:\x"), os.path.normcase(os.path.dirname(env[name])), name)
 
     @unittest.skipUnless(os.name == "nt", "the owner's folders are Windows'")

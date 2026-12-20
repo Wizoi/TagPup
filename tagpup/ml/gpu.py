@@ -30,6 +30,9 @@ has one there:
   no model on the card: it loads only once it has the turn.
 - **Only for the card.** A model on the CPU takes no turn (`on_the_card`): the lock is
   about the card's memory, and two runs on the CPU share the cores as any two programs do.
+- **What the card holds** (`card_use`): its memory and the processes on it, as nvidia-smi says, beside this
+  process's turn -- what the resource records count (docs/plans/resource-health.md). On the card (a CUDA context,
+  kept until its process ends) is not holding the turn.
 """
 import atexit
 import itertools
@@ -37,11 +40,12 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
 
-from tagpup.core import byte_lock
+from tagpup.core import byte_lock, processes
 from tagpup.core.gpu_turns import Cancelled, waiting_line
 
 logger = logging.getLogger(__name__)
@@ -487,3 +491,71 @@ _card = Card()
 def card():
     """This process's turn on the graphics card."""
     return _card
+
+
+#: How long nvidia-smi is given to answer (seconds): about 50 ms on the owner's PC (2026-12-20); one held up by a
+#: driver that stopped answering is ended with its tree.
+CARD_LOOK_DEADLINE = 20
+
+#: What nvidia-smi is asked: the card's memory in MiB, used and total; the processes with a context on it.
+CARD_MEMORY = ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"]
+CARD_PROCESSES = ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"]
+
+
+def card_use():
+    """What the graphics card holds now: {"used_mb", "total_mb", "on_card": [pid], "reserved_mb", "holds_turn",
+    "holder", "said"}. The memory and the pids are nvidia-smi's (each card's added up); under Windows' display driver a
+    process's own memory on the card is not reported, so a pid on the list is all there is of it. `reserved_mb` is
+    this process's torch.cuda.memory_reserved(), read only when torch is already imported (importing it takes seconds
+    and makes a context), else None. `holds_turn`: this process has the card's turn now; `holder`: read_holder()'s wording of whoever holds it
+    ({"what", "since", "pid"} or None), so a pid on the card with no turn here can be told from a CLI run's. nvidia-smi missing, failing
+    or past its deadline leaves its figures None and `said` the sentence why -- never a zero."""
+    found = {"used_mb": None, "total_mb": None, "on_card": None, "reserved_mb": _reserved_mb(),
+             "holds_turn": _card.holds(), "holder": read_holder(), "said": None}
+    try:
+        memory = processes.output(CARD_MEMORY, deadline=CARD_LOOK_DEADLINE)
+        on_card = processes.output(CARD_PROCESSES, deadline=CARD_LOOK_DEADLINE)
+    except processes.NoAnswer as e:
+        found["said"] = str(e)
+        return found
+    found.update(read_card(memory, on_card))
+    return found
+
+
+def read_card(memory, on_card):
+    """nvidia-smi's two answers (CARD_MEMORY's, CARD_PROCESSES') as {"used_mb", "total_mb", "on_card", "said"}: a
+    figure it did not give as a number ("[N/A]", "[Not Supported]") is None, and `said` names it."""
+    used = total = 0
+    said = []
+    if not memory.strip():
+        used = total = None
+        said.append("nvidia-smi gave no memory for the card.")
+    for line in memory.splitlines():
+        if not line.strip():
+            continue
+        figures = [part.strip() for part in line.split(",")]
+        if len(figures) != 2 or not all(figure.isdigit() for figure in figures):
+            said.append("nvidia-smi gave the card's memory as %r." % line.strip())
+            used = total = None
+            break
+        used += int(figures[0])
+        total += int(figures[1])
+    pids = []
+    for line in on_card.splitlines():
+        if line.strip().isdigit():
+            pids.append(int(line.strip()))
+        elif line.strip():
+            said.append("nvidia-smi gave a process on the card as %r." % line.strip())
+            pids = None
+            break
+    return {"used_mb": used, "total_mb": total, "on_card": None if pids is None else sorted(set(pids)),
+            "said": " ".join(said) or None}
+
+
+def _reserved_mb():
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return None
+    if not torch.cuda.is_initialized():
+        return 0
+    return round(torch.cuda.memory_reserved() / 2 ** 20)
