@@ -9,10 +9,12 @@
  */
 
 /** The services, by their name in the routes (connected_accounts.SERVICES, held alike by tests/test_connecting_accounts.py):
- * `at` the service's own name, `setIn` where this PC's client of it is set (Google's is Sign in with Google's, in Users). */
+ * `at` the service's own name, `setIn` where this PC's client of it is set (Google's is Sign in with Google's, in Users),
+ * `clientInSettings` whether that is Settings' own form (web/workbench/connected.js), else a link to `setIn`. */
 export const SERVICES = Object.freeze([
     { id: 'google', title: 'Google Photos', at: 'Google', setIn: { hash: '#users', where: 'Users, Sign-in settings' } },
-    { id: 'microsoft', title: 'OneDrive', at: 'Microsoft', scansFolder: true, setIn: { hash: '#settings', where: 'Settings' } },
+    { id: 'microsoft', title: 'OneDrive', at: 'Microsoft', scansFolder: true, clientInSettings: true,
+        setIn: { hash: '#settings', where: 'Settings' } },
 ]);
 
 /** The words the callback, and the page's way back, add to its address. */

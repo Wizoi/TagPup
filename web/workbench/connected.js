@@ -80,7 +80,7 @@ function clientElsewhere(service, set) {
 /** The service's client on this PC: set, or to be set, with the addresses to register; what is typed is kept. */
 function clientBox(service, known) {
     const set = known.clients[service.id];
-    if (service.setIn.hash !== '#settings') return clientElsewhere(service, set);
+    if (!service.clientInSettings) return clientElsewhere(service, set);
     const c = state.connected;
     const id = keptField(c.drafts, service.id, 'client_id', set && set.client_id, { 'aria-label': `${service.at} client ID` });
     const secret = keptField(c.drafts, service.id, 'client_secret', '', { type: 'password', 'aria-label': `${service.at} client secret`,
