@@ -34,6 +34,13 @@ from tagpup.store import db as tagpup_db  # noqa: E402
 #: Where a request's library is turned into background work: the web layer and the jobs.
 GUARDED = ("web", "jobs")
 
+#: A thread-local here that holds no library, each with what it holds instead. The guard stays mechanical: a new one
+#: fails it until it is named here with its reason, and a name here whose module holds none any more fails it too.
+HOLDS_NO_LIBRARY = {
+    "tagpup/jobs/resource_watch.py": "the watch's memory of one run, and whether a thread is a watch's own: a look a "
+                                     "stop left behind writes only its own run's (RH4); the watch reads no library",
+}
+
 
 def _sources():
     for folder in GUARDED:
@@ -63,12 +70,19 @@ class TestNoLibraryIsResolvedImplicitly(unittest.TestCase):
     def test_the_web_layer_and_the_jobs_name_their_library(self):
         offenders = []
         checked = 0
+        named = set()
         for relative, path in _sources():
             with open(path, encoding="utf-8") as f:
                 tree = ast.parse(f.read(), filename=path)
             checked += 1
-            offenders += ["%s:%s" % (relative, where) for where in _implicit_library(tree)]
+            found = _implicit_library(tree)
+            if relative.replace(os.sep, "/") in HOLDS_NO_LIBRARY:
+                named.add(relative.replace(os.sep, "/"))
+                self.assertTrue(found, "%s holds no thread-local now: take it out of HOLDS_NO_LIBRARY" % relative)
+                found = [where for where in found if not where.endswith("threading.local()")]
+            offenders += ["%s:%s" % (relative, where) for where in found]
         self.assertGreater(checked, 5, "the guard found nothing to check")
+        self.assertEqual(set(HOLDS_NO_LIBRARY), named, "HOLDS_NO_LIBRARY names a module that is not there")
         self.assertEqual(offenders, [], "a library is resolved implicitly here:\n  " + "\n  ".join(offenders))
 
     def test_work_handed_to_a_job_is_handed_its_library(self):
