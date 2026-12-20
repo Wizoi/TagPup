@@ -15,7 +15,8 @@ server with this.
         ones naming the checkout, a worktree or the installed copy, and every process under them: the venv's python.exe
         is a launcher, and the interpreter it starts names no folder), with --server each registered server's tree (the
         servers registry, tagpup.launcher), the machine's socket totals, the card (tagpup.ml.gpu.card_use), and whether a
-        test run held RUN_LOCK (tools/run_tests.py) at that moment. Each sample a JSON line in --out; the peaks printed
+        test run held RUN_LOCK (tools/run_tests.py) at that moment. Each sample a JSON line in --out (a new file: one
+        there already is refused, a measurement never written over; its size bounded by --seconds); the peaks printed
         at the end. A sample that ran past the next one's time skips it and says how many it skipped (`late`).
 
 Read-only on everything it watches: it reads the process table, the registry, the libraries' running jobs (read-only),
@@ -152,24 +153,29 @@ def sample(looked_for, server, late=0):
 
 def watch(seconds, server=False, out=None, taken=None, say=print):
     """Sample every INTERVAL seconds for `seconds`, each added to `taken` (a list: what a Ctrl+C leaves is kept) and a
-    line in `out` when given. The samples taken."""
+    line in `out`, a new file, when given. The samples taken."""
     looked_for, said = resources.folders(ROOT)
     looked_for = looked_for + [(launcher.default_installed(), INSTALLED)]
     if said:
         say(said)
     taken = [] if taken is None else taken
-    began, slot, late = time.monotonic(), 0, 0
-    while slot * INTERVAL < seconds:
-        wait = began + slot * INTERVAL - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        found = sample(looked_for, server, late)
-        taken.append(found)
-        if out:
-            with open(out, "a", encoding="utf-8") as handle:
+    handle = open(out, "x", encoding="utf-8") if out else None
+    try:
+        began, slot, late = time.monotonic(), 0, 0
+        while slot * INTERVAL < seconds:
+            wait = began + slot * INTERVAL - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            found = sample(looked_for, server, late)
+            taken.append(found)
+            if handle:
                 handle.write(json.dumps(found, separators=(",", ":")) + "\n")
-        due = int((time.monotonic() - began) // INTERVAL) + 1
-        late, slot = max(0, due - slot - 1), max(slot + 1, due)
+                handle.flush()
+            due = int((time.monotonic() - began) // INTERVAL) + 1
+            late, slot = max(0, due - slot - 1), max(slot + 1, due)
+    finally:
+        if handle:
+            handle.close()
     return taken
 
 
@@ -210,10 +216,12 @@ def main(argv=None):
     parser.add_argument("--sweep", action="store_true", help="one look for orphans, written as records")
     parser.add_argument("--seconds", type=int, help="sample every %d s for this many seconds" % INTERVAL)
     parser.add_argument("--server", action="store_true", help="with --seconds: each registered server's tree too")
-    parser.add_argument("--out", help="with --seconds: append each sample to this file, a JSON line each")
+    parser.add_argument("--out", help="with --seconds: a new file, each sample a JSON line in it")
     args = parser.parse_args(argv)
     if args.sweep == (args.seconds is not None):
         parser.error("say --sweep, or --seconds N")
+    if args.out and os.path.exists(args.out):
+        parser.error("--out names a file that is there already: a measurement is never written over")
     taken = []
     try:
         if args.sweep:
