@@ -14,11 +14,11 @@
  * Remove asks first, then POST /api/connected/remove: the server's sentence when the service could not revoke it.
  *
  * A door no service can send the browser back to is said up front (the list's `can_return` false: its `no_address`),
- * and Add account and Sign in again are not offered there; any other refusal is the server's sentence. At this PC's
- * own door each service's client is read, apart from the list (GET /api/connected/clients, this PC's only), so a
- * failed read of it leaves the accounts shown: Google's is Sign in with Google's, set in Users' Sign-in settings (one
- * form a client), said here with a link there; Microsoft's is set here (POST /api/connected/clients), one not set said
- * so, open, with the addresses to register. Elsewhere the section says the clients are set from this PC.
+ * and Add account and Sign in again are not offered there; any other refusal is the server's sentence. Each service's
+ * client is read, apart from the list (GET /api/connected/clients, the admin's: this PC's and the admin's signed in at
+ * the private door), so a failed read of it leaves the accounts shown: Google's is Sign in with Google's, set in Users'
+ * Sign-in settings (one form a client), said here with a link there; Microsoft's is set here (POST
+ * /api/connected/clients), one not set said so, open, with the addresses to register.
  *
  * One request at a time: a press while one is sent is told to wait, so rapid clicks send one, and once a sign-in sends
  * the tab away nothing more is sent; a write still unanswered when Settings is shown again is still waited for. After
@@ -252,16 +252,13 @@ function render() {
     const list = c.list;
     replaceContent(c.parts.services,
         list.can_return === true ? null : buildElement('p', { className: 'connected-problem connected-no-address', text: list.no_address }),
-        ...SERVICES.map(service => serviceBox(service, list)),
-        can('this-pc') ? null : buildElement('p', { className: 'settings-info',
-            text: 'Each service\'s client is set from this PC\'s own browser: Google\'s in Users, Sign-in settings; '
-                + 'Microsoft\'s here in Settings.' }));
+        ...SERVICES.map(service => serviceBox(service, list)));
 }
 
 /** The clients on this PC, read apart from the list: a failed read says so where the clients are, and nothing else. */
 function readClients(parts) {
     const c = state.connected;
-    if (!can('this-pc')) return Promise.resolve();
+    if (!can('admin')) return Promise.resolve();
     const read = ++c.clientReads;
     return ask('/api/connected/clients').then(known => known, err => ({ problem: err.message || 'Could not read the clients.' }))
         .then(known => {

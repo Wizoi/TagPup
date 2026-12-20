@@ -33,7 +33,7 @@ const PROVIDERS = { success: true, providers: { google: { client_id: "family.app
 
 const bodyOf = (call) => (typeof call.body === "string" ? JSON.parse(call.body) : call.body);
 
-async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, thisPc = false, mayShare, admin } = {}) {
+async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, mayShare, admin } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["hollow-farm", "cedar-yard"] })
     .on("/api/server", { version: "20261211-101500-abc1234" })
@@ -52,7 +52,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, t
     .on("/api/accounts/sign-in-providers", PROVIDERS)
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
     .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
-                                  this_pc: thisPc, first_admin: firstAdmin }));
+                                  first_admin: firstAdmin }));
   const ctx = await loadApp("workbench", { t, url: AT, server });
   await flush(ctx.window, 8);
   ctx.server = server;
@@ -352,7 +352,7 @@ describe("the Users view: Add someone", () => {
 
 describe("the Users view: sign-in settings", () => {
   test("stay collapsed at the bottom, through a read, and never show the secret", async (t) => {
-    const ctx = await usersPage(t, { thisPc: true });
+    const ctx = await usersPage(t);
     const settings = () => ctx.document.querySelector(".users-settings");
     assert.equal(settings().tagName, "DETAILS");
     assert.equal(settings().open, false);

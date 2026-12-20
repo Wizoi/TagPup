@@ -49,7 +49,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'faces', page: 'faces', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people' },
     { id: 'gather', page: 'tagpup', hash: '', view: 'gathering', needs: 'admin', label: 'Gather', title: "Gather: an event's photos from Google Photos, OneDrive and guests, into a folder" },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
-    { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
+    { id: 'status', path: '/activity/', foot: true, needs: 'admin', label: 'Status', title: 'Status: what runs and what ran, in every library' },
     { id: 'usage', page: 'workbench', hash: '#usage', foot: true, needs: 'admin', label: 'Usage', title: 'Usage: which photos and folders people look at' },
     { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },
     { id: 'users', page: 'workbench', hash: '#users', foot: true, needs: 'admin', label: 'Users', title: 'Users: who may sign in, and their role in each library' },

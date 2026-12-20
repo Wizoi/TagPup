@@ -2,7 +2,11 @@
  * What the person may do in the page's library, as the server says (GET /api/me's `can`, tagpup/web/auth.py
  * CAPABILITIES: 'view', 'contribute', 'admin', and 'this-pc' at this PC's own door, which may do everything). The page
  * never states the role table: a control names the capability it needs and is hidden while the person lacks it
- * (docs/plans/logins-roles-and-public-access.md, "The pages").
+ * (docs/plans/logins-roles-and-public-access.md, "The pages"). Two of them mean one thing each (DECISIONS 2026-12-20):
+ * 'admin' is the home admin's powers, this PC's and the admin's signed in at the private door (Status, roots, a library
+ * made, the sign-in providers, a service's client); 'this-pc' is this PC's desktop alone (a folder dialog, a photo
+ * opened in its program, File Explorer, this PC's path copied), which the remote door refuses whoever asks
+ * (tests/test_the_remote_door.py, ThisPcIsTheDesktops).
  *
  *     <button data-needs="admin">Delete</button>                   hidden unless the role is admin
  *     if (can('contribute')) ...                                    a feature asking before it acts

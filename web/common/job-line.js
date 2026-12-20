@@ -17,9 +17,9 @@
  * web/faces/indexing.js -- follows it from these answers, asking nothing of its own while it runs, and learns from each the
  * runs that ended since the last it heard (endsHeard).
  *
- * Asked at this PC's own door only, once the page has heard so (web/common/me.js `this-pc`, its `tagpup:me`): the remote
- * door refuses Now whoever asks (security.THIS_PC_ONLY), since it names every library's work, so a page there asks
- * nothing it would be refused, shows no line, and follows no index from it.
+ * Asked by the admin only, at this PC's own door or signed in at the private door, once the page has heard so
+ * (web/common/me.js `admin`, its `tagpup:me`): Now names every library's work and is the admin's (tagpup/web/auth.py
+ * NEEDS), so a family member's page asks nothing it would be refused, shows no line, and follows no index from it.
  */
 import { api } from './api.js';
 import { askOwner } from './dialog.js';
@@ -221,9 +221,9 @@ export function jobLine(here) {
     if (here) {
         const line = asking = poller('job-line', load, EVERY, said);
         document.addEventListener('tagpup:me', (event) => {
-            const atThisPc = ((event.detail || {}).can || []).includes('this-pc');
-            if (atThisPc && line.stopped) line.start();
-            else if (!atThisPc) line.stop();
+            const admin = ((event.detail || {}).can || []).includes('admin');
+            if (admin && line.stopped) line.start();
+            else if (!admin) line.stop();
         });
     }
     return root;

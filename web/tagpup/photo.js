@@ -776,7 +776,7 @@ export function facesFollowReply(path, replies) {
 // clicking it was for; "Show in File Explorer" is on the right-click menu.
 export function openPhotoInDefaultApp() {
     const path = state.activePhotoPath;
-    if (!path) return;
+    if (!path || !can('this-pc')) return;   // this PC's desktop alone (me.js); elsewhere no click is offered (photo-path.js)
 
     statusDot.className = 'status-indicator-dot busy';
     statusText.textContent = 'Opening photo...';

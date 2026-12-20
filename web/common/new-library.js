@@ -1,8 +1,8 @@
 /**
  * New library, the dialog the header pill's New library... opens on both pages (web/common/chrome.js, library.js;
  * docs/plans/set-roots-for-a-library.md).
- * It asks for the library's name and, if the owner gives one, its root: a name and a folder of this PC, chosen with
- * Browse... The server makes the library holding the root, or refuses, and its sentence is shown here as it is
+ * It asks for the library's name and, if the owner gives one, its root: a name and a folder of this PC, typed, or chosen
+ * with Browse... at this PC's own door (a folder dialog on its desktop: me.js `this-pc`). The server makes the library holding the root, or refuses, and its sentence is shown here as it is
  * (/api/databases/create, tagpup.services.libraries.create): it says what was made. The root's rules are the server's
  * alone: the page sends what was typed, and offers no name for the root (half of the rule here offered names the server
  * then refused).
@@ -95,6 +95,7 @@ function buildDialog() {
     dialog.rootName = input("Root's name", 'pictures');
     dialog.folder = input("Root's folder", 'D:\\Photos');
     dialog.browse = button('Browse...', 'btn btn-secondary btn-sm', browse);
+    dialog.browse.dataset.needs = 'this-pc';   // a folder dialog on this PC's desktop (web/common/me.js)
     dialog.create = button('Create', 'btn btn-primary', create);
     dialog.status = buildElement('span', { className: 'new-library-status', attrs: { role: 'status' } });
     const close = button(String.fromCharCode(0xd7), 'close-btn', closeNewLibrary);

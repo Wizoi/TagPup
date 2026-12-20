@@ -359,12 +359,13 @@ describe("where the section is, and each service's client", () => {
     assert.match(box().textContent, /The Microsoft client is set on this PC/);
   });
 
-  test("the private remote door: the clients are not asked, and are said to be set from this PC", async (t) => {
+  test("the private remote door: the admin signed in reads and sets the clients as at this PC", async (t) => {
+    // DECISIONS 2026-12-20: the admin signed in at the private door has this PC's powers, but its desktop.
     const server = connectedServer([account(51, "google", "wren.holloway@example.com")], { me: REMOTE_ME });
     const ctx = await connectedPage(t, server, REMOTE);
-    assert.ok(!server.urls().some((u) => u.includes("/api/connected/clients")));
-    assert.equal(ctx.document.querySelector(".connected-client"), null);
-    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser: Google's in Users/);
+    assert.ok(server.urls().some((u) => u.includes("/api/connected/clients")));
+    assert.ok(ctx.document.querySelector('.connected-client[data-client="microsoft"]'));
+    assert.doesNotMatch(ctx.section().textContent, /set from this PC's own browser/);
     assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
   });
 });

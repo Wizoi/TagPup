@@ -400,7 +400,7 @@ function foldersSection() {
         buildElement('h3', { text: 'Folders' }),
         buildElement('div', { className: 'settings-buttons' }, [
             button('Roots...', 'The folders this library holds its photos under, by name, and where this computer keeps each',
-                openRoots, 'this-pc'),
+                openRoots, 'admin'),
             button('Manage folders...', 'Add folders to this library and index them, or remove one from it (its photo '
                 + 'files stay)', () => manageFolders()),
         ]),
