@@ -439,6 +439,9 @@ SCENARIOS = {
     "V74": ("views", "The owner chooses a new gathering's kind in a real browser, on the desktop and on the phone's Desktop "
             "view: three cards each with its icon drawn, side by side on the desktop and stacked on the phone, the step "
             "and its fields within the screen; taps between the cards fast leave the last chosen, and Next goes on with it."),
+    "V75": ("views", "A held folder's photo never analysed says, in its AI Suggestions box, where Photo Analysis is started, "
+            "with a button that sends the same start; before the run is known, while one goes and for a photo with "
+            "suggestions the box says nothing of it."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -885,6 +888,7 @@ _SCENARIO_FILES = {
     "V71": "scenario-finishing-a-gathering-at-its-step-4",
     "V72": "scenario-choosing-a-new-gatherings-kind",
     "V74": "test_choosing_a_gathering_s_kind_in_a_browser",
+    "V75": "test_a_photo_never_analysed_says_where_to_start_in_a_browser photo-suggestions-panel",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1133,7 +1137,7 @@ _SIZES = {
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser "
         "test_finishing_a_gathering_in_a_browser "
-        "test_choosing_a_gathering_s_kind_in_a_browser "
+        "test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

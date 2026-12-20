@@ -271,12 +271,19 @@ describe("while the folder's run goes, the box says how it stands", () => {
     assert.equal(ctx.document.getElementById("btn-suggest-tags").disabled, false);
   });
 
-  test("a photo never analysed with no run says nothing: the box stays hidden", async (t) => {
+  test("a photo never analysed with no run says where to start it, and its button starts it (#5388)", async (t) => {
     for (const reply of [served.idle, served.cancelled, served.error]) {
       const ctx = await openDuringARun(t, "b.jpg", inTurn(reply));
-      assert.ok(hidden(section(ctx)), `a box for ${reply.status}`);
-      assert.equal(note(ctx), null);
+      assert.ok(!hidden(section(ctx)), `no box for ${reply.status}`);
+      assert.match(note(ctx).textContent, /Actions > Start Photo Analysis/);
+      const start = note(ctx).querySelector("button.suggestions-start");
+      assert.equal(start.textContent, "Start Photo Analysis");
     }
+  });
+
+  test("the hint is not shown before the folder's run is known, nor while one goes", async (t) => {
+    const ctx = await openDuringARun(t, "b.jpg", inTurn(served.running));
+    assert.equal(note(ctx).querySelector("button"), null, "a button while a run goes");
   });
 
   test("the late reply of a folder left behind changes nothing in the folder opened after it", async (t) => {
@@ -293,7 +300,7 @@ describe("while the folder's run goes, the box says how it stands", () => {
     await openRow(ctx, "d.jpg");
     release(served.running);
     await flush(ctx.window, 8);
-    assert.ok(hidden(section(ctx)), "2020's run shows in 2021's photo");
+    assert.doesNotMatch(note(ctx) ? note(ctx).textContent : "", /Suggesting/, "2020's run shows in 2021's photo");
     assert.ok(hidden(ctx.document.getElementById("suggest-progress-container")), "2020's progress shows in 2021");
     const { state } = pageExports(ctx.window, "web/tagpup/state.js");
     assert.equal(Object.keys(state.folderSuggestions).length, 0, "2020's suggestions are held for 2021");
