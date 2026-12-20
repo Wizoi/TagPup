@@ -313,12 +313,13 @@ describe("a sign-in that does not connect, and what the dialog cannot offer", ()
     assert.equal(ctx.dialog().querySelector('.connected-client[data-client="google"]'), null);
   });
 
-  test("the private door: whose accounts they are; the clients are not asked; a start refused says its sentence, the tab stays", async (t) => {
+  test("the private door: whose accounts they are; the admin's clients are read as at this PC; a start refused says its sentence, the tab stays", async (t) => {
+    // DECISIONS 2026-12-20: the admin signed in at the private door has this PC's powers, but its desktop.
     const refusal = "Set the Microsoft client on this PC first.";
     const ctx = await gatheringPage(t, [], { me: REMOTE_ME, start: () => answer(400, { success: false, error: refusal }) });
     await ctx.openGear();
     assert.match(ctx.dialog().textContent, /The accounts Wren Holloway connected: each admin sees and uses only the accounts they connected\./);
-    assert.equal(ctx.asked("/api/connected/clients").length, 0, "this PC's alone");
+    assert.equal(ctx.asked("/api/connected/clients").length, 1, "an admin's, not this PC's desktop's");
     await ctx.press("microsoft", "Add account");
     assert.equal(ctx.status(), refusal);
     assert.equal(ctx.dialog().querySelector(".connected-status").getAttribute("role"), "alert");

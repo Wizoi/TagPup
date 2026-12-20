@@ -12,9 +12,10 @@
  * /api/connected/start, /sign-in-again), its `next` this gathering's address naming the dialog (`begun=accounts`,
  * common/connected-back.js): back, the step opens on Select with the dialog open saying the callback's sentence once.
  * The dialog put away before that read answers, the sentence is said on the step's line instead. Remove asks first; one
- * removed already in another tab is said so, the list read again. At this PC a service whose client is not set says
- * where to set it (owner 2026-12-20, Q4; GET /api/connected/clients, read at each opening and once /api/me says this
- * PC, `tagpup:me`) and offers no Add account; elsewhere the start's refusal says it. A door no service returns to says
+ * removed already in another tab is said so, the list read again. To an admin (this PC's, or the admin signed in at
+ * the private door: DECISIONS 2026-12-20) a service whose client is not set says where to set it (owner 2026-12-20, Q4;
+ * GET /api/connected/clients, read at each opening and once /api/me says 'admin', `tagpup:me`) and offers no Add
+ * account; elsewhere the start's refusal says it. A door no service returns to says
  * its `no_address` and offers no sign-in. A redraw (a read again on the page's focus) keeps the field typed in.
  *
  * One request at a time, the dialog's and a OneDrive card's (its Connect, Sign in again and Remove this connection are
@@ -129,11 +130,12 @@ export function refusedOn(id, err, fallback) {
     if (toSignInAgain(err)) readAccounts();
 }
 
-/** This PC's clients of each service ({service: {client_id}}), read at each opening of the dialog; elsewhere, or when the read
- * fails, not known (null), and the start's refusal says a client not set. */
+/** This PC's clients of each service ({service: {client_id}}), read at each opening of the dialog by an admin (me.js
+ * 'admin': a client is no work of this PC's desktop); to anyone else, or when the read fails, not known (null), and the
+ * start's refusal says a client not set. */
 function readClients() {
     const a = state.gatherAccounts;
-    if (!can('this-pc')) return Promise.resolve();
+    if (!can('admin')) return Promise.resolve();
     const read = ++a.clientReads;
     return sourcesAsk('/api/connected/clients').then(known => known.clients || {}, () => null).then((clients) => {
         if (read !== a.clientReads) return;
@@ -378,7 +380,7 @@ export function closeAccounts() {
 }
 
 /** /api/me answered while the dialog is open (opened on the first draw, back from a sign-in): whose accounts, and this
- * PC's clients when it is this PC, as it says. */
+ * PC's clients when it says an admin asks. */
 function meAnswered() {
     const a = state.gatherAccounts;
     if (!a.parts) return;
