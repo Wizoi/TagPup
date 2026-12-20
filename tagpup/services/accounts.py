@@ -595,9 +595,10 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
     """The person made an admin, `is_admin` True, or no longer one, False (owner, 2026-12-19), in one write: their
     sessions end in it, so they sign in again as what they now are (an admin's shorter session; at the public door a
     passkey alone, `_passkey_only`), and its event says who did it and how many sessions ended. One lowered keeps the
-    roles they held before. Refused for the last admin who can sign in (LAST_ADMIN; an admin may lower themselves while
-    another can sign in), for one asking to join (LET_IN_FIRST) and for one turned off raised (DISABLED). Changed: 0,
-    nothing written, when it already was so."""
+    roles they held before; once the write has committed, each of their connected accounts is removed
+    (_connections_ended). Refused for the last admin who can sign in (LAST_ADMIN; an admin may lower themselves while
+    another can sign in), for one asking to join (LET_IN_FIRST) and for one turned off raised (DISABLED), nothing
+    removed then. Changed: 0, nothing written, when it already was so."""
     if not isinstance(is_admin, bool):
         return _refused(NOT_AN_ADMIN_SWITCH)
 
@@ -616,7 +617,33 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
         _event(conn, now, person_id, "made admin" if is_admin else "admin taken away", address,
                "%s, %d sessions ended" % (_by(by), ended))
         return changed
-    return _change(path, person_id, change, by, address)
+    result = _change(path, person_id, change, by, address)
+    if result.changed and not is_admin:
+        _connections_ended(path, person_id, by, address, result)
+    return result
+
+
+def _connections_ended(path, person_id, by, address, result):
+    """Each connected account of the person, lowered or turned off by a write that has committed, removed
+    (connected_accounts.remove_every: revoked at the service where it can be, its token dropped whatever the service
+    answers; owner, 2026-12-20), never inside the accounts write, and an event saying how many and which revocations the
+    service did not confirm. result.details["connections_removed"]: how many. A gather file that cannot be read or
+    written leaves them, said in the event and the log: usable by no one meanwhile, since a connection is read only by
+    its own admin, which they no longer are."""
+    from tagpup.services import connected_accounts   # it reaches this module: whose account a connection is
+    try:
+        ended = connected_accounts.remove_every(store.home_of(path), person_id)
+        result.details["connections_removed"] = ended.changed
+        if not ended.attempted:
+            return
+        not_revoked = ended.details["not_revoked"]
+        detail = "%d removed, %s%s" % (ended.changed, _by(by), "; the service did not confirm the revocation of "
+                                       "connection %s" % ", ".join(map(str, not_revoked)) if not_revoked else "")
+    except Unavailable as e:
+        logger.warning("The connected accounts of a person lowered or turned off were not removed: %s", e)
+        result.details["connections_removed"] = 0
+        detail = "not removed, the gather file could not be read: %s, %s" % (e, _by(by))
+    store.write(path, lambda conn: _event(conn, _now(), person_id, "connected accounts removed", address, detail))
 
 
 def set_email(path, person_id, email, by=None, address=None, asker=None):
@@ -650,8 +677,9 @@ def set_email(path, person_id, email, by=None, address=None, asker=None):
 
 
 def disable(path, person_id, by=None, address=None):
-    """The person may no longer sign in: their sessions end and their invite no longer works. Refused for the last admin
-    who can sign in (LAST_ADMIN): asked in the write, so two admins disabling each other at once leave one."""
+    """The person may no longer sign in: their sessions end and their invite no longer works, and once the write has
+    committed each of their connected accounts is removed (_connections_ended). Refused for the last admin who can sign
+    in (LAST_ADMIN): asked in the write, so two admins disabling each other at once leave one; nothing removed then."""
     def change(conn, now):
         found = store.person(conn, person_id=person_id)
         if _last_admin(conn, person_id, found["is_admin"], found["disabled_at"]):
@@ -662,7 +690,10 @@ def disable(path, person_id, by=None, address=None):
             store.replace_invites(conn, person_id, None, None, None)
             _event(conn, now, person_id, "disabled", address, _by(by))
         return changed
-    return _change(path, person_id, change, by, address)
+    result = _change(path, person_id, change, by, address)
+    if result.changed:
+        _connections_ended(path, person_id, by, address, result)
+    return result
 
 
 def let_in(path, person_id, grants, by=None, address=None):
