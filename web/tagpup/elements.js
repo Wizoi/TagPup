@@ -124,7 +124,8 @@ export const btnRotateLeft = document.getElementById('btn-rotate-left');
 export const btnRotateRight = document.getElementById('btn-rotate-right');
 export const btnMirror = document.getElementById('btn-mirror');
 export const btnDeletePhoto = document.getElementById('btn-delete-photo');
-// The clip panel's Convert, Make smaller (MP4), the line of one under way and its Cancel (clip-convert.js).
+// The clip panel's Make a playable copy, Convert, Make smaller (MP4), the line of one under way and its Cancel (clip-convert.js).
+export const btnClipCopy = document.getElementById('btn-clip-copy');
 export const btnClipConvert = document.getElementById('btn-clip-convert');
 export const btnClipShrink = document.getElementById('btn-clip-shrink');
 export const clipConvertNote = document.getElementById('clip-convert-note');

@@ -209,8 +209,11 @@ export const state = {
     // The clip panel's Convert and Make smaller (clip-convert.js): `offer`, what the buttons offer for the clip shown
     // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by clip-convert.js
     // clipKey: an id, or the pathKey of one no library holds) whose conversion the server has taken or is being asked:
-    // {photo, from, ticket, library, note, cancelling}.
-    clipConvert: { offer: null, live: {} },
+    // {photo, from, ticket, library, note, cancelling}. An HEVC clip this browser does not decode is offered a playable
+    // copy instead (`offer.mode` 'copy'): `copying`, the clips (by clipKey) whose copy is being made on the owner's click
+    // ({id, play, started, note}: one ask in flight a clip), and `copies`, the clips (by id) this page has found a copy of,
+    // the copy's `v`: the clip shown again plays from it (media.js showMedia).
+    clipConvert: { offer: null, live: {}, copying: {}, copies: {} },
 
     // On This Day (today-page.js, today-stage.js, today-wall.js): whether it is open, the date shown ("YYYY-MM-DD", the
     // device's until another is picked) and its width (`scope`), `asked` the number of the request whose reply counts and

@@ -19,15 +19,27 @@
 //    its stamp is the MP4's, nothing else of it changes. The panel is redrawn only while that clip is still the one shown: a
 //    photo stepped to meanwhile is not touched. A closed tab, or another library (another page),
 //    stops the reading and loses nothing: the server finishes the conversion and the clip's row follows the MP4.
+//  * An HEVC clip this browser does not decode (its plan, asked by media.js, says `copy`; its action stays NOTHING, so
+//    neither Convert nor Make smaller is offered: a phone's original is never replaced) plays from a playable copy, an
+//    H.264 copy kept in the library's cache (docs/plans/hevc-playable-copy.md). One made already, by this page or another,
+//    plays at once (asked of /api/video-file's `copy=playable`, a byte of it); else Make a playable copy is offered, the
+//    admin's (data-needs hides it from anyone else, who is told what this browser cannot decode and nothing more). Its
+//    click POSTs /api/clip/playable-copy, asked again every COPY_ASK_MS while the server answers `under_way` (each ask
+//    joins the making under way: one making however many pages ask), the line saying how long it has taken; `ready`
+//    points the player at the copy (media.js playCopy), never sooner. One ask in flight a clip: a second click sends
+//    nothing. Any other answer ends the asking (the ask after a 503 would start the making again) and is said in its own
+//    sentence while its clip is shown. A clip left while its copy is made is said nothing of: its copy, once ready, is
+//    kept for the page, and plays when the clip is shown again. Another library is another page: nothing outlives it.
 import { api } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { showEnded } from './common/batch-strip.js';
-import { clipNamed, clipPlanRoute } from './common/file-addresses.js';
+import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
+import { can } from './common/me.js';
 import { baseName, pathKey, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
-import { btnClipConvert, btnClipConvertCancel, btnClipShrink, clipConvertNote, mainVideo } from './elements.js';
+import { btnClipConvert, btnClipConvertCancel, btnClipCopy, btnClipShrink, clipConvertNote, mainVideo } from './elements.js';
 import { setStatus } from './status.js';
 import { photosWritten } from './cache.js';
 import { hasUnsavedEdits, photosRenamed, queueWriteOf } from './edits.js';
@@ -36,10 +48,17 @@ import { refetchCards } from './library-source.js';
 
 /** How often a live ticket is read (a conversion takes seconds to minutes). */
 const TICKET_READ_MS = 2000;
+/** How often the making of a playable copy is asked after while the server says it is under way. */
+const COPY_ASK_MS = 2000;
 
 export const SAVE_CLIP_FIRST = 'Save or discard the changes typed on this clip first: then convert it.';
 export const CLIP_CHANGED = 'This clip changed on disk since it was opened (another window, or it was converted already). '
     + 'It was read again: look at it, then convert it again.';
+/** Said after the plan's sentence to the one who may ask for a playable copy. */
+const COPY_OFFERED = 'Make a playable copy to watch it here: the original stays as it is.';
+const COPY_PLAYING = 'Playing a copy of this video made for this browser: the original stays as it is.';
+const COPY_MAKING = 'Making a playable copy of this video...';
+const COPY_NOT_MADE = 'No playable copy of this video was made.';
 
 /** `120 MB`: a file's size as the end of a conversion says it. */
 function megabytes(bytes) {
@@ -57,20 +76,28 @@ function shownClip() {
     return mainVideo.dataset.route ? clipKey({ id: mainVideo.dataset.clip, path: mainVideo.dataset.path }) : null;
 }
 
-/** The buttons, the line and the Cancel, as the clip shown and its live ticket say. */
+/** The buttons, the line and the Cancel, as the clip shown, its live ticket and the making of its copy say. */
 function draw() {
     if (!btnClipConvert) return;
     const route = mainVideo.dataset.route;
     const offer = state.clipConvert.offer && route && state.clipConvert.offer.route === route ? state.clipConvert.offer : null;
     const clip = shownClip();
     const live = clip === null ? undefined : state.clipConvert.live[clip];
+    const copying = clip === null ? undefined : state.clipConvert.copying[clip];
+    btnClipCopy.classList.toggle('hidden', !(offer && offer.mode === 'copy') || Boolean(mainVideo.dataset.copy));
+    btnClipCopy.disabled = Boolean(copying);
     btnClipConvert.classList.toggle('hidden', !(offer && offer.mode === 'convert'));
     btnClipShrink.classList.toggle('hidden', !(offer && offer.mode === 'shrink'));
     btnClipConvert.disabled = btnClipShrink.disabled = Boolean(live);
     btnClipConvertCancel.classList.toggle('hidden', !(live && live.ticket));
     btnClipConvertCancel.disabled = Boolean(live && live.cancelling);
-    clipConvertNote.textContent = live ? live.note : '';
-    clipConvertNote.classList.toggle('hidden', !live);
+    clipConvertNote.textContent = live ? live.note : (copying ? copying.note : '');
+    clipConvertNote.classList.toggle('hidden', !live && !copying);
+}
+
+/** Where the playable copy of the library's clip `id` is played from (/api/video-file's `copy=playable`), stamped `v`. */
+export function copyRoute(id, v) {
+    return `${videoRoute({ id, mtime: v })}&copy=playable`;
 }
 
 /** The player shows another clip, or none (media.js showMedia, stopVideo): the buttons follow it. */
@@ -86,11 +113,98 @@ export function offerConvert(route, plan) {
     draw();
 }
 
-/** The clip shown plays with a picture: Make smaller is offered, its plan asked when it is clicked. */
+/**
+ * media.js read the plan of the clip shown from `route` (it showed no picture) and it says `copy`: a playable copy made
+ * already plays at once (`play`, media.js playCopy); else Make a playable copy is offered and the plan's sentence said,
+ * with the offer to the one who may ask. A clip played by its path (no library holds it) has no copy kept: its sentence alone.
+ */
+export function offerCopy(route, plan, play) {
+    const clip = shownClip();
+    const id = mainVideo.dataset.clip;
+    if (!clip || mainVideo.dataset.route !== route) return;
+    const say = (sentence) => {
+        if (mainVideo.dataset.route === route) setStatus('error', sentence, { transient: false });
+    };
+    if (id === undefined) return say(plan.sentence);
+    // One byte of the copy, never kept by the browser: a copy made since (another page's) is found, a removed one is not.
+    api.fetch(copyRoute(id, 0), { headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
+        .then(res => (res.ok ? res : Promise.reject(new Error(String(res.status)))))
+        .then(res => {
+            if (mainVideo.dataset.route === route) copyMade(id, Date.parse(res.headers.get('Last-Modified')) / 1000, play);
+        }, () => {
+            if (mainVideo.dataset.route !== route) return;
+            delete state.clipConvert.copies[id];
+            state.clipConvert.offer = { route, clip, mode: 'copy', replaces: null, id, play };
+            draw();
+            say(can('admin') ? `${plan.sentence} ${COPY_OFFERED}` : plan.sentence);
+        });
+}
+
+/**
+ * The clip `id` has a playable copy stamped `v`: kept for the page (media.js showMedia plays the clip from it whenever it
+ * is shown), and played now while it is the clip shown (`play`, media.js playCopy), the owner told it is a copy.
+ */
+function copyMade(id, v, play) {
+    state.clipConvert.copies[id] = v;
+    if (play(id, v)) setStatus('ready', COPY_PLAYING, { transient: true });
+}
+
+/** `(1:05)`: how long a making has taken. */
+function elapsed(started) {
+    const seconds = Math.max(0, Math.round((Date.now() - started) / 1000));
+    return `(${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`;
+}
+
+/**
+ * The owner's click on Make a playable copy: its making asked, and asked again until it ends (askCopy). One ask in flight a
+ * clip: a second click, while its copy is made, sends nothing. True when it was asked.
+ */
+export function makeShownCopy() {
+    const route = mainVideo.dataset.route;
+    const offer = state.clipConvert.offer;
+    if (!route || !offer || offer.mode !== 'copy' || offer.route !== route || state.clipConvert.copying[offer.clip]) return false;
+    const making = { id: offer.id, play: offer.play, started: Date.now(), note: COPY_MAKING };
+    state.clipConvert.copying[offer.clip] = making;
+    draw();
+    askCopy(offer.clip, making);
+    return true;
+}
+
+/**
+ * Ask the server for the copy of `making`'s clip (kept under `key`): `under_way` asks again after COPY_ASK_MS, the line
+ * saying how long it has taken; `ready` hands the copy to the player (which plays it while its clip is shown); anything
+ * else ends the asking, said in its own sentence while its clip is the one shown.
+ */
+async function askCopy(key, making) {
+    let res = null;
+    let body = {};
+    try {
+        res = await api.fetch('/api/clip/playable-copy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: Number(making.id) }),
+        });
+        body = await res.json();
+    } catch (err) {
+        body = { error: `The server did not answer (${err.message}).` };
+    }
+    if (res && res.ok && body.under_way) {
+        making.note = `${COPY_MAKING} ${elapsed(making.started)}`;
+        draw();
+        window.setTimeout(() => askCopy(key, making), COPY_ASK_MS);
+        return;
+    }
+    delete state.clipConvert.copying[key];
+    draw();
+    if (res && res.ok && body.ready) return copyMade(making.id, body.v, making.play);
+    if (shownClip() === key) setStatus('error', `${COPY_NOT_MADE} ${body.error || `The server answered ${res.status}.`}`, { transient: false });
+}
+
+/** The clip shown plays with a picture (not from its playable copy): Make smaller is offered, its plan asked when it is clicked. */
 function offerShrink() {
     const route = mainVideo.dataset.route;
     const clip = shownClip();
-    if (!route || !clip || mainVideo.error || !(mainVideo.videoWidth > 0)) return;
+    if (!route || !clip || mainVideo.error || mainVideo.dataset.copy || !(mainVideo.videoWidth > 0)) return;
     state.clipConvert.offer = { route, clip, mode: 'shrink', replaces: null };
     draw();
 }
@@ -289,6 +403,7 @@ async function cancelShown() {
 
 export function wireClipConvert() {
     if (!btnClipConvert) return;
+    btnClipCopy.addEventListener('click', () => makeShownCopy());
     btnClipConvert.addEventListener('click', () => convertShownClip());
     btnClipShrink.addEventListener('click', () => convertShownClip());
     btnClipConvertCancel.addEventListener('click', () => cancelShown());

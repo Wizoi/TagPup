@@ -409,13 +409,14 @@ describe("a video the browser cannot play says why", () => {
     video(ctx).dispatchEvent(new ctx.window.Event("error"));
   };
 
-  test("a format it cannot play (the server answers): the format, and the HEVC extension, are named", async (t) => {
+  test("a format it cannot play and the server cannot say why: the format is named, no extension promised", async (t) => {
     const ctx = await viewWithAVideo(t);
     ctx.server.first("/api/video-file", {}, { status: 206 });
     await open(ctx, VIDEO);
     fail(ctx, 4);
     await ctx.settle(40);
-    assert.match(status(ctx), /format cannot be played in this browser/);
+    assert.match(status(ctx), /format cannot be played in this browser\.$/);
+    assert.doesNotMatch(status(ctx), /extension/, "Chrome decodes HEVC only on the graphics card: no extension cures it");
   });
 
   for (const [code, answer, said] of [[4, 404, /file is not there/], [4, 503, /not answering/], [2, 206, /could not be read\.$/]]) {

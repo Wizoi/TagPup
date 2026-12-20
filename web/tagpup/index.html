@@ -137,7 +137,9 @@
                                     <button id="btn-rotate-right" class="btn btn-secondary btn-sm" title="Rotate 90° Right"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rotate-right"/></svg> Rotate Right</button>
                                     <button id="btn-mirror" class="btn btn-secondary btn-sm" title="Mirror (flip left/right)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#mirror"/></svg> Mirror</button>
                                 </span>
-                                <!-- A clip's conversion to an MP4, each button shown when its plan offers it (web/tagpup/clip-convert.js). -->
+                                <!-- A clip's conversion to an MP4, each button shown when its plan offers it (web/tagpup/clip-convert.js); an HEVC
+                                     clip this browser does not decode is offered a playable copy instead, its original kept. -->
+                                <button id="btn-clip-copy" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Make an H.264 copy of this clip that this browser plays, kept in the library's cache: the original stays as it is">Make a playable copy</button>
                                 <button id="btn-clip-convert" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to an MP4 this browser plays">Convert</button>
                                 <button id="btn-clip-shrink" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>
                                 <span id="clip-convert-note" class="clip-convert-note hidden" role="status"></span>
