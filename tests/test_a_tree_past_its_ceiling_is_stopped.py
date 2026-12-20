@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -29,10 +30,9 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import launcher, resource_records  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
-from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import indexing as indexing_jobs, resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
-from tagpup.services import resource_health  # noqa: E402
+from tagpup.services import indexing as indexing_service, resource_health  # noqa: E402
 from tests.test_a_dead_sessions_orphans_are_swept import LAUNCHER, ROOT, SERVER  # noqa: E402
 from tests.test_a_test_run_takes_its_turn_and_leaves_nothing import TOOLS, AFictionalCheckout  # noqa: E402
 from tests.test_a_test_run_writes_down_what_it_used import RUN_QUICKLY, records_in  # noqa: E402
@@ -49,6 +49,23 @@ for _ in range(10):
     held.append(one)
 print("ready", flush=True)
 time.sleep(120)
+"""
+
+
+#: The indexer in its embeddings phase, as the queue runs it (tagpup.services.indexing.index_folder starts
+#: `tagpup_cli.py` in its code folder): ten sockets held, a line printed every tenth of a second, its stop file never
+#: read.
+INDEXER_HOLDING_TEN = """
+import socket, time
+held = []
+for _ in range(10):
+    one = socket.socket()
+    one.bind(("127.0.0.1", 0))
+    one.listen()
+    held.append(one)
+for n in range(1200):
+    print("Reading photo %d of 1200" % n, flush=True)
+    time.sleep(0.1)
 """
 
 
@@ -163,53 +180,60 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
         return child
 
     def test_an_index_child_is_asked_to_stop_as_cancel_asks_and_ended_when_it_runs_on(self):
-        """The index queue's run is a real child holding ten sockets that never reads its stop file. The watch asks
-        its queue (IndexQueue.ask_to_stop: the stop file Cancel writes, the run's status saying so), gives it its
-        time, then ends it with its tree; the `kill` says it was asked first. The queue's run ends, and the queue
-        takes work again."""
+        """The index queue's run starts its indexer as the server does (tagpup.services.indexing.index_folder), one that
+        holds ten sockets, prints its progress and never reads its stop file. The watch asks its queue
+        (IndexQueue.ask_to_stop: the stop file Cancel writes), gives it its time, then ends it with its tree; the `kill`
+        says it was asked first. Through that time its status says it is stopping, whatever the indexer prints; the
+        run ends failed, saying a ceiling stopped it, not an exit code. The queue takes work again."""
         queue = indexing_jobs.IndexQueue()
         folder = os.path.join(self.home.root, "shoot")
         os.makedirs(folder)
-        stop_file = os.path.join(self.home.root, "tagpup-stop-index")
-        children, statuses = [], []
+        code = os.path.join(self.home.root, "code")
+        os.makedirs(code)
+        with open(os.path.join(code, "tagpup_cli.py"), "w", encoding="utf-8") as handle:
+            handle.write(INDEXER_HOLDING_TEN)
+        library = types.SimpleNamespace(path=os.path.join(self.home.root, "fictional.db"), name="fictional")
+        reports = []
 
-        def index(_folder, report):   # what tagpup.services.indexing.run does with its indexer's process
-            report.stop_file = stop_file
-            child = holding_ten()
-            report.child = child.pid
-            children.append(self.ended(child))
-            child.wait(timeout=60)
-            statuses.append(report.status.get("message"))
-            return Result()
+        def index(folders, report):
+            reports.append(report)
+            return indexing_service.index_folder(library, folders, code, report)
 
         queue.start([folder], index)
-        wait_until(lambda: children, what="the indexer's start")
-        child = children[0]
-        asked = []
+        report = wait_until(lambda: reports and reports[0].child and reports[0], what="the indexer's start")
+        child = report.child
+        self.addCleanup(lambda: processes.started(child) is not None and processes.kill_tree(child))
+        wait_until(lambda: "Reading photo" in report.status["message"], what="the indexer's progress")
+        asked, told = [], []
 
         def ask_to_stop(pid):
             asked.append((pid, time.monotonic()))
-            return queue.ask_to_stop(pid)
+            answer = queue.ask_to_stop(pid)
+            told.append(report.stop_file is not None and os.path.exists(report.stop_file))
+            return answer
 
         began = time.monotonic()
         self.watch(ask_to_stop).start()
+        wait_until(lambda: asked, timeout=30, what="the ask")
+        time.sleep(0.5)   # wait: five of the indexer's lines go by inside its 1.5 s; none is a state to wait for
+        self.assertEqual("Stopping: the indexer went past a resource ceiling...", report.status["message"])
         kill = wait_until(lambda: written(resource_records.KILL), timeout=30, what="the index child's kill")[0]
-        self.assertEqual([child.pid], [pid for pid, _at in asked], "asked once, by its own pid")
-        self.assertTrue(os.path.exists(stop_file), "told the way Cancel tells: its stop file")
-        self.assertEqual((child.pid, "python", "tcp_held", 5, "file", True),
+        self.assertEqual([child], [pid for pid, _at in asked], "asked once, by its own pid")
+        self.assertEqual([True], told, "told the way Cancel tells: its stop file")
+        self.assertEqual((child, "python", "tcp_held", 5, "file", True),
                          (kill["tree"]["pid"], kill["tree"]["what"], kill["limit"], kill["ceiling"], kill["from"],
                           kill["asked_to_stop_first"]))
         self.assertGreaterEqual(kill["value"], 10)
-        self.assertIn(child.pid, kill["ended"])
+        self.assertIn(child, kill["ended"])
         self.assertIn("a child of the server, went past a ceiling: tcp_held %d, past its ceiling of 5 (this PC's "
                       "ceilings.json). Asked to stop the way its own Cancel asks, it still ran 1 s on" % kill["value"],
                       kill["said"])
         self.assertGreaterEqual(time.monotonic() - asked[0][1], 1.4, "given its time before it was ended")
         self.assertLess(time.monotonic() - began, 30)
-        child.wait(timeout=30)
-        wait_until(lambda: statuses, what="the queue's run to end")
-        self.assertEqual(["Stopping: the indexer went past a resource ceiling..."], statuses)
-        self.assertIsNone(processes.started(child.pid))
+        wait_until(lambda: report.status["status"] != "running", what="the queue's run to end")
+        self.assertEqual(("failed", indexing_service.STOPPED_PAST_A_CEILING),
+                         (report.status["status"], report.status["message"]), "its row's note is this sentence")
+        self.assertIsNone(processes.started(child))
 
     def test_an_ffmpeg_is_ended_at_once_and_the_server_itself_is_only_recorded(self):
         """A child no queue knows (an ffmpeg has no Cancel) is ended at once. The server itself past the same ceiling

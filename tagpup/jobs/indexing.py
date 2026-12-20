@@ -78,16 +78,27 @@ class _Progress:
     """What a run of the indexer reports through: `report(message, percent)` into its
     status, with when it last reported (`progressed`: a run that stopped moving is told from a long one), and
     `stop_file`, set by tagpup.services.indexing while its indexer runs: the
-    file that stops it while it waits for the graphics card; and `child`, its indexer's process id then."""
+    file that stops it while it waits for the graphics card; `child`, its indexer's process id then; and
+    `past_a_ceiling`, true once the server asked it to stop for a resource ceiling (stopping): its message then says so
+    whatever the indexer prints, and its end says why (indexing_service.STOPPED_PAST_A_CEILING)."""
 
     def __init__(self, status):
         self.status = status
         self.stop_file = None
         self.child = None
+        self.past_a_ceiling = False
+        self._lock = threading.Lock()   # the run's thread reports, the resource watch's asks it to stop
+
+    def stopping(self):
+        """Asked to stop for a resource ceiling: said in its message from now on."""
+        with self._lock:
+            self.past_a_ceiling = True
+            self.status["message"] = "Stopping: the indexer went past a resource ceiling..."
 
     def __call__(self, message=None, percent=None):
-        if message is not None:
-            self.status["message"] = message
+        with self._lock:
+            if message is not None and not self.past_a_ceiling:
+                self.status["message"] = message
         if percent is not None:
             self.status["percent"] = percent
         if message is not None or percent is not None:
@@ -328,7 +339,7 @@ class IndexQueue:
             progress = self._progress
         if progress is None or progress.child != pid or not _tell_to_stop(progress):
             return False
-        progress.status["message"] = "Stopping: the indexer went past a resource ceiling..."
+        progress.stopping()
         return True
 
     def indexing(self, folder):
