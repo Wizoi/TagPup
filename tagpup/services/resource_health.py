@@ -15,7 +15,9 @@ those kinds are the tree's own children and turns, kept for the graphs).
   and resolves when the newest look of that writer -- its `sample`, or its tree's `end` -- came without it.
 - **Dismissed** (dismiss(key)): the time of the warning's newest record is kept in DISMISSED, in the records' folder,
   written whole. A record after it shows the warning again, counted from there; for a state, a new spell after it
-  resolved. Dismissing a warning not shown changes nothing: two tabs or a double click are one dismissal.
+  resolved. Dismissing a warning not shown changes nothing: two tabs or a double click are one dismissal. A dismissal
+  is kept while a record of its warning is still read (resource_records.read keeps a file by its last write, so a
+  record's own time can be past KEEP_DAYS while it is read), and goes with the last of them.
 - **A record that is not whole** (cut short, or with no time, layer or source it can be read by) is passed over; a
   folder that cannot be read is said (`failed`), never read as "no warnings".
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
@@ -120,11 +122,12 @@ def dismiss(key, where=None):
     where = where or records.folder()
     with _turn:
         dismissed = _dismissed(where)
-        found = [each for each in _shown(records.read(where)["records"], dismissed) if each["key"] == key]
+        listed = records.read(where)["records"]
+        found = [each for each in _shown(listed, dismissed) if each["key"] == key]
         if not found:
             return 0
-        oldest = datetime.datetime.now().astimezone() - datetime.timedelta(days=records.KEEP_DAYS)
-        kept = {name: when for name, when in dismissed.items() if when > oldest}   # older ones' records are gone
+        read = {_key(record) for record in listed if _time(record) is not None and _whole(record) and _warns(record)}
+        kept = {name: when for name, when in dismissed.items() if name in read}   # the others' records are gone
         kept[key] = found[0]["through"]
         launcher.write_json(os.path.join(where, DISMISSED),
                             {"dismissed": {name: when.isoformat() for name, when in sorted(kept.items())}})
@@ -157,6 +160,10 @@ def _warns(record):
     return record["kind"] in WARNED and (record["kind"] not in UNEXPECTED_ONLY or record.get("unexpected") is True)
 
 
+def _key(record):
+    return "%s|%s|%s" % (record["kind"], record["layer"], _subject(record))
+
+
 def _subject(record):
     tree = record.get("tree") if isinstance(record.get("tree"), dict) else {}
     parts = [str(tree["what"])] if tree.get("what") else []
@@ -187,9 +194,9 @@ def _shown(listed, dismissed):
             continue
         if not _warns(record):
             continue
-        subject = _subject(record)
-        key = "%s|%s|%s" % (record["kind"], record["layer"], subject)
-        groups.setdefault(key, {"kind": record["kind"], "layer": record["layer"], "subject": subject, "records": []})
+        key = _key(record)
+        groups.setdefault(key, {"kind": record["kind"], "layer": record["layer"], "subject": _subject(record),
+                                "records": []})
         groups[key]["records"].append((when, record))
         if WARNED[record["kind"]][0] == STATE:
             if key not in writers_keys.setdefault(writer, set()):

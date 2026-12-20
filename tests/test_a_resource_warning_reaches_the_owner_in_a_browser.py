@@ -43,8 +43,9 @@ class AResourceWarningInABrowser(unittest.TestCase):
         server.write(SAMPLE, tree={"pid": 4100, "what": "server"}, said=None)
         server.write(KILL, tree={"pid": 4242, "what": "python"}, limit="handles", value=24000, ceiling=20000,
                      ended=[4242], asked_to_stop_first=True, said="The index child held 24000 handles, past 20000: stopped.")
-        Writer(resources.TEST, "run").write(LEAK, tree={"pid": 5100, "what": "test_ferry_pier"}, pids=[5101], ports=[8123],
-                                            said="test_ferry_pier left python (5101) listening on 8123.")
+        Writer(resources.TEST, "run").write(  # as the tier runner writes a test file's leak (tools/run_tests.py)
+            LEAK, tree={"pid": 5100, "what": "tests.test_ferry_pier", "started": 1200.0}, left=[5101], listening=[8123],
+            said="tests.test_ferry_pier ended (code 1) leaving 1 process(es) of its own running: 5101, listening on 8123")
 
     def answer(self, route):
         where = urlsplit(route.request.url)
