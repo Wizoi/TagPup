@@ -29,8 +29,9 @@ Live count (2026-12-20, ~08:15-08:40, read-only, this PC):
   `tagpup/` does UDP. Six product spawn sites, all through `processes.start` (clip_convert, video_frames, launcher,
   indexing, desktop, processes itself).
 - The owner's own Port Watch (a scheduled task outside this repository) names the top socket holders system-wide over
-  4,000 TCP / 1,500 UDP. It stays the owner's: the product records its own trees and the system totals, and names no
-  other program; Port Watch is what names the culprit when the product shows it was not TagPup.
+  4,000 TCP / 1,500 UDP. The owner decided (2026-12-20) that the product's watch replaces it once RH4 is installed:
+  the main session then runs its uninstall-port-watch.ps1. The product records its own trees and the system totals at
+  each Tcpip event, and names no other program.
 
 Domains: Integration and apps (servers, jobs, the tier runner, the Status page, processes), Views and AI (the card);
 integration reviews the seams. Data is not touched: nothing is stored in a library.
@@ -54,7 +55,7 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
 | Stopping a tree that went over: only a tree this process started (a test file's job, the server's child, an orphan under the checkout), through `processes.kill_tree`, with its record | the caller's layer: `tools/run_tests.py`, `tagpup/jobs/resource_watch.py`, `resources.orphans` -- each judged by `over()` alone | Integration | new |
 | The records: the machine's folder, one writer a file, a line a record, 7 days kept, the size bound, read back bounded | `tagpup/resource_records.py` (beside `tagpup.logs` and `tagpup.launcher`). Not a section of `tagpup.logs`: the logs are per home (`data/logs/`), the records per machine in `%LOCALAPPDATA%` beside the server registry, written by a test run and a sweep that are no home's; it reuses `launcher.write_json` and the logs' bounded tail read where they fit rather than a copy | Integration | new |
 | A record made a warning: the kinds, the collapse, resolved or dismissed | `tagpup/services/resource_health.py` (`warnings`, `dismiss`); its one caller that logs is the server's watcher, which reads `warnings()` after each sample and writes one server-log line for each warning new since the last | Integration | new |
-| Telling the owner | Needs you (`services/activity.needs_you`, `web/activity/needs.js`) and the batch strip's one line (`web/common/batch-strip.js`, from a field `resource_warnings: N` added to the `/api/activity/batches` reply, which today is `{"batches": [...]}` alone; the spec row updated) | Integration | existing, extended |
+| Telling the owner | Needs you on the Status page (`services/activity.needs_you`, `web/activity/needs.js`) only: no line on the library pages' batch strip (owner, 2026-12-20; RH8 removes the strip line and the `resource_warnings` field RH7 added) | Integration | existing, extended |
 | The graphs | `web/activity/resources.js`, route `GET /api/activity/resources` | Integration | new |
 
 ## Decisions made here (sensible defaults from the owner's directions; not owner questions)
@@ -83,15 +84,19 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   the ports `app.bind` opened); a child not in `processes.started_here()`; growth: handles, threads, private bytes or held sockets rising
   over a 6 h window by more than half the baseline with no work under way. A process naming a TagPup folder that this
   server did not start (the Funnel node, a CLI index run by hand) is recorded as related, never stopped.
-- **The card.** Expected on it: a pid holding the turn, or one that took a turn since it started (a CUDA context, about
-  200 MiB, lives until its process ends: measured 2026-12-20, the pid stays on `nvidia-smi`'s list with
-  `memory_reserved()` 0 after unloading; the index child bakes on the CPU for minutes after giving the turn up,
-  `tagpup_cli.py`; the server keeps its context after its idle release, `runtime.py`). Unexpected, recorded and warned:
-  a TagPup pid on the card that never took a turn (a model loaded outside `tagpup/ml`, #750); this process's
-  `memory_reserved()` above 0 with no turn held for 120 s; the card's used total above its baseline by more than 512 MiB
-  for 10 min while no TagPup process holds the turn. None of these is a kill: the turn is the card's ceiling already
-  (one process at a time, `gpu.py`), and the owner's example "GPU memory with no turn held" as a kill would stop an
-  index child mid-bake every run. It is a warning: the one place this plan departs from the owner's examples.
+- **The card.** The owner's rule (2026-12-20): "GPU by itself is fine. If the indexer is running for a particular task
+  and the GPU is being used, I don't see a problem. If the indexer is not running or not really doing anything and the
+  GPU is being used, that's a problem. Look for unexpected things." So the card is judged by work, not by the turn.
+  Expected on it: a TagPup pid whose work is under way: it holds the turn, or it is a child of a `running` job_runs row
+  or a Suggest `begin` still open (the index child baking on the CPU after giving the turn up is under way;
+  `tagpup_cli.py`), or it is the server while it holds the turn or within its idle release (`runtime.py`). Unexpected,
+  recorded and warned: a TagPup pid on the card with no work under way (a finished index child that has not exited, a
+  model loaded outside `tagpup/ml` (#750), the server's context kept long after its idle release); this process's
+  `memory_reserved()` above 0 for 120 s with no work under way; the card's used total above its baseline by more than
+  512 MiB for 10 min while no TagPup work is under way. A CUDA context (about 200 MiB) lives until its process ends
+  (measured 2026-12-20), so a pid with no work under way on the card is the signal, whatever its memory. None of these
+  is a kill: the warning names the pid and what it last did; a process that stays so past a ceiling is RH6's to judge
+  like any other own tree.
 - **Ceilings, starting values** (set from RH5's measurement: each at least 10 times the measured normal and at most a
   quarter of what Windows allows; `near` is half a ceiling):
 
@@ -132,9 +137,8 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   An event kind (kill, exhaustion, leak, unexpected) stays until dismissed; a state kind (near, growth, card with no
   turn) resolves itself when the newest sample no longer shows it. Dismissed keys live in `dismissed.json` in the
   resource folder, written by `POST /api/activity/resources/dismiss`.
-- **Where it shows.** Needs you on the Status page is the call-out, a group `resources` beside the jobs' kinds; the
-  batch strip on the library pages carries one line, "TagPup needs you: N resource warnings", linking to the Status page,
-  from a count the batches reply already returns. Nothing new beside them. The server's log gets one line a new warning.
+- **Where it shows.** Needs you on the Status page is the call-out, a group `resources` beside the jobs' kinds, and
+  the Resources tab marks it; the Status page only (owner, 2026-12-20): no line on the library pages' batch strip. The server's log gets one line a new warning.
 - **The route**: `GET /api/activity/resources?days=7` (the samples down-sampled to at most 2,000 points a series, the
   events and kills whole, per layer and source) and `POST /api/activity/resources/dismiss`; under `/api/activity`, so
   this PC only (`security.THIS_PC_ONLY`, the Status page's rule: the admin at this PC), recorded in
@@ -178,7 +182,11 @@ tagpup.core.processes.kill_tree, with a record naming what tripped and why".
 Decision for RH7: owner, 2026-12-20, relayed: "A resource warning must reach the owner without them opening the Resources
 tab and reading a graph ... Use the Status page's existing call-out path".
 Decision for RH8: owner, 2026-12-20, relayed: "The existing Status page ... gets a Resources tab. It graphs the collected
-data for the last 7 days ... Make it its own unit, after the recording units."
+data for the last 7 days ... Make it its own unit, after the recording units." And, asked where else a warning shows:
+"Status page only" (RH8 removes RH7's batch-strip line and the `resource_warnings` field).
+Decision for RH4: owner, 2026-12-20, on the card: "If the indexer is running for a particular task and the GPU is being
+used, I don't see a problem. If the indexer is not running or not really doing anything and the GPU is being used,
+that's a problem. You want to look for unexpected things or things that shouldn't be happening."
 
 Steady-state writer: nothing is written to a photo or a library. Each layer's own process writes its records as it
 runs (the server, the tier runner, the sweep); no command is run to keep them.
@@ -206,12 +214,14 @@ One-offs: none. RH5's measurement is two runs of tools that stay (`tools/watch_r
    shells only); `kill` records; a scenario where a launcher-started server pid under the checkout, its parent gone,
    survives the sweep. ~600 lines.
 7. **RH7, the warnings** (after RH1): `services/resource_health.py`, the `resources` group in `needs_you`, needs.js
-   drawing it, the dismiss route, the batch strip's line. ~600 lines.
+   drawing it, the dismiss route, the batch strip's line (merged; the line is removed by RH8, owner 2026-12-20). ~600 lines.
 8. **RH8, the Resources tab** (after RH4, RH7): `GET /api/activity/resources`, `web/activity/resources.js` (SVG lines:
    sockets by state with UDP and TIME_WAIT, ports listened on, children, handles, card memory; marks for kills,
-   unexpected ports and Tcpip events; a layer filter), the spec row. ~700 lines.
+   unexpected ports and Tcpip events; a layer filter), the spec row; and removes RH7's batch-strip line and the
+   `resource_warnings` field of `/api/activity/batches` with their tests and spec words (Status page only). ~700 lines.
 
 Proposed to the main session (a hook and CLAUDE.md are not a worker's): a PreToolUse hook refusing a Bash `until` or
 `while` loop with `sleep` and no `timeout` or deadline (the dead session's four loops); a SessionStart hook running
 `tools/watch_resources.py --sweep`; and, after RH3, CLAUDE.md's "Watch an OS-level symptom" line naming
-`tools/watch_resources.py`, with `tools/watch_processes.ps1` deleted once it also logs spawns.
+`tools/watch_resources.py`, with `tools/watch_processes.ps1` deleted once it also logs spawns. The owner approved all
+three (2026-12-20); the main session makes them after the stage.
