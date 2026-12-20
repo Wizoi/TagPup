@@ -20,9 +20,9 @@ gear); integration reviews the seams.
 | Whose a gathering's source's connection is (yours, another admin's, removed) | `services/gatherings.one`, one read of `connected_accounts` in the gather read it already makes (replaces its `listed()` for `past`) | Integration | new reply field `connection` |
 | The admin's accounts: add, sign in again, remove | `web/tagpup/gathering-accounts.js`, a dialog from a gear in the gathering's head (moved from `web/workbench/connected.js`) | Views, Integration | moved |
 
-Decision for C1:
+Decision for C1: owner, 2026-12-20, approved C1 ("C1 per-admin rule"), with Q1 answered "Revoke automatically".
 
-Decision for C2:
+Decision for C2: owner, 2026-12-20, approved C2 ("C2 accounts gear"), with Q2 answered "Select step only".
 
 Steady-state writer: a connection made afterwards is written by `finish` with `owner_person_id` the ceremony's admin, as
 today; `owner_person_id` has no other writer (no UPDATE names it), so a check then a write never races a change of owner.
@@ -75,12 +75,15 @@ shows its result with `connection: "another"` and no account name; A at this PC 
 Run first on the old code: it fails on every route.
 How it fails. *Two admins at once*: the rule is asked inside each read; `owner_person_id` never changes, so nothing to
 serialize beyond what is (ceremonies by state, the per-connection refresh lock). *Removed while a fetch runs*: as today,
-`access_token` raises NotFound and the source stops NO_CONNECTION. *Its admin lowered or turned off*: they reach no
-gather or connected route (ADMIN), so the connection is inert; a run already queued finishes (it was their press); the
-other admin's card says "another" (Q1). *A read that fails*: the gather file unreadable is Unavailable, as today, never
+`access_token` raises NotFound and the source stops NO_CONNECTION. *Its admin lowered or turned off* (Q1, owner 2026-12-20: revoke automatically): after the
+accounts write that lowers or turns them off commits (`accounts.set_admin` lowering, `accounts.disable`), each of their
+connections is removed through the one `connected_accounts.remove` path (revoked at the provider best-effort, the seal
+dropped whatever the provider answers, the event saying which revokes failed); a run already queued stops
+NO_CONNECTION; raised again, they connect again. One call from the accounts service, after its transaction (never a
+network call inside it); the test lowers B and asserts B's rows removed, Google asked to revoke once, A's untouched. *A read that fails*: the gather file unreadable is Unavailable, as today, never
 an empty list taken as "none". *What the owner sees*: nothing changes for the live home (1 admin owns all 4 rows).
 
-**C2, the gear.** A gear in the gathering view's head (Q2) opens "Your accounts": per service, the admin's connections
+**C2, the gear.** A gear on the gathering's Select step, beside the source cards (Q2, owner 2026-12-20), opens "Your accounts": per service, the admin's connections
 (name, whose, status, last used) with Sign in again and Remove, and Add account (several per service; Apple joins when
 the Apple ID plan's A1 is built here, not in Settings). The sign-in's `next` is the gathering's own address, so the
 callback lands back on it and `common/connected-back.js` says its sentence in the dialog. Google's "Connect another
@@ -101,13 +104,15 @@ dropped (another library is another page). *Removed in another tab*: the page re
 1. **An admin lowered or turned off: their connections.** Kept, unused and untouchable by anyone, theirs again if raised;
    their sources on gatherings show their result, "Connected by another admin". Or revoked and removed at the lowering
    (automatic, one-way at Google). *Recommend kept*: lowering is undone from Users; nothing reads them meanwhile.
+   **Owner, 2026-12-20: revoke automatically** (C1, above).
 2. **Where the gear is.** On every gathering's head, the Name step's too (there is no gathering list on the desktop page),
    or only on the Select step beside the cards. *Recommend the head*, every gathering and the Name step.
+   **Owner, 2026-12-20: the Select step only.**
 3. **This PC acts as the first admin.** At this PC the gear shows that admin's accounts; a second admin sees and manages
    theirs only at the private address. *Recommend accept* (live: 1 admin); the gear says whose accounts they are.
 4. **The services' clients** (Microsoft's client set in Settings' Connected accounts, Google's in Users' Sign-in settings)
    are this PC's, not an admin's. *Recommend they stay in Settings* under "Services' clients", this PC's door only, and the
-   gear says "Set the Microsoft client in Settings first" when it is not set.
+   gear says "Set the Microsoft client in Settings first" when it is not set. **Owner, 2026-12-20: stay in Settings.**
 5. **Admin B opening admin A's gathering.** B sees A's source's result with "Connected by another admin", no account name,
    no verb, and may add their own account to it. *Recommend so*; gatherings themselves stay every admin's (not decided
    otherwise).

@@ -66,7 +66,7 @@ One-offs: none. A0's script is not merged.
 
 ## Units (each one domain, each leaving the trunk whole)
 
-Decision for A0:
+Decision for A0: owner, 2026-12-20, approved A0 ("A0 Apple spike"; to run it signed in once at this PC).
 Decision for A1:
 Decision for A2:
 Decision for A3:
