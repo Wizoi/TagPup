@@ -1,0 +1,14 @@
+# Closed findings 5501-5750
+
+Rows moved byte for byte from [findings.md](../findings.md) when their status closed (fixed, built, decided, accepted, ...); their numbers never change. Open rows are in findings.md.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| 5501 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | wrong: /api/clip is SIGNED_IN_MAY, so the new POST with no `auth.NEEDS` entry is refused NOT_OFFERED at the remote door. Plan now: ADMIN in auth.NEEDS (main session, 2026-12-20), the page hides the button by `can`; a path form refused 400. | fixed: 6627997bc |
+| 5502 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | wrong: COPY in plan_for landing in H2 would break the trunk between H2 and H3 (convert-plan's spec line, test_spec_accuracy, test_what_a_clip_needs_to_play, clip-convert.js). Plan now: no new action; the `copy` field's spec line and test land in H2b with it. | fixed: 6627997bc |
+| 5503 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: the route guards the new route must pass were not named. Plan now lists them in H2b. user action: building H2b. | fixed: 6627997bc |
+| 5504 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: the drain with a making under way: lifecycle's three call sites move, test_background_work_is_waited_for passes, HELD counts both callers, Work.library None. Plan: H2a. user action: an update while a copy is being made. | fixed: 6627997bc |
+| 5505 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: held_clips must re-export nothing from the lifted module; its test imports the new module's names. Plan: H2a. user action: building H2a. | fixed: 6627997bc |
+| 5506 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: `thumbnails.sweep` has no caller in tagpup/, so the steady-state remover must be named, and the cache roots need one owner. Plan now: files/thumbs is one store of two roots (Views; Media asks), forget removes under both, called by the Delete's settle and sync's removal; no schedule. user action: a clip's row removed. | fixed: 6627997bc |
+| 5507 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: the POST's reply contract was unstated, and media.js reads a non-ok video-file as UNREAD. Plan now: 200 under_way or ready with v, 400 file problem, 503 with Retry-After, 503 no ffmpeg; H3 polls the POST before pointing the player at the copy. user action: clicking Make a playable copy. | fixed: 6627997bc |
+| 5508 | 2026-12-20 tagpup-owner-integration on the hevc-playable-copy plan | low: the plan did not say why the copy is not a third mode of /api/clip/convert. Plan now says it (Convert replaces the original, is admin, refuses a second ask) and that two kinds of clip making remain, to collapse later. user action: reading the plan. | fixed: 6627997bc |
