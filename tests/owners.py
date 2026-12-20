@@ -452,6 +452,10 @@ SCENARIOS = {
     "I5": ("apps", "A page loaded against the real server, not a fake one."),
     "I6": ("apps", "The same flows with and without roots, end to end."),
     "I7": ("apps", "The CLI, the MCP server and the server act on one library at once."),
+    "I57": ("apps", "The owner looks at Task Manager with the server, an index and Claude's MCP running: each commits "
+            "only the math threads it uses, the MCP one and the server and the CLI four, set before numpy loads as "
+            "the installed copy starts them; a number the owner set is kept, and the index the server starts is "
+            "given the server's."),
     "I8": ("apps", "A page save from a stale record is refused, not overwritten."),
     "I9": ("apps", "A page's saved scan of an older shape is read again, not trusted; a write's reply reaches every scan "
                    "this browser keeps of its photos (a subfolder's, a parent's), and one that cannot be written back is forgotten."),
@@ -780,6 +784,7 @@ _SCENARIO_FILES = {
     "I5": "test_pages_against_the_real_server",
     "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
     "I7": "test_mcp_server test_one_library_three_programs",
+    "I57": "test_each_program_commits_only_the_math_threads_it_uses",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1166,6 +1171,7 @@ _SIZES = {
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "
+        "test_each_program_commits_only_the_math_threads_it_uses "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "

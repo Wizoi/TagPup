@@ -25,6 +25,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _root  # noqa: E402,F401
+from tagpup.core import math_threads  # noqa: E402
+
+math_threads.use(math_threads.WORKING)   # first: before anything loads numpy; the servers it starts keep it
+
 from tagpup.store import db as tagpup_db  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402

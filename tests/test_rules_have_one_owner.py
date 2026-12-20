@@ -733,5 +733,60 @@ class NothingOfTheProductReachesExifTool(unittest.TestCase):
         self.assertTrue(any(under(module, ("tests.oracle",)) for relative in sources
                             for _line, module in imported(read(relative))), "the guard sees the oracle's importers")
 
+
+#: What loads numpy (and with it OpenBLAS's per-thread buffers): numpy and faiss themselves, and the product's layers that
+#: import them (tagpup.store through face_tags, tagpup.files through bake, tagpup.runtime and tagpup.jobs through both).
+LOADS_NUMPY = ("numpy", "faiss", "tagpup.services", "tagpup.ml", "tagpup.store", "tagpup.files", "tagpup.runtime",
+               "tagpup.jobs")
+
+
+def programs():
+    """Repo-relative paths of what a person starts: tools/*.py, the top-level tagpup_*.py, each package's __main__.py."""
+    found = sources_under("tools", "tagpup_web.py", "tagpup_cli.py")
+    return sorted(found + [relative for relative in sources_under("tagpup")
+                           if os.path.basename(relative) == "__main__.py"])
+
+
+def sets_math_threads_late(source):
+    """None when `source` loads no numpy, or calls math_threads.use on a line before its first import that does; else
+    a sentence saying which."""
+    heavy = [line for line, module in imported(source) if under(module, LOADS_NUMPY)]
+    if not heavy:
+        return None
+    calls = [node.lineno for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Attribute) and node.func.attr == "use"
+             and isinstance(node.func.value, ast.Name) and node.func.value.id == "math_threads"]
+    if not calls:
+        return "loads numpy at line %d and never calls math_threads.use" % min(heavy)
+    if min(calls) > min(heavy):
+        return "loads numpy at line %d, before math_threads.use at line %d" % (min(heavy), min(calls))
+    return None
+
+
+class EachProgramSetsItsMathThreadsFirst(unittest.TestCase):
+    """A program that loads numpy commits 2.4 GB of OpenBLAS thread buffers unless it names its thread count first
+    (tagpup.core.math_threads). The scenario test starts three programs by name; this one reads every program, so a new
+    one that loads numpy is asked too. It reads each program's own imports against LOADS_NUMPY, not what they import in
+    turn, and not scripts/: a script reaches numpy through scripts/sandbox.py, which sets WORKING first."""
+
+    def test_every_program_that_loads_numpy_sets_its_threads_first(self):
+        found = programs()
+        for known in (os.path.join("tools", "doctor.py"), "tagpup_web.py", os.path.join("tagpup", "mcp", "__main__.py")):
+            self.assertIn(known, found, "the guard sees the programs")
+        late = ["%s %s" % (relative, why) for relative in found
+                for why in [sets_math_threads_late(read(relative))] if why]
+        self.assertEqual([], late, "call math_threads.use(math_threads.LOOKING or WORKING) before the first import")
+
+    def test_the_guard_sees_a_late_and_a_missing_call(self):
+        first = "from tagpup.core import math_threads\n"
+        self.assertIsNone(sets_math_threads_late("import os\nfrom tagpup.core import paths\n"))
+        self.assertIn("never calls", sets_math_threads_late("import os\nfrom tagpup.store import write_audit\n"))
+        self.assertIn("never calls", sets_math_threads_late("import os\nfrom tagpup.services import inspect\n"))
+        self.assertIn("before math_threads.use", sets_math_threads_late(
+            first + "from tagpup.ml import gpu\nmath_threads.use(1)\n"))
+        self.assertIsNone(sets_math_threads_late(
+            first + "math_threads.use(math_threads.LOOKING)\nimport numpy\nfrom tagpup import services\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

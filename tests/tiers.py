@@ -121,6 +121,8 @@ SCENARIO = frozenset({
     "test_folder_watcher",
     "test_mcp_server",
     "test_one_library_three_programs",
+    # Each entry point started as a process given no thread settings, its OpenBLAS pools asked (I57).
+    "test_each_program_commits_only_the_math_threads_it_uses",
     # Real ExifTool against a table of cases.
     "test_person_filing_table",
     # Suggest and the analyse-only run, start to end.

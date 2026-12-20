@@ -37,6 +37,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+from tagpup.core import math_threads  # noqa: E402
+
+math_threads.use(math_threads.LOOKING)   # first: before anything loads numpy (tagpup.core.math_threads)
+
 import run_tests  # noqa: E402
 
 from tagpup import config, launcher, resource_records  # noqa: E402

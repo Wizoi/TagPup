@@ -109,7 +109,8 @@ editor, the browser and the sessions; `tests/test_a_test_run_takes_its_turn_and_
   (`HELD_WITHIN`) what is left in its job is ended, and it keeps its exit code and output, with a line naming them.
 - *One BLAS thread.* Every test process does its BLAS on one thread (`tests/__init__.py`: `OPENBLAS_NUM_THREADS`,
   `OMP_NUM_THREADS`): OpenBLAS reserved a buffer for each of 16 threads, in numpy's copy and faiss's, 2.4 GB of commit
-  before a file's first test; 23 MB on one. The discover command above names the checkout as the top folder (`-t .`),
+  before a file's first test; 23 MB on one. The programs set their own the same way, first in each entry point
+  (`tagpup.core.math_threads`: the MCP one, the server and the CLI four), which a test run's one keeps. The discover command above names the checkout as the top folder (`-t .`),
   so each file imports as `tests.<file>`, as the runner runs it, and the package first; without it `discover -s tests`
   never imported the package and its one process loaded numpy on every thread (#4250).
 - *What it used, written down* (docs/plans/resource-health.md, the test layer;

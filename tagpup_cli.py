@@ -1,4 +1,8 @@
 # tagpup_cli.py
+from tagpup.core import math_threads
+
+math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (tagpup.core.math_threads)
+
 import contextlib
 import functools
 from collections import Counter

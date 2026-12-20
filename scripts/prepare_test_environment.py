@@ -6,12 +6,16 @@ extracts real animal face crops, and indexes them in test_photo_index.db.
 """
 
 import os
-import numpy as np
 import shutil
 import sys
 
 import _root  # noqa: F401
-from tagpup.core import validation
+from tagpup.core import math_threads
+
+math_threads.use(math_threads.LOOKING)   # first: before anything loads numpy (tagpup.core.math_threads)
+
+import numpy as np  # noqa: E402
+from tagpup.core import validation  # noqa: E402
 from tagpup.store import db as tagpup_db
 from tagpup.files import images
 from tagpup.services import settings as library_settings
