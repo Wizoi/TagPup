@@ -330,15 +330,21 @@ class WhatHoursOfLooksShow(unittest.TestCase):
                          [record["kind"] for record in records()[-2:]], "after the look that shows it")
         self.assertGreater(grown[-1]["value"], grown[-1]["baseline"] * 1.5)
 
-    def test_the_card_over_its_baseline_ten_minutes_and_memory_kept_with_no_work_are_written_at_each_look(self):
+    def test_the_owners_own_gpu_work_with_nothing_of_tagpups_on_the_card_is_no_warning(self):
+        """A game or a render for twenty minutes, the card's total from 576 to 9,994 MiB: not TagPup's to judge."""
+        for minute in range(0, 21):
+            used = 576 + (9994 - 576) * minute // 20
+            self.look(minute, 800, card={"used_mb": used, "holds_turn": False, "on_card": [], "reserved_mb": None})
+        self.assertEqual([], card_warned(), "no `gpu` record")
+        self.assertEqual({}, told(), "no warning")
+
+    def test_memory_the_server_keeps_on_the_card_with_no_work_is_written_at_each_look(self):
         self.look(0, 800)
         for minute in range(1, 15):
             self.look(minute, 800, card={"used_mb": 3000 + 600, "holds_turn": False, "on_card": [],
                                          "reserved_mb": 200})
         said = collections.Counter(record["why"] for record in card_warned())
-        self.assertEqual({"reserved": 12, "over baseline": 4}, dict(said), "from 120 s and from 10 min, each look")
-        over = card_warned("over baseline")[-1]
-        self.assertEqual((3600, 3000), (over["used_mb"], over["baseline_mb"]))
+        self.assertEqual({"reserved": 12}, dict(said), "from 120 s, each look")
         self.look(15, 800, work=[("index", "a library")], card={"used_mb": 3600, "holds_turn": False, "on_card": [],
                                                                 "reserved_mb": 200})
         self.assertEqual(resource_records.SAMPLE, records()[-1]["kind"], "work under way: neither is a state now")
@@ -363,9 +369,8 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.assertFalse([record for record in card_warned() if record["tree"]["pid"] == cli])
 
     def test_each_of_the_cards_states_tells_the_owner_its_own_next_step(self):
-        """Another program 600 MB over the baseline for ten minutes with nothing of TagPup's on the card is not a
-        process of TagPup's to restart; memory this server keeps is the server's; a child left on the card is that
-        process: three warnings, three next steps, through the one reader."""
+        """Memory this server keeps is the server's; a child left on the card is that process: two warnings, two next
+        steps, through the one reader."""
         child = 7001
         self.watch._state.children = {child: {"pid": child, "what": "indexer", "started": 11}}
         self.look(0, 800)
@@ -374,15 +379,12 @@ class WhatHoursOfLooksShow(unittest.TestCase):
                 self.look(minute, 800, card={"used_mb": 3600, "holds_turn": False, "on_card": [child],
                                              "reserved_mb": 200}, tree=[child])
         shown = told()
-        self.assertEqual({("gpu", "indexer: no work"), ("gpu", "server: reserved"), ("gpu", "over baseline")},
-                         set(shown), "three states of the card, one warning each")
+        self.assertEqual({("gpu", "indexer: no work"), ("gpu", "server: reserved")},
+                         set(shown), "two states of the card, one warning each")
         steps = {key[1]: warning["next_step"] for key, warning in shown.items()}
         self.assertIn("end that process", steps["indexer: no work"])
         self.assertIn("Restart TagPup when nothing runs", steps["server: reserved"])
-        self.assertIn("nothing of TagPup's is to restart", steps["over baseline"])
-        self.assertNotIn("that process", steps["over baseline"], "no TagPup process is involved")
-        self.assertEqual(3, len(set(steps.values())), "a next step for each why")
-        self.assertIn("600 over its 3000 MB", shown[("gpu", "over baseline")]["sentence"])
+        self.assertEqual(2, len(set(steps.values())), "a next step for each why")
 
     def test_what_the_owner_is_told_lasts_while_the_looks_show_it_and_goes_when_they_stop(self):
         for minute in range(0, 6 * 60 + 40, 10):   # handles rising with nothing under way

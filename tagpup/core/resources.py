@@ -213,17 +213,10 @@ CEILINGS_FILE = "ceilings.json"
 NEAR = 0.5
 
 #: The limits a state is judged by that are no ceiling: warned, never a stop (the server's watch,
-#: tagpup.jobs.resource_watch; docs/plans/resource-health.md, "The card" and growth). RH5 kept them (2026-12-20): in
-#: use the card's total ran from 576 to 9,994 MiB with the owner's own GPU work and no TagPup work, which no margin of
-#: CARD_OVER_MB tells from TagPup's.
-#: The card: this process's memory_reserved() above 0 with no work under way for CARD_RESERVED_SECONDS; the card's used
-#: total above its baseline by more than CARD_OVER_MB for CARD_OVER_SECONDS while no TagPup work is under way.
+#: tagpup.jobs.resource_watch; docs/plans/resource-health.md, "The card" and growth).
+#: The card: this process's memory_reserved() above 0 with no work under way for CARD_RESERVED_SECONDS.
 CARD_RESERVED_SECONDS = 120
 
-#: How the server is named in the resource records (a `tree` entry's `what`).
-SERVER = "server"
-CARD_OVER_MB = 512
-CARD_OVER_SECONDS = 600
 #: Growth: a figure of the tree rising over GROWTH_WINDOW seconds of no work under way, by more than GROWTH_SHARE of
 #: where it began and by at least its GROWTH_FLOOR (a socket or two more is not growth), the least of GROWTH_SAMPLES
 #: looks at each end (one high look is not growth).
@@ -231,6 +224,9 @@ GROWTH_WINDOW = 6 * 3600
 GROWTH_SHARE = 0.5
 GROWTH_FLOOR = {"handles": 100, "threads": 10, "private_mb": 64, "tcp_held": 10}
 GROWTH_SAMPLES = 3
+
+#: How the server is named in the resource records (a `tree` entry's `what`).
+SERVER = "server"
 
 
 def overrides(read):
