@@ -33,6 +33,8 @@ has one there:
 - **What the card holds** (`card_use`): its memory and the processes on it, as nvidia-smi says, beside this
   process's turn -- what the resource records count (docs/plans/resource-health.md). On the card (a CUDA context,
   kept until its process ends) is not holding the turn.
+- **Told** (`listen`): each turn this process takes or gives up, to the server's resource watcher
+  (tagpup.jobs.resource_watch), which judges a pid on the card by whether it ever took one.
 """
 import atexit
 import itertools
@@ -144,6 +146,38 @@ def others_waiting(where=None):
     except OSError:
         return False
     return any(_alive(os.path.join(queue, name)) for name in names)
+
+
+#: What a listener hears of a turn (listen): this process took it, or gave it up.
+TAKEN, GIVEN = "taken", "given"
+
+_turn_listeners = []
+_turn_listeners_lock = threading.Lock()
+
+
+def listen(listener):
+    """Call `listener({"turn": TAKEN or GIVEN, "pid": this process})` each time this process takes the card's turn or
+    gives it up, from now on, on the thread that did it -- never under the card's lock; one that raises is logged and
+    the turn goes on. Not a hold joining a turn this process has, which is no change. Returns the function that stops
+    it."""
+    with _turn_listeners_lock:
+        _turn_listeners.append(listener)
+
+    def stop():
+        with _turn_listeners_lock:
+            if listener in _turn_listeners:
+                _turn_listeners.remove(listener)
+    return stop
+
+
+def _told(turn):
+    with _turn_listeners_lock:
+        told = list(_turn_listeners)
+    for listener in told:
+        try:
+            listener({"turn": turn, "pid": os.getpid()})
+        except Exception:
+            logger.exception("A listener to the graphics card's turns failed on a turn %s.", turn)
 
 
 class Hold:
@@ -269,6 +303,7 @@ class Card:
             self._describe()
             self._cond.notify_all()
         logger.info("Took the graphics card for %s.", what)
+        _told(TAKEN)
         return Hold(self, what)
 
     def try_hold(self, what):
@@ -292,6 +327,7 @@ class Card:
             self._fd, self._held_in, self._since = fd, where, time.time()
             self._users.append(what)
             self._describe()
+        _told(TAKEN)
         return Hold(self, what)
 
     def ensure(self, what):
@@ -332,6 +368,8 @@ class Card:
                     pass
                 os.close(fd)
             self._cond.notify_all()
+        if fd is not None:
+            _told(GIVEN)
 
     # ---- Taking and giving up ---------------------------------------------------------
 
@@ -456,6 +494,8 @@ class Card:
             self._yielding = False
             self._cond.notify_all()
         logger.info("Gave up the graphics card.")
+        if fd is not None:
+            _told(GIVEN)
 
     def _watch(self):
         """While the turn is kept idle, give it up as soon as another process waits. Under
