@@ -437,9 +437,9 @@ class TheOwnerConnectsAccounts(Connecting):
             self.assertEqual((400, connected_routes.NO_ADDRESS), (reply.status_code, reply.get_json()["error"]), route)
 
     def test_the_settings_page_offers_the_services_the_routes_connect(self):
-        """The page's services (web/workbench/connected.js SERVICES) are the routes' own, in their order."""
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "workbench",
-                               "connected.js"), encoding="utf-8") as page:
+        """The pages' services (web/common/connected-back.js SERVICES) are the routes' own, in their order."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "common",
+                               "connected-back.js"), encoding="utf-8") as page:
             text = page.read()
         block = text[text.index("export const SERVICES"):text.index("]);", text.index("export const SERVICES"))]
         self.assertEqual(list(connected_accounts.SERVICES), re.findall(r"\{ id: '(\w+)'", block))

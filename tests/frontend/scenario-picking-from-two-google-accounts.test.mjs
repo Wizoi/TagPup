@@ -6,9 +6,12 @@
  * card while A's card keeps what A brought in; a picker of A still open when B is pressed stays in its own window; rapid
  * presses on both cards start each account's session once. One account's ask for its picks refused is said on that
  * account's card, naming it and the press that picks again, until that card is pressed; an account to sign in again
- * meanwhile says so once. An account removed meanwhile keeps its card's past result
- * with no verb; Connect another Google account opens Settings, Connected accounts in a window of its own, an admin's alone,
- * and the new account's card shows when the page has the focus back, with no reload. Every name and address is fictional.
+ * meanwhile says so once, signed in again in Your accounts. An account removed meanwhile keeps its card's past result
+ * with no verb; Connect another Google account opens Your accounts over this page (the gear's dialog, an admin's alone),
+ * and the new account's card shows when the page has the focus back, with no reload. A second admin opening the first's
+ * gathering sees each source on the first admin's connection as a card of its own with its result and no verb, named as
+ * the server names its sender ("Google account, connected by <them>"), its sentence as sent ("Needs signing in again by
+ * <them>"), never rebuilt in the page (docs/plans/connections-per-admin.md, C2). Every name and address is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -32,7 +35,7 @@ const gathering = (added) => ({
   counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 }, created_at: "2026-06-16T09:00:00Z",
   finished_at: null, cancelled_at: null, open: true, contributors: [], added,
 });
-const picker = (account, state, fetched = 0) => ({ source: "google_picker", account_id: account, folder: null, folder_name: null, state,
+const picker = (account, state, fetched = 0) => ({ source: "google_picker", account_id: account, connection: "yours", folder: null, folder_name: null, state,
   said: null, fetched, seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z", held: { library: 0, here: 0, gatherings: [] } });
 const session = (account) => ({ success: true, session: `s-${account}`, picker_uri: `https://photos.google.com/picker/s-${account}`,
   poll_after: 5, source: picker(account, "waiting") });
@@ -176,8 +179,9 @@ describe("gathering from two Google accounts", () => {
     await ctx.settle(100);
     assert.deepEqual([...ctx.card(9).querySelectorAll(".gather-problem")].map((each) => each.textContent),
       ["The picks of tamsin.oakes@example.com (Tamsin Oakes) were not asked for.",
-        "This account needs signing in again in Settings, Connected accounts."], "signing in again said once, no press offered");
-    assert.equal(ctx.button(9), null, "no verb while it needs signing in");
+        "This account needs signing in again in Your accounts."], "signing in again said once, no press offered");
+    assert.deepEqual([...ctx.card(9).querySelectorAll("button")].map((b) => b.textContent), ["Your accounts", "Connect another Google account"],
+      "no verb while it needs signing in: Your accounts signs it in again");
   });
 
   test("two sources whose accounts are gone while the accounts are unread: each card says so", async (t) => {
@@ -185,20 +189,19 @@ describe("gathering from two Google accounts", () => {
     for (const account of [4, 9]) assert.match(ctx.card(account).textContent, /The accounts are not readable now\./, `card ${account} says it`);
   });
 
-  test("an account removed meanwhile keeps its result with no verb; a connected one shows on focus with no reload", async (t) => {
+  test("an account removed meanwhile keeps its result with no verb; Connect another Google account opens Your accounts", async (t) => {
     const ctx = await open(t, { added: [picker(4, "done", 12)] });
-    const link = [...ctx.document.querySelectorAll(".gather-card-google a")].find((a) => a.textContent === "Connect another Google account");
-    assert.ok(link, "Connect another Google account on the Select step");
-    assert.equal(ctx.googleCards().at(-1).contains(link), true, "under the last Google card");
-    assert.equal(link.getAttribute("href"), "/photo_index/workbench/#settings", "the connect flow as it is: Settings, Connected accounts");
-    assert.equal(link.target, "tagpup-connect", "in a window of its own: this page stays");
-    assert.equal(link.dataset.needs, "admin", "a role that cannot connect sees none (web/common/me.js)");
-    ctx.document.addEventListener("click", (e) => e.preventDefault());   // the test's browser opens no window
-    click(ctx.window, link);
-    assert.match(ctx.said(), /Add the account under Google Photos in the window just opened/);
+    const connect = [...ctx.document.querySelectorAll(".gather-card-google button")].find((b) => b.textContent === "Connect another Google account");
+    assert.ok(connect, "Connect another Google account on the Select step");
+    assert.equal(ctx.googleCards().at(-1).contains(connect), true, "under the last Google card");
+    assert.equal(connect.dataset.needs, "admin", "a role that cannot connect sees none (web/common/me.js)");
+    click(ctx.window, connect);
+    await ctx.settle(100);
+    assert.ok(ctx.document.querySelector(".accounts-dialog"), "Your accounts over this page, never Settings in another window");
+    assert.deepEqual(ctx.windows, [], "no window opened");
     ctx.window.stillThisPage = true;
 
-    ctx.accounts = [B, C, DRIVE];   // A removed and C connected in that window
+    ctx.accounts = [B, C, DRIVE];   // A removed and C connected in another tab
     ctx.window.dispatchEvent(new ctx.window.FocusEvent("focus"));
     await ctx.settle(100);
     assert.equal(ctx.window.stillThisPage, true, "no reload");
@@ -206,7 +209,32 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.button(11).textContent, "Look in Google Photos", "the new account's card");
     assert.equal(ctx.line(4), "Brought in 12", "the removed account's past result");
     assert.match(ctx.card(4).textContent, /no longer connected/);
-    assert.equal(ctx.button(4), null, "and no verb");
+    assert.deepEqual([...ctx.card(4).querySelectorAll("button")].map((b) => b.textContent), ["Connect another Google account"],
+      "and no verb: the last card's Connect alone");
+  });
+
+  test("another admin's sources: a card each with its result and no verb, named as the server sends its sender", async (t) => {
+    const drive = { source: "onedrive", account_id: 22, connection: "another", past: false, folder: "", folder_name: "", state: "stopped",
+      said: "Needs signing in again by Ada Warden.", fetched: 3, seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z",
+      held: { library: 0, here: 0, gatherings: [] } };
+    const ctx = await open(t, { added: [{ ...picker(21, "done", 6), connection: "another" }, drive], accounts: [] });
+    ctx.g.held.contributors = [
+      { id: 1, display_name: "Google account, connected by Ada Warden", person_id: null, source: "google_picker", account_id: 21 },
+      { id: 2, display_name: "Microsoft account, connected by Ada Warden", person_id: null, source: "onedrive", account_id: 22 }];
+    await ctx.module("gathering-head.js").readHead();
+    await ctx.settle(100);
+    const google = ctx.card(21);
+    assert.equal(google.getAttribute("aria-label"), "Google Photos, Google account, connected by Ada Warden");
+    assert.equal(google.querySelector(".gather-card-account").textContent, "Google account, connected by Ada Warden", "its sender as sent");
+    assert.equal(ctx.line(21), "Brought in 6", "its result");
+    assert.deepEqual([...google.querySelectorAll("button")].map((b) => b.textContent), ["Connect a Google account"],
+      "no verb: the admin's own Connect alone, the last card's");
+    const onedrive = ctx.document.querySelector('.gather-card-onedrive[data-account="22"]');
+    assert.equal(onedrive.getAttribute("aria-label"), "OneDrive, Microsoft account, connected by Ada Warden");
+    assert.match(onedrive.textContent, /Microsoft account, connected by Ada Warden/);
+    assert.match(onedrive.textContent, /Stopped: Needs signing in again by Ada Warden\./, "its sentence as sent");
+    assert.equal(onedrive.querySelector("button"), null, "no verb, no Sign in again: the other admin's to do");
+    assert.doesNotMatch(ctx.document.getElementById("gather-select-cards").textContent, /no longer connected/);
   });
 
   test("no Google account connected: one card saying so, with Connect a Google account", async (t) => {
@@ -214,7 +242,6 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.googleCards().length, 1);
     const card = ctx.googleCards()[0];
     assert.match(card.textContent, /No Google account is connected\./);
-    assert.equal(card.querySelector("button"), null);
-    assert.equal(card.querySelector("a").textContent, "Connect a Google account");
+    assert.equal(card.querySelector("button").textContent, "Connect a Google account");
   });
 });

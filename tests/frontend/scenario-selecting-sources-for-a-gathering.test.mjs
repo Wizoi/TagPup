@@ -29,9 +29,9 @@ const gathering = (id, counts = {}, extra = {}) => ({
   counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0, ...counts }, created_at: "2026-06-16T09:00:00Z",
   finished_at: null, cancelled_at: null, open: true, contributors: [], added: [], ...extra,
 });
-const drive = (state, extra = {}) => ({ source: "onedrive", account_id: 7, folder: "", folder_name: "", state, said: null, fetched: 0,
+const drive = (state, extra = {}) => ({ source: "onedrive", account_id: 7, connection: "yours", folder: "", folder_name: "", state, said: null, fetched: 0,
   seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z", ...extra });
-const picker = (state) => ({ source: "google_picker", account_id: 4, folder: null, folder_name: null, state, said: null, fetched: 0,
+const picker = (state) => ({ source: "google_picker", account_id: 4, connection: "yours", folder: null, folder_name: null, state, said: null, fetched: 0,
   seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z" });
 const ACCOUNTS = [
   { id: 4, service: "google", account_name: "wren.ashby@example.net", for_name: null, status: "connected" },
@@ -250,7 +250,7 @@ describe("selecting a gathering's sources", () => {
     const connected = ctx.asked("/api/connected").length;
     click(ctx.window, ctx.button("google", "Look in Google Photos"));
     await ctx.settle(100);
-    assert.equal(ctx.said(), `${refusal} Sign the account in again in Settings, Connected accounts.`);
+    assert.equal(ctx.said(), `${refusal} Sign the account in again in Your accounts.`);
     assert.ok(ctx.windows[0].closed, "the window opened for the press closed again");
     assert.equal(ctx.asked("/api/connected").length, connected + 1, "the accounts read once again, not once a draw");
     assert.match(ctx.card("onedrive").textContent, /The accounts are not readable now\./);

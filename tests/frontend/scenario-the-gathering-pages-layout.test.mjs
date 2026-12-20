@@ -66,7 +66,7 @@ function gatheringIds(url) {
   return { source: {}, total: ids.length, ids, videos: [], complete: true, of: ids.length, months: [], undated: 0,
     set_aside: { library: 0, dates: 1 } };
 }
-const FETCHING = gathering(4, { pending: 16, approved: 1 }, { added: [{ source: "onedrive", account_id: 7, folder: "", folder_name: "",
+const FETCHING = gathering(4, { pending: 16, approved: 1 }, { added: [{ source: "onedrive", account_id: 7, connection: "yours", folder: "", folder_name: "",
   state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-06-16T09:00:00Z" }] });
 const MICROSOFT = [{ id: 7, service: "microsoft", account_name: "wren.ashby@example.org", for_name: null, status: "connected",
   folder: "", folder_name: "" }];

@@ -1,13 +1,13 @@
 /**
  * The Select step's source cards on the TagPup page (docs/plans/gather-redesign.md, V3; DECISIONS 2026-12-18): what the
- * cards share -- the step's own line, a press out per source, the connected accounts (read again without forgetting the
- * last read, so a read again on the page's focus draws no "Reading" between), the card's frame with its service's logo,
- * a fetched source's line (broughtLine) and the sources whose connection is no longer listed (goneSources). gathering-google.js draws a card per Google account, gathering-onedrive.js a
- * card per Microsoft connection and gathering-drop.js the guest drop link; gathering-select.js puts them in the step.
+ * cards share -- the step's own line, a press out per source, the card's frame with its service's logo, a fetched
+ * source's line (broughtLine), and the sources drawn on no card of the admin's own accounts (cardlessSources): each a
+ * card of its own with its result and no verb, saying whose its connection is as the reply's `connection` says it
+ * (docs/plans/connections-per-admin.md, C2; cardlessNote). gathering-google.js draws a card per Google account,
+ * gathering-onedrive.js a card per Microsoft connection, both from the accounts gathering-accounts.js reads, and
+ * gathering-drop.js the guest drop link; gathering-select.js puts them in the step.
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
-import { madeLibraryAddress } from './common/library.js';
-import { connectedRead } from './common/connected-back.js';
+import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { sourceLogo } from './decision-mark.js';
 import { isBackfill } from './common/gather-kinds.js';
@@ -34,21 +34,6 @@ export function sourcesAsk(path, body) {
     return sent.then(res => api.answered(res, 'The server did not answer.'));
 }
 
-/** Settings, Connected accounts, of this library's workbench. */
-export const toSettings = () => buildElement('a', { text: 'Settings, Connected accounts',
-    attrs: { href: madeLibraryAddress(libraryIn(window.location.pathname)) } });
-
-/** Is `err` a refusal of a connection to sign in again (409 `sign_in_again`)? */
-export const toSignInAgain = err => Boolean(err && err.extra && err.extra.sign_in_again);
-
-/** A request of gathering `id` refused: its sentence said; a connection to sign in again (toSignInAgain) also reads
- * the accounts again. */
-export function refusedOn(id, err, fallback) {
-    const signIn = toSignInAgain(err);
-    sayStep(id, failureSaid(err, fallback) + (signIn ? ' Sign the account in again in Settings, Connected accounts.' : ''), true);
-    if (signIn) readAccounts();
-}
-
 /** Run `work` as the one press out for `key` of gathering `id`: a press while it is out is dropped; the step is read again after. */
 export function pressOnce(id, key, work) {
     const sel = state.gatherSelect;
@@ -58,27 +43,6 @@ export function pressOnce(id, key, work) {
     return Promise.resolve().then(work).finally(() => {
         sel.out.delete(key);
         return stillShown(id) ? reread() : null;
-    });
-}
-
-/** Read the connected accounts (a refusal kept as `problem`), one read at a time, the last read kept until it is answered,
- * and draw the step after. The words a connection's callback left (`back`, gathering-select.js) ask its sentence of the
- * read, said on the step's line once; a read that fails keeps them for the next. */
-export function readAccounts() {
-    const sel = state.gatherSelect;
-    if (sel.reading) return Promise.resolve();
-    sel.reading = true;
-    const { back, for: id } = sel;
-    sel.back = null;
-    return sourcesAsk(connectedRead(back)).then(({ accounts, said }) => {
-        sel.accounts = accounts;
-        if (back && said) sayStep(id, said);
-    }, (err) => {
-        sel.accounts = { problem: failureSaid(err, 'The connected accounts could not be read.') };
-        if (sel.for === id) sel.back = sel.back || back;
-    }).then(() => {
-        sel.reading = false;
-        upper.drawSelect();
     });
 }
 
@@ -101,26 +65,26 @@ export function sourceCard(kind, source, name, line, body, good = false) {
         ...body]);
 }
 
-/** An account as its card names it: the name or address the connection shows, and whose it is when that is said. */
-export const accountSaid = account => `${account.account_name}${account.for_name ? ` (${account.for_name})` : ''}`;
+/** The sources of `kind` the gathering `g` holds drawn on no card of the admin's own accounts (`listed`, as
+ * gathering-accounts.js accountsOf gives them, null while they are not known): another admin's connection's, one removed,
+ * and one of the admin's own not among the accounts read (removed in another tab since the gathering was read, or the
+ * accounts not known). Each is a card of its own with its result and no verb (cardlessNote). */
+export const cardlessSources = (g, kind, listed) => (g.added || []).filter(each => each.source === kind
+    && (each.connection !== 'yours' || !(listed || []).some(account => account.id === each.account_id)));
 
-/** The service's connected accounts as the step read them last, or why they are not known: [the accounts (perhaps none) or
- * null, the parts to show while they are not known]. */
-export function connectedOf(service) {
-    const listed = state.gatherSelect.accounts;
-    if (!listed) return [null, [buildElement('p', { className: 'gather-muted', text: 'Reading the connected accounts...' })]];
-    if (listed.problem) return [null, [buildElement('p', { className: 'gather-problem', text: listed.problem })]];
-    return [listed.filter(each => each.service === service), []];
+/** Who sent what the source `source` of the gathering `g` brought in, as the reply names its contributor: for another admin's
+ * connection "Google account, connected by <them>" (owner, 2026-12-20: only the address hidden), shown as sent. */
+export const senderOf = (g, source) => ((g.contributors || [])
+    .find(each => each.source === source.source && each.account_id === source.account_id) || {}).display_name || '';
+
+/** What the card of a cardless source says under its name: another admin's connection by its sender, as sent; one of the
+ * admin's own while the accounts are not known, why (`unknown`, accountsOf's parts); else that it is no longer connected
+ * (`service` its connection's). */
+export function cardlessNote(g, source, service, unknown) {
+    if (source.connection === 'another') return [buildElement('p', { className: 'gather-card-account', text: senderOf(g, source) })];
+    if (source.connection === 'yours' && unknown.length) return unknown.map(part => part.cloneNode(true));
+    return [buildElement('p', { className: 'gather-muted', text: `This ${service} account is no longer connected.` })];
 }
-
-/** The sources of `kind` the gathering `g` holds whose connection `listed` (connectedOf's) no longer holds, removed in
- * Settings, Connected accounts: each is a card of its own with its result and no verb, saying so (goneNote), Google's
- * (googleCards) and OneDrive's (driveCards) alike. */
-export const goneSources = (g, kind, listed) => (g.added || [])
-    .filter(each => each.source === kind && !listed.some(account => account.id === each.account_id));
-
-/** What a card of a source whose connection is no longer listed says (goneSources), `service` the connection's. */
-export const goneNote = service => buildElement('p', { className: 'gather-muted', text: `This ${service} account is no longer connected.` });
 
 /**
  * Who holds what a source skipped or a count left out (`held`, the server's: gather_duplicates.seen's answer), each said; `seen`, the

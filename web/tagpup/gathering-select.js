@@ -4,7 +4,8 @@
  * named with once made), 2 Select, 3 Approve (done once it has saved and no kept one waits to be saved), 4 Finish
  * (gathering-finish.js's: pressable at any time, never jumped to, its grid the gathering's Saved; done once finished, and
  * shown, read-only, for a finished gathering, whose other steps are off) and the
- * Select step under it: the source cards (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
+ * Select step under it: the gear (gathering-accounts.js, Your accounts: the admin's connected accounts), the source cards
+ * (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
  * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
  * and stays while its sources bring the first ones in (the step changes only at the owner's press); the strip's Select,
@@ -17,16 +18,17 @@
  * What it holds is of the gathering shown (`state.gatherSelect.for`): another gathering opened resets it, its timers
  * stopped; another library is another page (common/library.js goToLibrary), so nothing of this one reaches it. The page
  * given the focus back while the step is shown reads the connected accounts again: one connected or removed in another
- * window (Connect another Google account's) shows on its card with no reload. Back from a connection's sign-in begun on
- * the step (a OneDrive card's Connect or Sign in again), the page opens on Select, the callback's sentence said once
- * (common/connected-back.js; readAccounts).
+ * tab shows on its card, and in Your accounts, with no reload. Back from a connection's sign-in begun on the step (a
+ * OneDrive card's Connect or Sign in again, or Your accounts'), the page opens on Select, the callback's sentence said
+ * once, on the step or in Your accounts, opened again, where it began (common/connected-back.js; gathering-accounts.js
+ * takeBack). Your accounts is put away when the Select step is no longer shown.
  */
 import { replaceContent, buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { reread } from './gathering-decide.js';
 import { count, heldOnes, newOnes } from './gathering-view.js';
-import { readAccounts, stillShown } from './gathering-sources.js';
-import { takeCallbackWords } from './common/connected-back.js';
+import { stillShown } from './gathering-sources.js';
+import { accountsWanted, closeAccounts, readAccounts, takeBack } from './gathering-accounts.js';
 import { driveCards } from './gathering-onedrive.js';
 import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
@@ -47,7 +49,7 @@ function forgetFor(id) {
     clearTimeout(sel.poll);
     if (sel.picks) clearTimeout(sel.picks.timer);
     Object.assign(sel, { for: id, step: '', finishSaid: '', before: null, out: new Set(), said: '', poll: null, picks: null, windows: new Map(), held: new Map(),
-        refused: new Map(), back: null, drop: null, browse: null });
+        refused: new Map(), drop: null, browse: null });
     gatherSelectSaid.textContent = '';
 }
 
@@ -112,16 +114,14 @@ export function drawSelect() {
     }
     if (!open) {
         gatherSelect.classList.add('hidden');
+        closeAccounts();
         btnGatherStepName.setAttribute('aria-current', String(naming));
         btnGatherStepFinish.setAttribute('aria-current', String(finished && sel.step === 'finish'));
         drawName(naming ? 'form' : '');
         drawFinish(finished && sel.step === 'finish' ? g : null, () => stepTo('approve'));
         return;
     }
-    if (!sel.step) {   // the first draw: back from a sign-in begun on Select, Select again
-        sel.back = takeCallbackWords();
-        sel.step = sel.back || !heldOnes(g) ? 'select' : 'approve';
-    }
+    if (!sel.step) sel.step = takeBack(id) || !heldOnes(g) ? 'select' : 'approve';   // the first draw: back from a sign-in begun on Select, Select again
     const step = sel.step;
     btnGatherStepName.setAttribute('aria-current', String(step === 'name'));
     drawName(step === 'name' ? 'summary' : '');
@@ -132,8 +132,11 @@ export function drawSelect() {
     btnGatherNext.textContent = `Next: approve ${newOnes(g).toLocaleString()}`;
     readWhileFetched(g);
     gatherSelect.classList.toggle('hidden', step !== 'select');
-    if (step !== 'select') return;
-    if (sel.accounts === null) readAccounts();
+    if (step !== 'select') {
+        closeAccounts();
+        return;
+    }
+    accountsWanted();
     replaceContent(gatherSelectCards, ...googleCards(g), ...driveCards(g), dropCard(g));
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
@@ -161,13 +164,13 @@ function gridOf(step) {
 }
 
 /** The owner's step: Name (the strip's: what the gathering was named with), Select (the strip's Select; the
- * accounts asked again after a failed read, the guest link read again, made on another page perhaps), Approve (the
+ * accounts read again after a failed read, the guest link read again, made on another page perhaps), Approve (the
  * strip's, Next, step 4's Back to Approve) or Finish (the strip's). */
 function stepTo(step) {
     const sel = state.gatherSelect;
     sel.step = step;
     gridOf(step);
-    if (step === 'select' && sel.accounts && sel.accounts.problem) sel.accounts = null;
+    if (step === 'select') accountsWanted(true);
     if (step === 'select' && sel.drop && !sel.drop.reading) readDropLink(sel.for);
     drawSelect();
 }

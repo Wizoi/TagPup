@@ -1,0 +1,155 @@
+"""The admin's accounts on a gathering's Select step, in a real browser (Integration, I59; docs/plans/connections-per-admin.md,
+C2; DECISIONS 2026-12-19, #5383): what jsdom cannot see, because it lays nothing out and applies no stylesheet.
+
+The owner at this PC opens a gathering, on the desktop (1440 x 900) and on a phone that chose the desktop page (390 x
+844): the gear, Your accounts, sits beside the source cards, and pressed it opens the dialog whole on screen with their
+Google and OneDrive accounts, each row and its buttons within the dialog; Escape puts it away. A second admin, signed
+in at the private door, opens the same gathering: each of its sources on the owner's connections is a card of its own
+with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
+page), and their own gear lists none of the owner's accounts.
+
+Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, Google and Microsoft faked at
+tagpup.services.https_json. Chromium (Playwright) loads each door's page, every request answered by the app through
+Flask's test client of that door: no port, no thread. A home of its own; fictional names. With TAGPUP_SCREENSHOTS naming
+a folder, each width's Select step, its dialog and the second admin's cards are saved there.
+"""
+import os
+import sys
+from urllib.parse import urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_a_connection_is_its_admins_own import ADDRESS, NAME, REMOTE, TwoAdmins  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
+from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
+
+
+def tearDownModule():
+    Browser.stop()
+
+
+def inside(box, room, slack=0.5):
+    return (box["x"] >= room["x"] - slack and box["y"] >= room["y"] - slack
+            and box["x"] + box["width"] <= room["x"] + room["width"] + slack
+            and box["y"] + box["height"] <= room["y"] + room["height"] + slack)
+
+
+class TheAdminsAccountsInABrowser(TwoAdmins):
+    def setUp(self):
+        super().setUp()   # the owner's Google and OneDrive (Camera Roll) connected; the second admin signed in at the door
+        try:
+            self.browser = Browser.start()
+        except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
+            self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
+        self.picks(1)
+        self.post("sources/add", id=self.gathering, source="google_picker", account=self.google, session="sess-1")
+        self.onedrive_added(self.onedrive, "")
+
+    def answer(self, route):
+        """Each door's page: this PC's requests answered by its app, the private door's by the second admin's session."""
+        where = urlsplit(route.request.url)
+        if where.netloc == NAME:
+            client, base = self.remote, REMOTE
+        elif where.hostname == "localhost":
+            client, base = self.client, LOCAL
+        else:
+            route.abort()
+            return
+        asked = where.path + ("?" + where.query if where.query else "")
+        if route.request.method == "POST":
+            reply = client.post(asked, base_url=base, headers=route.request.headers, data=route.request.post_data_buffer)
+        else:
+            reply = client.get(asked, base_url=base, headers=route.request.headers)
+        headers = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
+        route.fulfill(status=reply.status_code, headers=headers, body=reply.get_data())
+
+    def select_step(self, door, viewport, phone):
+        """The gathering's Select step at `door` and `viewport`, its cards drawn (on a phone, the desktop page it chose)."""
+        context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
+        page.route("**/*", self.answer)
+        page.goto(door + "/harbour/?view=gathering&value=%d" % self.gathering + ("&desktop=1" if phone else ""))
+        page.locator(".gather-card-google").first.wait_for(timeout=SETTLED_MS)
+        page.locator(".gather-card-onedrive").first.wait_for(timeout=SETTLED_MS)
+        page.wait_for_timeout(200)   # the frame the step is laid out in
+        return page
+
+    def shot(self, page, name):
+        folder = os.environ.get("TAGPUP_SCREENSHOTS")
+        if folder:
+            page.screenshot(path=os.path.join(folder, name + ".png"))
+
+    def press(self, target, phone):
+        (target.tap if phone else target.click)()
+
+    def the_owner_opens_their_accounts(self, viewport, phone, label):
+        page = self.select_step(LOCAL, viewport, phone)
+        gear = page.locator(".gather-accounts-gear")
+        gear.wait_for(timeout=SETTLED_MS)
+        room = {"x": 0, "y": 0, "width": viewport["width"], "height": viewport["height"]}
+        self.assertTrue(inside(gear.bounding_box(), room), ("the gear on screen", viewport, gear.bounding_box()))
+        cards = page.locator("#gather-select-cards").bounding_box()
+        self.assertLessEqual(gear.bounding_box()["y"] + gear.bounding_box()["height"], cards["y"] + 0.5, "beside, above, the cards")
+        each = page.locator("#gather-select-cards > .gather-card")
+        for n in range(each.count()):   # at a phone's width one card a row, none running off the screen
+            box = each.nth(n).bounding_box()
+            self.assertLessEqual(box["x"] + box["width"], viewport["width"] + 0.5, (viewport, n, box))
+            self.assertGreaterEqual(box["width"], min(300, viewport["width"] / 4), ("a card's width its words can be read at", viewport, n, box))
+        self.shot(page, label + "-select")
+        self.press(gear, phone)
+        dialog = page.locator(".accounts-dialog .modal-container")
+        page.locator(".accounts-dialog .connected-account").first.wait_for(timeout=SETTLED_MS)
+        page.wait_for_timeout(250)   # the dialog's own scale-in
+        box = dialog.bounding_box()
+        self.assertTrue(inside(box, room), ("the dialog whole on screen", viewport, box))
+        rows = page.locator(".accounts-dialog .connected-account")
+        self.assertEqual(2, rows.count(), "the owner's Google and OneDrive accounts")
+        self.assertEqual([ADDRESS, ADDRESS], [rows.nth(n).locator("strong").inner_text() for n in range(2)])
+        for n in range(rows.count()):
+            rows.nth(n).scroll_into_view_if_needed()   # the dialog's body scrolls when the rows outgrow a phone's height
+            row = rows.nth(n).bounding_box()
+            self.assertTrue(inside(row, box), ("a row within the dialog", viewport, row, box))
+            buttons = rows.nth(n).locator("button")
+            self.assertEqual(["Sign in again", "Remove"], [buttons.nth(k).inner_text() for k in range(buttons.count())])
+            for k in range(buttons.count()):
+                self.assertTrue(inside(buttons.nth(k).bounding_box(), row), ("a button within its row", viewport, k))
+        self.assertIn("Scans Camera Roll", rows.nth(1).inner_text())
+        self.shot(page, label + "-accounts")
+        page.keyboard.press("Escape")
+        self.assertEqual(0, page.locator(".accounts-dialog").count(), "Escape puts it away")
+
+    def the_second_admin_opens_the_owners_gathering(self, viewport, phone, label):
+        page = self.select_step(REMOTE, viewport, phone)
+        google = page.locator('.gather-card-google[aria-label="Google Photos, Google account, connected by Ada Warden"]')
+        google.wait_for(timeout=SETTLED_MS)
+        self.assertEqual("Google account, connected by Ada Warden", google.locator(".gather-card-account").inner_text())
+        self.assertEqual("Waiting for your picks", google.locator(".gather-card-line").inner_text())
+        self.assertNotIn("Look in Google Photos", google.inner_text(), "no verb on another admin's source")
+        drive = page.locator('.gather-card-onedrive[aria-label="OneDrive, Microsoft account, connected by Ada Warden"]')
+        self.assertEqual(0, drive.locator("button").count(), "no verb on another admin's source")
+        self.assertNotIn(ADDRESS, page.content(), "the owner's account never on the second admin's page")
+        self.shot(page, label + "-another-admin")
+        self.press(page.locator(".gather-accounts-gear"), phone)
+        page.locator(".accounts-dialog .connected-service").first.wait_for(timeout=SETTLED_MS)
+        self.assertEqual(0, page.locator(".accounts-dialog .connected-account").count(), "none of the owner's accounts")
+        self.assertIn("The accounts Tamsin Holloway connected", page.locator(".accounts-dialog").inner_text())
+
+    def test_on_the_desktop_the_gear_opens_the_owners_accounts_whole_on_screen(self):
+        self.the_owner_opens_their_accounts(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_the_gear_opens_the_owners_accounts_whole_on_screen(self):
+        self.the_owner_opens_their_accounts(PHONE, True, "phone")
+
+    def test_on_the_desktop_a_second_admin_sees_the_owners_sources_by_whom_with_no_verb(self):
+        self.the_second_admin_opens_the_owners_gathering(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_a_second_admin_sees_the_owners_sources_by_whom_with_no_verb(self):
+        self.the_second_admin_opens_the_owners_gathering(PHONE, True, "phone")
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

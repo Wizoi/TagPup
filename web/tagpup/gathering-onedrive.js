@@ -3,18 +3,21 @@
  * Microsoft connection, naming its account and the one folder it scans. A connection whose folder is still to choose
  * (just signed in) offers it once: Use Camera Roll, or Choose another folder… (GET /api/gather/onedrive/folders, a folder
  * by its reference, never a path) and Use this folder (POST /api/gather/onedrive/choose), or Remove this connection (POST
- * /api/connected/remove, Settings' own); a read after the last asked, or for a gathering no longer shown, is dropped. A chosen one has ONE verb, Bring in new photos (POST /api/gather/fetch with
+ * /api/connected/remove, Your accounts' own); a read after the last asked, or for a gathering no longer shown, is dropped. A chosen one has ONE verb, Bring in new photos (POST /api/gather/fetch with
  * `again`: the source added and fetched over the gathering's dates, only what is new, every decision kept), one press out
  * at a time (`pressOnce`), its line what came in and who holds the rest (broughtLine). A source of a folder the connection
- * no longer scans (`past`) shows its result, no verb; a source whose connection was removed is a card of its own with its
- * result and no verb, as Google's is (goneSources). A connection to sign in again says so and offers Sign in again; another
- * folder is the account connected again (Connect a OneDrive account), back on this page.
+ * no longer scans (`past`) shows its result, no verb; a source on no card of the admin's own connections (another admin's,
+ * named by its sender as the reply sends it, or one removed: cardlessSources) is a card of its own with its result and no
+ * verb, as Google's is. A connection to sign in again says so and offers Sign in again on its card; another folder is the
+ * account connected again (Connect a OneDrive account), back on this page, both begun here and said on the step.
  */
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown, toSettings }
+import { signInNext } from './common/connected-back.js';
+import { broughtLine, cardButton, cardlessNote, cardlessSources, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
     from './gathering-sources.js';
+import { accountSaid, accountsOf, keepAccounts, refusedOn } from './gathering-accounts.js';
 
 const VERB = 'Bring in new photos';
 
@@ -23,7 +26,7 @@ const folderSaid = account => (account.folder ? account.folder_name : 'Camera Ro
 
 /** The service sends the browser back here after `path` (a sign-in begun), or says why it cannot. */
 function signIn(g, path, body, fallback) {
-    return sourcesAsk(path, { ...body, next: window.location.pathname + window.location.search + window.location.hash })
+    return sourcesAsk(path, { ...body, next: signInNext() })
         .then(({ url }) => { window.location.assign(url); }, err => refusedOn(g.id, err, fallback));
 }
 
@@ -58,9 +61,8 @@ function choose(g, account, folder, name) {
     return pressOnce(g.id, `onedrive-choose|${account.id}`, () => sourcesAsk('/api/gather/onedrive/choose',
         { account: account.id, folder, folder_name: name })
         .then(({ account: kept }) => {
-            const sel = state.gatherSelect;
-            sel.browse = null;
-            if (Array.isArray(sel.accounts)) sel.accounts = sel.accounts.map(each => (each.id === kept.id ? kept : each));
+            state.gatherSelect.browse = null;
+            keepAccounts(accounts => accounts.map(each => (each.id === kept.id ? kept : each)));
             sayStep(g.id, `${folderSaid(kept)} is this account's folder, for every gathering.`);
         }, err => refusedOn(g.id, err, 'The server did not answer: no folder was chosen.')));
 }
@@ -72,9 +74,8 @@ function choose(g, account, folder, name) {
 function letGo(g, account) {
     return pressOnce(g.id, `onedrive-remove|${account.id}`, () => sourcesAsk('/api/connected/remove', { id: account.id })
         .then((answer) => {
-            const sel = state.gatherSelect;
-            if (Array.isArray(sel.accounts)) sel.accounts = sel.accounts.filter(each => each.id !== account.id);
-            const kept = Array.isArray(sel.accounts) && sel.accounts.some(each => each.service_account_id === account.service_account_id);
+            keepAccounts(accounts => accounts.filter(each => each.id !== account.id));
+            const kept = (accountsOf('microsoft')[0] || []).some(each => each.service_account_id === account.service_account_id);
             const who = accountSaid(account);
             sayStep(g.id, !answer.changed ? `The connection of ${who} was removed already.`
                 : (!kept && answer.said) || `The connection of ${who} waiting for its folder is removed; its other connection is kept.`);
@@ -153,24 +154,28 @@ function accountCard(g, account, mine) {
     return sourceCard('onedrive', 'onedrive', name, line, body, Boolean(source && source.state === 'done'));
 }
 
-/** A source whose connection was removed (goneSources): the folder it scanned and its result, no verb. */
-function goneCard(source) {
-    return sourceCard('onedrive', 'onedrive', 'OneDrive', folderSaid(source), [goneNote('Microsoft'),
+/** A source on no card of the admin's own connections (cardlessSources): the folder it scanned, whose it is or that it is no
+ * longer connected (cardlessNote, `unknown` while the connections are not known), and its result, no verb. */
+function cardlessCard(g, source, unknown) {
+    const card = sourceCard('onedrive', 'onedrive', 'OneDrive', folderSaid(source), [...cardlessNote(g, source, 'Microsoft', unknown),
         buildElement('p', { className: 'gather-card-text', text: lineOf(source, null) })], source.state === 'done');
+    card.dataset.account = String(source.account_id);
+    if (source.connection === 'another') card.setAttribute('aria-label', `OneDrive, ${senderOf(g, source)}`);
+    return card;
 }
 
-/** The OneDrive cards of the gathering `g`: one per Microsoft connection, one per source whose connection was removed,
- * then Connect a OneDrive account. */
+/** The OneDrive cards of the gathering `g`: one per Microsoft connection of the admin's own, one per source on no such card,
+ * then, once the connections are read, Connect a OneDrive account. */
 export function driveCards(g) {
-    const [mine, unknown] = connectedOf('microsoft');
-    if (!mine) return [sourceCard('onedrive', 'onedrive', 'OneDrive', '', unknown)];
-    const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
-    const more = buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]);
-    const cards = [...mine.map(account => accountCard(g, account, mine)), ...goneSources(g, 'onedrive', mine).map(goneCard)];
+    const [mine, unknown] = accountsOf('microsoft');
+    const cards = [...(mine || []).map(account => accountCard(g, account, mine)),
+        ...cardlessSources(g, 'onedrive', mine).map(source => cardlessCard(g, source, unknown))];
+    if (!mine) return cards.length ? cards : [sourceCard('onedrive', 'onedrive', 'OneDrive', '', unknown)];
     if (!mine.length) {
-        cards.push(sourceCard('onedrive', 'onedrive', 'OneDrive', 'No account connected', [buildElement('p', {},
-            ['No Microsoft account is connected. Connect one here, or in ', toSettings(), '.'])]));
+        cards.push(sourceCard('onedrive', 'onedrive', 'OneDrive', 'No account connected', [buildElement('p', {
+            text: 'No Microsoft account is connected. Connect one here, or add one in Your accounts.' })]));
     }
-    cards[cards.length - 1].append(more);
+    const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
+    cards[cards.length - 1].append(buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]));
     return cards;
 }

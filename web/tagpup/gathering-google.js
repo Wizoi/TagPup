@@ -2,10 +2,12 @@
  * The Select step's Google Photos cards on the TagPup page (docs/plans/gather-redesign.md, V3 and W3b; DECISIONS 2026-12-19,
  * "GOOGLE PHOTOS SOURCES ARE PER ACCOUNT"): one card per connected Google account (GET /api/connected), each naming its
  * account, with its own Look in / Pick more and the line of its own source, the source row of (gathering, account). A
- * source whose account is no longer connected keeps its card with what it brought in and no verb; one that needs signing in
- * again says so. Connect another Google account opens Settings, Connected accounts in a window of its own (the connect flow
- * as it is, whose account it is chosen there); the step reads the accounts again when the page has the focus back, so the
- * new account's card shows with no reload.
+ * source on no card of the admin's own accounts (another admin's connection, one removed: cardlessSources) is a card of its
+ * own with what it brought in and no verb, another admin's named by its sender as the reply sends it ("Google account,
+ * connected by <them>"; docs/plans/connections-per-admin.md, C2); one that needs signing in again says so, signed in again
+ * in Your accounts. Connect another Google account opens Your accounts, the gear's dialog (gathering-accounts.js), where
+ * whose account it is is chosen; the list is read again when the sign-in comes back to this gathering, and when the page
+ * has the focus back, so the new account's card shows.
  *
  * Look in Google Photos asks POST /api/gather/google/session for the card's account and opens its `picker_uri` at
  * `/autoclose` in the account's own window, named (pickerWindow), so a second press on that card reuses it, a picker of
@@ -29,26 +31,19 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { accountSaid, broughtLine, cardButton, connectedOf, goneNote, goneSources, pressOnce, refusedOn, sayStep, sourceCard, sourcesAsk, stillShown,
-    toSettings } from './gathering-sources.js';
+import { broughtLine, cardButton, cardlessNote, cardlessSources, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
+    from './gathering-sources.js';
+import { accountOf, accountSaid, accountsOf, openAccounts, refusedOn } from './gathering-accounts.js';
 
 /** How long the page asks for Google's picks: a picking session lasts about this long. */
 export const PICKING_MOST_MS = 30 * 60 * 1000;
 /** The window of the account `id`'s picker: one an account, whichever press on its card opened it. */
 export const pickerWindow = id => `tagpup-google-picker-${id}`;
-/** The window Connect another Google account opens Settings, Connected accounts in. */
-export const CONNECT_WINDOW = 'tagpup-connect';
 /** Asks made after the window was seen closed before a source still waiting is said closed with nothing picked. */
 const CLOSED_ASKS = 2;
 
 /** The one press out of the account `id`'s card. */
 const pressKey = id => `google|${id}`;
-
-/** The connected account `id`, as the step read it last; undefined when it is not among them. */
-function accountOf(id) {
-    const listed = state.gatherSelect.accounts;
-    return Array.isArray(listed) ? listed.find(each => each.id === id) : undefined;
-}
 
 /** The gathering's days as the owner browses to them in Google's picker: "Jun 14 2026" or "Jun 14 2026 to Jun 15 2026". */
 export function pickerDays(g) {
@@ -174,20 +169,11 @@ function googleLine(source) {
     return broughtLine(source, 'Pick more in Google Photos');
 }
 
-/** Connect another Google account: Settings, Connected accounts in a window of its own (an admin's alone). */
-function connectLink(g, any) {
-    const link = toSettings();
-    link.textContent = any ? 'Connect another Google account' : 'Connect a Google account';
-    link.className = 'btn btn-sm btn-secondary';
-    Object.assign(link, { target: CONNECT_WINDOW, rel: 'noopener', title: 'Opens Settings, Connected accounts in a window of its own: '
-        + 'press Add account under Google Photos there. Its card shows here when you come back.' });
-    link.dataset.needs = 'admin';
-    link.addEventListener('click', () => sayStep(g.id, 'Add the account under Google Photos in the window just opened: its card shows here '
-        + 'when you come back to this page.'));
-    return buildElement('div', { className: 'gather-card-buttons' }, [link]);
-}
+/** Connect another Google account: Your accounts, where Add account under Google Photos adds it (an admin's alone). */
+const connectButton = any => buildElement('div', { className: 'gather-card-buttons' }, [
+    cardButton(any ? 'Connect another Google account' : 'Connect a Google account', openAccounts)]);
 
-/** The card of the account (a connection listed, or null: one no longer connected, or the accounts not read) and its
+/** The card of the account (one of the admin's own, or null: a source on no such card, or the accounts not read) and its
  * source; `parts` said under its name, `more` at its foot. */
 function accountCard(g, account, source, parts, more) {
     const sel = state.gatherSelect;
@@ -200,7 +186,8 @@ function accountCard(g, account, source, parts, more) {
             : `${refused.said} The picks of ${accountSaid(account)} were not asked for: press ${verb} to pick again.` }));
     }
     if (signIn) {
-        body.push(buildElement('p', { className: 'gather-problem' }, ['This account needs signing in again in ', toSettings(), '.']));
+        body.push(buildElement('p', { className: 'gather-problem', text: 'This account needs signing in again in Your accounts.' }),
+            buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Your accounts', openAccounts)]));
     } else if (account) {
         body.push(buildElement('p', { className: 'gather-card-text', text: "Opens Google's own window. Google's search does not take a range of "
             + `dates: browse to ${pickerDays(g)} there and pick the photos, then press Done. The window closes and they come in here.` }),
@@ -216,19 +203,19 @@ function accountCard(g, account, source, parts, more) {
     const id = account ? account.id : source && source.account_id;
     if (id) card.dataset.account = String(id);
     if (account) card.setAttribute('aria-label', `Google Photos, ${accountSaid(account)}`);
+    else if (source && source.connection === 'another') card.setAttribute('aria-label', `Google Photos, ${senderOf(g, source)}`);
     return card;
 }
 
-/** The Google Photos cards of the gathering `g`: one a connected Google account, one a source whose account is no longer
- * connected, the last with Connect another Google account. */
+/** The Google Photos cards of the gathering `g`: one an account of the admin's own with its source, one a source on no such
+ * card (cardlessSources: another admin's, removed), the last with Connect another Google account once the accounts are read. */
 export function googleCards(g) {
-    const [listed, parts] = connectedOf('google');
-    const sources = (g.added || []).filter(each => each.source === 'google_picker');
+    const [listed, unknown] = accountsOf('google');
     const accounts = listed || [];
-    const gone = goneSources(g, 'google_picker', accounts);
-    const cards = [...accounts.map(account => [account, sources.find(each => each.account_id === account.id), []]),
-        ...gone.map(source => [null, source, listed ? [goneNote('Google')] : parts.map(part => part.cloneNode(true))])];
-    if (!cards.length) cards.push([null, null, listed ? [buildElement('p', { text: 'No Google account is connected.' })] : parts]);
+    const own = (g.added || []).filter(each => each.source === 'google_picker' && each.connection === 'yours');
+    const cards = [...accounts.map(account => [account, own.find(each => each.account_id === account.id), []]),
+        ...cardlessSources(g, 'google_picker', listed).map(source => [null, source, cardlessNote(g, source, 'Google', unknown)])];
+    if (!cards.length) cards.push([null, null, listed ? [buildElement('p', { text: 'No Google account is connected.' })] : unknown]);
     const last = cards.length - 1;
-    return cards.map(([account, source, said], at) => accountCard(g, account, source, said, listed && at === last ? [connectLink(g, accounts.length > 0)] : []));
+    return cards.map(([account, source, said], at) => accountCard(g, account, source, said, listed && at === last ? [connectButton(accounts.length > 0)] : []));
 }
