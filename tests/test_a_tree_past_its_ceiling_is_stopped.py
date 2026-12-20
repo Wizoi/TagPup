@@ -32,6 +32,7 @@ from tagpup.core import processes, resources  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import indexing as indexing_jobs, resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
+from tagpup.services import resource_health  # noqa: E402
 from tests.test_a_dead_sessions_orphans_are_swept import LAUNCHER, ROOT, SERVER  # noqa: E402
 from tests.test_a_test_run_takes_its_turn_and_leaves_nothing import TOOLS, AFictionalCheckout  # noqa: E402
 from tests.test_a_test_run_writes_down_what_it_used import RUN_QUICKLY, records_in  # noqa: E402
@@ -212,7 +213,7 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
 
     def test_an_ffmpeg_is_ended_at_once_and_the_server_itself_is_only_recorded(self):
         """A child no queue knows (an ffmpeg has no Cancel) is ended at once. The server itself past the same ceiling
-        is a `near` record saying it is past it, never ended."""
+        is a `near` record saying it is past it, never ended; its warning in Needs you never says TagPup stops it."""
         ffmpeg = self.ended(holding_ten(what="ffmpeg"))
         own = [socket.socket() for _ in range(10)]   # the server's own sockets, past the same ceiling
         for one in own:
@@ -229,6 +230,11 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
                           what="the server's own near")
         self.assertIn("The server's own process: tcp_held ", near[os.getpid()]["said"])
         self.assertIn("TagPup never stops the server itself", near[os.getpid()]["said"])
+        shown, = [each for each in resource_health.warnings()["warnings"]
+                  if each["kind"] == resource_records.NEAR and "server" in each["subject"]
+                  and each["sentence"].startswith("The server's own process: tcp_held")]
+        self.assertNotIn("TagPup stops it", shown["next_step"], "the sentence says it is never stopped")
+        self.assertIn("TagPup does not stop", shown["next_step"])
         time.sleep(1)   # wait: three more looks, for a second kill that must not come: an absence has no event
         self.assertEqual([ffmpeg.pid], [r["tree"]["pid"] for r in written(resource_records.KILL)], "one kill only")
 
