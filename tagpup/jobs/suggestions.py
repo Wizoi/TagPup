@@ -271,6 +271,15 @@ def _succeeded(found):
     return isinstance(found, dict) and "error" not in found
 
 
+def _done(found, people_known):
+    """Is a photo's suggestion (`found`, its entry as kept, or None) one a run need not make again: made -- a failed one
+    is tried again -- and with the people the run's model compares faces with (`people_known`, the model's stamp of
+    them: SuggestionModel.people_known). A face named since, or a name taken away, makes every
+    photo suggested for before it a photo to suggest for again, people and tags, at the next start (#5386); one
+    suggested for since is not. A suggestion kept before suggestions carried the stamp is made again once."""
+    return _succeeded(found) and found["raw_suggestions"].get("people_known") == people_known
+
+
 def _unread(entries):
     """What a finished run says of the photos of its folder it could not read (`entries`: each one's entry, as kept),
     for the page: {"notes": the sentences, "unread": how many it could not suggest for}. Those it could not suggest for,
@@ -567,7 +576,8 @@ class SuggestionRuns:
             self.statuses[key] = entry
 
     def run(self, folder, work):
-        """Suggest for each photo of a folder not yet suggested for, then take the folder's
+        """Suggest for each photo of a folder not yet suggested for with the people the library knows
+        now (_done), then take the folder's
         consensus, then say "completed", with what the library lacked and the photos it could
         not read (`notes`, `unread`), as a run that only looks says them. The body of a started
         run; callable directly.
@@ -602,8 +612,13 @@ class SuggestionRuns:
             self._get_ready(folder, key, work, stop)
             model = work.begin()
             try:
+                # And each photo suggested for with other people than the model's, read as it began: a face
+                # named while this run works is the next run's (#5386).
+                people = getattr(model, "people_known", None)
+                todo = [photo for photo in photos
+                        if not _done(done_before.get(paths.key(photos[photo]["path"])), people)]
                 with self.lock:
-                    self.statuses[key]["status"] = "running"
+                    self.statuses[key].update(status="running", completed=len(photos) - len(todo))
 
                 fresh = []
                 with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -682,8 +697,13 @@ class SuggestionRuns:
                 raise RuntimeError("The models could not be made ready, so no photo was analysed and nothing "
                                    "was changed: %s" % e) from e
             try:
+                # And each photo suggested for with other people than the model's (_done, #5386), in its place.
+                people = getattr(model, "people_known", None)
+                todo = [photo for photo in photos if photo not in left_out
+                        and not _done(done_before.get(paths.key(photos[photo]["path"])), people)]
                 with self.lock:
-                    self.statuses[key]["status"] = "running"
+                    self.statuses[key].update(status="running",
+                                              completed=len(photos) - len(left_out) - len(todo))
                 made = []
                 with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
                     for done in concurrent.futures.as_completed(

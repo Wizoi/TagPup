@@ -95,7 +95,7 @@ describe("a folder looked at, then added", () => {
     click(ctx.window, ctx.$("btn-suggest-tags"));
     await flush(ctx.window, 12);
     assert.equal(ctx.posts("/api/folder/suggest-start").length, 1);
-    assert.ok(ctx.$("btn-suggest-tags").disabled, "everything is suggested for: nothing to ask for while just looking");
+    assert.ok(!ctx.$("btn-suggest-tags").disabled, "the server decides at start what is left to analyse");
 
     // Add: the library holds the folder, and what is on the page was only in memory.
     click(ctx.window, ctx.$("btn-add-open-folder"));
@@ -124,7 +124,7 @@ describe("a folder looked at, then added", () => {
     assert.ok(state.saved, "the second start was not the run that saves");
     assert.equal(state.look, null);
     // What it found is in the library: nothing left to ask for, and no longer marked as in memory.
-    assert.ok(ctx.$("btn-suggest-tags").disabled, "Suggest stays on after a run that saved");
+    assert.ok(!ctx.$("btn-suggest-tags").disabled, "the server decides at start what is left to analyse");
   });
 });
 
@@ -202,14 +202,14 @@ describe("a folder the library holds, with a new subfolder copied in", () => {
     return open(t, { held: false, look: null, saved: null, membership });
   }
 
-  test("the head says Suggest analyses without adding, and Suggest stays done after its run in memory", async (t) => {
+  test("the head says Suggest analyses without adding, and Suggest is offered again after its run in memory", async (t) => {
     const ctx = await openWith(t, MOSTLY);
     assert.ok(!ctx.document.body.classList.contains("just-looking"), "the other verbs are the library's");
     assert.match(ctx.$("library-strip-status").textContent, /not in ridge-track\. Suggest analyses the photos without adding them\.$/);
     click(ctx.window, ctx.$("btn-suggest-tags"));
     await flush(ctx.window, 12);
     assert.equal(ctx.posts("/api/folder/suggest-start").length, 1);
-    assert.ok(ctx.$("btn-suggest-tags").disabled, "Suggest is offered again as if the next click saved");
+    assert.ok(!ctx.$("btn-suggest-tags").disabled, "the server decides at start what is left to analyse");
   });
 
   test("a year folder above only held folders says nothing of looking", async (t) => {

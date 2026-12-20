@@ -32,7 +32,7 @@ import { selectedRecords } from './selected.js';
 
 /**
  * A photo the folder's run has suggestions for: an entry, and not one the run could not read (the server's _succeeded:
- * the next Suggest tries it again). The Suggest button, the list's row and the grid's card ask this.
+ * the next Suggest tries it again). The list's row and the grid's card ask this.
  */
 export function suggested(entry) {
     return Boolean(entry) && !entry.error;
@@ -52,8 +52,8 @@ const SUGGEST_TITLE = "Suggest people, keywords and a title for this folder's ph
 
 /**
  * Suggest's button: where verbs.js's table offers it, and then not while a run of the folder is asked for or under way (a second
- * press starts nothing), nor in a folder from the disk whose every photo has its suggestions. A view holds only the cards near
- * the window: its folder's next run is the server's to count.
+ * press starts nothing), nor in a folder from the disk with no photo. Which photos a run analyses is the server's to say
+ * as it begins (jobs/suggestions.py _done: one analysed with other people than the library knows now is analysed again).
  */
 export function updateSuggestButtonState() {
     const { offer, why } = offered('suggest');
@@ -70,13 +70,7 @@ function suggestGoes() {
 
 function somethingToSuggest() {
     if (suggestGoes()) return false;
-    if (state.library) return true;
-    if (state.folderPhotos.length === 0) return false;
-    // What is on the page was found in memory, and the library holds the folder now: the run that saves
-    // is the next Suggest, whatever the page holds already.
-    if (state.suggestionsInMemory && isHere(state.suggestionsInMemory) && !suggestOnlyLooks()) return true;
-    // A photo the run could not read is tried again by the next (the server's _succeeded): not done.
-    return state.folderPhotos.some(photo => !suggested(state.folderSuggestions[photo.path]));
+    return Boolean(state.library) || state.folderPhotos.length > 0;
 }
 
 /**
@@ -547,8 +541,21 @@ function suggestionsNote(sugg) {
     return null;
 }
 
+/** The label the Actions menu gives Suggest's item (index.html), the one words and the hint's button both use. */
+const START_ANALYSIS = 'Start Photo Analysis';
+
+/**
+ * A photo never analysed, where Suggest can be started from this page (#5388): the run of the folder is known (its
+ * status came back) and is not going, this photo has no entry, and verbs.js offers Suggest to this person here. Before
+ * the status is known the box says nothing, so a photo that has suggestions never shows the hint first.
+ */
+function neverAnalysed(sugg) {
+    const run = state.suggestRun;
+    return !sugg && Boolean(run) && !suggestGoes() && offered('suggest').offer === ON;
+}
+
 /** The box holding only a line of words, as the faces' strip does while it loads (photo.js); null puts the lists back. */
-function sayAboutSuggestions(words) {
+function sayAboutSuggestions(words, withStart = false) {
     let note = suggestionsSection.querySelector('.suggestions-note');
     if (words && !note) {
         note = document.createElement('div');
@@ -557,7 +564,17 @@ function sayAboutSuggestions(words) {
         suggestionsSection.appendChild(note);
     }
     if (note && !words) note.remove();
-    else if (note) note.textContent = words;
+    else if (note) {
+        note.textContent = words;
+        if (withStart) {
+            const start = document.createElement('button');
+            start.type = 'button';
+            start.className = 'btn btn-secondary btn-sm suggestions-start';
+            start.textContent = START_ANALYSIS;
+            start.addEventListener('click', startSuggestions);
+            note.append(' ', start);
+        }
+    }
     suggestionsSection.querySelector('.suggestions-content').classList.toggle('hidden', Boolean(words));
     btnApplyAllSingleSugg.classList.toggle('hidden', Boolean(words));
 }
@@ -565,8 +582,10 @@ function sayAboutSuggestions(words) {
 // Render suggestions box in right pane for active photo
 export function renderSuggestionsPanel(photoPath) {
     const sugg = state.folderSuggestions[photoPath];
-    const note = !sugg || sugg.error ? suggestionsNote(sugg) : null;
-    sayAboutSuggestions(note);
+    let note = !sugg || sugg.error ? suggestionsNote(sugg) : null;
+    const hint = !note && neverAnalysed(sugg);
+    if (hint) note = 'No suggestions yet. Start them from Actions > ' + START_ANALYSIS + ':';
+    sayAboutSuggestions(note, hint);
     if (note || !sugg) {
         suggestionsSection.classList.toggle('hidden', !note);
         return;

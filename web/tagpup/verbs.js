@@ -89,7 +89,7 @@ const ROWS = {
         view: selectionToShift, folder: photosToShift, looked: photosToShift, nothing: [OFF, nothingOpen],
     },
     // Suggest on the folder open, from the disk or a held folder's view: it only looks where the server says (suggest_looks).
-    // suggestions.js paints its button, which a run under way, or a folder with nothing left to suggest, also holds.
+    // suggestions.js paints its button, which a run under way, or a folder with no photo, also holds.
     suggest: {
         control: null,
         view: inAFolderView(suggestNeedsAFolder), folder: ON, looked: ON, nothing: ABSENT,

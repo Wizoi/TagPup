@@ -10,6 +10,7 @@ slot with the rest (docs/findings.md, #112). It was scripts/suggester.py and
 scripts/suggest_models.py.
 """
 import collections
+import hashlib
 import json
 import logging
 import math
@@ -150,6 +151,23 @@ def _is_above(branch, tag):
     return any(vocabulary.keyword_key(each) == wanted for each in vocabulary.lineage(tag)[:-1])
 
 
+def _stamp_of_people(faces, tags_by_id):
+    """The stamp of who a suggester's faces are compared with: its gallery's face model, each named face with its
+    person (`faces`, clustering.FaceRows), and the tag of each person of those (`tags_by_id`: a person with no named face
+    offers nobody, so adding one moves nothing). It moves when a face is named, renamed,
+    given to someone else, excluded or unnamed, and when a person's tag does; not when an unnamed face is added (an
+    index's, or this run's own). The sum of each part's digest: the order the faces are read in (no query orders them
+    within a person) does not move it. 0.07 s for photo_index's 59,092 named faces (2026-12-19)."""
+    ids, people, _matrix = faces
+    named = {person.id for person in people}
+    parts = (["model %s" % faces.key] + ["face %d %d" % (face, person.id) for face, person in zip(ids, people)]
+             + ["tag %d %s" % (person, tag) for person, tag in tags_by_id.items()
+                if person in named])
+    total = sum(int.from_bytes(hashlib.blake2b(part.encode("utf-8"), digest_size=16).digest(), "big")
+                for part in parts)
+    return "%032x" % (total % (1 << 128))
+
+
 class TagSuggester:
     """What to suggest for a photo of one library: from its nearest neighbours' tags, the
     people its faces look like, and what CLIP says it shows.
@@ -196,6 +214,8 @@ class TagSuggester:
         self.candidate_embeddings = {}
         self.year_candidate_embeddings = {}
         self._people = None
+        #: The stamp of who `_people` holds (people_known), made with it.
+        self._people_known = None
         self._people_lock = threading.Lock()
 
     def _known_people(self):
@@ -221,6 +241,7 @@ class TagSuggester:
                 labels = {person.id: person for person in known[1]}
                 tags_by_id = self._tags_by_id()
                 names.update(vocabulary.key(person.name) for person in labels.values())
+                self._people_known = _stamp_of_people(known, tags_by_id)
                 self._people = (names, known, labels, tags_by_id)
             return self._people
 
@@ -231,6 +252,13 @@ class TagSuggester:
             return {record["id"]: record["tag"] for record in person_ids.Directory.read(conn).records()}
         finally:
             conn.close()
+
+    def people_known(self):
+        """A stamp of the people this suggester compares a photo's faces with -- the named faces, who each is, the tag
+        each person is filed under --, read once with them (_known_people): each suggestion carries it, and a run
+        suggests again for a photo whose suggestion was made with other people (tagpup.jobs.suggestions._done, #5386)."""
+        self._known_people()
+        return self._people_known
 
     def knows_named_faces(self):
         """Does the library hold a named face to compare a photo's faces with?"""
@@ -675,6 +703,7 @@ class TagSuggester:
         found = {
             "path": photo_path,
             "suggested_tags": suggested_tags,
+            "people_known": self.people_known(),
             "suggested_caption": suggested_caption,
             "neighbor_people": neighbor_people,
             "path_hints": path_hints,
@@ -817,6 +846,11 @@ class SuggestionModel:
 
     def consensus(self, suggestions):
         return self.suggester.apply_folder_consensus(suggestions)
+
+    @property
+    def people_known(self):
+        """The stamp of the people its suggestions' faces are compared with (TagSuggester.people_known)."""
+        return self.suggester.people_known()
 
     def what_it_lacks(self):
         """What the library had too little of to compare a photo with, for the run to say
