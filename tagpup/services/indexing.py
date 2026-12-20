@@ -45,6 +45,10 @@ _FOLDERS_FILE_NAME = "tagpup-folders-%s.txt"
 #: What a run stopped while it waited says.
 CANCELLED_WAITING = "Cancelled while it waited for the graphics card; nothing was indexed."
 
+#: What a run says that the server stopped because its indexer went past a resource ceiling
+#: (tagpup.jobs.indexing.IndexQueue.ask_to_stop): asked, it stopped at its card's wait, or was ended after its time.
+STOPPED_PAST_A_CEILING = "TagPup stopped the indexer: it went past a resource ceiling, which the Status page names."
+
 #: What the CLI's `index`, run by hand, begins a line of its own with after an index that recorded a photo: what
 #: Re-examine would name among the faces it made, matched with the named ones and written nowhere (owner, DECISIONS
 #: 2026-10-23; tagpup.services.faces.automatch_new), as new_faces_said says it, or that the matching failed. To the server
@@ -217,7 +221,8 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
 
     A `report` with a `stop_file` attribute (tagpup.jobs.indexing) is told the file that
     stops the indexer while it waits for its turn on the graphics card: the queue's Cancel
-    creates it.
+    creates it. One whose `past_a_ceiling` is true when the indexer ends without finishing
+    (IndexQueue.ask_to_stop) ends failed, saying so (STOPPED_PAST_A_CEILING), not as its exit.
 
     Refused, and nothing run, for a folder that is not named by its full path
     (tagpup.core.validation). Without `subfolders`, only the photos directly in the
@@ -261,6 +266,8 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, env=env, bufsize=1, cwd=code_folder,
         )
+        if hasattr(report, "child"):   # what a stop past a resource ceiling asks by (IndexQueue.ask_to_stop)
+            report.child = proc.pid
         furthest = [0]
 
         def one_bar(fact, percent):
@@ -311,12 +318,18 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
     finally:
         if hasattr(report, "stop_file"):
             report.stop_file = None
+        if hasattr(report, "child"):
+            report.child = None
         for made in (stop_file, folders_file):
             try:
                 os.remove(made)
             except OSError:
                 pass
     result.details.update(counted)
+    if code != 0 and getattr(report, "past_a_ceiling", False):
+        result.fail(", ".join(folders), STOPPED_PAST_A_CEILING)
+        result.details["percent"] = 0
+        return result
     if code == EXIT_CANCELLED:
         result.skip(", ".join(folders), CANCELLED_WAITING)
         result.details.update(percent=0, cancelled=True, message=CANCELLED_WAITING)

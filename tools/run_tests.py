@@ -58,10 +58,12 @@ the run ending, however it ends. It runs at most MAX_JOBS files at once, fewer w
 FLOOR holds fewer files of PER_FILE (--jobs says otherwise); it refuses to start below FLOOR, saying the commit free and
 the floor, and a lane waits before its next file while the machine is below it. Every process the run starts, and
 theirs, is in the run's job (tagpup.core.processes.end_with_this_process): killing the run ends them all. Each file
-runs in a job of its own inside it (processes.Job), so that what it started is told from another lane's. A file that
-runs FILE_TIMEOUT seconds is ended with everything it started and fails "timed out after N s". A file whose process
-has ended while something it started still holds its output, HELD_WITHIN seconds on, has what is left in its job
-ended, keeps its output and its process's exit code, and says so. Each test process does
+runs in a job of its own inside it (processes.Job), so that what it started is told from another lane's. A file past a
+ceiling of the test layer (tagpup.core.resources.CEILINGS, changed by this PC's ceilings.json, read at the file's start
+and at each look) is ended with everything it started and fails, naming the limit, its value and its ceiling: its wall
+time (600 s) judged here, its sockets, children, handles, threads and memory at each look of the run's records. A file
+whose process has ended while something it started still holds its output, HELD_WITHIN seconds on, has what is left in
+its job ended, keeps its output and its process's exit code, and says so. Each test process does
 its BLAS on one thread (tests/__init__.py). A run killed, or a file ended, ends the tests/own_home.py reapers that
 would have deleted their files' temporary homes; the next run deletes them at its start, and says how many
 (own_home.left_by_ended_processes), with the homes of the files a killed run was running.
@@ -78,7 +80,8 @@ running LEFT_WITHIN
 seconds after the last file; and the run's `end`. A look that fails is written as a sample saying why, and the run
 goes on; a run killed part-way leaves its records whole and no `end`, which a reader takes for "ended unrecorded". The
 report ends with the run's resource lines: the peaks, the file with the most of each, and what was left -- the lines
-GitHub's nightly log keeps. Nothing fails for what it used (the ceilings act from a later unit).
+GitHub's nightly log keeps. A file past a ceiling is a `kill` record, and fails; a file that left a process of its own
+running (its `leak`) fails too, naming it.
 
 Prints each file that failed, with its output, and one line of totals, and keeps the
 same in data/logs/run_tests-<time>.log (not in git; the last ten failed runs), naming
@@ -170,9 +173,6 @@ PER_FILE = 2**30
 MAX_JOBS = 4
 #: How often a lane waiting for commit looks again (seconds).
 COMMIT_POLL = 5.0
-#: How long a file may run before it and every process it started are ended and it fails: about ten times the slowest
-#: file (58 s, tests/.durations.json, 2026-12-09). One that hung under memory pressure ran five hours.
-FILE_TIMEOUT = 600
 #: How long the output of a file is waited for once its processes are ended (seconds).
 KILLED_WITHIN = 30
 #: How long a file's output may stay open once its process has ended -- a process it started, its stdout inherited,
@@ -403,16 +403,42 @@ def run_one(module):
     return module, passed, count, seconds, output
 
 
+def ceilings():
+    """This PC's changes to the ceilings, read now: through the run's records (Recording.ceilings), or for a run that
+    records nothing (a test calling run()) from the records' folder; {} when they cannot be read, the defaults holding."""
+    if RECORDING["run"]:
+        return RECORDING["run"].ceilings()
+    try:
+        return resource_records.Writer(resources.TEST, "run").ceilings()
+    except OSError:
+        return {}
+
+
+def wall_time(changed):
+    """The seconds a test file may run (the test layer's `seconds` ceiling, `changed` as ceilings() read it): about ten
+    times the slowest file (58 s, 2026-12-09); one that hung under memory pressure ran five hours."""
+    return next(one["ceiling"] for one in resources.in_force(resources.TEST, changed) if one["limit"] == "seconds")
+
+
+def stopped_said(past, ended):
+    """What a file ended past a ceiling says: the limits, values and ceilings, and what was ended."""
+    return "past a ceiling of the test layer: %s: ended it and every process it started (%d process(es): %s)" % (
+        resources.past_said(past), len(ended), _ids(ended))
+
+
 def run_file(command, env):
     """(exit code, output, seconds) of one test file's process: started once the machine's commit allows
-    (wait_for_commit), in a job of its own (processes.Job). After FILE_TIMEOUT seconds it is ended with everything it
-    started and fails, saying so. When its process has ended but its output is still held HELD_WITHIN seconds on --
-    a process it started holds it -- what is left in its job is ended, and the file keeps its process's exit code and
-    its output, with a line naming what was ended (#4253: it was taken for a timeout, its pass dropped)."""
+    (wait_for_commit), in a job of its own (processes.Job). Past a ceiling of the test layer it is ended with everything
+    it started and fails, naming the limit, its value and its ceiling (resources.over): its wall time here, the rest at
+    each look of the run's records (Recording.look). A file that left a process of its own running (Recording's `leak`)
+    fails, naming it. When its process has ended but its output is still held HELD_WITHIN seconds on -- a process it
+    started holds it -- what is left in its job is ended, and the file keeps its process's exit code and its output,
+    with a line naming what was ended (#4253: it was taken for a timeout, its pass dropped)."""
     wait_for_commit()
     started = time.time()
     job = processes.Job()
     recording, use = RECORDING["run"], None
+    changed = ceilings()
     try:
         child = processes.start(command, job=job, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         use = recording.file_began(command[-1], job, child.pid) if recording else None
@@ -421,15 +447,17 @@ def run_file(command, env):
         reader.start()
         said = ""
         try:
-            code = child.wait(timeout=FILE_TIMEOUT)
+            code = child.wait(timeout=wall_time(changed))
         except subprocess.TimeoutExpired:
+            past = resources.over({"seconds": time.time() - started}, resources.TEST, changed=changed)
             if use:
                 recording.file_ended(use, None)
             ended = job.end()
             child.wait(timeout=KILLED_WITHIN)
             code = 1
-            said = ("\n[run_tests] timed out after %d s: ended it and every process it started (%d process(es): %s)"
-                    % (FILE_TIMEOUT, len(ended), _ids(ended)))
+            said = "\n[run_tests] " + stopped_said(past, ended)
+            if use:
+                recording.killed(use, past, ended)
         else:
             if use:
                 recording.file_ended(use, code)
@@ -440,6 +468,10 @@ def run_file(command, env):
                         "later: ended the %d process(es) left in its job: %s" % (code, HELD_WITHIN, len(ended),
                                                                                  _ids(ended)))
                 print("note: %s:%s" % (command[-1], said.replace("\n[run_tests]", "")), flush=True)
+            if use and use.stopped:   # a look of the run's records ended it past a ceiling
+                code, said = 1, said + "\n[run_tests] " + use.stopped
+            elif use and use.leak:
+                code, said = code or 1, said + "\n[run_tests] failed: " + use.leak
         reader.join(KILLED_WITHIN)
     finally:
         if use:
@@ -603,6 +635,8 @@ class Recording:
         self.most = {}           # {limit: (the most of one file, that file)}
         self.card = {"used_mb": None, "total_mb": None, "ours": set(), "said": None}
         self.leaks = []          # a sentence each
+        self.kills = []          # a sentence each: a file ended past a ceiling
+        self.changed = {}        # this PC's ceilings.json as last read (ceilings)
         self.samples = self.failed = self.unwritten = 0
         self.first_unwritten = None
         self.stopping = threading.Event()
@@ -620,6 +654,17 @@ class Recording:
             with self.lock:
                 self.unwritten += 1
                 self.first_unwritten = self.first_unwritten or str(e)
+
+    def ceilings(self):
+        """This PC's changes to the ceilings, read now (resource_records.Writer.ceilings: a change holds from the next
+        look), or as last read when its `ceilings` record cannot be written: never a file's failure."""
+        try:
+            self.changed = self.writer.ceilings()
+        except OSError as e:
+            with self.lock:
+                self.unwritten += 1
+                self.first_unwritten = self.first_unwritten or str(e)
+        return self.changed
 
     def snapshot(self, pids):
         """resources.snapshot of `pids` now, or one saying why it could not be looked at: never the run's failure."""
@@ -670,11 +715,13 @@ class Recording:
             self.stopping.wait(max(0.0, tick - self.clock()))
 
     def look(self):
-        """One sample: the run's job against one netstat, the card, and each running file's job against that netstat."""
+        """One sample: the run's job against one netstat, the card, and each running file's job against that netstat,
+        judged by the test layer's ceilings: a file past one is ended (end_file)."""
+        changed = self.ceilings()
         looked = resources.sockets()   # before the listing: netstat is no member of the job by then
         members = processes.job_members() or [os.getpid()]
         found = resources.snapshot(members, self.began, looked)
-        figures = self._figures(found, self.previous)
+        figures = self._figures(found, self.previous, changed)
         self.previous = found
         card = gpu.card_use()
         ours = sorted(set(card["on_card"] or ()) & set(members)) if card["on_card"] is not None else None
@@ -695,11 +742,15 @@ class Recording:
                 pids = use.job.members()
             if pids:
                 one = resources.snapshot(pids, use.began, looked)
+                past = [each for each in resources.over(one, resources.TEST, use.previous, changed=changed)
+                        if each["acts"]]
                 with use.lock:
                     if use.open:
-                        self._most(use.peaks, self._figures(one, use.previous, tree_only=True))
+                        self._most(use.peaks, self._figures(one, use.previous, changed, tree_only=True))
                         use.listening.update(one["listening"] or ())
                         use.previous = one
+                if past:
+                    self.end_file(use, past)
         if self.abandoned:
             return
         self.write(resource_records.SAMPLE, tree=self.tree(), files=len(files),
@@ -709,12 +760,35 @@ class Recording:
                    **found)
 
     @staticmethod
-    def _figures(snapshot, earlier, tree_only=False):
+    def _figures(snapshot, earlier, changed, tree_only=False):
         """{limit: value} of each ceiling of the test layer a snapshot has a figure for (resources.over at 0: every one,
         so the figures recorded are the ones the ceilings judge); `tree_only`, the tree's alone, not the machine's
         totals (a ceiling that never acts), which are no file's."""
-        return {past["limit"]: past["value"] for past in resources.over(snapshot, resources.TEST, earlier, at=0)
+        return {past["limit"]: past["value"]
+                for past in resources.over(snapshot, resources.TEST, earlier, at=0, changed=changed)
                 if past["acts"] or not tree_only}
+
+    def end_file(self, use, past):
+        """End a file past ceilings (`past`, over()'s answer) with everything it started, once: its job ended while it
+        is still open (run_file lets it go only after file_ended), its `kill` written, the sentence its failure says
+        kept for run_file."""
+        with use.lock:
+            if not use.open or use.stopped:
+                return
+            ended = use.job.end()
+            use.stopped = stopped_said(past, ended)
+        self.killed(use, past, ended)
+
+    def killed(self, use, past, ended):
+        """A file's `kill` record -- the first limit past, its value and ceiling, every one in `said` -- and the
+        report's line."""
+        said = "%s: %s" % (use.what, stopped_said(past, ended))
+        with self.lock:
+            self.kills.append(said)
+        first = past[0]
+        self.write(resource_records.KILL, tree=use.tree(), limit=first["limit"], value=round(first["value"]),
+                   ceiling=first["ceiling"], ended=ended, asked_to_stop_first=False, said=said,
+                   **{"from": first["from"]})
 
     @staticmethod
     def _most(peaks, figures):
@@ -768,6 +842,7 @@ class Recording:
                 ", listening on %s" % ", ".join(map(str, listening)) if listening else "")
             with self.lock:
                 self.leaks.append(said)
+            use.leak = said
             self.write(resource_records.LEAK, tree=use.tree(), left=left, listening=listening, said=said)
         self.write(resource_records.END, tree=use.tree(), code=code, seconds=round(time.time() - use.began),
                    peak=use.peaks, listening=sorted(use.listening | set(listening)), left=len(left),
@@ -786,6 +861,7 @@ class Recording:
         """The run's `end`, and the report's resource lines."""
         with self.lock:
             peaks, most, card, leaks = dict(self.peaks), dict(self.most), dict(self.card), list(self.leaks)
+            kills = list(self.kills)
         self.write(resource_records.END, tree=self.tree(), peak=peaks, leaks=len(leaks), samples=self.samples,
                    failed_looks=self.failed, gpu={"used_mb": card["used_mb"], "total_mb": card["total_mb"],
                                                   "ours_on_card": sorted(card["ours"])},
@@ -803,6 +879,8 @@ class Recording:
                      else "not looked at (%s)" % (card["said"] or "no sample")),
                  "  left behind: %s" % ("none" if not leaks else "%d leak(s)" % len(leaks))]
         lines += ["  leak: %s" % said for said in leaks]
+        lines.append("  stopped past a ceiling: %s" % ("none" if not kills else "%d file(s)" % len(kills)))
+        lines += ["  stopped: %s" % said for said in kills]
         if self.unwritten:
             lines.append("  %d record(s) could not be written: %s" % (self.unwritten, self.first_unwritten))
         return lines
@@ -818,6 +896,7 @@ class FileUse:
         self.lock = threading.Lock()
         self.open = True
         self.peaks, self.listening, self.previous, self.said = {}, set(), None, None
+        self.stopped = self.leak = None   # what its failure says: ended past a ceiling, or the process it left running
 
     def tree(self):
         return {"pid": self.pid, "what": self.what, "started": self.started}

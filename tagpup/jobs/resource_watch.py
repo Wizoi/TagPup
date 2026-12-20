@@ -2,8 +2,8 @@
 
 The System log held a dozen Tcpip port-exhaustion events and nothing said whose sockets they were; the phone over
 Tailscale said "no longer connected" (docs/plans/resource-health.md). The server now records its own tree -- itself,
-the children it started and theirs -- as one of its background tasks (tagpup.runtime.RESOURCE_WATCH), recording only:
-nothing here stops anything (RH6 acts).
+the children it started and theirs -- as one of its background tasks (tagpup.runtime.RESOURCE_WATCH), and stops a
+child of its own past a ceiling (`_ceilings_judged`; the plan's "What a ceiling stops, and only that").
 
 Event-driven first, each record one line of the machine's records (tagpup.resource_records, the writer handed in):
 
@@ -20,6 +20,14 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
 - `port`, a port listened on in the tree that the server did not bind; `exhaustion`, each Tcpip event since the
   bookmark, with TagPup's share of the system's sockets at that minute; `growth`, a figure rising over
   resources.GROWTH_WINDOW of no work;
+- `near`, at every whole look, for each tree half way to an acting ceiling of the production layer (resources.over,
+  this PC's ceilings.json read at that look) -- and past one, for a tree it never stops: the server's own process (its
+  whole tree's children counted) and a TagPup process it did not start;
+- `kill`, a child of the server past a ceiling, judged as its own tree (an index child, an ffmpeg; never the server with
+  its children): first asked to stop the way its own Cancel asks (`ask_to_stop`: an index child's stop file) and given
+  ASK_SECONDS, then ended with its tree (processes.kill_tree); one with no Cancel, an ffmpeg, at once. Its start is
+  asked again before the kill: an id Windows gave another process since is never ended. What a kill leaves half done
+  is what a power cut leaves: the file journal settles it at the next start;
 - `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
 
 A state (`growth`, the card's three) is written at every look that shows it, after that look's `sample`: the one reader,
@@ -30,7 +38,7 @@ look that failed is said, with its figures None, never a zero. No path, library 
 is its program's name, a folder a word ("home", "code").
 
 Every SWEEP_SECONDS, when the home is a checkout, the development layer's sweep (`sweep`, resources.orphans) is
-written too, records only.
+written too; it ends only an orphan shell past its hour.
 
 This layer reaches neither the records nor the card (tests/test_layers.py): the server's start hands both in
 (tagpup.runtime.resource_watch).
@@ -70,6 +78,20 @@ BLIND_LOOKS = 6
 #: never a child's.
 MODELS_KEPT = "models kept"
 
+#: How long a child past a ceiling, asked to stop the way its own Cancel asks, is given before it is ended (seconds).
+ASK_SECONDS = 60
+
+#: What a tree judged by the ceilings is to the server: a child of its own, which a ceiling stops; and what it never
+#: stops, only records -- itself, and a TagPup process it did not start. (The server starts no child to outlive it:
+#: tagpup.launcher.start_server is the launchers' and the installer's.)
+CHILD, ITSELF, RELATED = "child", "itself", "related"
+
+#: What each tree that is never stopped is called when it is past a ceiling.
+NEVER_STOPPED = {
+    ITSELF: "TagPup never stops the server itself: restart it when nothing runs.",
+    RELATED: "It is a TagPup process this server did not start (a CLI run by hand, another server): left running.",
+}
+
 
 class Watch:
     """The server's resource watch: a background task (tagpup.runtime.Background) with start(), stop(timeout) and
@@ -82,12 +104,14 @@ class Watch:
     a checkout; `related`: [(folder, word)] whose naming makes a python a TagPup process; `runners()`: {pid: start} of
     the processes owning a run still running in the server's libraries (a CLI's index, its bake included), None when
     one could not be read -- asked only of a TagPup process on the card that this server did not start. The timings are
-    a test's."""
+    a test's. `ask_to_stop(pid)`: ask the child `pid` to stop the way its own Cancel asks, whether it was asked (an
+    index child's queue knows its run; None: no child can be asked, each is ended at once)."""
 
     def __init__(self, writer, *, ports, work, card_use, card_holder, card_turns, kept=dict, sweep_writer=None,
-                 checkout=None, related=(), runners=dict, sample_seconds=SAMPLE_SECONDS, tick_seconds=TICK_SECONDS,
-                 sweep_seconds=SWEEP_SECONDS, clock=time.monotonic):
+                 checkout=None, related=(), runners=dict, ask_to_stop=None, sample_seconds=SAMPLE_SECONDS,
+                 tick_seconds=TICK_SECONDS, sweep_seconds=SWEEP_SECONDS, ask_seconds=ASK_SECONDS, clock=time.monotonic):
         self._writer, self._ports = writer, sorted(set(ports))
+        self._ask_to_stop, self._ask_seconds = ask_to_stop, ask_seconds
         self._work, self._card_use, self._card_holder, self._card_turns = work, card_use, card_holder, card_turns
         self._runners = runners
         self._kept, self._sweep_writer, self._checkout = kept, sweep_writer, checkout
@@ -287,6 +311,7 @@ class Watch:
         if ended and self._clock() - self._state.sampled >= EVENT_SAMPLE_GAP:
             kinds = sorted({kind for kind, _subject in ended})
             self._sample("sample", after="Looked after %s ended." % ", ".join(kinds))
+        self._asked_judged()
 
     @staticmethod
     def _alive(holder):
@@ -333,18 +358,11 @@ class Watch:
         self._card_judged(card, set(tree), related["pids"], holder, now)
         self._growth_judged(snapshot, card, now)
         self._exhaustion(events, snapshot, related["figures"])
+        self._ceilings_judged(table, tree, looked, related["pids"])
 
     def _tree(self, table):
-        """This process and every process under it, by the process table: its children started after it (an id Windows
-        reused is no child of it) and theirs."""
-        if table is None:
-            return [self._pid]
-        mine = processes.started(self._pid) or 0
-        found = [self._pid]
-        for pid, (parent, _image) in table.items():
-            if parent == self._pid and pid != self._pid and (processes.started(pid) or 0) >= mine:
-                found += [one for one in resources.tree_of(pid, table) if one not in found]
-        return found
+        """This process and every process under it, by the process table (resources.tree_of)."""
+        return [self._pid] if table is None else resources.tree_of(self._pid, table)
 
     def _unexpected_children(self, table, known):
         """A child of this process never among started_here() (`known`, read before and after the table) at two looks
@@ -583,6 +601,106 @@ class Watch:
                         time_wait=snapshot["time_wait"], udp=snapshot["udp"], system=snapshot["system"],
                         related=related, said="%s At that minute %s" % (event["said"], share))
 
+    # ---- The ceilings -----------------------------------------------------------------------------------------------
+
+    def _ceilings_judged(self, table, tree, looked, related):
+        """Each tree by resources.over() at the production layer's ceilings, this PC's ceilings.json read now (the
+        server's ceilings wherever it runs; its records keep their layer): a child of the server, as its own tree,
+        past an acting one is stopped (_stop_child); half way, or past one for a tree never stopped (NEVER_STOPPED), is a
+        `near` record. A child already asked to stop is waited for (_asked_judged), not judged again."""
+        changed = self._changed()
+        previous, self._state.previous = self._state.previous, {}
+        judged = [(self._tree_entry(), [self._pid], ITSELF)]
+        for entry in processes.started_here():
+            if table is not None and entry["pid"] in table and entry["pid"] not in self._state.stopping:
+                judged.append((entry, resources.tree_of(entry["pid"], table), CHILD))
+        for pid in sorted(related):
+            judged.append(({"pid": pid, "what": "python", "started": processes.started(pid)},
+                           resources.tree_of(pid, table) if table is not None and pid in table else [pid], RELATED))
+        for entry, pids, role in judged:
+            snapshot = resources.snapshot(pids, looked=looked)
+            if role == ITSELF:   # its own process judged alone, the children of its whole tree counted
+                snapshot["children"] = max(0, len(tree) - 1)
+            self._state.previous[entry["pid"]] = snapshot
+            halfway = [one for one in resources.over(snapshot, resources.PROD, previous.get(entry["pid"]),
+                                                     at=resources.NEAR, changed=changed) if one["acts"]]
+            past = [one for one in halfway if one["value"] >= one["ceiling"]]
+            if past and role == CHILD:
+                self._stop_child(entry, past)
+                continue
+            for one in halfway:
+                over = one["value"] >= one["ceiling"]
+                self._write("near", tree={key: entry[key] for key in ("pid", "what", "started")}, limit=one["limit"],
+                            value=one["value"], ceiling=one["ceiling"], past=over, stops=role == CHILD,
+                            **{"from": one["from"]},
+                            said="%s: %s.%s" % (self._called(entry, role),
+                                                 resources.past_said([one], "past" if over else "half way to"),
+                                                 " " + NEVER_STOPPED[role] if over else ""))
+
+    def _changed(self):
+        """This PC's ceilings.json, read now (resource_records.Writer.ceilings), or as last read when its `ceilings`
+        record cannot be written."""
+        try:
+            self._state.changed = self._writer.ceilings()
+        except OSError as e:
+            self._counts["failed"] += 1
+            logger.warning("This PC's ceilings could not be read: %s", e)
+        return self._state.changed
+
+    @staticmethod
+    def _called(entry, role):
+        if role == ITSELF:
+            return "The server's own process"
+        return "%s (process %d), %s" % (entry["what"], entry["pid"], {
+            CHILD: "a child of the server", RELATED: "a TagPup process this server did not start"}[role])
+
+    def _stop_child(self, entry, past):
+        """A child of the server past a ceiling: asked to stop the way its own Cancel asks, and waited for
+        (_asked_judged); one that cannot be asked -- an ffmpeg, which has no Cancel -- ended at once."""
+        asked = False
+        if self._ask_to_stop is not None:
+            try:
+                asked = bool(self._ask_to_stop(entry["pid"]))
+            except Exception:
+                logger.exception("Asking process %d to stop failed.", entry["pid"])
+        if asked:
+            self._state.stopping[entry["pid"]] = {"entry": entry, "past": past, "asked_at": self._clock()}
+            logger.warning("%s, went past a ceiling (%s): asked to stop, ended %d s on if it has not.",
+                           self._called(entry, CHILD), resources.past_said(past), self._ask_seconds)
+        else:
+            self._kill(entry, past, asked=False)
+
+    def _asked_judged(self):
+        """A child asked to stop: one that ended is written so; one still running ASK_SECONDS on is ended."""
+        for pid, asked in list(self._state.stopping.items()):
+            entry = asked["entry"]
+            if processes.started(pid) != entry["started"]:
+                del self._state.stopping[pid]
+                self._killed(entry, asked["past"], [pid], True, "it stopped when asked")
+            elif self._clock() - asked["asked_at"] >= self._ask_seconds:
+                del self._state.stopping[pid]
+                self._kill(entry, asked["past"], asked=True)
+
+    def _kill(self, entry, past, asked):
+        """End child `entry` and its tree (end_tree): an id since given to another process is never ended."""
+        ended = end_tree(entry)
+        if ended is None:
+            logger.info("%s ended before it was stopped.", self._called(entry, CHILD))
+            return
+        self._killed(entry, past, ended, asked, (
+            "asked to stop the way its own Cancel asks, it still ran %d s on: ended with its tree" % self._ask_seconds
+            if asked else "it has no Cancel: ended at once with its tree"))
+
+    def _killed(self, entry, past, ended, asked, how):
+        first = past[0]
+        said = "%s, went past a ceiling: %s. %s%s (%d process(es): %s)." % (
+            self._called(entry, CHILD), resources.past_said(past), how[0].upper(), how[1:], len(ended),
+            ", ".join("pid %d" % one for one in ended) or "none")
+        logger.warning(said)
+        self._write("kill", tree={key: entry[key] for key in ("pid", "what", "started")}, limit=first["limit"],
+                    value=first["value"], ceiling=first["ceiling"], ended=ended, asked_to_stop_first=asked, said=said,
+                    **{"from": first["from"]})
+
     # ---- The development layer's sweep -----------------------------------------------------------------------------
 
     def _sweep(self):
@@ -618,22 +736,70 @@ class _State:
         self.candidates = {}         # {pid: start} of the children not started through processes, at the last look
         self.related = {}            # {pid: word} of the TagPup processes not started here, at the last look
         self.ports = set()           # the ports not bound by the server said while they are listened on
+        self.changed = {}            # this PC's ceilings.json as last read
+        self.previous = {}           # {pid: snapshot} of each tree the ceilings judged at the last look (the churn's)
+        self.stopping = {}           # {pid: {"entry", "past", "asked_at"}} of the children asked to stop
+
+
+def end_tree(tree):
+    """End process `tree["pid"]` and every process under it (resources.tree_of; processes.kill_tree, its ids given, so
+    an id Windows reused never leads it into another program), its start (`tree["started"]`) asked first: the ids
+    ended, or None when that id is no longer that process -- it ended, or Windows gave the id to another process since
+    the judgment -- and nothing is ended."""
+    pid = tree["pid"]
+    table = resources.process_table()
+    pids = resources.tree_of(pid, table) if table is not None and pid in table else [pid]
+    before = {one: processes.started(one) for one in pids}
+    if before[pid] is None or before[pid] != tree["started"]:
+        return None
+    processes.kill_tree(pid, tree=pids)
+    return [one for one, began in before.items() if began is not None and processes.started(one) != began]
 
 
 def sweep(checkout, kept, writer, unread=()):
     """The development layer's sweep of `checkout` (resources.orphans), written by `writer` (layer dev, source `sweep`):
-    a `child` record for each orphan not kept (one `kept` -- a server of the registry -- is counted, not written each
-    sweep), then a `sample` record counting them; a failed look one `sample` saying so. `unread`: the sentences of what
-    the caller could not read of `kept`. The orphans' answer, as resources.orphans gives it, its `said` the sweep's
-    whole sentence."""
+    a `child` record for each orphan not kept (one `kept` -- a server of the registry, the owner of a running job --
+    is counted, not written each sweep), then a `sample` record counting them; a failed look one `sample` saying so.
+    `unread`: the sentences of what the caller could not read of `kept`.
+
+    It ends only an orphan shell (resources.SHELL: a shell or a sleep whose whole tree is shells, sleeps and their
+    waiting) past the development layer's ceiling of `seconds` (an hour; this PC's ceilings.json read now), with its
+    tree (end_tree), a `kill` record for it. Never one `kept`, never a python -- a repo-run server the launcher started
+    and left, a CLI from a closed console, each living for days with no parent -- nor a loop bounded by `timeout`.
+    The orphans' answer, as resources.orphans gives it, its `said` the sweep's whole sentence, and `ended`: [pid]."""
     found = resources.orphans(checkout, kept)
     if "failed" in found:
         writer.write("sample", children=None, said=found["failed"])
         return found
+    try:
+        changed = writer.ceilings()
+    except OSError:   # its `ceilings` record could not be written: the defaults hold
+        changed = {}
     named = [orphan for orphan in found["orphans"] if not orphan["kept"]]
+    ended = []
     for orphan in named:
         writer.write("child", **orphan)
+        if orphan["class"] == resources.SHELL:
+            past = [one for one in resources.over({"seconds": orphan["seconds"]}, resources.DEV, changed=changed)
+                    if one["acts"]]
+            if past:
+                ended += _end_orphan(orphan, past, writer)
     cut = "More than %d orphans: the oldest %d are named." % ((resources.ORPHANS_AT_MOST,) * 2) if found["cut"] else None
     said = " ".join(sentence for sentence in [found["said"], *unread, cut] if sentence) or None
-    writer.write("sample", children=len(named), kept=len(found["orphans"]) - len(named), said=said)
-    return dict(found, said=said)
+    writer.write("sample", children=len(named), kept=len(found["orphans"]) - len(named), ended=len(ended), said=said)
+    return dict(found, said=said, ended=ended)
+
+
+def _end_orphan(orphan, past, writer):
+    """End an orphan shell past its ceiling (end_tree) and write its `kill`: the ids ended."""
+    ended = end_tree(orphan["tree"])
+    if ended is None:   # it ended since the look, or its id is another process's now
+        return []
+    first = past[0]
+    writer.write("kill", tree=orphan["tree"], limit=first["limit"], value=first["value"], ceiling=first["ceiling"],
+                 ended=ended, asked_to_stop_first=False, **{"from": first["from"]},
+                 said="An orphan shell (%s) under the %s: %s. Its parent ended and a shell has no Cancel: ended with "
+                      "its tree (%d process(es): %s)." % (orphan["tree"]["what"], orphan["under"],
+                                                         resources.past_said(past), len(ended),
+                                                         ", ".join("pid %d" % one for one in ended) or "none"))
+    return ended

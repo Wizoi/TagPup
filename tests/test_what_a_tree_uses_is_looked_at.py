@@ -19,9 +19,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-import run_tests  # noqa: E402
-
 from tagpup import resource_records  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
@@ -180,11 +177,6 @@ class TheCeilings(unittest.TestCase):
                          {ceiling.limit for ceiling in resources.CEILINGS if not ceiling.acts})
         for layer in resources.LAYERS:
             self.assertEqual([], resources.over(self.SERVER, layer), "the server at rest is past nothing")
-
-    def test_a_test_files_wall_time_is_the_runners_until_the_runner_reads_it_from_here(self):
-        wall = [ceiling.value for ceiling in resources.CEILINGS
-                if ceiling.limit == "seconds" and resources.TEST in ceiling.layers]
-        self.assertEqual([run_tests.FILE_TIMEOUT], wall)
 
     def test_a_tree_past_a_ceiling_is_named_with_its_value_and_half_way_is_near(self):
         rogue = dict(self.SERVER, tcp={"BOUND": 2400}, handles=24000, private_mb=9000)

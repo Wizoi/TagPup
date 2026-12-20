@@ -291,6 +291,14 @@ def tcp_held(snapshot):
     return sum(n for n in held.values() if isinstance(n, (int, float)) and not isinstance(n, bool))
 
 
+def past_said(past, word="past"):
+    """What a tree past ceilings is told, the one sentence every layer's stop writes: `tcp_held 25, past its ceiling of
+    10 (this PC's ceilings.json)` for each of over()'s answer, joined; `word` "half way to" for one at NEAR."""
+    return "; ".join("%s %s, %s its ceiling of %s (%s)" % (
+        one["limit"], "{:,}".format(round(one["value"])), word, "{:,}".format(round(one["ceiling"])),
+        "this PC's ceilings.json" if one["from"] == "file" else "the default") for one in past)
+
+
 def _value(limit, snapshot, earlier):
     if limit == "tcp_held":
         return tcp_held(snapshot)
@@ -412,7 +420,8 @@ _SNAP_PROCESSES = 0x2
 
 
 def tree_of(pid, table):
-    """`pid` and every process under it in `table` (process_table()), by the parents they were given, `pid` first."""
+    """`pid` and every process under it in `table` (process_table()), `pid` first: each child of a process in it by
+    _started_under. The one tree of the watch, its stops (end_tree) and the sweep."""
     children = collections.defaultdict(list)
     for child, (parent, _image) in table.items():
         if child != parent:
@@ -420,9 +429,11 @@ def tree_of(pid, table):
     found, waiting = [], [int(pid)]
     while waiting:
         one = waiting.pop(0)
-        if one not in found:
-            found.append(one)
-            waiting.extend(children.get(one, ()))
+        if one in found:
+            continue
+        found.append(one)
+        waiting.extend(child for child in children.get(one, ())
+                       if _started_under(processes.started(child), one, table))
     return found
 
 
@@ -452,18 +463,22 @@ def orphans(checkout, kept=None):
     for pid, line in lines.items():
         under = named(line, looked_for) if pid in table else None
         began = processes.started(pid) if under else None   # None too for one ended since the listing
-        if began is not None and _parent_ended(began, table[pid][0], table):
+        if began is not None and not _started_under(began, table[pid][0], table):
             found.append((began, pid, under))
     found.sort()
     listed = [_orphan(pid, began, under, table, kept) for began, pid, under in found[:ORPHANS_AT_MOST]]
     return {"orphans": listed, "folders": len(looked_for), "said": said, "cut": len(found) > ORPHANS_AT_MOST}
 
 
-def _parent_ended(began, parent, table):
-    if parent not in table:
-        return True
+def _started_under(began, parent, table):
+    """Whether a process started at `began` (processes.started) is a child of `parent`, the parent id it was given: that
+    process still runs and started before it. A process whose parent ended keeps that parent's id, and Windows gives
+    the id to a new process soon: that one is no parent of it. A start that cannot be read (a process ended since the
+    table) makes no child."""
+    if began is None or parent not in table:
+        return False
     parent_began = processes.started(parent)
-    return parent_began is None or parent_began > began
+    return parent_began is not None and parent_began <= began
 
 
 def _orphan(pid, began, under, table, kept):

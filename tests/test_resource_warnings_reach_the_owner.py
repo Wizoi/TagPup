@@ -80,7 +80,7 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
                           said="TCP ran out of ephemeral ports.")
         self.server.write(GPU, tree=SERVER, turn={"pid": 4100}, said="The server took the card's turn.")
         self.server.write(SAMPLE, tree=SERVER, tcp={"LISTENING": 6}, said=None)
-        self.server.write(NEAR, tree=INDEX, limit="tcp_held", value=1200, ceiling=2000,
+        self.server.write(NEAR, tree=INDEX, limit="tcp_held", value=1200, ceiling=2000, past=False, stops=True,
                           said="The index child holds 1200 TCP sockets, past half of 2000.")
         self.server.write(GROWTH, tree=SERVER, limit="handles", value=1400, said="The server's handles grew from 814 to "
                                                                                  "1400 in six hours with no work.")
@@ -115,6 +115,22 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         for _ in range(200):   # a flood: one warning, its count rising
             self.server.write(KILL, tree=INDEX, limit="handles", value=24000, ceiling=20000, said="Stopped again.")
         self.assertEqual((203, "Stopped again."), (self.by_kind()[KILL]["count"], self.by_kind()[KILL]["sentence"]))
+
+    def test_a_near_promises_a_stop_only_for_a_tree_that_is_stopped(self):
+        said = {}
+        for name, tree, stops, past in (("child", INDEX, True, False), ("server", SERVER, False, False),
+                                        ("related", {"pid": 7000, "what": "python"}, False, False),
+                                        ("past", SERVER, False, True)):
+            self.server.write(START, tree=SERVER, said="The server began.")
+            self.server.write(NEAR, tree=tree, limit="tcp_held", value=1200, ceiling=2000, past=past, stops=stops,
+                              said="Near.")
+            said[name] = self.by_kind()[NEAR]["next_step"]
+            self.server.write(END, tree=SERVER, said="The server stopped.")
+        self.assertIn("TagPup stops it", said["child"])
+        for name in ("server", "related", "past"):
+            self.assertIn("TagPup does not stop this one", said[name])
+            self.assertNotIn("TagPup stops it", said[name])
+        self.assertNotEqual(said["server"], said["past"])
 
     def test_a_mistyped_entry_in_ceilings_json_is_told_not_believed_raised(self):
         os.makedirs(self.server.where, exist_ok=True)

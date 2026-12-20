@@ -183,18 +183,24 @@ def unnamed(text, params=()):
     return text
 
 
-def kill_tree(pid, timeout=30):
+def kill_tree(pid, timeout=30, tree=None):
     """End process `pid` and everything it started. On Windows through taskkill /T,
-    the one thing that reaches a server's indexer; elsewhere SIGTERM to the process."""
+    the one thing that reaches a server's indexer; elsewhere SIGTERM to the process.
+    `tree`: the ids of its tree as the caller read them (tagpup.core.resources.tree_of), each
+    started after its parent: exactly those are ended. taskkill /T walks the parents' ids, and
+    a process whose parent ended keeps that id, which Windows soon gives to another process."""
+    ids = [int(one) for one in tree] if tree is not None else [pid]
     if os.name == "nt":
-        run(["taskkill", "/F", "/T", "/PID", str(pid)], stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=timeout)
+        walk = ["/T"] if tree is None else []
+        run(["taskkill", "/F"] + walk + [arg for one in ids for arg in ("/PID", str(one))],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
         return
     import signal
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
+    for one in ids:
+        try:
+            os.kill(one, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
 
 
 #: Windows: this process's job object that ends its members when it closes (end_with_this_process), made at first use.

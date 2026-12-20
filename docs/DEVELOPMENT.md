@@ -102,8 +102,11 @@ editor, the browser and the sessions; `tests/test_a_test_run_takes_its_turn_and_
   on its own id): killing the run, from Task Manager too, ends them all at once, a `tests/own_home.py` reaper with them
   (its homes are then left in `%TEMP%`, until the next run deletes them at its start and says how many: each
   process's list of its homes is named by its id and start, `own_home.left_by_ended_processes`). A finished run gives what its files left (the reapers deleting their homes)
-  120 s (`LEFT_WITHIN`). A file still running after 10 minutes (`FILE_TIMEOUT`, ten times the slowest) is ended with everything it
-  started and fails "timed out after 600 s". Each file runs in a job of its own inside the run's
+  120 s (`LEFT_WITHIN`). A file past a ceiling of the test layer (`tagpup.core.resources.CEILINGS`, this PC's
+  `ceilings.json` changing any: still running after 600 s, ten times the slowest; 2,000 TCP sockets held; 200 children;
+  40,000 handles; 8 GB private) is ended with everything it started and fails naming the limit, its value and its
+  ceiling, a `kill` record beside it; a file that left a process of its own running (its `leak`) fails too, naming it.
+  Each file runs in a job of its own inside the run's
   (`processes.Job`, joined before its first instruction), so what a file started is that file's, never another lane's:
   a file whose process has ended while something it started still holds its output is not a timeout; 30 s on
   (`HELD_WITHIN`) what is left in its job is ended, and it keeps its exit code and output, with a line naming them.

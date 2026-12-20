@@ -654,7 +654,13 @@ SCENARIOS = {
             "A Claude session dies leaving a shell loop polling under the checkout, and the launcher leaves a "
             "repo-run server: the sweep records the loop a shell and the server other, kept as the registry's; a "
             "parent id since reused is no parent, a worktree list that fails is said, a process table unread is "
-            "never an empty list; the watcher samples the server and leaves nothing running."),
+            "never an empty list; the watcher samples the server and leaves nothing running. "
+            "A tree of TagPup's own past a ceiling (this PC's ceilings.json lowering one) is stopped with a `kill` "
+            "naming the limit, value and ceiling: a test file eating ports fails, named, and a file that left a "
+            "process running fails; a server's index child is asked to stop as its Cancel asks and ended 60 s on, an "
+            "ffmpeg at once, a pid since reused never; the server itself and a CLI run by hand are recorded, never "
+            "stopped; the sweep ends an orphan shell older than its hour, never a "
+            "repo-run server whose launcher is gone."),
     "I55": ("apps", "The owner reads TagPup's use of this PC on the Status page, the one place it shows: after the "
             "phone says \"no longer connected\", Resources graphs a week of every layer's records -- the server's "
             "down-sampled on the server, a peak kept, a failed look a gap, a hand-over's two servers two lines -- with "
@@ -843,7 +849,8 @@ _SCENARIO_FILES = {
     "I47": "test_a_gathering_named_with_a_new_folder",
     "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
     "I52": "test_finishing_a_gathering_in_a_browser",
-    "I53": "test_what_a_tree_uses_is_looked_at test_a_dead_sessions_orphans_are_swept",
+    "I53": ("test_what_a_tree_uses_is_looked_at test_a_dead_sessions_orphans_are_swept "
+            "test_a_tree_past_its_ceiling_is_stopped"),
     "I54": "test_resource_records_are_kept_and_read_back",
     "I55": ("test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
             "resource-warnings test_a_week_of_resource_records_on_the_status_page resources-tab "
@@ -1186,6 +1193,7 @@ _SIZES = {
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
+        "test_a_tree_past_its_ceiling_is_stopped "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
         "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "

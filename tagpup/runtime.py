@@ -348,13 +348,17 @@ def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None
     `work()`, what runs now [(kind, subject)]; `kept()`, the servers of the registry, which the sweep keeps;
     `sweep_writer` and `checkout`, where the home is a checkout; `runners()`, the owners of the runs still running in
     its libraries. The card is tagpup.ml.gpu's; models kept loaded count as the server's work (MODELS_KEPT), so memory
-    held by them is not growth, nor its context on the card within the idle release."""
+    held by them is not growth, nor its context on the card within the idle release. A child past a ceiling is asked
+    to stop by its index queue when it is one's indexer (IndexQueue.ask_to_stop), as Cancel asks."""
     def under_way():
         return list(work()) + ([(resource_watch_job.MODELS_KEPT, None)] if runtime.models_state()["loaded"] else [])
+
+    def ask_to_stop(pid):
+        return any(queue.ask_to_stop(pid) for queue in runtime.index_queues.values())
     return resource_watch_job.Watch(writer, ports=ports, work=under_way, card_use=gpu.card_use,
                                     card_holder=gpu.read_holder, card_turns=gpu.listen, kept=kept,
                                     sweep_writer=sweep_writer, checkout=checkout, related=related,
-                                    runners=runners, **timings)
+                                    runners=runners, ask_to_stop=ask_to_stop, **timings)
 
 
 def folder_watcher(libraries, sync_with, **timings):

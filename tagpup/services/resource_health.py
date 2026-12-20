@@ -63,8 +63,20 @@ CARD_STEPS = {
                      "did not start, report it.",
 }
 
+#: A `near`'s next step, by what its tree is to the server (its `stops`, whether TagPup stops that tree at its ceiling:
+#: a child of the server) and whether it is past a ceiling: a tree never stopped (the server itself, a TagPup process the
+#: server did not start: tagpup.jobs.resource_watch.NEVER_STOPPED) is told so, half way or past; a child of the server
+#: past one is stopped, and its record a `kill`.
+NEAR_STEPS = {
+    "stops": "Watch it: at its ceiling TagPup stops it. If it stays near, find out what it is holding.",
+    "never": "TagPup does not stop this one: if it stays near, find out what it is holding, and restart TagPup, or "
+             "end that process, when nothing runs.",
+    "past": "TagPup does not stop this one: restart TagPup, or end that process, when nothing runs. If it comes back, "
+            "find out what it is holding and report it.",
+}
+
 #: Each kind of record that warns: EVENT or STATE, the field beside the tree's `what` that names its subject (None:
-#: the tree alone), and what the owner does about it (the card's: by its `why`, CARD_STEPS).
+#: the tree alone), and what the owner does about it (the card's: by its `why`, CARD_STEPS; a near's: NEAR_STEPS).
 WARNED = {
     records.KILL: (EVENT, "limit", "Nothing is left running: TagPup stopped it. If it comes back, the job or test that "
                                    "keeps going past its ceiling needs fixing: report it with when it happened."),
@@ -75,8 +87,7 @@ WARNED = {
     records.PORT: (EVENT, "port", "TagPup did not open this port on purpose: restart TagPup and report it."),
     records.CHILD: (EVENT, "child", "A process TagPup did not start through its own processes ran in its tree: "
                                     "report it."),
-    records.NEAR: (STATE, "limit", "Watch it: at its ceiling TagPup stops it. If it stays near, find out what it is "
-                                   "holding."),
+    records.NEAR: (STATE, "limit", NEAR_STEPS),
     records.GROWTH: (STATE, "limit", "Restart TagPup when nothing runs; if it grows again, report it: something holds "
                                      "on to what it no longer uses."),
     records.GPU: (STATE, "why", CARD_STEPS),
@@ -378,7 +389,10 @@ def _warning(key, group, stays, listed):
 
 
 def _step_of(record):
-    """The card's next step: its why, and for "no work" whose pid it is (the server's own is not ended by the owner)."""
+    """The next step of a kind with more than one: a near's, whether it is past its ceiling; the card's, its why, and for
+    "no work" whose pid it is (the server's own is not ended by the owner)."""
+    if record["kind"] == records.NEAR:
+        return "past" if record.get("past") else "stops" if record.get("stops") else "never"
     if record["why"] == "no work" and (record.get("tree") or {}).get("what") == resources.SERVER:
         return "server: no work"
     return record["why"]
