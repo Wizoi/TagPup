@@ -30,12 +30,13 @@ import contextvars
 import logging
 import numbers
 import re
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 
 from tagpup.core import runs as run_tags
-from tagpup.store import db, job_runs
+from tagpup.store import db, file_journal, job_runs
 
 logger = logging.getLogger(__name__)
 
@@ -511,3 +512,21 @@ def tree(library, limit=20):
     """`library`'s newest `limit` top runs and every run under them, newest first, with their parent and progress
     (tagpup.store.job_runs.tree)."""
     return job_runs.tree(library.path, limit)
+
+
+def owners_running(libraries):
+    """The processes owning a run still `running` in `libraries`: {pid: start} (file_journal.owner's parts), or None
+    when a library could not be read -- an answer is never made of the libraries that could. What the server's
+    resource watch asks of a TagPup process on the graphics card that it did not start (tagpup.jobs.resource_watch): a
+    CLI's index runs under its row from its claim to its bake's end (tagpup_cli._recorded_as_an_index)."""
+    found = {}
+    for library in libraries:
+        try:
+            listed = job_runs.under_way(library.path)
+        except (OSError, sqlite3.Error):
+            return None
+        for run in listed:
+            _host, pid, start = file_journal.owner_parts(run.owner) if run.owner else (None, None, None)
+            if pid is not None:
+                found[pid] = start
+    return found

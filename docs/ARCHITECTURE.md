@@ -298,6 +298,19 @@ programs only. A moved module takes every importer with it and leaves nothing at
   Event-driven first: a schedule is only for safety.
 - **The graphics card**: one process at a time on the machine has a model on it (`tagpup.ml.gpu.Card`, a byte
   lock in the user's own folder, waiters queued and named on the Activity page).
+- **What the server used of the machine** (docs/plans/resource-health.md, RH4): the server watches its own tree --
+  itself, its children and theirs -- as a background task (`tagpup/jobs/resource_watch.py`, `runtime.RESOURCE_WATCH`,
+  never busy, one `end` record within a drain), writing the machine's resource records (`tagpup.resource_records`,
+  `prod-<port>-<pid>` installed, `dev-` from a checkout): at its start, each child started (`processes.listen`) or
+  ended, each turn on the card (`gpu.listen`, a child's by the holder record), after a run of work ended, and every
+  60 s; a port its tree listens on that `app.bind` did not open, a child started around `processes`, a TagPup python
+  it did not start, the card's unexpected states (judged by the work under way, a CLI's by its running job run,
+  `services/job_runs.owners_running`), growth over 6 h of no work -- each state written at every look that shows it,
+  as `services/resource_health` resolves one -- and each Tcpip port event with TagPup's share of the system's
+  sockets. Records only (a ceiling acts in RH6). The page the server opens is handed to the shell (`explorer.exe`), so
+  the browser is no child of its tree. Where the home is a checkout it runs the
+  development layer's sweep every 15 min (`resource_watch.sweep`, `tools/watch_resources.py --sweep`'s too). The
+  server's start hands it the records and the registry, which `jobs` does not reach; the runtime hands it the card.
 - **The installed copy.** The owner runs `%LOCALAPPDATA%\TagPup\*.cmd`, made by `scripts/install_app.py`, with
   `TAGPUP_HOME` naming the folder that holds `data/` (the libraries, with their backups and locks). Editing
   the working tree changes nothing they run. Each launcher installs a newer clean commit, then replaces a

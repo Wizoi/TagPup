@@ -18,7 +18,8 @@ another server already answers on its ports. Without ffmpeg (a prerequisite, tag
 starts nothing -- no making way, no ports, no migration -- says what to install and exits MISSING_PREREQUISITE;
 `--check` asks only that, for an install's check that a version starts. Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
-each library's folders (tagpup.jobs.watching).
+each library's folders (tagpup.jobs.watching); and it watches its own tree, writing down what it used
+(tagpup.jobs.resource_watch, docs/plans/resource-health.md).
 """
 import argparse
 import logging
@@ -26,7 +27,6 @@ import os
 import secrets
 import sys
 import time
-import webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
@@ -39,11 +39,14 @@ math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (t
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup import logs  # noqa: E402
+from tagpup import resource_records  # noqa: E402
+from tagpup.core import processes, resources  # noqa: E402
 from tagpup.core import library as libraries  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
@@ -88,11 +91,15 @@ def open_page(url):
     the server" -- with the reloader, its child; without it, this process, which
     main() marks as the child for that reason. `restarting` means "this is a restart,
     they already have a tab open".
+
+    Handed to the desktop's shell: explorer.exe gives the address to the Explorer already running and ends, so the
+    browser it opens is no child of the server -- whose watch counts its own tree, and would count a browser's dozens
+    of processes and its handles as the server's (tagpup.jobs.resource_watch).
     """
     serving = bool(os.environ.get("TAGPUP_WEB_RELOADED_CHILD"))
     restarting = bool(os.environ.get("TAGPUP_WEB_RELOADED"))
     if serving and not restarting:
-        webbrowser.open(url)
+        processes.start(["explorer.exe", url], what="browser")
 
 
 def release(sockets):
@@ -293,6 +300,23 @@ def main(argv=None):
     library_actions.bring_up_to_date_in_background(served_libraries(startup), then=brought_up_to_date)
     if args.warm_up and not os.environ.get("TAGPUP_WEB_NO_WARMUP"):
         runtime.warm_up_in_background(served_libraries(startup))
+    # Its own tree watched and written down (tagpup.jobs.resource_watch): the layer `prod` installed, `dev` from a
+    # checkout; the ports it bound are its own, any other its tree listens on is said; the servers of the registry are
+    # what the development layer's sweep keeps, where the home is a checkout.
+    if runtimes.watches_resources():
+        home = tagpup_config.home()
+        checkout = home if os.path.exists(os.path.join(home, ".git")) else None
+        # Its records are named by the local door's port as bound (the first socket bind_all binds; port 0 chosen).
+        source = sockets[0].getsockname()[1] if sockets else args.tagpup_port
+        background.add(runtimes.RESOURCE_WATCH, runtimes.resource_watch(
+            runtime, resource_records.Writer(resources.PROD if version else resources.DEV, source),
+            ports=sorted({sock.getsockname()[1] for sock in sockets}) if sockets else sorted(apps),
+            work=lambda: ([(work.kind, work.library) for work in lifecycle.under_way()]
+                          + [(name, None) for name in background.busy()]),
+            kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
+            sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
+            related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")],
+            runners=lambda: recorded_runs.owners_running(served_libraries(startup))))
     background.start()
 
     def ready():

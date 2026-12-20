@@ -20,19 +20,22 @@ sys.path.insert(0, WORKSPACE_DIR)
 
 LAUNCHERS = {"tagpup_web.py": "TAGPUP_WEB"}
 
+#: How a launcher opens the page (tagpup_web.open_page: through the shell, so the browser is no child of the server).
+OPENER = 'processes.start(["explorer.exe", url]'
+
 
 def guard_of(filename):
     """The condition guarding the browser-opening block."""
     with open(os.path.join(WORKSPACE_DIR, filename), encoding="utf-8") as f:
         text = f.read()
-    opener = text.index("webbrowser.open")
+    opener = text.index(OPENER)
     # The nearest `if` above it that is not a comment.
     before = text[:opener].split("\n")
     for line in reversed(before):
         stripped = line.strip()
         if stripped.startswith("if ") and stripped.endswith(":"):
             return stripped, text
-    raise AssertionError("no guard found above webbrowser.open in %s" % filename)
+    raise AssertionError("no guard found above the page's opener in %s" % filename)
 
 
 class TestOneTab(unittest.TestCase):

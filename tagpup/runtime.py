@@ -56,7 +56,7 @@ from tagpup.ml import gpu
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
 from tagpup.jobs import naming_faces
-from tagpup.jobs import recurring, watching
+from tagpup.jobs import recurring, resource_watch as resource_watch_job, watching
 from tagpup.services import activity, file_changes, gather_import, indexing, search
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import libraries as library_actions
@@ -267,6 +267,10 @@ BACKGROUND = {}
 RECURRING_JOBS, FOLDER_WATCHER = "recurring jobs", "folder watcher"
 GRIDS_AHEAD = "Unknown Faces built ahead"
 GATHER_FETCH = "gathering fetch"
+RESOURCE_WATCH = "resource watch"
+
+#: "1": a process a test started watches its resources too, which it otherwise never does; "0": no server does.
+WATCH_RESOURCES = "TAGPUP_RESOURCE_WATCH"
 
 
 def background_task(name):
@@ -325,6 +329,34 @@ def _gather_fetch_task(runtime):
     return gather_fetch.FETCHER
 
 
+def watches_resources():
+    """Does this server watch its own tree (tagpup.jobs.resource_watch)? Every server does, but one a test started
+    (tagpup.ml.under_test), unless WATCH_RESOURCES says otherwise: a test's server would run netstat and nvidia-smi a
+    minute beside its test."""
+    asked = os.environ.get(WATCH_RESOURCES)
+    if asked in ("0", "1"):
+        return asked == "1"
+    from tagpup.ml import under_test
+    return not under_test()
+
+
+def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None, checkout=None, related=(),
+                   runners=dict, **timings):
+    """The server's resource watch (tagpup.jobs.resource_watch.Watch) over `runtime`'s process: a background task its
+    start adds (RESOURCE_WATCH) where it watches (watches_resources). Handed in by the server's start,
+    which reaches what this layer does not: `writer`, its records (tagpup.resource_records); `ports`, those it bound;
+    `work()`, what runs now [(kind, subject)]; `kept()`, the servers of the registry, which the sweep keeps;
+    `sweep_writer` and `checkout`, where the home is a checkout; `runners()`, the owners of the runs still running in
+    its libraries. The card is tagpup.ml.gpu's; models kept loaded count as the server's work (MODELS_KEPT), so memory
+    held by them is not growth, nor its context on the card within the idle release."""
+    def under_way():
+        return list(work()) + ([(resource_watch_job.MODELS_KEPT, None)] if runtime.models_state()["loaded"] else [])
+    return resource_watch_job.Watch(writer, ports=ports, work=under_way, card_use=gpu.card_use,
+                                    card_holder=gpu.read_holder, card_turns=gpu.listen, kept=kept,
+                                    sweep_writer=sweep_writer, checkout=checkout, related=related,
+                                    runners=runners, **timings)
+
+
 def folder_watcher(libraries, sync_with, **timings):
     """The folder watcher (tagpup.jobs.watching.Watcher) over `libraries()`, each folder synced by `sync_with(library,
     folder)` -- a Runtime's sync, applied -- and a whole library's sync claimed as a run of the daily
@@ -365,6 +397,13 @@ class Background:
             if each == name:
                 return task
         return None
+
+    def add(self, name, task):
+        """Run `task` as `name` too: one the server's start makes with what only it has (RESOURCE_WATCH, its ports and
+        its records), before start()."""
+        if name in self.names():
+            raise ValueError("a background task named %r runs already" % name)
+        self._tasks.append((name, task))
 
     def start(self):
         for name, task in self._tasks:

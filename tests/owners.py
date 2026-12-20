@@ -660,6 +660,13 @@ SCENARIOS = {
             "file at its cap takes one capped record, then events and kills only; a week is kept by the file's date "
             "and nothing else in the folder touched; read back newest first and bounded; a test's home writes its "
             "own folder, never the owner's."),
+    "I56": ("apps", "The server watches its own tree: its start, a child started and ended, a port a child listens on "
+            "that the server did not bind, the card's turn taken and given, each written once; a pid of its tree on "
+            "the card that never took a turn said once; a Tcpip port-exhaustion event told once with TagPup's share "
+            "of the system's sockets that minute; a look past its interval skips the next and says so, a card "
+            "without nvidia-smi said, never a zero; a TagPup process it did not start recorded related, by a word, "
+            "never its folder; an update's drain is not held by it, one end the last record, and a resume starts "
+            "it again."),
     "I52": ("apps", "The owner finishes a gathering at its step 4 in a real browser, on the desktop and on the phone: the "
             "strip shows 4 Finish current, laid out whole within the head (two rows of two on the phone), \"Save 2 and "
             "finish\" names the kept ones, Back to Approve shows step 3; pressed it ends, said with no error; two quick "
@@ -831,6 +838,7 @@ _SCENARIO_FILES = {
     "I54": "test_resource_records_are_kept_and_read_back",
     "I55": ("test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
             "resource-warnings"),
+    "I56": "test_the_server_watches_its_own_tree",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1166,7 +1174,7 @@ _SIZES = {
     "subprocess": (
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used "
-        "test_a_dead_sessions_orphans_are_swept "
+        "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "

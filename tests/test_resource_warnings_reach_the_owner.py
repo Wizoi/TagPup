@@ -84,8 +84,8 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
                           said="The index child holds 1200 TCP sockets, past half of 2000.")
         self.server.write(GROWTH, tree=SERVER, limit="handles", value=1400, said="The server's handles grew from 814 to "
                                                                                  "1400 in six hours with no work.")
-        self.server.write(GPU, tree={"pid": 4500, "what": "python"}, unexpected=True,
-                          said="A TagPup python is on the card and never took a turn.")
+        self.server.write(GPU, tree={"pid": 4500, "what": "python"}, unexpected=True, why="no work",
+                          said="Process 4500 of TagPup (python) is on the graphics card with no TagPup work under way.")
         self.run.write(START, said="A test run began.")
         self.leak("tests.test_ferry_pier")
 
