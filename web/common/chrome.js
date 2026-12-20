@@ -29,8 +29,8 @@ import { wireRail } from './rail.js';
 const PAGE_NAMES = Object.freeze({ tagpup: 'TagPup', faces: 'Faces', status: 'Status', workbench: 'Library' });
 
 /**
- * The last row of the pill's list, offered only where the person may make one: this PC's own door (me.js `this-pc`;
- * the remote door refuses /api/databases/create whatever the role, tagpup.web.security.THIS_PC_ONLY).
+ * The last row of the pill's list, offered only where the person may make one: the admin's, at this PC's own door and
+ * signed in at the private door (me.js `admin`; /api/databases/create is the admin's, tagpup/web/auth.py NEEDS).
  */
 export const NEW_LIBRARY = 'New library...';
 
@@ -136,7 +136,7 @@ function libraryPill(doc, leave) {
     function draw() {
         list.textContent = '';
         rows = [];
-        for (const each of [...(listed || []), ...(can('this-pc') ? [null] : [])]) {
+        for (const each of [...(listed || []), ...(can('admin') ? [null] : [])]) {
             const li = buildElement('li', {
                 id: 'chrome-library-' + rows.length,
                 className: each === null ? 'chrome-pill-option chrome-pill-new' : 'chrome-pill-option',

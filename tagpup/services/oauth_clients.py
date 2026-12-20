@@ -3,8 +3,10 @@ file (PROVIDERS_FILE), written whole and renamed into place, made only by a save
 
 One client a service, two uses: Google's serves "Continue with Google" (tagpup.web.identity.oidc, which offers only
 the services it has an issuer for) and the connected accounts' Google Photos Picker (tagpup.services.connected_accounts);
-Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC only (the Users
-view, Settings' Connected accounts). The secret is write-only: `shown` says only whether one is set, and nothing here
+Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC (the Users view,
+Settings' Connected accounts) or by the admin signed in at the private door (DECISIONS 2026-12-20); Google's, which
+decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_IN after that admin's sign-in, asked
+here in `save` and `remove`, the one write every route goes through. The secret is write-only: `shown` says only whether one is set, and nothing here
 logs it. No environment value is read (owner, 2026-12-12: the environment does not reach an installed server reliably).
 """
 import json
@@ -14,6 +16,7 @@ import re
 import threading
 
 from tagpup.core.result import Unavailable
+from tagpup.services import accounts
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +25,15 @@ logger = logging.getLogger(__name__)
 PROVIDERS_FILE = "sign-in-providers.json"
 #: The services a client is kept for, and how each is named to a person.
 LABELS = {"google": "Google", "microsoft": "Microsoft"}
+#: The services whose client is a way in, each with the issuer it is discovered at: Google's serves "Continue with
+#: Google" (tagpup.web.identity.oidc.ISSUERS is this, the one list).
+SIGNS_IN = {"google": "https://accounts.google.com"}
 
 NO_SERVICE = "Only Google and Microsoft clients are kept."
+#: Why a session at the remote door opened more than accounts.RECENT_SIGN_IN ago does not set or remove the Google
+#: client: it decides which Google sign-ins are taken, a way in, as an email is (accounts.SIGN_IN_TO_SET_AN_EMAIL).
+SIGN_IN_TO_SET_GOOGLE = ("To set sign-in with Google, sign out and sign in again first: it is set only in the 10 "
+                         "minutes after a sign-in.")
 NO_CLIENT_ID = "Paste the client ID %s gave you."
 NO_SECRET = "Paste the client secret %s gave you."
 NOT_A_VALUE = "That is not a client ID or secret: one line, no spaces."
@@ -98,12 +108,25 @@ def _value(text):
     return text if len(text) <= 512 and not any(c.isspace() for c in text) else None
 
 
-def save(folder, name, client_id, client_secret):
+def _not_lately(name, asker):
+    """SIGN_IN_TO_SET_GOOGLE when `asker` (the person signed in at the remote door; None for this PC, never asked) may
+    not change the client of `name`, a way in, now; else None."""
+    if name in SIGNS_IN and asker is not None and not accounts.signed_in_lately(asker):
+        return SIGN_IN_TO_SET_GOOGLE
+    return None
+
+
+def save(folder, name, client_id, client_secret, *, asker):
     """The service's client id, and its secret when one is given (none given keeps the one set), written: (changed 0
-    or 1, None), or (0, a refusal sentence)."""
+    or 1, None), or (0, a refusal sentence). `asker`: the person signed in at the remote door who asked
+    (tagpup.web.auth.person), None for this PC; a way in (SIGNS_IN) is refused SIGN_IN_TO_SET_GOOGLE to a session
+    opened more than accounts.RECENT_SIGN_IN ago."""
     client_id, client_secret = _value(client_id), _value(client_secret)
     if not isinstance(name, str) or name not in LABELS:
         return 0, NO_SERVICE
+    refused = _not_lately(name, asker)
+    if refused:
+        return 0, refused
     if client_id is None or client_secret is None:
         return 0, NOT_A_VALUE
     if not client_id:
@@ -124,14 +147,18 @@ def save(folder, name, client_id, client_secret):
     return 1, None
 
 
-def remove(folder, name):
-    """The service's client removed: changed 1, or 0 when it was not set."""
+def remove(folder, name, *, asker):
+    """The service's client removed: (changed 1, None), (0, None) when it was not set, or (0, SIGN_IN_TO_SET_GOOGLE)
+    refused to `asker` as `save` is."""
     if not isinstance(name, str) or name not in LABELS:
-        return 0
+        return 0, None
+    refused = _not_lately(name, asker)
+    if refused:
+        return 0, refused
     with _file_lock:
         providers = _read(folder)
         if providers.pop(name, None) is None:
-            return 0
+            return 0, None
         _write(folder, providers)
     logger.info("The %s client is removed on this PC.", LABELS[name])
-    return 1
+    return 1, None

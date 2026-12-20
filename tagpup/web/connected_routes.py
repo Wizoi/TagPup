@@ -3,7 +3,8 @@ connection begun, its callback, one signed in again, one removed, and each servi
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN): never the public door,
 which this blueprint is not registered on (tagpup.web.app) and where the admin is capped anyway. The client settings
-are this PC's alone (security.THIS_PC_ONLY), as the Users view's sign-in providers are. Whose connection a request
+are this PC's and that admin's, as the Users view's sign-in providers are: Google's, a way in, set at the remote door
+only in the 10 minutes after a sign-in (oauth_clients.save, remove: the one writer asks it). Whose connection a request
 makes is the asker's: at the remote door the admin signed in, at this PC this PC's owner (auth.acting); each route
 reads, signs in again and removes only the asker's own, another admin's answering as one not there (#5402).
 
@@ -194,11 +195,12 @@ def clients():
 @routes.post("/api/connected/clients")
 def save_client():
     """{"service", "client_id", "client_secret"}: set, trimmed; an empty secret keeps the one set. Google's client is
-    the one its sign-in uses too. _clients_reply's with `changed`."""
+    the one its sign-in uses too, refused at the remote door as the sign-in providers' save is. _clients_reply's with
+    `changed`."""
     body = _body()
     try:
         changed, why = oauth_clients.save(_clients_folder(), body.get("service"), body.get("client_id"),
-                                          body.get("client_secret"))
+                                          body.get("client_secret"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
     if why:
@@ -208,10 +210,13 @@ def save_client():
 
 @routes.post("/api/connected/clients/remove")
 def remove_client():
-    """{"service"}: its client removed (Google's ends its sign-in too). _clients_reply's with `changed` (0: not set)."""
+    """{"service"}: its client removed (Google's ends its sign-in too, refused as the save is). _clients_reply's with
+    `changed` (0: not set)."""
     try:
-        changed = oauth_clients.remove(_clients_folder(), _body().get("service"))
+        changed, why = oauth_clients.remove(_clients_folder(), _body().get("service"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
+    if why:
+        return responses.error(400, why)
     return _clients_reply(changed)
 

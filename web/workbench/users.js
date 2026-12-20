@@ -22,7 +22,7 @@
  * libraries and role (none chosen) or Admin, then done: the link ready to copy, or that they can Continue with Google.
  * It is one POST /api/accounts/add (the person, their email, whether they are an admin and their invite in one reply).
  *
- * Sign-in settings, at the bottom and collapsed, on this PC: the Google client's id and secret (the secret write-only:
+ * Sign-in settings, at the bottom and collapsed: the Google client's id and secret (the secret write-only:
  * the server says only whether one is set), Save and Remove, with the redirect addresses; and every recent event.
  *
  * One write at a time: a press while one is sent is told to wait, so rapid clicks post once. Each write's answer is
@@ -617,7 +617,7 @@ export function readUsers() {
     if (!u.parts) return Promise.resolve();
     const read = ++u.reads;
     return Promise.all([ask('/api/accounts'), ask('/api/accounts/events')]).then(([data, answer]) =>
-        (data.this_pc && !data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
+        (!data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
             .then(providers => [data, answer, providers])).then(([data, answer, providers]) => {
         if (read !== u.reads || !u.parts) return;
         u.all = { data, events: answer.events, providers };

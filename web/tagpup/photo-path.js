@@ -2,7 +2,8 @@
 // cut with an ellipsis when long and whole in its tooltip, and a button that copies the photo's whole path as the record spells
 // it. The folder opens as a view of the library this page is on (api.js sends every request there, so a folder two libraries
 // hold opens in this one); the name opens the photo in this computer's default app (photo.js openPhotoInDefaultApp, which
-// main.js wires).
+// main.js wires), at this PC's own door alone: elsewhere it is a label (me.js `this-pc`).
+import { can } from './common/me.js';
 import { baseName, folderOf, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
 import { isVideo } from './media.js';
@@ -17,9 +18,12 @@ export function showPhotoPath(photo) {
     detailFolder.textContent = baseName(folder);
     detailFolder.title = state.library ? `Show this folder in the library: ${folder}` : `Back to this folder's grid: ${folder}`;
     detailFileName.textContent = baseName(photo.path);
-    // A clip is not opened in the default app (the server refuses a video): its name is a label, its whole path in the tooltip.
-    detailFileName.disabled = isVideo(photo);
-    detailFileName.title = isVideo(photo) ? photo.path : `Open in the default app: ${photo.path}`;
+    // A clip is not opened in the default app (the server refuses a video), nor a photo away from this PC (a program on its
+    // desktop): its name is a label, its whole path in the tooltip.
+    const opens = !isVideo(photo) && can('this-pc');
+    detailFileName.disabled = !opens;
+    detailFileName.title = opens ? `Open in the default app: ${photo.path}`
+        : isVideo(photo) ? photo.path : `Opens in the default app on this PC only: ${photo.path}`;
 }
 
 /**

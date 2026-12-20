@@ -494,12 +494,14 @@ class TheDoors(Connecting):
                         self.assertNotIn("g-1001", reply.get_data(as_text=True))
         self.assertEqual(1, len(self.listed()), "nothing removed")
 
-    def test_the_clients_are_this_pcs_alone_and_the_secret_never_sent_back(self):
+    def test_the_clients_are_this_pcs_and_the_admins_at_the_private_door_and_the_secret_never_sent_back(self):
+        """DECISIONS 2026-12-20: the admin signed in at the private door sets a service's client as this PC does."""
         browser = self.signed_in_remote()
-        for method, route in self.ROUTES[-3:]:
-            reply = browser.open(route, method=method, base_url=REMOTE, headers=SIGNED, json={"service": "microsoft"})
-            self.assertEqual((403, "A service's client is set on this PC only"),
-                             (reply.status_code, reply.get_json()["error"]), route)
+        away = browser.get("/api/connected/clients", base_url=REMOTE)
+        self.assertEqual(200, away.status_code, away.get_data(as_text=True))
+        self.assertNotIn(CLIENTS["microsoft"][1], away.get_data(as_text=True))
+        refused = browser.post("/api/connected/clients", base_url=REMOTE, headers=SIGNED, json={"service": "microsoft"})
+        self.assertEqual(400, refused.status_code, "the service's own refusal, not the door's")
         shown = self.check(self.local.get("/api/connected/clients", base_url=LOCAL))
         self.assertEqual({"google": {"client_id": CLIENTS["google"][0], "secret_set": True},
                           "microsoft": {"client_id": CLIENTS["microsoft"][0], "secret_set": True}}, shown["clients"])

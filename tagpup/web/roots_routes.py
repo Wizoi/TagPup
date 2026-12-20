@@ -3,8 +3,9 @@
 alone, never a row: tagpup.services.roots_location), and setting a root or removing one (tagpup.services.roots.set_root,
 remove_root: the library's rows under the root's place converted in ONE journaled change, undone from History).
 
-One blueprint registered in the app (tagpup.web.app), as the folder routes are. The map is this machine's, so these
-answer this PC only (tagpup.web.security.THIS_PC_ONLY, "/api/roots"); the roots gate lets them through for a library
+One blueprint registered in the app (tagpup.web.app), as the folder routes are, but not at the public door. The map is
+this machine's, so these answer this PC, or the admin signed in at the private door (tagpup.web.security.THIS_PC_ONLY
+and SIGNED_IN_MAY, "/api/roots"; auth.NEEDS, ADMIN; DECISIONS 2026-12-20); the roots gate lets them through for a library
 whose root the map does not place, since this is where that is put right (tagpup.web.roots_gate.LET_THROUGH).
 
 Every change is a dry run unless `dry_run` is false, and is refused, with the run named, while anything of the library

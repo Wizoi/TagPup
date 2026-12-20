@@ -1,7 +1,10 @@
 """The remote door: family sign in at a port of its own that a proxy on this PC forwards to, and see only what their
 role and their grants allow; the owner's own door is as it was (Integration, I12; docs/plans/logins-roles-and-public-
 access.md, cut 3a). Each test in a home of its own, through Flask's test client at https://photos.example.org.
+The admin signed in at the private door has this PC's powers, but its desktop (DECISIONS 2026-12-20).
 """
+import datetime
+import glob
 import json
 import os
 import re
@@ -22,6 +25,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import oauth_clients  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
@@ -771,26 +775,32 @@ class WhateverTheRole(RemoteDoor):
     def test_what_is_this_pcs_alone_is_refused_at_the_remote_door(self):
         client, _ = self.signed_in("warden")
         self.assertEqual(200, self.get(client, "/meadow/api/tags").status_code, "the admin sees every library")
-        for method, path in (("GET", "/api/activity/now"), ("POST", "/api/server/drain"), ("GET", "/library/api/roots"),
-                             ("POST", "/library/api/name-faces/start"), ("POST", "/library/api/browse-folder")):
+        for method, path in (("POST", "/api/server/drain"), ("POST", "/api/accounts/first-admin"),
+                             ("POST", "/library/api/name-faces/start"), ("POST", "/library/api/browse-folder"),
+                             ("POST", "/library/api/photo/open"), ("POST", "/library/api/photo/open-explorer"),
+                             ("GET", "/library/api/autocomplete-folder")):
             with self.subTest(path=path):
                 reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED)
                 self.assertEqual(403, reply.status_code)
                 self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
 
-    def test_no_role_makes_a_library_and_each_is_offered_only_the_libraries_it_holds(self):
-        """Making a library is this PC's alone (its root is this machine's): refused at the remote door to the admin too, and
-        the picker offers a person their grants only, the admin every library."""
+    def test_only_the_admin_makes_a_library_and_each_is_offered_only_the_libraries_it_holds(self):
+        """Making a library is the admin's at the private door as at this PC (DECISIONS 2026-12-20): a viewer and a
+        contributor are refused by their role, nothing made; the picker offers a person their grants only, the admin every
+        library."""
         self.person("tern", {"library.db": accounts.CONTRIBUTOR, "meadow.db": accounts.VIEWER})
         offered = {"wren": ["library"], "tern": ["library", "meadow"], "warden": ["library", "meadow"]}
         for login, libraries in offered.items():
             client, _ = self.signed_in(login)
             with self.subTest(login=login):
                 self.assertEqual(libraries, self.get(client, "/api/databases").get_json()["databases"])
-                made = client.post("/api/databases/create", base_url=REMOTE, headers=SIGNED, json={"name": "harbour"})
-                self.assertEqual((403, security.this_pc_only("/api/databases/create")),
-                                 (made.status_code, made.get_json()["error"]))
-                self.assertFalse(os.path.exists(self.home.library("harbour.db")))
+                made = client.post("/api/databases/create", base_url=REMOTE, headers=SIGNED, json={"db_name": "harbour"})
+                if login == "warden":
+                    self.assertEqual((200, "harbour"), (made.status_code, made.get_json()["db_name"]))
+                else:
+                    self.assertEqual((403, auth.NOT_YOUR_ROLE), (made.status_code, made.get_json()["error"]))
+                    self.assertFalse(os.path.exists(self.home.library("harbour.db")))
+        self.assertTrue(os.path.exists(self.home.library("harbour.db")))
 
     def test_today_of_a_library_with_no_photo_of_the_day_is_its_empty_state_not_a_failure(self):
         """The page draws the reply's fallback ("No photo in this library has a date."): a JSON 200 at the remote door."""
@@ -814,6 +824,192 @@ class WhateverTheRole(RemoteDoor):
         self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
         self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))
         self.assertTrue(auth.LIBRARY_FREE <= {rule for rule, _method in auth.NEEDS})
+
+
+#: What this PC's own door does that the admin signed in at the private door does too (security.SIGNED_IN_MAY's,
+#: DECISIONS 2026-12-20), each a path and every route under it; the roots are asked in the library the URL names.
+THE_ADMINS_OF_THIS_PC = ("/activity", "/api/activity", "/api/roots", "/api/databases/create",
+                         "/api/accounts/sign-in-providers", "/api/connected/clients")
+IN_A_LIBRARY = ("/api/roots",)
+
+
+def _under(rule, prefixes):
+    return any(rule == prefix or rule.startswith(prefix + "/") for prefix in prefixes)
+
+
+class TheAdminAtThePrivateDoor(RemoteDoor):
+    """The owner on the laptop or phone on the tailnet, signed in as the admin at the private address, opens Status from
+    the rail and sees what this PC's own door shows; a family member there is refused by role, and the admin capped at
+    the public door, or a session opened there, is refused at either remote door."""
+
+    def reached(self, app):
+        """`app` with each route under THE_ADMINS_OF_THIS_PC answering "reached" when the door lets the request in, and
+        those routes' (rule, method, path) as a request names them."""
+        asked = []
+        for rule in app.url_map.iter_rules():
+            if _under(rule.rule, THE_ADMINS_OF_THIS_PC):
+                app.view_functions[rule.endpoint] = lambda **_: "reached"
+                path = ("/library" if _under(rule.rule, IN_A_LIBRARY) else "") + re.sub(r"<[^>]+>", "x", rule.rule)
+                asked += [(rule.rule, method, path) for method in sorted(rule.methods - {"HEAD", "OPTIONS"})]
+        return asked
+
+    def test_reaches_every_route_this_pc_shares_with_it_and_a_viewer_or_contributor_none(self):
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        app = self.app()
+        asked = self.reached(app)
+        self.assertEqual(set(THE_ADMINS_OF_THIS_PC), {prefix for prefix in THE_ADMINS_OF_THIS_PC
+                                                      if any(_under(rule, (prefix,)) for rule, _m, _p in asked)})
+        self.assertIn(("/api/activity/resources", "GET", "/api/activity/resources"), asked, "RH8's, classified")
+        admin = self.signed_in("warden", app=app)[0]
+        family = [self.signed_in(login, app=app)[0] for login in ("wren", "robin")]
+        for rule, method, path in asked:
+            with self.subTest(rule=rule, method=method):
+                self.assertIsNone(security.refused_by_door(rule))
+                self.assertEqual(auth.ADMIN, auth.need_of(rule, method))
+                reply = admin.open(path, method=method, base_url=REMOTE, headers=SIGNED, json={})
+                self.assertEqual((200, "reached"), (reply.status_code, reply.get_data(as_text=True)))
+                for client in family:
+                    reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED, json={})
+                    self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
+
+    def test_the_status_page_and_its_reads_answer_the_admin_as_at_this_pc(self):
+        client, _ = self.signed_in("warden")
+        page = self.get(client, "/activity/")
+        self.assertEqual(200, page.status_code)
+        self.assertIn(b"<title>", page.data)
+        for path in ("/api/activity/now", "/api/activity/server", "/api/activity/resources"):
+            with self.subTest(path=path):
+                reply = self.get(client, path)
+                self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
+        self.assertEqual(200, self.get(client, "/library/api/roots").status_code)
+
+    def test_a_status_page_left_open_at_the_private_door_does_not_hold_up_an_update(self):
+        """It only watches (lifecycle.WATCHING), as at this PC: its polls leave the update its quiet moment."""
+        lifecycle = Lifecycle(version="20261220-120000-abcdef12", runtime=self.runtime)
+        app = self.app(lifecycle=lifecycle)
+        client, signed = self.signed_in("warden", app=app)
+        signed.close()
+        for path in ("/activity/", "/api/activity/now", "/api/activity/server"):
+            self.get(client, path).close()
+        self.assertTrue(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"], "a watching page held it up")
+        lifecycle.resume()
+
+    def test_at_the_public_door_the_status_page_and_roots_are_not_there_and_the_rest_refuse_the_capped_admin(self):
+        public = self.capped_admin()
+        for path in ("/activity/", "/api/activity/now", "/api/activity/resources", "/library/api/roots"):
+            with self.subTest(path=path):
+                self.assertEqual(404, self.get(public, path).status_code)
+        # A session opened at the public door, sent to the private address: capped there too.
+        private = self.app().test_client()
+        private.set_cookie(auth.COOKIE, public.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
+        for client in (public, private):
+            for path in ("/api/databases/create", "/api/accounts/sign-in-providers"):
+                with self.subTest(client=client is public, path=path):
+                    reply = client.post(path, base_url=REMOTE, headers=SIGNED, json={})
+                    self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
+        for path in ("/activity/", "/api/activity/now", "/library/api/roots", "/api/connected/clients"):
+            with self.subTest(path=path):
+                self.assertEqual(403, self.get(private, path).status_code)
+
+    def test_the_google_client_is_set_only_in_the_ten_minutes_after_a_sign_in_and_this_pc_is_not_asked(self):
+        """Which Google sign-ins are taken is a way in: a session left open on a shared device must not change it, by
+        the Users view's providers or by Settings' Connected accounts, which keep the same client (one writer,
+        oauth_clients.save and remove, asks it). Microsoft's client is no way in and is not asked."""
+        start = datetime.datetime.now(datetime.timezone.utc)
+        at = lambda minutes: mock.patch.object(accounts, "_now", lambda: start + datetime.timedelta(minutes=minutes))
+        admin = self.app().test_client()
+        with at(0):
+            self.assertEqual(200, admin.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                             json={"login": "warden", "password": PASSWORD}).status_code)
+        client = {"client_id": "family.apps.example", "client_secret": "a-pasted-secret"}
+        google = dict(client, provider="google")
+        writes = (("/api/accounts/sign-in-providers/remove", {"provider": "google"}),
+                  ("/api/accounts/sign-in-providers", google),
+                  ("/api/connected/clients/remove", {"service": "google"}),
+                  ("/api/connected/clients", dict(client, service="google")))
+        here = self.app(security.LOCAL_DOOR).test_client()
+        self.assertEqual(1, here.post("/api/connected/clients", json=dict(client, service="google"))
+                         .get_json()["changed"], "set on this PC first, so a late remove would change something")
+        with at(20):
+            for path, body in writes:
+                with self.subTest(path=path):
+                    late = admin.post(path, base_url=REMOTE, headers=SIGNED, json=body)
+                    self.assertEqual((400, oauth_clients.SIGN_IN_TO_SET_GOOGLE),
+                                     (late.status_code, late.get_json()["error"]))
+            self.assertEqual({"google": {"client_id": "family.apps.example", "secret_set": True}},
+                             self.get(admin, "/api/accounts/sign-in-providers").get_json()["providers"],
+                             "nothing was changed; reading them asks no recent sign-in")
+            microsoft = admin.post("/api/connected/clients", base_url=REMOTE, headers=SIGNED,
+                                   json={"service": "microsoft", "client_id": "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b",
+                                         "client_secret": "a-pasted-secret"})
+            self.assertEqual((200, 1), (microsoft.status_code, microsoft.get_json()["changed"]))
+        with at(9):
+            for path, body in writes:
+                with self.subTest(path=path, at=9):
+                    made = admin.post(path, base_url=REMOTE, headers=SIGNED, json=body)
+                    self.assertEqual((200, 1), (made.status_code, made.get_json()["changed"]))
+        self.assertEqual(1, here.post("/api/connected/clients/remove", json={"service": "google"})
+                         .get_json()["changed"])
+        self.assertEqual(1, here.post("/api/accounts/sign-in-providers", json=google).get_json()["changed"])
+
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+#: Each page file naming 'this-pc' (web/common/me.js: this PC's own door, its desktop), with the route the remote door
+#: refuses whoever asks that its control calls, or None for a control that calls no route.
+THIS_PC_CONTROLS = {
+    "common/folder-manager.js": "/api/browse-folder",
+    "common/new-library.js": "/api/browse-folder",
+    "common/roots-dialog.js": "/api/browse-folder",
+    "tagpup/gathering-folders.js": "/api/browse-folder",
+    "tagpup/photo.js": "/api/photo/open",
+    "tagpup/photo-path.js": "/api/photo/open",   # the file name, offered as clickable only where it opens
+    "tagpup/index.html": "/api/photo/open-explorer",   # Show in File Explorer; the call is grid.js's
+    "common/photo-menu.js": None,   # Copy file path: this PC's path, of no use to another browser
+}
+#: Each page module calling a route the remote door refuses whoever asks, with the page file its 'this-pc' is in; or,
+#: for the first admin, why no 'this-pc' is needed.
+REFUSED_CALLS = {
+    ("common/folder-manager.js", "/api/browse-folder"): "common/folder-manager.js",
+    ("common/new-library.js", "/api/browse-folder"): "common/new-library.js",
+    ("common/roots-dialog.js", "/api/browse-folder"): "common/roots-dialog.js",
+    ("tagpup/gathering-folders.js", "/api/browse-folder"): "tagpup/gathering-folders.js",
+    ("tagpup/photo.js", "/api/photo/open"): "tagpup/photo.js",
+    ("tagpup/grid.js", "/api/photo/open-explorer"): "tagpup/index.html",
+}
+FIRST_ADMIN = {("workbench/users.js", "/api/accounts/first-admin"):
+               "asked only when /api/accounts says first_admin, which only the local door says"}
+THIS_PC_NAMED = re.compile(r"""['"]this-pc['"]""")
+ROUTE_NAMED = re.compile(r"""['"`](/api/[^'"`?\s$]+)""")
+
+
+def _page_files(*suffixes):
+    for path in sorted(glob.glob(os.path.join(WEB, "**", "*"), recursive=True)):
+        if path.endswith(suffixes) and os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                yield os.path.relpath(path, WEB).replace(os.sep, "/"), handle.read()
+
+
+class ThisPcIsTheDesktops(unittest.TestCase):
+    """The pages' two capabilities keep one meaning each (web/common/me.js): a control for a route the admin signed in
+    at the private door may use names 'admin'; 'this-pc' names only a control that works this PC's desktop, which the
+    remote door refuses whoever asks. A 'this-pc' on an admin's control, or a call of the desktop with no 'this-pc'
+    before it, fails here."""
+
+    def test_each_this_pc_control_calls_what_the_remote_door_refuses_whoever_asks(self):
+        named = {name for name, text in _page_files(".js", ".html") if THIS_PC_NAMED.search(text)}
+        self.assertEqual(sorted(set(THIS_PC_CONTROLS) | {"common/me.js"}), sorted(named))
+        for name, route in THIS_PC_CONTROLS.items():
+            with self.subTest(name=name):
+                self.assertTrue(route is None or security.refused_by_door(route), route)
+
+    def test_each_call_the_remote_door_refuses_has_its_this_pc(self):
+        calls = {(name, route) for name, text in _page_files(".js") for route in ROUTE_NAMED.findall(text)
+                 if security.refused_by_door(route)}
+        self.assertEqual(sorted(set(REFUSED_CALLS) | set(FIRST_ADMIN)), sorted(calls))
+        files = dict(_page_files(".js", ".html"))
+        for (name, route), where in REFUSED_CALLS.items():
+            with self.subTest(name=name, route=route):
+                self.assertRegex(files[where], THIS_PC_NAMED)
 
 
 class ABodyTooLarge(RemoteDoor):

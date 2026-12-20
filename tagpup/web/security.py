@@ -13,8 +13,10 @@ listens on (`tagpup_web.py --listen lan`, phase 10's): a second guard beside the
 The app is made for each door (docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door, today's ports, trusts
 this PC by its address as before; the remote door, ports of its own a proxy on this PC forwards to, trusts the socket,
 not the address (every request a proxy forwards comes from this PC's address). There the Host must be one of
-TAGPUP_REMOTE_HOSTS, what is this PC's alone is refused by door whatever the role, and no file is served by its path.
-Who is asking is tagpup.web.auth's.
+TAGPUP_REMOTE_HOSTS; what acts on this PC's desktop, the launcher's drain and the bootstrap's first admin are refused
+by door whatever the role (refused_by_door), the rest of THIS_PC_ONLY is a signed-in person's by their role
+(SIGNED_IN_MAY: the admin signed in at the private door has this PC's powers, but its desktop; DECISIONS 2026-12-20);
+and no file is served by its path. Who is asking is tagpup.web.auth's.
 """
 import os
 import urllib.parse
@@ -48,7 +50,7 @@ BY_ID_ONLY = responses.BY_ID_ONLY
 LOOPBACK = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
 
 _VIEWS = "The library's views answer this PC only"
-_ACTIVITY = "The Activity page answers this PC only"
+_ACTIVITY = "The Activity page is seen from this PC, or by the admin signed in"
 _DESKTOP = "This PC's desktop and folders answer this PC only"
 
 #: What answers this PC only, each a path and every path under it, with the sentence a request from any other address
@@ -57,7 +59,8 @@ _DESKTOP = "This PC's desktop and folders answer this PC only"
 #: every library of the home; the roots are this machine's map; a drain is a launch's or an install's on this machine
 #: (tagpup.web.lifecycle, which also asks for the launcher's token). Paths as the app sees them, under the library the URL
 #: names (tagpup.web.libraries.LibraryFromUrl). The desktop's routes start a program or a dialog on this PC, and the
-#: folder names are this PC's (#4294).
+#: folder names are this PC's (#4294). At the remote door the entries of SIGNED_IN_MAY are a signed-in person's by role,
+#: and the rest are refused whoever asks (refused_by_door).
 #: The admin's Usage view (tagpup.web.usage_routes): who looked at what, and recording on or off. Not /api/usage itself,
 #: which a page reports to at either door.
 USAGE_VIEWS = tuple("/api/usage/" + name for name in ("summary", "popular", "people", "person", "recording", "clear"))
@@ -78,18 +81,19 @@ THIS_PC_ONLY = (
     ("/api/name-faces", "Naming faces works on the whole library and answers this PC only"),
     ("/activity", _ACTIVITY),
     ("/api/activity", _ACTIVITY),
-    ("/api/roots", "Roots are shown and changed from this PC only"),
-    ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
-    # Before /api/accounts, which the remote door's admin reaches: the first entry a path is under is its own.
+    ("/api/roots", "Roots are shown and changed from this PC, or by the admin signed in"),
+    ("/api/databases/create", "A library is made from this PC, or by the admin signed in"),
+    # Before /api/accounts: the first entry a path is under is its own, so the first admin stays refused by door while
+    # the accounts and the sign-in providers are the admin's (SIGNED_IN_MAY).
     ("/api/accounts/first-admin", "The admin account is made on this PC only"),
-    ("/api/accounts/sign-in-providers", "Sign-in with Google is set on this PC only"),
+    ("/api/accounts/sign-in-providers", "Sign-in with Google is set from this PC, or by the admin signed in"),
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     *((path, _USAGE) for path in USAGE_VIEWS),
     ("/api/collections", _COLLECTIONS),
     ("/api/shares", _SHARES),
     ("/api/albums", _ALBUMS),
-    # Before /api/connected, which the remote door's admin reaches: a service's client is set on this PC only.
-    ("/api/connected/clients", "A service's client is set on this PC only"),
+    # Before /api/connected: its own sentence, to another address at the local door.
+    ("/api/connected/clients", "A service's client is set from this PC, or by the admin signed in"),
     ("/api/connected", _CONNECTED),
     ("/api/gather", _GATHER),
     ("/api/drop", _DROP),
@@ -100,11 +104,16 @@ THIS_PC_ONLY = (
     ("/api/autocomplete-folder", _DESKTOP),
 )
 
-#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views, and the accounts and the Usage view (the admin's).
-#: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
-#: remote door refuses whatever the role (refused_by_door).
-SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts",
-                 *USAGE_VIEWS, "/api/collections", "/api/shares", "/api/albums", "/api/connected", "/api/gather", "/api/drop")
+#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views,
+#: the accounts and the Usage view, and what the admin signed in at the private door does as this PC does (the Activity
+#: page, roots, a library made, the sign-in providers, a service's client; DECISIONS 2026-12-20). On the remote door a
+#: signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the remote door refuses
+#: whatever the role (refused_by_door): what acts on this PC's desktop, the drain, the first admin, and Name faces from
+#: tags and the folder autocomplete, which no page calls.
+SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/activity",
+                 "/api/activity", "/api/roots", "/api/databases/create", "/api/accounts/sign-in-providers",
+                 "/api/accounts", *USAGE_VIEWS, "/api/collections", "/api/shares", "/api/albums",
+                 "/api/connected/clients", "/api/connected", "/api/gather", "/api/drop")
 
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a
@@ -133,8 +142,8 @@ def this_pc_only(path):
 
 
 def refused_by_door(path):
-    """The sentence the remote door refuses `path` with whoever asks, or None: what is this PC's alone, but the
-    library's views (SIGNED_IN_MAY), which a signed-in person's role decides."""
+    """The sentence the remote door refuses `path` with whoever asks, or None: what is this PC's alone, but
+    SIGNED_IN_MAY's entries, which a signed-in person's role decides."""
     prefix, sentence = _entry(path)
     return None if prefix in SIGNED_IN_MAY else sentence
 

@@ -1,10 +1,12 @@
 // A person at the remote door sees only what their role in the library may do (web/common/me.js, GET /api/me's `can`;
 // docs/plans/logins-roles-and-public-access.md, cut 4): a viewer is shown nothing to change, and the page asks nothing
 // the door would refuse them (#4318's remainder: On This Day's hidden list); nothing editable is shown while the
-// answer is not there or cannot be read; a 403 asks again, once however many arrive; this PC is shown everything.
+// answer is not there or cannot be read; a 403 asks again, once however many arrive; this PC is shown everything. The
+// admin signed in at the private door is shown what this PC is but its desktop (DECISIONS 2026-12-20): Status, the job
+// line, New library and Roots, with no Browse... (a folder dialog on this PC's screen); a typed folder instead.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FakeServer, advance, answer, click, flush, loadApp, openFolder, pageExports, photoRecord, testClock } from "./harness.mjs";
+import { FakeServer, advance, answer, click, flush, fromThePill, loadApp, openFolder, pageExports, photoRecord, testClock } from "./harness.mjs";
 
 const VIEWER = { success: true, this_pc: false, role: "viewer", can: ["view"] };
 const ADMIN = { success: true, this_pc: false, role: "admin", can: ["view", "contribute", "admin"] };
@@ -141,23 +143,60 @@ test("a contributor made admin while the workbench is open: the view they could 
   assert.doesNotMatch(document.getElementById("view").textContent, /is not open to your role/);
 });
 
-test("at the remote door the header's job line asks nothing the door refuses; at this PC it asks what runs", async (t) => {
-  // GET /api/activity/now names every library's work: this PC's own door only (security.THIS_PC_ONLY).
+test("at the remote door the header's job line asks what runs for the admin and nothing for family; at this PC it asks", async (t) => {
+  // GET /api/activity/now names every library's work: the admin's, at this PC and signed in at the private door.
   testClock(t);
   const now = (server) => server.urls().filter((url) => url.includes("/api/activity/now")).length;
   for (const [who, me] of [["an admin", ADMIN], ["a contributor", CONTRIBUTOR], ["a viewer", VIEWER]]) {
     for (const app of ["tagpup", "workbench"]) {
-      const server = new FakeServer().on("/api/me", me);
+      const server = new FakeServer().on("/api/me", me).on("/api/activity/now", { success: true, libraries: [] });
       const { window } = await loadApp(app, { server, t, url: app === "workbench" ? WORKBENCH : undefined });
       await advance(window, 7000);
       await flush(window, 4);
-      assert.equal(now(server), 0, `${who} on ${app}`);
+      if (me === ADMIN) assert.ok(now(server) >= 1, `${who} on ${app}`);
+      else assert.equal(now(server), 0, `${who} on ${app}`);
     }
   }
   const server = new FakeServer().on("/api/activity/now", { success: true, libraries: [] });
   const { window } = await loadApp("tagpup", { server, t });
   await flush(window, 4);
   assert.ok(now(server) >= 1, "this PC's line asks no more");
+});
+
+test("the admin at the private door opens Status and New library, and types the folder: no Browse...; a contributor sees neither", async (t) => {
+  for (const [who, me] of [["the admin at the private door", ADMIN], ["a contributor", CONTRIBUTOR]]) {
+    const server = new FakeServer().on("/api/me", me).on("/api/databases", { databases: ["meadow"] });
+    const ctx = await loadApp("tagpup", { server, t });
+    ctx.server = server;
+    await flush(ctx.window, 4);
+    assert.equal(railShown(ctx.window, "status"), me === ADMIN, who);
+    if (me !== ADMIN) {
+      await assert.rejects(fromThePill(ctx, "New library..."), /does not list New library/, who);
+      continue;
+    }
+    await fromThePill(ctx, "New library...");
+    const modal = ctx.document.getElementById("new-library-modal");
+    assert.equal(modal.classList.contains("hidden"), false);
+    const browse = [...modal.querySelectorAll("button")].find((b) => b.textContent === "Browse...");
+    assert.equal(shown(ctx.window, null, browse), false, "a folder dialog would open on this PC's screen");
+    assert.equal(shown(ctx.window, null, modal.querySelector(".new-library-folder input")), true, "the folder is typed");
+  }
+});
+
+test("the admin at the private door sets a root by typing its folder: Roots offers no Browse...; this PC's does", async (t) => {
+  const roots = { library: "meadow", map: "C:/TagPup/machine_roots.json", problem: null, busy: [], sees_only_its_own: "", roots: [] };
+  for (const [who, me] of [["the admin at the private door", ADMIN], ["this PC", null]]) {
+    const server = new FakeServer().on("/api/roots", roots).on("/api/databases", { databases: ["meadow"] })
+      .on("/api/server", { version: null }).on("/api/settings", { library: "meadow", stamped: true, groups: [] });
+    if (me) server.on("/api/me", me);
+    const { window, document } = await loadApp("workbench", { server, t, url: WORKBENCH + "#settings" });
+    await flush(window, 6);
+    click(window, [...document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === "Roots..."));
+    await flush(window, 6);
+    const dialog = document.getElementById("roots-modal");
+    assert.equal(shown(window, null, dialog.querySelector(".roots-add-browse")), me === null, who);
+    assert.equal(shown(window, null, dialog.querySelector(".roots-add input")), true, `${who}: the folder is typed`);
+  }
 });
 
 test("a viewer on the phone: no Edit, and Today's menu asks no hidden list", async (t) => {

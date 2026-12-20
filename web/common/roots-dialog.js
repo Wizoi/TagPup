@@ -102,6 +102,13 @@ function lines(element, texts, className) {
     show(element, texts.filter(Boolean).map(text => buildElement('p', { className, text })));
 }
 
+/** Browse...,beside a folder typed: a folder dialog on this PC's desktop, offered at its own door alone (me.js `this-pc`). */
+function browseButton(className, input, changed) {
+    const made = button('Browse...', className, () => browseFolder(input, changed));
+    made.dataset.needs = 'this-pc';
+    return made;
+}
+
 /** Pick a folder into `input`, then `changed()`. */
 function browseFolder(input, changed) {
     const token = dialog.token;
@@ -239,7 +246,7 @@ function openPanel(entry, element) {
         buildElement('p', { className: 'roots-note', text: beforeMoving() }),
         buildElement('p', { text: 'Move it to this folder on this computer:' }),
         buildElement('div', { className: 'roots-row' }, [location,
-            button('Browse...', 'btn-secondary roots-browse', () => browseFolder(location, ready)),
+            browseButton('btn-secondary roots-browse', location, ready),
             button('Check this place', 'btn-secondary roots-look', () => checkPlace())]),
         check, overrideLabel, buildElement('div', { className: 'roots-row' }, [confirm,
             button('Cancel', 'btn-secondary roots-cancel', () => { panel.classList.add('hidden'); show(panel, []); })])]);
@@ -317,7 +324,7 @@ function addForm() {
             + 'you can undo from History.' }),
         buildElement('div', { className: 'roots-row' }, [name]),
         buildElement('div', { className: 'roots-row' }, [folder,
-            button('Browse...', 'btn-secondary roots-add-browse', () => browseFolder(folder, ready)),
+            browseButton('btn-secondary roots-add-browse', folder, ready),
             button('Check', 'btn-secondary roots-add-check', look)]),
         check, buildElement('div', { className: 'roots-row' }, [confirm])]);
 }

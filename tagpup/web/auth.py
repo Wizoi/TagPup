@@ -85,7 +85,9 @@ PUBLIC, VIEW, CONTRIBUTE, ADMIN = "public", "view", "contribute", "admin"
 #: A public link of one's own collection made, updated, its address seen again, revoked: the admin's, and a person's
 #: the admin allowed (accounts.Person.shares_publicly), in a library they hold a role in; never the capped admin's.
 SHARE = "share"
-#: What only this PC's own door does (security.THIS_PC_ONLY, refused by the remote door whoever asks).
+#: This PC's own door: its desktop, what the remote door refuses whoever asks (security.refused_by_door: a folder
+#: dialog, a photo opened in its program, File Explorer). What the admin may do at either door is ADMIN's: a page's
+#: control for an admin's route names ADMIN, one for the desktop THIS_PC (web/common/me.js).
 THIS_PC = "this-pc"
 #: What a page may ask a role for (GET /api/me's `can`, web/common/me.js): NEEDS's levels, then this PC's alone.
 CAPABILITIES = (VIEW, CONTRIBUTE, ADMIN, SHARE, THIS_PC)
@@ -231,6 +233,26 @@ NEEDS = {
     # public one (not registered there, and the admin is capped there).
     **_each(ADMIN, "/api/drop"),
     **_each(ADMIN, "/api/drop/make /api/drop/close /api/drop/reopen", "POST"),
+    # What this PC's own door does that the admin signed in at the private door does too (DECISIONS 2026-12-20): the
+    # Status page (tagpup.web.activity_routes) and its files, its reads and writes; the roots (tagpup.web.roots_routes),
+    # in the library the URL names; a library made; the sign-in providers (a recent sign-in asked for a write,
+    # tagpup.web.accounts_routes); a service's client. Neither the Status page nor the roots is registered at the
+    # public door, where the admin is capped.
+    **_each(ADMIN, "/activity/ /activity/<name>.js /activity/<name>.css /activity/common/<name>.js "
+                   "/activity/common/<name>.css /activity/common/fonts/<name>.woff2 /activity/common/icons/<name>.ico "
+                   "/activity/common/icons/<name>.png /activity/common/icons/<name>.svg"),
+    **_each(ADMIN, "/api/activity/now /api/activity/batches /api/activity/jobs /api/activity/resources "
+                   "/api/activity/sync /api/activity/snapshots /api/activity/server /api/activity/timeline "
+                   "/api/activity/logs /api/activity/logs/<name> /api/activity/logs/<name>/raw "
+                   "/api/activity/logs/<name>/download"),
+    **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
+                   "/api/activity/models/unload", "POST"),
+    **_each(ADMIN, "/api/roots"),
+    **_each(ADMIN, "/api/roots/change-location /api/roots/add /api/roots/remove", "POST"),
+    **_each(ADMIN, "/api/databases/create", "POST"),
+    **_each(ADMIN, "/api/accounts/sign-in-providers /api/connected/clients"),
+    **_each(ADMIN, "/api/accounts/sign-in-providers /api/accounts/sign-in-providers/remove /api/connected/clients "
+                   "/api/connected/clients/remove", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
@@ -259,7 +281,10 @@ ROWS_ONLY = frozenset("/api/library/cards /api/library/covers /api/library/find 
 LOOKS = frozenset({"/api/library/folder-children"})
 
 #: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library, as the
-#: workbench's do) and who they are. Every other rule at the remote door names one.
+#: workbench's do), who they are, and what is the home's rather than a library's. Every other rule at the remote door
+#: names one. Asked naming no library, a person's role is the admin's or a viewer's (require), so an ADMIN row here
+#: (the Status page's, Run now naming its library in its body, a library made) holds only while accounts.ROLES has no
+#: admin role of a library: a per-library admin would move the library into the URL.
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
@@ -268,8 +293,12 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/shares/address", "/api/shares/revoke", "/api/connected",
                                                 "/api/connected/<service>/callback", "/api/connected/start",
                                                 "/api/connected/sign-in-again", "/api/connected/remove",
-                                                "/api/drop", "/api/drop/make", "/api/drop/close", "/api/drop/reopen"]
-                         + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
+                                                "/api/drop", "/api/drop/make", "/api/drop/close", "/api/drop/reopen",
+                                                "/api/databases/create", "/api/accounts/sign-in-providers",
+                                                "/api/accounts/sign-in-providers/remove", "/api/connected/clients",
+                                                "/api/connected/clients/remove"]
+                         + [rule for rule, _method in NEEDS
+                            if rule.startswith(("/workbench/", "/faces/", "/activity/", "/api/activity/"))])
 
 
 #: The path every public link is under (tagpup.web.share_routes.PREFIX).

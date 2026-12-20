@@ -159,13 +159,11 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(history_routes.routes)
     app.register_blueprint(sync_routes.routes)
     app.register_blueprint(lifecycles.routes)
-    app.register_blueprint(activity_routes.routes)
     app.register_blueprint(workbench_routes.routes)
     app.register_blueprint(faces_page_routes.page)
     app.register_blueprint(face_routes.routes)
     app.register_blueprint(name_faces_routes.routes)
     app.register_blueprint(folder_routes.routes)
-    app.register_blueprint(roots_routes.routes)
     app.register_blueprint(accounts_routes.routes)
     app.register_blueprint(tagpup_routes.routes)
     app.register_blueprint(faces_page_routes.routes)
@@ -175,6 +173,10 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(album_routes.routes)
     app.register_blueprint(share_routes.admin)
     if not public:
+        # The Status page and the roots: wholly the admin's (auth.NEEDS), this PC's and the private door's, never the
+        # public door's, where the admin is capped (DECISIONS 2026-12-20).
+        app.register_blueprint(activity_routes.routes)
+        app.register_blueprint(roots_routes.routes)
         # Connected accounts and drop links: this PC's and the private door's, never the public door's
         # (docs/plans/event-gathering.md).
         app.register_blueprint(connected_routes.routes)
