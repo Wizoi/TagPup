@@ -12,11 +12,13 @@
  *
  * The same reply counts this PC's resource warnings (`resource_warnings`, tagpup.services.resource_health): while there are any, the
  * strip carries one line, "TagPup needs you: N resource warnings", and Status, where Needs you says each. So a warning reaches a
- * library page left open, the strip also asks once every RESOURCES_MS while the page is in view (poll.js), when no write keeps it asking.
+ * library page left open, the strip also asks once every RESOURCES_MS while the page is in view (poll.js), when no write keeps it asking;
+ * not at the remote door (me.js names who is signed in there), which refuses the list: the batches and the warnings are this PC's alone.
  */
 import { api, libraryIn } from './api.js';
 import { cancelByTicket } from './batch-cancel.js';
 import { buildElement, replaceContent } from './dom.js';
+import { whoIsSignedIn } from './me.js';
 import { poller } from './poll.js';
 import { goByTheRail } from './rail.js';
 
@@ -261,6 +263,7 @@ export function wireBatchStrip(options = {}) {
         if (state.writes && !was && !state.timer) state.timer = setTimeout(pollBatches, POLL_MS);
         if (!state.writes && was && state.seen.size) pollBatches();       // it may have ended: ask now rather than in a moment
     });
-    // The first ask, then one a minute while the page is in view; a write's own polls count the warnings meanwhile.
-    poller('batch-strip', () => (state.timer ? null : pollBatches()), RESOURCES_MS).start();
+    // The first ask, then one a minute while the page is in view; a write's own polls count the warnings meanwhile. At the remote
+    // door the minute's ask is never answered (403), so it is not made: the first ask and a write's polls are, as before it.
+    poller('batch-strip', () => (state.timer || whoIsSignedIn() ? null : pollBatches()), RESOURCES_MS).start();
 }

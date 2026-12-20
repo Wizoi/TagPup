@@ -75,9 +75,8 @@ describe("Needs you on the Status page", () => {
 
 describe("the batch strip's one line on a library page", () => {
   /** A library page whose batches answer is `world.batches`, its slow clocks a hundred times faster: a minute is 600 ms. */
-  async function open(t, world) {
+  async function open(t, world, server = new FakeServer().on("/api/activity/batches", () => SERVED[world.batches])) {
     testClock(t);
-    const server = new FakeServer().on("/api/activity/batches", () => SERVED[world.batches]);
     const before = (window) => {
       const real = window.setTimeout.bind(window);
       window.setTimeout = (fn, ms, ...rest) => real(fn, ms >= 1000 ? ms / 100 : ms, ...rest);
@@ -102,6 +101,16 @@ describe("the batch strip's one line on a library page", () => {
     world.batches = "batches_after";
     await advance(ctx.window, 650);
     assert.equal(line(ctx).querySelector(".batch-strip-sentence").textContent, "TagPup needs you: 7 resource warnings");
+  });
+
+  test("at the remote door, which refuses the batches, it asks once at load and not every minute", async (t) => {
+    const server = new FakeServer()
+      .on("/api/me", { success: true, this_pc: false, display_name: "Wren Halloway", role: "contributor", can: ["view", "contribute"] })
+      .on("/api/activity/batches", { success: false, error: "This is done at this PC." }, { status: 403 });
+    const ctx = await open(t, {}, server);
+    await advance(ctx.window, 650 * 3);
+    assert.equal(server.calls.filter((call) => call.url.endsWith("/api/activity/batches")).length, 1);
+    assert.equal(line(ctx), null);
   });
 
   test("records that could not be read are said on the line", async (t) => {
