@@ -197,6 +197,9 @@ NEEDS = {
                    "/api/taxonomy/rename /api/taxonomy/update /api/taxonomy/delete-check /api/taxonomy/delete-confirm "
                    "/api/person/rename /api/tags/merge /api/settings "
                    "/api/today/hide /api/today/unhide", "POST"),
+    # A playable copy of an HEVC clip: a 4K encode on this PC and its disk, the admin's for now (main session,
+    # 2026-12-20, docs/plans/hevc-playable-copy.md); playing a made copy is /api/video-file's, a viewer's.
+    **_each(ADMIN, "/api/clip/playable-copy", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
     # Public links: made of one's own collection in a library, updated, its address again and revoked (their own: the

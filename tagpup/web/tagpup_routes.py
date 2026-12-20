@@ -24,7 +24,7 @@ from tagpup import config
 from tagpup import runtime as runtimes
 from tagpup.core import dates, paths, renaming, vocabulary
 from tagpup.core.library import picker_name
-from tagpup.core.result import Refused
+from tagpup.core.result import Refused, Unavailable
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
@@ -1056,6 +1056,9 @@ def photo_thumb():
 #: What /api/video-file, /api/clip/convert-plan and /api/clip/convert answer a request naming its clip by neither or
 #: both of `id` and `path`.
 ONE_OF_ID_OR_PATH = "Name the video by its 'id' or by its 'path': one of the two."
+#: What /api/clip/playable-copy and /api/video-file's `copy=playable` answer a clip named by its path: a copy is kept by
+#: the clip's row (its document id), which a clip of a folder no library holds has none of.
+COPY_BY_ID = "Name the video by its 'id': a playable copy is kept only of a video of the library."
 
 
 def _clip_asked(library, body=None):
@@ -1086,10 +1089,20 @@ def video_file():
     as a photo; Last-Modified is the file's. 404 for an id that is no video of the library or whose file is gone, 400 for
     neither or both of `id` and `path`, a non-numeric id, or a path that names no clip, 503 with Retry-After when the file cannot be reached just now (a share away), 409 "This video is being deleted."
     while a delete of its file is under way (tagpup.files.recycle_bin.being_deleted). A stream that cannot go on (the
-    file changed, the share stopped answering, its delete began) ends short, and the browser asks again. To this PC only (403)."""
+    file changed, the share stopped answering, its delete began) ends short, and the browser asks again. To this PC only (403).
+    `copy=playable` (with `id`): the bytes of its playable copy instead (photos.copy_of, made by POST
+    /api/clip/playable-copy; the URL's `v` is the copy's), the clip's own rules above asked first; 404 NO_COPY when
+    none is made, 400 for a clip named by its path or another `copy`."""
     library = state.require()
+    copy = request.args.get("copy")
+    if copy not in (None, "playable"):
+        return responses.error(400, 'copy must be "playable".')
+    if copy and request.args.get("path"):
+        return responses.error(400, COPY_BY_ID)
     try:
         video = _clip_asked(library)
+        if copy:
+            video = photo_actions.copy_of(library, _id_of(request.args.get("id")), state.withheld())
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -1107,7 +1120,8 @@ def video_file():
 @routes.get("/api/clip/convert-plan")
 def clip_convert_plan():
     """What a clip needs before a browser plays it (tagpup.services.photos.clip_plan, tagpup.files.convertible), named
-    by its id or its path as /api/video-file's (_clip_asked): {"action": "NOTHING" | "REENCODE", "sentence"}, asked by
+    by its id or its path as /api/video-file's (_clip_asked): {"action": "NOTHING" | "REENCODE", "sentence", "replaces",
+    "copy"} (`copy`: an HEVC clip, which POST /api/clip/playable-copy makes a playable copy of), asked by
     the photo panel when the browser did not play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409,
     503 with Retry-After), and 503 with
     ffprobe's sentence when it could not read the file just now, 400 with it when it cannot read it as a video. Reads
@@ -1120,6 +1134,36 @@ def clip_convert_plan():
     except Exception as e:
         logger.error("Error asking what a video needs to play: %s", e, exc_info=True)
         return responses.error(500, "What the video needs to play could not be read (%s); the server's log says why."
+                               % type(e).__name__)
+
+
+@routes.post("/api/clip/playable-copy")
+def clip_playable_copy():
+    """The owner's click on an HEVC clip this browser does not decode (convert-plan's `copy`): start or join the making
+    of its playable copy, an H.264 copy kept in the library's cache, never in a photo folder, the original untouched
+    (tagpup.services.photos.playable_copy; docs/plans/hevc-playable-copy.md). Body {"id"}: a clip named by its path is
+    refused 400 (COPY_BY_ID). 200 {"under_way": true} while it is made (ask again: a second ask joins it), {"ready":
+    true, "v"} once it is there (play it at /api/video-file?id=&copy=playable&v=); 400 with a sentence for the file's
+    own problem or a clip that needs no copy (NOT_COPIED); 503 with Retry-After for a moment's (the share, an update's
+    drain, the disk full, the clip written meanwhile) and without ffmpeg; 404, 409 and 503 as /api/video-file's.
+    Writes only under the library's cache."""
+    library = state.require()
+    body = request.get_json(silent=True) or {}
+    if body.get("path"):
+        return responses.error(400, COPY_BY_ID)
+    try:
+        photo_id = _id_of(body.get("id"))
+        made = photo_actions.playable_copy(library, photo_id, state.withheld(), config.locate_ffmpeg)
+        if made.converted:
+            return jsonify({"ready": True, "v": photo_actions.copy_of(library, photo_id, state.withheld()).mtime})
+        if made.under_way:
+            return jsonify({"under_way": True})
+        raise (Unavailable if made.again else Refused)(made.problem or photo_actions.NOT_COPIED)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    except Exception as e:
+        logger.error("Error making a video's playable copy: %s", e, exc_info=True)
+        return responses.error(500, "The video's playable copy could not be made (%s); the server's log says why."
                                % type(e).__name__)
 
 

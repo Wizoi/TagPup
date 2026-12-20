@@ -5,7 +5,8 @@ What the owner lives through: a clip opened in the photo panel does not play -- 
 no browser opens, or an MPEG-4 Part 2 picture Chrome plays the sound of and shows nothing, with no error -- and the panel
 asks the server what it needs and says it ("... Convert to play"). The table is the owner's (2026-11-09, measured in
 Chrome 156): H.264 with AAC or PCM plays, in a .mov as in an .mp4, and is left alone; HEVC plays where the browser decodes it on the
-graphics card (DECISIONS 2026-12-20); an older format is re-encoded whatever it holds. How it fails: the share stops answering between the look at
+graphics card (DECISIONS 2026-12-20), and the reply's `copy` says it is one a browser that does not decode it plays
+from a playable copy (docs/plans/hevc-playable-copy.md); an older format is re-encoded whatever it holds. How it fails: the share stops answering between the look at
 the clip and ffprobe's read (a sentence, nothing started), ffprobe hangs on a share gone silent (killed at the deadline,
 a 503 with a sentence, never a hang), a file ffprobe cannot read as a video (400, the file's), an id that is a photo;
 and a clip of a folder no library holds, asked by its path (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH).
@@ -44,6 +45,7 @@ CLIPS = {
     "jetty.mov": ("libx264", "pcm_s16le"),      # a camera's .mov with PCM sound: plays (measured)
     "regatta.mov": ("mpeg4", "pcm_mulaw"),      # sound and no picture in Chrome, no error (measured)
     "regatta.wmv": ("wmv2", "wmav2"),           # an older format no browser opens
+    "ferry.mp4": ("libx265", "aac"),            # a Pixel's HEVC: plays where the graphics card decodes it, else a copy
 }
 
 
@@ -76,6 +78,7 @@ class ThePlanOfEachClip(unittest.TestCase):
             with self.subTest(extension=extension, picture=picture, sound=sound):
                 plan = convertible.plan_for(extension, picture, sound)
                 self.assertEqual(action, plan.action)
+                self.assertEqual(picture == "hevc", convertible.plays_from_a_copy(picture))
                 self.assertTrue(plan.reason.endswith("."), plan.reason)
                 if action != NOTHING:
                     self.assertIn("Convert to play", plan.reason)
@@ -109,7 +112,8 @@ class WhatAClipHolds(unittest.TestCase):
 
     def test_each_clips_picture_and_sound_by_ffprobes_names(self):
         self.assertEqual({"harbour.mp4": ("h264", "aac", None), "jetty.mov": ("h264", "pcm_s16le", None),
-                          "regatta.mov": ("mpeg4", "pcm_mulaw", None), "regatta.wmv": ("wmv2", "wmav2", None)},
+                          "regatta.mov": ("mpeg4", "pcm_mulaw", None), "regatta.wmv": ("wmv2", "wmav2", None),
+                          "ferry.mp4": ("hevc", "aac", None)},
                          {name: video_frames.streams(TOOLS, path)[:3] for name, path in self.clips.items()})
 
     def test_a_file_that_is_no_video_is_the_files_and_a_share_asleep_starts_nothing(self):
@@ -141,8 +145,11 @@ class AskingWhatAClipNeeds(unittest.TestCase):
     def test_each_clip_is_answered_with_what_it_needs_and_its_sentence(self):
         answers = {name: self.ask(photo_id) for name, photo_id in self.ids.items()}
         self.assertEqual({name: 200 for name in CLIPS}, {name: reply.status_code for name, reply in answers.items()})
-        self.assertEqual({"harbour.mp4": NOTHING, "jetty.mov": NOTHING, "regatta.mov": REENCODE, "regatta.wmv": REENCODE},
-                         {name: reply.get_json()["action"] for name, reply in answers.items()})
+        self.assertEqual({"harbour.mp4": NOTHING, "jetty.mov": NOTHING, "regatta.mov": REENCODE, "regatta.wmv": REENCODE,
+                          "ferry.mp4": NOTHING}, {name: reply.get_json()["action"] for name, reply in answers.items()})
+        # Only the HEVC clip is offered a playable copy; its plan stays NOTHING, so nothing replaces its original.
+        self.assertEqual({name: name == "ferry.mp4" for name in CLIPS},
+                         {name: reply.get_json()["copy"] for name, reply in answers.items()})
         self.assertIn("mpeg4", answers["regatta.mov"].get_json()["sentence"])
         self.assertIn(".wmv", answers["regatta.wmv"].get_json()["sentence"])
         for reply in answers.values():

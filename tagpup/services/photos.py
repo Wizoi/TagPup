@@ -1,5 +1,7 @@
 """Actions on photo files, and reading a folder of them for the page."""
 import collections
+import contextlib
+import functools
 import json
 import logging
 import os
@@ -10,8 +12,8 @@ import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
-from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, video_frames
-from tagpup.services import batches, file_changes, file_only, libraries, rotation, thumbnails
+from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, thumbs, video_frames
+from tagpup.services import batches, clip_makings, file_changes, file_only, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
 from tagpup.store import db, faces, file_journal, generations, photos, taxonomy
 from tagpup.store import journal as store_journal
@@ -553,7 +555,72 @@ def clip_plan(found, find_ffmpeg):
     if held.problem:
         raise (Refused if held.whose == video_frames.THE_FILE else Unavailable)(held.problem)
     plan = convertible.plan_for(os.path.splitext(found.path)[1], held.video, held.audio)
-    return {"action": plan.action, "sentence": plan.reason, "replaces": convertible.REPLACES[plan.action]}
+    return {"action": plan.action, "sentence": plan.reason, "replaces": convertible.REPLACES[plan.action],
+            "copy": convertible.plays_from_a_copy(held.video)}
+
+
+#: What /api/clip/playable-copy and /api/video-file's `copy=playable` say (docs/plans/hevc-playable-copy.md, H2b).
+NO_COPY = "There is no playable copy of this video yet: ask for one first."
+NOT_COPIED = "A playable copy is made only of an HEVC video; this one plays as it is, or needs Convert."
+COPY_GONE = "This video's file could not be read just now, so its playable copy was not made: ask again."
+
+
+def _document_of(library, photo_id, withheld):
+    """The document id of video `photo_id` of `library` (photos.stamped_row: what its copy is keyed by); NotFound as
+    `video`'s for an id that is no video of the library, or one a viewer is not shown."""
+    row = None
+    if 0 < photo_id < 2 ** 63:
+        conn = db.connect(db.readonly_uri(library.path), uri=True)
+        try:
+            row = None if store_view.withholds(conn, withheld, photo_id) else photos.stamped_row(conn, photo_id)
+        finally:
+            conn.close()
+    if row is None or row[2] != "video":
+        raise NotFound("There is no video %d in this library." % photo_id)
+    return row[5]
+
+
+def _plays_from_a_copy(_extension, video, _audio):
+    """clip_makings' `Asked.copies` of a library clip: a copy is made only of an HEVC clip (convertible)."""
+    return convertible.plays_from_a_copy(video)
+
+
+@contextlib.contextmanager
+def _copy_reading(copy):
+    """clip_makings' read guard of a library clip's copy: the copy's folder made, and an Event only clip_makings.stop
+    sets (a write of the clip). Whether the clip can be read is the making's look (shares.stamp_of)."""
+    os.makedirs(os.path.dirname(copy), exist_ok=True)   # unbounded: the library's cache, this PC's
+    yield threading.Event()
+
+
+def playable_copy(library, photo_id, withheld, find_ffmpeg, wait=None):
+    """Start or join the making of the playable copy of the library's video `photo_id` (the owner's click, POST
+    /api/clip/playable-copy; docs/plans/hevc-playable-copy.md, H2b): an H.264 copy of an HEVC clip this browser does
+    not decode, made by clip_makings into the library's cache (Library.playable, thumbs.copy_path: keyed by its
+    document id, so kept through a save), the original never touched. clip_makings.Made: `converted` once the copy is
+    there, `under_way` while it is made (a second ask joins), `problem` (and `again`) else; one of a clip that needs no
+    copy answers its own file, not converted (the route's NOT_COPIED). A copy of an older document id is removed. Raises
+    what `video` raises (NotFound, Conflict, Unavailable); Unavailable without ffmpeg. `wait`, a test's."""
+    found = video(library, photo_id, withheld)
+    copy = thumbs.copy_path(library.playable, photo_id, _document_of(library, photo_id, withheld))
+    if os.path.isfile(copy):   # unbounded: the library's cache, this PC's; renamed into place whole, once verified
+        return clip_makings.Made(None, copy, images.content_type(copy), True, False, None)
+    thumbs.remove_copies(library.playable, photo_id, keep=copy)
+    asked = clip_makings.Asked(found.path, os.path.splitext(found.path)[1], None, copy,
+                               functools.partial(_copy_reading, copy), COPY_GONE, _plays_from_a_copy)
+    return clip_makings.ask(asked, find_ffmpeg, wait=wait)
+
+
+def copy_of(library, photo_id, withheld=None):
+    """The Video of the playable copy of the library's video `photo_id` (playable_copy's), read through video_bytes as
+    the clip is: NotFound(NO_COPY) when none is made; NotFound as `video`'s for an id that is no video of the
+    library."""
+    copy = thumbs.copy_path(library.playable, photo_id, _document_of(library, photo_id, withheld))
+    try:
+        found = os.stat(copy)   # unbounded: the library's cache, this PC's
+    except FileNotFoundError:
+        raise NotFound(NO_COPY) from None
+    return Video(copy, found.st_size, found.st_mtime, images.content_type(copy))
 
 
 def video_bytes(video, start, length):
