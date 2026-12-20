@@ -267,6 +267,8 @@ class AnUpdateWhileAHeldClipConverts(HeldClips):
 
         self.assertEqual({"drained": True}, drained)
         self.assertEqual([self.held_name(candidate) + holding.POSTER], self.made(), "its poster kept, no temp left")
+        told = self.ask(candidate, ".MOV")   # the page's next poll is told, once: a moment's problem is said
+        self.assertEqual((clip_makings.STOPPED, True, False), (told.problem, told.again, told.under_way))
         again = self.ask(candidate, ".MOV")
         self.assertIsNone(again.problem)
         self.assertTrue(again.converted)

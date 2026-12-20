@@ -14,7 +14,8 @@ poster, a copy kept in the library's cache, tagpup.files.thumbs).
 making is keyed by its DESTINATION (`Asked.copy`, the made folder and the copy's name), never by its source alone: two
 destinations of one clip are two makings, whose conversions take turns (clip_convert.CONVERSIONS). The first ask of a
 destination starts its making on a thread of its own; an ask while it runs, from any request, joins it (one making of a
-destination at a time in the process: two requests at once start one); an ask after it ended answers what it made.
+destination at a time in the process: two requests at once start one); an ask after it ended answers what it made, and
+a moment's problem it ended with (`again`) once: the ask after that makes it again, so a page that polls is told it.
 `extension` is the clip's name's (`.mov`): what a browser opens is told by the container's name as well as its codecs.
 - `poster`: the path of a JPEG of the clip, its sharpest bright moment (tagpup.files.thumbs.poster, at most thumbs.SIZE
   on a side, upright), once made; None before then, when none can be made, and when none is asked (`Asked.poster` None).
@@ -135,6 +136,7 @@ class _Making:
         self.source = source   # paths.key of the clip it reads (stop)
         self.copy = copy       # where its copy goes (_swept: its temp is claimed)
         self.written = False   # its source is being written (stop): it keeps nothing
+        self.said = False      # its moment's problem was answered once since it ended: the next ask makes it again
         self.thread = None
         self.poster = None
         self.playable = None
@@ -170,7 +172,7 @@ def ask(asked, find_ffmpeg, wait=None):
     destination = paths.key(asked.copy)
     with _lock:
         making = _makings.get(destination)
-        if making is None or (not making.thread.is_alive() and (making.again or not making.kept())):
+        if making is None or (not making.thread.is_alive() and ((making.again and making.said) or not making.kept())):
             tools = find_ffmpeg()
             if tools.problem:
                 raise Unavailable(tools.problem)
@@ -184,7 +186,10 @@ def ask(asked, find_ffmpeg, wait=None):
                 del _makings[old]
     if wait:
         making.thread.join(wait)
-    return making.answer()
+    answer = making.answer()
+    if answer.again and not answer.under_way:
+        making.said = True
+    return answer
 
 
 def running():
@@ -292,7 +297,7 @@ def _made(asked, tools, making, stop):
         return
     copy = asked.copy
     if not holding.is_made(copy):
-        problem = _converted(tools, source, copy, streams, stop, before)
+        problem = _converted(tools, source, copy, streams, stop, before, asked.gone)
         if problem:
             if not stop.is_set():
                 making.problem, making.again = problem
@@ -300,11 +305,12 @@ def _made(asked, tools, making, stop):
     making.playable, making.media_type, making.converted = copy, images.VIDEO_TYPES[clip_convert.EXTENSION], True
 
 
-def _converted(tools, source, copy, streams, stop, before):
+def _converted(tools, source, copy, streams, stop, before, gone):
     """None once the clip at `source`, stamped `before` (shares.stamp_of), is converted into `copy`, verified, and
     still so stamped; else (the sentence said, is it the moment's: every problem but ffmpeg's refusal of the file,
     clip_convert.the_files, and a copy its verify refuses, as every conversion of the file would make it, unless the
-    verify was stopped), stopped by `stop`."""
+    verify was stopped), stopped by `stop`; `gone`, the caller's sentence, when the source cannot be looked at after
+    its verify (a share that stopped answering)."""
     if stop.is_set():
         return _not_converted(clip_convert.STOPPED), True
     size = before[1]
@@ -328,10 +334,15 @@ def _converted(tools, source, copy, streams, stop, before):
         return _not_converted(problem), not clip_convert.the_files(problem)
     problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
     if problem:
-        return _not_converted(problem + (clip_convert.removed(temp) or "")), problem == clip_convert.STOPPED
-    if stop.is_set() or shares.stamp_of(source) != before:   # written meanwhile: not a copy of the file as it is
+        # The file's (remembered) only while its source still answers: a verify reads the original whole again, and a
+        # share that stopped answering meanwhile is the moment's.
+        moment = problem == clip_convert.STOPPED or not isinstance(shares.stamp_of(source), tuple)
+        return _not_converted(problem + (clip_convert.removed(temp) or "")), moment
+    after = None if stop.is_set() else shares.stamp_of(source)
+    if after != before:   # stopped, or written meanwhile: not a copy of the file as it is, or not known to be
         clip_convert.removed(temp)
-        return (_not_converted(clip_convert.STOPPED) if stop.is_set() else CHANGED), True
+        return (_not_converted(clip_convert.STOPPED) if stop.is_set() else
+                CHANGED if isinstance(after, tuple) else gone), True
     holding.keep_made_file(temp, copy)
     return None
 
