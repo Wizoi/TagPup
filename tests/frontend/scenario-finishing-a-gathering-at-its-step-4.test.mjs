@@ -81,10 +81,23 @@ describe("finishing a gathering at its step 4", () => {
     release();
     await ctx.settle(300);
     assert.deepEqual(ctx.finishes()[0].body, { id: 3 });
-    assert.equal(ctx.statusLine(), "Saved 2. Finished: nothing more is saved into it. Its guest link is closed. The folder is being indexed.");
-    assert.ok(ctx.el("btn-gather-step-finish").classList.contains("gather-step-done"));
-    assert.match(ctx.step4().textContent, /Finished: nothing more is saved into it\.6 saved/);
+    assert.equal(ctx.statusLine(), "Saved 2 to “2026-06-14 Harbour Day”. Finished: nothing more is saved into it. Its guest link is closed. The folder is being indexed.");
+    const where = new URLSearchParams(ctx.window.location.search);
+    assert.deepEqual([where.get("view"), where.get("value")], ["folder", "D:\\Pictures\\2026-06-14 Harbour Day"], "Finish goes to its folder's view");
     assert.equal(ctx.button(), null, "finished: no press");
+  });
+
+  test("a finish that saved nothing into a planned new folder opens no folder and says it was not made", async (t) => {
+    const ctx = await open(t, gathering({ pending: 2 }, { folder: null, planned: "D:\\Pictures\\2026-06-14 Harbour Day" }));
+    await ctx.press("btn-gather-step-finish");
+    ctx.server.first("/api/gather/finish", () => {
+      ctx.g.held = gathering({ pending: 2 }, { folder: null, planned: "D:\\Pictures\\2026-06-14 Harbour Day", open: false, finished_at: "2026-06-20T10:00:00Z" });
+      return { ...REPLIES.finish.reply, saved: 0, indexing: false };
+    });
+    click(ctx.window, ctx.button());
+    await ctx.settle(300);
+    assert.equal(new URLSearchParams(ctx.window.location.search).get("view"), "gathering", "stays on the gathering");
+    assert.match(ctx.statusLine(), /^Finished: .* No photo was saved, so the folder “2026-06-14 Harbour Day” was not made\.$/);
   });
 
   test("a Save cut short: not finished, the count read again, why said, and the button stays", async (t) => {
