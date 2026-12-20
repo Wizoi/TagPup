@@ -33,6 +33,26 @@ Live count (2026-12-20, ~08:15-08:40, read-only, this PC):
   the main session then runs its uninstall-port-watch.ps1. The product records its own trees and the system totals at
   each Tcpip event, and names no other program.
 
+Measured (2026-12-20, RH5; a rough estimate, the owner: "we can always tweak it later"). In use, not idle: the owner was
+going through photos in the installed server and using this PC and its graphics card for other work.
+- The window: `tools/watch_resources.py --seconds 7200 --server`, read from 11:04:57 to 12:11:33: 774 looks about 5 s
+  apart (26 late, none failed), one server throughout (one pid, version 20261219-234135: no install restarted it). 481
+  looks with `RUN_LOCK` free; the 293 with it held (11:17-11:42, other sessions' test runs; 12:09-12:11, the `--fast`
+  run below) give the same server peaks.
+- The installed server, its busiest look: TCP held 30 (Listen 6, Established 18, Bound 6, FIN_WAIT_2 5), TIME_WAIT on
+  its ports 5 (2 new a minute), UDP 0, children 7 (an index it started, 11:48-11:50, and an ffmpeg), handles 873,
+  threads 105, private bytes 3.3 GB alone and 14.0 GB with its index child's tree (the child about 11 GB). TagPup's
+  processes together (the server, four `tagpup.mcp`, CLI and test runs): TCP held 43, UDP 0, 44 processes at most.
+- One `--fast` run (12:09:42-12:16:11; 370 files in 385 s on 4 processes; 3 files failed, failing on the trunk before
+  this unit, their records counted): the run's tree held TCP 3, TIME_WAIT 0, UDP 0, children 34, handles 3,749 in one
+  process, threads 40, private 1,530 MB; the file with the most: children 11 and handles 2,985 (a browser test), private
+  691 MB, wall 24 s; none of its processes on the card, nothing left behind.
+- The machine, the owner's other programs in it (never TagPup's baseline): TCP 718 at most in every state, 680 in the
+  ephemeral range, TIME_WAIT 378 (about 189 new a minute), UDP 164 (87 ephemeral). Nothing came near the ephemeral
+  range: the machine itself used 4% of its 16,384 ports and 2% of the about 8,200 new a minute that exhaust it in 120 s,
+  the server and the run a fraction of that. The card: 576 to 9,994 of 10,240 MiB, the owner's own GPU work; a TagPup
+  pid on it only during the server's index (23 looks).
+
 Domains: Integration and apps (servers, jobs, the tier runner, the Status page, processes), Views and AI (the card);
 integration reviews the seams. Data is not touched: nothing is stored in a library.
 
