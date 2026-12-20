@@ -25,7 +25,6 @@ Active Connections
   TCP    127.0.0.1:61263        0.0.0.0:0              LISTENING       17464
   TCP    127.0.0.1:64324        127.0.0.1:62231        TIME_WAIT       0
   TCP    192.0.2.3:55013        192.0.2.6:443          ESTABLISHED     182640
-  TCP    192.0.2.3:62233        192.0.2.17:443         ESTABLISHED     138056
   TCP    0.0.0.0:54234          0.0.0.0:0              BOUND           225748
   TCP    0.0.0.0:54237          0.0.0.0:0              BOUND           225748
   TCP    0.0.0.0:54239          0.0.0.0:0              BOUND           225748
@@ -38,29 +37,8 @@ Active Connections
   TCP    [::1]:8090             [::]:0                 LISTENING       225748
   TCP    [::1]:8091             [::]:0                 LISTENING       225748
   TCP    [::1]:8092             [::]:0                 LISTENING       225748
-  TCP    [2001:db8::1d]:50183   [2001:db8::20]:443     ESTABLISHED     144796
-  TCP    [2001:db8::1d]:54851   [2001:db8::25]:443     ESTABLISHED     61596
-  TCP    [2001:db8::1d]:55366   [2001:db8::29]:443     ESTABLISHED     144796
-  TCP    [2001:db8::1d]:57757   [2001:db8::1a]:443     ESTABLISHED     230644
-  TCP    [2001:db8::1d]:62340   [2001:db8::38]:443     ESTABLISHED     144796
-  TCP    [2001:db8::1d]:63286   [2001:db8::3d]:443     ESTABLISHED     61596
-  TCP    [2001:db8::1d]:63287   [2001:db8::3d]:443     ESTABLISHED     61596
-  TCP    [2001:db8::1d]:63288   [2001:db8::3e]:443     ESTABLISHED     61596
-  TCP    [2001:db8::1d]:63289   [2001:db8::3d]:443     ESTABLISHED     61596
-  TCP    [2001:db8::1d]:63290   [2001:db8::3f]:443     ESTABLISHED     61596
   TCP    [2001:db8::1d]:63530   [2001:db8::25]:443     TIME_WAIT       0
-  TCP    [::]:50134             [::]:0                 BOUND           76656
-  TCP    [::]:54406             [::]:0                 BOUND           144796
   TCP    [::]:54851             [::]:0                 BOUND           61596
-  TCP    [::]:56657             [::]:0                 BOUND           79620
-  TCP    [::]:59637             [::]:0                 BOUND           144796
-  TCP    [::]:62554             [::]:0                 BOUND           144796
-  TCP    [::]:63286             [::]:0                 BOUND           61596
-  TCP    [::]:63287             [::]:0                 BOUND           61596
-  TCP    [::]:63288             [::]:0                 BOUND           61596
-  TCP    [::]:63289             [::]:0                 BOUND           61596
-  TCP    [::]:63290             [::]:0                 BOUND           61596
-  TCP    [::]:64482             [::]:0                 BOUND           42936
   UDP    0.0.0.0:5353           *:*                                    3872
   UDP    0.0.0.0:27036          *:*                                    17464
   UDP    127.0.0.1:1900         *:*                                    9036

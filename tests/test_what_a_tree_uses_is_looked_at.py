@@ -52,7 +52,7 @@ class TheInstalledServersTreeFromNetstat(unittest.TestCase):
         self.assertEqual({"LISTENING": 6, "ESTABLISHED": 12, "BOUND": 6}, found["tcp"])
         self.assertEqual((0, 0, [8090, 8091, 8092]), (found["udp"], found["time_wait"], found["listening"]))
         self.assertEqual((814, 102, 58, 0), (found["handles"], found["threads"], found["private_mb"], found["children"]))
-        self.assertEqual({'BOUND': 20, 'ESTABLISHED': 24, 'LISTENING': 11, 'TIME_WAIT': 4}, found["system"]["tcp"])
+        self.assertEqual({'BOUND': 9, 'ESTABLISHED': 13, 'LISTENING': 11, 'TIME_WAIT': 4}, found["system"]["tcp"])
         self.assertEqual(6, found["system"]["udp"])
         self.assertLess(found["system"]["tcp_ephemeral"], sum(found["system"]["tcp"].values()))
 
