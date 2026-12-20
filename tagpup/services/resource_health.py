@@ -1,6 +1,6 @@
 """A resource record made a warning: the one place it happens (docs/plans/resource-health.md, "Warnings"). What it
-gives is told to the owner on the Status page's Needs you (tagpup.services.activity.needs_you) and in the batch strip's
-one line on the library pages (`/api/activity/batches`' `resource_warnings`); nothing else shows it.
+gives is told to the owner on the Status page alone (owner, 2026-12-20): its Needs you
+(tagpup.services.activity.needs_you), and the marks of its Resources section (graphs); nothing else shows it.
 
 The records are tagpup.resource_records' (every layer's writers: the tier runner, the sweep, the server's watcher). A
 record warns by its kind (WARNED); a `child` or a `gpu` record only when it says `"unexpected": true` (the others of
@@ -28,7 +28,7 @@ those kinds are the tree's own children and turns, kept for the graphs).
   saying whether its warning is dismissed; and the ceilings in force (tagpup.core.resources.in_force) with the path of
   this PC's ceilings file and what of it was ignored.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
-  (2026-12-20); the batch strip asks every 1.5 s while a write runs. The answer is kept by the folder's names, sizes
+  (2026-12-20); Needs you asks every half minute in each Status tab open. The answer is kept by the folder's names, sizes
   and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
 """
 import datetime

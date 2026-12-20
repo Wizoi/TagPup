@@ -1,7 +1,6 @@
-"""A resource warning reaches the owner in a real browser (I55; docs/plans/resource-health.md, RH7): working in a library
-page when a test run leaks, the batch strip says "TagPup needs you: N resource warnings" without Status opened, laid out
-within the window at either width; Status's Needs you shows each warning with Dismiss, and a dismissed one is gone
-after a reload. What jsdom cannot see: the stylesheets' layout (tests/frontend/resource-warnings.test.mjs holds the
+"""A resource warning reaches the owner in a real browser (I55; docs/plans/resource-health.md, RH7): when a test run
+leaks, Status's Needs you shows each warning with Dismiss, laid out within the window at either width, and a dismissed
+one is gone after a reload. The Status page is the one place a warning shows (owner, 2026-12-20). What jsdom cannot see: the stylesheets' layout (tests/frontend/resource-warnings.test.mjs holds the
 states between).
 
 Chromium (Playwright) loads this PC's pages, every request answered by the app through Flask's test client: no port, no
@@ -21,7 +20,6 @@ from tagpup.core import resources  # noqa: E402
 from tagpup.resource_records import KILL, LEAK, SAMPLE, Writer  # noqa: E402
 
 LOCAL = "http://localhost:8090"
-LINE = ".batch-strip-warnings"
 WARNING = '#needs-body .need[data-kind="resources"]'
 
 
@@ -79,13 +77,7 @@ class AResourceWarningInABrowser(unittest.TestCase):
         self.assertTrue(box and box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= viewport["width"]
                         and box["y"] + box["height"] <= viewport["height"], (name, box))
 
-    def test_the_strip_says_so_on_a_library_page_and_status_dismisses_one_for_good(self):
-        for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
-            page = self.opened("/library/", viewport)
-            page.locator(LINE).wait_for(timeout=SETTLED_MS)
-            self.assertEqual("TagPup needs you: 2 resource warnings", page.locator(LINE + " .batch-strip-sentence").inner_text())
-            self.within(page, LINE, viewport, name)
-            self.look(page, "resource-warnings-strip-" + name)
+    def test_status_shows_each_warning_and_dismisses_one_for_good(self):
         for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
             page = self.opened("/activity/", viewport)
             page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)
@@ -97,10 +89,9 @@ class AResourceWarningInABrowser(unittest.TestCase):
                 page.locator(WARNING + " button").first.click()
                 page.wait_for_function("document.querySelectorAll('%s').length === 1" % WARNING.replace("'", "\\'"),
                                        timeout=SETTLED_MS)
-        page = self.opened("/library/", DESKTOP)
-        page.locator(LINE).wait_for(timeout=SETTLED_MS)
-        self.assertEqual("TagPup needs you: 1 resource warning", page.locator(LINE + " .batch-strip-sentence").inner_text(),
-                         "the dismissed one stays gone after a reload")
+        page = self.opened("/activity/", DESKTOP)
+        page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)
+        self.assertEqual(1, page.locator(WARNING).count(), "the dismissed one stays gone after a reload")
         self.assertEqual([], self.errors)
 
 

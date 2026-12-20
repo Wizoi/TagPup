@@ -1,5 +1,5 @@
-"""A resource warning reaches the owner without the Resources tab (I55; docs/plans/resource-health.md, RH7, "Warnings"
-and "Where it shows"): Needs you on the Status page and one line of the batch strip on the library pages.
+"""A resource warning reaches the owner without reading a graph (I55; docs/plans/resource-health.md, RH7, "Warnings"
+and "Where it shows"): Needs you on the Status page, the one place it shows (owner, 2026-12-20).
 
 Records written as every layer's writer writes them (tagpup.resource_records.Writer), in a home of its own: each kind
 gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
@@ -131,13 +131,11 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         self.every_kind()
         group = self.resources_group()
         self.assertEqual(8, len(group["items"]))
-        self.assertEqual(8, self.client.get("/api/activity/batches").get_json()["resource_warnings"])
         key = [each["key"] for each in group["items"] if each["kind"] == KILL][0]
         first = self.client.post("/api/activity/resources/dismiss", json={"key": key})
         again = self.client.post("/api/activity/resources/dismiss", json={"key": key})   # the second tab, or a double click
         self.assertEqual([(200, 1), (200, 0)], [(each.status_code, each.get_json()["dismissed"]) for each in (first, again)])
         self.assertNotIn(KILL, {each["kind"] for each in self.resources_group()["items"]}, "gone on the next read")
-        self.assertEqual(7, self.client.get("/api/activity/batches").get_json()["resource_warnings"])
         with open(os.path.join(resource_records.folder(), resource_health.DISMISSED), encoding="utf-8") as handle:
             self.assertEqual([key], list(json.load(handle)["dismissed"]))
         self.server.write(KILL, tree=INDEX, limit="handles", value=25000, ceiling=20000, said="Stopped once more.")
@@ -214,7 +212,6 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
             told = resource_health.warnings()
             self.assertEqual([], told["warnings"])
             self.assertTrue(told["failed"].startswith("TagPup could not read its resource records"), told["failed"])
-            self.assertIsNone(self.client.get("/api/activity/batches").get_json()["resource_warnings"])
             group = self.resources_group()
             self.assertEqual(([], told["failed"]), (group["items"], group["failed"]))
             self.assertEqual(503, self.client.post("/api/activity/resources/dismiss", json={"key": "kill|prod|x"}).status_code)
@@ -222,7 +219,6 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
     def test_no_warning_is_no_group_and_needs_you_keeps_its_jobs(self):
         self.server.write(SAMPLE, tree=SERVER, said=None)
         self.assertEqual([], activity.needs_you([], resources=resource_health.warnings()))
-        self.assertEqual(0, self.client.get("/api/activity/batches").get_json()["resource_warnings"])
 
     def not_a_folder(self):
         """A file where the records' folder should be: a folder that cannot be read (one not made yet is no records)."""
@@ -240,20 +236,13 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
     def test_the_replies_the_pages_read_are_the_page_tests_fixture(self):
         self.every_kind()
         found = {"jobs": self.steady(self.client.get("/api/activity/jobs").get_json())}
-        found["batches"] = self.client.get("/api/activity/batches").get_json()
         key = [each["key"] for each in found["jobs"]["needs_you"][-1]["items"] if each["kind"] == KILL][0]
         found["dismissed"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
         found["dismissed_again"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
         found["jobs_after"] = self.steady(self.client.get("/api/activity/jobs").get_json())
-        found["batches_after"] = self.client.get("/api/activity/batches").get_json()
-        for each in self.shown():
-            resource_health.dismiss(each["key"])
-        found["batches_none"] = self.client.get("/api/activity/batches").get_json()
         with mock.patch.dict(os.environ, {resource_records.ENV: self.not_a_folder()}):
             found["jobs_unread"] = self.steady(self.client.get("/api/activity/jobs").get_json())
-            found["batches_unread"] = self.client.get("/api/activity/batches").get_json()
-        self.assertEqual((8, 7, 0, None), tuple(found[name]["resource_warnings"] for name in
-                                                ("batches", "batches_after", "batches_none", "batches_unread")))
+        self.assertEqual((8, 7), tuple(len(found[name]["needs_you"][-1]["items"]) for name in ("jobs", "jobs_after")))
         text = "{\n" + ",\n".join("%s: %s" % (json.dumps(name), json.dumps(found[name], sort_keys=True))
                                   for name in sorted(found)) + "\n}\n"
         page_fixtures.hold_to(self, FIXTURE, text, "tests.test_resource_warnings_reach_the_owner", "the resource warnings")

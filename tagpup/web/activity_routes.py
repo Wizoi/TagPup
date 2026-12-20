@@ -13,9 +13,8 @@ raw, downloaded) show background work. What it asks:
   Suggest runs, and whether the server takes work or waits to move onto a new version,
   serialised as the page reads it. Cheap: memory, and small reads of each library's `job_runs`. Each library also lists its batches of photo files, running or
   waiting (tagpup.services.batches), with the counts of their files.
-- GET /api/activity/batches: those batches alone, of every library, and how many resource warnings there are
-  (resource_health.warnings), the batch strip's one line; POST /api/activity/batches/cancel stops one of this
-  process's at its chunk, or never starts it.
+- GET /api/activity/batches: those batches alone, of every library; POST /api/activity/batches/cancel stops one of
+  this process's at its chunk, or never starts it.
 - GET /api/activity/jobs: each recurring job, why it is scheduled, and for each library
   its last runs, what each changed as counts and why a failed one failed, and when it is
   due; and Needs you (activity.needs_you): each job whose failures ask the owner to act, with
@@ -185,11 +184,8 @@ def now():
 
 @routes.get("/api/activity/batches")
 def batches_now():
-    """The batches of photo files running or waiting in every library, whichever process runs them; and how many
-    resource warnings there are (None when the records could not be read), the strip's one line."""
-    told = resource_health.warnings()
-    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)],
-                    "resource_warnings": None if told["failed"] else len(told["warnings"])})
+    """The batches of photo files running or waiting in every library, whichever process runs them."""
+    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)]})
 
 
 @routes.post("/api/activity/batches/cancel")

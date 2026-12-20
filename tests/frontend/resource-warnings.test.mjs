@@ -1,15 +1,14 @@
 /**
  * A resource warning reaches the owner (I55; docs/plans/resource-health.md, RH7): Needs you on the Status page draws this
  * PC's resource warnings, a layer in place of a library, with Dismiss -- once a click, the jobs asked again, the warning
- * gone from the next answer -- or says the records could not be read; the batch strip on a library page carries one line,
- * "TagPup needs you: N resource warnings", and Status, asked again once a minute while the page is in view, so it comes
- * and goes on a page left open. Every answer is the real routes' (tests/test_resource_warnings_reach_the_owner.py writes
+ * gone from the next answer -- or says the records could not be read. The Status page is the one place a warning
+ * shows (owner, 2026-12-20). Every answer is the real routes' (tests/test_resource_warnings_reach_the_owner.py writes
  * fixtures/resource_warnings.json). Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { advance, loadApp, FakeServer, closeAllApps, click, testClock } from "./harness.mjs";
+import { loadApp, FakeServer, closeAllApps, click } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -70,52 +69,5 @@ describe("Needs you on the Status page", () => {
     await settled(() => warnings(document).length === 1, "one block");
     assert.match(warnings(document)[0].textContent, /TagPup could not read its resource records/);
     assert.doesNotMatch(document.getElementById("needs-body").textContent, /Nothing needs you/);
-  });
-});
-
-describe("the batch strip's one line on a library page", () => {
-  /** A library page whose batches answer is `world.batches`, its slow clocks a hundred times faster: a minute is 600 ms. */
-  async function open(t, world, server = new FakeServer().on("/api/activity/batches", () => SERVED[world.batches])) {
-    testClock(t);
-    const before = (window) => {
-      const real = window.setTimeout.bind(window);
-      window.setTimeout = (fn, ms, ...rest) => real(fn, ms >= 1000 ? ms / 100 : ms, ...rest);
-    };
-    const ctx = await loadApp("tagpup", { t, url: "http://localhost:8090/library/", server, before });
-    await advance(ctx.window, 40);
-    return ctx;
-  }
-  const strip = (ctx) => ctx.document.querySelector(".batch-strip");
-  const line = (ctx) => strip(ctx).querySelector(".batch-strip-warnings");
-
-  test("comes with the warnings and goes when none is left, on a page left open, without a write", async (t) => {
-    const world = { batches: "batches" };
-    const ctx = await open(t, world);
-    assert.equal(strip(ctx).hidden, false);
-    assert.equal(line(ctx).querySelector(".batch-strip-sentence").textContent, "TagPup needs you: 8 resource warnings");
-    assert.equal(line(ctx).querySelector("button").textContent, "Status");
-    world.batches = "batches_none";
-    await advance(ctx.window, 650);
-    assert.equal(line(ctx), null);
-    assert.equal(strip(ctx).hidden, true, "nothing else to say: the strip hides");
-    world.batches = "batches_after";
-    await advance(ctx.window, 650);
-    assert.equal(line(ctx).querySelector(".batch-strip-sentence").textContent, "TagPup needs you: 7 resource warnings");
-  });
-
-  test("at the remote door, which refuses the batches, it asks once at load and not every minute", async (t) => {
-    const server = new FakeServer()
-      .on("/api/me", { success: true, this_pc: false, display_name: "Wren Halloway", role: "contributor", can: ["view", "contribute"] })
-      .on("/api/activity/batches", { success: false, error: "This is done at this PC." }, { status: 403 });
-    const ctx = await open(t, {}, server);
-    await advance(ctx.window, 650 * 3);
-    assert.equal(server.calls.filter((call) => call.url.endsWith("/api/activity/batches")).length, 1);
-    assert.equal(line(ctx), null);
-  });
-
-  test("records that could not be read are said on the line", async (t) => {
-    const ctx = await open(t, { batches: "batches_unread" });
-    assert.equal(line(ctx).querySelector(".batch-strip-sentence").textContent,
-                 "TagPup needs you: its resource records could not be read");
   });
 });
