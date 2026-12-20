@@ -452,7 +452,7 @@ SCENARIOS = {
     "I5": ("apps", "A page loaded against the real server, not a fake one."),
     "I6": ("apps", "The same flows with and without roots, end to end."),
     "I7": ("apps", "The CLI, the MCP server and the server act on one library at once."),
-    "I56": ("apps", "The owner looks at Task Manager with the server, an index and Claude's MCP running: each commits "
+    "I57": ("apps", "The owner looks at Task Manager with the server, an index and Claude's MCP running: each commits "
             "only the math threads it uses, the MCP one and the server and the CLI four, set before numpy loads as "
             "the installed copy starts them; a number the owner set is kept, and the index the server starts is "
             "given the server's."),
@@ -784,7 +784,7 @@ _SCENARIO_FILES = {
     "I5": "test_pages_against_the_real_server",
     "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
     "I7": "test_mcp_server test_one_library_three_programs",
-    "I56": "test_each_program_commits_only_the_math_threads_it_uses",
+    "I57": "test_each_program_commits_only_the_math_threads_it_uses",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",

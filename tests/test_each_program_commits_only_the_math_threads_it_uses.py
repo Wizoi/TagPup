@@ -1,4 +1,4 @@
-"""Each of TagPup's programs commits only the math threads it uses (scenario I56; tagpup.core.math_threads).
+"""Each of TagPup's programs commits only the math threads it uses (scenario I57; tagpup.core.math_threads).
 
 2026-12-20: the owner saw in Task Manager each running MCP server (`python -m tagpup.mcp`, Claude Code's) commit 2,489 MB
 private, 102 MB of it resident, and the server 3,294 MB: numpy's and faiss's OpenBLAS each reserving a buffer for every
