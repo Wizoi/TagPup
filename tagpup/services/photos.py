@@ -563,11 +563,15 @@ def clip_plan(found, find_ffmpeg):
 NO_COPY = "There is no playable copy of this video yet: ask for one first."
 NOT_COPIED = "A playable copy is made only of an HEVC video; this one plays as it is, or needs Convert."
 COPY_GONE = "This video's file could not be read just now, so its playable copy was not made: ask again."
+#: A clip whose row holds no document id: its copy has nothing to be kept by (18 .mp4 clips of kr_band, counted
+#: read-only 2026-12-20; every other library's clips hold one).
+NO_IDENTITY = "This video has no document id in the library, so no playable copy can be kept of it."
 
 
 def _document_of(library, photo_id, withheld):
     """The document id of video `photo_id` of `library` (photos.stamped_row: what its copy is keyed by); NotFound as
-    `video`'s for an id that is no video of the library, or one a viewer is not shown."""
+    `video`'s for an id that is no video of the library, or one a viewer is not shown; Refused (NO_IDENTITY) for one
+    whose row holds none."""
     row = None
     if 0 < photo_id < 2 ** 63:
         conn = db.connect(db.readonly_uri(library.path), uri=True)
@@ -577,6 +581,8 @@ def _document_of(library, photo_id, withheld):
             conn.close()
     if row is None or row[2] != "video":
         raise NotFound("There is no video %d in this library." % photo_id)
+    if not row[5]:
+        raise Refused(NO_IDENTITY)
     return row[5]
 
 

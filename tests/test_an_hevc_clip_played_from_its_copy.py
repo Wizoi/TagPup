@@ -300,6 +300,13 @@ class RefusedOrNotNeeded(AnHevcClip):
         self.assertEqual((400, photo_actions.NOT_COPIED), (told.status_code, told.get_json()["error"]))
         self.assertEqual([], self.conversions)
 
+        # A clip whose row holds no document id (18 .mp4 clips of one library): nothing to keep a copy by.
+        unnamed = corpus.clip(os.path.join(self.folder, "PXL_20261220_101800012.mp4"), PIXEL, TOOLS.ffmpeg)
+        bare = self.vl.photo("Ferry", os.path.basename(unnamed))
+        for reply in (self.ask(clip=bare), self.play(clip=bare)):
+            self.assertEqual((400, photo_actions.NO_IDENTITY), (reply.status_code, reply.get_json()["error"]))
+        self.assertEqual([], self.conversions)
+
 
 class RemovedWithItsRow(AnHevcClip):
 
