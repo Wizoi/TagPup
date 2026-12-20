@@ -1,0 +1,217 @@
+# Resource health: every layer writes down what it used, a rogue tree is stopped at a ceiling, and the owner is told
+
+Status: approved 2026-12-20 (the owner's directions below), building as one stage, RH1-RH8.
+
+The owner (2026-12-20): "when running, you need to be checking things like ports used, udp, tcp, anything, gpu
+resources, etc to ensure that during development, testing and production that they are managed and in a healthy state
+... whether this means subscribing to events and checking them occasionally, or noting new 'unexpected' ports from the
+software or extra gpu usage, i want this to be a well managed application." Then, same day: "Let's get this done first,
+then we can continue with the other things."
+
+Live count (2026-12-20, ~08:15-08:40, read-only, this PC):
+- Windows' ephemeral range is 49152 + 16,384 ports for TCP and for UDP (`netsh int ipv4 show dynamicport`);
+  `TcpTimedWaitDelay` is not set (the default, 120 s). Exhaustion needs about 136 new connections a second held for two
+  minutes, or 16,384 sockets bound at once.
+- The System log holds Tcpip port-exhaustion events: TCP (4231) 2026-12-17 12:12:18 and 2026-12-19 03:47:54, UDP (4266)
+  2026-12-20 01:45:34; 12 since about 12-08, one (12-12 06:07:16) 3 s before a test run's log was made, the others with
+  no TagPup tool at work. The owner's symptom: the phone over Tailscale says "no longer connected".
+- Now, system-wide: TCP 423 (Bound 159, Established 149, Listen 65, TimeWait 46, CloseWait 4), UDP 64. The most Bound
+  sockets: a browser 60, Claude Code processes 14 + 7 + 7, the installed server 6.
+- The installed server (one process): TCP 24 (Listen 6 on 8090/8091/8092 over two families, Bound 6, Established 12),
+  UDP 0, 814 handles, 102 threads, 58 MB working set. Each `tagpup.mcp`: TCP 3, UDP 0, about 410 handles, 33 threads.
+  The Funnel node (a tailscaled the owner's deploy starts, not the product): UDP 2.
+- The card: 2,917 of 10,240 MiB used, 1%, no TagPup process on it. `nvidia-smi --query-compute-apps` lists 27 pids
+  with `used_memory` "[N/A]": under Windows' display driver a process's own card memory is not reported, so "GPU memory
+  with no turn held" is judged by a TagPup pid being on the card at all, and by the card's total against its baseline.
+- A look costs: `netstat -ano` 42 ms, `nvidia-smi --query-gpu` 48 ms, `wevtutil qe System` (Tcpip, 3 newest) 39 ms.
+- Waste found: four bash `until ...; do sleep N; done` loops of a dead session (2026-12-18), alive two days.
+- Product code opens TCP sockets only (`tagpup/web/app.py` `_listening`, `tagpup/launcher.py` `answering`); nothing in
+  `tagpup/` does UDP. Six product spawn sites, all through `processes.start` (clip_convert, video_frames, launcher,
+  indexing, desktop, processes itself).
+- The owner's own Port Watch (a scheduled task outside this repository) names the top socket holders system-wide over
+  4,000 TCP / 1,500 UDP. It stays the owner's: the product records its own trees and the system totals, and names no
+  other program; Port Watch is what names the culprit when the product shows it was not TagPup.
+
+Domains: Integration and apps (servers, jobs, the tier runner, the Status page, processes), Views and AI (the card);
+integration reviews the seams. Data is not touched: nothing is stored in a library.
+
+## The three layers (equals)
+
+| Layer | What runs there | What checks it | When | Where the record goes | Who reads it |
+|---|---|---|---|---|---|
+| Development | the repo-run app; worker worktrees; Claude sessions' shells and agents | the app: the production watcher (RH4), its layer `dev` because it runs from a checkout; shells and agents: the orphan sweep (`resources.orphans`, RH3), run by `tools/watch_resources.py` and every 15 min by the always-on server when its home is a checkout | the app as production; the sweep on demand, at a session start (proposed hook), and the server's 15 min net | the machine's resource folder, `dev-*` files | the Status page's Resources tab and Needs you; the main session |
+| Testing | `tools/run_tests.py`, each file's process tree and servers; the nightly run on GitHub | the tier runner (RH2) | its start and end, each file's start and end, a 5 s sample while it runs | the machine's resource folder, `test-*` files; the run's own report lines (the log GitHub keeps) | the Status page; the run's report; the main session reading the nightly log |
+| Production | the installed server, its jobs and children, the Funnel node, a hand-over | the server's watcher (RH4), a thread of the server | events: start, each child started or ended, each GPU turn taken or given, each job run ended, a hand-over begun, a Tcpip event; a 60 s sample as the net | the machine's resource folder, `prod-*` files | the Status page; Needs you; the server's log (one line per warning) |
+
+## The single place of each mechanism
+
+| Mechanism | The ONE place it lives | Owner | New or existing |
+|---|---|---|---|
+| Starting, ending and listing children; the registry of children this process started (`started_here`: the one list of the children `start()` made, those meant to outlive a job among them, told to listeners); `Job.members` / `job_members` stay the list of a held tree (the runner's); a tree's snapshot uses one or the other, never both summed; a process's handles and private bytes (`counts`: `GetProcessHandleCount` and `GetProcessMemoryInfo`, new calls beside the existing thread snapshot) | `tagpup/core/processes.py` | Integration | existing; `started_here` and `counts` new |
+| Looking at sockets and the Tcpip events: `netstat -ano` (TCP every state, TIME_WAIT's pid 0 attributed by a tree's own ports; UDP) and `wevtutil qe System` (4227/4231/4266 since a bookmark), each run through `processes.run` with a deadline; a tree's snapshot; the orphan sweep | `tagpup/core/resources.py` | Integration | new |
+| The card's use: `nvidia-smi` (used/total, the pids on it) through `processes.run`, beside who holds the turn; the one place that reads this process's `torch.cuda.memory_reserved()` (only when `torch` is already in `sys.modules`: importing it costs 3 s and makes a context). "On the card" (holds a context) is not "holds the turn" | `tagpup/ml/gpu.py` (`card_use`) | Views and AI | new function in the existing owner |
+| The ceilings: every limit, its starting value, its layer, and the judgment `over(snapshot)` | `tagpup/core/resources.py` `CEILINGS` (the test run's file wall time, today `run_tests.FILE_TIMEOUT`, moves here) | Integration | new; one existing limit moved in |
+| Stopping a tree that went over: only a tree this process started (a test file's job, the server's child, an orphan under the checkout), through `processes.kill_tree`, with its record | the caller's layer: `tools/run_tests.py`, `tagpup/jobs/resource_watch.py`, `resources.orphans` -- each judged by `over()` alone | Integration | new |
+| The records: the machine's folder, one writer a file, a line a record, 7 days kept, the size bound, read back bounded | `tagpup/resource_records.py` (beside `tagpup.logs` and `tagpup.launcher`). Not a section of `tagpup.logs`: the logs are per home (`data/logs/`), the records per machine in `%LOCALAPPDATA%` beside the server registry, written by a test run and a sweep that are no home's; it reuses `launcher.write_json` and the logs' bounded tail read where they fit rather than a copy | Integration | new |
+| A record made a warning: the kinds, the collapse, resolved or dismissed | `tagpup/services/resource_health.py` (`warnings`, `dismiss`); its one caller that logs is the server's watcher, which reads `warnings()` after each sample and writes one server-log line for each warning new since the last | Integration | new |
+| Telling the owner | Needs you (`services/activity.needs_you`, `web/activity/needs.js`) and the batch strip's one line (`web/common/batch-strip.js`, from a field `resource_warnings: N` added to the `/api/activity/batches` reply, which today is `{"batches": [...]}` alone; the spec row updated) | Integration | existing, extended |
+| The graphs | `web/activity/resources.js`, route `GET /api/activity/resources` | Integration | new |
+
+## Decisions made here (sensible defaults from the owner's directions; not owner questions)
+
+- **No new dependency.** No psutil (owner, 2026-12-20: "No psutil unless it is clearly needed"): sockets by `netstat`, the
+  card by `nvidia-smi`, the events by `wevtutil`, all through `tagpup.core.processes`; handles, threads and private bytes
+  by the Windows calls `processes.py` already makes (`GetProcessHandleCount`, its thread snapshot, `GetProcessMemoryInfo`).
+  No chart library: inline SVG through `web/common/dom.js`. A unit that wants either says why in its report.
+- **Per machine, beside the server registry, not in a library.** Sockets, children and the card belong to the PC, not to
+  a library: three libraries would hold three copies, a library file brings its migrations (one in flight at a time),
+  and a test home must not see the owner's. The folder is `%LOCALAPPDATA%\TagPup\resources` (`TAGPUP_RESOURCES`), set
+  per home by `config.own_home_environment` as `TAGPUP_SERVERS` is, so a test's server writes into its own home.
+- **Files, not a database.** One JSON line a record; one writer a file, named `<layer>-<source>-<pid>-<yyyymmdd>.jsonl`
+  (the server: `prod-8090-<pid>`; a test run: `test-run-<pid>`; the sweep: `dev-sweep-<pid>`): no lock between the server,
+  a test run and the sweep, and a hand-over's two servers write two files. Kept 7 days by the file's date: any writer
+  deletes older files at its start, the server once a day. Bound: a file stops taking samples at 16 MB and writes one
+  `capped` record (events and kills still go in); the folder is read for the page newest first and stops at 64 MB.
+  A sample is about 600 bytes: the server's 60 s net is about 0.9 MB a day, a test run about 45 KB.
+- **The record**: `{"t": <local ISO time>, "layer": "dev"|"test"|"prod", "source": <who wrote it>, "kind":
+  "sample"|"start"|"end"|"child"|"port"|"gpu"|"exhaustion"|"near"|"growth"|"leak"|"kill"|"capped", "tree": {"pid",
+  "what", "started"}, "tcp": {<state>: n}, "time_wait": n, "udp": n, "listening": [port], "children": n, "handles": n,
+  "threads": n, "private_mb": n, "gpu": {"used_mb", "total_mb", "ours_on_card": [pid], "turn": <holder or null>},
+  "system": {"tcp": {<state>: n}, "udp": n}, "said": <one sentence>}`; a `kill` adds `"limit", "value", "ceiling",
+  "ended": [pid], "asked_to_stop_first": bool`. No path of a photo, no library's name, no person in any record.
+- **Unexpected**, each judged against the tree's own baseline: a listening port this tree did not bind (the server's are
+  the ports `app.bind` opened); a child not in `processes.started_here()`; growth: handles, threads, private bytes or held sockets rising
+  over a 6 h window by more than half the baseline with no work under way. A process naming a TagPup folder that this
+  server did not start (the Funnel node, a CLI index run by hand) is recorded as related, never stopped.
+- **The card.** Expected on it: a pid holding the turn, or one that took a turn since it started (a CUDA context, about
+  200 MiB, lives until its process ends: measured 2026-12-20, the pid stays on `nvidia-smi`'s list with
+  `memory_reserved()` 0 after unloading; the index child bakes on the CPU for minutes after giving the turn up,
+  `tagpup_cli.py`; the server keeps its context after its idle release, `runtime.py`). Unexpected, recorded and warned:
+  a TagPup pid on the card that never took a turn (a model loaded outside `tagpup/ml`, #750); this process's
+  `memory_reserved()` above 0 with no turn held for 120 s; the card's used total above its baseline by more than 512 MiB
+  for 10 min while no TagPup process holds the turn. None of these is a kill: the turn is the card's ceiling already
+  (one process at a time, `gpu.py`), and the owner's example "GPU memory with no turn held" as a kill would stop an
+  index child mid-bake every run. It is a warning: the one place this plan departs from the owner's examples.
+- **Ceilings, starting values** (set from RH5's measurement: each at least 10 times the measured normal and at most a
+  quarter of what Windows allows; `near` is half a ceiling):
+
+  | Limit (one tree unless said) | Starting value | Normal (2026-12-20) | Windows |
+  |---|---|---|---|
+  | TCP sockets held, all states but TIME_WAIT | 2,000 | server 24 | 16,384 ephemeral |
+  | TIME_WAIT on the tree's ports | 4,000 | system 46 | 16,384 |
+  | TIME_WAIT churn, new a minute, two samples running | 1,500 | RH5 | about 8,200 a minute exhausts |
+  | UDP endpoints | 200 | 0 | 16,384 |
+  | Child processes alive | 64 | server 0-2 | -- |
+  | Handles in one process | 20,000 | server 814 | about 16 million |
+  | Threads in one process | 1,000 | server 102 | -- |
+  | Private bytes of a tree | test file 6 GB; a server child 16 GB | RH5 | the commit floor (`run_tests.FLOOR`) |
+  | Wall time | test file 600 s (moved from `FILE_TIMEOUT`); an orphan under the checkout 1 h | -- | -- |
+  | System-wide, recorded and warned, never acted on | TCP in the ephemeral range 8,000; UDP 4,000 | 423 / 64 | 16,384 |
+
+  RH5 replaces the "RH5" cells with the measured numbers and keeps or moves each value by the rule above, in this table
+  and in `CEILINGS` in one commit.
+- **What a ceiling stops, and only that.** Only a tree this process started: in testing a file's job (the file fails,
+  named, with the limit, value and ceiling); in production a child of the server (an index child, an ffmpeg) -- never the
+  server, never a CLI run by hand, never another program, which are recorded and warned; in development only a shell
+  or a sleep (`bash.exe`, `sh.exe`, `cmd.exe`, `powershell.exe`, `sleep.exe`) whose parent ended and whose command line
+  names the checkout, a worktree of it, or the project's Claude scratch folder, older than an hour. A python under the
+  checkout with no parent is recorded `orphan`, never ended: a repo-run server is started by the launcher, which exits,
+  and lives for days; so does a CLI index from a closed console. Any pid in the server registry
+  (`launcher.read_servers`) or in a `running` row of `job_runs` is never ended by the sweep, named so in its code.
+  A shell with a live session is recorded only. Throttling and refusing work are not built.
+- **A write in flight.** A server child over a ceiling is first asked to stop the way its own Cancel asks (the index
+  queue's `IndexQueue.cancel`, `tagpup/jobs/indexing.py`; a batch's `batches.cancel` / `stop_all`), and given 60 s; only
+  then `kill_tree`, the record saying `asked_to_stop_first`. An ffmpeg child has no cancel: it is `kill_tree`d at once,
+  its scratch output removed by `clip_convert`'s own failure path; a convert writes beside the clip and moves last. What
+  a kill leaves half-done is what a power cut leaves: the file journal settles it at the next start
+  (`tests/test_a_crash_part_way_is_settled_at_the_next_start.py`).
+- **Warnings** (`resource_health.warnings`, the one place): a kill, a `near`, an unexpected port or child, a TagPup pid
+  on the card with no turn, growth, a Tcpip exhaustion event (with TagPup's own share of the system's sockets at that
+  minute), a test run that left a process or a listening port. Each says what happened and when, which process, test
+  or job, the layer, and what to do. Collapsed by (kind, layer, subject): one item with its count, first and last time.
+  An event kind (kill, exhaustion, leak, unexpected) stays until dismissed; a state kind (near, growth, card with no
+  turn) resolves itself when the newest sample no longer shows it. Dismissed keys live in `dismissed.json` in the
+  resource folder, written by `POST /api/activity/resources/dismiss`.
+- **Where it shows.** Needs you on the Status page is the call-out, a group `resources` beside the jobs' kinds; the
+  batch strip on the library pages carries one line, "TagPup needs you: N resource warnings", linking to the Status page,
+  from a count the batches reply already returns. Nothing new beside them. The server's log gets one line a new warning.
+- **The route**: `GET /api/activity/resources?days=7` (the samples down-sampled to at most 2,000 points a series, the
+  events and kills whole, per layer and source) and `POST /api/activity/resources/dismiss`; under `/api/activity`, so
+  this PC only (`security.THIS_PC_ONLY`, the Status page's rule: the admin at this PC), recorded in
+  docs/SPEC_TAGPUP_GUI.md beside `/api/activity/server`.
+- **The measurement never sits beside another run.** RH5 measures a `--fast` run by that run's own record: the runner
+  takes `RUN_LOCK`, so the run measured is the only test run on the PC. The idle hour is
+  `tools/watch_resources.py --seconds 3600 --server` against the installed server, read-only, starting nothing; each
+  sample says whether `RUN_LOCK` was held, and RH5 counts only the samples when it was not.
+
+## How it fails, and what each part does about it
+
+- **The watcher itself leaks or hangs**: one thread, one sample at a time; a sample that runs past its interval skips
+  the next and records `late`; each tool run has a 20 s deadline and is ended by `kill_tree`; the watcher's own children
+  are in its `started_here()` and its own counts are in each record, so a watcher that grows warns about itself.
+- **A sample on a busy box**: `netstat` over 16,000 rows is still one run; a sample that fails records `kind: "sample"`
+  with `"said"` the failure and no counts -- never a zero that reads as "none".
+- **Two servers / a hand-over mid-sample**: each server writes its own file and judges only its own tree; the old one's
+  listeners on the same ports are another tree. The watcher is a `runtime.Background` task whose `busy()` is always
+  false (a sampler, like the grids built ahead, contract row 91) and whose `stop()` returns within the drain's deadline
+  after writing one `end`; it is listed in `tests/test_background_work_is_waited_for.py` with that reason.
+- **Interrupted part-way**: a line is written whole or not at all (one `write` of the line, opened for append); a
+  reader skips a torn last line.
+- **A test home**: `own_home_environment` moves `TAGPUP_RESOURCES`; `tests/test_tests_have_homes_of_their_own.py`
+  covers it, so no test writes into the owner's records.
+- **Rapid clicks / two tabs on Dismiss**: dismiss is idempotent by key; `dismissed.json` written whole (`launcher`'s
+  json-written-whole helper).
+- **GitHub's nightly**: no Status page there; the runner's report ends with its resource lines, read from the run's log.
+- **A Claude session's stray loop**: the orphan sweep records it; a ceiling stops it after an hour if orphaned and a
+  shell or a sleep. A repo-run server or a CLI run with no parent is recorded, never stopped.
+
+## Decision lines
+
+Decision for RH1, RH2, RH3, RH4: owner, 2026-12-20: "when running, you need to be checking things like ports used, udp,
+tcp, anything, gpu resources, etc to ensure that during development, testing and production that they are managed and
+in a healthy state"; and, relayed the same day, "Record and report first ... every layer writes down what it used".
+Decision for RH5: owner, 2026-12-20, relayed: "the starting values, with a note that they sit far above the measured
+normal (from unit 0's measurement) and far below Windows' limits"; "Unit 0, the measurement, can be the first unit of the
+stage if it has to run before the limits are set".
+Decision for RH6: owner, 2026-12-20, relayed: "each layer also gets a hard ceiling ... it is stopped through
+tagpup.core.processes.kill_tree, with a record naming what tripped and why".
+Decision for RH7: owner, 2026-12-20, relayed: "A resource warning must reach the owner without them opening the Resources
+tab and reading a graph ... Use the Status page's existing call-out path".
+Decision for RH8: owner, 2026-12-20, relayed: "The existing Status page ... gets a Resources tab. It graphs the collected
+data for the last 7 days ... Make it its own unit, after the recording units."
+
+Steady-state writer: nothing is written to a photo or a library. Each layer's own process writes its records as it
+runs (the server, the tier runner, the sweep); no command is run to keep them.
+One-offs: none. RH5's measurement is two runs of tools that stay (`tools/watch_resources.py`, `tools/run_tests.py`).
+
+## Cuts (each one merge within the budget, each leaving the trunk whole)
+
+1. **RH1, the looks and the records** (Integration; the card's function Views and AI): `processes.started_here` and
+   `counts`; `core/resources.py` (netstat, wevtutil, a tree's snapshot, `CEILINGS` with the starting values above,
+   `over`); `gpu.card_use`; `tagpup/resource_records.py`; `TAGPUP_RESOURCES` in `own_home_environment`. Nothing calls
+   them yet but their tests. ~700 lines.
+2. **RH2, the test layer records** (after RH1): the tier runner writes its run's and each file's records, its report
+   ends with the run's peaks, a file that left a process or a listening port is recorded `leak` (not yet failed).
+   ~400 lines.
+3. **RH3, the development layer** (after RH1): `resources.orphans` (the sweep, records only) and
+   `tools/watch_resources.py` (`--seconds N [--server] [--out]`, `--sweep`). ~450 lines.
+4. **RH4, the production layer** (after RH1, RH3): `tagpup/jobs/resource_watch.py` on the server's background tasks:
+   the events, the 60 s net, the baseline, the unexpected, growth, the Tcpip events, related processes, the 15 min
+   sweep when the home is a checkout; layer `dev` when the server runs from a checkout. It does not touch
+   `services/activity.py` (RH7's), so RH4 and RH7 run side by side. ~700 lines.
+5. **RH5, the measurement** (after RH2, RH3): one idle hour of the installed server and one `--fast` run, by the tools
+   above; the plan's Live count gains a "Measured" block, the ceilings table and `CEILINGS` take the values. ~60 lines.
+6. **RH6, the ceilings act** (after RH4, RH5): `over()` called by the runner (the file fails and is named; its
+   `FILE_TIMEOUT` read from `CEILINGS`), by the server's watcher (ask to stop, 60 s, `kill_tree`), by the sweep (orphan
+   shells only); `kill` records; a scenario where a launcher-started server pid under the checkout, its parent gone,
+   survives the sweep. ~600 lines.
+7. **RH7, the warnings** (after RH1): `services/resource_health.py`, the `resources` group in `needs_you`, needs.js
+   drawing it, the dismiss route, the batch strip's line. ~600 lines.
+8. **RH8, the Resources tab** (after RH4, RH7): `GET /api/activity/resources`, `web/activity/resources.js` (SVG lines:
+   sockets by state with UDP and TIME_WAIT, ports listened on, children, handles, card memory; marks for kills,
+   unexpected ports and Tcpip events; a layer filter), the spec row. ~700 lines.
+
+Proposed to the main session (a hook and CLAUDE.md are not a worker's): a PreToolUse hook refusing a Bash `until` or
+`while` loop with `sleep` and no `timeout` or deadline (the dead session's four loops); a SessionStart hook running
+`tools/watch_resources.py --sweep`; and, after RH3, CLAUDE.md's "Watch an OS-level symptom" line naming
+`tools/watch_resources.py`, with `tools/watch_processes.ps1` deleted once it also logs spawns.
