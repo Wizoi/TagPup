@@ -154,7 +154,7 @@ def graphs(days=DAYS, where=None):
     try:
         read = records.read(where, days, records.READ_AT_MOST)
         dismissed = _dismissed(where)
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError) as e:
         answer["failed"] = "TagPup could not read its resource records: %s" % e
         return answer
     oldest = now - days * 86400
