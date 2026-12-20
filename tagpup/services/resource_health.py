@@ -143,10 +143,9 @@ def _dismissed(where):
 
 def _time(record):
     try:
-        moment = datetime.datetime.fromisoformat(record["t"])
+        return datetime.datetime.fromisoformat(record["t"])   # Writer.write's, with its offset
     except (KeyError, TypeError, ValueError):
         return None
-    return moment if moment.tzinfo else None
 
 
 def _whole(record):
