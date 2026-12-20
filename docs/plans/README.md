@@ -66,6 +66,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [faces-strip-follows-the-reply.md](faces-strip-follows-the-reply.md) | built | nothing |
 | [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) | superseded by logins-roles-and-public-access.md (2026-12-11) | nothing |
 | [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
+| [tailnet-admin.md](tailnet-admin.md) | approved 2026-12-20 (owner's decision), built after the resource-health stage | TA1 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
 | [installer-hand-over-never-hangs.md](installer-hand-over-never-hangs.md) | built | nothing |
