@@ -13,7 +13,7 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   naming a TagPup folder: a CLI index run by hand, another server at a hand-over), each said once, `unexpected` or
   `related`;
 - `gpu`, each turn on the card taken or given (this process's through tagpup.ml.gpu.listen, a child's by its holder
-  record), and the card's three unexpected states (resources.CARD_*), judged by the work under way, not by the turn
+  record), and the card's two unexpected states (resources.CARD_*), judged by the work under way, not by the turn
   (the owner's rule, 2026-12-20): `unexpected` true, `why` which;
 - `sample`, a whole look after a run of work ended, and every SAMPLE_SECONDS as the net; one that runs past its
   interval skips the next and the following one says `late`;
@@ -30,7 +30,7 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   is what a power cut leaves: the file journal settles it at the next start;
 - `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
 
-A state (`growth`, the card's three) is written at every look that shows it, after that look's `sample`: the one reader,
+A state (`growth`, the card's two) is written at every look that shows it, after that look's `sample`: the one reader,
 tagpup.services.resource_health, resolves it at the first look of this writer without it (its `end` too).
 
 Every record carries the watcher's own counts (`watcher`), so a watcher that grows is seen in its own records. A
@@ -440,10 +440,10 @@ class Watch:
         owner's rule, 2026-12-20), the turn one of its reasons: a TagPup process of `tree` or `related` on the card with
         no work under way, two looks running (a finished index child that has not exited, a model loaded outside
         tagpup.ml, #750, the server's context kept after its idle release); this process's memory kept on the card with
-        no work under way for resources.CARD_RESERVED_SECONDS; the card's total over its baseline by
-        resources.CARD_OVER_MB for resources.CARD_OVER_SECONDS while no TagPup work is under way. Each a `gpu` record,
+        no work under way for resources.CARD_RESERVED_SECONDS. The card's total is not judged: the owner's own GPU work
+        is no state of TagPup's (#5486). Each a `gpu` record,
         `unexpected` true and `why` which, written at every look that shows it. A look that cannot judge a state
-        (nvidia-smi missing, failing or past its deadline: `on_card` and `used_mb` None) writes the last look's
+        (nvidia-smi missing, failing or past its deadline: `on_card` None) writes the last look's
         judgment of it again, `kept` true: the reader ends a state's spell at a look without it, and a dismissal with
         it, and a look that saw nothing is not a look that saw the state gone."""
         state = self._state
@@ -504,25 +504,6 @@ class Watch:
                               reserved, round(now - state.reserved_since)))
             else:
                 state.reserved_since = None
-            if holds or holder is not None or self._state.work_before:
-                state.over_since = None   # TagPup's work is under way: the card's total is its
-                return
-            used = card.get("used_mb")
-            if used is None:
-                kept("over baseline")
-                return
-            state.baseline = used if state.baseline is None else min(state.baseline, used)
-            over = used > state.baseline + resources.CARD_OVER_MB
-            found = runners() if over else {}
-            if not over or found is None or found:   # or another TagPup process's run under way, or not known
-                state.over_since = None
-                return
-            state.over_since = now if state.over_since is None else state.over_since
-            if now - state.over_since >= resources.CARD_OVER_SECONDS:
-                shows("over baseline", None, used_mb=used, baseline_mb=state.baseline,
-                      said="The graphics card holds %d MB, %d over its %d MB with no TagPup work under way, for %d "
-                           "min." % (used, used - state.baseline, state.baseline,
-                                     round((now - state.over_since) / 60)))
         finally:
             state.card_said = said_now
 
@@ -727,7 +708,6 @@ class _State:
         self.suspects = set()        # TagPup pids on the card with no work under way, at the last look
         self.last_work = []          # the kinds of the server's work last under way, for the card's warning
         self.reserved_since = None
-        self.baseline, self.over_since = None, None
         self.card_said = {}          # {(why, pid): fields} of the card's states the last look showed
         self.growth_said = {}        # {figure: fields} of the growth the last look showed
         self.blind = {}              # {state: n} the looks in a row that could not judge it and kept it

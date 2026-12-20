@@ -11,8 +11,8 @@ those kinds are the tree's own children and turns, kept for the graphs).
   unexpected port's `port`, a child's `child.what`, a Tcpip event's `event`), so a kill repeating every minute is one
   warning, its count rising.
 - **An event** (a kill, a leak, a Tcpip exhaustion, an unexpected port or child) stays until dismissed. **A state** (near
-  a ceiling, growth, the card's three: a TagPup process on it with no work under way, memory the server keeps on it,
-  its total over the baseline; each its `why`, with a next step of its own) is written by its writer at every look that
+  a ceiling, growth, the card's two: a TagPup process on it with no work under way, memory the server keeps on it;
+  each its `why`, with a next step of its own) is written by its writer at every look that
   shows it, and resolves when the newest look of that writer -- its `sample`, or its tree's `end` -- came without it.
 - **Dismissed** (dismiss(key)): the time of the warning's newest record is kept in DISMISSED, in the records' folder,
   written whole. A record after it shows the warning again, counted from there; for a state, a new spell after it
@@ -49,6 +49,9 @@ DISMISSED = "dismissed.json"
 EVENT, STATE = "event", "state"
 
 #: What the owner does about each of the card's states (tagpup.jobs.resource_watch writes `why`; the plan's "The card").
+UNKNOWN_STEP = ("The graphics card shows a state this version of TagPup does not name. Restart TagPup when "
+                "nothing runs, and report it if it happens again.")
+
 CARD_STEPS = {
     "no work": "A TagPup process is on the graphics card while no TagPup work is under way: an index child that "
                "finished and has not exited, a model loaded outside TagPup's own (#750), or the server keeping its "
@@ -58,9 +61,6 @@ CARD_STEPS = {
                        "way. Restart TagPup when nothing runs, and report it if it happens again.",
     "reserved": "This server keeps memory on the graphics card after its work ended: its idle release did not "
                 "give it back. Restart TagPup when nothing runs, and report it if it happens again.",
-    "over baseline": "Another program holds the graphics card: no TagPup process is on it, and nothing of "
-                     "TagPup's is to restart. Task Manager's GPU column names it; if it is an indexer TagPup "
-                     "did not start, report it.",
 }
 
 #: A `near`'s next step, by what its tree is to the server (its `stops`, whether TagPup stops that tree at its ceiling:
@@ -383,7 +383,7 @@ def _warning(key, group, stays, listed):
     step = WARNED[group["kind"]][2]
     return {"key": key, "kind": group["kind"], "layer": group["layer"], "layer_said": LAYER_SAID[group["layer"]],
             "subject": group["subject"], "stays": stays, "sentence": sentence,
-            "next_step": step if isinstance(step, str) else step[_step_of(newest)], "count": len(listed),
+            "next_step": step if isinstance(step, str) else step.get(_step_of(newest), UNKNOWN_STEP), "count": len(listed),
             "since": _said(listed[-1][0]),
             "last": _said(listed[0][0]), "through": listed[0][0]}
 
