@@ -124,11 +124,14 @@ function lineOf(source, account) {
     return 'Waiting to bring in.';
 }
 
-/** One Microsoft connection's card. */
-function accountCard(g, account) {
+/** One Microsoft connection's card; its name carries its folder when another of `mine` is the same account, so the
+ * two cards of one account connected for two folders are told apart by name. */
+function accountCard(g, account, mine) {
     const added = (g.added || []).filter(each => each.source === 'onedrive' && each.account_id === account.id);
     const source = added.find(each => !each.past);
-    const name = `OneDrive: ${accountSaid(account)}`;
+    const twice = mine.some(other => other.id !== account.id && other.service_account_id === account.service_account_id);
+    const folder = account.folder === null ? 'folder to choose' : folderSaid(account);
+    const name = `OneDrive: ${accountSaid(account)}${twice ? ` (${folder})` : ''}`;
     const body = [];
     let line = account.folder === null ? 'Choose its folder' : folderSaid(account);
     if (account.status === 'needs_sign_in') {
@@ -163,7 +166,7 @@ export function driveCards(g) {
     if (!mine) return [sourceCard('onedrive', 'onedrive', 'OneDrive', '', unknown)];
     const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
     const more = buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]);
-    const cards = [...mine.map(account => accountCard(g, account)), ...goneSources(g, 'onedrive', mine).map(goneCard)];
+    const cards = [...mine.map(account => accountCard(g, account, mine)), ...goneSources(g, 'onedrive', mine).map(goneCard)];
     if (!mine.length) {
         cards.push(sourceCard('onedrive', 'onedrive', 'OneDrive', 'No account connected', [buildElement('p', {},
             ['No Microsoft account is connected. Connect one here, or in ', toSettings(), '.'])]));
