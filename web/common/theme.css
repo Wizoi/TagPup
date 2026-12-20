@@ -51,6 +51,8 @@
        a sheet: the phone's Edit sheet has none, so the photo stays visible above it. */
     --scrim: rgba(0, 0, 0, 0.6);
     --on-scrim: #FFFFFF;
+    /* Under a company's own mark (Google's "G" on the sign-in button): white in both sets, as its colours need. */
+    --mark-chip: #FFFFFF;
     /* Under the grid and a photo shown large: a ground a photo is neither swallowed by nor glaring on. */
     --photo-canvas: #0C0C0C;
 

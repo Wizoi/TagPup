@@ -182,6 +182,21 @@
     background: var(--bg-tertiary);
 }
 
+/* A provider's button: its mark left of the label; Google's "G" sits on a white chip, so its colours read in the dark set. */
+.signin-provider {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+}
+
+.signin-provider-mark {
+    box-sizing: content-box;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--mark-chip);
+}
+
 .door-or {
     display: flex;
     align-items: center;

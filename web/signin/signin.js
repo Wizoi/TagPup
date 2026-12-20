@@ -124,7 +124,19 @@ export async function showProviders(search, place, said, keep, invite = '') {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'signin-provider';
-        button.textContent = provider.label;
+        if (provider.name === 'google') {
+            // Google's own "G", decorative, on a white chip so its colours read in the dark theme too.
+            const mark = document.createElement('img');
+            mark.className = 'signin-provider-mark';
+            mark.src = new URL('../common/icons/google-g.svg', import.meta.url).href;   // a page file, not an /api/ path
+            mark.alt = '';
+            mark.setAttribute('aria-hidden', 'true');
+            mark.width = 18;
+            mark.height = 18;
+            button.append(mark, provider.label);
+        } else {
+            button.textContent = provider.label;
+        }
         button.addEventListener('click', () => {
             if (button.disabled) return;
             button.disabled = true;

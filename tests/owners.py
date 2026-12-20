@@ -772,7 +772,7 @@ _SCENARIO_FILES = {
     "I31": "test_the_admin_sees_what_family_look_at scenario-the-usage-view",
     "I27": "test_signing_in_with_a_passkey",
     "I28": "test_managing_your_own_account scenario-my-account",
-    "I29": "test_signing_in_with_google",
+    "I29": "test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser",
     "I32": "test_this_pc_acts_as_its_owner",
     "I33": "test_a_person_keeps_collections",
     "I34": "test_a_stranger_opens_a_public_link",
@@ -1222,7 +1222,7 @@ _SIZES = {
         "test_a_fetch_names_who_holds_what_it_skipped test_a_onedrive_source_is_an_account_and_a_folder "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "
