@@ -16,7 +16,8 @@ holds it; the host is the first of TAGPUP_REMOTE_HOSTS. With none named, the lin
 "Continue with Google" is set here, from this PC or by the admin signed in at the private door (DECISIONS
 2026-12-20): the client id and secret the owner pasted, kept by tagpup.web.identity.oidc in a file of their own beside
 the accounts file, the secret never answered back. Which Google sign-ins are taken is a way in, so at the remote door
-it is set or removed only in the RECENT_SIGN_IN after a sign-in (accounts.signed_in_lately), as an email is. The
+it is set or removed only in the RECENT_SIGN_IN after a sign-in, asked by the one writer (oauth_clients.save, remove),
+as an email is. The
 admin sets the email a person's Google account is matched by (`/api/accounts/email`), at either door.
 """
 import logging
@@ -40,10 +41,6 @@ EVENTS_SHOWN = 200
 NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only the link's path: put the address family "
                   "reach TagPup by in front of it.")
 NAME_A_PERSON = "Say which person: {\"person_id\": number}."
-#: Why the admin's session opened more than accounts.RECENT_SIGN_IN ago does not set or remove the Google client at the
-#: remote door: it decides which Google sign-ins are taken, a way in, as an email is (accounts.SIGN_IN_TO_SET_AN_EMAIL).
-SIGN_IN_TO_SET_GOOGLE = ("To set sign-in with Google, sign out and sign in again first: it is set only in the 10 "
-                         "minutes after a sign-in.")
 
 
 def _body():
@@ -225,15 +222,6 @@ def _providers_folder():
     return os.path.dirname(auth.accounts_file())
 
 
-def _not_lately():
-    """The 400 that refuses a provider's write by a session at the remote door opened more than RECENT_SIGN_IN ago, or
-    None: this PC is not asked, as for an email."""
-    asker = auth.person()
-    if asker is not None and not accounts.signed_in_lately(asker):
-        return responses.error(400, SIGN_IN_TO_SET_GOOGLE)
-    return None
-
-
 def _providers_reply(changed=None):
     """Each provider set on this PC ({name: {"client_id", "secret_set"}}, never the secret), and the addresses to give
     the provider's client as its redirect addresses, one a remote door's name."""
@@ -258,14 +246,11 @@ def sign_in_providers():
 def save_sign_in_provider():
     """{"provider": "google", "client_id", "client_secret"}: set, trimmed; a secret left empty keeps the one set. The
     reply is _providers_reply's with `changed`, which says only whether a secret is set. At the remote door, refused
-    SIGN_IN_TO_SET_GOOGLE to a session opened more than RECENT_SIGN_IN ago."""
-    refused = _not_lately()
-    if refused is not None:
-        return refused
+    oauth_clients.SIGN_IN_TO_SET_GOOGLE to a session opened more than RECENT_SIGN_IN ago."""
     body = _body()
     try:
         changed, why = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
-                                 body.get("client_secret"))
+                                 body.get("client_secret"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
     if why:
@@ -277,13 +262,12 @@ def save_sign_in_provider():
 def remove_sign_in_provider():
     """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set.
     Refused at the remote door as the save is."""
-    refused = _not_lately()
-    if refused is not None:
-        return refused
     try:
-        changed = oidc.remove(_providers_folder(), _body().get("provider"))
+        changed, why = oidc.remove(_providers_folder(), _body().get("provider"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
+    if why:
+        return responses.error(400, why)
     return _providers_reply(changed)
 
 

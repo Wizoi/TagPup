@@ -25,13 +25,15 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import oauth_clients  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
 from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
-from tagpup.web import accounts_routes, auth, security  # noqa: E402
+from tagpup.web import auth, security  # noqa: E402
+from tagpup.web.identity import oidc  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config  # noqa: E402
@@ -911,29 +913,48 @@ class TheAdminAtThePrivateDoor(RemoteDoor):
                 self.assertEqual(403, self.get(private, path).status_code)
 
     def test_the_google_client_is_set_only_in_the_ten_minutes_after_a_sign_in_and_this_pc_is_not_asked(self):
-        """Which Google sign-ins are taken is a way in: a session left open on a shared device must not change it."""
+        """Which Google sign-ins are taken is a way in: a session left open on a shared device must not change it, by
+        the Users view's providers or by Settings' Connected accounts, which keep the same client (one writer,
+        oauth_clients.save and remove, asks it). Microsoft's client is no way in and is not asked."""
         start = datetime.datetime.now(datetime.timezone.utc)
         at = lambda minutes: mock.patch.object(accounts, "_now", lambda: start + datetime.timedelta(minutes=minutes))
         admin = self.app().test_client()
         with at(0):
             self.assertEqual(200, admin.post("/api/signin", base_url=REMOTE, headers=SIGNED,
                                              json={"login": "warden", "password": PASSWORD}).status_code)
-        google = {"provider": "google", "client_id": "family.apps.example", "client_secret": "a-pasted-secret"}
+        client = {"client_id": "family.apps.example", "client_secret": "a-pasted-secret"}
+        google = dict(client, provider="google")
+        writes = (("/api/accounts/sign-in-providers/remove", {"provider": "google"}),
+                  ("/api/accounts/sign-in-providers", google),
+                  ("/api/connected/clients/remove", {"service": "google"}),
+                  ("/api/connected/clients", dict(client, service="google")))
+        here = self.app(security.LOCAL_DOOR).test_client()
+        self.assertEqual(1, here.post("/api/connected/clients", json=dict(client, service="google"))
+                         .get_json()["changed"], "set on this PC first, so a late remove would change something")
         with at(20):
-            for path, body in (("/api/accounts/sign-in-providers", google),
-                               ("/api/accounts/sign-in-providers/remove", {"provider": "google"})):
+            for path, body in writes:
                 with self.subTest(path=path):
                     late = admin.post(path, base_url=REMOTE, headers=SIGNED, json=body)
-                    self.assertEqual((400, accounts_routes.SIGN_IN_TO_SET_GOOGLE),
+                    self.assertEqual((400, oauth_clients.SIGN_IN_TO_SET_GOOGLE),
                                      (late.status_code, late.get_json()["error"]))
-            self.assertEqual({}, self.get(admin, "/api/accounts/sign-in-providers").get_json()["providers"],
-                             "nothing was set; reading them asks no recent sign-in")
+            self.assertEqual({"google": {"client_id": "family.apps.example", "secret_set": True}},
+                             self.get(admin, "/api/accounts/sign-in-providers").get_json()["providers"],
+                             "nothing was changed; reading them asks no recent sign-in")
+            microsoft = admin.post("/api/connected/clients", base_url=REMOTE, headers=SIGNED,
+                                   json={"service": "microsoft", "client_id": "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b",
+                                         "client_secret": "a-pasted-secret"})
+            self.assertEqual((200, 1), (microsoft.status_code, microsoft.get_json()["changed"]))
         with at(9):
-            made = admin.post("/api/accounts/sign-in-providers", base_url=REMOTE, headers=SIGNED, json=google)
-        self.assertEqual((200, 1), (made.status_code, made.get_json()["changed"]))
-        here = self.app(security.LOCAL_DOOR).test_client()
-        self.assertEqual(1, here.post("/api/accounts/sign-in-providers/remove", json={"provider": "google"})
+            for path, body in writes:
+                with self.subTest(path=path, at=9):
+                    made = admin.post(path, base_url=REMOTE, headers=SIGNED, json=body)
+                    self.assertEqual((200, 1), (made.status_code, made.get_json()["changed"]))
+        self.assertEqual(1, here.post("/api/connected/clients/remove", json={"service": "google"})
                          .get_json()["changed"])
+        self.assertEqual(1, here.post("/api/accounts/sign-in-providers", json=google).get_json()["changed"])
+
+    def test_the_clients_that_are_a_way_in_are_the_sign_in_providers(self):
+        self.assertEqual(set(oidc.ISSUERS), set(oauth_clients.SIGNS_IN))
 
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
