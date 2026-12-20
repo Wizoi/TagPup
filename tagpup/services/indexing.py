@@ -261,6 +261,8 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, env=env, bufsize=1, cwd=code_folder,
         )
+        if hasattr(report, "child"):   # what a stop past a resource ceiling asks by (IndexQueue.ask_to_stop)
+            report.child = proc.pid
         furthest = [0]
 
         def one_bar(fact, percent):
@@ -311,6 +313,8 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
     finally:
         if hasattr(report, "stop_file"):
             report.stop_file = None
+        if hasattr(report, "child"):
+            report.child = None
         for made in (stop_file, folders_file):
             try:
                 os.remove(made)

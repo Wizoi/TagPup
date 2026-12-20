@@ -10,20 +10,66 @@ can be killed, never another program's. It still reports those."
 Each layer calls resources.over() alone, with this PC's ceilings.json read at that check, and acts only on its own
 trees. The ceilings here are lowered in that file, as the owner would tweak one, and the processes are real.
 """
+import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(WORKSPACE_DIR, "tools"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tagpup.core import processes  # noqa: E402
+import own_home  # noqa: E402
+from waiting import wait_until  # noqa: E402
+
+from tagpup import launcher, resource_records  # noqa: E402
+from tagpup.core import processes, resources  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
+from tagpup.jobs import indexing as indexing_jobs, resource_watch  # noqa: E402
+from tagpup.ml import gpu  # noqa: E402
+from tests.test_a_dead_sessions_orphans_are_swept import LAUNCHER, ROOT, SERVER  # noqa: E402
 from tests.test_a_test_run_takes_its_turn_and_leaves_nothing import TOOLS, AFictionalCheckout  # noqa: E402
 from tests.test_a_test_run_writes_down_what_it_used import RUN_QUICKLY, records_in  # noqa: E402
+
+#: A process that holds ten listening sockets until it is ended, never reading a stop file: an indexer in its
+#: embeddings phase, which reads its stop file only at its wait for the card and between its bake's chunks.
+HOLDS_TEN = """
+import socket, sys, time
+held = []
+for _ in range(10):
+    one = socket.socket()
+    one.bind(("127.0.0.1", 0))
+    one.listen()
+    held.append(one)
+print("ready", flush=True)
+time.sleep(120)
+"""
+
+
+def holding_ten(**how):
+    """A real child of this process (the server, in these tests) holding ten sockets, once it holds them."""
+    child = processes.start([sys.executable, "-c", HOLDS_TEN], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, **how)
+    assert child.stdout.readline().strip() == b"ready"
+    return child
+
+
+def owner_lowers(changed):
+    """This PC's ceilings.json, in the test home's records' folder, as the owner would tweak a ceiling."""
+    where = resource_records.folder()
+    os.makedirs(where, exist_ok=True)
+    with open(os.path.join(where, resources.CEILINGS_FILE), "w", encoding="utf-8") as handle:
+        json.dump(changed, handle)
+
+
+def written(kind):
+    """The records of `kind` in the test home's records' folder, oldest first."""
+    return [r for r in reversed(resource_records.read()["records"]) if r["kind"] == kind]
 
 #: A test file that opens twenty listening sockets and holds them: a rogue eating the machine's ports.
 EATS_PORTS = """
@@ -89,6 +135,180 @@ class ATestFileEatsTheMachinesPorts(unittest.TestCase):
         self.assertIn(kill["tree"]["pid"], kill["ended"])
         self.assertTrue(any(line.startswith("  stopped: tests.test_fictional_eats_ports: past a ceiling")
                             for line in output.splitlines()), output)
+
+
+
+@unittest.skipUnless(os.name == "nt", "the server's tree is read from Windows' process table")
+class AServersChildGoesPastACeiling(unittest.TestCase):
+    """This test process is the server: its watch (tagpup.jobs.resource_watch) over its own real children, with the
+    owner's tcp_held lowered to 5 for the production layer. The card is stood in for (no TagPup work on it)."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="ceilings_")
+        self.addCleanup(own_home.end_processes, self.home.root)
+        owner_lowers({"tcp_held": {"prod": 5}})
+
+    def watch(self, ask_to_stop):
+        watch = resource_watch.Watch(
+            resource_records.Writer(resources.PROD, "8090"), ports=[], work=list, ask_to_stop=ask_to_stop,
+            card_use=lambda: {"used_mb": None, "total_mb": None, "on_card": None, "reserved_mb": None,
+                              "holds_turn": False, "holder": None, "said": "No card in this test."},
+            card_holder=lambda: None, card_turns=gpu.listen, tick_seconds=0.05, sample_seconds=0.3, ask_seconds=1.5)
+        self.addCleanup(watch.stop, 5)
+        return watch
+
+    def ended(self, child):
+        self.addCleanup(lambda: child.poll() is None and processes.kill_tree(child.pid))
+        return child
+
+    def test_an_index_child_is_asked_to_stop_as_cancel_asks_and_ended_when_it_runs_on(self):
+        """The index queue's run is a real child holding ten sockets that never reads its stop file. The watch asks
+        its queue (IndexQueue.ask_to_stop: the stop file Cancel writes, the run's status saying so), gives it its
+        time, then ends it with its tree; the `kill` says it was asked first. The queue's run ends, and the queue
+        takes work again."""
+        queue = indexing_jobs.IndexQueue()
+        folder = os.path.join(self.home.root, "shoot")
+        os.makedirs(folder)
+        stop_file = os.path.join(self.home.root, "tagpup-stop-index")
+        children, statuses = [], []
+
+        def index(_folder, report):   # what tagpup.services.indexing.run does with its indexer's process
+            report.stop_file = stop_file
+            child = holding_ten()
+            report.child = child.pid
+            children.append(self.ended(child))
+            child.wait(timeout=60)
+            statuses.append(report.status.get("message"))
+            return Result()
+
+        queue.start([folder], index)
+        wait_until(lambda: children, what="the indexer's start")
+        child = children[0]
+        asked = []
+
+        def ask_to_stop(pid):
+            asked.append((pid, time.monotonic()))
+            return queue.ask_to_stop(pid)
+
+        began = time.monotonic()
+        self.watch(ask_to_stop).start()
+        kill = wait_until(lambda: written(resource_records.KILL), timeout=30, what="the index child's kill")[0]
+        self.assertEqual([child.pid], [pid for pid, _at in asked], "asked once, by its own pid")
+        self.assertTrue(os.path.exists(stop_file), "told the way Cancel tells: its stop file")
+        self.assertEqual((child.pid, "python", "tcp_held", 5, "file", True),
+                         (kill["tree"]["pid"], kill["tree"]["what"], kill["limit"], kill["ceiling"], kill["from"],
+                          kill["asked_to_stop_first"]))
+        self.assertGreaterEqual(kill["value"], 10)
+        self.assertIn(child.pid, kill["ended"])
+        self.assertIn("a child of the server, went past a ceiling: tcp_held %d, past its ceiling of 5 (this PC's "
+                      "ceilings.json). Asked to stop the way its own Cancel asks, it still ran 1 s on" % kill["value"],
+                      kill["said"])
+        self.assertGreaterEqual(time.monotonic() - asked[0][1], 1.4, "given its time before it was ended")
+        self.assertLess(time.monotonic() - began, 30)
+        child.wait(timeout=30)
+        wait_until(lambda: statuses, what="the queue's run to end")
+        self.assertEqual(["Stopping: the indexer went past a resource ceiling..."], statuses)
+        self.assertIsNone(processes.started(child.pid))
+
+    def test_an_ffmpeg_is_ended_at_once_and_the_server_and_another_server_are_only_recorded(self):
+        """A child no queue knows (an ffmpeg has no Cancel) is ended at once. The server itself past the same ceiling,
+        and a server the launcher started to outlive it, are `near` records saying they are past it, never ended."""
+        ffmpeg = self.ended(holding_ten(what="ffmpeg"))
+        other_server = self.ended(holding_ten(own_group=True))
+        own = [socket.socket() for _ in range(10)]   # the server's own sockets, past the same ceiling
+        for one in own:
+            one.bind(("127.0.0.1", 0))
+            one.listen()
+            self.addCleanup(one.close)
+        self.watch(lambda pid: False).start()
+        kill = wait_until(lambda: written(resource_records.KILL), timeout=30, what="the ffmpeg's kill")[0]
+        self.assertEqual((ffmpeg.pid, "ffmpeg", False), (kill["tree"]["pid"], kill["tree"]["what"],
+                                                         kill["asked_to_stop_first"]))
+        self.assertIn(". It has no Cancel: ended at once with its tree", kill["said"])
+        ffmpeg.wait(timeout=30)
+        near = wait_until(lambda: {r["tree"]["pid"]: r for r in written(resource_records.NEAR) if r["past"]},
+                          what="the server's own near")
+        wait_until(lambda: other_server.pid in {r["tree"]["pid"] for r in written(resource_records.NEAR)},
+                   what="the other server's near")
+        near = {r["tree"]["pid"]: r for r in written(resource_records.NEAR) if r["past"]}
+        self.assertIn("TagPup never stops the server itself", near[os.getpid()]["said"])
+        self.assertIn("a server the launcher started", near[other_server.pid]["said"])
+        time.sleep(1)
+        self.assertEqual([ffmpeg.pid], [r["tree"]["pid"] for r in written(resource_records.KILL)], "one kill only")
+        self.assertIsNone(other_server.poll(), "another server is never ended")
+
+    def test_a_pid_given_to_another_process_since_the_judgment_is_never_ended(self):
+        """Windows reuses an id soon: the child judged has ended, and its id is now a process of someone else's."""
+        with mock.patch.object(processes, "kill_tree") as kill_tree:
+            self.assertIsNone(resource_watch.end_tree({"pid": os.getpid(), "started": 1}))
+        kill_tree.assert_not_called()
+
+
+@unittest.skipUnless(os.name == "nt", "the sweep reads Windows' process table")
+class ADeadSessionsLoopAndALaunchedServerAreSwept(unittest.TestCase):
+    """A launcher starts a repo-run server and a shell loop under the checkout, each to outlive it, and exits: both are
+    orphans. The owner lowered the development layer's hour to a second."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="ceilings_sweep_")
+        self.addCleanup(own_home.end_processes, self.home.root)
+        self.checkout = os.path.join(self.home.root, "checkout")
+        os.makedirs(self.checkout)
+        with open(os.path.join(self.checkout, "serve.py"), "w", encoding="utf-8") as handle:
+            handle.write(SERVER % ROOT)
+        launch = os.path.join(self.home.root, "launch.py")
+        with open(launch, "w", encoding="utf-8") as handle:
+            handle.write(LAUNCHER % ROOT)
+        ready = os.path.join(self.home.root, "ready.json")
+        processes.start([sys.executable, launch, self.checkout, ready]).wait(timeout=60)
+        with open(ready, encoding="utf-8") as handle:
+            self.started = json.load(handle)
+        self.addCleanup(lambda: [processes.kill_tree(pid) for pid in self.started.values()
+                                 if processes.started(pid) is not None])
+        wait_until(lambda: launcher.running(), what="the fake server's record in the registry")
+
+    def test_the_shell_past_its_hour_is_ended_and_the_server_whose_launcher_is_gone_survives(self):
+        """Kept by nothing -- not even the registry -- the server, a python, is recorded and left running; the shell
+        loop past its lowered hour is ended with its tree and a `kill` naming the limit."""
+        owner_lowers({"seconds": {"dev": 1}})
+        time.sleep(1.5)
+        found = resource_watch.sweep(self.checkout, {}, resource_records.Writer(resources.DEV, "sweep"))
+        self.assertIn(self.started["shell"], found["ended"], found)
+        self.assertNotIn(self.started["server"], found["ended"])
+        wait_until(lambda: processes.started(self.started["shell"]) is None, what="the shell ended")
+        self.assertIsNotNone(processes.started(self.started["server"]), "the repo-run server survives the sweep")
+        records = list(reversed(resource_records.read()["records"]))
+        kill, = [r for r in records if r["kind"] == resource_records.KILL]
+        self.assertEqual((self.started["shell"], "seconds", 1, "file", False),
+                         (kill["tree"]["pid"], kill["limit"], kill["ceiling"], kill["from"], kill["asked_to_stop_first"]))
+        self.assertIn("An orphan shell (cmd) under the checkout", kill["said"])
+        server, = [r for r in records if r["kind"] == resource_records.CHILD and r["tree"]["pid"] == self.started["server"]]
+        self.assertEqual(resources.OTHER, server["class"])
+
+    def test_at_the_default_hour_a_new_loop_is_recorded_and_left(self):
+        found = resource_watch.sweep(self.checkout, {}, resource_records.Writer(resources.DEV, "sweep"))
+        self.assertEqual([], found["ended"])
+        self.assertIsNotNone(processes.started(self.started["shell"]))
+
+
+class EveryCheckReadsThisPCsCeilings(unittest.TestCase):
+    def test_every_call_of_over_in_the_product_and_the_tools_passes_this_pcs_ceilings(self):
+        """A check that read only the defaults would ignore the owner's ceilings.json (the plan's RH6 guard)."""
+        found = []
+        for top in ("tagpup", "tools"):
+            for folder, _dirs, names in os.walk(os.path.join(WORKSPACE_DIR, top)):
+                for name in names:
+                    if name.endswith(".py"):
+                        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                            text = handle.read()
+                        for match in re.finditer(r"resources\.over\((?!\))", text):   # not "over()" in prose
+                            depth, end = 1, match.end()
+                            while depth:
+                                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                                end += 1
+                            found.append((name, "changed=" in text[match.end():end]))
+        self.assertGreaterEqual(len(found), 5, found)
+        self.assertEqual([], [name for name, passes in found if not passes])
 
 
 if __name__ == "__main__":

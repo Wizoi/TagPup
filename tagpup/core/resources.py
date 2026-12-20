@@ -282,11 +282,11 @@ def over(snapshot, layer, earlier=None, at=1.0, changed=None):
     return found
 
 
-def past_said(past):
+def past_said(past, word="past"):
     """What a tree past ceilings is told, the one sentence every layer's stop writes: `tcp_held 25, past its ceiling of
-    10 (this PC's ceilings.json)` for each of over()'s answer, joined."""
-    return "; ".join("%s %s, past its ceiling of %s (%s)" % (
-        one["limit"], "{:,}".format(round(one["value"])), "{:,}".format(round(one["ceiling"])),
+    10 (this PC's ceilings.json)` for each of over()'s answer, joined; `word` "half way to" for one at NEAR."""
+    return "; ".join("%s %s, %s its ceiling of %s (%s)" % (
+        one["limit"], "{:,}".format(round(one["value"])), word, "{:,}".format(round(one["ceiling"])),
         "this PC's ceilings.json" if one["from"] == "file" else "the default") for one in past)
 
 

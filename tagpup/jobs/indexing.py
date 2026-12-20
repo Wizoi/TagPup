@@ -56,6 +56,19 @@ STOPPED = "The index stopped before it ended; the server's log says why."
 #: (`seq`) and the queue says how many ended (`ended_count`, #4247).
 ENDED_KEPT = 10
 
+def _tell_to_stop(progress):
+    """Write the stop file of the run `progress` reports (tagpup.services.indexing.STOP_FILE): whether it was written."""
+    if not progress.stop_file:
+        return False
+    try:
+        with open(progress.stop_file, "w", encoding="utf-8") as handle:
+            handle.write("stop")
+    except OSError as e:
+        logger.warning("Could not tell the indexer to stop: %s", e)
+        return False
+    return True
+
+
 def _folders_of(job):
     """The folders a job indexes: one, or a batch's (IndexQueue.start's `together`)."""
     return job.get("folders") or [job["folder"]]
@@ -65,11 +78,12 @@ class _Progress:
     """What a run of the indexer reports through: `report(message, percent)` into its
     status, with when it last reported (`progressed`: a run that stopped moving is told from a long one), and
     `stop_file`, set by tagpup.services.indexing while its indexer runs: the
-    file that stops it while it waits for the graphics card."""
+    file that stops it while it waits for the graphics card; and `child`, its indexer's process id then."""
 
     def __init__(self, status):
         self.status = status
         self.stop_file = None
+        self.child = None
 
     def __call__(self, message=None, percent=None):
         if message is not None:
@@ -300,16 +314,22 @@ class IndexQueue:
             return []
         if not everything and not targets.intersection(paths.key(each) for each in folders):
             return []
-        if not gpu_turns.is_waiting(progress.status.get("message")) or not progress.stop_file:
-            return []
-        try:
-            with open(progress.stop_file, "w", encoding="utf-8") as handle:
-                handle.write("stop")
-        except OSError as e:
-            logger.warning("Could not tell the indexer to stop waiting: %s", e)
+        if not gpu_turns.is_waiting(progress.status.get("message")) or not _tell_to_stop(progress):
             return []
         progress.status["message"] = "Cancelling: the run was waiting for the graphics card..."
         return folders
+
+    def ask_to_stop(self, pid):
+        """Ask the run whose indexer is process `pid` to stop, the way Cancel asks a run waiting for the card: its stop
+        file, which the indexer reads at its wait for the card and between its bake's chunks. What the server's
+        resource watch asks of an index child past a ceiling before it ends it (tagpup.jobs.resource_watch). Whether
+        it was this queue's run, and was told."""
+        with self._lock:
+            progress = self._progress
+        if progress is None or progress.child != pid or not _tell_to_stop(progress):
+            return False
+        progress.status["message"] = "Stopping: the indexer went past a resource ceiling..."
+        return True
 
     def indexing(self, folder):
         """The job that indexes `folder` -- it, or a folder above it -- running or waiting:

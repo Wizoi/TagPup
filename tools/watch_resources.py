@@ -8,7 +8,8 @@ server with this.
         One look for the orphans of this checkout (tagpup.core.resources.orphans): each process whose parent ended and
         whose command line names the checkout, a worktree of it or the project's Claude scratch folder, classed a shell
         or other. Each is a `child` record of layer dev in the machine's resource folder (dev-sweep-<pid>), the sweep
-        one `sample`; a line printed for each. Records only: nothing is ended (RH6 adds the ceiling, for shells alone).
+        one `sample`; a line printed for each. It ends only an orphan shell older than its hour (the development
+        layer's `seconds` ceiling), a `kill` record for it; a python, a kept one or a loop bounded by timeout never.
 
     .venv/Scripts/python.exe tools/watch_resources.py --seconds 3600 --server --out idle.jsonl
         A sample every INTERVAL seconds for N seconds: the TagPup processes found by their command lines (the python
@@ -95,6 +96,9 @@ def sweep(checkout=ROOT, say=print):
         len(found["orphans"]), found["folders"], shells, len(named) - shells, len(kept_ones)))
     for orphan in found["orphans"]:
         say("  %(pid)8d  " % orphan["tree"] + orphan["said"])
+    if found["ended"]:
+        say("Ended orphan shell(s) past their hour, with their trees: %s." % ", ".join(
+            "pid %d" % pid for pid in found["ended"]))
     if said:
         say(said)
     say("Recorded in %s." % writer.path())
