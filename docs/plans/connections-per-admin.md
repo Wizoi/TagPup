@@ -24,6 +24,11 @@ Decision for C1: owner, 2026-12-20, approved C1 ("C1 per-admin rule"), with Q1 a
 
 Decision for C2: owner, 2026-12-20, approved C2 ("C2 accounts gear"), with Q2 answered "Select step only".
 
+Uncuttable for C2: owner, 2026-12-20, "Merge C2 whole (Recommended)": the dialog and its scenario tests are one change,
+and the Settings list's removal is deletion, so a cut leaves the first merge at 1,376 added anyway. C2 merges whole at
+1,428 added, 762 removed. This replaces the same day's "Cut into two merges" (C2a, the gear beside Settings' list,
+then C2b, the list removed): C2a, cut from C2's code, was stopped by the budget at its build; neither is merged.
+
 Steady-state writer: a connection made afterwards is written by `finish` with `owner_person_id` the ceremony's admin, as
 today; `owner_person_id` has no other writer (no UPDATE names it), so a check then a write never races a change of owner.
 One-offs: none. The live rows already name the acting admin.
@@ -59,7 +64,10 @@ page changes nothing at the providers: no one-way change there.
 | Unit | What | Domain | Lines (est.) | After |
 |---|---|---|---|---|
 | C1 | The owner rule in the service and every caller above; `gatherings.one`'s `connection` field; SPEC `/api/connected`, `/api/gather/one`; scenario test I58 | Integration | ~450 | - |
-| C2 | The gear and its Accounts dialog on the gathering page; the cards read `connection`; Settings' list removed; browser test | Views, Integration | ~800 added, ~350 removed | C1 |
+| C2 | The gear and its Accounts dialog on the gathering page; the cards read `connection`; Settings' list removed; browser test (I59) | Views, Integration | ~800 added, ~350 removed (built: 1,428 added, 762 removed) | C1 |
+
+C2 was built whole on `claude/connections-c2-gear` (reviewed, every `wrong` fixed) and is merged whole (Uncuttable for
+C2 above).
 
 **C1, the owner rule.** `store/connected_accounts.one(cursor, account_id, owner)` and `listed(cursor, owner)` carry the
 predicate; `connection()` and `listed()` take the asker (None asks nothing: `[]`, NotFound), and `begin`, `remove` and
