@@ -8,12 +8,15 @@ the other clean (its tests/own_home.py reaper, meant to outlive it, left as alwa
 fails and the card cannot be asked, as GitHub's runner has no nvidia-smi: the files run on, each look says why.
 """
 import contextlib
+import datetime
 import io
 import os
 import subprocess
 import sys
 import tempfile
 import shutil
+import threading
+import types
 import unittest
 from unittest import mock
 
@@ -181,6 +184,84 @@ class LooksFailOnABusyBox(unittest.TestCase):
         self.assertIn("tagpup-no-such-tool", later["gpu"]["said"])
         self.assertTrue(any(line.startswith("  the card: not looked at (tagpup-no-such-tool") for line in lines), lines)
         self.assertIn("  left behind: none", lines)
+
+
+class ARecordKeepsItsPlaceInTime(unittest.TestCase):
+    """The sampler's period, a run's one file, what the run's end waits for, and what is no leak or no folder to delete."""
+
+    def recording(self):
+        folder = tempfile.mkdtemp(prefix="tagpup_records_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        return run_tests.Recording(resource_records.Writer(resources.TEST, "run", where=folder, one_file=True)), folder
+
+    def test_a_slow_look_does_not_stretch_the_period(self):
+        recording, _folder = self.recording()
+        now, waits = [100.0], []
+
+        class Stopping:
+            def is_set(self):
+                return len(waits) >= 3
+
+            def wait(self, seconds):
+                waits.append(seconds)
+                now[0] += seconds
+
+        recording.clock = lambda: now[0]
+        recording.stopping = Stopping()
+        recording.look = lambda: now.__setitem__(0, now[0] + 1.5)   # a look costing 1.5 s
+        with mock.patch.object(run_tests, "SAMPLE_EVERY", 5.0):
+            recording._sample()
+        self.assertEqual([3.5, 3.5, 3.5], waits)
+
+    def test_a_run_over_midnight_keeps_its_start_and_its_end_in_one_file(self):
+        recording, folder = self.recording()
+        day = [datetime.date(2026, 12, 20)]
+        fake = types.SimpleNamespace(date=types.SimpleNamespace(today=lambda: day[0]), datetime=datetime.datetime)
+        with mock.patch.object(resource_records, "datetime", fake):
+            recording.write("start", tree=recording.tree())
+            day[0] = datetime.date(2026, 12, 21)
+            recording.write("end", tree=recording.tree())
+        self.assertEqual(1, len(os.listdir(folder)), os.listdir(folder))
+        self.assertEqual(["start", "end"], [r["kind"] for r in records_in(folder)])
+
+    def test_a_listing_that_fails_claims_no_leak(self):
+        recording, folder = self.recording()
+        use = run_tests.FileUse("tests.test_fictional", types.SimpleNamespace(members=lambda: [111, 222]), 111)
+        recording.files.append(use)
+        with mock.patch.object(processes, "command_lines", return_value=None):
+            recording.file_ended(use, 0)
+        records = records_in(folder)
+        self.assertEqual(["end"], [r["kind"] for r in records])
+        self.assertIn("could not be", records[0]["said"])
+        self.assertEqual([], recording.leaks)
+
+    def test_a_look_that_will_not_answer_is_not_waited_for(self):
+        recording, folder = self.recording()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        recording.look = lambda: release.wait(30)
+        with mock.patch.object(run_tests, "STOP_WAITS", 0.2):
+            recording.thread = threading.Thread(target=recording._sample, daemon=True)
+            recording.thread.start()
+            began = run_tests.time.monotonic()
+            recording.stop()
+        self.assertLess(run_tests.time.monotonic() - began, 5)
+        self.assertIn("not waited for", records_in(folder)[0]["said"])
+
+    def test_the_owners_gpu_folder_is_never_listed_for_deletion(self):
+        """The flag present but empty: gpu.folder() is then the owner's own, and no run lists it for deletion."""
+        recording, _folder = self.recording()
+        elsewhere = tempfile.mkdtemp(prefix="tagpup_local_")
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        listed = []
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": elsewhere}), \
+                mock.patch.object(run_tests.own_home, "delete_after_exit", listed.append), \
+                mock.patch.object(run_tests.atexit, "register"), \
+                mock.patch.object(run_tests.threading, "Thread"), \
+                mock.patch("tagpup.ml.under_test", return_value=False):
+            os.environ.pop(gpu.ENV, None)
+            recording.begin()
+        self.assertEqual([], listed)
 
 
 if __name__ == "__main__":

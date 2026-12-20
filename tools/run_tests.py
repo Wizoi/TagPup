@@ -180,9 +180,13 @@ HELD_WITHIN = 30
 #: case is about 90 s (own_home.end_processes' rounds of a process listing, then _reap's 60 s of rmtree retries for a
 #: folder a dying server still holds): a green run must not end one mid-delete and leave its homes in %TEMP%.
 LEFT_WITHIN = 120
-#: How often a run's records look at what its processes use (seconds): about 72 samples in a 6 minute --fast run, a
-#: look costing about 0.1 s (netstat 42 ms, nvidia-smi twice 48 ms, 2026-12-20).
+#: How often a run's records look at what its processes use (seconds): a look each tick, the next tick counted from the
+#: last one, not from the look's end. A look costs 1-5 s in a --fast run (netstat, nvidia-smi twice, a snapshot a lane:
+#: 50 samples in 369 s, gaps of 6-10 s when the wait followed the look, 2026-12-20).
 SAMPLE_EVERY = 5.0
+#: How long the run's end waits for a look under way (seconds); a look still going is written as not waited for: its
+#: answer is thrown away, and netstat and nvidia-smi may each hold LOOK_DEADLINE.
+STOP_WAITS = 5.0
 #: What a file's job may hold once its process has ended that is no leak of it, by its command line: a tests/own_home.py
 #: reaper (own_home._reap_after_exit: `<python> .../own_home.py --reap <pid> <list>`), meant to outlive it; and a console
 #: host, the hidden console of a process of the job (tagpup.core.processes gives each child one), which lives while that
@@ -587,7 +591,7 @@ class Recording:
     cannot be written is counted and said in the report."""
 
     def __init__(self, writer=None):
-        self.writer = writer or resource_records.Writer(resources.TEST, "run")
+        self.writer = writer or resource_records.Writer(resources.TEST, "run", one_file=True)
         self.began = time.time()
         self.lock = threading.Lock()
         self.files = []          # the FileUse of each file running
@@ -599,6 +603,8 @@ class Recording:
         self.first_unwritten = None
         self.stopping = threading.Event()
         self.thread = self.previous = None
+        self.abandoned = False   # a look the run's end did not wait for: it writes nothing
+        self.clock = time.monotonic
 
     def tree(self):
         return {"pid": os.getpid(), "what": "run", "started": processes.started(os.getpid())}
@@ -625,7 +631,9 @@ class Recording:
         run's list let go once it is gone (forget_own_list, registered before gpu's removal, so run after it)."""
         if not os.environ.get(gpu.ENV):
             atexit.register(own_home.forget_own_list)
-            own_home.delete_after_exit(gpu.folder())
+            made = gpu.folder()
+            if made == gpu._test_folder:   # the run's own; never the owner's folder, whatever the flag says
+                own_home.delete_after_exit(made)
         self.write(resource_records.START, tree=self.tree(), checkout=ROOT, **self.snapshot([os.getpid()]))
         self.thread = threading.Thread(target=self._sample, name="resource records", daemon=True)
         self.thread.start()
@@ -633,9 +641,18 @@ class Recording:
     def stop(self):
         self.stopping.set()
         if self.thread is not None:
-            self.thread.join()
+            self.thread.join(STOP_WAITS)
+            if self.thread.is_alive():
+                self.abandoned = True
+                with self.lock:
+                    self.samples += 1
+                    self.failed += 1
+                self.write(resource_records.SAMPLE, tree=self.tree(),
+                           said="The look under way was not waited for (%g s after the last file): the run ended."
+                           % STOP_WAITS)
 
     def _sample(self):
+        tick = self.clock()
         while not self.stopping.is_set():
             try:
                 self.look()
@@ -645,7 +662,8 @@ class Recording:
                     self.failed += 1
                 self.write(resource_records.SAMPLE, tree=self.tree(), said="The look failed: %s: %s"
                            % (type(e).__name__, e))
-            self.stopping.wait(SAMPLE_EVERY)
+            tick = max(tick + SAMPLE_EVERY, self.clock())   # the next tick; a look longer than one looks again at once
+            self.stopping.wait(max(0.0, tick - self.clock()))
 
     def look(self):
         """One sample: the run's job against one netstat, the card, and each running file's job against that netstat."""
@@ -678,6 +696,8 @@ class Recording:
                         self._most(use.peaks, self._figures(one, use.previous, tree_only=True))
                         use.listening.update(one["listening"] or ())
                         use.previous = one
+        if self.abandoned:
+            return
         self.write(resource_records.SAMPLE, tree=self.tree(), files=len(files),
                    time_wait_a_minute=figures.get("time_wait_churn"),
                    gpu={"used_mb": card["used_mb"], "total_mb": card["total_mb"], "ours_on_card": ours,
@@ -726,7 +746,10 @@ class Recording:
 
     def _file_record(self, use, code, left):
         if left and code is not None:
-            lines = processes.command_lines() or {}
+            lines = processes.command_lines()
+            if lines is None:   # the listing failed: not known that nothing runs, nor what; no leak is claimed
+                use.said = "Its job could not be classified: the machine's processes could not be listed."
+                left = []
             left = [pid for pid in left if not NO_LEAK.search(lines.get(pid) or "")]
             deadline = time.monotonic() + SETTLE
             while left and time.monotonic() < deadline:
@@ -764,7 +787,7 @@ class Recording:
                                                   "ours_on_card": sorted(card["ours"])},
                    **self.snapshot([os.getpid()]))
         names = list(dict.fromkeys(c.limit for c in resources.CEILINGS if resources.TEST in c.layers))
-        lines = ["Resources (%s; a look each %g s: %d sample(s), %d said what they could not see):"
+        lines = ["Resources (%s; a look about each %g s: %d sample(s), %d said what they could not see):"
                  % (self.writer.path(), SAMPLE_EVERY, self.samples, self.failed),
                  "  the run's processes at most: " + (", ".join("%s %s" % (n, peaks[n]) for n in names if n in peaks)
                                                        or "nothing looked at"),

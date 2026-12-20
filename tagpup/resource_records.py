@@ -71,9 +71,10 @@ def folder():
 
 class Writer:
     """The records of one tree: `layer` (resources.DEV, TEST or PROD) and `source`, the word naming who writes (a
-    server's port, "run", "sweep"), in this process's own file of the day."""
+    server's port, "run", "sweep"), in this process's own file of the day; `one_file`, the day of its first write for
+    good (a run, whose `start` and `end` a reader pairs by the file: one past midnight is not one killed)."""
 
-    def __init__(self, layer, source, where=None):
+    def __init__(self, layer, source, where=None, one_file=False):
         if layer not in resources.LAYERS:
             raise ValueError("No layer %r: one of %s." % (layer, ", ".join(resources.LAYERS)))
         if not _SOURCE.match(str(source)):
@@ -81,11 +82,17 @@ class Writer:
         self.layer, self.source = layer, str(source)
         self.where = where or folder()
         self._day = None
+        self.one_file, self._first = one_file, None
 
     def path(self):
-        """Today's file of this writer."""
-        return os.path.join(self.where, "%s-%s-%d-%s.jsonl" % (self.layer, self.source, os.getpid(),
+        """Today's file of this writer (the first one's, for `one_file`)."""
+        if self._first:
+            return self._first
+        path = os.path.join(self.where, "%s-%s-%d-%s.jsonl" % (self.layer, self.source, os.getpid(),
                                                                 datetime.date.today().strftime("%Y%m%d")))
+        if self.one_file:
+            self._first = path
+        return path
 
     def write(self, kind, **fields):
         """Add one record of `kind` (one of KINDS) with `fields`, as one whole line. True when it was written; False
