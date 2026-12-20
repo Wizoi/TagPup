@@ -31,6 +31,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _root  # noqa: E402,F401
+from tagpup.core import math_threads  # noqa: E402
+
+math_threads.use(math_threads.LOOKING)   # first: before anything loads numpy (tagpup.core.math_threads)
+
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import runtime  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
