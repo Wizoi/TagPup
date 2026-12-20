@@ -11,15 +11,11 @@ look for each concern. Check it before adding a module, a route or a query.
 owner and the test that enforces it; review against it. **[docs/DECISIONS.md](docs/DECISIONS.md)** is the
 owner's decisions, dated, not reopened without a new fact. **[docs/history/](docs/history/README.md)** holds the
 design logs (the phases, as built, with measurements) and the closed findings; read it only when asked.
-**Record every review finding in [docs/findings.md](docs/findings.md) (the open ones) before fixing it**; a
-worker's rows go to its own file, `tools/add_findings.py --branch-file`, and the main session numbers them with
-`--take` in the merge commit itself, closing and archiving its rows there (see the header of findings.md). Findings that lived only in a conversation were lost, and decisions
-were made twice.
+**Record every review finding in [docs/findings.md](docs/findings.md) before fixing it**: a worker's rows in its own
+file (`tools/add_findings.py --branch-file`), numbered with `--take` in the merge commit (the header of findings.md).
 
-**Imports and `scripts/`**: new code imports from the package (`from tagpup.store import db`); `scripts/` holds programs
-with a `__main__` block and the few helpers they share (`_root`, `code_snapshot`, `reloader`), imported by nothing but
-their own tests; a module that moves takes every importer with it in the same commit and leaves nothing at its old
-name (`tests/test_layers.py`).
+**Imports**: from the package (`from tagpup.store import db`); `scripts/` holds programs, imported only by their tests; a
+module that moves takes every importer with it and leaves nothing at its old name (`tests/test_layers.py`).
 
 ## Running things
 
@@ -34,17 +30,16 @@ node --test tests/frontend/*.test.mjs                   # the glob: `node --test
 ```
 
 No `pip.exe`, no `Activate.ps1`, no pytest: invoke the interpreter by path. `ruff.toml` selects rules that catch defects;
-one wrong for this codebase is turned off there with a comment saying why, rather than working around it. **A worker does not run the whole suite**
-(owner, 2026-10-11): it runs the files it changes and `affected_tests.py` while it edits, and once at the end `--fast`
-plus every test file it added or changed; the main session runs `--fast` plus the affected files once on the merged
-trunk, never beside another run. **The whole suite runs only on GitHub, nightly on the trunk** (owner, 2026-12-11;
+one wrong for this codebase is turned off there with a comment saying why, rather than working around it. What a worker
+runs: `.claude/agents/tagpup-worker.md`; a stage ends with one `--fast` + node run on its merged trunk (`tagpup-stage`),
+never beside another run. **The whole suite runs only on GitHub, nightly on the trunk** (owner, 2026-12-11;
 `.github/workflows/tests.yml`): no session runs it on this PC; a nightly failure is read from the run's log and fixed
 like any break. The tiers, the flaky re-run and the logs: docs/DEVELOPMENT.md, "Running things".
 
 **The owner runs the apps from an installed copy** (`%LOCALAPPDATA%\TagPup\*.cmd`, made by `scripts/install_app.py`),
 with `TAGPUP_HOME` set to the repository: saving a file here changes nothing they are running, and a merge reaches them
 only when the app is installed again (`--apply` hands over to the new version without a window, `tagpup.launcher.hand_over`;
-docs/DEVELOPMENT.md). **Ask before installing**; offer to after a merge they want to use. A sandbox or test is a home of
+docs/DEVELOPMENT.md). Install after a merge without asking (owner, 2026-12-11). A sandbox or test is a home of
 its own (`tagpup.config.own_home_environment`): never start a server in the owner's home to measure or test. An app
 started from the repository restarts whenever a `.py` is saved, orphaning any indexer: check for one before editing.
 Run long indexes through the CLI (`TagPup CLI.cmd`).
@@ -122,8 +117,7 @@ budget (`.claude/hooks/merge-budget.mjs`; retros 2026-10-28, 2026-11-13).
 **Check the destination before moving data into it.** Re-pointing rows at paths that
 already had rows created 233 duplicate faces.
 
-**A write reports what it changed, not what it attempted.** A backfill read 60 photos,
-reported 60 done, and wrote nothing; the paths did not match and nothing said so. A finding about such a write closes `fixed` only with `wrote N`
+**A write reports what it changed, not what it attempted**; a finding about one closes `fixed` only with `wrote N`
 (`tools/add_findings.py`, `tests/test_add_findings.py`).
 
 **Performance work**: a speed claim is a claim about a user action, timed in a real browser in a sandbox, baseline
@@ -153,8 +147,8 @@ session relays, answers, runs the workflow and installs.
   a branch in one domain also gets its owner, `-integration` across two ([docs/OWNERS.md](docs/OWNERS.md)). After any
   change more than one agent made, a reviewer before committing. A one-file fix is often cheapest done directly.
 - A number told to the owner about their libraries is one counted this session, not relayed.
-- One session per phase: `/clear` at a phase boundary (the memory handoff carries the state); a worker brief is ONE
-  concern, at most three numbered items (`plan-first.mjs` refuses more), and names what remains. A retro runs at each phase end and on its triggers, by [docs/RETRO.md](docs/RETRO.md) (the `retro` skill).
+- The memory handoff carries the state across sessions; a worker brief is ONE concern, at most three numbered items
+  (`plan-first.mjs` refuses more), names what remains. A retro: each phase end and its triggers, the `retro` skill.
 - Decide by the rules here and in docs/ARCHITECTURE.md; ask the owner only what they alone can answer. The cheapest
   correct change first: no extra backup, no workaround around the model where the model can be fixed.
 
