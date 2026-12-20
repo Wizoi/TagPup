@@ -223,7 +223,10 @@ def reopen():
 def stop(source, wait=STOP_WAIT):
     """Before a write of the file at `source` (however its path is spelled): stop every making that reads it and wait
     `wait` seconds at most for each to end (the module, "A write of the source"); each keeps nothing and says CHANGED.
-    How many were under way. Asks nothing of the file."""
+    How many were under way. Asks nothing of the file; a path that names no clip (images.is_clip) has no making, so every
+    write door may call it for any file it writes (the one place the rule is written)."""
+    if not images.is_clip(source):
+        return 0
     key = paths.key(source)
     with _lock:
         under_way = [making for making in _makings.values() if making.source == key and making.thread.is_alive()]

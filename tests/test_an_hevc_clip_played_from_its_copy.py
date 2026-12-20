@@ -34,8 +34,8 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import config  # noqa: E402
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import clip_convert, recycle_bin, shares, thumbs, video_frames  # noqa: E402
-from tagpup.services import clip_makings, sync, thumbnails  # noqa: E402
+from tagpup.files import clip_convert, field_values, recycle_bin, shares, thumbs, video_frames  # noqa: E402
+from tagpup.services import clip_makings, convert, sync, thumbnails  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.web import auth  # noqa: E402
 
@@ -306,6 +306,19 @@ class RefusedOrNotNeeded(AnHevcClip):
         for reply in (self.ask(clip=bare), self.play(clip=bare)):
             self.assertEqual((400, photo_actions.NO_IDENTITY), (reply.status_code, reply.get_json()["error"]))
         self.assertEqual([], self.conversions)
+
+
+class NeverReplaced(AnHevcClip):
+
+    def test_make_smaller_of_an_hevc_clip_is_refused_and_its_original_and_copy_stay(self):
+        self.ask()
+        self.assertTrue(self.made().get_json()["ready"])
+        with field_values.opened() as fields:
+            result = convert.convert_clip(self.vl.library, fields, TOOLS, self.path, reason=convert.SMALLER)
+        self.assertEqual(0, result.changed)
+        self.assertIn(convert.PLAYS_FROM_A_COPY, result.message())
+        self.assertEqual(self.original, digest(self.path), "the Pixel's original is never replaced")
+        self.assertEqual(1, len(self.copies()), "its copy stays")
 
 
 class RemovedWithItsRow(AnHevcClip):

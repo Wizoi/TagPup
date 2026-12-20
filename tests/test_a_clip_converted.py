@@ -50,9 +50,9 @@ from view_library import ViewLibrary  # noqa: E402
 from tagpup.core import fields, paths, processes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import (clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
-                          shares, video_frames)
+                          shares, thumbs, video_frames)
 from tests import oracle  # noqa: E402
-from tagpup.services import batches, convert, file_changes, sync, tagging  # noqa: E402
+from tagpup.services import batches, clip_makings, convert, file_changes, sync, tagging  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.store import file_journal, photos  # noqa: E402
 
@@ -1052,6 +1052,18 @@ class ThePanelButtons(AnOldClipInTheLibrary):
         self.assertEqual(taken, self.taken(photo_id), "the row's Date Taken is the .mov's")
         # Its UTC creation time read as local, written as if UTC (DECISIONS 2026-11-13): ffmpeg's copy of it is cleared.
         self.assert_dated(clip_convert.target_of(source), taken, taken)
+
+    def test_a_converted_clip_takes_its_playable_copy_and_asks_its_makings_to_let_go_again_before_the_delete(self):
+        source, photo_id = self.mov("harbour.mov", 0)
+        copy = thumbs.copy_path(self.vl.library.playable, photo_id, "xmp.did:5d1f0c3a-7e2b-4c11-9a6e-2f0d8b4c7a91")
+        os.makedirs(os.path.dirname(copy))
+        with open(copy, "wb") as handle:
+            handle.write(b"a copy")
+        with mock.patch.object(clip_makings, "stop", wraps=clip_makings.stop) as stopped:
+            said = self.ended(self.ask(photo_id, "shrink", source))
+        self.assertTrue(said["success"], said)
+        self.assertFalse(os.path.exists(copy), "its playable copy went with the clip it was made of")
+        self.assertGreaterEqual(stopped.call_count, 2, "asked again before the original is deleted")
 
     def test_an_iphone_mov_dated_with_its_zone_keeps_the_zone_in_its_xmp_and_its_digits_in_every_header(self):
         source, photo_id = self.mov("harbour.mov", 0, apple="2018-03-02T09:15:00-0700")

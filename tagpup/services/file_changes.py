@@ -114,8 +114,7 @@ def rename_all(renames, aside=None):
     """tagpup.files.names.rename_all of `renames` and `aside`, every making of a clip among them stopped first
     (clip_makings.stop: ffmpeg holding a clip open would refuse its rename): the one way a service renames files."""
     for old in list(renames) + list(aside or {}):
-        if images.is_clip(old):
-            clip_makings.stop(old)
+        clip_makings.stop(old)
     return names.rename_all(renames, aside=aside)
 
 
@@ -1148,8 +1147,7 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     # One look before the write, two projections: the vectors' stamp and the journal's fingerprint describe one file.
     # The stamp, from the journal, of a write of the file that a crash or a share interrupted (it left it `writing`).
     interrupted = row.stamp if row.state == "writing" else None
-    if images.is_clip(row.path):
-        clip_makings.stop(row.path)   # a making of its playable copy lets the file go first (clip_makings, stop)
+    clip_makings.stop(row.path)   # a making of its playable copy lets the file go first (clip_makings, stop)
     before = _stat(row.path)
     stamp = row.stamp = (before.st_mtime, before.st_size) if before is not None else None
     row.known_as = before

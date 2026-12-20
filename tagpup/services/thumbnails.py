@@ -311,13 +311,26 @@ def sweep(library):
 
 
 def clear(library):
-    """Delete the whole cache of `library`: it has been deleted, or made again from nothing. Returns whether
-    a cache was there."""
-    root = library.thumbs
-    if not os.path.isdir(root):   # unbounded: the thumbnail cache, a folder of this PC's
-        return False
-    shutil.rmtree(root, ignore_errors=True)
-    return True
+    """Delete the whole cache of `library`, both of its roots (the thumbnails and the playable copies): it has been
+    deleted, or made again from nothing. Returns whether a cache was there."""
+    found = False
+    for root in (library.thumbs, library.playable):
+        if os.path.isdir(root):   # unbounded: the cache, a folder of this PC's
+            shutil.rmtree(root, ignore_errors=True)
+            found = True
+    return found
+
+
+def forget_copies(library, photo_ids):
+    """Delete the playable copies of the clips `photo_ids` (Library.playable), which stay in the library: a clip
+    replaced by its converted copy (tagpup.services.convert). Never raises. Returns the copies deleted."""
+    removed = 0
+    for photo_id in photo_ids:
+        try:
+            removed += thumbs.remove_copies(library.playable, photo_id)
+        except OSError as why:
+            logger.warning("Could not delete the playable copy of photo %d: %s", photo_id, why)
+    return removed
 
 
 # ---- Filling it ahead of time ------------------------------------------------------------------
