@@ -362,13 +362,35 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.assertEqual(["index"], warned[0]["last"], "what it last did")
         self.assertFalse([record for record in card_warned() if record["tree"]["pid"] == cli])
 
+    def test_each_of_the_cards_states_tells_the_owner_its_own_next_step(self):
+        """Another program 600 MB over the baseline for ten minutes with nothing of TagPup's on the card is not a
+        process of TagPup's to restart; memory this server keeps is the server's; a child left on the card is that
+        process: three warnings, three next steps, through the one reader."""
+        child = 7001
+        self.watch._state.children = {child: {"pid": child, "what": "indexer", "started": 11}}
+        self.look(0, 800)
+        with mock.patch.object(processes, "started", return_value=11):
+            for minute in range(1, 12):
+                self.look(minute, 800, card={"used_mb": 3600, "holds_turn": False, "on_card": [child],
+                                             "reserved_mb": 200}, tree=[child])
+        shown = told()
+        self.assertEqual({("gpu", "indexer: no work"), ("gpu", "server: reserved"), ("gpu", "over baseline")},
+                         set(shown), "three states of the card, one warning each")
+        steps = {key[1]: warning["next_step"] for key, warning in shown.items()}
+        self.assertIn("end that process", steps["indexer: no work"])
+        self.assertIn("Restart TagPup when nothing runs", steps["server: reserved"])
+        self.assertIn("nothing of TagPup's is to restart", steps["over baseline"])
+        self.assertNotIn("that process", steps["over baseline"], "no TagPup process is involved")
+        self.assertEqual(3, len(set(steps.values())), "a next step for each why")
+        self.assertIn("600 over its 3000 MB", shown[("gpu", "over baseline")]["sentence"])
+
     def test_what_the_owner_is_told_lasts_while_the_looks_show_it_and_goes_when_they_stop(self):
         for minute in range(0, 6 * 60 + 40, 10):   # handles rising with nothing under way
             self.look(minute, 800 + minute * 2, on_card=[os.getpid()] if minute >= 6 * 60 else ())
         shown = told()
-        self.assertEqual({("growth", "handles"), ("gpu", "server")}, set(shown))
+        self.assertEqual({("growth", "handles"), ("gpu", "server: no work")}, set(shown))
         self.assertGreater(shown[("growth", "handles")]["count"], 1, "one spell, a record a look")
-        self.assertEqual("state", shown[("gpu", "server")]["stays"])
+        self.assertEqual("state", shown[("gpu", "server: no work")]["stays"])
         self.look(6 * 60 + 40, 1600, work=[("index", "a library")], on_card=[os.getpid()])
         self.assertEqual({}, told(), "the look with work under way showed neither: resolved")
 
