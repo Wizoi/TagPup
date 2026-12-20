@@ -67,6 +67,13 @@ class Library:
         return os.path.join(self.folder, "cache", self.name, "thumbs")
 
     @property
+    def playable(self):
+        """Where the library's playable copies of its HEVC clips are kept (tagpup.files.thumbs, the cache's second root;
+        docs/plans/hevc-playable-copy.md): cache/<name>/playable beside the library, this PC's, under no root, never
+        indexed, synced or journaled. Derived; every copy can be made again from its clip."""
+        return os.path.join(self.folder, "cache", self.name, "playable")
+
+    @property
     def snapshots(self):
         """Where the library's snapshots are kept, a folder for each kind: backups/<name>/
         daily, weekly and monthly (tagpup.store.snapshots)."""

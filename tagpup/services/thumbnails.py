@@ -241,13 +241,15 @@ def serve(library, photo_id, find_ffmpeg, withheld=None):
 # ---- Taking one away -----------------------------------------------------------------------------
 
 def forget(library, photo_ids):
-    """Delete the entries of the photos `photo_ids`, which have left the library: called by the services that
-    take a photo away, with the ids read before the rows went. Never raises: a cache that cannot be cleared
-    holds files nothing will serve (the id's rows are gone), which `sweep` takes. Returns the entries deleted."""
+    """Delete the entries of the photos `photo_ids`, which have left the library, under both of the cache's roots (a
+    clip's playable copy too, Library.playable): called by the services that take a photo away -- the Delete's settle,
+    a removed folder, sync's removal of a row -- with the ids read before the rows went. Never raises: a cache that
+    cannot be cleared holds files nothing will serve (the id's rows are gone), which `sweep` takes. Returns the entries
+    deleted."""
     removed = 0
     for photo_id in photo_ids:
         try:
-            removed += thumbs.remove(library.thumbs, photo_id)[0]
+            removed += thumbs.remove(library.thumbs, photo_id)[0] + thumbs.remove_copies(library.playable, photo_id)
         except OSError as why:
             logger.warning("Could not delete the thumbnail of photo %d: %s", photo_id, why)
     return removed
@@ -309,13 +311,26 @@ def sweep(library):
 
 
 def clear(library):
-    """Delete the whole cache of `library`: it has been deleted, or made again from nothing. Returns whether
-    a cache was there."""
-    root = library.thumbs
-    if not os.path.isdir(root):   # unbounded: the thumbnail cache, a folder of this PC's
-        return False
-    shutil.rmtree(root, ignore_errors=True)
-    return True
+    """Delete the whole cache of `library`, both of its roots (the thumbnails and the playable copies): it has been
+    deleted, or made again from nothing. Returns whether a cache was there."""
+    found = False
+    for root in (library.thumbs, library.playable):
+        if os.path.isdir(root):   # unbounded: the cache, a folder of this PC's
+            shutil.rmtree(root, ignore_errors=True)
+            found = True
+    return found
+
+
+def forget_copies(library, photo_ids):
+    """Delete the playable copies of the clips `photo_ids` (Library.playable), which stay in the library: a clip
+    replaced by its converted copy (tagpup.services.convert). Never raises. Returns the copies deleted."""
+    removed = 0
+    for photo_id in photo_ids:
+        try:
+            removed += thumbs.remove_copies(library.playable, photo_id)
+        except OSError as why:
+            logger.warning("Could not delete the playable copy of photo %d: %s", photo_id, why)
+    return removed
 
 
 # ---- Filling it ahead of time ------------------------------------------------------------------
@@ -435,6 +450,7 @@ def _warm_one(root, photo_id, row_path, path, stamp, kind, find_ffmpeg, stop):
 
 
 def stats(library):
-    """(entries, bytes) the library's cache holds now."""
-    return thumbs.usage(library.thumbs)
+    """(thumbnails, their bytes, playable copies, their bytes) the library's cache holds now: 35 4K copies are
+    gigabytes on this PC's disk (docs/plans/hevc-playable-copy.md)."""
+    return thumbs.usage(library.thumbs) + thumbs.copies_usage(library.playable)
 

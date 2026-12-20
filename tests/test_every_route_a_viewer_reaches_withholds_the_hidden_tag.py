@@ -108,7 +108,9 @@ ASKS = {
     ("/api/photo-file", "GET"): lambda t: t.by_hidden_photo()
     + [(dict(asked, stored="1"), echoed) for asked, echoed in t.by_hidden_photo()],
     ("/api/photo-thumb", "GET"): lambda t: t.by_hidden_photo(),
-    ("/api/video-file", "GET"): lambda t: t.by_hidden_photo(),
+    # And as its playable copy, the route's other copy of a hidden clip's bytes.
+    ("/api/video-file", "GET"): lambda t: t.by_hidden_photo()
+    + [(dict(asked, copy="playable"), echoed) for asked, echoed in t.by_hidden_photo()],
     ("/api/clip/convert-plan", "GET"): lambda t: t.by_hidden_photo(),
     ("/api/face-crop", "GET"): lambda t: [({"id": face}, (str(face),)) for face in sorted(t.hidden_faces)],
     ("/api/photo-faces", "GET"): lambda t: [({"path": path}, (word,)) for path, word in t.hidden_paths]

@@ -16,6 +16,13 @@ An entry is `<shard>/<id>_<path hash>_<mtime ms>_<size>.jpg`:
 * `mtime ms` and `size`, the stamp of the file the picture was made from: a file changed is another entry,
   and the one it replaces is deleted.
 
+**A second root, a clip's playable copy** (Library.playable; docs/plans/hevc-playable-copy.md): an H.264 copy of an
+HEVC clip this browser does not decode, made by tagpup.services.clip_makings on the owner's click, `<shard>/<id>_<short
+hash of its document id>.mp4` (copy_path). Keyed by the clip's picture (its XMP DocumentID, which a tag, title or date
+save, a rename, a move, a snapshot restore and Convert keep), never by its file's stamp, so it is kept through a save; a
+copy of an older document id is removed when the next is asked (remove_copies' `keep`), and every copy of a photo
+with its row (tagpup.services.thumbnails.forget).
+
 A clip's entry is its poster frame (`poster`: the sharpest of five frames that is not dark, through ffmpeg, tagpup.files.video_frames), kept
 and named as a photo's is; a photo's is decoded by Pillow (`render`).
 
@@ -44,6 +51,7 @@ SHARD = 1000
 TEMPORARY_AGE = 3600
 
 _ENTRY = re.compile(r"^(\d+)_([0-9a-f]{8})_(-?\d+)_(\d+)\.jpg$")
+_COPY = re.compile(r"^(\d+)_([0-9a-f]{8})\.mp4$")
 _TEMPORARY = ".tmp-"
 _counter = itertools.count()
 
@@ -79,6 +87,51 @@ def _shard(root, photo_id):
 
 def entry_path(root, photo_id, path_hash, mtime, size):
     return os.path.join(_shard(root, photo_id), name_of(photo_id, path_hash, mtime, size))
+
+
+def copy_path(root, photo_id, document_id):
+    """Where the playable copy of clip `photo_id`, whose picture is `document_id`, is kept in the root `root`
+    (Library.playable): `<shard>/<id>_<short_hash(document_id)>.mp4`."""
+    return os.path.join(_shard(root, photo_id), "%d_%s.mp4" % (photo_id, short_hash(document_id)))
+
+
+def remove_copies(root, photo_id, keep=None):
+    """Delete every playable copy of `photo_id` in `root` but the one at `keep` (copy_path's). One held open now (a
+    browser playing it) is left, for the next removal. Returns how many were deleted."""
+    shard, removed = _shard(root, photo_id), 0
+    for name in _listing(shard):
+        match = _COPY.match(name)
+        path = os.path.join(shard, name)
+        if match and int(match.group(1)) == photo_id and (keep is None or path != keep):
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def copies_usage(root):
+    """(copies, bytes) the playable copies of `root` hold."""
+    count = size = 0
+    try:
+        shards = os.listdir(root)
+    except (FileNotFoundError, NotADirectoryError):
+        return 0, 0
+    for shard in shards:
+        try:
+            listing = os.scandir(os.path.join(root, shard))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        with listing:
+            for entry in listing:
+                if _COPY.match(entry.name):
+                    try:
+                        size += entry.stat().st_size
+                    except OSError:
+                        continue
+                    count += 1
+    return count, size
 
 
 def _read(path):

@@ -51,6 +51,13 @@ def plays_sound(audio):
     return audio is None or audio in PLAYABLE_AUDIO or str(audio).startswith("pcm_")
 
 
+def plays_from_a_copy(video):
+    """Is a clip whose picture is of codec `video` (ffprobe's) one a browser that does not decode it plays from an
+    H.264 copy kept outside the photo folders (docs/plans/hevc-playable-copy.md): HEVC, which a browser decodes only on
+    the graphics card. Its plan stays NOTHING: the original is never converted or replaced."""
+    return video == "hevc"
+
+
 def plan_for(extension, video, audio):
     """The Plan of a clip whose file ends in `extension` and holds a picture of codec `video` and a sound of codec
     `audio` (None for none), as ffprobe names them; `extension` with its dot, as os.path.splitext gives it."""

@@ -328,8 +328,13 @@ class TakingOne(Cache):
 
     def test_clearing_the_cache_of_a_library_made_again_from_nothing(self):
         self.serve()
+        copy = thumbs.copy_path(self.library.playable, self.id, "xmp.did:5d1f0c3a-7e2b-4c11-9a6e-2f0d8b4c7a91")
+        os.makedirs(os.path.dirname(copy))
+        with open(copy, "wb") as handle:
+            handle.write(b"a copy")
         self.assertTrue(thumbnails.clear(self.library))
         self.assertFalse(os.path.exists(self.library.thumbs))
+        self.assertFalse(os.path.exists(self.library.playable), "the playable copies go with the thumbnails")
         self.assertFalse(thumbnails.clear(self.library))
 
 

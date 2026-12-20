@@ -85,6 +85,8 @@ NOT_A_PATH = frozenset({
     "people", "person", "person_id", "person_name", "photo", "records", "tag", "tag_id", "tags", "target_tag", "into", "to", "ticket",
     # a resource warning's key: its kind, layer and subject (a program's name, a limit, a port), never a path
     "key",
+    # which copy of a clip /api/video-file sends ("playable": the library's playable copy of an HEVC clip)
+    "copy",
 })
 
 #: Read by a route and a path, resolved somewhere else, each with where.

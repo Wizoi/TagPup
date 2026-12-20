@@ -148,6 +148,13 @@ SCENARIOS = {
             "made of it removed with it; a clip cut short is said once and not read again at every ask; two asks at "
             "once make one conversion; a clip let go while it converts has its ffmpeg stopped and nothing made of it "
             "left."),
+    "C13": ("media", "An HEVC clip this browser does not decode is played from its copy, made once on the owner's "
+            "click, kept through a save, removed with its row: two clicks or two pages make one copy; two libraries "
+            "holding the folder make a copy each and neither 404s; a tag saved, or a delete, while it is made stops "
+            "the making first (never refused as held open), and a clip another program writes meanwhile has its copy "
+            "dropped and said; an update's drain stops it, said and made again; a share that stops answering or a "
+            "full disk is a 503 with nothing half written kept, and a crash's temp is swept; a path is refused and a "
+            "clip that plays as it is is said; nothing is written into a photo folder."),
     "V1": ("views", "A view lists each photo once, in the owner's order, with its count; a clip by its XMP date first, then its QuickTime one, a date of zeros no date; under the Photos / Videos filter its photos or its clips alone, the source's whole count beside."),
     "V2": ("views", "A typed search ANDs its words and ranks nothing."),
     "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written; a face named after the folder was analysed offered at the next start on the photos already analysed that show the person, a photo analysed since not analysed again, a face named while a run goes offered by the next run."),
@@ -799,6 +806,7 @@ _SCENARIO_FILES = {
     "C10": "test_a_clips_fields_read_from_its_boxes",
     "C11": "test_an_index_reads_a_clips_fields_from_its_boxes",
     "C12": "test_a_held_clip_shown_and_played_in_review",
+    "C13": "test_an_hevc_clip_played_from_its_copy",
     "I1": "scenario-switching-library-mid-folder",
     "I2": "scenario-write-through-a-server-update test_server_drain",
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
@@ -1198,7 +1206,7 @@ _SIZES = {
         "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
-        "test_a_held_clip_shown_and_played_in_review "
+        "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "
         "test_each_program_commits_only_the_math_threads_it_uses "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "

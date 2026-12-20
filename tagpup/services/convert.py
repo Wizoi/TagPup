@@ -83,7 +83,7 @@ from tagpup.core.result import (CHANGED_ON_DISK, CHANGED_ON_DISK_SENTENCE, Confl
                                 Unavailable)
 from tagpup.files import (clip_convert, convertible, field_values, images, lock_owners, names, shares,
                           video_frames)
-from tagpup.services import batches, file_changes, tagging
+from tagpup.services import batches, clip_makings, file_changes, tagging, thumbnails
 from tagpup.services import photos as photo_actions
 from tagpup.store import db, file_journal, photos, taxonomy
 
@@ -154,6 +154,8 @@ ORIGINAL_CHANGED = ("it was converted, but its original changed meanwhile (anoth
 CHANGED_SINCE = "it changed since it was converted: it holds neither what the conversion found nor its converted copy"
 PLAYS_ALREADY = "it plays as it is: it is made smaller (Make smaller), not converted; nothing was converted"
 DOES_NOT_PLAY = "it does not play as it is: it is converted (Convert), not made smaller; nothing was converted"
+PLAYS_FROM_A_COPY = ("it is HEVC, which plays from a playable copy here: its original is never replaced (DECISIONS "
+                     "2026-12-20); nothing was converted")
 NOT_SMALLER = "its MP4 came out no smaller than it is: left as it is"
 NOT_DELETED = ("its original could not be deleted (%s), so its converted copy, which takes its name, is not put in "
                "its place; the original is as it was")
@@ -202,6 +204,7 @@ def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
     result.details.update(photo=ready.photo_id, path=target, size_before=ready.stamp[1])
     temp = clip_convert.temp_of(target)
     with file_changes.exclusively():
+        clip_makings.stop(source)   # a making of its playable copy lets the file go first (clip_makings, stop)
         why = _taken(library, source, target)
         before = file_changes.fingerprint(source)
         if not why:
@@ -393,6 +396,8 @@ def _ready(library, fields, tools, source, reason):
     if streams.duration is None:
         return clip_convert.NO_LENGTH
     plan = convertible.plan_for(os.path.splitext(source)[1], streams.video, streams.audio)
+    if reason == SMALLER and convertible.plays_from_a_copy(streams.video):
+        return PLAYS_FROM_A_COPY
     if plan.action != NEEDS[reason]:
         return PLAYS_ALREADY if plan.action == convertible.NOTHING else DOES_NOT_PLAY
     room = clip_convert.room_for(source, stamp[1])
@@ -511,6 +516,7 @@ def _onward(library, fields, row, forward, result, problem=None):
             if forward:
                 if file_changes.fingerprint(source) != row.before:
                     return _given_up(library, row, temp, result, CHANGED)
+                clip_makings.stop(source)   # a copy asked for since the first stop holds the original open
                 kept = _removed_for_good(source)
                 if kept:
                     return _given_up(library, row, temp, result, NOT_DELETED % kept)
@@ -536,6 +542,8 @@ def _onward(library, fields, row, forward, result, problem=None):
         result.refuse(ROW_THERE)
         return True
     _reached("rows followed")
+    if row.photo_id is not None:   # a clip no library holds (a path asked) has no row, so no copy
+        thumbnails.forget_copies(library, [row.photo_id])   # the clip is its MP4 now: its playable copy is of a file gone
     carried = file_changes.write_fields(library, CARRIED, fields, [target], list(CARRY_READ), _carrier(library, row.after),
                                         summary={"photos": 1, "change": row.change_id})
     short = carried.message() if not carried.ok else _short_of(library, fields, target, row.after)

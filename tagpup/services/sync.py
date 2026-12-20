@@ -98,7 +98,7 @@ import time
 from tagpup.core import paths, runs, validation
 from tagpup.core.result import SHARE_AWAY, Result
 from tagpup.files import field_values, images, shares
-from tagpup.services import maintenance, refresh_rows, relink_photos, settings
+from tagpup.services import maintenance, refresh_rows, relink_photos, settings, thumbnails
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import roots as roots_service
 from tagpup.store import db, generations, job_runs, journal, photo_fingerprints, schema
@@ -947,6 +947,9 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
                  if journal.row_name("photos", (photo_id,)) not in skipped]
         changed["removed_faces"] = sum(faces for faces, _named in taken)
         changed["removed_named"] = sum(named for _faces, named in taken)
+        # Their thumbnails and playable copies go with them, as a Delete's do (thumbnails.forget).
+        thumbnails.forget(library, [photo_id for photo_id in planned.work["removed"]
+                                    if journal.row_name("photos", (photo_id,)) not in skipped])
     result.details["queued"] = 0
     result.details["warnings"] = []
     if not result.ok:

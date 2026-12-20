@@ -39,7 +39,7 @@ def ask(folder, name, extension, find_ffmpeg, wait=None):
     without ffmpeg, ValueError for a name that is not a held file's."""
     asked = clip_makings.Asked(holding.path_of(folder, name), extension, holding.made_path(folder, name, holding.POSTER),
                                holding.made_path(folder, name, holding.PLAYABLE),
-                               functools.partial(holding.reading, folder, name), NOT_HELD)
+                               functools.partial(holding.reading, folder, name), NOT_HELD, clip_makings.unplayable)
     return clip_makings.ask(asked, find_ffmpeg, wait=wait)
 
 

@@ -95,7 +95,7 @@ from typing import Any, Dict, Optional
 from tagpup.core import actor, fields as core_fields, paths
 from tagpup.core.result import NOT_APPLIED, REFUSED, Conflict, Refused, Result
 from tagpup.files import field_values, images, in_place, lock_owners, names, shares
-from tagpup.services import baking, batches, face_batch, rotation
+from tagpup.services import baking, batches, clip_makings, face_batch, rotation
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
 from tagpup.store import db, derived, file_journal, journal as store_journal, photos, schema, write_audit
@@ -108,6 +108,14 @@ STEPS = ("plan committed", "file writing", "patch saved", "scratch written", "fi
 PATCH_SAVED = "patch saved"
 #: The step of ExifTool's rewrite once its new file is beside the photo, before the picture check (field_values._landed).
 SCRATCH_WRITTEN = "scratch written"
+
+
+def rename_all(renames, aside=None):
+    """tagpup.files.names.rename_all of `renames` and `aside`, every making of a clip among them stopped first
+    (clip_makings.stop: ffmpeg holding a clip open would refuse its rename): the one way a service renames files."""
+    for old in list(renames) + list(aside or {}):
+        clip_makings.stop(old)
+    return names.rename_all(renames, aside=aside)
 
 
 def _reached(step):
@@ -1139,6 +1147,7 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     # One look before the write, two projections: the vectors' stamp and the journal's fingerprint describe one file.
     # The stamp, from the journal, of a write of the file that a crash or a share interrupted (it left it `writing`).
     interrupted = row.stamp if row.state == "writing" else None
+    clip_makings.stop(row.path)   # a making of its playable copy lets the file go first (clip_makings, stop)
     before = _stat(row.path)
     stamp = row.stamp = (before.st_mtime, before.st_size) if before is not None else None
     row.known_as = before
@@ -1574,7 +1583,7 @@ def rename(library, operation, renames, aside, fields=None, summary=None):
             file_journal.mark(library.path, [row.id for row in rows], "writing")
             _reached("file writing")
             try:
-                done, moved_aside = names.rename_all(renames, aside=aside)
+                done, moved_aside = rename_all(renames, aside=aside)
             except names.RenameFailed:
                 # Every file it could put back is where it was, and was never renamed; one it
                 # could not is a conflict.
@@ -1667,7 +1676,7 @@ def _settle_renames(library, rows, forward, redo):
                 _conflict(library, row, "its %s name is taken" % ("new" if forward else "old"))
         if ready:
             try:
-                names.rename_all({origin(row): target(row) for row in ready}, aside={})
+                rename_all({origin(row): target(row) for row in ready}, aside={})
                 arrived += ready
             except names.RenameFailed as e:
                 for row in ready:
@@ -2256,7 +2265,7 @@ def _undo(library, change_id, fields, check, apply, result, begun):
             file_journal.mark(library.path, [row.id for row in renames], "writing")
             _reached("file writing")
             try:
-                names.rename_all({row.new_path: row.path for row in renames}, aside={})
+                rename_all({row.new_path: row.path for row in renames}, aside={})
             except names.RenameFailed as e:
                 _settle_renames(library, renames, forward=False, redo=False)
                 result.fail("the renames", e.message())
