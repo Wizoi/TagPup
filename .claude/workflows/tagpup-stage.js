@@ -201,8 +201,10 @@ phase('Stage end')
 const mergedShas = results.filter(Boolean).filter(s => s.m && s.m.merged).map(s => `${s.u.id} ${s.m.sha}`)
 let end = null
 if (mergedShas.length) {
-  end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. In ${A.mergeWorktree} (fetched, on origin/main):
-run \`.venv/Scripts/python.exe tools/run_tests.py --fast\` and \`node --test tests/frontend/*.test.mjs\` ONCE each, then
+  end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. Another stage may be running beside this one: first wait, up
+to 60 minutes and checking every minute, until no other \`tools/run_tests.py\` or \`node --test\` process is running on
+this PC (a loop with that deadline, never an open one; past it, say so and run anyway). Then in ${A.mergeWorktree}
+(fetched, on origin/main): run \`.venv/Scripts/python.exe tools/run_tests.py --fast\` and \`node --test tests/frontend/*.test.mjs\` ONCE each, then
 \`gh workflow run tests.yml --ref main -f tier=all\` and give its run id. If a run fails: re-run the failing file alone; if it
 still fails, \`git bisect\` it over the stage's merge commits above to name the merge that broke it, fix it as a commit of its
 own (a test with it), push, and run the failing file again. A file that fails only for a count it remembers (tests removed on
