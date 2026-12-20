@@ -112,14 +112,10 @@ names, never `--fast`: the stage ends with one run on the merged trunk (#5350; f
 only on GitHub, nightly on the trunk, and what it breaks comes back to you (owner, 2026-10-11; 2026-12-11).
 A docs-only commit needs no run.
 
-**Show it working, not that it is done** (owner, 2026-12-19). A change to a page (`web/`) is
-looked at in a real browser before you report: add or extend a scenario test that opens the
-page in Chromium at desktop (1440x900) and phone (390x844) width, as
-`tests/test_a_stranger_sees_the_shared_page_in_a_browser.py` does (Playwright, Flask's test
-client, a home of its own, fictional names), save a screenshot of each width to your scratch
-folder and Read it, and say what you saw. The owner's walks of the installed app found 12 wrong
-results no review caught (#5252-#5262, #5308-#5313), all visible only in a browser: menus off
-screen, an error on screen, a count off by one.
+**Show it working** (owner, 2026-12-19): a `web/` change merges only with a `tests/*_in_a_browser.py` test of it (guard:
+`.claude/hooks/merge-budget.mjs`, #5383); it opens the page at 1440x900 and 390x844 as
+`tests/test_a_stranger_sees_the_shared_page_in_a_browser.py` does; save a screenshot of each width to your scratch
+folder, Read it, and say what you saw.
 
 Report: a first line `DONE`, `DONE_WITH_CONCERNS: <which>`, `NEEDS_CONTEXT: <the question>` or
 `BLOCKED: <why>`; then your commits, the decisions you made, the exact output of each run
