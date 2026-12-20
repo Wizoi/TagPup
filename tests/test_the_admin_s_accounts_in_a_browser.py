@@ -3,7 +3,9 @@ C2; DECISIONS 2026-12-19, #5383): what jsdom cannot see, because it lays nothing
 
 The owner at this PC opens a gathering, on the desktop (1440 x 900) and on a phone that chose the desktop page (390 x
 844): the gear, Your accounts, sits beside the source cards, and pressed it opens the dialog whole on screen with their
-Google and OneDrive accounts, each row and its buttons within the dialog; Escape puts it away. A second admin, signed
+Google and OneDrive accounts, each row and its buttons within the dialog; a family member's name typed before and after
+the page is given the focus back (the list read again, the dialog drawn again) keeps every keystroke; Escape puts it
+away. A second admin, signed
 in at the private door, opens the same gathering: each of its sources on the owner's connections is a card of its own
 with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
 page), and their own gear lists none of the owner's accounts.
@@ -117,9 +119,26 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
             for k in range(buttons.count()):
                 self.assertTrue(inside(buttons.nth(k).bounding_box(), row), ("a button within its row", viewport, k))
         self.assertIn("Scans Camera Roll", rows.nth(1).inner_text())
+        self.a_name_typed_across_a_read_again_keeps_every_keystroke(page, phone)
         self.shot(page, label + "-accounts")
         page.keyboard.press("Escape")
         self.assertEqual(0, page.locator(".accounts-dialog").count(), "Escape puts it away")
+
+    def a_name_typed_across_a_read_again_keeps_every_keystroke(self, page, phone):
+        """Back from another tab, where the owner looked the name up: the page's focus reads the list again and draws the
+        dialog again while they type."""
+        box = page.locator('.accounts-dialog .connected-service[data-service="microsoft"] .connected-add')
+        self.press(box.locator('input[value="family"]'), phone)
+        name = box.locator(".connected-whose-name")
+        self.press(name, phone)
+        page.keyboard.type("Plo")
+        name.evaluate("field => { field.dataset.before = 'yes'; }")
+        with page.expect_response(lambda reply: urlsplit(reply.url).path.endswith("/api/connected")):
+            page.evaluate("window.dispatchEvent(new FocusEvent('focus'))")
+        page.wait_for_timeout(100)   # the reply drawn
+        self.assertIsNone(name.get_attribute("data-before"), "the dialog drawn again: a new field")
+        page.keyboard.type("ver Dunn")
+        self.assertEqual("Plover Dunn", name.input_value(), "every keystroke in the field")
 
     def the_second_admin_opens_the_owners_gathering(self, viewport, phone, label):
         page = self.select_step(REMOTE, viewport, phone)
