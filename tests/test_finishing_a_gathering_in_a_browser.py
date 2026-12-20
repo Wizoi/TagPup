@@ -16,7 +16,7 @@ import os
 import sys
 import unittest
 from unittest import mock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_gathering_saved_and_finished_at_its_step_4 import AGatheringAtItsStep4  # noqa: E402
@@ -134,13 +134,16 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertFalse(page.locator("#gather-finish").is_visible())
         page.locator("#btn-gather-step-finish").click()
         button.click()
-        page.locator("#gather-finish", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
-        page.wait_for_timeout(100)
+        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        page.wait_for_timeout(300)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertFalse(self.shown()["open"])
-        self.assertIn("Saved 2. " + FINISHED, page.locator("#status-text").inner_text())
-        self.assertEqual("true", page.locator("#btn-gather-step-finish").get_attribute("aria-current"))
-        self.assertIn("gather-step-done", page.locator("#btn-gather-step-finish").get_attribute("class"))
+        self.assertIn("Saved 2 to “Harbour Day”. " + FINISHED, page.locator("#status-text").inner_text())
+        # Finish goes to the folder just added (owner, 2026-12-19): its library view, not the gathering
+        query = parse_qs(urlsplit(page.url).query)
+        self.assertEqual(["folder"], query.get("view"), page.url)
+        self.assertEqual([self.folder], query.get("value"), page.url)
+        self.assertFalse(page.locator("#gather-finish").is_visible(), "the gathering's step is left")
         self.assertEqual(0, page.locator("#btn-gather-finish-now").count(), "a finished gathering offers no press")
         self.no_error_shown(page)
         self.assertEqual(1, len(self.finishes_sent()))
@@ -155,7 +158,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.within(page, "#gather-finish button >> text=Back to Approve", PHONE)
         self.look(page, "phone-step4-before")
         page.locator("#btn-gather-finish-now").dblclick()
-        page.locator("#gather-finish", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
         page.wait_for_timeout(300)   # a second finish, had one been sent, answered
         self.assertEqual(1, len(self.finishes_sent()), "two presses, one finish")
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files(), "each kept one saved once")
@@ -187,11 +190,12 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
                          (colour, size), "why it stopped said as a problem, in the step's own size")
         self.assertNotIn(FINISHED, said)
         self.assertEqual(3, self.current(page), "still at step 4")
+        self.assertEqual(["gathering"], parse_qs(urlsplit(page.url).query).get("view"), "a Save cut short stays on the gathering")
         self.within(page, "#btn-gather-finish-now", PHONE)
         self.assertTrue(self.shown()["open"])
         self.look(page, "phone-step4-cut-short")
         page.locator("#btn-gather-finish-now").click()
-        page.locator("#gather-finish", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertEqual(0, page.locator("#gather-finish .gather-problem").count(), "why it stopped is gone once it finished")
         self.assertEqual(2, len(self.finishes_sent()))

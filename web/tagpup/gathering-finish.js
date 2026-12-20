@@ -28,18 +28,36 @@ export const linkSaid = answer => (answer.link_closed ? ' Its guest link is clos
 const said = (text, problem = false) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
 
 /** What the finish's answer says: what it saved, that it finished, the link it closed, the index it queued. */
-function finishedSaid(answer) {
-    return `${answer.saved ? `Saved ${answer.saved}. ` : ''}Finished: nothing more is saved into it.${linkSaid(answer)}`
+function finishedSaid(answer, g) {
+    const into = isBackfill(g) ? '' : ` to “${g.folder_name}”`;
+    return `${answer.saved ? `Saved ${answer.saved}${into}. ` : ''}Finished: nothing more is saved into it.${linkSaid(answer)}`
         + (answer.indexing ? ' The folder is being indexed.' : '');
+}
+
+/**
+ * An event gathering's finish answered and the gathering read again: its folder's view opens (owner, 2026-12-19: Finish
+ * goes to the folder just added), unless the owner moved to another view meanwhile (not pulled back), or no photo was ever
+ * saved so no folder was made (`folder` stays null: said instead). Returns what the status line adds.
+ */
+function openFolderOf(g) {
+    const shown = state.gatherHead.shown;
+    if (isBackfill(g) || state.gatherDecide.id !== g.id || !shown || shown.id !== g.id) return '';
+    if (!shown.folder) return ` No photo was saved, so the folder “${g.folder_name}” was not made.`;
+    upper.openLibraryView({ kind: 'folder', value: shown.folder, recursive: true });
+    return '';
 }
 
 /** The one button pressed: the finish sent after the decisions pressed before it; what it did, or why not, said. */
 function finishPressed() {
+    let finished = null;   // this press's answer and gathering: a second press, refused by the head, opens nothing
+    let sentFor = null;
     upper.pressGathering('finish', g => decisionsSent(state.gatherDecide).then(() => api.fetch('/api/gather/finish', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id }) }))
         .then(res => api.answered(res, 'The server did not answer.')).then((answer) => {
             state.gatherSelect.finishSaid = '';
-            said(finishedSaid(answer));
+            finished = answer;
+            sentFor = g;
+            said(finishedSaid(answer, g));
         }, (err) => {
             const extra = err.extra || {};
             followSaveReply(g, extra);
@@ -47,7 +65,9 @@ function finishPressed() {
                 : failureSaid(err, 'The server did not answer: some may have been saved, and it may not be finished. The gathering is read again.');
             state.gatherSelect.finishSaid = why;
             said(why, true);
-        }));
+        })).then(() => {
+        if (finished) said(finishedSaid(finished, sentFor) + openFolderOf(sentFor));
+    });
 }
 
 /** Step 4 of the gathering `g` drawn (null: hidden), `toApprove` the way back to step 3. */
