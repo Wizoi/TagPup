@@ -29,7 +29,7 @@ import threading
 
 from tagpup import launcher
 from tagpup import resource_records as records
-from tagpup.core import resources
+from tagpup.core import dates, resources
 
 #: The dismissed warnings' file, in the records' folder (resource_records.prune deletes only record files).
 DISMISSED = "dismissed.json"
@@ -241,7 +241,7 @@ def _share(record):
 
 
 def _said(moment):
-    return moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    return dates.recorded(moment.timestamp())
 
 
 def _public(warning):
