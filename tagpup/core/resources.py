@@ -11,12 +11,18 @@ it looks, through the tools Windows has, each run through tagpup.core.processes 
 - snapshot(pids): a tree's sockets, children, handles, threads and private bytes, beside the system's totals, as a
   record holds them.
 - CEILINGS and over(): every limit, its starting value and its layer, and which a snapshot is past.
+- orphans(checkout, kept): the development layer's sweep -- each process whose parent ended and whose command line
+  names the checkout, a worktree of it or the project's Claude scratch folder, classed a shell or other, from one
+  snapshot of Windows' process table (process_table) and one read of the command lines.
 
 A look that fails says so -- `failed`, or `said` in a snapshot, with the figures None -- and is never read as zero.
 The card is the models' owner's: tagpup.ml.gpu.card_use.
 """
 import collections
 import datetime
+import os
+import re
+import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
 
@@ -230,3 +236,192 @@ def _churn(snapshot):
     """Connections closed a minute: the TIME_WAITs seen now are those closed in the last TIME_WAIT_SECONDS."""
     count = snapshot.get("time_wait")
     return None if count is None else round(count * 60 / TIME_WAIT_SECONDS)
+
+
+# ---- The orphan sweep: the development layer -------------------------------------------------------------------------
+
+#: The images of a shell or a sleep, classed SHELL: the only orphans a ceiling may ever end (docs/plans/resource-health.md,
+#: "What a ceiling stops"). Every other is OTHER, recorded and never ended: a repo-run server, which the launcher started
+#: and left, lives for days with no parent, and so does a CLI index from a console since closed.
+SHELL_IMAGES = frozenset({"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "sleep.exe"})
+SHELL, OTHER, BOUNDED = "shell", "other", "bounded"
+
+#: What a tree of a SHELL may hold besides shells: a sleep, a ping and the console host, the loops' own waiting. A tree holding more (a
+#: python: an index a dead session's background shell runs) is OTHER, because ending the shell ends it too.
+SHELL_TREE_IMAGES = SHELL_IMAGES | {"ping.exe", "conhost.exe"}
+
+#: Which folder an orphan's command line named: the checkout, a worktree of it, or a Claude scratch folder of either.
+CHECKOUT, WORKTREE, SCRATCH = "checkout", "worktree", "scratch"
+
+#: The most orphans one sweep names, the oldest first; a sweep that found more says it was cut.
+ORPHANS_AT_MOST = 200
+
+#: 1970-01-01 as a Windows FILETIME (100 ns since 1601): processes.started() made an age.
+_EPOCH_AS_FILETIME = 116444736000000000
+
+
+def folders(checkout):
+    """The folders a development process of `checkout` names, the longest first: ([(folder, word)], said) -- the
+    checkout (the main worktree), each worktree `git worktree list` gives, and the Claude scratch folder of each
+    (Claude Code's, in the system's temporary folder: `claude\\<the folder's path, each character but a letter or a
+    digit a dash>`); `said` None, or the sentence why only `checkout` was looked for (git missing, or failing)."""
+    trees, said = [], None
+    try:
+        text = processes.output(["git", "-C", checkout, "worktree", "list", "--porcelain"], deadline=LOOK_DEADLINE)
+        trees = [line[len("worktree "):].strip() for line in text.splitlines() if line.startswith("worktree ")]
+    except processes.NoAnswer as e:
+        said = "The worktrees could not be listed (%s): only the checkout was looked for." % e
+    trees = trees or [checkout]
+    found = {}
+    for number, tree in enumerate(trees):
+        found.setdefault(_spelled(tree), (os.path.normpath(tree), CHECKOUT if number == 0 else WORKTREE))
+    scratch = os.path.join(tempfile.gettempdir(), "claude")
+    for tree, _word in list(found.values()):
+        folder = os.path.join(scratch, re.sub(r"[^A-Za-z0-9]", "-", tree))
+        found.setdefault(_spelled(folder), (folder, SCRATCH))
+    return sorted(found.values(), key=lambda entry: len(entry[0]), reverse=True), said
+
+
+def _spelled(path):
+    """`path` as named() compares it: lower case, one forward slash between names."""
+    return re.sub(r"[\\/]+", "/", os.path.normpath(path).lower()).rstrip("/")
+
+
+def named(line, looked_for):
+    """The word of the first of `looked_for` (folders()) that command line `line` names -- with back or forward
+    slashes, or as Git Bash spells a drive (/c/src/...) -- or None. A folder named only as the start of a longer name
+    (`TagPup-public` for `TagPup`) is not named."""
+    text = re.sub(r"[\\/]+", "/", line.lower())
+    for folder, word in looked_for:
+        spelled = _spelled(folder)
+        spellings = [spelled] + (["/" + spelled[0] + spelled[2:]] if re.match(r"^[a-z]:/", spelled) else [])
+        if any(re.search(re.escape(spelling) + r"(?![\w.-])", text) for spelling in spellings):
+            return word
+    return None
+
+
+def process_table():
+    """{pid: (parent pid, image)} of every process now, from one snapshot of Windows' process table (Toolhelp32: a few
+    milliseconds for the whole machine), or None when it cannot be read. A parent pid is what the process was given at
+    its start: that parent may have ended since, and its id gone to another process (orphans() asks their starts)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):   # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_PROCESSES, 0)
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return None
+    found = {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(entry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return found or None
+
+
+#: CreateToolhelp32Snapshot's flag for the processes.
+_SNAP_PROCESSES = 0x2
+
+
+def tree_of(pid, table):
+    """`pid` and every process under it in `table` (process_table()), by the parents they were given, `pid` first."""
+    children = collections.defaultdict(list)
+    for child, (parent, _image) in table.items():
+        if child != parent:
+            children[parent].append(child)
+    found, waiting = [], [int(pid)]
+    while waiting:
+        one = waiting.pop(0)
+        if one not in found:
+            found.append(one)
+            waiting.extend(children.get(one, ()))
+    return found
+
+
+def orphans(checkout, kept=None):
+    """The development layer's sweep: each process now whose parent ended -- its parent's id held by no process, or by
+    one that started after it (Windows reuses an id soon: that one is not its parent) -- and whose command line names
+    `checkout`, a worktree of it or a Claude scratch folder of either (folders()). The oldest first, at most
+    ORPHANS_AT_MOST.
+
+    `kept`, {pid: why}: what the sweep never ends, named by its caller -- core reads neither the server registry
+    (tagpup.launcher.running) nor a library's running job_runs rows. An orphan is kept when it or a process under it is
+    named: the venv's python.exe is a launcher, and the server the registry names is the child of the orphan.
+
+    {"orphans": [{"tree": {"pid", "what", "started"}, "class": SHELL or OTHER, "under": CHECKOUT, WORKTREE or SCRATCH,
+    "seconds": its age, "kept": None or why, "said": a sentence naming no folder}], "folders": how many were looked for,
+    "said": None or why only the checkout was, "cut": True when more than ORPHANS_AT_MOST were found} -- the fields of
+    a `child` record -- or {"failed": sentence}: never an empty list for a look that did not happen."""
+    table = process_table()
+    if table is None:
+        return {"failed": "Windows' process table could not be read: no orphan was looked for."}
+    lines = processes.command_lines()
+    if lines is None:
+        return {"failed": "The processes' command lines could not be read: no orphan was looked for."}
+    looked_for, said = folders(checkout)
+    kept = {int(pid): why for pid, why in (kept or {}).items()}
+    found = []
+    for pid, line in lines.items():
+        under = named(line, looked_for) if pid in table else None
+        began = processes.started(pid) if under else None   # None too for one ended since the listing
+        if began is not None and _parent_ended(began, table[pid][0], table):
+            found.append((began, pid, under))
+    found.sort()
+    listed = [_orphan(pid, began, under, table, kept) for began, pid, under in found[:ORPHANS_AT_MOST]]
+    return {"orphans": listed, "folders": len(looked_for), "said": said, "cut": len(found) > ORPHANS_AT_MOST}
+
+
+def _parent_ended(began, parent, table):
+    if parent not in table:
+        return True
+    parent_began = processes.started(parent)
+    return parent_began is None or parent_began > began
+
+
+def _orphan(pid, began, under, table, kept):
+    image = table[pid][1]
+    kind, because = _class(pid, table)
+    what = os.path.splitext(image)[0].lower()
+    seconds = max(0, round(time.time() - (began - _EPOCH_AS_FILETIME) / 1e7))
+    why = next((kept[one] for one in tree_of(pid, table) if one in kept), None)
+    age = "%d min" % (seconds // 60) if seconds < 7200 else "%d h" % (seconds // 3600)
+    return {"tree": {"pid": pid, "what": what, "started": began}, "class": kind, "under": under, "seconds": seconds,
+            "kept": why, "said": "An orphan %s (%s) under the %s, %s old: its parent ended%s%s." % (
+                "shell" if kind == SHELL else "process", what, under, age, "; kept, %s" % why if why else "",
+                "; %s" % because if because else "")}
+
+
+def _class(pid, table):
+    """(SHELL, OTHER or BOUNDED, why not a shell or None) of an orphan. SHELL only when it is a shell or a sleep and every
+    process under it is a shell, a sleep, a ping or a console host: a tree holding a python is an index or a server, never ended with a
+    loop. BOUNDED: a `timeout` is its root, its parent or its sibling (MSYS `timeout` forks and its stub ends, so the
+    shell it runs is an orphan of a gone parent while its deadline lives): the loop ends by itself."""
+    image = table[pid][1].lower()
+    parent = table[pid][0]
+    if image == "timeout.exe" or any(
+            one_image.lower() == "timeout.exe" and (one == parent or one_parent == parent)
+            for one, (one_parent, one_image) in table.items() if one != pid):
+        return BOUNDED, "it carries a deadline (timeout) and ends by itself"
+    if image not in SHELL_IMAGES:
+        return OTHER, None
+    if any(table[one][1].lower() not in SHELL_TREE_IMAGES for one in tree_of(pid, table) if one in table):
+        return OTHER, "a program other than a shell runs under it"
+    return SHELL, None
