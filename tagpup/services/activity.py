@@ -19,7 +19,8 @@ read -- and whether a run is stuck is said here, once (STUCK_AFTER).
 
 Needs you is each job whose last run that ended failed asking the owner to act (tagpup.services.job_runs.needs_you),
 said with what its kind means (job_runs.FAILURES) and the next step for its job (job_runs.next_step), grouped by kind
-across the libraries.
+across the libraries; and, last, the resource warnings of this PC (tagpup.services.resource_health.warnings), a layer
+in place of a library.
 """
 import logging
 import time
@@ -30,7 +31,7 @@ from tagpup.core import runs
 from tagpup.files import shares
 from tagpup.services import indexing
 from tagpup.services import job_runs as runs_service
-from tagpup.services import sync
+from tagpup.services import resource_health, sync
 from tagpup.store import db, job_runs, journal, snapshots
 
 logger = logging.getLogger(__name__)
@@ -375,7 +376,11 @@ def last_finished(entries):
     return {name: newest[name] for name in ("what", "kind", "outcome", "finished")}
 
 
-def needs_you(libraries, run_now=()):
+#: Needs you's group of the resource warnings, after the jobs' kinds.
+RESOURCES = "resources"
+
+
+def needs_you(libraries, run_now=(), resources=None):
     """What the owner must act on in `libraries`, grouped by kind in the order of job_runs.FAILURES: [{"kind", "means",
     "items": [{"library", "job", "sentence", "count", "since", "last", "run", "run_now", "next_step"}]}], each item a job
     of a library whose failed runs since its last done one ask him to act (runs_service.needs_you, of the rows
@@ -383,7 +388,9 @@ def needs_you(libraries, run_now=()):
     PC alone) and tag, how many failed, when the first started and the newest finished, whether the page's Run now
     starts it (`run_now`, the jobs this process's recurring runner has) and the next step, naming how the job is run
     again (runs_service.next_step). A library that cannot be read is logged and left out; the others are said. A kind
-    this version does not know reads as an error (runs_service.kind_of), so no row of a library leaves out the rest."""
+    this version does not know reads as an error (runs_service.kind_of), so no row of a library leaves out the rest.
+    `resources`, resource_health.warnings()' answer, adds the group RESOURCES, its items the warnings (a `layer` in
+    place of a library), when there is one, or with `failed` when the records could not be read."""
     found = {}
     for library in libraries:
         try:
@@ -400,5 +407,9 @@ def needs_you(libraries, run_now=()):
                         "run_now": here, "next_step": runs_service.next_step(kind, job, here)})
         except Exception as e:
             logger.warning("Could not read what needs you in %s: %s", library.name, e)
-    return [{"kind": kind, "means": means, "items": found[kind]}
-            for kind, (means, _next_step, _asks) in runs_service.FAILURES.items() if kind in found]
+    groups = [{"kind": kind, "means": means, "items": found[kind]}
+              for kind, (means, _next_step, _asks) in runs_service.FAILURES.items() if kind in found]
+    if resources and (resources["warnings"] or resources["failed"]):
+        groups.append({"kind": RESOURCES, "means": resource_health.MEANS, "items": resources["warnings"],
+                       "failed": resources["failed"]})
+    return groups

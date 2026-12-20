@@ -19,6 +19,13 @@
     display: none;
 }
 
+/* A narrow window has no room beside the strip: it takes the width right of the rail (above, 100vw - 380px is 10px at 390). */
+@media (max-width: 760px) {
+    .batch-strip {
+        max-width: calc(100vw - var(--rail-width, 0px) - 32px);
+    }
+}
+
 .batch-strip-row {
     display: flex;
     align-items: center;
