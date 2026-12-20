@@ -100,7 +100,8 @@ class Watch:
         self._heard = queue.Queue()
         self._unlisten = []
         self._end_lock = threading.Lock()
-        self._ended = True
+        #: This run's end is written: nothing more is (a look a hung stop left behind). A start begins a new run.
+        self._ended = False
         self._began = time.time()
         self._pid = os.getpid()
         self._counts = collections.Counter()
@@ -297,12 +298,13 @@ class Watch:
         card = self._card_use()
         holder = self._alive(card.get("holder"))
         related = self._related(set(tree), looked)
+        events = self._new_events()
         said = [snapshot["said"], card.get("said"), events_said, after]
         if self._state.late:
-            said.append("The look before took past its %d s: %d look(s) skipped." % (self._sample_seconds,
+            said.append("The look before took past its %g s: %d look(s) skipped." % (self._sample_seconds,
                                                                                     self._state.late))
         unexpected = self._unexpected_children(table, known)
-        self._counts["ms"] = round((self._clock() - began) * 1000)
+        self._counts["ms"] = round((self._clock() - began) * 1000)   # the whole look's, the watcher's own cost
         self._counts["samples"] += 1
         self._state.sampled = now
         self._write(kind, tree=self._tree_entry(), ports=self._ports, late=self._state.late or None,
@@ -319,7 +321,7 @@ class Watch:
         self._ports_judged(snapshot, looked, table)
         self._card_judged(card, set(tree) | related["pids"], holder, now)
         self._growth_judged(snapshot, card, now)
-        self._events(snapshot, related["figures"])
+        self._exhaustion(events, snapshot, related["figures"])
 
     def _tree(self, table):
         """This process and every process under it, by the process table: its children started after it (an id Windows
@@ -473,19 +475,23 @@ class Watch:
             elif not growing:
                 state.grown.discard(name)
 
-    def _events(self, snapshot, related):
-        """The Tcpip port events since the bookmark, each with TagPup's share of the system's sockets this minute."""
+    def _new_events(self):
+        """The Tcpip port events since the bookmark, oldest first; none when the look failed (the next looks again)."""
         looked = resources.tcpip_events(self._bookmark)
         if "failed" in looked:
-            return
+            return []
         events = looked["events"]
-        if self._bookmark is None:   # the start's look failed: only what came after the start is new
+        if self._bookmark is None:   # no bookmark yet (none at the start, or its look failed): only what came after it
             began = datetime.datetime.fromtimestamp(self._began).astimezone()
             events = [event for event in events if datetime.datetime.fromisoformat(event["at"]) >= began]
         self._bookmark = looked["bookmark"]
+        return list(reversed(events))
+
+    def _exhaustion(self, events, snapshot, related):
+        """Each Tcpip port event with TagPup's share of the system's sockets this minute."""
         system = snapshot["system"] or {}
         held = None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())
-        for event in reversed(events):
+        for event in events:
             share = ("TagPup's tree held %s TCP (%s in TIME_WAIT on its ports) and %s UDP%s, of the system's %s TCP "
                      "and %s UDP." % (
                          _figure(held), _figure(snapshot["time_wait"]), _figure(snapshot["udp"]),

@@ -9,6 +9,7 @@ This test process is the server: its runtime, its background tasks and its lifec
 and a port of its own bound the way the server binds. Its children are real; the card and the System log are stood in
 for where the case cannot be made on this PC (a pid on the card with no turn, a port-exhaustion event).
 """
+import collections
 import datetime
 import os
 import subprocess
@@ -201,6 +202,48 @@ class WhatItJudges(unittest.TestCase):
                                           if record.get("related")], what="the related process")[0]
         self.assertEqual((4321, "home"), (related["tree"]["pid"], related["under"]))
         self.assertNotIn(folder.lower(), str(records()).lower(), "the word, never the folder")
+
+
+class WhatHoursOfLooksShow(unittest.TestCase):
+    """Six idle hours and ten minutes of a card held by another program, as the looks a watch takes in them: the
+    judgments handed each look at its moment, since no test waits hours."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="resource_hours_")
+        self.watch = resource_watch.Watch(resource_records.Writer(resources.PROD, "8090"), ports=[], work=list,
+                                          card_use=stand_in_card(), card_holder=lambda: None, card_turns=gpu.listen)
+        self.watch._state = resource_watch._State(0)
+        self.watch._work_before = collections.Counter()
+
+    def look(self, minute, handles, card=None, work=()):
+        self.watch._work_before = collections.Counter(work)
+        snapshot = {"handles": handles, "threads": 100, "private_mb": 500, "tcp": {"LISTENING": 6}}
+        card = card or {"used_mb": 3000, "holds_turn": False, "on_card": [], "reserved_mb": None}
+        self.watch._growth_judged(snapshot, card, minute * 60)
+        self.watch._card_judged(card, {os.getpid()}, None, minute * 60)
+
+    def test_handles_rising_over_six_idle_hours_are_said_once_and_work_begins_the_window_again(self):
+        for minute in range(0, 300, 10):
+            self.look(minute, 800 + minute)
+        self.look(300, 2000, work=[("index", "a library")])   # an index ran: the hours before are no baseline
+        for minute in range(310, 310 + 6 * 60, 10):
+            self.look(minute, 900)
+        self.assertEqual([], records(resource_records.GROWTH), "work began the window again; flat since")
+        for minute in range(670, 1100, 10):
+            self.look(minute, 900 + (minute - 670) * 2)
+        grown = records(resource_records.GROWTH)
+        self.assertEqual(["handles"], [record["limit"] for record in grown], "said once, the other figures flat")
+        self.assertGreater(grown[0]["value"], grown[0]["baseline"] * 1.5)
+
+    def test_the_card_over_its_baseline_ten_minutes_and_memory_kept_without_a_turn_are_said_once(self):
+        self.look(0, 800)
+        for minute in range(1, 15):
+            self.look(minute, 800, card={"used_mb": 3000 + 600, "holds_turn": False, "on_card": [],
+                                         "reserved_mb": 200})
+        said = {record["unexpected"]: record for record in records(resource_records.GPU)}
+        self.assertEqual({"over baseline", "reserved"}, set(said))
+        self.assertEqual((3600, 3000), (said["over baseline"]["used_mb"], said["over baseline"]["baseline_mb"]))
+        self.assertEqual(2, len(records(resource_records.GPU)), "each said once")
 
 
 if __name__ == "__main__":
