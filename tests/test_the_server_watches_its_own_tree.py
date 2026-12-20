@@ -394,6 +394,32 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.look(6 * 60 + 40, 1600, work=[("index", "a library")], on_card=[os.getpid()])
         self.assertEqual({}, told(), "the look with work under way showed neither: resolved")
 
+    def test_a_dismissed_state_stays_dismissed_through_looks_that_could_not_judge_it(self):
+        """Handles rising over the idle hours and the server on the card with no work: the owner dismisses both; then
+        three looks with nvidia-smi gone and the process table unread. A look that saw nothing is not a look that saw
+        the state gone: the spell goes on, and so does the dismissal, until the state is gone from a look that could
+        tell."""
+        from tagpup.services import resource_health
+        for minute in range(0, 6 * 60 + 40, 10):
+            self.look(minute, 800 + minute * 2, on_card=[os.getpid()])
+        shown = told()
+        self.assertEqual({("growth", "handles"), ("gpu", "server: no work")}, set(shown))
+        for warning in shown.values():
+            resource_health.dismiss(warning["key"], resource_records.folder())
+        self.assertEqual({}, told(), "dismissed")
+        blind = {"used_mb": None, "total_mb": None, "on_card": None, "reserved_mb": None, "holds_turn": False,
+                 "said": "nvidia-smi could not be started (The system cannot find the file specified)."}
+        for minute in (410, 420, 430):
+            self.look(minute, None, card=blind)
+        kept = [record for record in records() if record.get("kept")]
+        self.assertEqual({"gpu", "growth"}, {record["kind"] for record in kept}, "both written again, kept")
+        self.assertTrue(all("the state before it is kept" in record["said"] for record in kept))
+        self.assertEqual(3, len([record for record in kept if record["kind"] == "gpu"]), "one a blind look")
+        self.look(440, 800 + 440 * 2, on_card=[os.getpid()])
+        self.assertEqual({}, told(), "one spell through the blind looks: the dismissal covers it")
+        self.look(450, 800 + 450 * 2, work=[("index", "a library")], on_card=[os.getpid()])
+        self.assertEqual({}, told(), "work under way: the states resolved")
+
 
 if __name__ == "__main__":
     unittest.main()

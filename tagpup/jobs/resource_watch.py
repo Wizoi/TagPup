@@ -210,6 +210,8 @@ class Watch:
         stop = getattr(self._local, "state", None) and self._state.stop
         if kind != "end" and stop is not None and stop.is_set():   # its run stopped: a look left behind writes nothing
             return
+        if fields.get("kept"):   # a state this look could not judge, the last look's judgment written again
+            fields["said"] += " This look could not read the card or the tree: the state before it is kept."
         fields["watcher"] = {"samples": self._counts["samples"], "records": self._counts["records"],
                              "looks": self._counts["looks"], "late": self._counts["late"],
                              "failed": self._counts["failed"], "queued": self._heard.qsize(),
@@ -419,10 +421,13 @@ class Watch:
         tagpup.ml, #750, the server's context kept after its idle release); this process's memory kept on the card with
         no work under way for resources.CARD_RESERVED_SECONDS; the card's total over its baseline by
         resources.CARD_OVER_MB for resources.CARD_OVER_SECONDS while no TagPup work is under way. Each a `gpu` record,
-        `unexpected` true and `why` which, written at every look that shows it."""
+        `unexpected` true and `why` which, written at every look that shows it. A look that cannot judge a state
+        (nvidia-smi missing, failing or past its deadline: `on_card` and `used_mb` None) writes the last look's
+        judgment of it again, `kept` true: the reader ends a state's spell at a look without it, and a dismissal with
+        it, and a look that saw nothing is not a look that saw the state gone."""
         state = self._state
         holds = bool(card.get("holds_turn"))
-        asked = []
+        asked, said_now = [], {}   # said_now: {(why, pid): fields} of the states this look shows
 
         def runners():   # the libraries asked only when a judgment needs them, once a look
             if not asked:
@@ -439,71 +444,97 @@ class Watch:
             found = runners()   # one this server did not start: the owner of a run still running (a CLI's index)
             return found is None or (pid in found and found[pid] == processes.started(pid))
 
-        on = card.get("on_card")
-        if on is not None:
-            idle = {pid for pid in set(on) & (tree | related) if not under_way(pid)}
-            for pid in sorted(idle & state.suspects):   # two looks running: not one between a run's end and its exit
-                what = SERVER if pid == self._pid else (self._state.children.get(pid) or {}).get("what") or "python"
-                last = state.last_work if pid not in related else []
-                self._write("gpu", tree={"pid": pid, "what": what, "started": processes.started(pid)}, unexpected=True,
-                            why="no work", last=last or None,
-                            said="Process %d of TagPup (%s) is on the graphics card with no TagPup work under way%s."
-                                 % (pid, what, "; the last work under way was %s" % ", ".join(last) if last else ""))
-            state.suspects = idle
-        reserved = card.get("reserved_mb")
-        if reserved and not under_way(self._pid):
-            state.reserved_since = now if state.reserved_since is None else state.reserved_since
-            if now - state.reserved_since >= resources.CARD_RESERVED_SECONDS:
-                self._write("gpu", tree=self._tree_entry(), unexpected=True, why="reserved", reserved_mb=reserved,
-                            said="This server keeps %d MB on the graphics card with no work under way, for %d s." % (
-                                reserved, round(now - state.reserved_since)))
-        else:
-            state.reserved_since = None
-        used = card.get("used_mb")
-        if used is None:
-            return
-        if holds or holder is not None or self._state.work_before:
-            state.over_since = None
-            return
-        state.baseline = used if state.baseline is None else min(state.baseline, used)
-        over = used > state.baseline + resources.CARD_OVER_MB
-        found = runners() if over else {}
-        if not over or found is None or found:   # or another TagPup process's run under way, or not known
-            state.over_since = None
-            return
-        state.over_since = now if state.over_since is None else state.over_since
-        if now - state.over_since >= resources.CARD_OVER_SECONDS:
-            self._write("gpu", unexpected=True, why="over baseline", used_mb=used, baseline_mb=state.baseline,
-                        said="The graphics card holds %d MB, %d over its %d MB with no TagPup work under way, for %d "
-                             "min." % (used, used - state.baseline, state.baseline,
-                                       round((now - state.over_since) / 60)))
+        def shows(why, pid, **fields):
+            said_now[(why, pid)] = fields
+            self._write("gpu", unexpected=True, why=why, **fields)
+
+        def kept(why):   # this look could not judge it: the last look's judgment holds
+            for (why_, pid), fields in state.card_said.items():
+                if why_ == why:
+                    said_now[(why_, pid)] = fields
+                    self._write("gpu", unexpected=True, why=why_, kept=True, **fields)
+
+        try:
+            on = card.get("on_card")
+            if on is None:
+                kept("no work")
+            else:
+                idle = {pid for pid in set(on) & (tree | related) if not under_way(pid)}
+                for pid in sorted(idle & state.suspects):   # two looks running: not one between a run's end and exit
+                    what = SERVER if pid == self._pid else (self._state.children.get(pid) or {}).get("what") or "python"
+                    last = state.last_work if pid not in related else []
+                    shows("no work", pid, tree={"pid": pid, "what": what, "started": processes.started(pid)},
+                          last=last or None,
+                          said="Process %d of TagPup (%s) is on the graphics card with no TagPup work under way%s."
+                               % (pid, what, "; the last work under way was %s" % ", ".join(last) if last else ""))
+                state.suspects = idle
+            reserved = card.get("reserved_mb")   # torch's own figure: read whether or not nvidia-smi answered
+            if reserved and not under_way(self._pid):
+                state.reserved_since = now if state.reserved_since is None else state.reserved_since
+                if now - state.reserved_since >= resources.CARD_RESERVED_SECONDS:
+                    shows("reserved", self._pid, tree=self._tree_entry(), reserved_mb=reserved,
+                          said="This server keeps %d MB on the graphics card with no work under way, for %d s." % (
+                              reserved, round(now - state.reserved_since)))
+            else:
+                state.reserved_since = None
+            if holds or holder is not None or self._state.work_before:
+                state.over_since = None   # TagPup's work is under way: the card's total is its
+                return
+            used = card.get("used_mb")
+            if used is None:
+                kept("over baseline")
+                return
+            state.baseline = used if state.baseline is None else min(state.baseline, used)
+            over = used > state.baseline + resources.CARD_OVER_MB
+            found = runners() if over else {}
+            if not over or found is None or found:   # or another TagPup process's run under way, or not known
+                state.over_since = None
+                return
+            state.over_since = now if state.over_since is None else state.over_since
+            if now - state.over_since >= resources.CARD_OVER_SECONDS:
+                shows("over baseline", None, used_mb=used, baseline_mb=state.baseline,
+                      said="The graphics card holds %d MB, %d over its %d MB with no TagPup work under way, for %d "
+                           "min." % (used, used - state.baseline, state.baseline,
+                                     round((now - state.over_since) / 60)))
+        finally:
+            state.card_said = said_now
 
     def _growth_judged(self, snapshot, card, now):
         """A figure of the tree rising over resources.GROWTH_WINDOW of no work under way -- the window begun again
         whenever work runs or the card's turn is held -- by more than resources.GROWTH_SHARE and its floor. Written at
-        every look that shows it."""
+        every look that shows it; a figure the window's first or last looks never read (the process table unread)
+        is not judged, and the last look's judgment of it is written again, `kept` true."""
         state = self._state
-        if self._state.work_before or card.get("holds_turn"):
-            state.idle.clear()
-            return
-        figures = {"handles": snapshot["handles"], "threads": snapshot["threads"], "private_mb": snapshot["private_mb"],
-                   "tcp_held": None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())}
-        state.idle.append((now, figures))
-        if now - state.idle[0][0] < resources.GROWTH_WINDOW:
-            return
-        while len(state.idle) > 2 * resources.GROWTH_SAMPLES and now - state.idle[1][0] >= resources.GROWTH_WINDOW:
-            state.idle.popleft()
-        looks, ends = list(state.idle), resources.GROWTH_SAMPLES
-        for name, floor in resources.GROWTH_FLOOR.items():
-            first = [figures_[name] for _t, figures_ in looks[:ends] if figures_[name] is not None]
-            last = [figures_[name] for _t, figures_ in looks[-ends:] if figures_[name] is not None]
-            if not first or not last:
-                continue
-            began, now_value = min(first), min(last)
-            if now_value > began * (1 + resources.GROWTH_SHARE) and now_value - began >= floor:
-                self._write("growth", limit=name, value=now_value, baseline=began,
-                            said="The server's %s rose from %d to %d over %d h with no work under way." % (
-                                name.replace("_", " "), began, now_value, resources.GROWTH_WINDOW // 3600))
+        said_now = {}   # {figure: fields} of the growth this look shows
+        try:
+            if self._state.work_before or card.get("holds_turn"):
+                state.idle.clear()
+                return
+            figures = {"handles": snapshot["handles"], "threads": snapshot["threads"],
+                       "private_mb": snapshot["private_mb"],
+                       "tcp_held": None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())}
+            state.idle.append((now, figures))
+            if now - state.idle[0][0] < resources.GROWTH_WINDOW:
+                return
+            while len(state.idle) > 2 * resources.GROWTH_SAMPLES and now - state.idle[1][0] >= resources.GROWTH_WINDOW:
+                state.idle.popleft()
+            looks, ends = list(state.idle), resources.GROWTH_SAMPLES
+            for name, floor in resources.GROWTH_FLOOR.items():
+                first = [figures_[name] for _t, figures_ in looks[:ends] if figures_[name] is not None]
+                last = [figures_[name] for _t, figures_ in looks[-ends:] if figures_[name] is not None]
+                if not first or not last:
+                    if name in state.growth_said:   # not judged this look: the last look's judgment holds
+                        said_now[name] = state.growth_said[name]
+                        self._write("growth", kept=True, **said_now[name])
+                    continue
+                began, now_value = min(first), min(last)
+                if now_value > began * (1 + resources.GROWTH_SHARE) and now_value - began >= floor:
+                    said_now[name] = {"limit": name, "value": now_value, "baseline": began,
+                                      "said": "The server's %s rose from %d to %d over %d h with no work under way." % (
+                                          name.replace("_", " "), began, now_value, resources.GROWTH_WINDOW // 3600)}
+                    self._write("growth", **said_now[name])
+        finally:
+            state.growth_said = said_now
 
     def _new_events(self):
         """The Tcpip port events since the bookmark, oldest first; none when the look failed (the next looks again)."""
@@ -560,6 +591,8 @@ class _State:
         self.last_work = []          # the kinds of the server's work last under way, for the card's warning
         self.reserved_since = None
         self.baseline, self.over_since = None, None
+        self.card_said = {}          # {(why, pid): fields} of the card's states the last look showed
+        self.growth_said = {}        # {figure: fields} of the growth the last look showed
         self.idle = collections.deque()
         self.unexpected = set()      # the children said not started through processes
         self.candidates = {}         # {pid: start} of the children not started through processes, at the last look
