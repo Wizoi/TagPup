@@ -65,5 +65,5 @@ def plan_for(extension, video, audio):
                               "it): %s" % (audio, CONVERT))
     if video == "hevc":
         return Plan(NOTHING, "This video is HEVC: this browser shows its picture only where it can decode HEVC on the graphics "
-                           "card (in Chrome: Settings, System, graphics acceleration; chrome://gpu shows it).")
+                           "card (in Chrome, chrome://gpu shows whether it can).")
     return Plan(NOTHING, "This video's picture and sound are formats browsers play: its file may be damaged.")

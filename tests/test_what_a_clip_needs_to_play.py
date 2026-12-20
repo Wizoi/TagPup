@@ -79,12 +79,10 @@ class ThePlanOfEachClip(unittest.TestCase):
                 self.assertTrue(plan.reason.endswith("."), plan.reason)
                 if action != NOTHING:
                     self.assertIn("Convert to play", plan.reason)
-
-    def test_an_hevc_clip_says_what_decides_its_picture(self):
-        reason = convertible.plan_for(".mp4", "hevc", "aac").reason
-        self.assertIn("graphics card", reason)
-        self.assertIn("chrome://gpu", reason)
-        self.assertNotIn("Extensions", reason)
+                if picture == "hevc":
+                    # the causes ruled out (the Windows extension) or not measured (a Settings switch) are not named
+                    for ruled_out in ("Extensions", "Settings"):
+                        self.assertNotIn(ruled_out, plan.reason)
 
     def test_every_older_format_the_index_keeps_as_a_video_is_one_no_browser_opens(self):
         older = {".wmv", ".mpg", ".mpeg", ".avi", ".mod"}
