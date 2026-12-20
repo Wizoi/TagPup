@@ -72,6 +72,7 @@ WARNED = {
     records.GROWTH: (STATE, "limit", "Restart TagPup when nothing runs; if it grows again, report it: something holds "
                                      "on to what it no longer uses."),
     records.GPU: (STATE, "why", CARD_STEPS),
+    records.CEILINGS: (EVENT, None, "Fix the entry named in ceilings.json; the default holds until then."),
 }
 
 #: Kinds whose records warn only when they say so: the rest of them are a tree's own children and turns.

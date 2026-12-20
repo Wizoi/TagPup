@@ -10,7 +10,8 @@ it looks, through the tools Windows has, each run through tagpup.core.processes 
   ephemeral ports ran out) and 4266 (UDP's), newer than a bookmark: the newest record id a caller has seen.
 - snapshot(pids): a tree's sockets, children, handles, threads and private bytes, beside the system's totals, as a
   record holds them.
-- CEILINGS and over(): every limit, its starting value and its layer, and which a snapshot is past.
+- CEILINGS and over(): every limit, its starting value and its layer, and which a snapshot is past; this PC's
+  ceilings.json (CEILINGS_FILE, beside the records) changes any of them by its name, read at each check (overrides).
 - orphans(checkout, kept): the development layer's sweep -- each process whose parent ended and whose command line
   names the checkout, a worktree of it or the project's Claude scratch folder, classed a shell or other, from one
   snapshot of Windows' process table (process_table) and one read of the command lines.
@@ -20,6 +21,7 @@ The card is the models' owner's: tagpup.ml.gpu.card_use.
 """
 import collections
 import datetime
+import math
 import os
 import re
 import tempfile
@@ -184,29 +186,36 @@ LAYERS = (DEV, TEST, PROD)
 Ceiling = collections.namedtuple("Ceiling", "limit layers value acts")
 
 #: Every limit, the one table (docs/plans/resource-health.md, "Ceilings, starting values": each at least ten times the
-#: measured normal and at most a quarter of what Windows allows; RH5 measures and sets them). One tree unless the name
-#: says otherwise.
+#: in-use peak RH5 measured on 2026-12-20 and at most a quarter of what Windows allows; the measured figures beside each).
+#: One tree unless the name says otherwise. These are the defaults: this PC's ceilings.json changes any of them.
 CEILINGS = (
-    Ceiling("tcp_held", LAYERS, 2000, True),             # TCP sockets held, every state but TIME_WAIT; server 24
-    Ceiling("time_wait", LAYERS, 4000, True),            # TIME_WAIT on the tree's ports; system 46
-    Ceiling("time_wait_churn", LAYERS, 1500, True),      # connections closed a minute, two samples running
+    Ceiling("tcp_held", LAYERS, 2000, True),             # TCP sockets held, every state but TIME_WAIT; server 30
+    Ceiling("time_wait", LAYERS, 4000, True),            # TIME_WAIT on the tree's ports; server 5
+    Ceiling("time_wait_churn", LAYERS, 1500, True),      # connections closed a minute, two samples running; server 2
     Ceiling("udp", LAYERS, 200, True),                   # UDP endpoints; 0
-    Ceiling("children", LAYERS, 64, True),               # child processes alive; server 0-2
-    Ceiling("handles", LAYERS, 20000, True),             # handles in one process; server 814
-    Ceiling("threads", LAYERS, 1000, True),              # threads in one process; server 102
-    Ceiling("private_mb", (TEST,), 6 * 1024, True),      # private bytes of a test file's tree
-    Ceiling("private_mb", (PROD,), 16 * 1024, True),     # private bytes of a server child's tree
-    Ceiling("seconds", (TEST,), 600, True),              # a test file's wall time (tools/run_tests.py FILE_TIMEOUT)
+    Ceiling("children", LAYERS, 200, True),              # child processes alive; server 7, a test file 11
+    Ceiling("handles", LAYERS, 40000, True),             # handles in one process; server 873, a test run 3,749
+    Ceiling("threads", LAYERS, 2000, True),              # threads in one process; server 105, a test file 40
+    Ceiling("private_mb", (TEST,), 8 * 1024, True),      # private bytes of a test file's tree; 691 MB
+    Ceiling("private_mb", (PROD,), 24 * 1024, True),     # a server child's tree: an index 11 GB; a quarter of 96 GB
+    Ceiling("seconds", (TEST,), 600, True),              # a test file's wall time (run_tests.FILE_TIMEOUT); 24 s
     Ceiling("seconds", (DEV,), 3600, True),              # an orphan under the checkout
-    Ceiling("system_tcp_ephemeral", LAYERS, 8000, False),   # the machine's TCP in the ephemeral range; 423 in all
-    Ceiling("system_udp_ephemeral", LAYERS, 4000, False),   # the machine's UDP in the ephemeral range; 64 in all
+    Ceiling("system_tcp_ephemeral", LAYERS, 4000, False),   # the machine's TCP in the ephemeral range; 680 in use
+    Ceiling("system_udp_ephemeral", LAYERS, 4000, False),   # the machine's UDP in the ephemeral range; 87 in use
 )
+
+#: This PC's own ceilings, in the records' folder (tagpup.resource_records.folder): a JSON object of limits by their
+#: names in CEILINGS, each a number for every layer it holds in or an object of numbers by layer, as
+#: {"tcp_held": 3000, "seconds": {"test": 900}}. Read at each check (resource_records.Writer.ceilings): no restart.
+CEILINGS_FILE = "ceilings.json"
 
 #: What share of a ceiling is "near" it: a warning, never a stop.
 NEAR = 0.5
 
 #: The limits a state is judged by that are no ceiling: warned, never a stop (the server's watch,
-#: tagpup.jobs.resource_watch; docs/plans/resource-health.md, "The card" and growth). RH5 sets them with the rest.
+#: tagpup.jobs.resource_watch; docs/plans/resource-health.md, "The card" and growth). RH5 kept them (2026-12-20): in
+#: use the card's total ran from 576 to 9,994 MiB with the owner's own GPU work and no TagPup work, which no margin of
+#: CARD_OVER_MB tells from TagPup's.
 #: The card: this process's memory_reserved() above 0 with no work under way for CARD_RESERVED_SECONDS; the card's used
 #: total above its baseline by more than CARD_OVER_MB for CARD_OVER_SECONDS while no TagPup work is under way.
 CARD_RESERVED_SECONDS = 120
@@ -224,18 +233,52 @@ GROWTH_FLOOR = {"handles": 100, "threads": 10, "private_mb": 64, "tcp_held": 10}
 GROWTH_SAMPLES = 3
 
 
-def over(snapshot, layer, earlier=None, at=1.0):
-    """The ceilings of `layer` that `snapshot` is past -- or, with `at` NEAR, half way to -- as [{"limit", "value",
-    "ceiling", "acts"}]. `earlier`, the tree's snapshot before this one, is needed for the churn of TIME_WAITs (two
-    samples running). A figure that was not looked at (None) is past nothing: a failed look is not a healthy one
-    either, and its record says so."""
-    found = []
+def overrides(read):
+    """This PC's changes to CEILINGS from what its CEILINGS_FILE held (`read`, the parsed JSON; None: no file):
+    ({(limit, layer): value}, [a sentence for each entry ignored]). A name CEILINGS does not have, a layer the limit
+    does not hold in, or a value that is not a positive number is ignored, and the default holds."""
+    if read is None:
+        return {}, []
+    if not isinstance(read, dict):
+        return {}, ["%s holds no object of limits: ignored." % CEILINGS_FILE]
+    holds = collections.defaultdict(set)
     for ceiling in CEILINGS:
-        if layer not in ceiling.layers:
+        holds[ceiling.limit].update(ceiling.layers)
+    found, ignored = {}, []
+    for limit, given in read.items():
+        if limit not in holds:
+            ignored.append("No limit %r: ignored." % (limit,))
             continue
-        value = _value(ceiling.limit, snapshot, earlier)
-        if value is not None and value >= ceiling.value * at:
-            found.append({"limit": ceiling.limit, "value": value, "ceiling": ceiling.value, "acts": ceiling.acts})
+        for layer, value in (given.items() if isinstance(given, dict) else ((one, given) for one in holds[limit])):
+            if layer not in holds[limit]:
+                ignored.append("%s holds in no layer %r: ignored." % (limit, layer))
+            elif isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < math.inf:
+                ignored.append("%s: %r is not a positive number: ignored." % (limit, value))
+            else:
+                found[(limit, layer)] = value
+    return found, ignored
+
+
+def in_force(layer, changed=None):
+    """The ceilings of `layer` as they hold now: [{"limit", "ceiling", "acts", "from"}], `from` "file" for one
+    `changed` (overrides' answer) sets, else "default"."""
+    changed = changed or {}
+    return [{"limit": ceiling.limit, "ceiling": changed.get((ceiling.limit, layer), ceiling.value),
+             "acts": ceiling.acts, "from": "file" if (ceiling.limit, layer) in changed else "default"}
+            for ceiling in CEILINGS if layer in ceiling.layers]
+
+
+def over(snapshot, layer, earlier=None, at=1.0, changed=None):
+    """The ceilings of `layer` that `snapshot` is past -- or, with `at` NEAR, half way to -- as [{"limit", "value",
+    "ceiling", "acts", "from"}]: the value used, and whether it is the default or this PC's file's (`changed`,
+    overrides' answer, which the caller reads at each check). `earlier`, the tree's snapshot before this one, is
+    needed for the churn of TIME_WAITs (two samples running). A figure that was not looked at (None) is past nothing:
+    a failed look is not a healthy one either, and its record says so."""
+    found = []
+    for ceiling in in_force(layer, changed):
+        value = _value(ceiling["limit"], snapshot, earlier)
+        if value is not None and value >= ceiling["ceiling"] * at:
+            found.append(dict(ceiling, value=value))
     return found
 
 

@@ -43,7 +43,8 @@ GROWTH = "growth"            # handles, threads, memory or sockets rising with n
 LEAK = "leak"                # a test file that left a process or a listening port behind
 KILL = "kill"                # a tree past a ceiling, stopped
 CAPPED = "capped"            # this file reached FILE_CAP: no more samples in it
-KINDS = (SAMPLE, START, END, CHILD, PORT, GPU, EXHAUSTION, NEAR, GROWTH, LEAK, KILL, CAPPED)
+CEILINGS = "ceilings"        # this PC's ceilings.json had an entry that was ignored
+KINDS = (SAMPLE, START, END, CHILD, PORT, GPU, EXHAUSTION, NEAR, GROWTH, LEAK, KILL, CAPPED, CEILINGS)
 
 #: How long a file is kept, by its date (days).
 KEEP_DAYS = 7
@@ -83,6 +84,7 @@ class Writer:
         self.where = where or folder()
         self._day = None
         self.one_file, self._first = one_file, None
+        self._ignored = []
 
     def path(self):
         """Today's file of this writer (the first one's, for `one_file`)."""
@@ -119,6 +121,24 @@ class Writer:
                 return False
             _append(path, record)
             return True
+
+    def ceilings(self):
+        """This PC's changes to the ceilings, read now from resources.CEILINGS_FILE in this writer's folder (a change
+        holds from the next check, no restart): resources.overrides' {(limit, layer): value}, for resources.over. An
+        entry that cannot be taken is ignored, its default holding, and said in one `ceilings` record -- again only
+        when what is ignored changes; a file that cannot be read is all ignored, the same way."""
+        try:
+            with open(os.path.join(self.where, resources.CEILINGS_FILE), encoding="utf-8") as handle:
+                changed, ignored = resources.overrides(json.load(handle))
+        except FileNotFoundError:
+            changed, ignored = {}, []
+        except (OSError, ValueError) as e:   # held open by an editor, not text, not JSON; its path not said
+            changed, ignored = {}, ["%s could not be read (%s): the defaults hold." % (
+                resources.CEILINGS_FILE, getattr(e, "strerror", None) or e)]
+        if ignored and ignored != self._ignored:
+            self.write(CEILINGS, said=" ".join(ignored))
+        self._ignored = ignored
+        return changed
 
     def _today(self):
         path = self.path()
