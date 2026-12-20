@@ -42,6 +42,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | A video's bytes are read only through `read_span` | `tests/test_playing_a_video.py` (C8) |
 | ffmpeg never raises into the caller and leaves no child | `tests/test_frames_of_a_video.py` |
 | A held clip's poster and playable copy are the held file's, made once off the request thread, stopped and removed with it; the import copies the original | `tests/test_a_held_clip_shown_and_played_in_review.py` (C12) |
+| A library's HEVC clip plays from a copy in its cache, made once on the owner's click, never written into a photo folder; a write of the clip stops its making first and a changed stamp keeps nothing; removed with its row | `tests/test_an_hevc_clip_played_from_its_copy.py` (C13) |
 | A box layout read as the owner's files hold it | `tests/test_container_layout.py` |
 | A clip's fields read from its boxes as ExifTool reads them | `tests/test_a_clips_fields_read_from_its_boxes.py` (C10) |
 | A folder of clips indexed and a save's read are the clip reader's alone, no ExifTool started; an older format refused saying convert it | `tests/test_an_index_reads_a_clips_fields_from_its_boxes.py` (C11) |
@@ -70,7 +71,7 @@ Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong`
 
 ## Scenarios (tests/owners.py)
 The letter is C (clips): M is taken by the video milestones' labels.
-Scenario ids: C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
+Scenario ids: C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,
