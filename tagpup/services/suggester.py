@@ -155,11 +155,14 @@ def _stamp_of_people(faces, tags_by_id):
     """The stamp of who a suggester's faces are compared with: its gallery's face model, each named face with its
     person (`faces`, clustering.FaceRows), and each person's tag (`tags_by_id`). It moves when a face is named, renamed,
     given to someone else, excluded or unnamed, and when a person's tag does; not when an unnamed face is added (an
-    index's, or this run's own). 0.06 s for photo_index's 59,092 named faces (2026-12-19)."""
+    index's, or this run's own). The sum of each part's digest: the order the faces are read in (no query orders them
+    within a person) does not move it. 0.07 s for photo_index's 59,092 named faces (2026-12-19)."""
     ids, people, _matrix = faces
-    text = "%s|%s|%s" % (faces.key, ",".join("%d:%d" % pair for pair in sorted(zip(ids, (p.id for p in people)))),
-                         ",".join("%d:%s" % pair for pair in sorted(tags_by_id.items())))
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    parts = (["model %s" % faces.key] + ["face %d %d" % (face, person.id) for face, person in zip(ids, people)]
+             + ["tag %d %s" % pair for pair in tags_by_id.items()])
+    total = sum(int.from_bytes(hashlib.blake2b(part.encode("utf-8"), digest_size=16).digest(), "big")
+                for part in parts)
+    return "%032x" % (total % (1 << 128))
 
 
 class TagSuggester:
