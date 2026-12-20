@@ -3,7 +3,8 @@
     plan = convertible.plan_for(".mov", "mpeg4", "pcm_mulaw")   # Plan(action=REENCODE, reason="This video's picture ...")
 
 Measured in Chrome 156 on the owner's PC (2026-11-09): H.264 with AAC, and H.264 with PCM (pcm_s16le, pcm_mulaw) in a
-.mov, play picture and sound; HEVC plays with the HEVC extension the owner has; MPEG-4 Part 2 (mpeg4) in a .mov plays
+.mov, play picture and sound; HEVC plays only where the browser decodes it on the graphics card (Chrome 159 measured
+2026-12-20: the Windows HEVC extension decides nothing for it); MPEG-4 Part 2 (mpeg4) in a .mov plays
 its sound and shows no picture, with no error; .wmv, .mpg, .avi have no player at all. So:
 
   * an older format (.wmv, .mpg, .mpeg, .avi, .mod: a container no browser opens) is REENCODE, whatever it holds;
@@ -26,7 +27,7 @@ REENCODE = "REENCODE"
 #: The containers a browser opens (Chrome, measured): anything else of tagpup.files.images.VIDEO_TYPES is older.
 OPENED = frozenset({".mp4", ".m4v", ".mov"})
 
-#: The pictures a browser plays, by ffprobe's codec name (HEVC with the extension the owner has).
+#: The pictures a browser plays, by ffprobe's codec name (HEVC where the browser decodes it on the graphics card).
 PLAYABLE_VIDEO = frozenset({"h264", "hevc", "vp9", "av1"})
 
 #: The sounds a browser plays, by ffprobe's codec name; any PCM (pcm_s16le and pcm_mulaw measured) is one.
@@ -63,5 +64,6 @@ def plan_for(extension, video, audio):
         return Plan(REENCODE, "This video's sound is %s, a format browsers do not play (its picture may play without "
                               "it): %s" % (audio, CONVERT))
     if video == "hevc":
-        return Plan(NOTHING, "This video is HEVC: it plays in this browser once Windows has the HEVC Video Extensions.")
+        return Plan(NOTHING, "This video is HEVC: this browser shows its picture only where it can decode HEVC on the graphics "
+                           "card (in Chrome, chrome://gpu shows whether it can).")
     return Plan(NOTHING, "This video's picture and sound are formats browsers play: its file may be damaged.")

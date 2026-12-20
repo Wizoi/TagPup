@@ -4,8 +4,8 @@
 What the owner lives through: a clip opened in the photo panel does not play -- an older format (.wmv, .mpg, .avi, .mod)
 no browser opens, or an MPEG-4 Part 2 picture Chrome plays the sound of and shows nothing, with no error -- and the panel
 asks the server what it needs and says it ("... Convert to play"). The table is the owner's (2026-11-09, measured in
-Chrome 156): H.264 with AAC or PCM plays, in a .mov as in an .mp4, and is left alone; HEVC plays (the owner has its
-extension); an older format is re-encoded whatever it holds. How it fails: the share stops answering between the look at
+Chrome 156): H.264 with AAC or PCM plays, in a .mov as in an .mp4, and is left alone; HEVC plays where the browser decodes it on the
+graphics card (DECISIONS 2026-12-20); an older format is re-encoded whatever it holds. How it fails: the share stops answering between the look at
 the clip and ffprobe's read (a sentence, nothing started), ffprobe hangs on a share gone silent (killed at the deadline,
 a 503 with a sentence, never a hang), a file ffprobe cannot read as a video (400, the file's), an id that is a photo;
 and a clip of a folder no library holds, asked by its path (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH).
@@ -62,7 +62,7 @@ class ThePlanOfEachClip(unittest.TestCase):
                 (".mov", "h264", "pcm_s16le", NOTHING),        # Chrome-verified
                 (".MOV", "h264", "pcm_mulaw", NOTHING),        # Chrome-verified
                 (".mov", "h264", "pcm_alaw", NOTHING),
-                (".m4v", "hevc", "aac", NOTHING),              # the owner has the HEVC extension
+                (".m4v", "hevc", "aac", NOTHING),              # plays where hardware decode works
                 (".mp4", "vp9", "opus", NOTHING),
                 (".mp4", "h264", None, NOTHING),               # no sound
                 (".mov", "mpeg4", "pcm_mulaw", REENCODE),      # sound, no picture, no error in Chrome
@@ -79,6 +79,10 @@ class ThePlanOfEachClip(unittest.TestCase):
                 self.assertTrue(plan.reason.endswith("."), plan.reason)
                 if action != NOTHING:
                     self.assertIn("Convert to play", plan.reason)
+                if picture == "hevc":
+                    # the causes ruled out (the Windows extension) or not measured (a Settings switch) are not named
+                    for ruled_out in ("Extensions", "Settings"):
+                        self.assertNotIn(ruled_out, plan.reason)
 
     def test_every_older_format_the_index_keeps_as_a_video_is_one_no_browser_opens(self):
         older = {".wmv", ".mpg", ".mpeg", ".avi", ".mod"}
