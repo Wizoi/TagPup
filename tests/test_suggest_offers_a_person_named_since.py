@@ -168,6 +168,17 @@ class APersonNamedSinceTheFolderWasAnalysed(unittest.TestCase):
         suggested, _offered = self.analyse()
         self.assertEqual([], suggested)
 
+    def test_a_person_added_with_no_face_named_changes_nothing_to_analyse(self):
+        self.analyse()
+        conn = db.connect(self.lib.library.path)
+        try:
+            taxonomy.add_path(conn, "People/Wren Ashdown")   # in the tree, no face of hers named
+            conn.commit()
+        finally:
+            conn.close()
+        suggested, _offered = self.analyse()
+        self.assertEqual([], suggested, "a person nobody's face is named offers nobody")
+
     def test_a_face_named_while_the_run_is_going_is_offered_by_the_next_run(self):
         self.analyse()
         # The run read who the library knows as it began; the naming comes after, while it works through the folder.
