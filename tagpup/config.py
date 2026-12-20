@@ -63,6 +63,8 @@ def own_home_environment(root):
     - TAGPUP_SERVERS, the records of where each server answers (tagpup.launcher): the
       owner's, in %LOCALAPPDATA%\\TagPup\\servers, are what a launch or an install hands
       over; a sandbox's server wrote its own among them and left them there.
+    - TAGPUP_RESOURCES, the machine's resource records (tagpup.resource_records): a test's server and a test run
+      write their own, never into the owner's graphs and warnings.
     - TAGPUP_GPU_LOCK, the turns on the graphics card (tagpup.ml.gpu): a test never waits
       for the owner's index, nor holds it up. A sandbox that loads models takes it out
       again (scripts/sandbox.py, #810) and shares the owner's line.
@@ -77,6 +79,7 @@ def own_home_environment(root):
     is the other's too."""
     return {"TAGPUP_HOME": root,
             "TAGPUP_SERVERS": os.path.join(root, "servers"),
+            "TAGPUP_RESOURCES": os.path.join(root, "resources"),
             "TAGPUP_GPU_LOCK": os.path.join(root, "gpu"),
             "TAGPUP_DOWNLOADS": os.path.join(root, "Downloads"),
             "TAGPUP_RECYCLE_BIN": "1000000,0,0",

@@ -637,6 +637,11 @@ SCENARIOS = {
             "totals and the Tcpip port events since a bookmark; on a busy box a tool missing, failing or hung past "
             "its deadline (ended with its tree) is said and never read as zero; a tree past a ceiling of its layer, "
             "or half way to one, is named with its value, and the machine's totals are warned of, never stopped."),
+    "I54": ("apps", "The machine's resource records: a hand-over's two servers on one port, or a server and a test run, "
+            "each write a file of their own at once, every line whole; a line cut short by a kill is passed over; a "
+            "file at its cap takes one capped record, then events and kills only; a week is kept by the file's date "
+            "and nothing else in the folder touched; read back newest first and bounded; a test's home writes its "
+            "own folder, never the owner's."),
     "I52": ("apps", "The owner finishes a gathering at its step 4 in a real browser, on the desktop and on the phone: the "
             "strip shows 4 Finish current, laid out whole within the head (two rows of two on the phone), \"Save 2 and "
             "finish\" names the kept ones, Back to Approve shows step 3; pressed it ends, said with no error; two quick "
@@ -804,6 +809,7 @@ _SCENARIO_FILES = {
     "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
     "I52": "test_finishing_a_gathering_in_a_browser",
     "I53": "test_what_a_tree_uses_is_looked_at",
+    "I54": "test_resource_records_are_kept_and_read_back",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1137,7 +1143,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_what_a_tree_uses_is_looked_at "
+        "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "

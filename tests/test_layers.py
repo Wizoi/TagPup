@@ -32,6 +32,7 @@ MAY_IMPORT = {
     "config": {"core"},
     "logs": {"core", "config"},
     "launcher": {"core", "config", "logs"},
+    "resource_records": {"core", "config", "logs", "launcher"},
     "store": {"core"},
     "files": {"core"},
     "ml": {"core", "files"},

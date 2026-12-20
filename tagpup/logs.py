@@ -465,8 +465,12 @@ def tail(name, at_most=RAW_AT_MOST):
     """The end of the log `name` as it is written, at most `at_most` bytes from a line's
     start, or None for a name that is no log: the page's "raw"."""
     path = log_path(name)
-    if path is None:
-        return None
+    return None if path is None else tail_of(path, at_most)
+
+
+def tail_of(path, at_most):
+    """The end of the file at `path` as it is written, at most `at_most` bytes, from a line's start: the bounded read
+    of a log and of the resource records (tagpup.resource_records)."""
     with open(path, "rb") as handle:
         handle.seek(0, os.SEEK_END)
         size = handle.tell()
