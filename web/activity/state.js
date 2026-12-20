@@ -29,6 +29,12 @@ export const state = {
     unfolded: {},
     //: What Needs you last drew (its groups and the Run now state, as JSON): drawn again only when it changes.
     needsDrawn: '',
+    //: What gives Needs you's Run it now (jobs.js), kept so a Dismiss can draw it again.
+    needsControls: null,
+    //: The resource warnings whose Dismiss is on its way: key -> true (its button disabled), and the one that failed:
+    //: { key, text } or null.
+    dismissing: {},
+    dismissFailed: null,
     logs: {
         files: [],
         //: The web server's own log, as the server names it: the one shown first.
