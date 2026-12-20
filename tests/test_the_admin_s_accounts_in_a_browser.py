@@ -22,17 +22,12 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_connection_is_its_admins_own import ADDRESS, NAME, REMOTE, TwoAdmins  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
+from test_a_gathering_s_cards_in_a_browser import inside  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 
 
 def tearDownModule():
     Browser.stop()
-
-
-def inside(box, room, slack=0.5):
-    return (box["x"] >= room["x"] - slack and box["y"] >= room["y"] - slack
-            and box["x"] + box["width"] <= room["x"] + room["width"] + slack
-            and box["y"] + box["height"] <= room["y"] + room["height"] + slack)
 
 
 class TheAdminsAccountsInABrowser(TwoAdmins):
