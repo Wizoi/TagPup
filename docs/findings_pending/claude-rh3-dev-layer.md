@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-20 resource health RH3 | low: Windows' process table (Toolhelp32: pid, parent, image) is now walked in two places: `tagpup/core/resources.py` `process_table` (the sweep needs parents) and `tagpup/files/lock_owners.py` `running` (names only). The plan gives listing processes to `tagpup/core/processes.py`; RH3's brief allowed `resources.py` alone, so the walk was written there. live: 2 walks. Fix: move `process_table` into `processes.py` beside `_threads_of`, and have `lock_owners.running` read it (files may import core). | open: needs processes.py and lock_owners.py, not RH3's files |
+| B-2 | 2026-12-20 resource health RH3 | low: the test run's holder record is named in two places: `tools/run_tests.py` writes `RUN_LOCK + ".holder.json"` and `tools/watch_resources.py` `run_lock_held` reads the same name (read rather than taking the lock: taking it even for a moment would make a run starting then wait). live: 2 spellings. Fix: `run_tests.HOLDER`, read by both. | open: needs tools/run_tests.py, not RH3's file |
+| B-3 | 2026-12-20 resource health RH3 | low: the sweep's kept pids (the servers registry and the live owners of running job_runs rows) are gathered in `tools/watch_resources.py` `kept`, because `tagpup/core` may import neither. RH4's 15-minute sweep in `tagpup/jobs/` cannot import `tagpup.launcher` either (tests/test_layers.py), so it would gather them a second time. live: 1 gatherer (running job_runs rows in the 7 live libraries: 0; registry: 1 server). user action: an index run from the repository's CLI whose console is closed. Fix: RH4 decides the one place both reach. | open: RH4's question |
+| B-4 | 2026-12-20 resource health RH3 | low: the sweep's scenario test is mapped under I53 (a tree's use looked at) with I53's sentence extended, not a new I55: a new id must also go into the integration charter's `Scenario ids:` line (tests/test_the_test_map.py), and the charter was not RH3's file. user action: none; a mapping choice. | decided: one scenario of the looks, mapped under I53; split it out when the charter is next edited if the owner wants it apart |
