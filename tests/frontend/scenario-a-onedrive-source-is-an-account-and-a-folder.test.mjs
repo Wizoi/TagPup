@@ -180,7 +180,10 @@ describe("a OneDrive source is an account and a folder", () => {
 
   test("the account's only connection, waiting for its folder, removed: the service's sentence on its access said", async (t) => {
     const ctx = await open(t, { held: gathering(3), accounts: [UNCHOSEN] });
-    ctx.server.first("/api/connected/remove", () => START.onedrive_let_go.reply);
+    ctx.server.first("/api/connected/remove", () => {
+      ctx.accounts = [];   // the server forgets it: the list read after the change no longer holds it
+      return START.onedrive_let_go.reply;
+    });
     const remove = ctx.button(ctx.cards()[0], "Remove this connection");
     assert.ok(remove, "its card offers Remove this connection");
     click(ctx.window, remove);

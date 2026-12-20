@@ -17,7 +17,9 @@
  * PC, `tagpup:me`) and offers no Add account; elsewhere the start's refusal says it. A door no service returns to says
  * its `no_address` and offers no sign-in. A redraw (a read again on the page's focus) keeps the field typed in.
  *
- * One request at a time: a press while one is out, or once a sign-in sends the tab away, sends nothing and says why; the
+ * One request at a time, the dialog's and a OneDrive card's (its Connect, Sign in again and Remove this connection are
+ * sent here, said on the step: changeAccount, beginSignIn): a press while one is out, or once a sign-in sends the tab
+ * away, sends nothing and says why; the
  * page shown again as it was left (the browser's Back from the service, `pageshow` persisted) takes presses again. A
  * tab closed mid sign-in leaves nothing (the ceremony runs out, CEREMONY_SECONDS); the next opening reads the list as the
  * server holds it. Another library is another page: no reply of this one reaches it. api.js waits out an update's 503.
@@ -152,28 +154,35 @@ function say(text, alert = false) {
     a.parts.status.classList.toggle('gather-problem', alert);
 }
 
-/** `work()` alone: refused while another change is sent or the tab is going to a service; the list read after. */
-function oneWrite(work) {
+/** `text` said where the change was pressed: the dialog's status line, or (`step`, a card's) the gathering's step. */
+const tell = (step, text) => (step ? sayStep(step.id, text) : say(text));
+
+/** `work()` alone on the page, the dialog's or a card's (`step`: { id, fallback }, the gathering whose step says its
+ * words, and its refusal's words when the server gave none): refused while another change is sent or the tab is going to
+ * a service; the list read after. */
+export function changeAccount(work, step = null) {
     const a = state.gatherAccounts;
     if (a.busy || a.going) {
-        say(a.going ? 'This tab is going to the sign-in.' : 'Wait for the last change to be answered.');
+        tell(step, a.going ? 'This tab is going to the sign-in.' : 'Wait for the last change to be answered.');
         return Promise.resolve(null);
     }
     a.busy = true;
-    return Promise.resolve().then(work).catch(err => say(failureSaid(err, NO_ANSWER), true))
+    return Promise.resolve().then(work)
+        .catch(err => (step ? refusedOn(step.id, err, step.fallback) : say(failureSaid(err, NO_ANSWER), true)))
         .finally(() => {
             a.busy = false;
             if (!a.going) readAccounts();
         });
 }
 
-/** Ask for the service's address, and send this tab there, its way back this gathering with the dialog open. */
-function signIn(path, body, at) {
-    return oneWrite(() => sourcesAsk(path, { ...body, next: signInNext(BEGUN) }).then((answer) => {
+/** Ask for the service's address, and send this tab there: its way back this gathering, with the dialog open when begun
+ * there, on the step when begun on a card (`step`, changeAccount's). */
+export function beginSignIn(path, body, at, step = null) {
+    return changeAccount(() => sourcesAsk(path, { ...body, next: signInNext(step ? '' : BEGUN) }).then((answer) => {
         state.gatherAccounts.going = true;
-        say(`Opening ${at}'s sign-in...`);
+        tell(step, `Opening ${at}'s sign-in...`);
         window.location.assign(answer.url);
-    }));
+    }), step);
 }
 
 function remove(account, service) {
@@ -182,7 +191,7 @@ function remove(account, service) {
         + 'its access where it can.', { title: 'Remove connected account', yes: 'Remove' })
         .then((yes) => {
             if (!yes) return null;
-            return oneWrite(() => sourcesAsk('/api/connected/remove', { id: account.id }).then((answer) => {
+            return changeAccount(() => sourcesAsk('/api/connected/remove', { id: account.id }).then((answer) => {
                 say(answer.said || (answer.changed ? `${named} is removed.` : `${named} was removed already.`));
             }));
         });
@@ -225,7 +234,7 @@ function accountRow(account, service, canReturn) {
         buildElement('div', { className: `connected-state connected-${account.status}`, text: STATUS[account.status] || account.status }),
         buildElement('div', { className: 'connected-buttons' }, [
             button('Sign in again', `Opens ${service.at}'s sign-in in this tab for ${named}: sign in as that same account, `
-                + 'and you come back here', () => signIn('/api/connected/sign-in-again', { id: account.id }, service.at),
+                + 'and you come back here', () => beginSignIn('/api/connected/sign-in-again', { id: account.id }, service.at),
             false, !canReturn),
             button('Remove', `TagPup forgets ${named} and ends its access at ${service.at} where it can`, () => remove(account, service)),
         ]),
@@ -262,7 +271,7 @@ function addBox(service, canReturn, missing) {
         name.value = adding.name;
         name.addEventListener('input', () => { adding.name = name.value; });
     }
-    const go = () => signIn('/api/connected/start', family ? { service: service.id, for_name: adding.name }
+    const go = () => beginSignIn('/api/connected/start', family ? { service: service.id, for_name: adding.name }
         : { service: service.id }, service.at);
     return buildElement('div', { className: 'connected-add' }, [choice('mine', 'Mine'), choice('family', 'A family member\'s'), name,
         button('Add account', `Opens ${service.at}'s sign-in in this tab to add another ${service.title} account; you come `

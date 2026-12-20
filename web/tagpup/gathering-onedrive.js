@@ -9,26 +9,23 @@
  * no longer scans (`past`) shows its result, no verb; a source on no card of the admin's own connections (another admin's,
  * named by its sender as the reply sends it, or one removed: cardlessSources) is a card of its own with its result and no
  * verb, as Google's is. A connection to sign in again says so and offers Sign in again on its card; another folder is the
- * account connected again (Connect a OneDrive account), back on this page, both begun here and said on the step.
+ * account connected again (Connect a OneDrive account), back on this page, both begun here and said on the step. Each
+ * change of a connection is sent by Your accounts' one sender (beginSignIn, changeAccount), one at a time with the dialog's.
  */
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { signInNext } from './common/connected-back.js';
 import { broughtLine, cardButton, cardlessNote, cardlessSources, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
     from './gathering-sources.js';
-import { accountSaid, accountsOf, keepAccounts, refusedOn } from './gathering-accounts.js';
+import { accountSaid, accountsOf, beginSignIn, changeAccount, keepAccounts, refusedOn } from './gathering-accounts.js';
 
 const VERB = 'Bring in new photos';
 
 /** The folder a connection (or a source) scans, as its card names it: a chosen folder by the name the chooser sent. */
 const folderSaid = account => (account.folder ? account.folder_name : 'Camera Roll');
 
-/** The service sends the browser back here after `path` (a sign-in begun), or says why it cannot. */
-function signIn(g, path, body, fallback) {
-    return sourcesAsk(path, { ...body, next: signInNext() })
-        .then(({ url }) => { window.location.assign(url); }, err => refusedOn(g.id, err, fallback));
-}
+/** The service sends the browser back here after `path` (a sign-in begun), or the step says why it cannot. */
+const signIn = (g, path, body) => beginSignIn(path, body, 'Microsoft', { id: g.id, fallback: 'The sign-in could not be begun.' });
 
 /** The folder `folder` ('' the drive's top) of `account` read for Choose another folder…, drawn when still the last asked. */
 function browseTo(g, account, folder) {
@@ -72,14 +69,14 @@ function choose(g, account, folder, name) {
  * sentence on its access is said only when no other connection of the account is left: removing TagPup from the
  * account's permissions there would end that one too. */
 function letGo(g, account) {
-    return pressOnce(g.id, `onedrive-remove|${account.id}`, () => sourcesAsk('/api/connected/remove', { id: account.id })
-        .then((answer) => {
-            keepAccounts(accounts => accounts.filter(each => each.id !== account.id));
-            const kept = (accountsOf('microsoft')[0] || []).some(each => each.service_account_id === account.service_account_id);
-            const who = accountSaid(account);
-            sayStep(g.id, !answer.changed ? `The connection of ${who} was removed already.`
-                : (!kept && answer.said) || `The connection of ${who} waiting for its folder is removed; its other connection is kept.`);
-        }, err => refusedOn(g.id, err, 'The server did not answer: the connection was not removed.')));
+    return pressOnce(g.id, `onedrive-remove|${account.id}`, () => changeAccount(() => sourcesAsk('/api/connected/remove',
+        { id: account.id }).then((answer) => {
+        keepAccounts(accounts => accounts.filter(each => each.id !== account.id));
+        const kept = (accountsOf('microsoft')[0] || []).some(each => each.service_account_id === account.service_account_id);
+        const who = accountSaid(account);
+        sayStep(g.id, !answer.changed ? `The connection of ${who} was removed already.`
+            : (!kept && answer.said) || `The connection of ${who} waiting for its folder is removed; its other connection is kept.`);
+    }), { id: g.id, fallback: 'The server did not answer: the connection was not removed.' }));
 }
 
 /** Choose once: Camera Roll first, or another folder browsed; or the connection removed (letGo). */
@@ -139,7 +136,7 @@ function accountCard(g, account, mine) {
         line = 'Needs signing in again';
         body.push(buildElement('p', { className: 'gather-problem', text: 'Microsoft turned this account away: sign it in again.' }),
             buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Sign in again',
-                () => signIn(g, '/api/connected/sign-in-again', { id: account.id }, 'The sign-in could not be begun.'), { primary: true })]));
+                () => signIn(g, '/api/connected/sign-in-again', { id: account.id }), { primary: true })]));
     } else if (account.folder === null) {
         body.push(...chooseRows(g, account));
     } else {
@@ -175,7 +172,7 @@ export function driveCards(g) {
         cards.push(sourceCard('onedrive', 'onedrive', 'OneDrive', 'No account connected', [buildElement('p', {
             text: 'No Microsoft account is connected. Connect one here, or add one in Your accounts.' })]));
     }
-    const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' }, 'The sign-in could not be begun.');
+    const connect = () => signIn(g, '/api/connected/start', { service: 'microsoft' });
     cards[cards.length - 1].append(buildElement('div', { className: 'gather-card-buttons' }, [cardButton('Connect a OneDrive account', connect)]));
     return cards;
 }

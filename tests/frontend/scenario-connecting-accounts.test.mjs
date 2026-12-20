@@ -403,6 +403,20 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
     assert.equal(ctx.posted("/api/connected/start").length, 2, "the press sent, not refused as a tab going away");
   });
 
+  test("a OneDrive card's Connect and Your accounts are one sender: a press in the dialog while the tab goes sends nothing", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE, ROLL]);
+    const connect = [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Connect a OneDrive account");
+    click(ctx.window, connect);
+    await ctx.settle(60);
+    assert.deepEqual(ctx.posted("/api/connected/start").map((c) => c.body), [{ service: "microsoft", next: GATHERING }],
+                     "begun on the card: back on the step, no dialog named");
+    assert.equal(ctx.said(), "Opening Microsoft's sign-in...", "said on the step");
+    await ctx.openGear();
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.posted("/api/connected/start").length, 1, "the dialog's press is not sent while the tab goes");
+    assert.equal(ctx.status(), "This tab is going to the sign-in.");
+  });
+
   test("a family member's name typed after a tab switch keeps the focus when the list read again is drawn", async (t) => {
     const ctx = await gatheringPage(t, [GOOGLE]);
     await ctx.openGear();
