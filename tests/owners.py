@@ -637,6 +637,13 @@ SCENARIOS = {
             "totals and the Tcpip port events since a bookmark; on a busy box a tool missing, failing or hung past "
             "its deadline (ended with its tree) is said and never read as zero; a tree past a ceiling of its layer, "
             "or half way to one, is named with its value, and the machine's totals are warned of, never stopped."),
+    "I55": ("apps", "A resource warning reaches the owner without the Resources tab: working in a library page when a "
+            "test run leaks, the batch strip says \"TagPup needs you: N resource warnings\" within a minute, with no "
+            "write and without Status opened, and goes when none is left; Status's Needs you says each, one warning for "
+            "each kind, layer and subject, a kill repeating every minute one with its count rising; Dismiss, clicked "
+            "twice or in two tabs, is one dismissal and stays gone across a reload until it happens again; near a "
+            "ceiling resolves when the newest look no longer shows it; a record cut short is passed over and records "
+            "that cannot be read are said, never \"no warnings\"."),
     "I54": ("apps", "The machine's resource records: a hand-over's two servers on one port, or a server and a test run, "
             "each write a file of their own at once, every line whole; a line cut short by a kill is passed over; a "
             "file at its cap takes one capped record, then events and kills only; a week is kept by the file's date "
@@ -810,6 +817,8 @@ _SCENARIO_FILES = {
     "I52": "test_finishing_a_gathering_in_a_browser",
     "I53": "test_what_a_tree_uses_is_looked_at",
     "I54": "test_resource_records_are_kept_and_read_back",
+    "I55": ("test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
+            "resource-warnings"),
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1144,6 +1153,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
+        "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "

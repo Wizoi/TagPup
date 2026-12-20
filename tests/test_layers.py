@@ -36,7 +36,7 @@ MAY_IMPORT = {
     "store": {"core"},
     "files": {"core"},
     "ml": {"core", "files"},
-    "services": {"core", "store", "files", "ml"},
+    "services": {"core", "store", "files", "ml", "launcher", "resource_records"},   # resource_health: the records
     "jobs": {"core", "services"},
     "runtime": {"core", "config", "logs", "store", "files", "ml", "services", "jobs"},
     "web": {"core", "config", "logs", "runtime", "services", "jobs", "launcher"},

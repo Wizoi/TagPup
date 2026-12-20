@@ -39,6 +39,7 @@ ALLOWED = {
                               "the sync job refuses itself while names are given (Runtime.sync, tested in test_name_faces_routes), "
                               "the others (snapshots, prune-journal) change no name, face or tag",
     "/api/activity/models/unload": "frees the models in memory; no data",
+    "/api/activity/resources/dismiss": "the machine's resource records' dismissed file, never the library: no data",
     "/api/photo/open": "opens the file in the viewer; no data",
     "/api/browse-folder": "opens the folder dialog on this PC (a POST so no page of another site can embed it); no data",
     "/api/photo/open-explorer": "shows the file in Explorer; no data",

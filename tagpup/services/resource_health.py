@@ -1,0 +1,249 @@
+"""A resource record made a warning: the one place it happens (docs/plans/resource-health.md, "Warnings"). What it
+gives is told to the owner on the Status page's Needs you (tagpup.services.activity.needs_you) and in the batch strip's
+one line on the library pages (`/api/activity/batches`' `resource_warnings`); nothing else shows it.
+
+The records are tagpup.resource_records' (every layer's writers: the tier runner, the sweep, the server's watcher). A
+record warns by its kind (WARNED); a `child` or a `gpu` record only when it says `"unexpected": true` (the others of
+those kinds are the tree's own children and turns, kept for the graphs).
+
+- **Collapsed** by (kind, layer, subject): one warning with how many records, the first and the last. The subject is
+  the tree's `what` and the one field that tells a kind's records apart (WARNED: a kill's or a near's `limit`, an
+  unexpected port's `port`, a child's `child.what`, a Tcpip event's `event`), so a kill repeating every minute is one
+  warning, its count rising.
+- **An event** (a kill, a leak, a Tcpip exhaustion, an unexpected port or child) stays until dismissed. **A state** (near
+  a ceiling, growth, a TagPup process on the card with no turn) is written by its writer at every look that shows it,
+  and resolves when the newest look of that writer -- its `sample`, or its tree's `end` -- came without it.
+- **Dismissed** (dismiss(key)): the time of the warning's newest record is kept in DISMISSED, in the records' folder,
+  written whole. A record after it shows the warning again, counted from there; for a state, a new spell after it
+  resolved. Dismissing a warning not shown changes nothing: two tabs or a double click are one dismissal.
+- **A record that is not whole** (cut short, or with no time, layer or source it can be read by) is passed over; a
+  folder that cannot be read is said (`failed`), never read as "no warnings".
+- **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
+  (2026-12-20); the batch strip asks every 1.5 s while a write runs. The answer is kept by the folder's names, sizes
+  and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
+"""
+import datetime
+import json
+import os
+import threading
+
+from tagpup import launcher
+from tagpup import resource_records as records
+from tagpup.core import resources
+
+#: The dismissed warnings' file, in the records' folder (resource_records.prune deletes only record files).
+DISMISSED = "dismissed.json"
+
+#: Whether a warning stays until dismissed, or resolves when its writer's newest look no longer shows it.
+EVENT, STATE = "event", "state"
+
+#: Each kind of record that warns: EVENT or STATE, the field beside the tree's `what` that names its subject (None:
+#: the tree alone), and what the owner does about it.
+WARNED = {
+    records.KILL: (EVENT, "limit", "Nothing is left running: TagPup stopped it. If it comes back, the job or test that "
+                                   "keeps going past its ceiling needs fixing: report it with when it happened."),
+    records.LEAK: (EVENT, None, "End the process the test left running, and fix the test so it ends what it "
+                                "starts."),
+    records.EXHAUSTION: (EVENT, "event", "Windows ran out of ports. If TagPup's share is small another program held "
+                                         "them (Port Watch names it); if it is large, restart TagPup and report it."),
+    records.PORT: (EVENT, "port", "TagPup did not open this port on purpose: restart TagPup and report it."),
+    records.CHILD: (EVENT, "child", "A process TagPup did not start through its own processes ran in its tree: "
+                                    "report it."),
+    records.NEAR: (STATE, "limit", "Watch it: at its ceiling TagPup stops it. If it stays near, find out what it is "
+                                   "holding."),
+    records.GROWTH: (STATE, "limit", "Restart TagPup when nothing runs; if it grows again, report it: something holds "
+                                     "on to what it no longer uses."),
+    records.GPU: (STATE, None, "A TagPup process is on the card without the card's turn: a model loaded outside "
+                               "TagPup's own (#750). Restart that process and report it."),
+}
+
+#: Kinds whose records warn only when they say so: the rest of them are a tree's own children and turns.
+UNEXPECTED_ONLY = (records.CHILD, records.GPU)
+
+#: A writer's looks: what a state warning's resolution is judged by.
+LOOKS = (records.SAMPLE, records.END)
+
+#: The layers in the words the page shows.
+LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources.PROD: "This PC's server"}
+
+#: What a warning in Needs you means: the group's line, beside the jobs' kinds (job_runs.FAILURES).
+MEANS = ("TagPup's own use of this PC -- its sockets, processes, handles or the graphics card -- went past what is "
+         "healthy, or Windows ran out of ports.")
+
+#: Dismissals are read and written whole, one at a time in this process.
+_turn = threading.Lock()
+
+#: The last answer of each folder, by what the folder held when it was read: {folder: (held, answer)}.
+_kept = {}
+
+
+def warnings(where=None):
+    """The warnings the records in `where` (the records' folder) give now: {"warnings": [{"key", "kind", "layer",
+    "layer_said", "subject", "stays", "sentence", "next_step", "count", "since", "last"}], "failed": None or the sentence
+    why the folder could not be read, "cut": the records' read stopped at its bound}, newest first. `since` and `last`
+    are local times, YYYY-MM-DD HH:MM:SS: of the first and newest record shown."""
+    where = where or records.folder()
+    try:
+        held = _held(where)
+        if where in _kept and _kept[where][0] == held:
+            return _kept[where][1]
+        read = records.read(where)
+        dismissed = _dismissed(where)
+    except (OSError, ValueError) as e:
+        return {"warnings": [], "failed": "TagPup could not read its resource records: %s" % e, "cut": False}
+    answer = {"warnings": [_public(each) for each in _shown(read["records"], dismissed)], "failed": None,
+              "cut": read["cut"]}
+    _kept[where] = (held, answer)
+    return answer
+
+
+def _held(where):
+    """What the folder holds, as far as an answer depends on it: each file's name, size and time, and the day."""
+    try:
+        names = sorted(os.listdir(where))   # unbounded: the records' folder, this PC's own
+    except FileNotFoundError:
+        names = []
+    found = [datetime.date.today()]
+    for name in names:
+        try:
+            stat = os.stat(os.path.join(where, name))   # unbounded: the records' folder, this PC's own
+        except FileNotFoundError:
+            continue
+        found.append((name, stat.st_size, stat.st_mtime_ns))
+    return tuple(found)
+
+
+def dismiss(key, where=None):
+    """Dismiss the warning `key` (warnings()' `key`) until a record after its newest shows it again: 1 when it was
+    shown and is dismissed now, 0 when it was not shown (dismissed already, resolved, or no such key). Raises OSError
+    when the records or the dismissed file cannot be read or written."""
+    where = where or records.folder()
+    with _turn:
+        dismissed = _dismissed(where)
+        found = [each for each in _shown(records.read(where)["records"], dismissed) if each["key"] == key]
+        if not found:
+            return 0
+        oldest = datetime.datetime.now().astimezone() - datetime.timedelta(days=records.KEEP_DAYS)
+        kept = {name: when for name, when in dismissed.items() if when > oldest}   # older ones' records are gone
+        kept[key] = found[0]["through"]
+        launcher.write_json(os.path.join(where, DISMISSED),
+                            {"dismissed": {name: when.isoformat() for name, when in sorted(kept.items())}})
+        return 1
+
+
+def _dismissed(where):
+    """{key: the time of the newest record its dismissal covered}; none when the file is not there yet."""
+    try:
+        with open(os.path.join(where, DISMISSED), encoding="utf-8") as handle:
+            held = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    return {str(key): datetime.datetime.fromisoformat(when) for key, when in held["dismissed"].items()}
+
+
+def _time(record):
+    try:
+        moment = datetime.datetime.fromisoformat(record["t"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else None
+
+
+def _whole(record):
+    return (record.get("layer") in resources.LAYERS and isinstance(record.get("source"), str)
+            and isinstance(record.get("kind"), str))
+
+
+def _warns(record):
+    return record["kind"] in WARNED and (record["kind"] not in UNEXPECTED_ONLY or record.get("unexpected") is True)
+
+
+def _subject(record):
+    tree = record.get("tree") if isinstance(record.get("tree"), dict) else {}
+    parts = [str(tree["what"])] if tree.get("what") else []
+    field = WARNED[record["kind"]][1]
+    value = record.get(field) if field else None
+    if isinstance(value, dict):
+        value = value.get("what")
+    if value is not None:
+        parts.append(("port %s" if field == "port" else "event %s" if field == "event" else "%s") % (value,))
+    return ": ".join(parts) or record["source"]
+
+
+def _shown(listed, dismissed):
+    """The warnings `listed` (resource_records.read's records) give, less those `dismissed` covers, newest first; each
+    with `through`, the time of its newest record."""
+    timed = sorted(((when, record) for when, record in ((_time(each), each) for each in listed)
+                    if when is not None and _whole(record)), key=lambda each: each[0], reverse=True)
+    groups, spells = {}, {}
+    seen_since, looked, closed, writers_keys = {}, set(), set(), {}
+    for when, record in timed:   # newest first; one writer's records of one second keep its file's order
+        writer = (record["layer"], record["source"])
+        if record["kind"] in LOOKS:
+            for key in writers_keys.get(writer, ()):
+                if key not in seen_since.get(writer, ()):
+                    closed.add((key, writer))   # a look of its writer came without it: its spell ends here
+            seen_since[writer] = set()
+            looked.add(writer)
+            continue
+        if not _warns(record):
+            continue
+        subject = _subject(record)
+        key = "%s|%s|%s" % (record["kind"], record["layer"], subject)
+        groups.setdefault(key, {"kind": record["kind"], "layer": record["layer"], "subject": subject, "records": []})
+        groups[key]["records"].append((when, record))
+        if WARNED[record["kind"]][0] == STATE:
+            if key not in writers_keys.setdefault(writer, set()):
+                writers_keys[writer].add(key)
+                if writer in looked:
+                    closed.add((key, writer))   # not in its writer's newest look: resolved
+            if (key, writer) not in closed:
+                spells.setdefault(key, []).append((when, record))
+                seen_since.setdefault(writer, set()).add(key)
+    shown = []
+    for key, group in groups.items():
+        stays = WARNED[group["kind"]][0]
+        covered = dismissed.get(key)
+        if stays == EVENT:
+            taken = [each for each in group["records"] if covered is None or each[0] > covered]
+        else:
+            taken = sorted(spells.get(key, []), key=lambda each: each[0], reverse=True)
+            if taken and covered is not None and taken[-1][0] <= covered:
+                taken = []   # the spell the dismissal covered goes on
+        if taken:
+            shown.append(_warning(key, group, stays, taken))
+    shown.sort(key=lambda each: each["through"], reverse=True)
+    return shown
+
+
+def _warning(key, group, stays, listed):
+    newest = listed[0][1]
+    sentence = newest.get("said") or "%s: %s." % (group["kind"], group["subject"])
+    if group["kind"] == records.EXHAUSTION:
+        sentence = "%s %s" % (sentence, _share(newest))
+    return {"key": key, "kind": group["kind"], "layer": group["layer"], "layer_said": LAYER_SAID[group["layer"]],
+            "subject": group["subject"], "stays": stays, "sentence": sentence,
+            "next_step": WARNED[group["kind"]][2], "count": len(listed), "since": _said(listed[-1][0]),
+            "last": _said(listed[0][0]), "through": listed[0][0]}
+
+
+def _share(record):
+    """TagPup's share of the system's sockets of the event's protocol at the minute it was recorded."""
+    system = record.get("system") or {}
+    if record.get("event") == 4266:
+        ours, total, what = record.get("udp"), system.get("udp"), "UDP endpoints"
+    else:
+        held = record.get("tcp")
+        ours = None if held is None else sum(held.values()) + (record.get("time_wait") or 0)
+        total, what = sum((system.get("tcp") or {}).values()) or None, "TCP sockets"
+    if ours is None or not total:
+        return "TagPup's share of the sockets at that minute was not recorded."
+    return "TagPup held %d of the %d %s at that minute (%d%%)." % (ours, total, what, round(100 * ours / total))
+
+
+def _said(moment):
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _public(warning):
+    return {name: value for name, value in warning.items() if name != "through"}

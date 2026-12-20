@@ -13,13 +13,14 @@ raw, downloaded) show background work. What it asks:
   Suggest runs, and whether the server takes work or waits to move onto a new version,
   serialised as the page reads it. Cheap: memory, and small reads of each library's `job_runs`. Each library also lists its batches of photo files, running or
   waiting (tagpup.services.batches), with the counts of their files.
-- GET /api/activity/batches: those batches alone, of every library; POST
-  /api/activity/batches/cancel stops one of this process's at its chunk, or never starts it.
+- GET /api/activity/batches: those batches alone, of every library, and how many resource warnings there are
+  (resource_health.warnings), the batch strip's one line; POST /api/activity/batches/cancel stops one of this
+  process's at its chunk, or never starts it.
 - GET /api/activity/jobs: each recurring job, why it is scheduled, and for each library
   its last runs, what each changed as counts and why a failed one failed, and when it is
   due; and Needs you (activity.needs_you): each job whose failures ask the owner to act, with
-  what happened and the next step; POST /api/activity/jobs/run runs one now, on the
-  recurring jobs' runner.
+  what happened and the next step, and this PC's resource warnings; POST /api/activity/jobs/run runs one now, on
+  the recurring jobs' runner; POST /api/activity/resources/dismiss dismisses a resource warning.
 - POST /api/activity/models/unload: Unload models now (the server's section); /server says
   what is loaded.
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
@@ -47,7 +48,7 @@ from tagpup.core import library as libraries
 from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
-from tagpup.services import activity, batches
+from tagpup.services import activity, batches, resource_health
 from tagpup.services import indexing
 from tagpup.services import job_runs
 from tagpup.web import lifecycle as lifecycles
@@ -181,8 +182,11 @@ def now():
 
 @routes.get("/api/activity/batches")
 def batches_now():
-    """The batches of photo files running or waiting in every library, whichever process runs them."""
-    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)]})
+    """The batches of photo files running or waiting in every library, whichever process runs them; and how many
+    resource warnings there are (None when the records could not be read), the strip's one line."""
+    told = resource_health.warnings()
+    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)],
+                    "resource_warnings": None if told["failed"] else len(told["warnings"])})
 
 
 @routes.post("/api/activity/batches/cancel")
@@ -210,7 +214,8 @@ def jobs():
     listed = []
     libraries = _libraries()
     # Run now is the recurring runner's (POST /api/activity/jobs/run): an index, say, is not one of its jobs.
-    needs_you = activity.needs_you(libraries, runner.registry.names() if runner is not None else ())
+    needs_you = activity.needs_you(libraries, runner.registry.names() if runner is not None else (),
+                                   resource_health.warnings())
     for library in libraries:
         try:
             done, children = activity.timeline_and_children(library, TIMELINE)
@@ -224,6 +229,21 @@ def jobs():
             listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": str(e)})
     return jsonify({"runs_jobs": runner is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
                     "needs_you": needs_you})
+
+
+@routes.post("/api/activity/resources/dismiss")
+def dismiss_resource_warning():
+    """Dismiss a resource warning by its `key` (Needs you's): it stays gone until a record after it shows it again.
+    Idempotent: a warning not shown (dismissed by another tab, resolved) is `dismissed: 0`."""
+    body = request.get_json(silent=True) or {}
+    key = body.get("key")
+    if not isinstance(key, str) or not key:
+        return responses.error(400, "key must be the warning's key")
+    try:
+        dismissed = resource_health.dismiss(key)
+    except (OSError, ValueError) as e:
+        return responses.error(503, "TagPup could not dismiss the warning: %s" % e)
+    return jsonify({"success": True, "dismissed": dismissed})
 
 
 @routes.post("/api/activity/jobs/run")
