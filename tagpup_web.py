@@ -18,7 +18,8 @@ another server already answers on its ports. Without ffmpeg (a prerequisite, tag
 starts nothing -- no making way, no ports, no migration -- says what to install and exits MISSING_PREREQUISITE;
 `--check` asks only that, for an install's check that a version starts. Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
-each library's folders (tagpup.jobs.watching).
+each library's folders (tagpup.jobs.watching); and it watches its own tree, writing down what it used
+(tagpup.jobs.resource_watch, docs/plans/resource-health.md).
 """
 import argparse
 import logging
@@ -35,6 +36,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup import logs  # noqa: E402
+from tagpup import resource_records  # noqa: E402
+from tagpup.core import resources  # noqa: E402
 from tagpup.core import library as libraries  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
@@ -289,6 +292,23 @@ def main(argv=None):
     library_actions.bring_up_to_date_in_background(served_libraries(startup), then=brought_up_to_date)
     if args.warm_up and not os.environ.get("TAGPUP_WEB_NO_WARMUP"):
         runtime.warm_up_in_background(served_libraries(startup))
+    # Its own tree watched and written down (tagpup.jobs.resource_watch): the layer `prod` installed, `dev` from a
+    # checkout; the ports it bound are its own, any other its tree listens on is said; the servers of the registry are
+    # what the development layer's sweep keeps, where the home is a checkout.
+    home = tagpup_config.home()
+    checkout = home if os.path.exists(os.path.join(home, ".git")) else None
+    # Its records are named by the local door's port as bound (the first socket bind_all binds; a test's port 0 chosen).
+    source = sockets[0].getsockname()[1] if sockets else args.tagpup_port
+    watch = runtimes.resource_watch(
+        runtime, resource_records.Writer(resources.PROD if version else resources.DEV, source),
+        ports=sorted({sock.getsockname()[1] for sock in sockets}) if sockets else sorted(apps),
+        work=lambda: ([(work.kind, work.library) for work in lifecycle.under_way()]
+                      + [(name, None) for name in background.busy()]),
+        kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
+        sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
+        related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")])
+    if watch is not None:
+        background.add(runtimes.RESOURCE_WATCH, watch)
     background.start()
 
     def ready():

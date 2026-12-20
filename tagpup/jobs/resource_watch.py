@@ -1,0 +1,547 @@
+"""The production layer of resource health: the server watches its own tree and writes down what it used.
+
+The System log held a dozen Tcpip port-exhaustion events and nothing said whose sockets they were; the phone over
+Tailscale said "no longer connected" (docs/plans/resource-health.md). The server now records its own tree -- itself,
+the children it started and theirs -- as one of its background tasks (tagpup.runtime.RESOURCE_WATCH), recording only:
+nothing here stops anything (RH6 acts).
+
+Event-driven first, each record one line of the machine's records (tagpup.resource_records, the writer handed in):
+
+- `start`, a whole look, when the watch starts (the server's start, and again after a drain that took work back);
+- `child`, each child started through tagpup.core.processes (`listen`) or seen ended; a child of the server's not
+  among `started_here()` (started around the one owner), and a TagPup process this server did not start (a python
+  naming a TagPup folder: a CLI index run by hand, another server at a hand-over), each said once, `unexpected` or
+  `related`;
+- `gpu`, each turn on the card taken or given (this process's through tagpup.ml.gpu.listen, a child's by its holder
+  record), and the card's three unexpected states (CARD_*);
+- `sample`, a whole look after a run of work ended, and every SAMPLE_SECONDS as the net; one that runs past its
+  interval skips the next and the following one says `late`;
+- `port`, a port listened on in the tree that the server did not bind; `exhaustion`, each Tcpip event since the
+  bookmark, with TagPup's share of the system's sockets at that minute; `growth`, a figure rising over GROWTH_WINDOW
+  of no work;
+- `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
+
+Every record carries the watcher's own counts (`watcher`), so a watcher that grows is seen in its own records. A
+look that failed is said, with its figures None, never a zero. No path, library or person goes in a record: a process
+is its program's name, a folder a word ("home", "code").
+
+Every SWEEP_SECONDS, when the home is a checkout, the development layer's sweep (`sweep`, resources.orphans) is
+written too, records only.
+
+This layer reaches neither the records nor the card (tests/test_layers.py): the server's start hands both in
+(tagpup.runtime.resource_watch).
+"""
+import collections
+import datetime
+import logging
+import os
+import queue
+import threading
+import time
+
+from tagpup.core import processes, resources
+
+logger = logging.getLogger(__name__)
+
+#: How often the net's whole look is taken (seconds), whatever happened.
+SAMPLE_SECONDS = 60
+
+#: How often the cheap looks are made (seconds): the children that ended, the card's holder, the work under way. No tool
+#: is run for them.
+TICK_SECONDS = 5
+
+#: How often the development layer's sweep runs where the home is a checkout (seconds).
+SWEEP_SECONDS = 15 * 60
+
+#: The fewest seconds between two whole looks an event asks for: a burst of runs ending makes one sample.
+EVENT_SAMPLE_GAP = 5
+
+#: The card's unexpected states (docs/plans/resource-health.md, "The card"): this process's memory_reserved() above 0
+#: with no turn held for CARD_RESERVED_SECONDS; the card's used total above its baseline by more than CARD_OVER_MB for
+#: CARD_OVER_SECONDS while no TagPup process holds the turn. Warned by the records, never a kill.
+CARD_RESERVED_SECONDS = 120
+CARD_OVER_MB = 512
+CARD_OVER_SECONDS = 600
+
+#: Growth: a figure of the tree rising over this many seconds of no work under way, by more than GROWTH_SHARE of where
+#: it began and by at least its GROWTH_FLOOR (a socket or two more is not growth).
+GROWTH_WINDOW = 6 * 3600
+GROWTH_SHARE = 0.5
+GROWTH_FLOOR = {"handles": 100, "threads": 10, "private_mb": 64, "tcp_held": 10}
+
+#: The samples at each end of the window a growth compares, the least of each: one high sample is not growth.
+GROWTH_SAMPLES = 3
+
+#: How the server is named in its records.
+SERVER = "server"
+
+
+class Watch:
+    """The server's resource watch: a background task (tagpup.runtime.Background) with start(), stop(timeout) and
+    busy(), always False -- a sampler a drain need not wait for.
+
+    `writer`: the server's records (tagpup.resource_records.Writer, its layer and source chosen by the caller);
+    `ports`: the ports the server bound; `work()`: what runs now, [(kind, subject)] (the subject is compared, never
+    written); `card_use()`, `card_holder()` and `card_turns(listener)`: tagpup.ml.gpu's card_use, read_holder and listen;
+    `kept()`: {pid: why} the sweep keeps; `sweep_writer` and `checkout`: the development layer's sweep, where the home is
+    a checkout; `related`: [(folder, word)] whose naming makes a python a TagPup process. The timings are a test's."""
+
+    def __init__(self, writer, *, ports, work, card_use, card_holder, card_turns, kept=dict, sweep_writer=None,
+                 checkout=None, related=(), sample_seconds=SAMPLE_SECONDS, tick_seconds=TICK_SECONDS,
+                 sweep_seconds=SWEEP_SECONDS, clock=time.monotonic):
+        self._writer, self._ports = writer, sorted(set(ports))
+        self._work, self._card_use, self._card_holder, self._card_turns = work, card_use, card_holder, card_turns
+        self._kept, self._sweep_writer, self._checkout = kept, sweep_writer, checkout
+        self._related_folders = list(related)
+        self._sample_seconds, self._tick_seconds, self._sweep_seconds = sample_seconds, tick_seconds, sweep_seconds
+        self._clock = clock
+        self._thread = None
+        self._stop = threading.Event()
+        self._heard = queue.Queue()
+        self._unlisten = []
+        self._end_lock = threading.Lock()
+        self._ended = True
+        self._began = time.time()
+        self._pid = os.getpid()
+        self._counts = collections.Counter()
+
+    # ---- The background task ---------------------------------------------------------------------------------------
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return self._thread
+        self._stop = stop = threading.Event()
+        self._heard = queue.Queue()
+        with self._end_lock:
+            self._ended = False
+        self._unlisten = [processes.listen(self._heard_child), self._card_turns(self._heard_turn)]
+        self._thread = threading.Thread(target=self._run, args=(stop,), name="ResourceWatchThread", daemon=True)
+        self._thread.start()
+        return self._thread
+
+    def stop(self, timeout=30):
+        """Stop watching: one `end` record, within `timeout` -- the thread's own when it ends in time, else this one's
+        (a look held up by a tool that does not answer, ended at its deadline). Whether the thread ended."""
+        stop = self._stop
+        stop.set()
+        self._heard.put(None)
+        for unlisten in self._unlisten:
+            unlisten()
+        self._unlisten = []
+        thread, self._thread = self._thread, None
+        if thread is None:
+            return True
+        thread.join(max(0.0, timeout - 0.5) if timeout > 1 else timeout / 2)
+        if thread.is_alive():
+            self._end("Stopped while a look was under way; it is left to end on its own.", stop)
+        return not thread.is_alive()
+
+    def busy(self):
+        return False
+
+    # ---- What it hears ---------------------------------------------------------------------------------------------
+
+    def _heard_child(self, entry):
+        """processes.listen: a child started, on the thread that started it. The watcher's own looks (netstat, wevtutil,
+        nvidia-smi, git) are counted, not recorded."""
+        if self._thread is not None and threading.get_ident() == self._thread.ident:
+            self._counts["looks"] += 1
+            return
+        self._heard.put(("child", entry))
+
+    def _heard_turn(self, event):
+        """tagpup.ml.gpu.listen: this process took the card's turn or gave it up."""
+        self._heard.put(("turn", event))
+
+    # ---- The loop --------------------------------------------------------------------------------------------------
+
+    def _run(self, stop):
+        self._state = _State(self._clock())
+        self._children, self._work_before, self._holder, self._bookmark = {}, collections.Counter(), None, None
+        self._guarded(self._starting)
+        now = self._clock()
+        next_sample, next_tick = now + self._sample_seconds, now + self._tick_seconds
+        next_sweep = now if self._sweep_writer is not None and self._checkout else None
+        while not stop.is_set():
+            wait = max(0.0, min(when for when in (next_sample, next_tick, next_sweep) if when is not None) - self._clock())
+            try:
+                heard = self._heard.get(timeout=wait)
+            except queue.Empty:
+                heard = None
+            if stop.is_set():
+                break
+            if heard is not None:
+                self._guarded(self._record_heard, heard)
+                continue
+            now = self._clock()
+            if now >= next_tick:
+                self._guarded(self._tick)
+                next_tick = now + self._tick_seconds
+            if now >= next_sample:
+                self._guarded(self._sample, "sample")
+                after = self._clock()
+                next_sample = now + self._sample_seconds
+                while next_sample <= after:   # past its interval: the next is skipped, and the one after says so
+                    next_sample += self._sample_seconds
+                    self._state.late += 1
+                    self._counts["late"] += 1
+            if next_sweep is not None and now >= next_sweep:
+                self._guarded(self._sweep)
+                next_sweep = self._clock() + self._sweep_seconds
+        self._end("Stopped: a drain, or the server's end.", stop)
+
+    def _guarded(self, step, *args):
+        """One step; one that fails is logged and counted, and the watch goes on: a watcher that dies is no watcher."""
+        try:
+            step(*args)
+        except Exception:
+            self._counts["failed"] += 1
+            logger.exception("The resource watch failed at %s.", step.__name__)
+
+    def _write(self, kind, **fields):
+        if self._ended and kind != "end":   # a look a hung stop left behind writes nothing after the end
+            return
+        fields["watcher"] = {"samples": self._counts["samples"], "records": self._counts["records"],
+                             "looks": self._counts["looks"], "late": self._counts["late"],
+                             "failed": self._counts["failed"], "queued": self._heard.qsize(),
+                             "ms": self._counts["ms"]}
+        try:
+            if self._writer.write(kind, **fields):
+                self._counts["records"] += 1
+        except OSError as e:
+            self._counts["failed"] += 1
+            logger.warning("A resource record could not be written: %s", e)
+
+    def _end(self, said, stop):
+        """The one `end` record of the run `stop` belongs to: none for a run a later start() replaced."""
+        with self._end_lock:
+            if self._ended or stop is not self._stop:
+                return
+            self._ended = True
+        figures = processes.counts(self._pid) or {}
+        self._write("end", tree=self._tree_entry(), children=len(processes.started_here()),
+                    handles=figures.get("handles"), threads=figures.get("threads"),
+                    private_mb=figures.get("private_mb"), seconds=round(time.time() - self._began), said=said)
+
+    # ---- The records -----------------------------------------------------------------------------------------------
+
+    def _tree_entry(self):
+        return {"pid": self._pid, "what": SERVER, "started": processes.started(self._pid)}
+
+    def _starting(self):
+        self._children = {entry["pid"]: entry for entry in processes.started_here()}
+        self._work_before = collections.Counter(self._work())
+        holder = self._alive(self._card_holder())
+        self._holder = holder
+        if holder is not None:
+            self._state.turned.add(holder)
+        looked = resources.tcpip_events()
+        self._bookmark = looked.get("bookmark")
+        self._sample("start", events_said=looked.get("failed"))
+
+    def _record_heard(self, heard):
+        kind, entry = heard
+        if kind == "child":
+            self._children[entry["pid"]] = entry
+            self._write("child", tree={key: entry[key] for key in ("pid", "what", "started")},
+                        outlives=entry["outlives"], said="A child started: %s (process %d)." % (entry["what"],
+                                                                                              entry["pid"]))
+        else:
+            if entry["turn"] == "taken":
+                self._state.turned.add(entry["pid"])
+            self._write("gpu", turn=entry["turn"], pid=entry["pid"], ours=True,
+                        said="This server %s the graphics card's turn." % (
+                            "took" if entry["turn"] == "taken" else "gave up"))
+
+    def _tick(self):
+        """The cheap looks: a child ended, a turn taken or given by another TagPup process, a run of work ended."""
+        here = {entry["pid"] for entry in processes.started_here()}
+        for pid in sorted(set(self._children) - here):
+            entry = self._children.pop(pid)
+            self._write("child", tree={key: entry[key] for key in ("pid", "what", "started")}, ended=True,
+                        said="A child ended: %s (process %d)." % (entry["what"], pid))
+        holder = self._alive(self._card_holder())
+        if holder != self._holder:
+            if self._holder is not None and self._holder != self._pid:
+                self._write("gpu", turn="given", pid=self._holder, ours=False,
+                            said="Process %d gave up the graphics card's turn." % self._holder)
+            if holder is not None and holder != self._pid:
+                self._state.turned.add(holder)
+                self._write("gpu", turn="taken", pid=holder, ours=False,
+                            said="Process %d took the graphics card's turn." % holder)
+            self._holder = holder
+        work = collections.Counter(self._work())
+        ended = self._work_before - work
+        self._work_before = work
+        if ended and self._clock() - self._state.sampled >= EVENT_SAMPLE_GAP:
+            kinds = sorted({kind for kind, _subject in ended})
+            self._sample("sample", after="Looked after %s ended." % ", ".join(kinds))
+
+    @staticmethod
+    def _alive(holder):
+        """The pid the card's holder record names, when that process lives (the record can outlive a holder)."""
+        pid = (holder or {}).get("pid")
+        return pid if isinstance(pid, int) and processes.is_alive(pid) else None
+
+    def _sample(self, kind, after=None, events_said=None):
+        """A whole look: the tree's sockets, children, handles, threads and memory beside the system's, the card, the
+        TagPup processes it did not start, and the Tcpip events since the bookmark; then the judgments."""
+        began = self._clock()
+        now = began
+        known = {entry["pid"] for entry in processes.started_here()} | set(self._children)
+        table = resources.process_table()
+        tree = self._tree(table)
+        known |= {entry["pid"] for entry in processes.started_here()}
+        looked = resources.sockets()
+        snapshot = resources.snapshot(tree, began=self._began, looked=looked)
+        card = self._card_use()
+        holder = self._alive(card.get("holder"))
+        related = self._related(set(tree), looked)
+        said = [snapshot["said"], card.get("said"), events_said, after]
+        if self._state.late:
+            said.append("The look before took past its %d s: %d look(s) skipped." % (self._sample_seconds,
+                                                                                    self._state.late))
+        unexpected = self._unexpected_children(table, known)
+        self._counts["ms"] = round((self._clock() - began) * 1000)
+        self._counts["samples"] += 1
+        self._state.sampled = now
+        self._write(kind, tree=self._tree_entry(), ports=self._ports, late=self._state.late or None,
+                    **{name: snapshot[name] for name in ("tcp", "time_wait", "udp", "listening", "children", "handles",
+                                                         "threads", "private_mb", "seconds", "system")},
+                    gpu=self._card_figures(card, set(tree) | related["pids"], holder), related=related["figures"],
+                    work=sorted({kind_ for kind_, _subject in self._work_before}),
+                    said=" ".join(sentence for sentence in said if sentence) or None)
+        self._state.late = 0
+        for record in unexpected:
+            self._write("child", **record)
+        for record in related["records"]:
+            self._write("child", **record)
+        self._ports_judged(snapshot, looked, table)
+        self._card_judged(card, set(tree) | related["pids"], holder, now)
+        self._growth_judged(snapshot, card, now)
+        self._events(snapshot, related["figures"])
+
+    def _tree(self, table):
+        """This process and every process under it, by the process table: its children started after it (an id Windows
+        reused is no child of it) and theirs."""
+        if table is None:
+            return [self._pid]
+        mine = processes.started(self._pid) or 0
+        found = [self._pid]
+        for pid, (parent, _image) in table.items():
+            if parent == self._pid and pid != self._pid and (processes.started(pid) or 0) >= mine:
+                found += [one for one in resources.tree_of(pid, table) if one not in found]
+        return found
+
+    def _unexpected_children(self, table, known):
+        """A child of this process never among started_here() (`known`, read before and after the table) at two looks
+        running: one started around tagpup.core.processes -- not one of its own that ended between two reads. Said
+        once."""
+        if table is None:
+            return []
+        mine = processes.started(self._pid) or 0
+        candidates, found = {}, []
+        for pid, (parent, image) in sorted(table.items()):
+            if parent != self._pid or pid == self._pid or pid in known:
+                continue
+            began = processes.started(pid)
+            if began is None or began < mine:
+                continue
+            candidates[pid] = began
+            if self._state.candidates.get(pid) != began or pid in self._state.unexpected:
+                continue
+            self._state.unexpected.add(pid)
+            what = os.path.splitext(image)[0].lower()
+            found.append({"tree": {"pid": pid, "what": what, "started": began}, "unexpected": True,
+                          "said": "A child the server did not start through tagpup.core.processes: %s (process %d)."
+                                  % (what, pid)})
+        self._state.candidates = candidates
+        return found
+
+    def _related(self, tree, looked):
+        """The TagPup processes this server did not start: each python whose command line names one of the related
+        folders, outside the tree. {"pids", "figures": {"processes", "tcp", "udp"} or None, "records": [child]}, a
+        record for each one seen first or seen gone."""
+        lines = processes.command_lines(python_only=True) if self._related_folders else None
+        if lines is None:
+            return {"pids": set(), "figures": None, "records": []}
+        now = {}
+        for pid, line in lines.items():
+            word = resources.named(line, self._related_folders)
+            if word and pid not in tree and pid != self._pid:
+                now[pid] = word
+        records = []
+        for pid in sorted(set(now) - set(self._state.related)):
+            records.append({"tree": {"pid": pid, "what": "python", "started": processes.started(pid)}, "related": True,
+                            "under": now[pid], "said": "A TagPup process this server did not start: python (process "
+                                                       "%d), naming the %s." % (pid, now[pid])})
+        for pid in sorted(set(self._state.related) - set(now)):
+            records.append({"tree": {"pid": pid, "what": "python", "started": None}, "related": True, "ended": True,
+                            "said": "A TagPup process this server did not start ended: process %d." % pid})
+        self._state.related = now
+        figures = {"processes": len(now), "tcp": None, "udp": None}
+        if "sockets" in looked:
+            figures["tcp"] = sum(1 for one in looked["sockets"] if one.pid in now and one.proto == "TCP")
+            figures["udp"] = sum(1 for one in looked["sockets"] if one.pid in now and one.proto == "UDP")
+        return {"pids": set(now), "figures": figures, "records": records}
+
+    def _ports_judged(self, snapshot, looked, table):
+        """A port listened on in the tree that the server did not bind: said once while it is listened on."""
+        listening = set(snapshot["listening"] or [])
+        for port in sorted(listening - set(self._ports) - self._state.ports):
+            holders = sorted({one.pid for one in looked.get("sockets", ())
+                              if one.port == port and one.state == resources.LISTENING})
+            names = ["%s (process %d)" % (os.path.splitext((table or {}).get(pid, (0, "?"))[1])[0].lower(), pid)
+                     for pid in holders]
+            self._write("port", port=port, pids=holders,
+                        said="Port %d is listened on by %s, a port the server did not bind." % (
+                            port, ", ".join(names) or "a process of its tree"))
+        self._state.ports = listening - set(self._ports) if snapshot["listening"] is not None else self._state.ports
+
+    def _card_figures(self, card, ours, holder):
+        on = card.get("on_card")
+        return {"used_mb": card.get("used_mb"), "total_mb": card.get("total_mb"),
+                "ours_on_card": None if on is None else sorted(set(on) & ours),
+                "turn": self._pid if card.get("holds_turn") else holder, "reserved_mb": card.get("reserved_mb")}
+
+    def _card_judged(self, card, ours, holder, now):
+        """The card's unexpected states (docs/plans/resource-health.md, "The card"), each said once as it begins."""
+        state = self._state
+        holds = bool(card.get("holds_turn"))
+        if holds:
+            state.turned.add(self._pid)
+        on = card.get("on_card")
+        if on is not None:
+            suspects = {pid for pid in set(on) & ours if pid not in state.turned}
+            for pid in sorted(suspects & state.suspects - state.warned_card):   # two looks running: not a turn missed
+                state.warned_card.add(pid)
+                self._write("gpu", pid=pid, unexpected="no turn",
+                            said="Process %d of TagPup is on the graphics card and never took a turn: a model loaded "
+                                 "outside tagpup.ml." % pid)
+            state.suspects = suspects
+        reserved = card.get("reserved_mb")
+        if reserved and not holds:
+            state.reserved_since = now if state.reserved_since is None else state.reserved_since
+            if now - state.reserved_since >= CARD_RESERVED_SECONDS and not state.warned_reserved:
+                state.warned_reserved = True
+                self._write("gpu", pid=self._pid, unexpected="reserved", reserved_mb=reserved,
+                            said="This server keeps %d MB on the graphics card with no turn held, for %d s." % (
+                                reserved, round(now - state.reserved_since)))
+        else:
+            state.reserved_since, state.warned_reserved = None, False
+        used = card.get("used_mb")
+        if used is None or holds or holder is not None:
+            state.over_since = None if used is not None else state.over_since
+            return
+        state.baseline = used if state.baseline is None else min(state.baseline, used)
+        if used <= state.baseline + CARD_OVER_MB:
+            state.over_since, state.warned_over = None, False
+            return
+        state.over_since = now if state.over_since is None else state.over_since
+        if now - state.over_since >= CARD_OVER_SECONDS and not state.warned_over:
+            state.warned_over = True
+            self._write("gpu", unexpected="over baseline", used_mb=used, baseline_mb=state.baseline,
+                        said="The graphics card holds %d MB, %d over its %d MB with no TagPup turn, for %d min." % (
+                            used, used - state.baseline, state.baseline, round((now - state.over_since) / 60)))
+
+    def _growth_judged(self, snapshot, card, now):
+        """A figure of the tree rising over GROWTH_WINDOW of no work under way -- the window begun again whenever work
+        runs or the card's turn is held -- by more than GROWTH_SHARE and its floor. Said once until it falls back."""
+        state = self._state
+        if self._work_before or card.get("holds_turn"):
+            state.idle.clear()
+            return
+        figures = {"handles": snapshot["handles"], "threads": snapshot["threads"], "private_mb": snapshot["private_mb"],
+                   "tcp_held": None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())}
+        state.idle.append((now, figures))
+        if now - state.idle[0][0] < GROWTH_WINDOW:
+            return
+        while len(state.idle) > 2 * GROWTH_SAMPLES and now - state.idle[1][0] >= GROWTH_WINDOW:
+            state.idle.popleft()
+        for name, floor in GROWTH_FLOOR.items():
+            first = [figures_[name] for _t, figures_ in list(state.idle)[:GROWTH_SAMPLES] if figures_[name] is not None]
+            last = [figures_[name] for _t, figures_ in list(state.idle)[-GROWTH_SAMPLES:] if figures_[name] is not None]
+            if not first or not last:
+                continue
+            began, now_value = min(first), min(last)
+            growing = now_value > began * (1 + GROWTH_SHARE) and now_value - began >= floor
+            if growing and name not in state.grown:
+                state.grown.add(name)
+                self._write("growth", limit=name, value=now_value, baseline=began,
+                            said="The server's %s rose from %d to %d over %d h with no work under way." % (
+                                name.replace("_", " "), began, now_value, GROWTH_WINDOW // 3600))
+            elif not growing:
+                state.grown.discard(name)
+
+    def _events(self, snapshot, related):
+        """The Tcpip port events since the bookmark, each with TagPup's share of the system's sockets this minute."""
+        looked = resources.tcpip_events(self._bookmark)
+        if "failed" in looked:
+            return
+        events = looked["events"]
+        if self._bookmark is None:   # the start's look failed: only what came after the start is new
+            began = datetime.datetime.fromtimestamp(self._began).astimezone()
+            events = [event for event in events if datetime.datetime.fromisoformat(event["at"]) >= began]
+        self._bookmark = looked["bookmark"]
+        system = snapshot["system"] or {}
+        held = None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())
+        for event in reversed(events):
+            share = ("TagPup's tree held %s TCP (%s in TIME_WAIT on its ports) and %s UDP%s, of the system's %s TCP "
+                     "and %s UDP." % (
+                         _figure(held), _figure(snapshot["time_wait"]), _figure(snapshot["udp"]),
+                         "" if not related else ", its other processes %s TCP and %s UDP" % (
+                             _figure(related["tcp"]), _figure(related["udp"])),
+                         _figure(sum((system.get("tcp") or {}).values()) if system.get("tcp") is not None else None),
+                         _figure(system.get("udp"))))
+            self._write("exhaustion", event=event["id"], at=event["at"], record=event["record"], tcp=snapshot["tcp"],
+                        time_wait=snapshot["time_wait"], udp=snapshot["udp"], system=snapshot["system"],
+                        related=related, said="%s At that minute %s" % (event["said"], share))
+
+    # ---- The development layer's sweep -----------------------------------------------------------------------------
+
+    def _sweep(self):
+        kept = dict(self._kept())
+        kept.setdefault(self._pid, "this server")
+        sweep(self._checkout, kept, self._sweep_writer)
+
+
+def _figure(value):
+    return "?" if value is None else "{:,}".format(value)
+
+
+class _State:
+    """What one watch has seen since it started: the judgments' memory."""
+
+    def __init__(self, now):
+        self.sampled = now - EVENT_SAMPLE_GAP
+        self.late = 0
+        self.turned = set()          # the pids seen holding the card's turn
+        self.suspects = set()        # TagPup pids on the card with no turn, at the last look
+        self.warned_card = set()
+        self.reserved_since, self.warned_reserved = None, False
+        self.baseline, self.over_since, self.warned_over = None, None, False
+        self.idle = collections.deque()
+        self.grown = set()
+        self.unexpected = set()      # the children said not started through processes
+        self.candidates = {}         # {pid: start} of the children not started through processes, at the last look
+        self.related = {}            # {pid: word} of the TagPup processes not started here, at the last look
+        self.ports = set()           # the ports not bound by the server said while they are listened on
+
+
+def sweep(checkout, kept, writer, unread=()):
+    """The development layer's sweep of `checkout` (resources.orphans), written by `writer` (layer dev, source `sweep`):
+    a `child` record for each orphan not kept (one `kept` -- a server of the registry -- is counted, not written each
+    sweep), then a `sample` record counting them; a failed look one `sample` saying so. `unread`: the sentences of what
+    the caller could not read of `kept`. The orphans' answer, as resources.orphans gives it, its `said` the sweep's
+    whole sentence."""
+    found = resources.orphans(checkout, kept)
+    if "failed" in found:
+        writer.write("sample", children=None, said=found["failed"])
+        return found
+    named = [orphan for orphan in found["orphans"] if not orphan["kept"]]
+    for orphan in named:
+        writer.write("child", **orphan)
+    cut = "More than %d orphans: the oldest %d are named." % ((resources.ORPHANS_AT_MOST,) * 2) if found["cut"] else None
+    said = " ".join(sentence for sentence in [found["said"], *unread, cut] if sentence) or None
+    writer.write("sample", children=len(named), kept=len(found["orphans"]) - len(named), said=said)
+    return dict(found, said=said)
