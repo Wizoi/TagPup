@@ -303,8 +303,11 @@ programs only. A moved module takes every importer with it and leaves nothing at
   `prod-<port>-<pid>` installed, `dev-` from a checkout): at its start, each child started (`processes.listen`) or
   ended, each turn on the card (`gpu.listen`, a child's by the holder record), after a run of work ended, and every
   60 s; a port its tree listens on that `app.bind` did not open, a child started around `processes`, a TagPup python
-  it did not start, the card's unexpected states, growth over 6 h of no work, and each Tcpip port event with TagPup's
-  share of the system's sockets. Records only (a ceiling acts in RH6). Where the home is a checkout it runs the
+  it did not start, the card's unexpected states (judged by the work under way, a CLI's by its running job run,
+  `services/job_runs.owners_running`), growth over 6 h of no work -- each state written at every look that shows it,
+  as `services/resource_health` resolves one -- and each Tcpip port event with TagPup's share of the system's
+  sockets. Records only (a ceiling acts in RH6). The page the server opens is handed to the shell (`explorer.exe`), so
+  the browser is no child of its tree. Where the home is a checkout it runs the
   development layer's sweep every 15 min (`resource_watch.sweep`, `tools/watch_resources.py --sweep`'s too). The
   server's start hands it the records and the registry, which `jobs` does not reach; the runtime hands it the card.
 - **The installed copy.** The owner runs `%LOCALAPPDATA%\TagPup\*.cmd`, made by `scripts/install_app.py`, with
