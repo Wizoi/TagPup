@@ -49,6 +49,9 @@ DISMISSED = "dismissed.json"
 EVENT, STATE = "event", "state"
 
 #: What the owner does about each of the card's states (tagpup.jobs.resource_watch writes `why`; the plan's "The card").
+UNKNOWN_STEP = ("The graphics card shows a state this version of TagPup does not name. Restart TagPup when "
+                "nothing runs, and report it if it happens again.")
+
 CARD_STEPS = {
     "no work": "A TagPup process is on the graphics card while no TagPup work is under way: an index child that "
                "finished and has not exited, a model loaded outside TagPup's own (#750), or the server keeping its "
@@ -380,7 +383,7 @@ def _warning(key, group, stays, listed):
     step = WARNED[group["kind"]][2]
     return {"key": key, "kind": group["kind"], "layer": group["layer"], "layer_said": LAYER_SAID[group["layer"]],
             "subject": group["subject"], "stays": stays, "sentence": sentence,
-            "next_step": step if isinstance(step, str) else step[_step_of(newest)], "count": len(listed),
+            "next_step": step if isinstance(step, str) else step.get(_step_of(newest), UNKNOWN_STEP), "count": len(listed),
             "since": _said(listed[-1][0]),
             "last": _said(listed[0][0]), "through": listed[0][0]}
 

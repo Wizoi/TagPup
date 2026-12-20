@@ -338,6 +338,16 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.assertEqual([], card_warned(), "no `gpu` record")
         self.assertEqual({}, told(), "no warning")
 
+    def test_a_card_state_an_older_server_wrote_is_a_warning_with_a_general_step_not_a_failed_page(self):
+        """The installed server of an earlier version left a `gpu` spell open (ended without its stop); this version
+        does not name its `why`. The one reader still answers, so the Activity page's other sections stay."""
+        self.look(0, 800)
+        self.watch._write(resource_records.GPU, unexpected=True, why="over baseline",
+                          said="The card is over its baseline.")
+        shown = told()
+        self.assertEqual(1, len(shown), "one warning, not a KeyError")
+        self.assertIn("does not name", next(iter(shown.values()))["next_step"])
+
     def test_memory_the_server_keeps_on_the_card_with_no_work_is_written_at_each_look(self):
         self.look(0, 800)
         for minute in range(1, 15):
