@@ -5,6 +5,7 @@ address but a wildcard or a loopback, and the machine's name, stood in for; nets
 one other program's and every sixteenth of the rest; nvidia-smi's 28 processes to ten). A look that fails or hangs is
 ended with its tree and said, never a zero.
 """
+import json
 import os
 import shutil
 import socket
@@ -15,11 +16,13 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import run_tests  # noqa: E402
 
+from tagpup import resource_records  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 
@@ -184,30 +187,79 @@ class TheCeilings(unittest.TestCase):
         self.assertEqual([run_tests.FILE_TIMEOUT], wall)
 
     def test_a_tree_past_a_ceiling_is_named_with_its_value_and_half_way_is_near(self):
-        rogue = dict(self.SERVER, tcp={"BOUND": 2400}, handles=12000, private_mb=7000)
-        self.assertEqual([{"limit": "tcp_held", "value": 2400, "ceiling": 2000, "acts": True},
-                          {"limit": "private_mb", "value": 7000, "ceiling": 6144, "acts": True}],
+        rogue = dict(self.SERVER, tcp={"BOUND": 2400}, handles=24000, private_mb=9000)
+        self.assertEqual([{"limit": "tcp_held", "value": 2400, "ceiling": 2000, "acts": True, "from": "default"},
+                          {"limit": "private_mb", "value": 9000, "ceiling": 8192, "acts": True, "from": "default"}],
                          resources.over(rogue, resources.TEST))
         self.assertEqual(["tcp_held"], [one["limit"] for one in resources.over(rogue, resources.PROD)],
-                         "a server child's tree may hold 16 GB")
+                         "a server child's tree may hold 24 GB")
         self.assertEqual(["tcp_held", "handles", "private_mb"],
                          [one["limit"] for one in resources.over(rogue, resources.TEST, at=resources.NEAR)])
 
     def test_the_churn_of_time_waits_is_judged_over_two_samples_running(self):
         churning = dict(self.SERVER, time_wait=3200)
         self.assertNotIn("time_wait_churn", [one["limit"] for one in resources.over(churning, resources.PROD)])
-        self.assertIn({"limit": "time_wait_churn", "value": 1600, "ceiling": 1500, "acts": True},
+        self.assertIn({"limit": "time_wait_churn", "value": 1600, "ceiling": 1500, "acts": True, "from": "default"},
                       resources.over(churning, resources.PROD, earlier=churning))
 
     def test_the_machines_sockets_are_warned_of_never_stopped(self):
-        busy = dict(self.SERVER, system=dict(self.SERVER["system"], tcp_ephemeral=9000))
-        self.assertEqual([{"limit": "system_tcp_ephemeral", "value": 9000, "ceiling": 8000, "acts": False}],
+        busy = dict(self.SERVER, system=dict(self.SERVER["system"], tcp_ephemeral=5000))
+        self.assertEqual([{"limit": "system_tcp_ephemeral", "value": 5000, "ceiling": 4000, "acts": False,
+                           "from": "default"}],
                          resources.over(busy, resources.DEV))
 
     def test_a_look_that_failed_is_past_nothing(self):
         failed = dict(self.SERVER, tcp=None, time_wait=None, udp=None, system=None, handles=None, threads=None,
                       private_mb=None, said="netstat did not answer in 20 s and was ended.")
         self.assertEqual([], resources.over(failed, resources.PROD, earlier=failed, at=resources.NEAR))
+
+    def test_the_owner_changes_a_ceiling_in_this_pcs_file_and_the_next_check_uses_it_what_it_cannot_take_said_once(self):
+        own_home.for_test(self, prefix="ceilings_")
+        writer = resource_records.Writer(resources.PROD, "8090")
+        path = os.path.join(writer.where, resources.CEILINGS_FILE)
+        rogue = dict(self.SERVER, tcp={"BOUND": 3200})
+
+        def check(layer=resources.PROD):
+            return resources.over(rogue, layer, changed=writer.ceilings())
+
+        def said():
+            found = []
+            for name in os.listdir(writer.where) if os.path.isdir(writer.where) else []:
+                if name.endswith(".jsonl"):
+                    with open(os.path.join(writer.where, name), encoding="utf-8") as handle:
+                        found += [record["said"] for record in map(json.loads, handle)
+                                  if record["kind"] == resource_records.CEILINGS]
+            return found
+
+        def owner_writes(text):
+            os.makedirs(writer.where, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+        self.assertEqual([{"limit": "tcp_held", "value": 3200, "ceiling": 2000, "acts": True, "from": "default"}],
+                         check(), "no file: the defaults")
+        self.assertEqual([], said())
+        owner_writes(json.dumps({"tcp_held": 4000, "seconds": {"test": 900}, "sockets": 5, "udp": -1,
+                                 "handles": "lots", "private_mb": {"phone": 1}, "threads": True}))
+        self.assertEqual([], check(), "the file's 4,000 holds from the next check, no restart")
+        forced = {one["limit"]: (one["ceiling"], one["from"]) for one in resources.in_force(resources.TEST,
+                                                                                           writer.ceilings())}
+        self.assertEqual(((4000, "file"), (900, "file"), (200, "default"), (40000, "default"), (2000, "default")),
+                         (forced["tcp_held"], forced["seconds"], forced["udp"], forced["handles"], forced["threads"]))
+        self.assertEqual(3600, [one["ceiling"] for one in resources.in_force(resources.DEV, writer.ceilings())
+                                if one["limit"] == "seconds"][0], "an orphan's hour is another layer's")
+        self.assertEqual(1, len(said()), "what it cannot take is said once, however often it is checked")
+        for word in ("'sockets'", "-1", "'lots'", "'phone'", "True"):
+            self.assertIn(word, said()[0])
+        owner_writes('{"tcp_held": 3000,')
+        self.assertEqual(["tcp_held"], [one["limit"] for one in check()], "a file half saved: the defaults")
+        self.assertIn("could not be read", said()[1])
+        owner_writes('{"tcp_held": 3000}')
+        self.assertEqual([{"limit": "tcp_held", "value": 3200, "ceiling": 3000, "acts": True, "from": "file"}],
+                         check(), "the record of a kill or a near names the value used and where it came from")
+        os.remove(path)
+        self.assertEqual("default", check()[0]["from"])
+        self.assertEqual(2, len(said()), "a file taken whole or gone says nothing")
 
 
 class TheCardsUse(unittest.TestCase):

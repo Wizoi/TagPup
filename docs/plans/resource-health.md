@@ -39,7 +39,8 @@ going through photos in the installed server and using this PC and its graphics 
   apart (26 late, none failed), one server throughout (one pid, version 20261219-234135: no install restarted it). 481
   looks with `RUN_LOCK` free; the 293 with it held (11:17-11:42, other sessions' test runs; 12:09-12:11, the `--fast`
   run below) give the same server peaks.
-- The installed server, its busiest look: TCP held 30 (Listen 6, Established 18, Bound 6, FIN_WAIT_2 5), TIME_WAIT on
+- The installed server, its busiest look: TCP held 30 (each state at its most: Listen 6, Established 18, Bound 6,
+  FIN_WAIT_2 5), TIME_WAIT on
   its ports 5 (2 new a minute), UDP 0, children 7 (an index it started, 11:48-11:50, and an ffmpeg), handles 873,
   threads 105, private bytes 3.3 GB alone and 14.0 GB with its index child's tree (the child about 11 GB). TagPup's
   processes together (the server, four `tagpup.mcp`, CLI and test runs): TCP held 43, UDP 0, 44 processes at most.
@@ -95,11 +96,12 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   `capped` record (events and kills still go in); the folder is read for the page newest first and stops at 64 MB.
   A sample is about 600 bytes: the server's 60 s net is about 0.9 MB a day, a test run about 45 KB.
 - **The record**: `{"t": <local ISO time>, "layer": "dev"|"test"|"prod", "source": <who wrote it>, "kind":
-  "sample"|"start"|"end"|"child"|"port"|"gpu"|"exhaustion"|"near"|"growth"|"leak"|"kill"|"capped", "tree": {"pid",
+  "sample"|"start"|"end"|"child"|"port"|"gpu"|"exhaustion"|"near"|"growth"|"leak"|"kill"|"capped"|"ceilings", "tree": {"pid",
   "what", "started"}, "tcp": {<state>: n}, "time_wait": n, "udp": n, "listening": [port], "children": n, "handles": n,
   "threads": n, "private_mb": n, "gpu": {"used_mb", "total_mb", "ours_on_card": [pid], "turn": <holder or null>},
-  "system": {"tcp": {<state>: n}, "udp": n}, "said": <one sentence>}`; a `kill` adds `"limit", "value", "ceiling",
-  "ended": [pid], "asked_to_stop_first": bool`. No path of a photo, no library's name, no person in any record.
+  "system": {"tcp": {<state>: n}, "udp": n}, "said": <one sentence>}`; a `kill` or a `near` adds `"limit", "value",
+  "ceiling", "from"` (`over()`'s: the value used, "default" or "file"), a `kill` also `"ended": [pid],
+  "asked_to_stop_first": bool`; `ceilings` says what this PC's ceilings.json had that was ignored. No path of a photo, no library's name, no person in any record.
 - **Unexpected**, each judged against the tree's own baseline: a listening port this tree did not bind (the server's are
   the ports `app.bind` opened); a child not in `processes.started_here()`; growth: handles, threads, private bytes or held sockets rising
   over a 6 h window by more than half the baseline with no work under way. A process naming a TagPup folder that this
@@ -117,24 +119,35 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   (measured 2026-12-20), so a pid with no work under way on the card is the signal, whatever its memory. None of these
   is a kill: the warning names the pid and what it last did; a process that stays so past a ceiling is RH6's to judge
   like any other own tree.
-- **Ceilings, starting values** (set from RH5's measurement: each at least 10 times the measured normal and at most a
-  quarter of what Windows allows; `near` is half a ceiling):
+- **Ceilings, starting values** (set from RH5's measurement, 2026-12-20, the server in use: each at least 10 times the
+  busiest measured look and at most a quarter of what Windows allows, rounded; `near` is half a ceiling). They sit far
+  above the measured normal and far below Windows' limits (about 16,384 ephemeral ports).
 
-  | Limit (one tree unless said) | Starting value | Normal (2026-12-20) | Windows |
+  | Limit (one tree unless said) | Starting value | Measured in use (2026-12-20) | Windows |
   |---|---|---|---|
-  | TCP sockets held, all states but TIME_WAIT | 2,000 | server 24 | 16,384 ephemeral |
-  | TIME_WAIT on the tree's ports | 4,000 | system 46 | 16,384 |
-  | TIME_WAIT churn, new a minute, two samples running | 1,500 | RH5 | about 8,200 a minute exhausts |
+  | TCP sockets held, all states but TIME_WAIT | 2,000 | server 30; a test file 3 | 16,384 ephemeral |
+  | TIME_WAIT on the tree's ports | 4,000 | server 5; a test file 0 | 16,384 |
+  | TIME_WAIT churn, new a minute, two samples running | 1,500 | server 2; a test file 0 | about 8,200 a minute exhausts |
   | UDP endpoints | 200 | 0 | 16,384 |
-  | Child processes alive | 64 | server 0-2 | -- |
-  | Handles in one process | 20,000 | server 814 | about 16 million |
-  | Threads in one process | 1,000 | server 102 | -- |
-  | Private bytes of a tree | test file 6 GB; a server child 16 GB | RH5 | the commit floor (`run_tests.FLOOR`) |
-  | Wall time | test file 600 s (moved from `FILE_TIMEOUT`); an orphan under the checkout 1 h | -- | -- |
-  | System-wide, recorded and warned, never acted on | TCP in the ephemeral range 8,000; UDP 4,000 | 423 / 64 | 16,384 |
+  | Child processes alive | 200 | server 7 (an index and an ffmpeg); a test file 11 | -- |
+  | Handles in one process | 40,000 | server 873; a test file 2,985; the test run 3,749 | about 16 million |
+  | Threads in one process | 2,000 | server 105; a test file 40 | -- |
+  | Private bytes of a tree | test file 8 GB; a server child 24 GB | a test file 691 MB; the server's index child about 11 GB | the commit limit, 96 GB on this PC |
+  | Wall time | test file 600 s (moved from `FILE_TIMEOUT`); an orphan under the checkout 1 h | a test file 24 s | -- |
+  | System-wide, recorded and warned, never acted on | TCP in the ephemeral range 4,000; UDP 4,000 | 680 / 87 (the owner's programs in it) | 16,384 |
 
-  RH5 replaces the "RH5" cells with the measured numbers and keeps or moves each value by the rule above, in this table
-  and in `CEILINGS` in one commit.
+  A server child's private bytes cannot meet both sides: ten times its index's 11 GB is above the whole commit limit,
+  so it is a quarter of the limit (24 GB, about twice the index). The system-wide pair is judged only by the quarter:
+  the machine's totals are not TagPup's baseline.
+- **Tweaking a ceiling** (the owner, 2026-12-20: "make it easy to tweak/adjust"). `CEILINGS` holds the defaults. This
+  PC's `ceilings.json`, in the resource folder beside the records (`%LOCALAPPDATA%\TagPup\resources\ceilings.json`;
+  `TAGPUP_RESOURCES` moves it with them), changes any limit by its name in `CEILINGS`: a number for every layer it holds
+  in, or numbers by layer, as `{"tcp_held": 3000, "seconds": {"test": 900}}`. Each check reads it
+  (`resource_records.Writer.ceilings()`, handed to `over()`), so a change holds from the next check, with no restart. A
+  name `CEILINGS` does not have, a layer the limit does not hold in, a value that is not a positive number, or a file
+  that cannot be read is ignored, its default holding, and said in one `ceilings` record (again only when what is
+  ignored changes), never a crash. RH8's Resources tab shows the limits in force (`resources.in_force`) and the file's
+  path.
 - **What a ceiling stops, and only that.** Only a tree this process started: in testing a file's job (the file fails,
   named, with the limit, value and ceiling); in production a child of the server (an index child, an ffmpeg) -- never the
   server, never a CLI run by hand, never another program, which are recorded and warned; in development only a shell
@@ -243,7 +256,8 @@ One-offs: none. RH5's measurement is two runs of tools that stay (`tools/watch_r
    drawing it, the dismiss route, the batch strip's line (merged; the line is removed by RH8, owner 2026-12-20). ~600 lines.
 8. **RH8, the Resources tab** (after RH4, RH7): `GET /api/activity/resources`, `web/activity/resources.js` (SVG lines:
    sockets by state with UDP and TIME_WAIT, ports listened on, children, handles, card memory; marks for kills,
-   unexpected ports and Tcpip events; a layer filter), the spec row; and removes RH7's batch-strip line and the
+   unexpected ports and Tcpip events; a layer filter), the limits in force and where each comes from (`resources.in_force`
+   with `Writer.ceilings()`) and the path of this PC's ceilings.json, the spec row; and removes RH7's batch-strip line and the
    `resource_warnings` field of `/api/activity/batches` with their tests and spec words (Status page only). ~700 lines.
 
 Proposed to the main session (a hook and CLAUDE.md are not a worker's): a PreToolUse hook refusing a Bash `until` or
