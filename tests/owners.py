@@ -613,6 +613,13 @@ SCENARIOS = {
             "OneDrive's source brings only the photos not held and says who holds the rest; a page listed "
             "again after a stop counts its skipped items once; the backfill finished, the cards say it ended and the "
             "owner's own press brings in only what it held, every earlier decision as it was."),
+    "I53": ("apps", "Two admins, the owner at this PC and a second at the private door: the second lists none of the "
+            "owner's connected accounts, and signing one in again, removing it, its OneDrive folders looked at or "
+            "chosen, a Picker session added or asked for and Fetch each answer as for one not there, no service and "
+            "no fetch asked; the owner's gathering opened by the second shows its sources as another admin's, never "
+            "the account's name, and the owner still lists and fetches; an admin lowered or turned off loses their "
+            "connections, revoked at Google once and the token dropped even when Google does not answer, the owner's "
+            "untouched; a lowering refused removes nothing."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -797,6 +804,7 @@ _SCENARIO_FILES = {
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
+    "I53": "test_a_connection_is_its_admins_own",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -1225,6 +1233,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_each_gathering_source_fetched_on_its_own_press test_the_owner_runs_a_done_source_again "
         "test_a_fetch_names_who_holds_what_it_skipped test_a_onedrive_source_is_an_account_and_a_folder "
+        "test_a_connection_is_its_admins_own "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
