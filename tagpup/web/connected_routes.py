@@ -98,7 +98,7 @@ def _begun(result):
 
 @routes.post("/api/connected/start")
 def start():
-    """{"service": "google" | "microsoft", "for_person_id": a person's id | "for_name": a typed name (neither: the
+    """{"service": "google" | "microsoft", "for_name": a typed name (absent: the
     admin's own), "next": the page's path}: {"url"} the page sends the browser to; refused 400 with a sentence."""
     body, base = _body(), _base()
     if base is None:
@@ -107,7 +107,7 @@ def start():
     try:
         return _begun(connected_accounts.begin(
             _data_folder(), _asker(), body.get("service"), lambda service: base + CALLBACK % service,
-            for_person_id=body.get("for_person_id"), for_name=for_name, next_path=body.get("next")))
+            for_name=for_name, next_path=body.get("next")))
     except Unavailable as e:
         return _unavailable(e)
 

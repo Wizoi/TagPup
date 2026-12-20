@@ -257,11 +257,11 @@ class TheOwnerConnectsAccounts(Connecting):
     def test_a_relatives_accounts_are_connected_by_the_admin_signed_in_at_the_private_door(self):
         browser = self.signed_in_remote()
         self.assertEqual("connected", self.connect(browser, "microsoft", "ms-77", "tamsin@example.org", base=REMOTE,
-                                                   for_person_id=self.relative)[1])
+                                                   for_name="Tamsin Holloway")[1])
         self.assertEqual("connected", self.connect(browser, "google", "g-88", "grandpa.holloway@example.org",
                                                    base=REMOTE, for_name="  Grandpa Holloway ")[1])
         rows = self.listed(browser, REMOTE)
-        self.assertEqual([("google", None, "Grandpa Holloway"), ("microsoft", self.relative, None)],
+        self.assertEqual([("google", None, "Grandpa Holloway"), ("microsoft", None, "Tamsin Holloway")],
                          [(r["service"], r["for_person_id"], r["for_name"]) for r in rows])
         self.assertEqual({self.admin}, {r["owner_person_id"] for r in rows})
         # The redirect address was this door's own.
@@ -269,14 +269,15 @@ class TheOwnerConnectsAccounts(Connecting):
         self.assertEqual(REMOTE + "/api/connected/microsoft/callback", asked["redirect_uri"])
         self.assertEqual("Files.Read offline_access User.Read", asked["scope"])
         self.assertTrue(_url.startswith("https://login.microsoftonline.com/consumers/"), "personal accounts only")
-        # Whose it is must be someone there is, and one of the two.
-        for body, sentence in (({"for_person_id": 999}, connected_accounts.NO_PERSON),
-                               ({"for_person_id": True}, connected_accounts.NO_PERSON),
-                               ({"for_name": " "}, connected_accounts.NOT_A_NAME),
-                               ({"for_person_id": self.relative, "for_name": "Tamsin"}, connected_accounts.ONE_WHOSE)):
-            reply = browser.post("/api/connected/start", base_url=REMOTE, headers=SIGNED,
-                                 json={"service": "google", **body})
-            self.assertEqual((400, sentence), (reply.status_code, reply.get_json()["error"]), body)
+        # A typed name must be a name.
+        reply = browser.post("/api/connected/start", base_url=REMOTE, headers=SIGNED,
+                             json={"service": "google", "for_name": " "})
+        self.assertEqual((400, connected_accounts.NOT_A_NAME), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_connection_is_never_made_for_a_person_by_id(self):
+        """No page sends for_person_id; one sent anyway is not a way to write a connection for someone."""
+        self.connect(self.local, "google", "g-1001", "ada.warden@example.org", for_person_id=self.relative)
+        self.assertEqual([self.admin], [r["for_person_id"] for r in self.listed()])
 
     def test_signing_in_again_with_another_account_is_refused_and_keeps_the_connection(self):
         self.connect(self.local, "google", "g-1001", "ada.warden@example.org")
@@ -326,7 +327,7 @@ class TheOwnerConnectsAccounts(Connecting):
             self.assertNotIn("Connected accounts", sentence)
 
     def test_a_token_near_its_expiry_is_refreshed_and_the_refreshed_one_kept(self):
-        self.connect(self.local, "microsoft", "ms-77", "tamsin@example.org", for_person_id=self.relative)
+        self.connect(self.local, "microsoft", "ms-77", "tamsin@example.org", for_name="Tamsin Holloway")
         account_id = self.listed()[0]["id"]
         first = connected_accounts.access_token(self.home.data, account_id)
         self.assertIsNotNone(self.listed()[0]["last_used_at"])
@@ -337,7 +338,7 @@ class TheOwnerConnectsAccounts(Connecting):
 
     def test_removing_revokes_at_google_and_drops_the_token(self):
         self.connect(self.local, "google", "g-1001", "ada.warden@example.org")
-        self.connect(self.local, "microsoft", "ms-77", "tamsin@example.org", for_person_id=self.relative)
+        self.connect(self.local, "microsoft", "ms-77", "tamsin@example.org", for_name="Tamsin Holloway")
         google, microsoft = self.listed()
         answer = self.check(self.local.post("/api/connected/remove", base_url=LOCAL, headers=SIGNED,
                                             json={"id": google["id"]}))
