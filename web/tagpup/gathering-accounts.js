@@ -11,11 +11,14 @@
  * admin's own or a family member's typed name). Add account and Sign in again send this tab to the service (POST
  * /api/connected/start, /sign-in-again), its `next` this gathering's address naming the dialog (`begun=accounts`,
  * common/connected-back.js): back, the step opens on Select with the dialog open saying the callback's sentence once.
- * Remove asks first; one removed already in another tab is said so, the list read again. At this PC a service whose
- * client is not set says where to set it (owner 2026-12-20, Q4; GET /api/connected/clients) and offers no Add account;
- * elsewhere the start's refusal says it. A door no service returns to says its `no_address` and offers no sign-in.
+ * The dialog put away before that read answers, the sentence is said on the step's line instead. Remove asks first; one
+ * removed already in another tab is said so, the list read again. At this PC a service whose client is not set says
+ * where to set it (owner 2026-12-20, Q4; GET /api/connected/clients, read at each opening and once /api/me says this
+ * PC, `tagpup:me`) and offers no Add account; elsewhere the start's refusal says it. A door no service returns to says
+ * its `no_address` and offers no sign-in. A redraw (a read again on the page's focus) keeps the field typed in.
  *
- * One request at a time: a press while one is out, or once a sign-in sends the tab away, sends nothing and says why. A
+ * One request at a time: a press while one is out, or once a sign-in sends the tab away, sends nothing and says why; the
+ * page shown again as it was left (the browser's Back from the service, `pageshow` persisted) takes presses again. A
  * tab closed mid sign-in leaves nothing (the ceremony runs out, CEREMONY_SECONDS); the next opening reads the list as the
  * server holds it. Another library is another page: no reply of this one reaches it. api.js waits out an update's 503.
  */
@@ -81,8 +84,8 @@ export function readAccounts() {
     a.reading = sourcesAsk(connectedRead(back)).then((list) => {
         if (!Array.isArray(list.accounts)) throw new Error('The connected accounts could not be read.');
         a.listed = { accounts: list.accounts, can_return: list.can_return === true, no_address: list.no_address };
-        if (back && list.said && back.begun === BEGUN) say(list.said);
-        else if (back && list.said) sayStep(id, list.said);
+        if (back && list.said && back.begun === BEGUN && a.parts) say(list.said);
+        else if (back && list.said) sayStep(id, list.said);   // begun on a card, or the dialog put away meanwhile
     }).catch((err) => {
         a.listed = { problem: failureSaid(err, 'The connected accounts could not be read.') };
         if (back && state.gatherSelect.for === id) a.back = a.back || back;
@@ -196,11 +199,9 @@ function button(text, title, act, primary = false, disabled = false) {
 
 const day = instant => (instant ? String(instant).slice(0, 10) : '');
 
-/** Whose account a connection is, as its row says it. */
-function whoseOf(account) {
-    if (account.for_name) return `${account.for_name}'s account`;
-    return account.for_person_id === account.owner_person_id ? 'Your own' : 'A family member\'s account';
-}
+/** Whose account a connection is, as its row says it: a family member's by the name typed at Add account, else the
+ * admin's own (no page names a person otherwise). */
+const whoseOf = account => (account.for_name ? `${account.for_name}'s account` : 'Your own');
 
 /** The one folder a OneDrive connection scans for every gathering (DECISIONS 2026-12-19, "A ONEDRIVE SOURCE IS AN
  * ACCOUNT AND A FOLDER"): null until chosen on its card, "" its Camera Roll, else the folder by the name the chooser
@@ -280,10 +281,31 @@ function serviceBox(service, listed) {
     ]);
 }
 
-/** The dialog drawn from the last list read: what it says while unread, or the read's failure, said. */
+/** The dialog's field that has the focus (a whose choice, a family member's name), as a selector that finds it again in a
+ * redraw, with the typed text's selection; null for none. */
+function focusedField(services) {
+    const at = document.activeElement;
+    if (!at || at.tagName !== 'INPUT' || !services.contains(at)) return null;
+    const service = at.closest('.connected-service').dataset.service;
+    const which = at.type === 'radio' ? `input[value="${at.value}"]` : '.connected-whose-name';
+    return { selector: `.connected-service[data-service="${service}"] ${which}`,
+        range: at.type === 'text' ? [at.selectionStart, at.selectionEnd] : null };
+}
+
+/** The field `kept` (focusedField) given the focus again, its selection as it was. */
+function refocus(services, kept) {
+    const again = kept && services.querySelector(kept.selector);
+    if (!again) return;
+    again.focus();
+    if (kept.range) again.setSelectionRange(...kept.range);
+}
+
+/** The dialog drawn from the last list read: what it says while unread, or the read's failure, said; the field typed in
+ * keeps the focus. */
 function drawAccounts() {
     const a = state.gatherAccounts;
     if (!a.parts) return;
+    const kept = focusedField(a.parts.services);
     const listed = a.listed;
     if (!listed) {
         replaceContent(a.parts.services, buildElement('p', { className: 'gather-muted', text: 'Reading the connected accounts...' }));
@@ -294,6 +316,7 @@ function drawAccounts() {
             listed.can_return ? null : buildElement('p', { className: 'gather-problem connected-no-address', text: listed.no_address }),
             ...SERVICES.map(service => serviceBox(service, listed)));
     }
+    refocus(a.parts.services, kept);
 }
 
 /** Whose accounts these are (Q3: at this PC, this PC's first admin's; at the private door, the admin signed in). */
@@ -309,21 +332,22 @@ export function openAccounts() {
     const a = state.gatherAccounts;
     if (a.parts) return;
     const status = buildElement('p', { className: 'connected-status', attrs: { role: 'status' } });
+    const whose = buildElement('p', { className: 'connected-whose-line', text: whoseLine() });
     const services = buildElement('div', { className: 'connected-services' });
     const close = buildElement('button', { className: 'btn btn-secondary', text: 'Close', attrs: { type: 'button' } });
     const overlay = buildElement('div', { className: 'modal-overlay active accounts-dialog',
         attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Your accounts' } }, [
         buildElement('div', { className: 'modal-container' }, [
             buildElement('div', { className: 'modal-header' }, [buildElement('h2', { text: 'Your accounts' })]),
-            buildElement('div', { className: 'modal-body' }, [buildElement('p', { className: 'connected-whose-line', text: whoseLine() }),
-                buildElement('p', { className: 'gather-card-text', text: HOW }), status, services]),
+            buildElement('div', { className: 'modal-body' }, [whose, buildElement('p', { className: 'gather-card-text', text: HOW }),
+                status, services]),
             buildElement('div', { className: 'modal-footer' }, [close]),
         ]),
     ]);
     close.addEventListener('click', closeAccounts);
     overlay.addEventListener('click', (event) => { if (event.target === overlay) closeAccounts(); });
     overlay.addEventListener('keydown', event => event.stopPropagation());   // no key reaches the page behind
-    a.parts = { overlay, status, services };
+    a.parts = { overlay, whose, status, services };
     a.said = null;
     document.body.append(overlay);
     drawAccounts();
@@ -344,8 +368,29 @@ export function closeAccounts() {
     releaseFocus(overlay);
 }
 
+/** /api/me answered while the dialog is open (opened on the first draw, back from a sign-in): whose accounts, and this
+ * PC's clients when it is this PC, as it says. */
+function meAnswered() {
+    const a = state.gatherAccounts;
+    if (!a.parts) return;
+    a.parts.whose.textContent = whoseLine();
+    if (a.clients === null) readClients();
+}
+
+/** The page shown again as it was left, by the browser's Back from the service's sign-in: the tab is not going any more,
+ * and "Opening ...'s sign-in..." is no longer so. */
+function shownAgain(event) {
+    const a = state.gatherAccounts;
+    if (!event.persisted || !a.going) return;
+    a.going = false;
+    say('');
+    if (state.gatherSelect.for) sayStep(state.gatherSelect.for, '');
+}
+
 /** The gear, beside the source cards of the Select step: an admin's. */
 export function wireGatheringAccounts() {
+    document.addEventListener('tagpup:me', meAnswered);
+    window.addEventListener('pageshow', shownAgain);
     const gear = buildElement('button', { className: 'btn btn-sm btn-secondary gather-accounts-gear',
         title: 'Your connected accounts: add one, sign one in again, or remove one', attrs: { type: 'button', 'data-needs': 'admin' } });
     withIcon(gear, 'settings', 'Your accounts');

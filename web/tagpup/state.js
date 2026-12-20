@@ -286,9 +286,9 @@ export const state = {
     // one asked meanwhile; `back` the words a connection's callback left in the address ({code, service, begun},
     // common/connected-back.js), taken on the gathering `backFor`'s first draw, until the read that says their sentence;
     // `clients` this PC's clients ({service: {client_id}}), null elsewhere, unread or unreadable, `clientReads` their reads
-    // asked; `parts` the dialog while it is open ({overlay, status, services}) and `said` its status line ({text, alert});
-    // `busy` a change sent, `going` the tab sent to a sign-in (nothing more is sent); `adding` Add account's choice by
-    // service ({whose: 'mine' | 'family', name}), kept over a redraw.
+    // asked; `parts` the dialog while it is open ({overlay, whose, status, services}) and `said` its status line ({text,
+    // alert}); `busy` a change sent, `going` the tab sent to a sign-in (nothing more is sent until Back shows the page
+    // again); `adding` Add account's choice by service ({whose: 'mine' | 'family', name}), kept over a redraw.
     gatherAccounts: { listed: null, reading: null, again: false, back: null, backFor: 0, clients: null, clientReads: 0, parts: null,
         said: null, busy: false, going: false, adding: {} },
     // A gathering's Name step (gathering-name.js): `form` the step drawn on the view with no value ({ lib, parts, busy, typed,

@@ -10,8 +10,10 @@
  * another tab, each say the server's sentence once; a Remove of one removed already in another tab says so and draws no
  * stale row; a door no service returns to says the server's NO_ADDRESS up front and offers no sign-in; at this PC a
  * service whose client is not set says "Set the Microsoft client in Settings first" and offers no Add account; a read
- * that fails is said, never "no account"; the page given the focus back reads the list again; a read asked while one is
- * out is made after it; the dialog closed mid-change and opened again still waits the change out; Escape puts it away.
+ * that fails is said, never "no account"; the page given the focus back reads the list again, the name being typed kept;
+ * a read asked while one is out is made after it; the dialog closed mid-change and opened again still waits the change
+ * out; Escape puts it away, and put away before the callback's read answers, its sentence is said on the step; /api/me
+ * answering after the dialog opened still has this PC's clients read; Back from the service's page takes presses again.
  * Settings keeps each service's client, points at the gear, lists no account, and says what a callback with no page of
  * its own did. Fictional names only.
  */
@@ -89,7 +91,7 @@ function connectedRoutes(server, held, { clients = BOTH_CLIENTS, start = null, r
 }
 
 /** The TagPup page on gathering 3 (its sources `added`), the connections `held`; `back` the callback's words in its address. */
-async function gatheringPage(t, held, { added = [], back = "", me, ...routes } = {}) {
+async function gatheringPage(t, held, { added = [], back = "", me, before = null, ...routes } = {}) {
   const ctx = await loadViewPage(t, {
     search: `?view=gathering&value=3${back}`, me,
     onIds: () => ({ source: {}, total: 0, ids: [], videos: [], complete: true, of: 0, months: [], undated: 0 }),
@@ -101,6 +103,7 @@ async function gatheringPage(t, held, { added = [], back = "", me, ...routes } =
     .first("/api/gather/google/session", (url, body) => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1",
       poll_after: 5, source: source("google_picker", body.account, { state: "waiting" }) }))
     .first("/api/gather/fetch", { success: true, fetching: true });
+  if (before) before(ctx.server);   // a route of the test's own, answering before the first draw
   ctx.added = added;
   const { document, window } = ctx;
   window.open = () => null;   // the browser held Google's window back: its link is offered instead
@@ -352,6 +355,72 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
     waiting[1]({ success: true, accounts: [], said: null, can_return: true, no_address: NO_ADDRESS });   // removed in between
     await ctx.settle(60);
     assert.deepEqual(ctx.rows("google"), [], "the newer list drawn");
+  });
+
+  test("back from Google, the dialog put away before the list's read answers: the callback's sentence is said on the step", async (t) => {
+    let answerList = null;
+    const held = [GOOGLE];
+    const ctx = await gatheringPage(t, held, { back: "&begun=accounts&connected=connected&service=google",
+      before: (server) => server.first(/\/api\/connected\?said=/, () => new Promise((resolve) => {
+        answerList = () => resolve({ success: true, accounts: held, said: SAID.connected, can_return: true, no_address: NO_ADDRESS });
+      })) });
+    assert.ok(ctx.dialog(), "the dialog opened for the way back");
+    ctx.key(ctx.dialog().querySelector("button"), "Escape");
+    await ctx.settle(20);
+    assert.equal(ctx.dialog(), null, "put away before the read answered");
+    answerList();
+    await ctx.settle(60);
+    assert.equal(ctx.said(), SAID.connected, "what the sign-in did, on the step's line");
+  });
+
+  test("/api/me answers after the dialog opened on the way back: this PC's clients are read, and a missing one said", async (t) => {
+    let answerMe = null;
+    const me = () => new Promise((resolve) => {
+      answerMe = () => resolve({ success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] });
+    });
+    const ctx = await gatheringPage(t, [GOOGLE], { me, back: "&begun=accounts&connected=connected&service=google",
+      clients: { google: { client_id: "g-id", secret_set: true } } });
+    assert.ok(ctx.dialog(), "open before the server said who is asking");
+    assert.equal(ctx.asked("/api/connected/clients").length, 0, "not this PC's yet, as far as the page knows");
+    answerMe();
+    await ctx.settle(60);
+    assert.equal(ctx.asked("/api/connected/clients").length, 1, "read once the server says this PC");
+    assert.equal(ctx.dialog().querySelector('.connected-client[data-client="microsoft"]').textContent,
+                 "Set the Microsoft client in Settings first.");
+  });
+
+  test("Back from the service's sign-in shows the page as it was left: Your accounts takes a press again", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    await ctx.openGear();
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.status(), "Opening Google's sign-in...");
+    const shown = new ctx.window.Event("pageshow");
+    Object.defineProperty(shown, "persisted", { value: true });   // the browser's back-forward cache
+    ctx.window.dispatchEvent(shown);
+    await ctx.settle(20);
+    assert.equal(ctx.status(), "", "no longer opening the sign-in");
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.posted("/api/connected/start").length, 2, "the press sent, not refused as a tab going away");
+  });
+
+  test("a family member's name typed after a tab switch keeps the focus when the list read again is drawn", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    await ctx.openGear();
+    const box = () => ctx.dialog().querySelector('.connected-service[data-service="microsoft"] .connected-add');
+    const family = box().querySelector('input[value="family"]');
+    family.checked = true;
+    family.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    await ctx.settle(20);
+    const name = box().querySelector(".connected-whose-name");
+    name.focus();
+    name.value = "Plo";
+    name.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    name.setSelectionRange(3, 3);
+    await ctx.focus();   // back from the other tab: the list read again, the dialog drawn again
+    const after = box().querySelector(".connected-whose-name");
+    assert.notEqual(after, name, "drawn again");
+    assert.equal(ctx.document.activeElement, after, "the field still has the focus: the next keystrokes land in it");
+    assert.deepEqual([after.value, after.selectionStart], ["Plo", 3], "what was typed, the caret where it was");
   });
 
   test("the dialog put away mid-Remove and opened again: a second press waits, then the list is read after the write", async (t) => {
