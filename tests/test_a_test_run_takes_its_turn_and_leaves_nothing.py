@@ -251,9 +251,16 @@ class AFictionalCheckout:
             patcher.start()
             case.addCleanup(patcher.stop)
         patcher = mock.patch.dict(os.environ, {k: v for k, v in self.env.items() if k.startswith(("FICTIONAL",
-                                                                                                   "TAGPUP_REAL"))})
+                                                                                                   "TAGPUP_REAL",
+                                                                                                   "TAGPUP_RESOURCES"))})
         patcher.start()
         case.addCleanup(patcher.stop)
+
+    def ceilings(self, changed):
+        """This checkout's PC's ceilings.json, in its records' folder: what the runner's ceilings are changed by."""
+        os.makedirs(self.resources, exist_ok=True)
+        with open(os.path.join(self.resources, "ceilings.json"), "w", encoding="utf-8") as handle:
+            json.dump(changed, handle)
 
     def started(self):
         """{"file": its id, "child": its id}, as far as they have written them."""
@@ -390,10 +397,12 @@ class ATestHangsForever(unittest.TestCase):
     def test_it_is_ended_at_its_timeout_with_everything_it_started_and_fails_saying_so(self):
         checkout = AFictionalCheckout(self, {"test_fictional_hangs.py": HANGS})
         checkout.patch_runner(self)
-        with mock.patch.object(run_tests, "FILE_TIMEOUT", 8), contextlib.redirect_stdout(io.StringIO()):
+        checkout.ceilings({"seconds": {"test": 8}})   # the owner's 600 s, lowered in this PC's file
+        with contextlib.redirect_stdout(io.StringIO()):
             (module, passed, _ran, seconds, output), = run_tests.run(["test_fictional_hangs"], 1)
         self.assertFalse(passed)
-        self.assertIn("timed out after 8 s", output)
+        self.assertIn("past a ceiling of the test layer: seconds ", output)
+        self.assertIn(", past its ceiling of 8 (this PC's ceilings.json): ended it and every process it started", output)
         self.assertLess(seconds, 60)
         pids = checkout.started()
         self.assertEqual({"file", "child"}, set(pids), "the file and its child had started")
@@ -411,8 +420,8 @@ class ATestLeavesAProcessHoldingItsOutput(unittest.TestCase):
                                              "test_fictional_keeps_a_child.py": KEEPS_A_CHILD})
         checkout.patch_runner(self)
         printed = io.StringIO()
-        with mock.patch.object(run_tests, "HELD_WITHIN", 2, create=True), mock.patch.object(run_tests, "FILE_TIMEOUT", 20), \
-                contextlib.redirect_stdout(printed):
+        checkout.ceilings({"seconds": {"test": 20}})
+        with mock.patch.object(run_tests, "HELD_WITHIN", 2, create=True), contextlib.redirect_stdout(printed):
             results = {r[0]: r for r in run_tests.run(["test_fictional_leaves_a_holder", "test_fictional_keeps_a_child"], 2)}
         _module, passed, ran, seconds, output = results["test_fictional_leaves_a_holder"]
         self.assertEqual((True, 1), (passed, ran), output)

@@ -93,9 +93,9 @@ def records_in(folder):
 class TwoLanesOneLeavesAServer(unittest.TestCase):
     def test_the_file_and_its_port_are_recorded_as_a_leak_and_the_clean_file_records_none(self):
         """Two lanes at once, each file's record its own. The file that left a server listening is a `leak` naming it,
-        the server's process and its port, at its end; what is still running 3 s after the last file is the run's
-        `leak`; the clean file's reaper is no leak. Every file passes: the run records, it does not fail. Its report
-        ends with the resource lines, which is what GitHub's log keeps; the run's job ends the server with it."""
+        the server's process and its port, at its end, and fails saying so (RH6); what is still running 3 s after the
+        last file is the run's `leak`; the clean file's reaper is no leak, and it passes. Its report ends with the
+        resource lines, which is what GitHub's log keeps; the run's job ends the server with it."""
         checkout = AFictionalCheckout(self, {"test_fictional_leaves_a_server.py": LEAVES_A_SERVER,
                                              "test_fictional_clean.py": CLEAN})
         run = processes.start([sys.executable, "-c", RUN_QUICKLY, TOOLS, checkout.root, "--no-retry", "--jobs", "2",
@@ -104,7 +104,10 @@ class TwoLanesOneLeavesAServer(unittest.TestCase):
                               errors="replace")
         self.addCleanup(processes.kill_tree, run.pid)
         output = run.communicate(timeout=180)[0]
-        self.assertEqual(0, run.returncode, output)
+        self.assertEqual(1, run.returncode, output)
+        self.assertIn("FAILED  test_fictional_leaves_a_server", output)
+        self.assertNotIn("FAILED  test_fictional_clean", output)
+        self.assertIn("[run_tests] failed: tests.test_fictional_leaves_a_server ended (code 0) leaving", output)
         (_word, server, port), = [line.split() for line in checkout.lines(checkout.pids)]
         server, port = int(server), int(port)
         waiting.wait_until(lambda: processes.started(server) is None, timeout=30, what="the server ended with the run")
