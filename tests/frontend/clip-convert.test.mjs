@@ -12,11 +12,18 @@
  * A scan this browser keeps holding the clip with an older stamp (tagged since, from the phone) holds it under its MP4's
  * name after a Convert that renamed it, its suggestions with it, since no file is left at the old name (#3337); after a
  * Make smaller, which keeps the name, a record with an older stamp is left as it was (the stamp says it is not the file's).
- * Fictional names only.
+ *
+ * An HEVC clip this browser does not decode (its plan says `copy`, its action NOTHING) is offered neither Convert nor
+ * Make smaller: it plays from a playable copy (C13, the page's side; docs/plans/hevc-playable-copy.md, H3). One made
+ * already (another page's) plays at once, and again when the clip is shown again; else Make a playable copy is offered to
+ * the admin (a viewer is told what the browser cannot decode, and nothing more), its click asked once however often
+ * clicked and asked again while the server says it is under way, the player pointed at the copy only once it is ready. A
+ * refusal (400, 503) is said in its own sentence; a clip left while its copy is made is said nothing of, and plays from
+ * its copy when it is shown again. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { closeAllApps, CLIP_WRITES, LEAVE_OPEN, pageExports, scanned, convertedAs, testClock } from "./harness.mjs";
+import { closeAllApps, CLIP_WRITES, LEAVE_OPEN, answer as replied, pageExports, scanned, convertedAs, testClock } from "./harness.mjs";
 import { loadViewPage, pageErrors, recordOf, speedUp } from "./view-page.mjs";
 
 const CLIP_CHANGED = "This clip changed on disk since it was opened (another window, or it was converted already). "
@@ -48,9 +55,10 @@ const callsTo = (ctx, path) => ctx.server.calls.filter((call) => call.url.split(
  * The server converts: `ctx.ends` is what /api/clip/converted answers, in turn (the last one kept), each a body or a
  * function returning one.
  */
-async function viewWithAClip(t, { plan = { action: "REENCODE", sentence: "It needs converting.", replaces: REPLACES }, path = OLD, now = () => ({}) } = {}) {
+async function viewWithAClip(t, { plan = { action: "REENCODE", sentence: "It needs converting.", replaces: REPLACES }, path = OLD, now = () => ({}), me } = {}) {
   const ctx = await loadViewPage(t, {
     search: "?view=all",
+    me,
     cardExtra: (id) => ({ media: id === CLIP ? "video" : "photo" }),
     onPhoto: (id) => ({
       photo: recordOf(id, id === CLIP ? clipRecord({ path, ...now() }) : {}),
@@ -423,5 +431,148 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     assert.ok(ctx.photosAsked.length > read, "the clip is read again");
     assert.equal(callsTo(ctx, "/api/clip/converted").length, 0, "no ticket is read");
     assert.equal(el(ctx, "btn-clip-convert").disabled, false);
+  });
+});
+
+const PIXEL = "D:\\Library\\2026\\Ferry\\PXL_20261220_101500123.mp4";
+const HEVC = "This video is HEVC: this browser shows its picture only where it can decode HEVC on the graphics card (in Chrome, "
+  + "chrome://gpu shows whether it can).";
+const COPY_OFFERED = "Make a playable copy to watch it here: the original stays as it is.";
+const COPY_PLAYING = "Playing a copy of this video made for this browser: the original stays as it is.";
+const NO_COPY = "There is no playable copy of this video yet: ask for one first.";
+/** The copy's modified time, as /api/video-file's Last-Modified gives it (whole seconds), and as POST's `v` gives it. */
+const COPY_MODIFIED = "Sun, 20 Dec 2026 10:15:00 GMT";
+const COPY_V = 1797761700.25;
+const VIEWER = { success: true, this_pc: false, role: "viewer", can: ["view"] };
+
+/**
+ * The view of eight photos, the third a Pixel's HEVC clip (.mp4) whose plan says `copy`. `ctx.copy.made` says whether
+ * the server holds its playable copy (a byte of it answered 206 with its Last-Modified, else 404); `ctx.copy.answers`,
+ * what POST /api/clip/playable-copy answers, in turn (the last one kept).
+ */
+async function viewWithAnHevcClip(t, { made = false, me } = {}) {
+  const ctx = await viewWithAClip(t, { path: PIXEL, me,
+    plan: { action: "NOTHING", sentence: HEVC, replaces: "Make smaller replaces the original.", copy: true } });
+  ctx.copy = { made, answers: [{ under_way: true }] };
+  ctx.server
+    .first(/copy=playable/, () => (ctx.copy.made ? {} : replied(404, { success: false, error: NO_COPY })),
+      { status: 206, headers: { "Last-Modified": COPY_MODIFIED } })
+    .first("/api/clip/playable-copy", () => {
+      const next = ctx.copy.answers.length > 1 ? ctx.copy.answers.shift() : ctx.copy.answers[0];
+      return typeof next === "function" ? next() : next;
+    });
+  return ctx;
+}
+const src = (ctx) => video(ctx).getAttribute("src") || "";
+const fromItsCopy = (ctx, v) => src(ctx).endsWith(`/api/video-file?id=${CLIP}&v=${encodeURIComponent(v)}&copy=playable`);
+const asks = (ctx) => callsTo(ctx, "/api/clip/playable-copy");
+
+describe("an HEVC clip this browser does not decode plays from its playable copy", () => {
+  test("no copy yet: offered to the admin with what the browser cannot decode; rapid clicks ask once, asked again while it is made, played only once it is ready", async (t) => {
+    const ctx = await viewWithAnHevcClip(t);
+    await open(ctx, CLIP);
+    await plays(ctx, 0);                  // its sound, and no picture
+    await ctx.settle(40);
+    assert.equal(shown(ctx, "btn-clip-copy"), true, "Make a playable copy is offered");
+    assert.equal(shown(ctx, "btn-clip-convert") || shown(ctx, "btn-clip-shrink"), false, "a phone's original is never offered to be replaced");
+    assert.equal(status(ctx), `${HEVC} ${COPY_OFFERED}`);
+    assert.equal(asks(ctx).length, 0, "nothing is made until the owner clicks");
+
+    el(ctx, "btn-clip-copy").click();
+    el(ctx, "btn-clip-copy").click();
+    await ctx.settle(5);
+    assert.deepEqual(asks(ctx).map((call) => call.body), [{ id: CLIP }], "two clicks: one ask, by the clip's id");
+    assert.equal(el(ctx, "btn-clip-copy").disabled, true);
+    assert.match(el(ctx, "clip-convert-note").textContent, /^Making a playable copy of this video\.\.\./);
+    assert.equal(fromItsCopy(ctx, COPY_V), false, "the player is not pointed at a copy that is not there yet");
+    assert.ok(src(ctx).includes(`id=${CLIP}&v=${encodeURIComponent(MTIME)}`) && !src(ctx).includes("copy="), "it plays the clip itself meanwhile");
+
+    await ctx.settle(60);
+    assert.ok(asks(ctx).length >= 2, "asked again while under way: each ask joins the making");
+    ctx.copy.made = true;
+    ctx.copy.answers = [{ ready: true, v: COPY_V }];
+    assert.ok(await ctx.until(() => fromItsCopy(ctx, COPY_V)), `the copy plays once it is ready (${src(ctx)})`);
+    const asked = asks(ctx).length;
+    await plays(ctx, 320);
+    await ctx.settle(100);
+    assert.equal(asks(ctx).length, asked, "nothing is asked once it is ready");
+    assert.ok(ctx.said.includes(COPY_PLAYING), "the owner is told it is a copy, the original kept");
+    assert.equal(shown(ctx, "btn-clip-copy") || shown(ctx, "btn-clip-shrink") || shown(ctx, "clip-convert-note"), false,
+      "the copy playing offers nothing: not another copy, not Make smaller of the original");
+  });
+
+  test("a copy made already (by another page) plays at once, nothing offered; shown again after another photo, it plays from it without asking", async (t) => {
+    const ctx = await viewWithAnHevcClip(t, { made: true });
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    const v = Date.parse(COPY_MODIFIED) / 1000;
+    assert.ok(fromItsCopy(ctx, v), `plays from its copy (${src(ctx)})`);
+    assert.equal(asks(ctx).length, 0, "nothing made");
+    assert.equal(shown(ctx, "btn-clip-copy"), false);
+    assert.ok(!ctx.said.includes(`${HEVC} ${COPY_OFFERED}`), "no offer said of a clip that plays");
+
+    await press(ctx, "ArrowRight");
+    assert.equal(src(ctx), "", "another photo: the copy let go");
+    await press(ctx, "ArrowLeft");
+    assert.ok(fromItsCopy(ctx, v), "the clip shown again plays from its copy at once");
+    assert.equal(callsTo(ctx, "/api/clip/convert-plan").length, 1, "its plan is not asked again");
+  });
+
+  test("a viewer is told what this browser cannot decode, and is offered nothing it may not ask", async (t) => {
+    const ctx = await viewWithAnHevcClip(t, { me: VIEWER });
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.equal(status(ctx), HEVC, "the plan's sentence alone");
+    assert.equal(ctx.document.documentElement.dataset.may, "view");
+    assert.equal(el(ctx, "btn-clip-copy").dataset.needs, "admin", "the button is the admin's: the page's style hides it from a viewer");
+  });
+
+  for (const [code, error] of [[400, "This video has no document id in the library, so no playable copy can be kept of it."],
+    [503, "This video was changed while its playable copy was made, so the copy was not kept: ask again."]]) {
+    test(`a refusal (${code}) is said in its own sentence, and the copy may be asked for again`, async (t) => {
+      const ctx = await viewWithAnHevcClip(t);
+      await open(ctx, CLIP);
+      await plays(ctx, 0);
+      await ctx.settle(40);
+      ctx.copy.answers = [replied(code, { success: false, error })];
+      el(ctx, "btn-clip-copy").click();
+      assert.ok(await ctx.until(() => status(ctx).includes(error)), `said (${status(ctx)})`);
+      assert.equal(status(ctx), `No playable copy of this video was made. ${error}`);
+      await ctx.settle(100);
+      assert.equal(asks(ctx).length, 1, "the asking ends: an ask after a 503 would start the making again");
+      assert.equal(el(ctx, "btn-clip-copy").disabled, false, "it may be asked for again");
+      assert.equal(shown(ctx, "clip-convert-note"), false);
+    });
+  }
+
+  test("another photo shown while its copy is made: a refusal says nothing of it; a copy made meanwhile plays when the clip is shown again", async (t) => {
+    const ctx = await viewWithAnHevcClip(t);
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    el(ctx, "btn-clip-copy").click();
+    await ctx.settle(5);
+    await press(ctx, "ArrowRight");
+    ctx.copy.answers = [replied(503, { success: false, error: "This video was not made ready: TagPup was updating. Ask again." })];
+    await ctx.settle(100);
+    assert.equal(ctx.state.clipConvert.copying[String(CLIP)], undefined, "the asking ended");
+    assert.doesNotMatch(status(ctx), /No playable copy|updating/, "nothing said of the clip left");
+
+    await press(ctx, "ArrowLeft");
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    ctx.copy.answers = [{ under_way: true }];
+    el(ctx, "btn-clip-copy").click();
+    await ctx.settle(5);
+    await press(ctx, "ArrowRight");
+    ctx.copy.made = true;
+    ctx.copy.answers = [{ ready: true, v: COPY_V }];
+    await ctx.settle(100);
+    assert.equal(src(ctx), "", "the photo shown now is not given the copy");
+    assert.ok(!ctx.said.includes(COPY_PLAYING), "nor told of it");
+    await press(ctx, "ArrowLeft");
+    assert.ok(fromItsCopy(ctx, COPY_V), `the clip shown again plays from the copy made meanwhile (${src(ctx)})`);
   });
 });

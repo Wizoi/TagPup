@@ -16,9 +16,13 @@
 //  * a video the browser cannot play says why on the status line: its file is gone, the share or the server is not
 //    answering, the server refused it in a sentence of its own (409: its file is being deleted, from this page or
 //    another), or what it needs to play, the server's sentence (GET /api/clip/convert-plan, tagpup.files.convertible:
-//    an older format, a picture or a sound no browser plays, an HEVC clip without the HEVC extension; FORMAT when the
-//    server cannot say). The browser gives the same error for a refused request as for a format it cannot play, so the
-//    server is asked which it was;
+//    an older format, a picture or a sound no browser plays; FORMAT when the server cannot say). The browser gives the
+//    same error for a refused request as for a format it cannot play, so the server is asked which it was;
+//  * an HEVC clip this browser does not decode (its plan says `copy`: Chrome decodes HEVC only on the graphics card)
+//    plays from its playable copy, an H.264 copy in the library's cache, when one is made (playCopy), and is offered one
+//    otherwise (clip-convert.js offerCopy; docs/plans/hevc-playable-copy.md). The player is pointed at the copy only once
+//    it is there: a copy asked for that is not is no verdict on the clip. A clip the page plays from its copy plays from
+//    it when it is shown again, a save's new stamp included (the copy is kept through a save);
 //  * a video whose picture the browser does not decode and says nothing (Chrome plays the sound of an MPEG-4 Part 2
 //    clip with no picture and no error: its videoWidth is 0 once its first data is loaded) is asked about the same way;
 //  * an answer about a video already left says nothing: every sentence is said only while its video is the one shown;
@@ -33,7 +37,7 @@ import { api } from './common/api.js';
 import { letGoOfClip } from './common/clips.js';
 import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
 import { samePath } from './common/paths.js';
-import { clipActionsFollow, offerConvert } from './clip-convert.js';
+import { clipActionsFollow, copyRoute, offerConvert, offerCopy } from './clip-convert.js';
 import { mainImage, mainVideo, panelContent } from './elements.js';
 import { setStatus } from './status.js';
 import { state } from './state.js';
@@ -65,9 +69,13 @@ export function showMedia(photo, pictureUrl) {
     const named = clipNamed(photo);
     delete mainVideo.dataset.clip;
     delete mainVideo.dataset.path;
+    delete mainVideo.dataset.copy;
     if ('id' in named) mainVideo.dataset.clip = String(named.id);
     else mainVideo.dataset.path = named.path;
-    mainVideo.src = api.url(route);
+    // A clip this page plays from its playable copy plays from it again, the original not asked first.
+    const made = 'id' in named ? state.clipConvert.copies[String(named.id)] : undefined;
+    if (made !== undefined) mainVideo.dataset.copy = copyRoute(named.id, made);
+    mainVideo.src = api.url(mainVideo.dataset.copy || route);
     clipActionsFollow();
 }
 
@@ -80,7 +88,20 @@ export function stopVideo() {
     delete mainVideo.dataset.plan;
     delete mainVideo.dataset.clip;
     delete mainVideo.dataset.path;
+    delete mainVideo.dataset.copy;
     clipActionsFollow();
+}
+
+/**
+ * The clip `id` has a playable copy stamped `v` (clip-convert.js: found made, or made on the owner's click): the player
+ * pointed at it while that clip is the one shown. True when it is; a clip left meanwhile is told nothing.
+ */
+function playCopy(id, v) {
+    if (mainVideo.dataset.clip !== String(id) || mainVideo.classList.contains('hidden')) return false;
+    mainVideo.dataset.copy = copyRoute(id, v);
+    mainVideo.src = api.url(mainVideo.dataset.copy);
+    clipActionsFollow();
+    return true;
 }
 
 /** The clip in the player, as a write's hold remembers it: its id, or -- one no library holds -- its path. */
@@ -114,12 +135,12 @@ export function resumeAfterWrite() {
         mainVideo.play().catch(() => {});   // the browser may refuse a play it did not see asked for: the clip then waits, paused
     };
     // A redraw may have set the clip again already (showMedia, the new mtime in its route): it is only seeked and played.
-    if (!mainVideo.getAttribute('src')) mainVideo.src = api.url(mainVideo.dataset.route);
+    if (!mainVideo.getAttribute('src')) mainVideo.src = api.url(mainVideo.dataset.copy || mainVideo.dataset.route);
     if (mainVideo.readyState >= 1) start();
     else mainVideo.addEventListener('loadedmetadata', start, { once: true });
 }
 
-const FORMAT = 'This video’s format cannot be played in this browser (an HEVC video needs the HEVC extension).';
+const FORMAT = 'This video’s format cannot be played in this browser.';
 const UNREAD = 'This video could not be read.';
 const GONE = 'This video’s file is not there.';
 const AWAY = 'This video could not be read just now: the share or the server is not answering. Open it again in a moment.';
@@ -131,13 +152,15 @@ function sayOf(route, sentence) {
 
 /**
  * Ask the server what the clip shown from `route` needs before this browser plays it, and say its sentence (or its
- * refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence comes back.
+ * refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence comes back. A plan saying `copy` is
+ * clip-convert.js's to say, once it knows whether a copy is made.
  */
 function sayWhatItNeeds(route, otherwise) {
     if (mainVideo.dataset.route !== route) return;
     api.fetch(mainVideo.dataset.plan).then(
         res => res.json().then(
             body => {
+                if (res.ok && body && body.copy) return offerCopy(route, body, playCopy);
                 sayOf(route, (body && (res.ok ? body.sentence : body.error)) || otherwise);
                 if (res.ok) offerConvert(route, body);
             },
