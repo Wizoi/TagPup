@@ -806,7 +806,7 @@ _SCENARIO_FILES = {
     "C10": "test_a_clips_fields_read_from_its_boxes",
     "C11": "test_an_index_reads_a_clips_fields_from_its_boxes",
     "C12": "test_a_held_clip_shown_and_played_in_review",
-    "C13": "test_an_hevc_clip_played_from_its_copy",
+    "C13": "test_an_hevc_clip_played_from_its_copy test_an_hevc_clip_plays_from_its_copy_in_a_browser clip-convert",
     "I1": "scenario-switching-library-mid-folder",
     "I2": "scenario-write-through-a-server-update test_server_drain",
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
@@ -1207,6 +1207,7 @@ _SIZES = {
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "
+        "test_an_hevc_clip_plays_from_its_copy_in_a_browser "
         "test_each_program_commits_only_the_math_threads_it_uses "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
