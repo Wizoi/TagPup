@@ -72,8 +72,9 @@ test-run-<pid>-<day>.jsonl): a `start` naming the checkout, with the machine's t
 seconds of the run's job -- its sockets by state, UDP, the TIME_WAITs on its ports and how many a minute, its children,
 the most handles and threads in one process, its private bytes, and the card (tagpup.ml.gpu.card_use) -- each lane's
 file looked at against the same netstat; each file's `end`, with its peaks and the ports it listened on; a `leak` for a
-file whose process ended while its job still held a process of its own (not its tests/own_home.py reaper, which is
-meant to outlive it) -- the file, the pids and the ports they listen on -- and for what is still running LEFT_WITHIN
+file whose process ended while its job still held a process of its own (NO_LEAK: not its tests/own_home.py reaper,
+meant to outlive it, nor a console host) -- the file, the pids and the ports they listen on -- and for what is still
+running LEFT_WITHIN
 seconds after the last file; and the run's `end`. A look that fails is written as a sample saying why, and the run
 goes on; a run killed part-way leaves its records whole and no `end`, which a reader takes for "ended unrecorded". The
 report ends with the run's resource lines: the peaks, the file with the most of each, and what was left -- the lines
