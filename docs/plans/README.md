@@ -99,6 +99,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [shared-collections.md](shared-collections.md) | built 2026-12-13 | cuts 1-2 |
 | [event-gathering.md](event-gathering.md) | approved 2026-12-15, building | all units |
 | [gather-redesign.md](gather-redesign.md) | approved 2026-12-18, building | S1-S6, V1-V4 |
+| [apple-id-source.md](apple-id-source.md) | proposal 2026-12-19, waiting on the owner's units and eight answers | A0-A4 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
