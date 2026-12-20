@@ -69,6 +69,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [tailnet-admin.md](tailnet-admin.md) | approved 2026-12-20 (owner's decision), built after the resource-health stage | TA1 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
+| [hevc-playable-copy.md](hevc-playable-copy.md) | approved 2026-12-20 (owner's decision), building | H1, H2a, H2b, H3 |
 | [installer-hand-over-never-hangs.md](installer-hand-over-never-hangs.md) | built | nothing |
 | [manage-folders.md](manage-folders.md) | built; cut 3 optional | cut 3 (optional) |
 | [metadata-step-x.md](metadata-step-x.md) | built | nothing |
