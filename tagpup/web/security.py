@@ -206,6 +206,14 @@ def public_host():
     return named[0][:-len(":443")] if named[0].endswith(":443") else named[0]
 
 
+def private_hosts():
+    """The remote door's names but the public door's (remote_hosts less public_host, with or without its `:443`): the
+    private address, where the admin's powers are. All of remote_hosts when no public name is declared: the public
+    name is declared, never guessed (public_host)."""
+    public = public_host()
+    return [host for host in remote_hosts() if public is None or host not in (public, public + ":443")]
+
+
 def both_doors():
     """The names both doors would answer, sorted: in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS, or a name of this PC's
     own (at any port) named for the remote door. A tunnel pointed at the local door would be let in by such a name with

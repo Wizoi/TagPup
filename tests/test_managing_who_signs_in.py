@@ -286,6 +286,17 @@ class ManagingWhoSignsIn(unittest.TestCase):
         self.assertEqual(1, local(rowan).get_json()["changed"], "let in, then raised")
         self.assertEqual(["rowan.pike", "warden"], self.admins())
 
+    def test_an_admins_invite_names_the_private_address_never_the_declared_public_one(self):
+        self.first_admin()
+        names = {"TAGPUP_REMOTE_HOSTS": "family.example.org,pc.tailnet.example", "TAGPUP_PUBLIC_HOST": "family.example.org"}
+        with mock.patch.dict(os.environ, names):
+            admin = self.local().post("/api/accounts/add", base_url=LOCAL,
+                                      json={"login": "tamsin", "display_name": "Tamsin Reed", "admin": True})
+            family = self.local().post("/api/accounts/add", base_url=LOCAL,
+                                       json={"login": "wren", "display_name": "Wren Holloway"})
+        self.assertTrue(admin.get_json()["link"].startswith("https://pc.tailnet.example/welcome#"), admin.get_json())
+        self.assertTrue(family.get_json()["link"].startswith("https://family.example.org/welcome#"), family.get_json())
+
     def test_one_added_as_an_admin_is_an_admin_and_a_switch_that_is_not_true_or_false_is_refused(self):
         warden = self.first_admin()
         tamsin = self.family("tamsin", {}, admin=True)
