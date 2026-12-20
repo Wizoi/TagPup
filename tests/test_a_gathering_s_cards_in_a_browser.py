@@ -41,7 +41,7 @@ SIGNED = {"X-TagPup": "1"}
 ZONE = "Europe/London"
 AT = "2026-12-19T09:00:00Z"
 FOLDER_CLIP = "VID_0100.mp4"
-#: held_clips.HeldClip's shape (F8, tagpup.services.held_clips).
+#: clip_makings.Made's shape (F8, tagpup.services.held_clips).
 HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
 
 #: Each card's marks and its picture, as the browser lays them out.

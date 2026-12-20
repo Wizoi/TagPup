@@ -773,7 +773,7 @@ def keywords(path):
     return sorted({held} if isinstance(held, str) else set(held))
 
 
-#: held_clips.HeldClip's shape (F8, tagpup.services.held_clips).
+#: clip_makings.Made's shape (F8, tagpup.services.held_clips).
 HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
 
 
