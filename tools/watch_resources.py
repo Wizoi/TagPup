@@ -41,6 +41,7 @@ import run_tests  # noqa: E402
 
 from tagpup import config, launcher, resource_records  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
+from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.store import file_journal, job_runs  # noqa: E402
 
@@ -74,22 +75,18 @@ def kept():
 
 def sweep(checkout=ROOT, say=print):
     """One look for the orphans of `checkout` (this one's, unless told), written as records (layer dev, source
-    `sweep`): 0, or 1 when the look failed."""
+    `sweep`) by the one sweep the server's watch runs too (tagpup.jobs.resource_watch.sweep): 0, or 1 when the look
+    failed."""
     held, unread = kept()
-    found = resources.orphans(checkout, held)
     writer = resource_records.Writer(resources.DEV, "sweep")
+    found = resource_watch.sweep(checkout, held, writer, unread)
     if "failed" in found:
-        writer.write(resource_records.SAMPLE, children=None, said=found["failed"])
         say(found["failed"])
         return 1
     kept_ones = [orphan for orphan in found["orphans"] if orphan["kept"]]
     named = [orphan for orphan in found["orphans"] if not orphan["kept"]]
-    for orphan in named:   # a kept one (the live server) is counted, not written each sweep
-        writer.write(resource_records.CHILD, **orphan)
-    cut = "More than %d orphans: the oldest %d are named." % ((resources.ORPHANS_AT_MOST,) * 2) if found["cut"] else None
-    said = " ".join(sentence for sentence in [found["said"], *unread, cut] if sentence) or None
+    said = found["said"]
     shells = sum(1 for orphan in named if orphan["class"] == resources.SHELL)
-    writer.write(resource_records.SAMPLE, children=len(named), kept=len(kept_ones), said=said)
     say("%d orphan(s) under %d folder(s): %d shell, %d other or bounded, %d kept." % (
         len(found["orphans"]), found["folders"], shells, len(named) - shells, len(kept_ones)))
     for orphan in found["orphans"]:
