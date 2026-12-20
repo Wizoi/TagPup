@@ -767,7 +767,7 @@ _SCENARIO_FILES = {
     "I23": "scenario-answering-the-pages-own-question",
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
-    "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
+    "I26": "test_managing_who_signs_in test_the_admin_makes_an_admin_in_a_browser scenario-managing-who-signs-in",
     "I30": "test_recording_what_family_look_at usage-recording",
     "I31": "test_the_admin_sees_what_family_look_at scenario-the-usage-view",
     "I27": "test_signing_in_with_a_passkey",
@@ -1133,6 +1133,7 @@ _SIZES = {
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser "
         "test_finishing_a_gathering_in_a_browser "
+        "test_the_admin_makes_an_admin_in_a_browser "
         "test_choosing_a_gathering_s_kind_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "

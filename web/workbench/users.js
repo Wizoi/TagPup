@@ -13,12 +13,14 @@
  *
  * People: one line each, their name, a short summary of their libraries and role, how they sign in (password, passkey,
  * Google) and a chip for turned off, locked or invite pending. Pressing a line opens their details: a role per
- * library the picker lists (a grant naming a library listed no more shown as such, with Remove), their email (the one
- * Google matches) with Email and Clear email, "Can share publicly" (only when the reply carries may_share; never for
- * an admin), New invite (its link shown there, once, with Copy), Sign out everywhere, Turn off, and their recent
- * events. Add someone, above the list, is a short step flow: their name, how they sign in (their Google address, an
- * invite link, or both), which libraries and role (none chosen), then done: the link ready to copy, or that they can
- * Continue with Google. It is one POST /api/accounts/add (the person, their email and their invite in one reply).
+ * library the picker lists (a grant naming a library listed no more shown as such, with Remove), the Admin switch
+ * (POST /api/accounts/admin, asked first: raised or lowered they are signed out everywhere; on and disabled, with why,
+ * for the last admin who can sign in, as the reply's last_admin says), their email (the one Google matches) with Email
+ * and Clear email, "Can share publicly" (only when the reply carries may_share; never for an admin), New invite (its
+ * link shown there, once, with Copy), Sign out everywhere, Turn off, and their recent events. Add someone, above the
+ * list, is a short step flow: their name, how they sign in (their Google address, an invite link, or both), which
+ * libraries and role (none chosen) or Admin, then done: the link ready to copy, or that they can Continue with Google.
+ * It is one POST /api/accounts/add (the person, their email, whether they are an admin and their invite in one reply).
  *
  * Sign-in settings, at the bottom and collapsed, on this PC: the Google client's id and secret (the secret write-only:
  * the server says only whether one is set), Save and Remove, with the redirect addresses; and every recent event.
@@ -33,6 +35,8 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
 
 const ROLES = [['', 'No access'], ['viewer', 'Viewer'], ['contributor', 'Contributor']];
+const ADMIN_WORDS = 'Admin: every library, and who signs in';
+const LAST_ADMIN_WHY = 'The last admin who can sign in stays one: make another admin first.';
 const RECENT_EVENTS = 8;
 
 function say(text) {
@@ -225,6 +229,41 @@ function shareSwitch(person) {
         buildElement('p', { className: 'users-muted', text: 'They may make public links to photos they can see.' })]);
 }
 
+/** The Admin switch of one not turned off. Raised or lowered, they are signed out everywhere and sign in again as what
+ * they now are, so it is asked first; the last admin who can sign in (the server's last_admin) has it on and disabled,
+ * with why. A refusal the server sends anyway is said and the switch put back, as a No is. */
+function adminSwitch(person, all) {
+    const box = checkbox(ADMIN_WORDS, person.admin, 'admin');
+    box.input.disabled = Boolean(person.last_admin);
+    const you = person.id === all.data.you;
+    const back = person.grants.length ? 'They go back to the roles they held before.'
+        : 'They hold no library: give them a role after, or they cannot sign in.';
+    box.input.addEventListener('change', () => {
+        const wanted = box.input.checked;
+        const question = wanted
+            ? `Make ${person.display_name} an admin? They may change every library, its settings and who signs in. They are signed out everywhere and sign in again.`
+            : you ? 'Stop being an admin? You are signed out everywhere at once; another admin can make you one again.'
+                : `Take admin away from ${person.display_name}? ${back} They are signed out everywhere.`;
+        askYes(question, { yes: wanted ? 'Make admin' : 'Take admin away' }).then(yes => {
+            if (!yes) {
+                box.input.checked = !wanted;
+                return null;
+            }
+            return oneWrite(() => ask('/api/accounts/admin', { person_id: person.id, admin: wanted }).then(answer => say(
+                !answer.changed ? 'Nothing to change.'
+                    : wanted ? `${person.display_name} is an admin, signed out everywhere to sign in again.`
+                        : `${person.display_name} is no longer an admin, and is signed out everywhere.`)),
+            message => {
+                box.input.checked = !wanted;
+                say(message);
+            });
+        });
+    });
+    return buildElement('div', { className: 'person-admin-slot' }, [box.row,
+        buildElement('p', { className: 'users-muted', text: person.last_admin ? LAST_ADMIN_WHY
+            : 'An admin manages everything here from the private address; at the public address they sign in with a passkey.' })]);
+}
+
 function turnAway(person) {
     return askYes(`Turn ${person.email} away? They are told the admin hasn't let them in.`, { yes: 'Turn away' })
         .then(yes => {
@@ -302,6 +341,7 @@ function details(person, all) {
     const theirs = all.events.filter(event => event.person_id === person.id).slice(0, RECENT_EVENTS);
     return buildElement('div', { className: 'users-details' }, [
         buildElement('h4', { text: 'Libraries and roles' }), ...rolesOf(person, all.data.libraries),
+        person.disabled ? null : adminSwitch(person, all),
         buildElement('h4', { text: 'Email, for Continue with Google' }),
         buildElement('div', { className: 'users-actions' }, [
             buildElement('span', { className: 'users-email', text: person.email || 'None: Google does not sign them in.' }),
@@ -351,7 +391,7 @@ function loginFor(name) {
 
 function startAdding() {
     state.users.flow = { step: 1, name: '', login: '', loginEdited: false, google: false, email: '', invite: false,
-        grants: {}, sending: false, problem: '', result: null };
+        grants: {}, admin: false, sending: false, problem: '', result: null };
     render();
     renderFlow();
 }
@@ -428,12 +468,19 @@ function waysStep(f) {
 
 function librariesStep(f) {
     const roles = state.users.all.data.libraries.map(library => ({ library, select: roleSelect(f.grants[library.file] || '', null) }));
+    const admin = checkbox(ADMIN_WORDS, f.admin, 'admin');
+    const shown = () => {
+        for (const { select } of roles) select.disabled = admin.input.checked;
+    };
+    admin.input.addEventListener('change', shown);
+    shown();
     const collect = () => {
         f.grants = {};
         for (const { library, select } of roles) if (select.value) f.grants[library.file] = select.value;
+        f.admin = admin.input.checked;
     };
     return [buildElement('p', { text: `Which libraries may ${f.name} see, and may they change them?` }),
-        ...roles.map(({ library, select }) => grantRow(library.name, select)),
+        ...roles.map(({ library, select }) => grantRow(library.name, select)), admin.row,
         stepButtons(f, collect, () => send(f), f.sending ? 'Adding...' : `Add ${f.name}`)];
 }
 
@@ -442,7 +489,8 @@ function librariesStep(f) {
 function send(f) {
     f.sending = true;
     renderFlow();
-    const body = { login: f.login, display_name: f.name, email: f.google ? f.email : '', grants: { ...f.grants } };
+    const body = { login: f.login, display_name: f.name, email: f.google ? f.email : '', grants: f.admin ? {} : { ...f.grants },
+        admin: f.admin };
     return oneWrite(() => ask('/api/accounts/add', body).then(answer => {
         f.result = answer;
         f.step = 4;
@@ -458,6 +506,7 @@ function doneStep(f) {
     const google = state.users.all.providers && state.users.all.providers.providers;
     return [
         f.invite ? linkBox(f.result, f.name) : null,
+        f.admin ? buildElement('p', { className: 'users-note', text: `${f.name} is an admin: at the public address they sign in with a passkey, added at the private address.` }) : null,
         f.google ? buildElement('p', { className: 'users-done-google', text: `${f.name} can now Continue with Google at ${f.email}.` }) : null,
         f.google && google && !google.google
             ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: see Sign-in settings below.' }) : null,
