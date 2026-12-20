@@ -1095,7 +1095,7 @@ _FILES = {
             "test_web_app validation"
         ),
         "guard": (
-            "context-budget dom-contract icons merge-budget no-git-stash no-heredoc-escapes no-native-dialogs page-modules page-shape plan-first pre-push read-budget "
+            "context-budget dom-contract icons merge-budget no-git-stash no-heredoc-escapes no-open-loops no-native-dialogs page-modules page-shape plan-first pre-push read-budget session-sweep "
             "test_config_single_owner test_database_axis_guard test_every_test_file_has_its_size "
             "test_fixtures_make_photo_rows_like_the_indexer test_layers test_lint test_no_test_waits_a_fixed_time "
             "test_no_colour_or_corner_outside_the_theme "

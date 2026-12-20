@@ -106,7 +106,9 @@ that they were different lists.
 **The second fix for one symptom is not a fix** (`add_findings` refuses a third without its guard, #3344); **a decision on where a value is written lists its writers and readers first, and a rule on the value is asked in the one write every writer goes through.**
 
 **Watch an OS-level symptom before fixing it** (a window, a port held, a file that will not delete): run
-`tools/watch_processes.ps1` while it happens and read which process did it.
+`tools/watch_resources.py` while it happens (`--seconds N --out f.jsonl` samples TagPup's trees, sockets and the
+card; `--sweep` finds orphans) and read which process did it; `tools/watch_processes.ps1` still names who spawned a
+window until watch_resources logs spawns. A loop that sleeps has a deadline (`.claude/hooks/no-open-loops.mjs`).
 
 **A one-time command or backfill is briefed with its steady state first**: "a photo added or changed afterwards: which
 writer keeps it right, with no command run?" Unless the answer names a command, it is a one-off script that calls that
