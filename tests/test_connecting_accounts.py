@@ -317,6 +317,14 @@ class TheOwnerConnectsAccounts(Connecting):
         self.assertEqual("signed-in-again", self.back(self.local, "google", asked, code)[1])
         self.assertEqual("connected", self.listed()[0]["status"])
 
+    def test_a_connection_refused_or_gone_is_set_right_in_your_accounts(self):
+        """Settings lists no account since C2: a sentence sending the owner to set a connection right names Your accounts,
+        the gear on a gathering's Select step, and never the Connected accounts that holds only the clients. The two
+        sentences are the one spelling every reader says (gatherings, gather_fetch, sources/onedrive), each pinned there."""
+        for sentence in (connected_accounts.NOT_CONNECTED, connected_accounts.REFUSED_SIGN_IN % "Google"):
+            self.assertIn("in Your accounts, the gear on a gathering's Select step", sentence)
+            self.assertNotIn("Connected accounts", sentence)
+
     def test_a_token_near_its_expiry_is_refreshed_and_the_refreshed_one_kept(self):
         self.connect(self.local, "microsoft", "ms-77", "tamsin@example.org", for_person_id=self.relative)
         account_id = self.listed()[0]["id"]

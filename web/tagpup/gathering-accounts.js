@@ -117,12 +117,11 @@ export function takeBack(id) {
 /** Is `err` a refusal of a connection to sign in again (409 `sign_in_again`)? */
 const toSignInAgain = err => Boolean(err && err.extra && err.extra.sign_in_again);
 
-/** A request of gathering `id` refused: its sentence said on the step; a connection to sign in again also reads the
- * accounts again, so its card says so. */
+/** A request of gathering `id` refused: its sentence said on the step (a connection to sign in again is the server's
+ * REFUSED_SIGN_IN, which names Your accounts); one to sign in again also reads the accounts again, so its card says so. */
 export function refusedOn(id, err, fallback) {
-    const signIn = toSignInAgain(err);
-    sayStep(id, failureSaid(err, fallback) + (signIn ? ' Sign the account in again in Your accounts.' : ''), true);
-    if (signIn) readAccounts();
+    sayStep(id, failureSaid(err, fallback), true);
+    if (toSignInAgain(err)) readAccounts();
 }
 
 /** This PC's clients of each service ({service: {client_id}}), read at each opening of the dialog; elsewhere, or when the read

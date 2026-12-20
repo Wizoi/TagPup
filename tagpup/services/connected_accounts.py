@@ -123,9 +123,13 @@ NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: t
                  "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
 #: What a reader of a service says of a connection to sign in again (a Picker session asked for, a gathering's fetch).
-REFUSED_SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then try again."
+#: Each says where the accounts are set right: Your accounts, the gear on a gathering's Select step (connections-per-admin
+#: C2; Settings keeps only the services' clients).
+REFUSED_SIGN_IN = ("%s refused this account's sign-in: sign it in again in Your accounts, the gear on a gathering's Select "
+                   "step, then try again.")
 NOT_SET = "The %s client is not set on this PC."
-NOT_CONNECTED = "That connection is not there: add the account again under Connected accounts."
+NOT_CONNECTED = ("That connection is not there: add the account again in Your accounts, the gear on a gathering's "
+                 "Select step.")
 WRONG_SERVICE = "That connection is not one of %s."
 FOLDER_KEPT = "This connection's folder is chosen already: for another folder, connect the account again."
 SAME_FOLDER = "This account is connected for that folder already."
