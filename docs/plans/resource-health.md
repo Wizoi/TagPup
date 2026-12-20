@@ -131,7 +131,7 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   a kill leaves half-done is what a power cut leaves: the file journal settles it at the next start
   (`tests/test_a_crash_part_way_is_settled_at_the_next_start.py`).
 - **Warnings** (`resource_health.warnings`, the one place): a kill, a `near`, an unexpected port or child, a TagPup pid
-  on the card with no turn, growth, a Tcpip exhaustion event (with TagPup's own share of the system's sockets at that
+  on the card with no work under way, growth, a Tcpip exhaustion event (with TagPup's own share of the system's sockets at that
   minute), a test run that left a process or a listening port. Each says what happened and when, which process, test
   or job, the layer, and what to do. Collapsed by (kind, layer, subject): one item with its count, first and last time.
   An event kind (kill, exhaustion, leak, unexpected) stays until dismissed; a state kind (near, growth, card with no
@@ -187,6 +187,12 @@ data for the last 7 days ... Make it its own unit, after the recording units." A
 Decision for RH4: owner, 2026-12-20, on the card: "If the indexer is running for a particular task and the GPU is being
 used, I don't see a problem. If the indexer is not running or not really doing anything and the GPU is being used,
 that's a problem. You want to look for unexpected things or things that shouldn't be happening."
+Uncuttable for RH4: owner, 2026-12-20: 1,281 lines after its review rounds, about 80 over; 1,370 after the last
+round's wrong (a kept card state bounded by what the look read and by six blind looks). The server's watch, its
+card judged by work and the fixes its reviews required (B-6/B-23: a card warning reaches Needs you with the next
+step for its own state; B-24/B-25: a look that cannot read keeps the state before it, bounded) merge together. A cut that merges the
+watch without them gives the owner a warning with the wrong next step, and the reader's part alone is about 35 lines,
+too few to bring it under the budget.
 
 Steady-state writer: nothing is written to a photo or a library. Each layer's own process writes its records as it
 runs (the server, the tier runner, the sweep); no command is run to keep them.
