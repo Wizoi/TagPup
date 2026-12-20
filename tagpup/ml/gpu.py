@@ -504,13 +504,14 @@ CARD_PROCESSES = ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,nohead
 
 def card_use():
     """What the graphics card holds now: {"used_mb", "total_mb", "on_card": [pid], "reserved_mb", "holds_turn",
-    "said"}. The memory and the pids are nvidia-smi's (each card's added up); under Windows' display driver a
+    "holder", "said"}. The memory and the pids are nvidia-smi's (each card's added up); under Windows' display driver a
     process's own memory on the card is not reported, so a pid on the list is all there is of it. `reserved_mb` is
     this process's torch.cuda.memory_reserved(), read only when torch is already imported (importing it takes seconds
-    and makes a context), else None. `holds_turn`: this process has the card's turn now. nvidia-smi missing, failing
+    and makes a context), else None. `holds_turn`: this process has the card's turn now; `holder`: read_holder()'s wording of whoever holds it
+    ({"what", "since", "pid"} or None), so a pid on the card with no turn here can be told from a CLI run's. nvidia-smi missing, failing
     or past its deadline leaves its figures None and `said` the sentence why -- never a zero."""
     found = {"used_mb": None, "total_mb": None, "on_card": None, "reserved_mb": _reserved_mb(),
-             "holds_turn": _card.holds(), "said": None}
+             "holds_turn": _card.holds(), "holder": read_holder(), "said": None}
     try:
         memory = processes.output(CARD_MEMORY, deadline=CARD_LOOK_DEADLINE)
         on_card = processes.output(CARD_PROCESSES, deadline=CARD_LOOK_DEADLINE)
@@ -526,6 +527,9 @@ def read_card(memory, on_card):
     figure it did not give as a number ("[N/A]", "[Not Supported]") is None, and `said` names it."""
     used = total = 0
     said = []
+    if not memory.strip():
+        used = total = None
+        said.append("nvidia-smi gave no memory for the card.")
     for line in memory.splitlines():
         if not line.strip():
             continue

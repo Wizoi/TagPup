@@ -124,7 +124,9 @@ def snapshot(pids, began=None, looked=None):
     """A tree's use of the machine now, as a record holds it. `pids`: the tree's processes, its root first (one
     list: Job.members() or started_here(), never both added up); `began`: its time.time() at start, for `seconds`;
     `looked`: a sockets() answer of this moment, so that two trees are judged against one netstat.
-    {"tcp": {state: n} (TIME_WAIT apart), "time_wait": n (pid 0, on the tree's own ports), "udp": n,
+    {"tcp": {state: n} (TIME_WAIT apart), "time_wait": n (pid 0, on the tree's own ports: the SERVER-side figure only, a TIME_WAIT left by closing an
+    outgoing connection is on an ephemeral port no tree holds and is in `system` alone; and while two trees share a
+    port, as at a hand-over, each reads the port's whole figure, not its own share), "udp": n,
     "listening": [port], "children": n, "handles": n and "threads": n (the most in one process of the tree),
     "private_mb": n (the tree's), "seconds": n, "system": {"tcp": {state: n}, "udp": n, "tcp_ephemeral": n,
     "udp_ephemeral": n}, "said": None or what could not be looked at}. A figure not looked at is None."""

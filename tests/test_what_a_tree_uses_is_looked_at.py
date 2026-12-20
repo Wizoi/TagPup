@@ -222,6 +222,18 @@ class TheCardsUse(unittest.TestCase):
         self.assertEqual((None, None, None), (found["used_mb"], found["total_mb"], found["on_card"]))
         self.assertIn("[N/A]", found["said"])
 
+    def test_an_empty_memory_answer_is_no_figure_never_a_zero(self):
+        found = gpu.read_card("", "")
+        self.assertEqual((None, None), (found["used_mb"], found["total_mb"]))
+        self.assertIn("no memory", found["said"])
+
+    def test_who_holds_the_turn_comes_with_the_card_so_a_cli_run_is_not_a_leak(self):
+        holder = {"what": "an index", "since": 1.0, "pid": 4242}
+        with mock.patch.object(processes, "output", return_value=""), \
+                mock.patch.object(gpu, "read_holder", return_value=holder):
+            found = gpu.card_use()
+        self.assertEqual((holder, False), (found["holder"], found["holds_turn"]))
+
     def test_nvidia_smi_missing_or_hung_gives_no_figures_never_zeros(self):
         missing = processes.NoAnswer("nvidia-smi could not be started (The system cannot find the file specified).")
         with mock.patch.object(processes, "output", side_effect=missing):
