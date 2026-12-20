@@ -1,6 +1,6 @@
 # Resource health: every layer writes down what it used, a rogue tree is stopped at a ceiling, and the owner is told
 
-Status: approved 2026-12-20 (the owner's directions below), building as one stage, RH1-RH8.
+Status: built 2026-12-20, RH1-RH9 merged (as built, below); the main session's three hooks remain.
 
 The owner (2026-12-20): "when running, you need to be checking things like ports used, udp, tcp, anything, gpu
 resources, etc to ensure that during development, testing and production that they are managed and in a healthy state
@@ -284,6 +284,9 @@ map by age; node 2965/0. RH5 kept the ceilings in the table above (the private-b
 commit limit, B-3); RH6 stops a server child's tree (asked first through the index queue's stop file, 60 s) and a
 test file's job, writes `near` for the server and related trees, never stops them, and ends an id only with the
 start time it was judged by. RH8's tab reads `ceilings.json` without writing (`resource_records.ceilings_read`).
+RH9 5daf43235 (owner on #5486: "Drop it"): the card's over-baseline state removed, a card filling with no TagPup
+process on it writes no `gpu` record. The coverage map remade at 5fc6c36e6 (GitHub run 50686509423) 31cd70c0c;
+#5487 (the three files red after RH4) fixed 199cee1c3.
 
 Proposed to the main session (a hook and CLAUDE.md are not a worker's): a PreToolUse hook refusing a Bash `until` or
 `while` loop with `sleep` and no `timeout` or deadline (the dead session's four loops); a SessionStart hook running
