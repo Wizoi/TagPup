@@ -33,7 +33,6 @@ from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
-from tagpup.web.identity import oidc  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config  # noqa: E402
