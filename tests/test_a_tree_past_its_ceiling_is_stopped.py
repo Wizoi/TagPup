@@ -286,7 +286,7 @@ class AnIdWindowsReusedLeadsToNoStranger(unittest.TestCase):
             self.assertEqual([100, 500, 501], resources.tree_of(100, self.TABLE), "the server's tree, the same rule")
 
     def test_ending_the_child_ends_what_it_started_and_never_the_owners_program(self):
-        """taskkill /T walks the parents' ids, which would lead from 500 into 600: the ids ended are the tree's."""
+        """Windows' own tree kill walks the parents' ids, which would lead from 500 into 600: the ids ended are the tree's."""
         with mock.patch.object(resources, "process_table", return_value=self.TABLE), \
                 mock.patch.object(processes, "started", side_effect=self.STARTED.get), \
                 mock.patch.object(processes, "kill_tree") as kill_tree:
