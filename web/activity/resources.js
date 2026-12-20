@@ -231,7 +231,7 @@ function axisWords(from, days) {
 export function renderResources() {
     const data = state.resources;
     if (!data) return;
-    const drawn = JSON.stringify([state.resourcesLayer, data]);
+    const drawn = JSON.stringify([state.resourcesLayer, { ...data, now: 0 }]);   // the moment alone is no change
     if (drawn === state.resourcesDrawn) return;
     state.resourcesDrawn = drawn;
     const shown = (each) => state.resourcesLayer === 'all' || each.layer === state.resourcesLayer;

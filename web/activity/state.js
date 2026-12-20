@@ -36,7 +36,8 @@ export const state = {
     dismissing: {},
     dismissFailed: null,
     //: What Resources last read (/api/activity/resources) or null; the layer it shows ('all', 'dev', 'test' or
-    //: 'prod'); and what it last drew (the layer and the reply, as JSON): drawn again only when either changes.
+    //: 'prod'); and what it last drew (the layer and the reply less its `now`, as JSON): drawn again only when either
+    //: changes, so a mark's title under the pointer stays through a poll that brought nothing new.
     resources: null,
     resourcesLayer: 'all',
     resourcesDrawn: '',

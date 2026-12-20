@@ -282,9 +282,18 @@ def over(snapshot, layer, earlier=None, at=1.0, changed=None):
     return found
 
 
+def tcp_held(snapshot):
+    """TCP sockets held: the sum of the snapshot's `tcp` states (TIME_WAIT apart); None when it was not looked at. The
+    one place the rule is spelled: the ceiling, the graph's point and the exhaustion sentence read it here."""
+    held = snapshot.get("tcp")
+    if not isinstance(held, dict):
+        return None
+    return sum(n for n in held.values() if isinstance(n, (int, float)) and not isinstance(n, bool))
+
+
 def _value(limit, snapshot, earlier):
     if limit == "tcp_held":
-        return None if snapshot.get("tcp") is None else sum(snapshot["tcp"].values())
+        return tcp_held(snapshot)
     if limit == "time_wait_churn":
         rates = [_churn(one) for one in (snapshot, earlier or {})]
         return None if None in rates else min(rates)

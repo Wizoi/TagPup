@@ -216,6 +216,31 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         reply = self.client.get("/api/activity/resources", base_url=LOCAL, environ_base={"REMOTE_ADDR": "192.168.1.20"})
         self.assertEqual(403, reply.status_code)
 
+    def test_a_poll_with_nothing_new_is_answered_from_memory_and_a_new_record_is_read(self):
+        for _ in range(5):
+            sample(self.server)
+        with mock.patch.object(resource_records, "read", wraps=resource_records.read) as read:
+            first = self.graphs()
+            with mock.patch.object(resource_health, "time", types.SimpleNamespace(
+                    time=lambda: first["now"] + 30)):
+                again = self.graphs()
+            self.assertEqual(1, read.call_count, "the folder held what it held: not read again")
+            self.assertEqual((first["now"] + 30, first["series"]), (again["now"], again["series"]))
+            self.graphs("?days=1")
+            self.assertEqual(2, read.call_count, "another number of days is its own answer")
+            sample(self.server)
+            self.assertEqual(6, self.graphs()["series"][0]["samples"])
+            self.assertEqual(3, read.call_count, "a record written: read again")
+
+    def test_tcp_held_is_one_sum_the_ceiling_the_graph_and_the_exhaustion_sentence_read(self):
+        snapshot = {"tcp": {"LISTENING": 6, "ESTABLISHED": 2, "CLOSE_WAIT": 3}, "time_wait": 4}
+        self.assertEqual(11, resources.tcp_held(snapshot))
+        self.assertIsNone(resources.tcp_held({"tcp": None}))
+        self.assertEqual(11, resource_health._figures(dict(snapshot, kind=SAMPLE))[0])
+        self.assertIn("TagPup held 15 of the 100 TCP sockets", resource_health._share(
+            dict(snapshot, system={"tcp": {"ESTABLISHED": 100}})))
+        self.assertEqual(11, resources._value("tcp_held", snapshot, None))
+
     def test_the_replies_the_page_reads_are_the_page_tests_fixture(self):
         self.enterContext(mock.patch.object(resource_health, "time", types.SimpleNamespace(
             time=lambda: (NOON + datetime.timedelta(minutes=1)).timestamp())))
@@ -256,6 +281,7 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
             found["empty"] = self.steady(self.graphs())
         with mock.patch.object(resource_records, "READ_AT_MOST", 6000):
             found["cut"] = self.steady(self.graphs())
+        resource_health._graphed.clear()   # the folder is unchanged: the reply held would hide the patched failure
         with mock.patch.object(resource_health, "_dismissed", side_effect=ValueError("Expecting value: line 1")):
             found["unread"] = self.steady(self.graphs())
         self.assertEqual((9, 0, 3), (len(found["week"]["series"]), len(found["empty"]["series"]),

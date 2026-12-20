@@ -11,7 +11,7 @@
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { answer, loadApp, FakeServer, closeAllApps, click } from "./harness.mjs";
+import { answer, loadApp, FakeServer, closeAllApps, click, pageExports } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -166,6 +166,20 @@ describe("the Resources section", () => {
     const cut = await open(t, { resources: "cut" });
     await settled(() => graphs(cut.document).length === 7, "graphs drawn");
     assert.match(cut.document.getElementById("resources-body").textContent, /reached the 64 MB the page reads: the oldest are left out/);
+  });
+
+  test("a poll that brings only a later moment leaves the drawing, and a mark's title under the pointer, alone", async (t) => {
+    const world = { resources: "week" };
+    const { document, window } = await open(t, world);
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    const mark = document.querySelector("#resources-body line.rs-mark-exhaustion");
+    world.resources = { ...SERVED.week, now: SERVED.week.now + 30 };
+    await pageExports(window, "web/common/poll.js").askAgain("resources");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(mark.isConnected, "the same mark: nothing was rebuilt");
+    world.resources = { ...SERVED.week, now: SERVED.week.now + 60, marks: SERVED.week.marks.slice(1) };
+    await pageExports(window, "web/common/poll.js").askAgain("resources");
+    await settled(() => !mark.isConnected, "a changed reply drawn again");
   });
 
   test("a reply that fails is said under the heading, and the next answer clears it", async (t) => {

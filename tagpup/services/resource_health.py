@@ -114,6 +114,9 @@ _turn = threading.Lock()
 #: The last answer of each folder, by what the folder held when it was read: {folder: (held, answer)}.
 _kept = {}
 
+#: The last graphs of each folder and days, by what the folder held: {(folder, days, bound): (held, answer)}.
+_graphed = {}
+
 
 def warnings(where=None):
     """The warnings the records in `where` (the records' folder) give now: {"warnings": [{"key", "kind", "layer",
@@ -148,6 +151,20 @@ def graphs(days=DAYS, where=None):
     where = where or records.folder()
     days = max(1, min(int(days), DAYS))
     now = time.time()
+    try:
+        asked = (where, days, records.READ_AT_MOST)
+        held = _held(where)
+        if asked in _graphed and _graphed[asked][0] == held:
+            return dict(_graphed[asked][1], now=round(now))   # nothing moved: only the moment is new
+    except OSError:
+        asked = held = None
+    answer = _graphs(days, where, now)
+    if answer["failed"] is None and asked is not None:
+        _graphed[asked] = (held, answer)
+    return answer
+
+
+def _graphs(days, where, now):
     changed, ignored = records.ceilings_read(where)
     answer = {"series": [], "marks": [], "figures": FIGURES, "ceilings": _ceilings(where, changed, ignored),
               "layers": LAYER_SAID, "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
@@ -173,7 +190,7 @@ def graphs(days=DAYS, where=None):
             answer["marks"].append({"t": round(when.timestamp()), "at": _said(when), "layer": record["layer"],
                                     "source": record["source"], "kind": record["kind"], "subject": _subject(record),
                                     "said": record.get("said"), "key": key,
-                                    "dismissed": key in dismissed and when <= dismissed[key]})
+                                    "dismissed": _covered(when, dismissed.get(key))})
     for (layer, source, pid), (what, points) in samples.items():
         points.sort(key=lambda point: point[0])
         every = max(1, math.ceil(len(points) / POINTS))
@@ -190,8 +207,7 @@ def _figures(sample):
     """FIGURES of a sample record: a figure it does not hold as a number (a look that failed) None."""
     def number(value):
         return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-    tcp = sample.get("tcp")
-    held = sum(number(n) or 0 for n in tcp.values()) if isinstance(tcp, dict) else None
+    held = resources.tcp_held(sample)
     listening = sample.get("listening")
     card = sample.get("gpu") if isinstance(sample.get("gpu"), dict) else {}
     return [held, number(sample.get("time_wait")), number(sample.get("udp")),
@@ -252,6 +268,12 @@ def dismiss(key, where=None):
         launcher.write_json(os.path.join(where, DISMISSED),
                             {"dismissed": {name: when.isoformat() for name, when in sorted(kept.items())}})
         return 1
+
+
+def _covered(when, covered):
+    """Whether a dismissal (`covered`, the time of the newest record it covered, or None) covers a record made at `when`:
+    Needs you and the Resources marks both ask here."""
+    return covered is not None and when <= covered
 
 
 def _dismissed(where):
@@ -331,7 +353,7 @@ def _shown(listed, dismissed):
         stays = WARNED[group["kind"]][0]
         covered = dismissed.get(key)
         if stays == EVENT:
-            taken = [each for each in group["records"] if covered is None or each[0] > covered]
+            taken = [each for each in group["records"] if not _covered(each[0], covered)]
         else:
             taken = sorted(spells.get(key, []), key=lambda each: each[0], reverse=True)
             if taken and covered is not None and taken[-1][0] <= covered:
@@ -368,8 +390,8 @@ def _share(record):
     if record.get("event") == 4266:
         ours, total, what = record.get("udp"), system.get("udp"), "UDP endpoints"
     else:
-        held = record.get("tcp")
-        ours = None if held is None else sum(held.values()) + (record.get("time_wait") or 0)
+        held = resources.tcp_held(record)
+        ours = None if held is None else held + (record.get("time_wait") or 0)
         total, what = sum((system.get("tcp") or {}).values()) or None, "TCP sockets"
     if ours is None or not total:
         return "TagPup's share of the sockets at that minute was not recorded."
