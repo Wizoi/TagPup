@@ -13,13 +13,13 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   naming a TagPup folder: a CLI index run by hand, another server at a hand-over), each said once, `unexpected` or
   `related`;
 - `gpu`, each turn on the card taken or given (this process's through tagpup.ml.gpu.listen, a child's by its holder
-  record), and the card's three unexpected states (CARD_*), judged by the work under way, not by the turn (the owner's
-  rule, 2026-12-20): `unexpected` true, `why` which;
+  record), and the card's three unexpected states (resources.CARD_*), judged by the work under way, not by the turn
+  (the owner's rule, 2026-12-20): `unexpected` true, `why` which;
 - `sample`, a whole look after a run of work ended, and every SAMPLE_SECONDS as the net; one that runs past its
   interval skips the next and the following one says `late`;
 - `port`, a port listened on in the tree that the server did not bind; `exhaustion`, each Tcpip event since the
-  bookmark, with TagPup's share of the system's sockets at that minute; `growth`, a figure rising over GROWTH_WINDOW
-  of no work;
+  bookmark, with TagPup's share of the system's sockets at that minute; `growth`, a figure rising over
+  resources.GROWTH_WINDOW of no work;
 - `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
 
 A state (`growth`, the card's three) is written at every look that shows it, after that look's `sample`: the one reader,
@@ -59,22 +59,6 @@ SWEEP_SECONDS = 15 * 60
 
 #: The fewest seconds between two whole looks an event asks for: a burst of runs ending makes one sample.
 EVENT_SAMPLE_GAP = 5
-
-#: The card's unexpected states (docs/plans/resource-health.md, "The card"): this process's memory_reserved() above 0
-#: with no turn held for CARD_RESERVED_SECONDS; the card's used total above its baseline by more than CARD_OVER_MB for
-#: CARD_OVER_SECONDS while no TagPup process holds the turn. Warned by the records, never a kill.
-CARD_RESERVED_SECONDS = 120
-CARD_OVER_MB = 512
-CARD_OVER_SECONDS = 600
-
-#: Growth: a figure of the tree rising over this many seconds of no work under way, by more than GROWTH_SHARE of where
-#: it began and by at least its GROWTH_FLOOR (a socket or two more is not growth).
-GROWTH_WINDOW = 6 * 3600
-GROWTH_SHARE = 0.5
-GROWTH_FLOOR = {"handles": 100, "threads": 10, "private_mb": 64, "tcp_held": 10}
-
-#: The samples at each end of the window a growth compares, the least of each: one high sample is not growth.
-GROWTH_SAMPLES = 3
 
 #: How the server is named in its records.
 SERVER = "server"
@@ -117,6 +101,17 @@ class Watch:
         self._began = time.time()
         self._pid = os.getpid()
         self._counts = collections.Counter()
+        #: Each run's memory (`state`, a _State) is its own thread's: a look a stop left behind, still in a tool's
+        #: deadline when a start began the next run, reads and writes only its own run's, and writes no record.
+        self._local = threading.local()
+
+    @property
+    def _state(self):
+        return self._local.state
+
+    @_state.setter
+    def _state(self, state):
+        self._local.state = state
 
     # ---- The background task ---------------------------------------------------------------------------------------
 
@@ -156,8 +151,8 @@ class Watch:
 
     def _heard_child(self, entry):
         """processes.listen: a child started, on the thread that started it. The watcher's own looks (netstat, wevtutil,
-        nvidia-smi, git) are counted, not recorded."""
-        if self._thread is not None and threading.get_ident() == self._thread.ident:
+        nvidia-smi, git) are counted, not recorded: any run's, a look a stop left behind among them."""
+        if getattr(self._local, "watching", False):
             self._counts["looks"] += 1
             return
         self._heard.put(("child", entry))
@@ -169,8 +164,8 @@ class Watch:
     # ---- The loop --------------------------------------------------------------------------------------------------
 
     def _run(self, stop):
-        self._state = _State(self._clock())
-        self._children, self._work_before, self._holder, self._bookmark = {}, collections.Counter(), None, None
+        self._local.watching = True
+        self._state = _State(self._clock(), stop)
         self._guarded(self._starting)
         now = self._clock()
         next_sample, next_tick = now + self._sample_seconds, now + self._tick_seconds
@@ -212,7 +207,8 @@ class Watch:
             logger.exception("The resource watch failed at %s.", step.__name__)
 
     def _write(self, kind, **fields):
-        if self._ended and kind != "end":   # a look a hung stop left behind writes nothing after the end
+        stop = getattr(self._local, "state", None) and self._state.stop
+        if kind != "end" and stop is not None and stop.is_set():   # its run stopped: a look left behind writes nothing
             return
         fields["watcher"] = {"samples": self._counts["samples"], "records": self._counts["records"],
                              "looks": self._counts["looks"], "late": self._counts["late"],
@@ -242,18 +238,18 @@ class Watch:
         return {"pid": self._pid, "what": SERVER, "started": processes.started(self._pid)}
 
     def _starting(self):
-        self._children = {entry["pid"]: entry for entry in processes.started_here()}
-        self._work_before = collections.Counter(self._work())
-        self._state.last_work = sorted({kind for kind, _subject in self._work_before}) or self._state.last_work
-        self._holder = self._alive(self._card_holder())
+        self._state.children = {entry["pid"]: entry for entry in processes.started_here()}
+        self._state.work_before = collections.Counter(self._work())
+        self._state.last_work = sorted({kind for kind, _subject in self._state.work_before}) or self._state.last_work
+        self._state.holder = self._alive(self._card_holder())
         looked = resources.tcpip_events()
-        self._bookmark = looked.get("bookmark")
+        self._state.bookmark = looked.get("bookmark")
         self._sample("start", events_said=looked.get("failed"))
 
     def _record_heard(self, heard):
         kind, entry = heard
         if kind == "child":
-            self._children[entry["pid"]] = entry
+            self._state.children[entry["pid"]] = entry
             self._write("child", tree={key: entry[key] for key in ("pid", "what", "started")},
                         outlives=entry["outlives"], said="A child started: %s (process %d)." % (entry["what"],
                                                                                               entry["pid"]))
@@ -265,22 +261,22 @@ class Watch:
     def _tick(self):
         """The cheap looks: a child ended, a turn taken or given by another TagPup process, a run of work ended."""
         here = {entry["pid"] for entry in processes.started_here()}
-        for pid in sorted(set(self._children) - here):
-            entry = self._children.pop(pid)
+        for pid in sorted(set(self._state.children) - here):
+            entry = self._state.children.pop(pid)
             self._write("child", tree={key: entry[key] for key in ("pid", "what", "started")}, ended=True,
                         said="A child ended: %s (process %d)." % (entry["what"], pid))
         holder = self._alive(self._card_holder())
-        if holder != self._holder:
-            if self._holder is not None and self._holder != self._pid:
-                self._write("gpu", turn="given", pid=self._holder, ours=False,
-                            said="Process %d gave up the graphics card's turn." % self._holder)
+        if holder != self._state.holder:
+            if self._state.holder is not None and self._state.holder != self._pid:
+                self._write("gpu", turn="given", pid=self._state.holder, ours=False,
+                            said="Process %d gave up the graphics card's turn." % self._state.holder)
             if holder is not None and holder != self._pid:
                 self._write("gpu", turn="taken", pid=holder, ours=False,
                             said="Process %d took the graphics card's turn." % holder)
-            self._holder = holder
+            self._state.holder = holder
         work = collections.Counter(self._work())
-        ended = self._work_before - work
-        self._work_before = work
+        ended = self._state.work_before - work
+        self._state.work_before = work
         if work:
             self._state.last_work = sorted({kind for kind, _subject in work})
         if ended and self._clock() - self._state.sampled >= EVENT_SAMPLE_GAP:
@@ -289,16 +285,17 @@ class Watch:
 
     @staticmethod
     def _alive(holder):
-        """The pid the card's holder record names, when that process lives (the record can outlive a holder)."""
+        """The pid the card's holder record names, when that process lives (the record can outlive a holder): asked of
+        the process itself (processes.started), no tool run."""
         pid = (holder or {}).get("pid")
-        return pid if isinstance(pid, int) and processes.is_alive(pid) else None
+        return pid if isinstance(pid, int) and processes.started(pid) is not None else None
 
     def _sample(self, kind, after=None, events_said=None):
         """A whole look: the tree's sockets, children, handles, threads and memory beside the system's, the card, the
         TagPup processes it did not start, and the Tcpip events since the bookmark; then the judgments."""
         began = self._clock()
         now = began
-        known = {entry["pid"] for entry in processes.started_here()} | set(self._children)
+        known = {entry["pid"] for entry in processes.started_here()} | set(self._state.children)
         table = resources.process_table()
         tree = self._tree(table)
         known |= {entry["pid"] for entry in processes.started_here()}
@@ -320,7 +317,7 @@ class Watch:
                     **{name: snapshot[name] for name in ("tcp", "time_wait", "udp", "listening", "children", "handles",
                                                          "threads", "private_mb", "seconds", "system")},
                     gpu=self._card_figures(card, set(tree) | related["pids"], holder), related=related["figures"],
-                    work=sorted({kind_ for kind_, _subject in self._work_before}),
+                    work=sorted({kind_ for kind_, _subject in self._state.work_before}),
                     said=" ".join(sentence for sentence in said if sentence) or None)
         self._state.late = 0
         for record in unexpected:
@@ -420,9 +417,9 @@ class Watch:
         owner's rule, 2026-12-20), the turn one of its reasons: a TagPup process of `tree` or `related` on the card with
         no work under way, two looks running (a finished index child that has not exited, a model loaded outside
         tagpup.ml, #750, the server's context kept after its idle release); this process's memory kept on the card with
-        no work under way for CARD_RESERVED_SECONDS; the card's total over its baseline by CARD_OVER_MB for
-        CARD_OVER_SECONDS while no TagPup work is under way. Each a `gpu` record, `unexpected` true and `why` which,
-        written at every look that shows it."""
+        no work under way for resources.CARD_RESERVED_SECONDS; the card's total over its baseline by
+        resources.CARD_OVER_MB for resources.CARD_OVER_SECONDS while no TagPup work is under way. Each a `gpu` record,
+        `unexpected` true and `why` which, written at every look that shows it."""
         state = self._state
         holds = bool(card.get("holds_turn"))
         asked = []
@@ -436,9 +433,9 @@ class Watch:
             if pid == holder or (pid == self._pid and holds):
                 return True   # it holds the turn
             if pid == self._pid:
-                return bool(self._work_before)   # its own work, its models kept within the idle release among it
+                return bool(self._state.work_before)   # its own work, its models kept within the idle release among it
             if pid in tree:   # a child of a run of the server's (the index child is its queue's, claimed by the server)
-                return any(kind != MODELS_KEPT for kind, _subject in self._work_before)
+                return any(kind != MODELS_KEPT for kind, _subject in self._state.work_before)
             found = runners()   # one this server did not start: the owner of a run still running (a CLI's index)
             return found is None or (pid in found and found[pid] == processes.started(pid))
 
@@ -446,17 +443,17 @@ class Watch:
         if on is not None:
             idle = {pid for pid in set(on) & (tree | related) if not under_way(pid)}
             for pid in sorted(idle & state.suspects):   # two looks running: not one between a run's end and its exit
-                what = SERVER if pid == self._pid else (self._children.get(pid) or {}).get("what") or "python"
+                what = SERVER if pid == self._pid else (self._state.children.get(pid) or {}).get("what") or "python"
                 last = state.last_work if pid not in related else []
                 self._write("gpu", tree={"pid": pid, "what": what, "started": processes.started(pid)}, unexpected=True,
                             why="no work", last=last or None,
-                            said="Process %d of TagPup (%s) is on the graphics card with no TagPup work under way%s." % (
-                                pid, what, "; the last work under way was %s" % ", ".join(last) if last else ""))
+                            said="Process %d of TagPup (%s) is on the graphics card with no TagPup work under way%s."
+                                 % (pid, what, "; the last work under way was %s" % ", ".join(last) if last else ""))
             state.suspects = idle
         reserved = card.get("reserved_mb")
         if reserved and not under_way(self._pid):
             state.reserved_since = now if state.reserved_since is None else state.reserved_since
-            if now - state.reserved_since >= CARD_RESERVED_SECONDS:
+            if now - state.reserved_since >= resources.CARD_RESERVED_SECONDS:
                 self._write("gpu", tree=self._tree_entry(), unexpected=True, why="reserved", reserved_mb=reserved,
                             said="This server keeps %d MB on the graphics card with no work under way, for %d s." % (
                                 reserved, round(now - state.reserved_since)))
@@ -465,56 +462,59 @@ class Watch:
         used = card.get("used_mb")
         if used is None:
             return
-        if holds or holder is not None or self._work_before:
+        if holds or holder is not None or self._state.work_before:
             state.over_since = None
             return
         state.baseline = used if state.baseline is None else min(state.baseline, used)
-        found = runners() if used > state.baseline + CARD_OVER_MB else {}
-        if used <= state.baseline + CARD_OVER_MB or found is None or found:   # or another TagPup run, or not known
+        over = used > state.baseline + resources.CARD_OVER_MB
+        found = runners() if over else {}
+        if not over or found is None or found:   # or another TagPup process's run under way, or not known
             state.over_since = None
             return
         state.over_since = now if state.over_since is None else state.over_since
-        if now - state.over_since >= CARD_OVER_SECONDS:
+        if now - state.over_since >= resources.CARD_OVER_SECONDS:
             self._write("gpu", unexpected=True, why="over baseline", used_mb=used, baseline_mb=state.baseline,
                         said="The graphics card holds %d MB, %d over its %d MB with no TagPup work under way, for %d "
                              "min." % (used, used - state.baseline, state.baseline,
                                        round((now - state.over_since) / 60)))
 
     def _growth_judged(self, snapshot, card, now):
-        """A figure of the tree rising over GROWTH_WINDOW of no work under way -- the window begun again whenever work
-        runs or the card's turn is held -- by more than GROWTH_SHARE and its floor. Written at every look that shows it."""
+        """A figure of the tree rising over resources.GROWTH_WINDOW of no work under way -- the window begun again
+        whenever work runs or the card's turn is held -- by more than resources.GROWTH_SHARE and its floor. Written at
+        every look that shows it."""
         state = self._state
-        if self._work_before or card.get("holds_turn"):
+        if self._state.work_before or card.get("holds_turn"):
             state.idle.clear()
             return
         figures = {"handles": snapshot["handles"], "threads": snapshot["threads"], "private_mb": snapshot["private_mb"],
                    "tcp_held": None if snapshot["tcp"] is None else sum(snapshot["tcp"].values())}
         state.idle.append((now, figures))
-        if now - state.idle[0][0] < GROWTH_WINDOW:
+        if now - state.idle[0][0] < resources.GROWTH_WINDOW:
             return
-        while len(state.idle) > 2 * GROWTH_SAMPLES and now - state.idle[1][0] >= GROWTH_WINDOW:
+        while len(state.idle) > 2 * resources.GROWTH_SAMPLES and now - state.idle[1][0] >= resources.GROWTH_WINDOW:
             state.idle.popleft()
-        for name, floor in GROWTH_FLOOR.items():
-            first = [figures_[name] for _t, figures_ in list(state.idle)[:GROWTH_SAMPLES] if figures_[name] is not None]
-            last = [figures_[name] for _t, figures_ in list(state.idle)[-GROWTH_SAMPLES:] if figures_[name] is not None]
+        looks, ends = list(state.idle), resources.GROWTH_SAMPLES
+        for name, floor in resources.GROWTH_FLOOR.items():
+            first = [figures_[name] for _t, figures_ in looks[:ends] if figures_[name] is not None]
+            last = [figures_[name] for _t, figures_ in looks[-ends:] if figures_[name] is not None]
             if not first or not last:
                 continue
             began, now_value = min(first), min(last)
-            if now_value > began * (1 + GROWTH_SHARE) and now_value - began >= floor:
+            if now_value > began * (1 + resources.GROWTH_SHARE) and now_value - began >= floor:
                 self._write("growth", limit=name, value=now_value, baseline=began,
                             said="The server's %s rose from %d to %d over %d h with no work under way." % (
-                                name.replace("_", " "), began, now_value, GROWTH_WINDOW // 3600))
+                                name.replace("_", " "), began, now_value, resources.GROWTH_WINDOW // 3600))
 
     def _new_events(self):
         """The Tcpip port events since the bookmark, oldest first; none when the look failed (the next looks again)."""
-        looked = resources.tcpip_events(self._bookmark)
+        looked = resources.tcpip_events(self._state.bookmark)
         if "failed" in looked:
             return []
         events = looked["events"]
-        if self._bookmark is None:   # no bookmark yet (none at the start, or its look failed): only what came after it
+        if self._state.bookmark is None:   # none yet (none at the start, or its look failed): only what came after it
             began = datetime.datetime.fromtimestamp(self._began).astimezone()
             events = [event for event in events if datetime.datetime.fromisoformat(event["at"]) >= began]
-        self._bookmark = looked["bookmark"]
+        self._state.bookmark = looked["bookmark"]
         return list(reversed(events))
 
     def _exhaustion(self, events, snapshot, related):
@@ -548,7 +548,12 @@ def _figure(value):
 class _State:
     """What one watch has seen since it started: the judgments' memory."""
 
-    def __init__(self, now):
+    def __init__(self, now, stop=None):
+        self.stop = stop             # the run's (Watch.stop sets it)
+        self.children = {}           # {pid: started_here() entry} of the children seen running
+        self.work_before = collections.Counter()   # the work under way at the last look, [(kind, subject)] counted
+        self.holder = None           # the card's holder at the last look, when it lives
+        self.bookmark = None         # the System log's, of the Tcpip events said
         self.sampled = now - EVENT_SAMPLE_GAP
         self.late = 0
         self.suspects = set()        # TagPup pids on the card with no work under way, at the last look

@@ -189,6 +189,48 @@ class WhatItJudges(unittest.TestCase):
         wait_until(lambda: len(records(resource_records.SAMPLE)) >= 3, what="looks after the turn")
         self.assertEqual([], card_warned(), "a process whose work is under way keeps its context on the card: expected")
 
+    def test_the_cheap_looks_run_no_tool_while_a_process_holds_the_card(self):
+        tools, asked = [], []
+        real_run = processes.run
+
+        def run(args, **kwargs):
+            tools.append(os.path.basename(str(args[0])).lower())
+            return real_run(args, **kwargs)
+
+        def card_holder():
+            asked.append(1)
+            return {"pid": os.getpid()}   # this server, its models kept: it holds the turn
+        with mock.patch.object(processes, "run", side_effect=run):
+            watch = resource_watch.Watch(resource_records.Writer(resources.DEV, "8090"), ports=[], work=list,
+                                         card_use=stand_in_card(), card_holder=card_holder, card_turns=gpu.listen,
+                                         tick_seconds=0.02, sample_seconds=60)
+            self.addCleanup(watch.stop, 5)
+            watch.start()
+            wait_until(lambda: records(resource_records.START), what="the start")
+            before, ticks = list(tools), len(asked)
+            wait_until(lambda: len(asked) >= ticks + 10, what="ten ticks, no look between them")
+        self.assertEqual(before, tools, "a tick every 5 s asks the process itself whether the holder lives")
+
+    def test_a_resume_while_a_stopped_look_still_runs_keeps_that_look_out_of_the_new_run(self):
+        held, calls = threading.Event(), []
+
+        def card_use():
+            calls.append(1)
+            if len(calls) == 1:   # the first run's start look: a tool past its deadline
+                held.wait(10)
+            return stand_in_card()()
+        watch = self.watch(card_use, sample_seconds=60)
+        watch.start()
+        wait_until(lambda: calls, what="the first look under way")
+        old = watch._thread
+        self.assertFalse(watch.stop(timeout=0.2), "the look still runs")
+        watch.start()   # the drain gave the server back
+        wait_until(lambda: records(resource_records.START), what="the new run's start")
+        held.set()
+        old.join(10)
+        self.assertEqual([resource_records.END, resource_records.START], [record["kind"] for record in records()],
+                         "the stopped run's look wrote nothing after its end, nor into the new run")
+
     def test_a_port_exhaustion_event_says_tagpups_share_of_the_systems_sockets(self):
         now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         answers = iter([{"events": [], "bookmark": 7},
@@ -261,11 +303,9 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.watch = resource_watch.Watch(resource_records.Writer(resources.PROD, "8090"), ports=[], work=list,
                                           card_use=stand_in_card(), card_holder=lambda: None, card_turns=gpu.listen)
         self.watch._state = resource_watch._State(0)
-        self.watch._work_before = collections.Counter()
-        self.watch._children = {}
 
     def look(self, minute, handles, card=None, work=(), on_card=(), tree=(), related=()):
-        self.watch._work_before = collections.Counter(work)
+        self.watch._state.work_before = collections.Counter(work)
         if work:   # as the tick keeps it
             self.watch._state.last_work = sorted({kind for kind, _subject in work})
         self.watch._write(resource_records.SAMPLE, handles=handles)
@@ -286,8 +326,8 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         grown = records(resource_records.GROWTH)
         self.assertEqual({"handles"}, {record["limit"] for record in grown}, "the other figures flat")
         self.assertGreater(len(grown), 1, "a state is written at every look that shows it")
-        self.assertEqual([resource_records.SAMPLE, resource_records.GROWTH], [record["kind"] for record in records()[-2:]],
-                         "after the look that shows it")
+        self.assertEqual([resource_records.SAMPLE, resource_records.GROWTH],
+                         [record["kind"] for record in records()[-2:]], "after the look that shows it")
         self.assertGreater(grown[-1]["value"], grown[-1]["baseline"] * 1.5)
 
     def test_the_card_over_its_baseline_ten_minutes_and_memory_kept_with_no_work_are_written_at_each_look(self):
@@ -305,7 +345,7 @@ class WhatHoursOfLooksShow(unittest.TestCase):
 
     def test_a_child_left_on_the_card_after_its_run_is_written_and_a_cli_index_baking_is_not(self):
         child, cli, stray = 7001, 7002, 7003
-        self.watch._children = {child: {"pid": child, "what": "indexer", "started": 11}}
+        self.watch._state.children = {child: {"pid": child, "what": "indexer", "started": 11}}
         self.watch._runners = lambda: {cli: 22}   # the CLI's index owns its run's row through its bake
         starts = {child: 11, cli: 22, stray: 33}
         with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid, 1)):
