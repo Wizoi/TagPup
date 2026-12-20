@@ -9,22 +9,13 @@
  * server, a waiting one with how many are ahead. A page's own request still awaits its reply and hands the result sentence to `showEnded`;
  * a batch that leaves the list with no such sentence (another tab's, a reload's) ends in one the strip makes from the last row it saw.
  * When the server cannot be asked the strip says it cannot tell: it never claims a write finished because the list was not read.
- *
- * The same reply counts this PC's resource warnings (`resource_warnings`, tagpup.services.resource_health): while there are any, the
- * strip carries one line, "TagPup needs you: N resource warnings", and Status, where Needs you says each. So a warning reaches a
- * library page left open, the strip also asks once every RESOURCES_MS while the page is in view (poll.js), when no write keeps it asking;
- * not at the remote door (me.js names who is signed in there), which refuses the list: the batches and the warnings are this PC's alone.
  */
 import { api, libraryIn } from './api.js';
 import { cancelByTicket } from './batch-cancel.js';
 import { buildElement, replaceContent } from './dom.js';
-import { whoIsSignedIn } from './me.js';
-import { poller } from './poll.js';
 import { goByTheRail } from './rail.js';
 
 export const POLL_MS = 1500;
-/** How often the strip asks for the resource warnings when nothing else has it asking. */
-export const RESOURCES_MS = 60000;
 /** Errors listed with their file's name; the rest are counted. The server names 50 as well. */
 export const MOST_ERRORS_SHOWN = 50;
 /** The operation name of a clip's conversion (tagpup.store.file_journal.CONVERT). */
@@ -98,25 +89,11 @@ const sameBatchLibrary = (a, b) => String(a).toLowerCase() === String(b).toLower
 /**
  * The strip's one state. `seen` is the rows listed at the last poll by batchKey; `ended` the one sentence a write ends in
  * ({ text, problem, errors, errorCount, byPage }); `note` what a Cancel answered; `unknown` that the list could not be read;
- * `writes` how many write requests of the page are out; `mine` the library the rows are of; `warnings` the resource warnings
- * the last answer counted (null: the records could not be read; undefined: not told, as on a page away from this PC).
+ * `writes` how many write requests of the page are out; `mine` the library the rows are of.
  */
 const batchStrip = {
     section: null, live: null, options: {}, seen: new Map(), rows: [], ended: null, note: '', unknown: false, timer: null, writes: 0, mine: '',
-    warnings: undefined,
 };
-
-/** "TagPup needs you: 2 resource warnings", or that the records could not be read; null when there is nothing to say. */
-export function warningsLine(count) {
-    if (count === undefined || count === 0) return null;
-    const text = count === null ? 'TagPup needs you: its resource records could not be read'
-        : `TagPup needs you: ${count.toLocaleString()} resource ${count === 1 ? 'warning' : 'warnings'}`;
-    const button = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Status', attrs: { type: 'button' } });
-    button.addEventListener('click', () => goByTheRail('status'));
-    return buildElement('div', { className: 'batch-strip-row batch-strip-problem batch-strip-warnings' }, [
-        buildElement('span', { className: 'batch-strip-sentence', text }), button,
-    ]);
-}
 
 const stripLibrary = () => (batchStrip.options.library ? batchStrip.options.library() : libraryIn(location.pathname));
 
@@ -180,8 +157,7 @@ function drawBatches() {
     replaceContent(state.section, ...state.rows.map(batchRow),
         state.note ? buildElement('div', { text: state.note }) : null,
         state.unknown && (state.writes || state.seen.size) ? buildElement('div', { className: 'batch-strip-problem', text: CANNOT_TELL }) : null,
-        state.ended ? endedBlock(state.ended) : null,
-        warningsLine(state.warnings));
+        state.ended ? endedBlock(state.ended) : null);
     state.section.hidden = !state.section.childNodes.length;
 }
 
@@ -201,10 +177,8 @@ async function pollBatches() {
     if (!sameBatchLibrary(asked, state.mine)) Object.assign(state, { mine: asked, seen: new Map(), rows: [], ended: null, note: '' });
     let listed;
     try {
-        const answer = await api.site.json('/api/activity/batches');
-        listed = answer.batches;      // a 403 or 404 answers {error}: no list
+        listed = (await api.site.json('/api/activity/batches')).batches;      // a 403 or 404 answers {error}: no list
         if (!Array.isArray(listed)) throw new Error('no list');
-        state.warnings = answer.resource_warnings;
     } catch {
         state.unknown = true;      // nothing is claimed: the batches seen stay as they were
         drawBatches();
@@ -263,7 +237,5 @@ export function wireBatchStrip(options = {}) {
         if (state.writes && !was && !state.timer) state.timer = setTimeout(pollBatches, POLL_MS);
         if (!state.writes && was && state.seen.size) pollBatches();       // it may have ended: ask now rather than in a moment
     });
-    // The first ask, then one a minute while the page is in view; a write's own polls count the warnings meanwhile. At the remote
-    // door the minute's ask is never answered (403), so it is not made: the first ask and a write's polls are, as before it.
-    poller('batch-strip', () => (state.timer || whoIsSignedIn() ? null : pollBatches()), RESOURCES_MS).start();
+    return pollBatches();
 }

@@ -35,6 +35,12 @@ export const state = {
     //: { key, text } or null.
     dismissing: {},
     dismissFailed: null,
+    //: What Resources last read (/api/activity/resources) or null; the layer it shows ('all', 'dev', 'test' or
+    //: 'prod'); and what it last drew (the layer and the reply less its `now`, as JSON): drawn again only when either
+    //: changes, so a mark's title under the pointer stays through a poll that brought nothing new.
+    resources: null,
+    resourcesLayer: 'all',
+    resourcesDrawn: '',
     logs: {
         files: [],
         //: The web server's own log, as the server names it: the one shown first.

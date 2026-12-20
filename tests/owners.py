@@ -655,9 +655,11 @@ SCENARIOS = {
             "repo-run server: the sweep records the loop a shell and the server other, kept as the registry's; a "
             "parent id since reused is no parent, a worktree list that fails is said, a process table unread is "
             "never an empty list; the watcher samples the server and leaves nothing running."),
-    "I55": ("apps", "A resource warning reaches the owner without the Resources tab: working in a library page when a "
-            "test run leaks, the batch strip says \"TagPup needs you: N resource warnings\" within a minute, with no "
-            "write and without Status opened, and goes when none is left; Status's Needs you says each, one warning for "
+    "I55": ("apps", "The owner reads TagPup's use of this PC on the Status page, the one place it shows: after the "
+            "phone says \"no longer connected\", Resources graphs a week of every layer's records -- the server's "
+            "down-sampled on the server, a peak kept, a failed look a gap, a hand-over's two servers two lines -- with "
+            "the Tcpip mark beside TagPup's flat socket line, the limits in force and the file that changes them; "
+            "Needs you says each warning, one for "
             "each kind, layer and subject, a kill repeating every minute one with its count rising; Dismiss, clicked "
             "twice or in two tabs, is one dismissal and stays gone across a reload until it happens again; near a "
             "ceiling resolves when the newest look no longer shows it; a record cut short is passed over and records "
@@ -844,7 +846,8 @@ _SCENARIO_FILES = {
     "I53": "test_what_a_tree_uses_is_looked_at test_a_dead_sessions_orphans_are_swept",
     "I54": "test_resource_records_are_kept_and_read_back",
     "I55": ("test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
-            "resource-warnings"),
+            "resource-warnings test_a_week_of_resource_records_on_the_status_page resources-tab "
+            "test_the_resources_tab_in_a_browser"),
     "I56": "test_the_server_watches_its_own_tree",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
@@ -1184,6 +1187,7 @@ _SIZES = {
         "test_a_test_run_writes_down_what_it_used "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
+        "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "

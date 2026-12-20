@@ -13,14 +13,16 @@ raw, downloaded) show background work. What it asks:
   Suggest runs, and whether the server takes work or waits to move onto a new version,
   serialised as the page reads it. Cheap: memory, and small reads of each library's `job_runs`. Each library also lists its batches of photo files, running or
   waiting (tagpup.services.batches), with the counts of their files.
-- GET /api/activity/batches: those batches alone, of every library, and how many resource warnings there are
-  (resource_health.warnings), the batch strip's one line; POST /api/activity/batches/cancel stops one of this
-  process's at its chunk, or never starts it.
+- GET /api/activity/batches: those batches alone, of every library; POST /api/activity/batches/cancel stops one of
+  this process's at its chunk, or never starts it.
 - GET /api/activity/jobs: each recurring job, why it is scheduled, and for each library
   its last runs, what each changed as counts and why a failed one failed, and when it is
   due; and Needs you (activity.needs_you): each job whose failures ask the owner to act, with
   what happened and the next step, and this PC's resource warnings; POST /api/activity/jobs/run runs one now, on
   the recurring jobs' runner; POST /api/activity/resources/dismiss dismisses a resource warning.
+- GET /api/activity/resources?days=7: this PC's resource records as the Resources section draws them
+  (resource_health.graphs): every layer's samples as series down-sampled on the server, the events whole with their
+  dismissed state, and the ceilings in force with the path of this PC's ceilings file.
 - POST /api/activity/models/unload: Unload models now (the server's section); /server says
   what is loaded.
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
@@ -182,11 +184,8 @@ def now():
 
 @routes.get("/api/activity/batches")
 def batches_now():
-    """The batches of photo files running or waiting in every library, whichever process runs them; and how many
-    resource warnings there are (None when the records could not be read), the strip's one line."""
-    told = resource_health.warnings()
-    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)],
-                    "resource_warnings": None if told["failed"] else len(told["warnings"])})
+    """The batches of photo files running or waiting in every library, whichever process runs them."""
+    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)]})
 
 
 @routes.post("/api/activity/batches/cancel")
@@ -229,6 +228,13 @@ def jobs():
             listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": str(e)})
     return jsonify({"runs_jobs": runner is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
                     "needs_you": needs_you})
+
+
+@routes.get("/api/activity/resources")
+def resources_over_time():
+    """This PC's resource records of the last `days` days (default and most: as long as they are kept), as the
+    Resources section draws them: resource_health.graphs. Records that cannot be read are its `failed`, never none."""
+    return jsonify(resource_health.graphs(_int_arg("days", resource_health.DAYS, resource_health.DAYS)))
 
 
 @routes.post("/api/activity/resources/dismiss")
