@@ -126,15 +126,8 @@ class Writer:
         """This PC's changes to the ceilings, read now from resources.CEILINGS_FILE in this writer's folder (a change
         holds from the next check, no restart): resources.overrides' {(limit, layer): value}, for resources.over. An
         entry that cannot be taken is ignored, its default holding, and said in one `ceilings` record -- again only
-        when what is ignored changes; a file that cannot be read is all ignored, the same way."""
-        try:
-            with open(os.path.join(self.where, resources.CEILINGS_FILE), encoding="utf-8") as handle:
-                changed, ignored = resources.overrides(json.load(handle))
-        except FileNotFoundError:
-            changed, ignored = {}, []
-        except (OSError, ValueError) as e:   # held open by an editor, not text, not JSON; its path not said
-            changed, ignored = {}, ["%s could not be read (%s): the defaults hold." % (
-                resources.CEILINGS_FILE, getattr(e, "strerror", None) or e)]
+        when what is ignored changes; a file that cannot be read is all ignored, the same way (ceilings_read)."""
+        changed, ignored = ceilings_read(self.where)
         if ignored and ignored != self._ignored:
             self.write(CEILINGS, said=" ".join(ignored))
         self._ignored = ignored
@@ -147,6 +140,20 @@ class Writer:
             prune(self.where)
             self._day = path
         return path
+
+
+def ceilings_read(where=None):
+    """This PC's ceilings file in `where` (the records' folder), read now and written nothing: resources.overrides'
+    ({(limit, layer): value}, [a sentence for each entry ignored]). No file is no change; a file that cannot be read
+    (held open by an editor, not text, not JSON) is all ignored, said in one sentence, and the defaults hold."""
+    try:
+        with open(os.path.join(where or folder(), resources.CEILINGS_FILE), encoding="utf-8") as handle:
+            return resources.overrides(json.load(handle))
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, ValueError) as e:   # its path not said
+        return {}, ["%s could not be read (%s): the defaults hold." % (resources.CEILINGS_FILE,
+                                                                        getattr(e, "strerror", None) or e)]
 
 
 def _append(path, record):

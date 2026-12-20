@@ -844,7 +844,7 @@ _SCENARIO_FILES = {
     "I53": "test_what_a_tree_uses_is_looked_at test_a_dead_sessions_orphans_are_swept",
     "I54": "test_resource_records_are_kept_and_read_back",
     "I55": ("test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
-            "resource-warnings"),
+            "resource-warnings test_a_week_of_resource_records_on_the_status_page"),
     "I56": "test_the_server_watches_its_own_tree",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
@@ -1184,6 +1184,7 @@ _SIZES = {
         "test_a_test_run_writes_down_what_it_used "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
+        "test_a_week_of_resource_records_on_the_status_page "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "

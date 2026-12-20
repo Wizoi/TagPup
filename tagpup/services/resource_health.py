@@ -21,14 +21,22 @@ those kinds are the tree's own children and turns, kept for the graphs).
   record's own time can be past KEEP_DAYS while it is read), and goes with the last of them.
 - **A record that is not whole** (cut short, or with no time, layer or source it can be read by) is passed over; a
   folder that cannot be read is said (`failed`), never read as "no warnings".
+- **The graphs** (graphs(): the Status page's Resources section, GET /api/activity/resources): each writer's samples of
+  the last days as series, one a layer, source and process (a hand-over's two servers on one port are two), at most
+  POINTS points each -- a week of the server's 60 s samples is about 10,000, taken in runs, a point the most of its run
+  so a peak is never smoothed away, a look that failed a gap and never a zero; the events that warn, whole, each
+  saying whether its warning is dismissed; and the ceilings in force (tagpup.core.resources.in_force) with the path of
+  this PC's ceilings file and what of it was ignored.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
   (2026-12-20); the batch strip asks every 1.5 s while a write runs. The answer is kept by the folder's names, sizes
   and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
 """
 import datetime
 import json
+import math
 import os
 import threading
+import time
 
 from tagpup import launcher
 from tagpup import resource_records as records
@@ -88,6 +96,18 @@ LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources
 MEANS = ("TagPup's own use of this PC -- its sockets, processes, handles or the graphics card -- went past what is "
          "healthy, or Windows ran out of ports.")
 
+#: The most days the graphs reach back: as long as the records are kept.
+DAYS = records.KEEP_DAYS
+
+#: The most points a series of the graphs holds: more samples are taken in runs of as many as it takes, each point the
+#: most of its run.
+POINTS = 2000
+
+#: What a point holds after its time (seconds since the epoch), each a sample's figure or None when it was not looked
+#: at: TCP held in every state but TIME_WAIT, TIME_WAIT on the tree's ports, UDP endpoints, ports listened on, children,
+#: handles in its busiest process, and the card's memory in use (the whole card's, MiB).
+FIGURES = ("tcp", "time_wait", "udp", "listening", "children", "handles", "card_mb")
+
 #: Dismissals are read and written whole, one at a time in this process.
 _turn = threading.Lock()
 
@@ -113,6 +133,89 @@ def warnings(where=None):
               "cut": read["cut"]}
     _kept[where] = (held, answer)
     return answer
+
+
+def graphs(days=DAYS, where=None):
+    """The records of the last `days` days (at most DAYS) as the Resources section draws them: {"series": [{"layer",
+    "source", "pid", "what", "first", "last", "samples", "every", "points": [[t, *FIGURES]]}], "marks": [{"t", "at",
+    "layer", "source", "kind", "subject", "said", "key", "dismissed"}], "figures": FIGURES, "ceilings": {"file", "ignored",
+    "limits": [{"limit", "acts", "layers": {layer: {"ceiling", "from"}}}]}, "folder", "days", "now", "cut", "failed"}.
+    A series is one writer's samples by its layer, source and process, oldest first, `every` samples a point (1 when it
+    holds no more than POINTS); a mark is a record of an event that warns (WARNED's events: a kill, a leak, a Tcpip
+    exhaustion, an unexpected port or child), `dismissed` when Needs you's Dismiss covers it. `t` is seconds since the
+    epoch, `at` the time as TagPup records one. A folder that cannot be read is `failed`, never no records."""
+    where = where or records.folder()
+    days = max(1, min(int(days), DAYS))
+    now = time.time()
+    changed, ignored = records.ceilings_read(where)
+    answer = {"series": [], "marks": [], "figures": FIGURES, "ceilings": _ceilings(where, changed, ignored),
+              "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
+    try:
+        read = records.read(where, days, records.READ_AT_MOST)
+        dismissed = _dismissed(where)
+    except (OSError, ValueError, KeyError) as e:
+        answer["failed"] = "TagPup could not read its resource records: %s" % e
+        return answer
+    oldest = now - days * 86400
+    samples = {}
+    for record in reversed(read["records"]):   # oldest first
+        when = _time(record)
+        if when is None or not _whole(record) or when.timestamp() < oldest:
+            continue
+        if record["kind"] == records.SAMPLE:
+            tree = record.get("tree") if isinstance(record.get("tree"), dict) else {}
+            pid = tree.get("pid") if isinstance(tree.get("pid"), int) else None
+            samples.setdefault((record["layer"], record["source"], pid), (tree.get("what"), []))[1].append(
+                [round(when.timestamp())] + _figures(record))
+        elif _warns(record) and WARNED[record["kind"]][0] == EVENT and record["kind"] != records.CEILINGS:
+            key = _key(record)
+            answer["marks"].append({"t": round(when.timestamp()), "at": _said(when), "layer": record["layer"],
+                                    "source": record["source"], "kind": record["kind"], "subject": _subject(record),
+                                    "said": record.get("said"), "key": key,
+                                    "dismissed": key in dismissed and when <= dismissed[key]})
+    for (layer, source, pid), (what, points) in samples.items():
+        points.sort(key=lambda point: point[0])
+        every = max(1, math.ceil(len(points) / POINTS))
+        answer["series"].append({"layer": layer, "source": source, "pid": pid, "what": what,
+                                 "first": points[0][0], "last": points[-1][0], "samples": len(points), "every": every,
+                                 "points": [_most(points[at:at + every]) for at in range(0, len(points), every)]})
+    answer["series"].sort(key=lambda each: (each["layer"], each["first"]))
+    answer["marks"].sort(key=lambda each: each["t"])
+    answer["cut"] = read["cut"]
+    return answer
+
+
+def _figures(sample):
+    """FIGURES of a sample record: a figure it does not hold as a number (a look that failed) None."""
+    def number(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    tcp = sample.get("tcp")
+    held = sum(number(n) or 0 for n in tcp.values()) if isinstance(tcp, dict) else None
+    listening = sample.get("listening")
+    card = sample.get("gpu") if isinstance(sample.get("gpu"), dict) else {}
+    return [held, number(sample.get("time_wait")), number(sample.get("udp")),
+            len(listening) if isinstance(listening, list) else None, number(sample.get("children")),
+            number(sample.get("handles")), number(card.get("used_mb"))]
+
+
+def _most(run):
+    """One point for a run of samples: the first's time, and each figure the most of the run (None when none had it)."""
+    point = [run[0][0]]
+    for at in range(1, len(FIGURES) + 1):
+        values = [each[at] for each in run if each[at] is not None]
+        point.append(max(values) if values else None)
+    return point
+
+
+def _ceilings(where, changed, ignored):
+    """The limits in force in every layer, each its value and whether it is the default or this PC's file's."""
+    limits = {}
+    for layer in resources.LAYERS:
+        for ceiling in resources.in_force(layer, changed):
+            entry = limits.setdefault(ceiling["limit"], {"limit": ceiling["limit"], "acts": ceiling["acts"],
+                                                         "layers": {}})
+            entry["layers"][layer] = {"ceiling": ceiling["ceiling"], "from": ceiling["from"]}
+    return {"file": os.path.join(where, resources.CEILINGS_FILE), "ignored": ignored, "limits": list(limits.values())}
 
 
 def _held(where):
