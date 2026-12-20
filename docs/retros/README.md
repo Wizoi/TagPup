@@ -22,3 +22,4 @@ One file per retro, named `<date>-<scope>.md`, newest last. The process and the 
 | 2026-12-09 | [The Workbench redesign and On This Day](2026-12-09-workbench-and-on-this-day.md) | phase end; 60% of worker runs past the commit point, cut 5 in 14 merges, git stash run twice |
 | 2026-12-10 | [The lows closed, and feature work's cost](2026-12-10-lows-and-feature-efficiency.md) | every finding closed; owner question on feature efficiency and local models |
 | 2026-12-18 | [The doors, sharing, albums, Faces and event gathering](2026-12-18-doors-sharing-gathering.md) | phase end; 20 of 98 merges over budget, 3 features taken back, the owner's app question |
+| 2026-12-19 | [The gather redesign and the two owner sweeps](2026-12-19-gather-redesign-and-sweeps.md) | owner-hit defects: 12 wrong rows found walking the installed page after review |
