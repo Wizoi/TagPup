@@ -233,7 +233,7 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
         near = {r["tree"]["pid"]: r for r in written(resource_records.NEAR) if r["past"]}
         self.assertIn("TagPup never stops the server itself", near[os.getpid()]["said"])
         self.assertIn("a server the launcher started", near[other_server.pid]["said"])
-        time.sleep(1)
+        time.sleep(1)   # wait: three more looks, for a second kill that must not come: an absence has no event
         self.assertEqual([ffmpeg.pid], [r["tree"]["pid"] for r in written(resource_records.KILL)], "one kill only")
         self.assertIsNone(other_server.poll(), "another server is never ended")
 
@@ -271,7 +271,7 @@ class ADeadSessionsLoopAndALaunchedServerAreSwept(unittest.TestCase):
         """Kept by nothing -- not even the registry -- the server, a python, is recorded and left running; the shell
         loop past its lowered hour is ended with its tree and a `kill` naming the limit."""
         owner_lowers({"seconds": {"dev": 1}})
-        time.sleep(1.5)
+        time.sleep(1.5)   # wait: the loop ages past the lowered one-second hour; its age is the clock's
         found = resource_watch.sweep(self.checkout, {}, resource_records.Writer(resources.DEV, "sweep"))
         self.assertIn(self.started["shell"], found["ended"], found)
         self.assertNotIn(self.started["server"], found["ended"])
