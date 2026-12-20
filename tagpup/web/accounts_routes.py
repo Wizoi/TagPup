@@ -1,7 +1,8 @@
 """The accounts, for the workbench's Users view (web/workbench/users.js; docs/plans/logins-roles-and-public-access.md,
 "Accounts and sign-in" and the Users page's row of "Where each piece is wired").
 
-The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS), this PC's at the local one.
+The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS; capped at the public
+door), this PC's at the local one.
 Every write goes through tagpup.services.accounts, the only writer of the accounts file, told who asked (`by`: the
 admin's person id, None for this PC) and from where (the address the proxy on this PC reports); what it refuses is
 answered with its sentence. A file that cannot be read is 503 with its sentence, never answered as if nobody had an
@@ -12,8 +13,10 @@ nobody has an account (services.accounts.make_first_admin refuses after).
 An invite's link is `https://<remote host>/welcome#<token>`: the token in the fragment, so no server log or Referer
 holds it; the host is the first of TAGPUP_REMOTE_HOSTS. With none named, the link is its path and the reply says so.
 
-"Continue with Google" is set here on this PC alone (security.THIS_PC_ONLY): the client id and secret the owner pasted,
-kept by tagpup.web.identity.oidc in a file of their own beside the accounts file, the secret never answered back. The
+"Continue with Google" is set here, from this PC or by the admin signed in at the private door (DECISIONS
+2026-12-20): the client id and secret the owner pasted, kept by tagpup.web.identity.oidc in a file of their own beside
+the accounts file, the secret never answered back. Which Google sign-ins are taken is a way in, so at the remote door
+it is set or removed only in the RECENT_SIGN_IN after a sign-in (accounts.signed_in_lately), as an email is. The
 admin sets the email a person's Google account is matched by (`/api/accounts/email`), at either door.
 """
 import logging
@@ -37,6 +40,10 @@ EVENTS_SHOWN = 200
 NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only the link's path: put the address family "
                   "reach TagPup by in front of it.")
 NAME_A_PERSON = "Say which person: {\"person_id\": number}."
+#: Why the admin's session opened more than accounts.RECENT_SIGN_IN ago does not set or remove the Google client at the
+#: remote door: it decides which Google sign-ins are taken, a way in, as an email is (accounts.SIGN_IN_TO_SET_AN_EMAIL).
+SIGN_IN_TO_SET_GOOGLE = ("To set sign-in with Google, sign out and sign in again first: it is set only in the 10 "
+                         "minutes after a sign-in.")
 
 
 def _body():
@@ -97,9 +104,8 @@ def people():
     for person in found:
         person["grants"] = [{"library": library, "role": role, "name": names.get(library)}
                             for library, role in sorted(person["grants"].items())]
-    this_pc = security.door() == security.LOCAL_DOOR
-    return jsonify({"success": True, "people": found, "libraries": offered, "you": _by(), "this_pc": this_pc,
-                    "first_admin": not found and this_pc})
+    return jsonify({"success": True, "people": found, "libraries": offered, "you": _by(),
+                    "first_admin": not found and security.door() == security.LOCAL_DOOR})
 
 
 @routes.post("/api/accounts/first-admin")
@@ -219,6 +225,15 @@ def _providers_folder():
     return os.path.dirname(auth.accounts_file())
 
 
+def _not_lately():
+    """The 400 that refuses a provider's write by a session at the remote door opened more than RECENT_SIGN_IN ago, or
+    None: this PC is not asked, as for an email."""
+    asker = auth.person()
+    if asker is not None and not accounts.signed_in_lately(asker):
+        return responses.error(400, SIGN_IN_TO_SET_GOOGLE)
+    return None
+
+
 def _providers_reply(changed=None):
     """Each provider set on this PC ({name: {"client_id", "secret_set"}}, never the secret), and the addresses to give
     the provider's client as its redirect addresses, one a remote door's name."""
@@ -235,14 +250,18 @@ def _providers_reply(changed=None):
 
 @routes.get("/api/accounts/sign-in-providers")
 def sign_in_providers():
-    """The providers set on this PC, as _providers_reply. This PC's alone (security.THIS_PC_ONLY)."""
+    """The providers set on this PC, as _providers_reply. This PC's, and the admin's at the private door."""
     return _providers_reply()
 
 
 @routes.post("/api/accounts/sign-in-providers")
 def save_sign_in_provider():
     """{"provider": "google", "client_id", "client_secret"}: set, trimmed; a secret left empty keeps the one set. The
-    reply is _providers_reply's with `changed`, which says only whether a secret is set."""
+    reply is _providers_reply's with `changed`, which says only whether a secret is set. At the remote door, refused
+    SIGN_IN_TO_SET_GOOGLE to a session opened more than RECENT_SIGN_IN ago."""
+    refused = _not_lately()
+    if refused is not None:
+        return refused
     body = _body()
     try:
         changed, why = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
@@ -256,7 +275,11 @@ def save_sign_in_provider():
 
 @routes.post("/api/accounts/sign-in-providers/remove")
 def remove_sign_in_provider():
-    """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set."""
+    """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set.
+    Refused at the remote door as the save is."""
+    refused = _not_lately()
+    if refused is not None:
+        return refused
     try:
         changed = oidc.remove(_providers_folder(), _body().get("provider"))
     except Unavailable as e:

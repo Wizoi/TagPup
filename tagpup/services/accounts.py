@@ -656,7 +656,7 @@ def set_email(path, person_id, email, by=None, address=None, asker=None):
     provider account to forget."""
     email = _folded(email if isinstance(email, str) else "") or None
     why = (NOT_AN_EMAIL if email is not None and not _EMAIL.match(email)
-           else SIGN_IN_TO_SET_AN_EMAIL if asker is not None and not _signed_in_lately(asker) else None)
+           else SIGN_IN_TO_SET_AN_EMAIL if asker is not None and not signed_in_lately(asker) else None)
     if why:
         result = Result(attempted=1)
         result.refuse(why)
@@ -1378,8 +1378,10 @@ def _used(path, ceremony, purpose, now):
     return store.write(path, lambda conn: store.use_ceremony(conn, _token_hash(ceremony), purpose, _text(now)))
 
 
-def _signed_in_lately(person):
-    """Was the session `person` came by opened in the last RECENT_SIGN_IN?"""
+def signed_in_lately(person):
+    """Was the session `person` came by opened in the last RECENT_SIGN_IN? What makes a way in asks it of a person
+    signed in at the remote door: an email set (set_email), a passkey added, the Google client set or removed
+    (tagpup.web.accounts_routes)."""
     return person.signed_in_at is not None and _now() - person.signed_in_at < RECENT_SIGN_IN
 
 
@@ -1389,7 +1391,7 @@ def passkey_options(path, person, party):
     Details: ceremony, options."""
     if person.capped:
         return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    if not _signed_in_lately(person):
+    if not signed_in_lately(person):
         return _refused(SIGN_IN_AGAIN)
     existing = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id))]
     challenge, options = passkeys.options_to_add(party, person.id, person.login, person.display_name, existing,
@@ -1403,7 +1405,7 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
     PASSKEY_NOT_ADDED."""
     if person.capped:
         return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    if not _signed_in_lately(person):
+    if not signed_in_lately(person):
         return _refused(SIGN_IN_AGAIN)
     person_id, now = person.id, _now()
     used = _used(path, ceremony, ADD_PASSKEY, now)

@@ -908,15 +908,17 @@ class TheProviderAndItsSecret(GoogleDoor):
         with open(accounts.file_in(self.home.data), "rb") as handle:
             self.assertNotIn(SECRET.encode("ascii"), handle.read(), "the secret is not in the accounts file")
 
-    def test_the_settings_are_this_pcs_alone(self):
+    def test_the_settings_are_this_pcs_and_the_admins_at_the_private_door_and_never_say_the_secret(self):
+        """DECISIONS 2026-12-20: the admin signed in at the private door reads and sets them as this PC does (a recent
+        sign-in asked for a write: tests/test_the_remote_door.py); a save with no client ID changes nothing."""
         browser = self.app().test_client()
         browser.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "warden", "password": PASSWORD})
-        refused = (403, "Sign-in with Google is set on this PC only")
-        for route in ("/library/api/accounts/sign-in-providers", "/library/api/accounts/sign-in-providers/remove"):
-            reply = browser.post(route, base_url=REMOTE, headers=SIGNED, json={"provider": "google"})
-            self.assertEqual(refused, (reply.status_code, reply.get_json()["error"]), route)
+        reply = browser.post("/library/api/accounts/sign-in-providers", base_url=REMOTE, headers=SIGNED,
+                             json={"provider": "google"})
+        self.assertEqual(400, reply.status_code, "the save's own refusal, not the door's")
         reply = browser.get("/library/api/accounts/sign-in-providers", base_url=REMOTE)
-        self.assertEqual(refused, (reply.status_code, reply.get_json()["error"]))
+        self.assertEqual((200, CLIENT_ID), (reply.status_code, reply.get_json()["providers"]["google"]["client_id"]))
+        self.assertNotIn(SECRET, reply.get_data(as_text=True))
         self.assertEqual(CLIENT_ID, oidc.configured(os.path.dirname(self.accounts))["google"]["client_id"])
 
     def test_with_no_provider_set_there_is_no_button_and_the_start_refuses(self):

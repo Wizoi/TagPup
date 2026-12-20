@@ -31,9 +31,10 @@ raw, downloaded) show background work. What it asks:
   data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
   (tagpup.logs.read).
 
-It answers this PC alone: a request from any other address is refused 403 whatever
-address the server listens on (it listens on loopback: tagpup.web.app.bind; the refusal is
-tagpup.web.security.THIS_PC_ONLY's). What it
+It answers this PC, and the admin signed in at the private door (DECISIONS 2026-12-20): at the local door a request
+from any other address is refused 403 whatever address the server listens on (tagpup.web.security.THIS_PC_ONLY); at
+the remote door each route is the admin's (tagpup.web.auth.NEEDS, ADMIN; a route added with no row there is refused),
+and the blueprint is not registered at the public door (tagpup.web.app). What it
 shows names folders -- the watched roots, the log lines, a failed run's error -- as
 the Faces page's own dialogs do.
 """
