@@ -25,8 +25,9 @@ logger = logging.getLogger(__name__)
 PROVIDERS_FILE = "sign-in-providers.json"
 #: The services a client is kept for, and how each is named to a person.
 LABELS = {"google": "Google", "microsoft": "Microsoft"}
-#: The services whose client is a way in: Google's serves "Continue with Google" (tagpup.web.identity.oidc.ISSUERS).
-SIGNS_IN = ("google",)
+#: The services whose client is a way in, each with the issuer it is discovered at: Google's serves "Continue with
+#: Google" (tagpup.web.identity.oidc.ISSUERS is this, the one list).
+SIGNS_IN = {"google": "https://accounts.google.com"}
 
 NO_SERVICE = "Only Google and Microsoft clients are kept."
 #: Why a session at the remote door opened more than accounts.RECENT_SIGN_IN ago does not set or remove the Google

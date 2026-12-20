@@ -34,7 +34,7 @@ from tagpup.core.result import Unavailable
 from tagpup.services import https_json, oauth_clients
 
 #: The providers there are, by the name in their routes, and the issuer each is discovered at.
-ISSUERS = {"google": "https://accounts.google.com"}
+ISSUERS = oauth_clients.SIGNS_IN
 #: How each is named to a person.
 LABELS = {"google": "Google"}
 #: The issuers a provider's ID tokens may name besides its discovery document's: Google's say `accounts.google.com` or

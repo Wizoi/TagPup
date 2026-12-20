@@ -953,9 +953,6 @@ class TheAdminAtThePrivateDoor(RemoteDoor):
                          .get_json()["changed"])
         self.assertEqual(1, here.post("/api/accounts/sign-in-providers", json=google).get_json()["changed"])
 
-    def test_the_clients_that_are_a_way_in_are_the_sign_in_providers(self):
-        self.assertEqual(set(oidc.ISSUERS), set(oauth_clients.SIGNS_IN))
-
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 #: Each page file naming 'this-pc' (web/common/me.js: this PC's own door, its desktop), with the route the remote door
