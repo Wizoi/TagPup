@@ -46,6 +46,8 @@ CARD_STEPS = {
                "finished and has not exited, a model loaded outside TagPup's own (#750), or the server keeping its "
                "context after its idle release. If it is still there at the next look, end that process and "
                "report it.",
+    "server: no work": "This server's own context is on the graphics card after its idle release, with no work under "
+                       "way. Restart TagPup when nothing runs, and report it if it happens again.",
     "reserved": "This server keeps memory on the graphics card after its work ended: its idle release did not "
                 "give it back. Restart TagPup when nothing runs, and report it if it happens again.",
     "over baseline": "Another program holds the graphics card: no TagPup process is on it, and nothing of "
@@ -243,9 +245,16 @@ def _warning(key, group, stays, listed):
     step = WARNED[group["kind"]][2]
     return {"key": key, "kind": group["kind"], "layer": group["layer"], "layer_said": LAYER_SAID[group["layer"]],
             "subject": group["subject"], "stays": stays, "sentence": sentence,
-            "next_step": step if isinstance(step, str) else step[newest["why"]], "count": len(listed),
+            "next_step": step if isinstance(step, str) else step[_step_of(newest)], "count": len(listed),
             "since": _said(listed[-1][0]),
             "last": _said(listed[0][0]), "through": listed[0][0]}
+
+
+def _step_of(record):
+    """The card's next step: its why, and for "no work" whose pid it is (the server's own is not ended by the owner)."""
+    if record["why"] == "no work" and (record.get("tree") or {}).get("what") == resources.SERVER:
+        return "server: no work"
+    return record["why"]
 
 
 def _share(record):

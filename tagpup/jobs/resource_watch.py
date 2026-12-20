@@ -61,7 +61,10 @@ SWEEP_SECONDS = 15 * 60
 EVENT_SAMPLE_GAP = 5
 
 #: How the server is named in its records.
-SERVER = "server"
+SERVER = resources.SERVER
+
+#: The looks that cannot read the card a state is kept through, at most: after them it resolves.
+BLIND_LOOKS = 6
 
 #: The work the server's models kept loaded are (tagpup.runtime.resource_watch): its own, within its idle release,
 #: never a child's.
@@ -211,7 +214,7 @@ class Watch:
         if kind != "end" and stop is not None and stop.is_set():   # its run stopped: a look left behind writes nothing
             return
         if fields.get("kept"):   # a state this look could not judge, the last look's judgment written again
-            fields["said"] += " This look could not read the card or the tree: the state before it is kept."
+            fields["said"] += " This look could not read the card: the state before it is kept."
         fields["watcher"] = {"samples": self._counts["samples"], "records": self._counts["records"],
                              "looks": self._counts["looks"], "late": self._counts["late"],
                              "failed": self._counts["failed"], "queued": self._heard.qsize(),
@@ -446,11 +449,17 @@ class Watch:
 
         def shows(why, pid, **fields):
             said_now[(why, pid)] = fields
+            state.blind.pop((why, pid), None)
             self._write("gpu", unexpected=True, why=why, **fields)
 
-        def kept(why):   # this look could not judge it: the last look's judgment holds
+        def kept(why):   # this look could not judge it: the last look's judgment holds, while what it did read allows
             for (why_, pid), fields in state.card_said.items():
-                if why_ == why:
+                if why_ != why:
+                    continue
+                if why == "no work" and (holds or holder is not None or under_way(pid)
+                                         or processes.started(pid) != (fields.get("tree") or {}).get("started")):
+                    continue   # work holds the turn, or the pid ended or is another process's now: it is not on the card
+                if self._blind((why_, pid)):
                     said_now[(why_, pid)] = fields
                     self._write("gpu", unexpected=True, why=why_, kept=True, **fields)
 
@@ -499,6 +508,15 @@ class Watch:
         finally:
             state.card_said = said_now
 
+    def _blind(self, key):
+        """Whether a state may be kept through one more look that could not judge it: at most BLIND_LOOKS in a row."""
+        blind = self._state.blind
+        blind[key] = blind.get(key, 0) + 1
+        if blind[key] > BLIND_LOOKS:
+            del blind[key]
+            return False
+        return True
+
     def _growth_judged(self, snapshot, card, now):
         """A figure of the tree rising over resources.GROWTH_WINDOW of no work under way -- the window begun again
         whenever work runs or the card's turn is held -- by more than resources.GROWTH_SHARE and its floor. Written at
@@ -523,12 +541,13 @@ class Watch:
                 first = [figures_[name] for _t, figures_ in looks[:ends] if figures_[name] is not None]
                 last = [figures_[name] for _t, figures_ in looks[-ends:] if figures_[name] is not None]
                 if not first or not last:
-                    if name in state.growth_said:   # not judged this look: the last look's judgment holds
+                    if name in state.growth_said and self._blind(name):   # the last look's holds
                         said_now[name] = state.growth_said[name]
                         self._write("growth", kept=True, **said_now[name])
                     continue
                 began, now_value = min(first), min(last)
                 if now_value > began * (1 + resources.GROWTH_SHARE) and now_value - began >= floor:
+                    state.blind.pop(name, None)
                     said_now[name] = {"limit": name, "value": now_value, "baseline": began,
                                       "said": "The server's %s rose from %d to %d over %d h with no work under way." % (
                                           name.replace("_", " "), began, now_value, resources.GROWTH_WINDOW // 3600)}
@@ -593,6 +612,7 @@ class _State:
         self.baseline, self.over_since = None, None
         self.card_said = {}          # {(why, pid): fields} of the card's states the last look showed
         self.growth_said = {}        # {figure: fields} of the growth the last look showed
+        self.blind = {}              # {state: n} the looks in a row that could not judge it and kept it
         self.idle = collections.deque()
         self.unexpected = set()      # the children said not started through processes
         self.candidates = {}         # {pid: start} of the children not started through processes, at the last look

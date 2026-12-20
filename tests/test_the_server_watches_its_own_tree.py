@@ -420,6 +420,61 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         self.look(450, 800 + 450 * 2, work=[("index", "a library")], on_card=[os.getpid()])
         self.assertEqual({}, told(), "work under way: the states resolved")
 
+    BLIND = {"used_mb": None, "total_mb": None, "on_card": None, "reserved_mb": None, "holds_turn": False,
+             "said": "nvidia-smi could not be started (The system cannot find the file specified)."}
+
+    def shown_no_work(self, child, starts):
+        """An index child left on the card after its run, shown for two looks."""
+        self.watch._state.children = {child: {"pid": child, "what": "indexer", "started": 11}}
+        self.watch._runners = lambda: {}
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid, 1)):
+            for minute in (0, 1, 2, 3):
+                self.look(minute, 800, on_card=[child], tree=[child])
+        self.assertEqual({("gpu", "indexer: no work")}, set(told()))
+
+    def test_a_state_is_not_kept_through_blind_looks_once_what_they_did_read_contradicts_it(self):
+        """The child shown with no work exits; nvidia-smi fails; an index then runs holding the turn: resolved."""
+        child, starts = 7001, {7001: 11}
+        self.shown_no_work(child, starts)
+        starts.pop(child)   # it exited
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid)):
+            self.look(4, 800, card=self.BLIND)
+            self.assertEqual({}, told(), "the pid is gone: not on the card")
+
+    def test_a_kept_state_resolves_at_a_blind_look_where_an_index_holds_the_turn(self):
+        child, starts = 7001, {7001: 11}
+        self.shown_no_work(child, starts)
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid)):
+            self.look(4, 800, card=self.BLIND)
+            self.assertEqual({("gpu", "indexer: no work")}, set(told()), "the same process, nothing contradicts")
+            self.look(5, 800, card=dict(self.BLIND, holds_turn=True), work=[("index", "a library")])
+            self.assertEqual({}, told(), "an index holds the turn: it is not idle")
+
+    def test_a_kept_state_whose_pid_is_another_process_now_or_whose_blind_looks_ran_out_resolves(self):
+        child, starts = 7001, {7001: 11}
+        self.shown_no_work(child, starts)
+        starts[child] = 99   # the pid was reused
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid)):
+            self.look(4, 800, card=self.BLIND)
+            self.assertEqual({}, told(), "a start that is not the one shown")
+        starts[child] = 11
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid)):
+            self.look(5, 800, on_card=[child], tree=[child])
+            self.look(6, 800, on_card=[child], tree=[child])
+            self.assertEqual({("gpu", "indexer: no work")}, set(told()), "shown again by a look that could read")
+            for minute in range(7, 7 + resource_watch.BLIND_LOOKS):
+                self.look(minute, 800, card=self.BLIND)
+            self.assertEqual({("gpu", "indexer: no work")}, set(told()), "kept through the bounded blind looks")
+            self.look(30, 800, card=self.BLIND)
+            self.assertEqual({}, told(), "after them it resolves")
+
+    def test_the_server_on_the_card_with_no_work_is_not_told_to_end_itself(self):
+        for minute in range(0, 4):
+            self.look(minute, 800, on_card=[os.getpid()])
+        step = told()[("gpu", "server: no work")]["next_step"]
+        self.assertIn("Restart TagPup when nothing runs", step)
+        self.assertNotIn("end that process", step)
+
 
 if __name__ == "__main__":
     unittest.main()

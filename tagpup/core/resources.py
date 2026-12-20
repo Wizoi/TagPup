@@ -210,6 +210,9 @@ NEAR = 0.5
 #: The card: this process's memory_reserved() above 0 with no work under way for CARD_RESERVED_SECONDS; the card's used
 #: total above its baseline by more than CARD_OVER_MB for CARD_OVER_SECONDS while no TagPup work is under way.
 CARD_RESERVED_SECONDS = 120
+
+#: How the server is named in the resource records (a `tree` entry's `what`).
+SERVER = "server"
 CARD_OVER_MB = 512
 CARD_OVER_SECONDS = 600
 #: Growth: a figure of the tree rising over GROWTH_WINDOW seconds of no work under way, by more than GROWTH_SHARE of
