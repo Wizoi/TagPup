@@ -239,6 +239,31 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
         kill_tree.assert_not_called()
 
 
+class AnIdWindowsReusedLeadsToNoStranger(unittest.TestCase):
+    """The process table as Windows gives it, stood in for. A process whose parent ended keeps that parent's id (26 on
+    the owner's PC carried one, 2026-12-20), and Windows gives the id to a new process soon: here the server's index
+    child. The child's tree is what it started, judged and ended; the owner's program under the old id is neither."""
+
+    #: The index child 500 and its interpreter 501, started after it (the venv's python.exe is a launcher); 600, the
+    #: owner's program, started long before, its parent an earlier holder of the id 500, and 601 under it.
+    TABLE = {100: (4, "python.exe"), 500: (100, "python.exe"), 501: (500, "python.exe"), 600: (500, "photoshop.exe"),
+             601: (600, "photoshop.exe")}
+    STARTED = {100: 4000, 500: 5000, 501: 5001, 600: 10, 601: 20}
+
+    def test_the_childs_tree_holds_only_what_it_started(self):
+        with mock.patch.object(processes, "started", side_effect=self.STARTED.get):
+            self.assertEqual([500, 501], resources.tree_of(500, self.TABLE), "600 started before 500: not its child")
+            self.assertEqual([100, 500, 501], resources.tree_of(100, self.TABLE), "the server's tree, the same rule")
+
+    def test_ending_the_child_ends_what_it_started_and_never_the_owners_program(self):
+        """taskkill /T walks the parents' ids, which would lead from 500 into 600: the ids ended are the tree's."""
+        with mock.patch.object(resources, "process_table", return_value=self.TABLE), \
+                mock.patch.object(processes, "started", side_effect=self.STARTED.get), \
+                mock.patch.object(processes, "kill_tree") as kill_tree:
+            resource_watch.end_tree({"pid": 500, "started": 5000})
+        kill_tree.assert_called_once_with(500, tree=[500, 501])
+
+
 @unittest.skipUnless(os.name == "nt", "the sweep reads Windows' process table")
 class ADeadSessionsLoopAndALaunchedServerAreSwept(unittest.TestCase):
     """A launcher starts a repo-run server and a shell loop under the checkout, each to outlive it, and exits: both are

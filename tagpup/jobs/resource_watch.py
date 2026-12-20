@@ -361,16 +361,8 @@ class Watch:
         self._ceilings_judged(table, tree, looked, related["pids"])
 
     def _tree(self, table):
-        """This process and every process under it, by the process table: its children started after it (an id Windows
-        reused is no child of it) and theirs."""
-        if table is None:
-            return [self._pid]
-        mine = processes.started(self._pid) or 0
-        found = [self._pid]
-        for pid, (parent, _image) in table.items():
-            if parent == self._pid and pid != self._pid and (processes.started(pid) or 0) >= mine:
-                found += [one for one in resources.tree_of(pid, table) if one not in found]
-        return found
+        """This process and every process under it, by the process table (resources.tree_of)."""
+        return [self._pid] if table is None else resources.tree_of(self._pid, table)
 
     def _unexpected_children(self, table, known):
         """A child of this process never among started_here() (`known`, read before and after the table) at two looks
@@ -749,16 +741,17 @@ class _State:
 
 
 def end_tree(tree):
-    """End process `tree["pid"]` and every process under it (processes.kill_tree), its start (`tree["started"]`) asked
-    first: the ids ended, or None when that id is no longer that process -- it ended, or Windows gave the id to another
-    process since the judgment -- and nothing is ended."""
+    """End process `tree["pid"]` and every process under it (resources.tree_of; processes.kill_tree, its ids given, so
+    an id Windows reused never leads it into another program), its start (`tree["started"]`) asked first: the ids
+    ended, or None when that id is no longer that process -- it ended, or Windows gave the id to another process since
+    the judgment -- and nothing is ended."""
     pid = tree["pid"]
     table = resources.process_table()
     pids = resources.tree_of(pid, table) if table is not None and pid in table else [pid]
     before = {one: processes.started(one) for one in pids}
     if before[pid] is None or before[pid] != tree["started"]:
         return None
-    processes.kill_tree(pid)
+    processes.kill_tree(pid, tree=pids)
     return [one for one, began in before.items() if began is not None and processes.started(one) != began]
 
 

@@ -150,7 +150,9 @@ class HowTheSweepFails(unittest.TestCase):
     def test_the_watcher_is_not_among_the_processes_it_measures(self):
         me = os.getpid()
         table = {5: (1, "python.exe"), me: (5, "python.exe"), me + 1: (me, "netstat.exe"), 7: (1, "python.exe")}
-        self.assertEqual({5, me, me + 1}, watch_resources._measurer(table))
+        started = {5: filetime(60), me: filetime(50), me + 1: filetime(40), 7: filetime(60)}   # each after its parent
+        with mock.patch.object(processes, "started", side_effect=started.get):
+            self.assertEqual({5, me, me + 1}, watch_resources._measurer(table))
 
     def test_a_loop_polling_the_projects_scratch_folder_is_found(self):
         scratch = os.path.join(tempfile.gettempdir(), "claude", "C--work-Harbour", "session", "scratchpad")
