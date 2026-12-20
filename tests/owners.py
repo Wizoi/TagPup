@@ -442,6 +442,9 @@ SCENARIOS = {
     "V75": ("views", "A folder's photo never analysed says, in its AI Suggestions box, where Photo Analysis is started, "
             "with a button that sends the same start; before the run is known, while one goes and for a photo with "
             "suggestions the box says nothing of it."),
+    "V76": ("views", "The card's use is read from nvidia-smi beside this process's turn: its memory used and total and "
+            "the processes on it, this process's reserved memory only when torch is already loaded; nvidia-smi "
+            "missing, failing, hung past its deadline or saying [N/A] gives no figure and says why, never a zero."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -628,6 +631,12 @@ SCENARIOS = {
             "share does not answer finishes nothing; two presses at once save once and finish once; the server stopping "
             "between the Save and the end leaves it open, never finished half; the guest link open, closed and said; "
             "nothing kept, a plain Finish; a finished gathering read-only."),
+    "I53": ("apps", "A tree's use of the machine is looked at through the tools Windows has, no psutil: its TCP sockets "
+            "in every state and its UDP endpoints, a TIME_WAIT no process holds counted for the tree whose port it is "
+            "on, its children started here (gone once ended), its handles, threads and private bytes, the machine's "
+            "totals and the Tcpip port events since a bookmark; on a busy box a tool missing, failing or hung past "
+            "its deadline (ended with its tree) is said and never read as zero; a tree past a ceiling of its layer, "
+            "or half way to one, is named with its value, and the machine's totals are warned of, never stopped."),
     "I52": ("apps", "The owner finishes a gathering at its step 4 in a real browser, on the desktop and on the phone: the "
             "strip shows 4 Finish current, laid out whole within the head (two rows of two on the phone), \"Save 2 and "
             "finish\" names the kept ones, Back to Approve shows step 3; pressed it ends, said with no error; two quick "
@@ -794,6 +803,7 @@ _SCENARIO_FILES = {
     "I47": "test_a_gathering_named_with_a_new_folder",
     "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
     "I52": "test_finishing_a_gathering_in_a_browser",
+    "I53": "test_what_a_tree_uses_is_looked_at",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -889,6 +899,7 @@ _SCENARIO_FILES = {
     "V72": "scenario-choosing-a-new-gatherings-kind",
     "V74": "test_choosing_a_gathering_s_kind_in_a_browser",
     "V75": "test_a_photo_never_analysed_says_where_to_start_in_a_browser photo-suggestions-panel",
+    "V76": "test_what_a_tree_uses_is_looked_at",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1126,6 +1137,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_what_a_tree_uses_is_looked_at "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "

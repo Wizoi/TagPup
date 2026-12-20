@@ -24,11 +24,19 @@ starts, and theirs, ends with the run (job_members: the ones still running); and
 of its own, so that what that file started can be told from another's and ended, its parent gone or not.
 
 What a child said is logged with its paths taken out (unnamed): a file's name can hold a caption, and so a name.
+
+started_here() is the one list of the children start() made in this process that still run -- each with its program's
+name, never a path -- and listen() is told of each as it starts: what the resource records count a tree by
+(docs/plans/resource-health.md). output() runs a tool for what it prints, with a deadline past which it is ended with
+its tree. counts(pid) is what Windows counts of a process: its handles, threads and private bytes.
 """
+import logging
 import os
 import re
 import subprocess
 import threading
+
+logger = logging.getLogger(__name__)
 
 #: Windows: a hidden console for the child, which its own children inherit. Not
 #: DETACHED_PROCESS, which gives none: the venv's python.exe is a launcher that starts
@@ -47,24 +55,112 @@ def _flags(own_group):
     return flags
 
 
-def start(args, own_group=False, job=None, **kwargs):
+def start(args, own_group=False, job=None, what=None, **kwargs):
     """subprocess.Popen, without a console window. `own_group` puts the child in a
     process group of its own, for one meant to outlive this process. `job`, a Job, holds the child from its first
     instruction, and so every process it starts: it is started suspended, put in the job, then let run (the venv's
-    python.exe is a launcher that starts the interpreter at once)."""
+    python.exe is a launcher that starts the interpreter at once). `what` names the child in started_here() (its
+    program's name when not given); never a path."""
     kwargs["creationflags"] = kwargs.get("creationflags", 0) | _flags(own_group)
     if job is None or os.name != "nt":
-        return subprocess.Popen(args, **kwargs)
-    kwargs["creationflags"] |= _SUSPENDED
-    child = subprocess.Popen(args, **kwargs)
-    try:
-        job._hold(child.pid)
-        _resume(child.pid)
-    except BaseException:
-        child.kill()
-        child.wait()
-        raise
+        child = subprocess.Popen(args, **kwargs)
+    else:
+        kwargs["creationflags"] |= _SUSPENDED
+        child = subprocess.Popen(args, **kwargs)
+        try:
+            job._hold(child.pid)
+            _resume(child.pid)
+        except BaseException:
+            child.kill()
+            child.wait()
+            raise
+    _remember(child, what or program_name(args), own_group)
     return child
+
+
+#: The children start() made in this process, {pid: (Popen, entry)}, each dropped when it is seen to have ended (at the
+#: next start() or started_here()): so the list holds no handle of an ended child for long. And who is told of each.
+_started = {}
+_listeners = []
+_started_lock = threading.Lock()
+
+
+def program_name(args):
+    """The name of the program `args` starts -- "ffmpeg", "python", "explorer" -- without its folder or extension: a
+    command's folder may name the owner, its other words a photo."""
+    first = args.split(None, 1)[0].strip('"') if isinstance(args, str) else os.fsdecode(args[0])
+    return os.path.splitext(os.path.basename(first))[0].lower()
+
+
+def _forget_ended():
+    for pid, (child, _entry) in list(_started.items()):
+        if child.poll() is not None:
+            del _started[pid]
+
+
+def _remember(child, what, own_group):
+    entry = {"pid": child.pid, "what": what, "started": started(child.pid), "outlives": bool(own_group)}
+    with _started_lock:
+        _forget_ended()
+        _started[child.pid] = (child, entry)
+        told = list(_listeners)
+    for listener in told:
+        try:
+            listener(dict(entry))
+        except Exception:
+            logger.exception("A listener to started children failed on %s (process %d).", what, child.pid)
+
+
+def started_here():
+    """The children start() made in this process that still run, oldest first: [{"pid", "what", "started",
+    "outlives"}], `started` as started() gives it (so recorded_alive() reads an entry), `outlives` for one started in
+    a group of its own to outlive this process. Not their children: Job.members() / job_members() list a held tree."""
+    with _started_lock:
+        _forget_ended()
+        return [dict(entry) for _child, entry in _started.values()]
+
+
+def listen(listener):
+    """Call `listener(entry)` -- an entry of started_here() -- for each child start() makes from now on, in the thread
+    that started it; a listener that raises is logged and the start goes on. Returns the function that stops it."""
+    with _started_lock:
+        _listeners.append(listener)
+
+    def stop():
+        with _started_lock:
+            if listener in _listeners:
+                _listeners.remove(listener)
+    return stop
+
+
+class NoAnswer(Exception):
+    """A tool that gave no answer: it could not be started, it failed, or it ran past its deadline and was ended. Its
+    words are one sentence, what a record says in place of the figures -- never a zero."""
+
+
+def output(args, deadline=20, what=None):
+    """What the tool `args` printed, as text, through start() (so it is among started_here() while it runs). Past
+    `deadline` seconds it is ended with everything it started (kill_tree). Raises NoAnswer when it could not be
+    started, ran past its deadline, or exited with a code other than 0."""
+    name = what or program_name(args)
+    try:
+        child = start(args, what=name, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as e:
+        raise NoAnswer("%s could not be started (%s)." % (name, e.strerror or e)) from None
+    try:
+        out, err = child.communicate(timeout=deadline)
+    except subprocess.TimeoutExpired:
+        kill_tree(child.pid)
+        try:
+            child.communicate(timeout=deadline)
+        except subprocess.TimeoutExpired:
+            child.kill()
+        raise NoAnswer("%s did not answer in %s s and was ended." % (name, deadline)) from None
+    if child.returncode != 0:
+        said = err.decode("utf-8", "replace").strip().splitlines()
+        raise NoAnswer("%s failed (exit %d)%s" % (name, child.returncode,
+                                                  ": %s" % unnamed(said[0], args) if said else "."))
+    return out.decode("utf-8", "replace")
 
 
 def run(args, **kwargs):
@@ -278,8 +374,9 @@ class Job:
             self._handle = None
 
 
-def _resume(pid):
-    """Let the threads of process `pid` run: the first, of one started suspended. Raises OSError when there is none."""
+def _threads_of(pid):
+    """The ids of process `pid`'s threads now, from one snapshot of the machine's threads. Raises OSError when no
+    snapshot can be taken."""
     import ctypes
     from ctypes import wintypes
 
@@ -293,35 +390,93 @@ def _resume(pid):
     kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
     kernel32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
     kernel32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
-    kernel32.OpenThread.restype = wintypes.HANDLE
-    kernel32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel32.ResumeThread.restype = wintypes.DWORD
-    kernel32.ResumeThread.argtypes = (wintypes.HANDLE,)
     kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
     snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_THREADS, 0)
     if snapshot in (None, ctypes.c_void_p(-1).value):
         raise ctypes.WinError(ctypes.get_last_error())
-    resumed = 0
+    found = []
     try:
         entry = Entry()
         entry.dwSize = ctypes.sizeof(entry)
         more = kernel32.Thread32First(snapshot, ctypes.byref(entry))
         while more:
             if entry.th32OwnerProcessID == pid:
-                thread = kernel32.OpenThread(_SUSPEND_RESUME, False, entry.th32ThreadID)
-                if not thread:
-                    raise ctypes.WinError(ctypes.get_last_error())
-                try:
-                    if kernel32.ResumeThread(thread) == 0xFFFFFFFF:
-                        raise ctypes.WinError(ctypes.get_last_error())
-                finally:
-                    kernel32.CloseHandle(thread)
-                resumed += 1
+                found.append(entry.th32ThreadID)
             more = kernel32.Thread32Next(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
-    if not resumed:
+    return found
+
+
+def _resume(pid):
+    """Let the threads of process `pid` run: the first, of one started suspended. Raises OSError when there is none."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenThread.restype = wintypes.HANDLE
+    kernel32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.ResumeThread.restype = wintypes.DWORD
+    kernel32.ResumeThread.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    threads = _threads_of(pid)
+    for thread_id in threads:
+        thread = kernel32.OpenThread(_SUSPEND_RESUME, False, thread_id)
+        if not thread:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if kernel32.ResumeThread(thread) == 0xFFFFFFFF:
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(thread)
+    if not threads:
         raise OSError("process %d has no thread to resume" % pid)
+
+
+def counts(pid):
+    """What Windows counts of process `pid` now: {"handles", "threads", "private_mb"} -- its open handles
+    (GetProcessHandleCount), its threads (the thread snapshot), its private bytes in MiB (GetProcessMemoryInfo's
+    PrivateUsage) -- or None when it cannot be asked: it has ended, it is another user's, or this is not Windows.
+    A figure that cannot be read is None, never a zero."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Memory(ctypes.Structure):   # PROCESS_MEMORY_COUNTERS_EX
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
+                "PrivateUsage")]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.GetProcessHandleCount.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.POINTER(Memory), wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != _STILL_ACTIVE:
+            return None
+        handles, memory = wintypes.DWORD(), Memory()
+        memory.cb = ctypes.sizeof(memory)
+        found = {
+            "handles": handles.value if kernel32.GetProcessHandleCount(handle, ctypes.byref(handles)) else None,
+            "private_mb": (round(memory.PrivateUsage / 2 ** 20)
+                           if kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(memory), memory.cb) else None)}
+    finally:
+        kernel32.CloseHandle(handle)
+    try:
+        found["threads"] = len(_threads_of(int(pid))) or None
+    except OSError:
+        found["threads"] = None
+    return found
 
 
 def is_alive(pid):

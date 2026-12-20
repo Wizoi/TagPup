@@ -188,7 +188,8 @@ nothing of Flask's), and each mixed module splits along the layers (phase 5.5).
 ```
 tagpup/                config (where the libraries are), logs, runtime (composition root), launcher
   core/                pure rules: paths, vocabulary, validation, clustering, dates, fields, renaming, library,
-                       machine, result, per_library, processes, byte_lock, idle, runs, gpu_turns, photo_meta, read_ahead,
+                       machine, result, per_library, processes, resources (a tree's sockets, the Tcpip events,
+                       the ceilings, through netstat and wevtutil), byte_lock, idle, runs, gpu_turns, photo_meta, read_ahead,
                        progress_line (the indexer's facts on its pipe), orientation, suggesting, holdout
   store/               the only SQL. db (connections, locks), schema (migrations), one module per table or
                        family: photos, faces, people, person_ids, taxonomy, embeddings, suggestions, journal,
