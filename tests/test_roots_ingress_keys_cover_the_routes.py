@@ -38,8 +38,10 @@ NOT_A_PATH = frozenset({
     # a passkey's ceremony and the credential the browser made (tagpup.web.auth)
     "ceremony", "credential",
     # a person's own details and password (tagpup.web.account_routes); the admin's of another (accounts_routes): their
-    # name, address, role, grants {library file name: role} and whether they may share; a sign-in provider's client
-    "current", "new", "display_name", "email", "role", "grants", "may_share", "provider", "client_id", "client_secret",
+    # name, address, role, grants {library file name: role}, whether they may share and whether they are an admin; a
+    # sign-in provider's client
+    "current", "new", "display_name", "email", "role", "grants", "may_share", "admin", "provider", "client_id",
+    "client_secret",
     # an invite's token handed to Continue with Google from its welcome page
     "invite",
     # a connected account's service (tagpup.web.connected_routes): google or microsoft, and its callback's state, code and error

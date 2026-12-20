@@ -5,9 +5,10 @@
  * Sign-in settings collapsed at the bottom. Someone asking is headed by their email, with Let in (no library chosen
  * until the admin picks one, rapid clicks posting once), Turn away and Remove. People is a list of lines (name, a
  * summary of libraries and role, how they sign in, a chip for invite pending or turned off); a line opens the person's
- * details (roles, email, Can share publicly, New invite and its link, Turn off asked first, their events), which stay
- * open while the list is read again. Add someone is a step flow: name, how they sign in, libraries, done; rapid
- * presses make one person, a refusal stays on its step with the server's sentence. Fictional names only.
+ * details (roles, the Admin switch asked first, email, Can share publicly, New invite and its link, Turn off asked
+ * first, their events), which stay open while the list is read again; the last admin's switch is on and disabled with
+ * why, and a refusal sent anyway puts it back. Add someone is a step flow: name, how they sign in, libraries or Admin,
+ * done; rapid presses make one person, a refusal stays on its step with the server's sentence. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -32,7 +33,7 @@ const PROVIDERS = { success: true, providers: { google: { client_id: "family.app
 
 const bodyOf = (call) => (typeof call.body === "string" ? JSON.parse(call.body) : call.body);
 
-async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, thisPc = false, mayShare } = {}) {
+async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, thisPc = false, mayShare, admin } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["hollow-farm", "cedar-yard"] })
     .on("/api/server", { version: "20261211-101500-abc1234" })
@@ -46,6 +47,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, t
     .on("/api/accounts/email", { success: true, changed: 1 })
     .on("/api/accounts/grant", { success: true, changed: 1 })
     .on("/api/accounts/may-share", mayShare || { success: true, changed: 1 })
+    .on("/api/accounts/admin", admin || { success: true, changed: 1 })
     .on("/api/accounts/invite", { success: true, changed: 1, link: "https://photos.example.org/welcome#again", note: null })
     .on("/api/accounts/sign-in-providers", PROVIDERS)
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
@@ -206,7 +208,76 @@ describe("the Users view: people", () => {
   });
 });
 
+describe("the Users view: the Admin switch", () => {
+  const flip = (ctx, input) => {
+    input.checked = !input.checked;
+    input.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+  };
+
+  test("the admin raises Wren, asked first; a No posts nothing and puts the switch back", async (t) => {
+    const ctx = await usersPage(t);
+    const said = [false, true];
+    const dialogs = answerDialogs(ctx, () => said.shift());
+    let toggle = (await ctx.open(2)).querySelector('.person-admin-slot input[name="admin"]');
+    assert.equal(toggle.checked, false);
+    assert.equal(toggle.disabled, false);
+    flip(ctx, toggle);
+    await flush(ctx.window, 6);
+    assert.equal(ctx.posted("/api/accounts/admin").length, 0, "a No posts nothing");
+    assert.equal(toggle.checked, false, "put back");
+    toggle = ctx.person(2).querySelector('input[name="admin"]');
+    flip(ctx, toggle);
+    await flush(ctx.window, 8);
+    assert.match(dialogs.asked[1].message, /Make Wren Holloway an admin\?.*signed out everywhere/);
+    assert.deepEqual(ctx.posted("/api/accounts/admin").map(bodyOf), [{ person_id: 2, admin: true }]);
+    assert.match(ctx.document.querySelector(".users-status").textContent, /Wren Holloway is an admin/);
+  });
+
+  test("the last admin's switch is on and disabled with why; a refusal sent anyway is said and puts it back", async (t) => {
+    const ctx = await usersPage(t, { people: [{ ...ADA, last_admin: true }, WREN] });
+    const slot = (await ctx.open(1)).querySelector(".person-admin-slot");
+    const toggle = slot.querySelector('input[name="admin"]');
+    assert.deepEqual([toggle.checked, toggle.disabled], [true, true]);
+    assert.match(slot.textContent, /The last admin who can sign in stays one: make another admin first/);
+    closeAllApps();
+    const other = await usersPage(t, { people: [ADA, { ...WREN, admin: true, last_admin: false }],
+                                       admin: answer(400, { success: false, error: "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone." }) });
+    answerDialogs(other, true);
+    const theirs = (await other.open(2)).querySelector('.person-admin-slot input[name="admin"]');
+    flip(other, theirs);
+    await flush(other.window, 8);
+    assert.deepEqual(other.posted("/api/accounts/admin").map(bodyOf), [{ person_id: 2, admin: false }]);
+    assert.match(other.document.querySelector(".users-status").textContent, /This is the last admin who can sign in/);
+    assert.equal(other.person(2).querySelector('input[name="admin"]').checked, true, "put back");
+  });
+
+  test("one turned off has no switch", async (t) => {
+    const ctx = await usersPage(t, { people: [ADA, { ...WREN, disabled: "2026-12-11T10:00:00Z" }] });
+    assert.equal((await ctx.open(2)).querySelector('input[name="admin"]'), null);
+  });
+});
+
 describe("the Users view: Add someone", () => {
+  test("Admin on the libraries step sends no library and says how an admin signs in at the public address", async (t) => {
+    const ctx = await usersPage(t);
+    click(ctx.window, ctx.button("Add someone"));
+    await flush(ctx.window, 2);
+    ctx.fill("display_name", "Tamsin Reed");
+    await ctx.next();
+    ctx.fill("invite", true);
+    await ctx.next();
+    const selects = [...ctx.flow().querySelectorAll("select")];
+    selects[0].value = "viewer";
+    const admin = ctx.flow().querySelector('input[name="admin"]');
+    admin.checked = true;
+    admin.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    assert.deepEqual(selects.map((s) => s.disabled), [true, true], "an admin's libraries are every library");
+    await ctx.next("Add Tamsin Reed");
+    const body = bodyOf(ctx.posted("/api/accounts/add")[0]);
+    assert.deepEqual([body.admin, body.grants], [true, {}]);
+    assert.match(ctx.flow().textContent, /Tamsin Reed is an admin: at the public address they sign in with a passkey/);
+  });
+
   test("the admin adds a relative by their Google address, and one rapid double press makes one person", async (t) => {
     const ctx = await usersPage(t);
     click(ctx.window, ctx.button("Add someone"));
@@ -227,7 +298,8 @@ describe("the Users view: Add someone", () => {
     const posted = ctx.posted("/api/accounts/add");
     assert.equal(posted.length, 1, "one person made");
     assert.deepEqual(bodyOf(posted[0]), { login: "juniper.oakes", display_name: "Juniper Oakes",
-                                          email: "juniper.oakes@example.org", grants: { "hollow-farm.db": "viewer" } });
+                                          email: "juniper.oakes@example.org", grants: { "hollow-farm.db": "viewer" },
+                                          admin: false });
     assert.match(ctx.flow().textContent, /Juniper Oakes can now Continue with Google at juniper\.oakes@example\.org/);
     assert.equal(ctx.flow().querySelector(".users-link"), null, "no link asked for, none shown");
     click(ctx.window, ctx.button("Done", ".users-flow"));

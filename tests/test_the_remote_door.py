@@ -695,7 +695,8 @@ class ThePublicDoor(RemoteDoor):
         self.capped_admin()   # nor their passkey at the public door
 
     def test_an_admins_invite_link_is_the_private_address_and_a_familys_the_public_one(self):
-        names = {"TAGPUP_REMOTE_HOSTS": HOST + "," + HOST + ":8443"}
+        # The public name declared (security.private_hosts: never guessed from which name carries a port).
+        names = {"TAGPUP_REMOTE_HOSTS": HOST + "," + HOST + ":8443", "TAGPUP_PUBLIC_HOST": HOST}
         with mock.patch.dict(os.environ, names):
             client = self.app(security.LOCAL_DOOR).test_client()
             admin = client.post("/api/accounts/invite", json={"person_id": self.admin}).get_json()

@@ -77,6 +77,8 @@ EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
+#: Why a person turned off is given no invite and made no admin: nothing turns them on again but Let in (an asker's).
+DISABLED = "That person is disabled."
 
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
 #: A passkey begun past the address's BEGUN_LIMIT or while PENDING_CEREMONIES are pending: no login was typed, so
@@ -294,11 +296,16 @@ def people(path):
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
     None) and locked (the
     sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
-    may_share (the admin lets them make public links; an admin always may). [] when
-    the file is not there yet; Unavailable when it cannot be read."""
+    may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
+    in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
+    when the file is not there yet; Unavailable when it cannot be read."""
     if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
         return []
-    rows, grants = store.read(path, lambda cur: (store.everyone(cur), store.every_grant(cur)))
+
+    def look(cur):
+        rows = store.everyone(cur)
+        return rows, store.every_grant(cur), {row[0] for row in rows if _last_admin(cur, row[0], row[4], row[5])}
+    rows, grants, last = store.read(path, look)
     home, now = paths.key(path), _tick()
     with _limits_guard:
         locked = {key[2] for key, until in _locked_until.items() if key[0] == "login" and key[1] == home and until > now}
@@ -308,7 +315,7 @@ def people(path):
     return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
              "disabled": row[5], "has_password": bool(row[6]), "passkeys": row[8], "last_seen": row[7],
              "locked": row[1] in locked, "asked": row[9], "may_share": bool(row[4] or row[10]),
-             "grants": held.get(row[0], {})} for row in rows]
+             "last_admin": row[0] in last, "grants": held.get(row[0], {})} for row in rows]
 
 
 def asking(path):
@@ -570,6 +577,48 @@ def set_may_share(path, person_id, may, by=None, address=None):
     return _change(path, person_id, change, by, address)
 
 
+#: What the Admin switch answers for a value that is not true or false.
+NOT_AN_ADMIN_SWITCH = "Admin is true or false."
+#: Why one who asked to join and was not let in is not made an admin: one who asks is never an admin (remove_request
+#: removes no admin; Users lists them apart, with Let in), so they are let in first.
+LET_IN_FIRST = "Let them in first: one who asked to join is made an admin once let in."
+
+
+def _last_admin(conn, person_id, is_admin, disabled_at):
+    """Is the person the last admin who can sign in (LAST_ADMIN): an admin, not disabled, and no other admin who is not
+    disabled holds a password or a passkey. The one rule disable and set_admin ask inside the write that would lower
+    them, so two admins doing so to each other at once leave one; people() asks it to show the Users page."""
+    return bool(is_admin) and not disabled_at and not store.admins_who_sign_in(conn, person_id)
+
+
+def set_admin(path, person_id, is_admin, by=None, address=None):
+    """The person made an admin, `is_admin` True, or no longer one, False (owner, 2026-12-19), in one write: their
+    sessions end in it, so they sign in again as what they now are (an admin's shorter session; at the public door a
+    passkey alone, `_passkey_only`), and its event says who did it and how many sessions ended. One lowered keeps the
+    roles they held before. Refused for the last admin who can sign in (LAST_ADMIN; an admin may lower themselves while
+    another can sign in), for one asking to join (LET_IN_FIRST) and for one turned off raised (DISABLED). Changed: 0,
+    nothing written, when it already was so."""
+    if not isinstance(is_admin, bool):
+        return _refused(NOT_AN_ADMIN_SWITCH)
+
+    def change(conn, now):
+        row = store.person(conn, person_id=person_id)
+        if bool(row["is_admin"]) == is_admin:
+            return 0
+        if is_admin and store.asked_at(conn, person_id):
+            return LET_IN_FIRST
+        if is_admin and row["disabled_at"]:
+            return DISABLED
+        if not is_admin and _last_admin(conn, person_id, row["is_admin"], row["disabled_at"]):
+            return LAST_ADMIN
+        changed = store.set_admin(conn, person_id, is_admin)
+        ended = store.end_sessions_of(conn, person_id)
+        _event(conn, now, person_id, "made admin" if is_admin else "admin taken away", address,
+               "%s, %d sessions ended" % (_by(by), ended))
+        return changed
+    return _change(path, person_id, change, by, address)
+
+
 def set_email(path, person_id, email, by=None, address=None, asker=None):
     """The person's email set, trimmed and case-folded: the one a provider's sign-in matches; an empty one removes it,
     and with it their way in by a provider (a new invite leaves the email, so this is how the admin takes it away).
@@ -605,7 +654,7 @@ def disable(path, person_id, by=None, address=None):
     who can sign in (LAST_ADMIN): asked in the write, so two admins disabling each other at once leave one."""
     def change(conn, now):
         found = store.person(conn, person_id=person_id)
-        if found["is_admin"] and not found["disabled_at"] and not store.admins_who_sign_in(conn, person_id):
+        if _last_admin(conn, person_id, found["is_admin"], found["disabled_at"]):
             return LAST_ADMIN
         changed = store.disable(conn, person_id, _text(now))
         if changed:
@@ -684,7 +733,7 @@ def invite(path, person_id, by=None, address=None):
     def change(conn, now):
         row = store.person(conn, person_id=person_id)
         if row["disabled_at"]:
-            return "That person is disabled."
+            return DISABLED
         holder["admin"] = bool(row["is_admin"])
         holder["expires_at"] = _text(now + INVITE_LIFETIME)
         store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"])
