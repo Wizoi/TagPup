@@ -59,6 +59,99 @@ card and dialog, one Select card. What does not fit the OAuth shape (no client, 
   60,000); how the Shared Library zone is listed and whether an item names the participant who added it.
 - The session: how long a trusted session lives; whether pyicloud's logout ends it at Apple.
 
+**Facts A0 found (read from pyicloud 2026.12.4 source, 2026-12-20).** pyicloud's own file:line, in the wheel
+`pyicloud-2026.12.4-py3-none-any.whl` (PyPI `pyicloud`, the timlaing fork: METADATA's project URLs); nothing signed in.
+- **Version and dependencies.** 2026.12.4, `License-Expression: MIT`. Requires-Dist: certifi>=2026.10.18,
+  cryptography>=50, fido2>=2.2.1, keyring>=25.7, keyrings.alt>=5.0.2, protobuf>=6.33.5,<8, pydantic>=2.14.1,<3,
+  requests>=2.33, srp>=1.0.22, tinyhtml>=1.3, typing-extensions>=4.16,<5, tzlocal==5.4.5 (click only in its `cli`
+  extra). Installed from wheels on this PC (Python 3.11), with licences from each package's metadata: annotated-types
+  MIT, backports.tarfile MIT, certifi MPL-2.0, cffi MIT-0, charset-normalizer MIT, cryptography Apache-2.0 OR
+  BSD-3-Clause, fido2 BSD (Yubico), idna BSD-3-Clause, importlib_metadata Apache-2.0, jaraco.classes/.context/.functools
+  MIT, keyring MIT, keyrings.alt MIT, lazy-importer Apache-2.0, more-itertools MIT, protobuf BSD-3-Clause, pycparser
+  BSD-3-Clause, pydantic and pydantic_core MIT, pywin32-ctypes BSD-3-Clause, requests Apache-2.0, six MIT, srp MIT,
+  tinyhtml MIT/Apache-2.0, typing_extensions PSF-2.0, typing-inspection MIT, tzdata Apache-2.0, tzlocal MIT, urllib3
+  MIT, zipp MIT. Against the repository's .venv it raises certifi (2026.6.17), cryptography (49.0.0) and pydantic
+  (2.13.4) and adds an exact pin (tzlocal). The package is 62,551 lines (mail, notes, reminders, drive, Find My, a CLI,
+  an MCP server); `import pyicloud` imports every service (base.py:67-88).
+- **Files.** `cookie_directory` defaults to `%TEMP%\pyicloud\<Windows user>`, its parent made world-writable
+  (base.py:171-178, 311-324); the folder is made by every `PyiCloudService(...)` (base.py:387). Two files, named after
+  the Apple ID's word characters (session.py:577-602): `<id>.cookiejar`, an LWPCookieJar, plain text, cookie values in
+  clear (cookie_jar.py:13-86); `<id>.session`, plain JSON of `session.data` less `NON_PERSISTED_SESSION_KEYS`
+  (session_token, trust_token, scnt, session_id, account_country, client_id...; session.py:43-62, 166-202;
+  const.py:10-21). Both are read at construction (session.py:114, 129-164) and rewritten after EVERY request
+  (session.py:345-346, 369-370) through a `.pyicloud-*.tmp` beside them (_atomic.py:23-31); logout deletes both
+  (base.py:663-664, session.py:204-227). No in-memory option: the jar is bound to its file (session.py:106); standing in
+  means overriding the private `PyiCloudSession._save_session_data` on the instance, in an empty folder (the spike
+  tries exactly that, "restore in memory"). So a restore for a fetch writes these files too, not only a ceremony.
+- **Keyring.** Read only by `__init__` when `password is None` and `authenticate=True` (base.py:368-369,
+  utils.py:32-34); set and delete only from its CLI (utils.py:37-51). `PyiCloudService(..., authenticate=False)` then
+  `.authenticate()` never calls it (`import keyring` still happens, utils.py:7).
+- **The password.** Kept only as `PyiCloudService._password_raw` (base.py:360). The session never re-runs SRP: a 421,
+  450 or 500 raises (session.py:392-405, 441-465, 532-560); only Find My calls `authenticate()` again
+  (services/find_my/find_my.py:114, 123). `authenticate()` falls to SRP only when the token restore failed
+  (base.py:439-469, 674-695), and SRP raises `PyiCloudFailedLoginException("No password set")` before any request when
+  `_password_raw` is None (base.py:697-700). `authenticate(service=...)` on a one-factor app POSTs the password itself
+  to setup/accountLogin (base.py:497-516, 905-926): never called. `srp.User` and `SrpPassword` are locals of
+  `_srp_authentication`/`_srp_begin` (base.py:702-760), not kept. Earliest drop: when the `authenticate()` that met
+  the code requirement returns, SRP is complete (base.py:791-833); `validate_2fa_code` and `trust_session` use the
+  tokens only (base.py:1506-1565, 1686-1710, 856-903). The spike sets `_password_raw = None` there and then finishes.
+- **Hosts and paths.** Sign-in: `idmsa.apple.com/appleauth/auth` (authorize/signin, signin/init, signin/complete, the
+  options GET, verify/trusteddevice/securitycode, verify/phone(/securitycode), 2sv/trust, bridge/step/N,
+  bridge/code/validate; base.py:306-307, hsa2_bridge.py:43-45); `setup.icloud.com/setup/ws/1` (accountLogin,
+  validate, logout, requestWebAccessState, requestPCS, enableDeviceConsentForPCS; base.py:309); `www.icloud.com` only
+  as Origin/Referer (base.py:389-392). Photos: the `ckdatabasews` URL from Apple's accountLogin `webservices` map
+  (base.py:1895, 1735-1772), a partitioned host (`pNN-ckdatabasews.icloud.com`), under
+  `/database/1/com.apple.photos.cloud/production/{private,shared}` (photos/service.py:2727-2732): `records/query`
+  (pages, CheckIndexingState, album records; cloudkit/client.py:676), `zones/list` (both databases;
+  cloudkit/client.py:790) and `internal/records/query/batch` (the count; photos/client.py:268-298), which
+  `album.photos` asks first for the newest-first start rank (photos/service.py:1457-1470). The two-factor
+  trusted-device bridge opens a raw TLS websocket with `socket`/`ssl`, not requests, to `websocket.push.apple.com` or a
+  host Apple's boot data names (hsa2_bridge.py:62-63, 931-948, 990-1020). A file's address is the master record's
+  `<prefix>Res.downloadURL` (photos/mappers.py:180-225); pyicloud fetches it through its session (photos/service.py:
+  2430-2440, cloudkit/client.py:348-351). Sign-in and setup requests carry no timeout (e.g. base.py:871, 937).
+- **The seam.** `PyiCloudSession` is built inside `PyiCloudService.__init__` (base.py:394-400): no session can be
+  handed in. Every request of both its paths ends in `requests.Session.request` (session.py:338, 363), so the place a
+  guard sits is a transport adapter mounted on `svc.session` between `PyiCloudService(..., authenticate=False)` and
+  `.authenticate()` (the spike counts every endpoint that way). The bridge's websocket passes no adapter.
+- **Versions.** `asset.versions` reads the master record only: original, alternative, medium, thumb, original_video,
+  medium_video, thumb_video, sidecar (photos/service.py:2248-2265, 2396-2423). `resJPEGFull*` and `resJPEGLarge*` are
+  asked for (photos/service.py:126-130) but no version key; an edit's rendering (the CPLAsset's `resJPEGFullRes`,
+  `resVidFullRes`) is not exposed: read from `asset_record` fields.
+- **The listing.** All Photos is `CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted`, newest first
+  (photos/service.py:594-599, constants.py:78), paged by `startRank` (queries.py:74-89), 100 assets a page
+  (photos/service.py:1272-1275); Hidden and Recently Deleted are other lists (constants.py:80-81). `library.all` lists
+  every album record first (photos/service.py:1210-1212, 819-823); the SmartPhotoAlbum can be built directly. The
+  Shared Library is a private zone named `SharedSync-*` (photos/service.py:94, 2880) or a zone of the shared
+  database (photos/service.py:2894-2920), scope `shared-library`. pyicloud names no contributor field; every record
+  carries `created.userRecordName` (cloudkit/models.py:149-156).
+- **Logout.** POSTs setup/ws/1/logout `{"trustBrowser": false, "allBrowsers": false}` and reports Apple's `success`
+  as `remote_logout_confirmed` (base.py:633-672).
+- **Logs.** No password filter exists in this version. The Apple ID is logged at DEBUG (base.py:508, 676), is in
+  `PyiCloud2FARequiredException`'s text (exceptions.py:182-185), and is in the file paths WARNINGs carry
+  (session.py:135, 172, 192, 200); pyicloud's ERRORs hold none (base.py:1500-1709).
+- **Advanced Data Protection.** `svc.photos` first POSTs requestWebAccessState; with `isICDRSDisabled` and no consent
+  it POSTs enableDeviceConsentForPCS (a prompt on the owner's devices) and sleeps up to 10 x 5 s, then requestPCS up to
+  10 x 5 s, on the calling thread (base.py:1449-1504, 1890-1892).
+- **The code step.** The bridge keeps an open websocket in `_trusted_device_bridge_state` from the password to the
+  code (base.py:1283-1330), closed by `_clear_trusted_device_bridge_state` (base.py:590-598). A wrong code on the
+  bridge retires its challenge (`PyiCloudTrustedDeviceChallengeRequiredException`, base.py:1567-1602); on the SMS and
+  legacy routes `validate_2fa_code` returns False and the challenge stands. A security-key Apple ID shows as delivery
+  `security_key` (base.py:1203-1229, 1283-1288) and needs a FIDO2 key touched at this PC (base.py:1335-1420).
+
+What the source changes in the plan (questions for the A1 brief, not built): (1) Security 4's `_Guarded` cannot be
+handed in: it is an adapter mounted on pyicloud's session, and the bridge websocket passes outside it; (2) its paths
+add `internal/records/query/batch` (or A2 takes no count), its hosts a `pNN-ckdatabasews` pattern; (3) Security 6
+holds the `pyicloud` logger at ERROR, not WARNING, and there is no password filter to keep; (4) "a wrong code, 3
+tries" holds on the SMS route only: on the bridge route a wrong code needs a new code; (5) every restore, not only a
+ceremony, writes `<id>.cookiejar`/`<id>.session` unless the private `_save_session_data` is overridden (the run says
+whether an in-memory restore holds); (6) the dependency raises certifi, cryptography and pydantic in the one venv.
+
+Awaiting the owner's run (`apple_spike.py`): the files that appear and whether they hold the token in clear; the
+asset version and field names; how many unedited HEIC lack a full-size JPEG (A4); whether an edit's rendering keeps
+Date Taken (question 2); whether the listing is in date order and the 16-query rank probe holds; the Shared Library's
+count and who-added fields; the session's cookie lifetimes; whether a download address needs a cookie; whether an
+in-memory restore from session_token, trust_token and cookies holds; whether logout ends the session at Apple.
+
 Steady-state writer: imported files are ordinary files in the event folder; the watcher, folder sync and index keep them
 right as any other (as event-gathering.md). A connection's seal is written only by `icloud.py` through
 `connected_accounts.kept_session`, at sign-in and after each listed page (Apple rotates its session token; Security 5).
