@@ -51,9 +51,9 @@ clip and only on the owner's click; a save keeps the copy (same document id); a 
 One-offs: none.
 
 ## Cuts (each one worker, within the branch budget)
-- **H1, the truth in the panel** (Media, small). `plan_for`'s HEVC sentence and `media.js` FORMAT say what decides (a browser
+- **H1, the truth in the panel** (Media, small). `plan_for`'s HEVC sentence says what decides (a browser
   decodes HEVC only where it can on the graphics card; in Chrome, graphics acceleration, chrome://gpu); still NOTHING, no
-  destructive offer; `convertible.py`'s docstring corrected; a DECISIONS row amending 2026-11-09 item 4 with the measured cause.
+  destructive offer; `convertible.py`'s docstring corrected; a DECISIONS row amending 2026-11-09 item 4 with the measured cause. No `web/` file (a page change merges only with a browser test: H3 has it).
   Fails when: the sentence names a file or a person; it promises a cure not measured; a test pins the old sentence.
 - **H2a, the making lifted** (Media; Integration reviews the drain). `clip_makings` out of `held_clips`, keyed by destination,
   `running`/`stop_all`/`reopen` and the drain's HELD work moved (`lifecycle.py`, its sentence counting both callers, `Work.library`
@@ -75,9 +75,9 @@ One-offs: none.
   once; else "Make a playable copy" is offered (hidden when `can` lacks it), the page polls the POST (a second ask joins) until
   `ready`, then points the player at `copy=playable` (`media.js` reads a non-ok video-file as UNREAD, so it never points there
   first); switching clip or library mid-making says nothing about the clip left; the status sentence says what the browser can
-  and cannot decode. A `tests/*_in_a_browser.py` scenario (C13) in the installed Chrome with `--disable-accelerated-video-decode`
+  and cannot decode, and `media.js` FORMAT (its fallback) loses "needs the HEVC extension". A `tests/*_in_a_browser.py` scenario (C13) in the installed Chrome with `--disable-accelerated-video-decode`
   and its own user-data-dir (Playwright's own Chromium plays neither HEVC nor H.264), skipped where Chrome is absent; never the
   owner's Chrome.
 
-Order: H1 and H2a in parallel; H2b after both (it changes `convertible.py` beside H1 and builds on H2a); H3 after H2b and H1
-(`media.js`).
+Order: H1 and H2a in parallel; H2b after both (it changes `convertible.py` beside H1 and builds on H2a); H3 after H2b
+(its route and the reply's `copy` field).
