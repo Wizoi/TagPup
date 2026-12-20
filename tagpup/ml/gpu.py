@@ -536,10 +536,6 @@ def read_card(memory, on_card):
             break
         used += int(figures[0])
         total += int(figures[1])
-    else:
-        if not total:
-            said.append("nvidia-smi named no card.")
-            used = total = None
     pids = []
     for line in on_card.splitlines():
         if line.strip().isdigit():

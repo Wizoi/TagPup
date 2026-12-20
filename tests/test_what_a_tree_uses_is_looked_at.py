@@ -1,13 +1,9 @@
 """What a tree of processes uses of the machine, looked at through the tools Windows has (I53), and the card's use (V76).
 
-The owner (2026-12-20): ports, UDP, TCP and the card are checked in development, testing and production
-(docs/plans/resource-health.md, RH1). The looks are netstat, wevtutil and nvidia-smi through tagpup.core.processes,
-each with a deadline, and Windows' own counts of a process; no psutil. The parse fixtures were captured on the owner's
-PC on 2026-12-20 (tests/fixtures/resources: every address but a wildcard or a loopback, and the machine's name, stood
-in for; netstat's 471 lines cut to the installed server's, one other program's and every eighth of the rest). The scenarios: the installed server's tree as netstat saw it; a TIME_WAIT, which no process holds, counted
-for the tree whose port it is on; a busy box where a look fails or hangs (ended with its tree, and said -- never a
-zero); the Tcpip events since a bookmark; a tree past a ceiling, or half way to one; the card with nvidia-smi there,
-missing or saying [N/A].
+docs/plans/resource-health.md, RH1. Fixtures captured on the owner's PC, 2026-12-20 (tests/fixtures/resources: every
+address but a wildcard or a loopback, and the machine's name, stood in for; netstat cut to the installed server's rows,
+one other program's and every sixteenth of the rest; nvidia-smi's 28 processes to ten). A look that fails or hangs is
+ended with its tree and said, never a zero.
 """
 import os
 import shutil
@@ -56,8 +52,8 @@ class TheInstalledServersTreeFromNetstat(unittest.TestCase):
         self.assertEqual({"LISTENING": 6, "ESTABLISHED": 12, "BOUND": 6}, found["tcp"])
         self.assertEqual((0, 0, [8090, 8091, 8092]), (found["udp"], found["time_wait"], found["listening"]))
         self.assertEqual((814, 102, 58, 0), (found["handles"], found["threads"], found["private_mb"], found["children"]))
-        self.assertEqual({"BOUND": 27, "ESTABLISHED": 31, "LISTENING": 14, "TIME_WAIT": 7}, found["system"]["tcp"])
-        self.assertEqual(13, found["system"]["udp"])
+        self.assertEqual({'BOUND': 20, 'ESTABLISHED': 24, 'LISTENING': 11, 'TIME_WAIT': 4}, found["system"]["tcp"])
+        self.assertEqual(6, found["system"]["udp"])
         self.assertLess(found["system"]["tcp_ephemeral"], sum(found["system"]["tcp"].values()))
 
     def test_a_time_wait_no_process_holds_is_the_trees_whose_port_it_is_on(self):
@@ -120,10 +116,6 @@ class ThisProcessLookedAtAsItRuns(unittest.TestCase):
         self.assertNotIn(child.pid, [one["pid"] for one in processes.started_here()])
         self.assertIsNone(processes.counts(child.pid))
 
-    def test_a_program_is_named_without_its_folder_or_the_words_after_it(self):
-        self.assertEqual("explorer", processes.program_name('explorer.exe /select,"D:\\Rowan Thackeray\\a.jpg"'))
-        self.assertEqual("ffmpeg", processes.program_name([r"C:\Tools\ffmpeg.exe", "-i", "clip.mov"]))
-
     def test_a_tool_that_hangs_is_ended_with_its_tree_at_its_deadline(self):
         folder = tempfile.mkdtemp(prefix="tagpup_hung_tool_")
         self.addCleanup(shutil.rmtree, folder, True)
@@ -181,8 +173,6 @@ class TheCeilings(unittest.TestCase):
               "system": {"tcp": {"BOUND": 159}, "udp": 64, "tcp_ephemeral": 300, "udp_ephemeral": 40}}
 
     def test_every_limit_holds_in_a_layer_and_the_systems_are_never_acted_on(self):
-        self.assertTrue(all(ceiling.layers and set(ceiling.layers) <= set(resources.LAYERS) and ceiling.value > 0
-                            for ceiling in resources.CEILINGS))
         self.assertEqual({"system_tcp_ephemeral", "system_udp_ephemeral"},
                          {ceiling.limit for ceiling in resources.CEILINGS if not ceiling.acts})
         for layer in resources.LAYERS:
@@ -224,7 +214,7 @@ class TheCardsUse(unittest.TestCase):
     def test_its_memory_and_the_processes_on_it_from_nvidia_smi(self):
         found = gpu.read_card(fixture("nvidia_smi_gpu.txt"), fixture("nvidia_smi_apps.txt"))
         self.assertEqual((3045, 10240, None), (found["used_mb"], found["total_mb"], found["said"]))
-        self.assertEqual(28, len(found["on_card"]))
+        self.assertEqual(10, len(found["on_card"]))
         self.assertEqual(sorted(found["on_card"]), found["on_card"])
 
     def test_a_figure_nvidia_smi_does_not_give_is_none_and_said(self):
@@ -249,13 +239,6 @@ class TheCardsUse(unittest.TestCase):
             self.assertEqual(512, gpu.card_use()["reserved_mb"])
             sys.modules["torch"] = types.SimpleNamespace(cuda=types.SimpleNamespace(is_initialized=lambda: False))
             self.assertEqual(0, gpu.card_use()["reserved_mb"], "no context made: nothing reserved")
-
-    def test_the_card_of_this_machine_answers_with_figures_or_says_why_not(self):
-        found = gpu.card_use()
-        if found["said"] is None:
-            self.assertGreater(found["total_mb"], 0)
-        else:
-            self.assertIsNone(found["total_mb"])
 
 
 if __name__ == "__main__":

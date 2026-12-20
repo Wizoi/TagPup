@@ -25,10 +25,8 @@ of its own, so that what that file started can be told from another's and ended,
 
 What a child said is logged with its paths taken out (unnamed): a file's name can hold a caption, and so a name.
 
-started_here() is the one list of the children start() made in this process that still run -- each with its program's
-name, never a path -- and listen() is told of each as it starts: what the resource records count a tree by
-(docs/plans/resource-health.md). output() runs a tool for what it prints, with a deadline past which it is ended with
-its tree. counts(pid) is what Windows counts of a process: its handles, threads and private bytes.
+started_here() lists the children start() made here that still run, by program name, and listen() is told of each;
+output() runs a tool with a deadline; counts(pid) is a process's handles, threads and private bytes (resource-health).
 """
 import logging
 import os
@@ -139,9 +137,8 @@ class NoAnswer(Exception):
 
 
 def output(args, deadline=20, what=None):
-    """What the tool `args` printed, as text, through start() (so it is among started_here() while it runs). Past
-    `deadline` seconds it is ended with everything it started (kill_tree). Raises NoAnswer when it could not be
-    started, ran past its deadline, or exited with a code other than 0."""
+    """What the tool `args` printed, as text, through start() (among started_here() while it runs); past `deadline`
+    seconds ended with its tree (kill_tree). Raises NoAnswer when it could not start, ran past it or exited non-zero."""
     name = what or program_name(args)
     try:
         child = start(args, what=name, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

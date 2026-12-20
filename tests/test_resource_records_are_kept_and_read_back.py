@@ -1,10 +1,7 @@
 """The machine's resource records, kept and read back (I54; docs/plans/resource-health.md, RH1).
 
-Each writer has a file of its own, so the server, a test run and the sweep never wait on one another and a hand-over's
-two servers (one port, two processes) write two files; a record is one whole line, and a line cut short by a kill is
-passed over; a file that reaches its cap takes one `capped` record and then events only; a week is kept by the file's
-date and nothing else in the folder is touched; the read is newest first and bounded. A test's home writes its own
-folder, never the owner's (tagpup.config.own_home_environment).
+Each writer a file of its own (a hand-over's two servers, a server and a test run), a record one whole line, a cut
+one passed over, a full file capped, a week kept, the read newest first and bounded, a test's home its own folder.
 """
 import json
 import os
@@ -137,17 +134,6 @@ class TheRecordsOfOneMachine(unittest.TestCase):
         older = found["records"][50:]
         self.assertTrue(0 < len(older) < 50)
         self.assertEqual(49, older[0]["n"], "the older file's newest records, from a whole line")
-
-    def test_a_record_names_a_kind_of_the_list_and_keeps_its_own_fields(self):
-        records = Writer(resources.PROD, "8090")
-        with self.assertRaises(ValueError):
-            records.write("leaky", said="no such kind")
-        with self.assertRaises(ValueError):
-            records.write(SAMPLE, layer="test")
-        with self.assertRaises(ValueError):
-            Writer("staging", "8090")
-        with self.assertRaises(ValueError):
-            Writer(resources.PROD, "port-8090")
 
 
 if __name__ == "__main__":

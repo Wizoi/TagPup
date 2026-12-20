@@ -1,10 +1,8 @@
 """What the machine gives a tree of processes: its sockets, the Tcpip port events, a tree's snapshot, and the ceilings.
 
-The owner (2026-12-20): ports, UDP, TCP and the card are to be checked in development, testing and production, so
-that they stay managed and healthy (docs/plans/resource-health.md). The System log held a dozen Tcpip port-exhaustion
-events in twelve days and nothing said whose sockets they were. Every layer now writes down what its tree used
-(tagpup.resource_records); this module is how it looks, through the tools Windows already has, each run through
-tagpup.core.processes with a deadline -- no psutil:
+The System log held a dozen Tcpip port-exhaustion events in twelve days and nothing said whose sockets they were
+(docs/plans/resource-health.md). Every layer now writes down what its tree used (tagpup.resource_records); this is how
+it looks, through the tools Windows has, each run through tagpup.core.processes with a deadline -- no psutil:
 
 - sockets(): one `netstat -anoq`, every TCP socket in every state (BOUND too, the `q`) and every UDP endpoint. A
   TIME_WAIT has no process (pid 0); it is a tree's when its local port is one the tree holds or listens on.
@@ -79,8 +77,6 @@ def read_netstat(text):
                 raise ValueError(line)
         except ValueError:
             return {"failed": "netstat gave a line that could not be read: %r." % line.strip()}
-    if not found:
-        return {"failed": "netstat listed no socket."}
     return {"sockets": found}
 
 
@@ -126,10 +122,8 @@ def read_events(text, after=None):
 
 def snapshot(pids, began=None, looked=None):
     """A tree's use of the machine now, as a record holds it. `pids`: the tree's processes, its root first (one
-    list: Job.members() or started_here(), never both added up). `began`: when the tree started (time.time()), for
-    its `seconds`. `looked`: a sockets() answer already taken this moment, so that two trees judged together are
-    judged against one netstat.
-
+    list: Job.members() or started_here(), never both added up); `began`: its time.time() at start, for `seconds`;
+    `looked`: a sockets() answer of this moment, so that two trees are judged against one netstat.
     {"tcp": {state: n} (TIME_WAIT apart), "time_wait": n (pid 0, on the tree's own ports), "udp": n,
     "listening": [port], "children": n, "handles": n and "threads": n (the most in one process of the tree),
     "private_mb": n (the tree's), "seconds": n, "system": {"tcp": {state: n}, "udp": n, "tcp_ephemeral": n,

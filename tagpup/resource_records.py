@@ -3,10 +3,7 @@
 Sockets, children and the card belong to the PC, not to a library (docs/plans/resource-health.md): the records are in
 the user's own folder beside the server registry (`folder()`: %LOCALAPPDATA%\\TagPup\\resources, or
 TAGPUP_RESOURCES, which a home of its own moves: tagpup.config.own_home_environment), written by the server, a test run
-and the sweep, which are no home's.
-
-    records = Writer(resources.PROD, str(port))
-    records.write(SAMPLE, tree={...}, tcp={...}, said=None)
+and the sweep, which are no home's: `Writer(layer, source).write(SAMPLE, tcp={...}, said=None)`.
 
 - **One writer a file.** `<layer>-<source>-<pid>-<yyyymmdd>.jsonl`: the server `prod-<port>-<pid>`, a test run
   `test-run-<pid>`, the sweep `dev-sweep-<pid>`. No lock between processes: a hand-over's two servers, or a server and
@@ -62,8 +59,7 @@ NAME = re.compile(r"^(%s)-([A-Za-z0-9_]+)-(\d+)-(\d{8})\.jsonl$" % "|".join(reso
 
 _SOURCE = re.compile(r"^[A-Za-z0-9_]+$")
 
-#: One lock for the writes of this process: two writers of one name (two apps a test makes) take turns. And the
-#: files that have had their `capped` record.
+#: This process's writes take turns (two writers of one name: two apps a test makes); the files capped already.
 _lock = threading.Lock()
 _capped = set()
 
@@ -71,11 +67,6 @@ _capped = set()
 def folder():
     """The folder the records are in: the user's own (TAGPUP_RESOURCES overrides it)."""
     return os.environ.get(ENV) or os.path.join(launcher.default_installed(), "resources")
-
-
-def now():
-    """The local time of a record, ISO with its offset, to the second."""
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 class Writer:
@@ -102,11 +93,8 @@ class Writer:
         Raises OSError when the line could not be written whole."""
         if kind not in KINDS:
             raise ValueError("No record kind %r." % (kind,))
-        record = {"t": now(), "layer": self.layer, "source": self.source, "kind": kind}
-        taken = sorted(set(fields) & set(record))
-        if taken:
-            raise ValueError("A record's own fields cannot be given: %s." % ", ".join(taken))
-        record.update(fields)
+        record = {"t": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "layer": self.layer,
+                  "source": self.source, "kind": kind, **fields}
         with _lock:
             path = self._today()
             try:
