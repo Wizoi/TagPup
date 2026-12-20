@@ -55,13 +55,16 @@ CARD_STEPS = {
                      "did not start, report it.",
 }
 
-#: A `near`'s next step, by whether it is past its ceiling: a tree past one is never stopped (the server itself, a TagPup
-#: process the server did not start: tagpup.jobs.resource_watch.NEVER_STOPPED); a child of the server past one is
-#: stopped, and its record a `kill`.
+#: A `near`'s next step, by what its tree is to the server (its `stops`, whether TagPup stops that tree at its ceiling:
+#: a child of the server) and whether it is past a ceiling: a tree never stopped (the server itself, a TagPup process the
+#: server did not start: tagpup.jobs.resource_watch.NEVER_STOPPED) is told so, half way or past; a child of the server
+#: past one is stopped, and its record a `kill`.
 NEAR_STEPS = {
-    False: "Watch it: at its ceiling TagPup stops it. If it stays near, find out what it is holding.",
-    True: "TagPup does not stop this one: restart TagPup, or end that process, when nothing runs. If it comes back, "
-          "find out what it is holding and report it.",
+    "stops": "Watch it: at its ceiling TagPup stops it. If it stays near, find out what it is holding.",
+    "never": "TagPup does not stop this one: if it stays near, find out what it is holding, and restart TagPup, or "
+             "end that process, when nothing runs.",
+    "past": "TagPup does not stop this one: restart TagPup, or end that process, when nothing runs. If it comes back, "
+            "find out what it is holding and report it.",
 }
 
 #: Each kind of record that warns: EVENT or STATE, the field beside the tree's `what` that names its subject (None:
@@ -263,7 +266,7 @@ def _step_of(record):
     """The next step of a kind with more than one: a near's, whether it is past its ceiling; the card's, its why, and for
     "no work" whose pid it is (the server's own is not ended by the owner)."""
     if record["kind"] == records.NEAR:
-        return bool(record.get("past"))
+        return "past" if record.get("past") else "stops" if record.get("stops") else "never"
     if record["why"] == "no work" and (record.get("tree") or {}).get("what") == resources.SERVER:
         return "server: no work"
     return record["why"]

@@ -631,7 +631,8 @@ class Watch:
             for one in halfway:
                 over = one["value"] >= one["ceiling"]
                 self._write("near", tree={key: entry[key] for key in ("pid", "what", "started")}, limit=one["limit"],
-                            value=one["value"], ceiling=one["ceiling"], past=over, **{"from": one["from"]},
+                            value=one["value"], ceiling=one["ceiling"], past=over, stops=role == CHILD,
+                            **{"from": one["from"]},
                             said="%s: %s.%s" % (self._called(entry, role),
                                                  resources.past_said([one], "past" if over else "half way to"),
                                                  " " + NEVER_STOPPED[role] if over else ""))
