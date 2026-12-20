@@ -1825,8 +1825,8 @@ button.detail-value.clickable {
 .gather-kind-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .gather-kind-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 @media (max-width: 600px) {
-    /* The Select step's source cards too: three columns of a phone's width ran their words a few letters a line and off the screen. */
-    .gather-kinds, .gather-cards { grid-template-columns: 1fr; }
+    .gather-kinds { grid-template-columns: 1fr; }
+    .gather-cards { grid-template-columns: 1fr; }   /* the Select step's source cards: three columns ran off a phone's screen */
     /* 16rem and Inside's Browse button were wider than a phone's step: the cards and fields ran off the screen. */
     .gather-name-input { min-width: 0; }
 }
