@@ -121,17 +121,21 @@ def first_admin():
 
 @routes.post("/api/accounts/add")
 def add():
-    """A person added from {"login", "display_name", "email", "grants": {library file name: role}} and invited: the
-    reply holds the invite's one-time link, given this once. Added and not invited (the file went away between), the
-    reply is the 503 and the list shows them with no password: New invite makes the link."""
+    """A person added from {"login", "display_name", "email", "grants": {library file name: role}, "admin": bool (false
+    when not sent)} and invited: the reply holds the invite's one-time link, given this once (an admin's the private
+    address's). Added and not invited (the file went away between), the reply is the 503 and the list shows them with no
+    password: New invite makes the link."""
     body = _body()
     grants = body.get("grants") or {}
     if not isinstance(grants, dict):
         return responses.error(400, "Grants are {library file name: \"viewer\" or \"contributor\"}.")
+    is_admin = body.get("admin", False)
+    if not isinstance(is_admin, bool):
+        return responses.error(400, accounts.NOT_AN_ADMIN_SWITCH)
     path = auth.accounts_file()
     try:
         added = accounts.add_person(path, _text(body.get("login")), _text(body.get("display_name")),
-                                    _text(body.get("email")) or None, grants, by=_by(), address=_address())
+                                    _text(body.get("email")) or None, grants, is_admin, by=_by(), address=_address())
         if added.refused:
             return responses.refused(added)
         invited = accounts.invite(path, added.details["person_id"], by=_by(), address=_address())
@@ -183,6 +187,16 @@ def may_share():
     body = _body()
     return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_may_share(
         path, person_id, body.get("may_share"), by, address))
+
+
+@routes.post("/api/accounts/admin")
+def admin():
+    """{"person_id", "admin": bool}: the person made an admin or no longer one, every session of theirs ended
+    (accounts.set_admin); refused for the last admin who can sign in and for one asking to join. The admin's at the
+    private address (auth.NEEDS; capped at the public door) and this PC's."""
+    body = _body()
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_admin(
+        path, person_id, body.get("admin"), by, address))
 
 
 @routes.post("/api/accounts/email")

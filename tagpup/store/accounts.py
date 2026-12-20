@@ -378,6 +378,12 @@ def set_may_share(conn, person_id, may):
                         (int(may), person_id, int(may))).rowcount
 
 
+def set_admin(conn, person_id, is_admin):
+    """Whether the person is an admin set (1 or 0). Rows changed: 0 when it already was so."""
+    return conn.execute("UPDATE people SET is_admin = ? WHERE id = ? AND is_admin != ?",
+                        (int(is_admin), person_id, int(is_admin))).rowcount
+
+
 def every_grant(conn):
     """(person_id, library, role) of every grant."""
     return conn.execute("SELECT person_id, library, role FROM grants").fetchall()

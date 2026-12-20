@@ -207,7 +207,7 @@ NEEDS = {
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
-                   "/api/accounts/remove-request /api/accounts/may-share "
+                   "/api/accounts/remove-request /api/accounts/may-share /api/accounts/admin "
                    "/api/accounts/sign-out-everywhere /api/accounts/email", "POST"),
     # Connected accounts (tagpup.web.connected_routes; docs/plans/event-gathering.md, G1): the admin's at the private
     # door, never the public one (not registered there, and the admin is capped there); the service's callback is the
