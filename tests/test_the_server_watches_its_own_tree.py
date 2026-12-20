@@ -7,7 +7,11 @@ drain after one `end`. Recording only: nothing is stopped.
 
 This test process is the server: its runtime, its background tasks and its lifecycle, as tagpup_web.main makes them,
 and a port of its own bound the way the server binds. Its children are real; the card and the System log are stood in
-for where the case cannot be made on this PC (a pid on the card with no turn, a port-exhaustion event).
+for where the case cannot be made on this PC (a pid on the card with no work under way, a port-exhaustion event).
+
+The card is judged by the work under way, not by the turn (the owner's rule, 2026-12-20), and a state is written at
+every look that shows it: what the owner is told is read by the one reader, tagpup.services.resource_health, from the
+records the watch wrote.
 """
 import collections
 import datetime
@@ -26,9 +30,12 @@ from waiting import wait_until  # noqa: E402
 from tagpup import resource_records  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.runtime import Background, Runtime  # noqa: E402
+from tagpup.services import job_runs as recorded_runs  # noqa: E402
+from tagpup.store import schema  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
@@ -47,6 +54,21 @@ def records(kind=None):
     """The records of this test's home, oldest first; of `kind` only when given."""
     found = list(reversed(resource_records.read()["records"]))
     return [record for record in found if kind is None or record["kind"] == kind]
+
+
+def card_warned(why=None):
+    """The card's unexpected states written, oldest first: those the reader warns (`unexpected` true); `why` only."""
+    return [record for record in records(resource_records.GPU)
+            if record.get("unexpected") is True and why in (None, record.get("why"))]
+
+
+def told():
+    """What the owner is told now, from the records the watch wrote: {(kind, subject): warning}. The reader is RH7's
+    (merged before this unit), imported here so the rest of the file runs where it is not."""
+    from tagpup.services import resource_health
+    answer = resource_health.warnings(resource_records.folder())
+    assert answer["failed"] is None, answer["failed"]
+    return {(warning["kind"], warning["subject"]): warning for warning in answer["warnings"]}
 
 
 class TheServerWatchesItsOwnTree(unittest.TestCase):
@@ -125,26 +147,25 @@ class WhatItJudges(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self, prefix="resource_judged_")
 
-    def watch(self, card_use, **timings):
-        watch = resource_watch.Watch(resource_records.Writer(resources.DEV, "8090"), ports=[], work=list,
+    def watch(self, card_use, work=list, **timings):
+        watch = resource_watch.Watch(resource_records.Writer(resources.DEV, "8090"), ports=[], work=work,
                                      card_use=card_use, card_holder=lambda: None, card_turns=gpu.listen,
                                      tick_seconds=0.05, **timings)
         self.addCleanup(watch.stop, 5)
         return watch
 
-    def test_a_pid_of_its_tree_on_the_card_that_never_took_a_turn_is_said_once(self):
+    def test_the_server_on_the_card_with_no_work_under_way_is_written_at_each_look(self):
         watch = self.watch(stand_in_card(on_card=[os.getpid()]), sample_seconds=0.1)
         watch.start()
-        warned = wait_until(lambda: [record for record in records(resource_records.GPU)
-                                     if record.get("unexpected") == "no turn"], what="the card without a turn")
-        self.assertEqual(os.getpid(), warned[0]["pid"])
-        wait_until(lambda: len(records(resource_records.SAMPLE)) >= 3, what="more looks")
-        self.assertEqual(1, len([record for record in records(resource_records.GPU)
-                                 if record.get("unexpected") == "no turn"]), "said once, not each look")
+        wait_until(lambda: len(card_warned("no work")) >= 2, what="the card with no work, at two looks")
+        warned = card_warned("no work")[0]
+        self.assertEqual((os.getpid(), "server"), (warned["tree"]["pid"], warned["tree"]["what"]))
+        self.assertIn("with no TagPup work under way", warned["said"])
 
-    def test_a_turn_taken_and_given_is_written_and_its_pid_is_expected_on_the_card(self):
+    def test_a_turn_taken_and_given_is_written_and_a_pid_whose_work_is_under_way_is_expected_on_the_card(self):
         card = gpu.Card(where=os.path.join(self.home.root, "card"))
-        watch = self.watch(stand_in_card(on_card=[os.getpid()]), sample_seconds=0.1)
+        watch = self.watch(stand_in_card(on_card=[os.getpid()]), sample_seconds=0.1,
+                           work=lambda: [(resource_watch.MODELS_KEPT, None)])   # its models kept: its idle release
         watch.start()
         wait_until(lambda: records(resource_records.START), what="the start")
         card.hold("a test's turn").release()
@@ -152,8 +173,7 @@ class WhatItJudges(unittest.TestCase):
                            == ["taken", "given"] and records(resource_records.GPU), what="the turn taken and given")
         self.assertTrue(all(record["ours"] for record in turns))
         wait_until(lambda: len(records(resource_records.SAMPLE)) >= 3, what="looks after the turn")
-        self.assertFalse([record for record in records(resource_records.GPU) if record.get("unexpected")],
-                         "a pid that took a turn keeps its context on the card: expected")
+        self.assertEqual([], card_warned(), "a process whose work is under way keeps its context on the card: expected")
 
     def test_a_port_exhaustion_event_says_tagpups_share_of_the_systems_sockets(self):
         now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -202,9 +222,25 @@ class WhatItJudges(unittest.TestCase):
         self.assertNotIn(folder.lower(), str(records()).lower(), "the word, never the folder")
 
 
+class TheRunsItAsks(unittest.TestCase):
+    """What the watch asks of a TagPup process on the card that the server did not start: a CLI's index claims its run's
+    row in the library and holds it through its bake (tagpup_cli), so the row names it."""
+
+    def test_a_run_under_way_names_its_process_and_a_library_not_read_is_no_answer(self):
+        home = own_home.for_test(self, prefix="resource_runs_")
+        library = Library(home.library("harbour.db"))
+        schema.ensure(library.path)
+        self.assertEqual({}, recorded_runs.owners_running([library]))
+        with recorded_runs.run(library, recorded_runs.INDEX, library.name):
+            self.assertEqual({os.getpid(): processes.started(os.getpid())}, recorded_runs.owners_running([library]))
+        self.assertEqual({}, recorded_runs.owners_running([library]), "its end: no run under way")
+        gone = Library(home.library("removed meanwhile.db"))
+        self.assertIsNone(recorded_runs.owners_running([library, gone]), "not 'no run' from what was not read")
+
+
 class WhatHoursOfLooksShow(unittest.TestCase):
-    """Six idle hours and ten minutes of a card held by another program, as the looks a watch takes in them: the
-    judgments handed each look at its moment, since no test waits hours."""
+    """Six idle hours and ten minutes of a card held by another program, as the looks a watch takes in them: each look
+    its `sample` and then the judgments at its moment, as _sample writes them, since no test waits hours."""
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="resource_hours_")
@@ -212,15 +248,19 @@ class WhatHoursOfLooksShow(unittest.TestCase):
                                           card_use=stand_in_card(), card_holder=lambda: None, card_turns=gpu.listen)
         self.watch._state = resource_watch._State(0)
         self.watch._work_before = collections.Counter()
+        self.watch._children = {}
 
-    def look(self, minute, handles, card=None, work=()):
+    def look(self, minute, handles, card=None, work=(), on_card=(), tree=(), related=()):
         self.watch._work_before = collections.Counter(work)
+        if work:   # as the tick keeps it
+            self.watch._state.last_work = sorted({kind for kind, _subject in work})
+        self.watch._write(resource_records.SAMPLE, handles=handles)
         snapshot = {"handles": handles, "threads": 100, "private_mb": 500, "tcp": {"LISTENING": 6}}
-        card = card or {"used_mb": 3000, "holds_turn": False, "on_card": [], "reserved_mb": None}
+        card = card or {"used_mb": 3000, "holds_turn": False, "on_card": list(on_card), "reserved_mb": None}
         self.watch._growth_judged(snapshot, card, minute * 60)
-        self.watch._card_judged(card, {os.getpid()}, None, minute * 60)
+        self.watch._card_judged(card, {os.getpid(), *tree}, set(related), None, minute * 60)
 
-    def test_handles_rising_over_six_idle_hours_are_said_once_and_work_begins_the_window_again(self):
+    def test_handles_rising_over_six_idle_hours_are_written_at_each_look_and_work_begins_the_window_again(self):
         for minute in range(0, 300, 10):
             self.look(minute, 800 + minute)
         self.look(300, 2000, work=[("index", "a library")])   # an index ran: the hours before are no baseline
@@ -230,18 +270,53 @@ class WhatHoursOfLooksShow(unittest.TestCase):
         for minute in range(670, 1100, 10):
             self.look(minute, 900 + (minute - 670) * 2)
         grown = records(resource_records.GROWTH)
-        self.assertEqual(["handles"], [record["limit"] for record in grown], "said once, the other figures flat")
-        self.assertGreater(grown[0]["value"], grown[0]["baseline"] * 1.5)
+        self.assertEqual({"handles"}, {record["limit"] for record in grown}, "the other figures flat")
+        self.assertGreater(len(grown), 1, "a state is written at every look that shows it")
+        self.assertEqual([resource_records.SAMPLE, resource_records.GROWTH], [record["kind"] for record in records()[-2:]],
+                         "after the look that shows it")
+        self.assertGreater(grown[-1]["value"], grown[-1]["baseline"] * 1.5)
 
-    def test_the_card_over_its_baseline_ten_minutes_and_memory_kept_without_a_turn_are_said_once(self):
+    def test_the_card_over_its_baseline_ten_minutes_and_memory_kept_with_no_work_are_written_at_each_look(self):
         self.look(0, 800)
         for minute in range(1, 15):
             self.look(minute, 800, card={"used_mb": 3000 + 600, "holds_turn": False, "on_card": [],
                                          "reserved_mb": 200})
-        said = {record["unexpected"]: record for record in records(resource_records.GPU)}
-        self.assertEqual({"over baseline", "reserved"}, set(said))
-        self.assertEqual((3600, 3000), (said["over baseline"]["used_mb"], said["over baseline"]["baseline_mb"]))
-        self.assertEqual(2, len(records(resource_records.GPU)), "each said once")
+        said = collections.Counter(record["why"] for record in card_warned())
+        self.assertEqual({"reserved": 12, "over baseline": 4}, dict(said), "from 120 s and from 10 min, each look")
+        over = card_warned("over baseline")[-1]
+        self.assertEqual((3600, 3000), (over["used_mb"], over["baseline_mb"]))
+        self.look(15, 800, work=[("index", "a library")], card={"used_mb": 3600, "holds_turn": False, "on_card": [],
+                                                                "reserved_mb": 200})
+        self.assertEqual(resource_records.SAMPLE, records()[-1]["kind"], "work under way: neither is a state now")
+
+    def test_a_child_left_on_the_card_after_its_run_is_written_and_a_cli_index_baking_is_not(self):
+        child, cli, stray = 7001, 7002, 7003
+        self.watch._children = {child: {"pid": child, "what": "indexer", "started": 11}}
+        self.watch._runners = lambda: {cli: 22}   # the CLI's index owns its run's row through its bake
+        starts = {child: 11, cli: 22, stray: 33}
+        with mock.patch.object(processes, "started", side_effect=lambda pid: starts.get(pid, 1)):
+            for minute in (0, 1):   # the server's index runs: its child on the card is its run's
+                self.look(minute, 800, work=[("index", "a library")], on_card=[child, cli, stray], tree=[child],
+                          related=[cli, stray])
+            self.assertEqual([stray], [record["tree"]["pid"] for record in card_warned()],
+                             "one this server did not start, owning no run")
+            for minute in (2, 3):   # the run ended; its child stays on the card
+                self.look(minute, 800, on_card=[child, cli], tree=[child], related=[cli])
+        warned = [record for record in card_warned("no work") if record["tree"]["pid"] == child]
+        self.assertEqual(1, len(warned), "two looks running")
+        self.assertIn("indexer", warned[0]["said"])
+        self.assertEqual(["index"], warned[0]["last"], "what it last did")
+        self.assertFalse([record for record in card_warned() if record["tree"]["pid"] == cli])
+
+    def test_what_the_owner_is_told_lasts_while_the_looks_show_it_and_goes_when_they_stop(self):
+        for minute in range(0, 6 * 60 + 40, 10):   # handles rising with nothing under way
+            self.look(minute, 800 + minute * 2, on_card=[os.getpid()] if minute >= 6 * 60 else ())
+        shown = told()
+        self.assertEqual({("growth", "handles"), ("gpu", "server")}, set(shown))
+        self.assertGreater(shown[("growth", "handles")]["count"], 1, "one spell, a record a look")
+        self.assertEqual("state", shown[("gpu", "server")]["stays"])
+        self.look(6 * 60 + 40, 1600, work=[("index", "a library")], on_card=[os.getpid()])
+        self.assertEqual({}, told(), "the look with work under way showed neither: resolved")
 
 
 if __name__ == "__main__":

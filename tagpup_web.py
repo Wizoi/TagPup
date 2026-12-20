@@ -43,6 +43,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
@@ -307,7 +308,8 @@ def main(argv=None):
                           + [(name, None) for name in background.busy()]),
             kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
             sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
-            related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")]))
+            related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")],
+            runners=lambda: recorded_runs.owners_running(served_libraries(startup))))
     background.start()
 
     def ready():

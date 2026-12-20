@@ -34,7 +34,7 @@ has one there:
   process's turn -- what the resource records count (docs/plans/resource-health.md). On the card (a CUDA context,
   kept until its process ends) is not holding the turn.
 - **Told** (`listen`): each turn this process takes or gives up, to the server's resource watcher
-  (tagpup.jobs.resource_watch), which judges a pid on the card by whether it ever took one.
+  (tagpup.jobs.resource_watch), which judges a pid on the card by the work under way, a turn held one of it.
 """
 import atexit
 import itertools
