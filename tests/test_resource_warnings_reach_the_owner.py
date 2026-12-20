@@ -116,6 +116,17 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
             self.server.write(KILL, tree=INDEX, limit="handles", value=24000, ceiling=20000, said="Stopped again.")
         self.assertEqual((203, "Stopped again."), (self.by_kind()[KILL]["count"], self.by_kind()[KILL]["sentence"]))
 
+    def test_a_mistyped_entry_in_ceilings_json_is_told_not_believed_raised(self):
+        os.makedirs(self.server.where, exist_ok=True)
+        with open(os.path.join(self.server.where, resources.CEILINGS_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"handels": 30000}, handle)
+        self.assertEqual({}, self.server.ceilings())
+        found = self.by_kind()
+        self.assertEqual({resource_records.CEILINGS}, set(found))
+        self.assertIn("handels", found[resource_records.CEILINGS]["sentence"])
+        self.assertEqual("event", found[resource_records.CEILINGS]["stays"])
+        self.assertTrue(found[resource_records.CEILINGS]["next_step"])
+
     def test_a_dismissed_warning_stays_gone_across_a_reload_and_two_tabs_are_one_dismissal(self):
         self.every_kind()
         group = self.resources_group()

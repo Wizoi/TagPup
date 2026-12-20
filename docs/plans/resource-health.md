@@ -251,10 +251,17 @@ One-offs: none. RH5's measurement is two runs of tools that stay (`tools/watch_r
 6. **RH6, the ceilings act** (after RH4, RH5): `over()` called by the runner (the file fails and is named; its
    `FILE_TIMEOUT` read from `CEILINGS`), by the server's watcher (ask to stop, 60 s, `kill_tree`), by the sweep (orphan
    shells only); `kill` records; a scenario where a launcher-started server pid under the checkout, its parent gone,
-   survives the sweep. ~600 lines.
+   survives the sweep. ~600 lines. Each of the three checks, and the
+   runner's `FILE_TIMEOUT`, calls `over(..., changed=writer.ceilings())` (this PC's `ceilings.json`, read at each check)
+   inside a guard, since `ceilings()` can raise OSError; a test that a value in the file changes what acts, and a guard
+   that every `resources.over(` in `tagpup/` and `tools/` passes `changed`. Its subject is a server child's tree alone
+   (the index child), not the server with its children: the measurement's tree passed 12 GB twice at an index's
+   start (14,338 MB), the child alone never; a test seeded from those two looks. A `near` is written only for a
+   ceiling that acts (`system_tcp_ephemeral` is warned only: its half, 2,000, sits within three times the 680 the
+   owner's other programs reached).
 7. **RH7, the warnings** (after RH1): `services/resource_health.py`, the `resources` group in `needs_you`, needs.js
    drawing it, the dismiss route, the batch strip's line (merged; the line is removed by RH8, owner 2026-12-20). ~600 lines.
-8. **RH8, the Resources tab** (after RH4, RH7): `GET /api/activity/resources`, `web/activity/resources.js` (SVG lines:
+8. **RH8, the Resources tab** (after RH4, RH7; shows the last `ceilings` record and the file's path beside the limits in force): `GET /api/activity/resources`, `web/activity/resources.js` (SVG lines:
    sockets by state with UDP and TIME_WAIT, ports listened on, children, handles, card memory; marks for kills,
    unexpected ports and Tcpip events; a layer filter), the limits in force and where each comes from (`resources.in_force`
    with `Writer.ceilings()`) and the path of this PC's ceilings.json, the spec row; and removes RH7's batch-strip line and the
