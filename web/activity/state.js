@@ -35,6 +35,11 @@ export const state = {
     //: { key, text } or null.
     dismissing: {},
     dismissFailed: null,
+    //: What Resources last read (/api/activity/resources) or null; the layer it shows ('all', 'dev', 'test' or
+    //: 'prod'); and what it last drew (the layer and the reply, as JSON): drawn again only when either changes.
+    resources: null,
+    resourcesLayer: 'all',
+    resourcesDrawn: '',
     logs: {
         files: [],
         //: The web server's own log, as the server names it: the one shown first.

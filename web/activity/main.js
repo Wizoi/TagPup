@@ -13,6 +13,7 @@ import { loadJobs } from './jobs.js';
 import { loadSync } from './sync.js';
 import { loadSnapshots } from './snapshots.js';
 import { loadServer } from './server.js';
+import { loadResources, wireResources } from './resources.js';
 import { loadTimeline, wireTimeline } from './timeline.js';
 import { pollSaid } from './view.js';
 import { followLog, loadLogFiles, readLog, wireLogs } from './logs.js';
@@ -32,11 +33,14 @@ document.addEventListener('DOMContentLoaded', () => {
     wireFolds();
     wireTimeline();
     wireLogs();
+    wireResources();
 
     // A poll a section, named for it, where it says it could not refresh it (pollSaid): Now, while the page is in view;
-    // the logs followed, when asked; the rest now and then. None asks while the page is hidden (common/poll.js).
+    // the logs followed, when asked; Resources while it is open; the rest now and then. None asks while the page is
+    // hidden (common/poll.js).
     for (const [section, load, ms] of [['now', loadNow, state.every], ['logs', followLog, state.every],
         ['jobs', loadJobs, state.slowEvery], ['sync', loadSync, state.slowEvery], ['server', loadServer, state.slowEvery],
+        ['resources', loadResources, state.slowEvery],
         ['timeline', loadTimeline, state.slowEvery], ['snapshots', loadSnapshots, state.slowEvery * 4]]) {
         poller(section, load, ms, pollSaid(section)).start();
     }

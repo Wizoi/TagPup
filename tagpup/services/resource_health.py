@@ -139,7 +139,8 @@ def graphs(days=DAYS, where=None):
     """The records of the last `days` days (at most DAYS) as the Resources section draws them: {"series": [{"layer",
     "source", "pid", "what", "first", "last", "samples", "every", "points": [[t, *FIGURES]]}], "marks": [{"t", "at",
     "layer", "source", "kind", "subject", "said", "key", "dismissed"}], "figures": FIGURES, "ceilings": {"file", "ignored",
-    "limits": [{"limit", "acts", "layers": {layer: {"ceiling", "from"}}}]}, "folder", "days", "now", "cut", "failed"}.
+    "limits": [{"limit", "acts", "layers": {layer: {"ceiling", "from"}}}]}, "layers": LAYER_SAID, "folder", "days", "now",
+    "cut", "failed"}.
     A series is one writer's samples by its layer, source and process, oldest first, `every` samples a point (1 when it
     holds no more than POINTS); a mark is a record of an event that warns (WARNED's events: a kill, a leak, a Tcpip
     exhaustion, an unexpected port or child), `dismissed` when Needs you's Dismiss covers it. `t` is seconds since the
@@ -149,7 +150,7 @@ def graphs(days=DAYS, where=None):
     now = time.time()
     changed, ignored = records.ceilings_read(where)
     answer = {"series": [], "marks": [], "figures": FIGURES, "ceilings": _ceilings(where, changed, ignored),
-              "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
+              "layers": LAYER_SAID, "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
     try:
         read = records.read(where, days, records.READ_AT_MOST)
         dismissed = _dismissed(where)
@@ -208,13 +209,13 @@ def _most(run):
 
 
 def _ceilings(where, changed, ignored):
-    """The limits in force in every layer, each its value and whether it is the default or this PC's file's."""
-    limits = {}
+    """The limits in force in every layer, in CEILINGS' order, each its value and whether it is the default or this
+    PC's file's."""
+    limits = {ceiling.limit: {"limit": ceiling.limit, "acts": ceiling.acts, "layers": {}}
+              for ceiling in resources.CEILINGS}
     for layer in resources.LAYERS:
         for ceiling in resources.in_force(layer, changed):
-            entry = limits.setdefault(ceiling["limit"], {"limit": ceiling["limit"], "acts": ceiling["acts"],
-                                                         "layers": {}})
-            entry["layers"][layer] = {"ceiling": ceiling["ceiling"], "from": ceiling["from"]}
+            limits[ceiling["limit"]]["layers"][layer] = {"ceiling": ceiling["ceiling"], "from": ceiling["from"]}
     return {"file": os.path.join(where, resources.CEILINGS_FILE), "ignored": ignored, "limits": list(limits.values())}
 
 

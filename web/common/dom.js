@@ -50,6 +50,21 @@ export function buildElement(tag, options = {}, children = []) {
 }
 
 /**
+ * A new SVG element `tag` (an inline drawing's: svg, path, line, title; web/activity/resources.js), its `attrs` by
+ * name (false or null absent) and its `children`, elements or strings, a string as text.
+ */
+export function buildSvg(tag, attrs = {}, children = []) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attrs)) {
+        if (value !== false && value !== null && value !== undefined) node.setAttribute(name, String(value));
+    }
+    for (const child of [].concat(children)) {
+        if (child !== null && child !== undefined && child !== false) node.append(child);
+    }
+    return node;
+}
+
+/**
  * `text` as the pieces a line is made of, `word` in it (its first) the element `makeAction()` makes: [the words before,
  * the element, the words after]. The element says `word`: an index's Re-examine, on both pages
  * (web/tagpup/suggestions.js, web/faces/indexing.js); every sentence offering it holds the word.

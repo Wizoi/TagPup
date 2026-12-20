@@ -29,6 +29,7 @@
             <a href="#sync">Sync &amp; watcher</a>
             <a href="#snapshots">Snapshots</a>
             <a href="#server">Server</a>
+            <a href="#resources">Resources</a>
             <a href="#timeline">Recent activity</a>
             <a href="#logs">Logs</a>
         </nav>
@@ -73,6 +74,20 @@
             </details>
             <p id="server-folded" class="folded">Asking...</p>
             <p id="server-status" class="poll-status" role="status"></p>
+        </section>
+        <section id="resources" aria-labelledby="resources-title">
+            <details class="fold" data-fold="resources">
+                <summary aria-describedby="resources-folded resources-status"><h2 id="resources-title">Resources</h2></summary>
+                <div id="resources-layers" class="rs-layers" role="group" aria-label="Which layer" hidden>
+                    <button type="button" class="btn" data-layer="all" aria-pressed="true">Every layer</button>
+                    <button type="button" class="btn" data-layer="prod" aria-pressed="false">prod</button>
+                    <button type="button" class="btn" data-layer="test" aria-pressed="false">test</button>
+                    <button type="button" class="btn" data-layer="dev" aria-pressed="false">dev</button>
+                </div>
+                <div id="resources-body" class="body"><p class="none">Asking...</p></div>
+            </details>
+            <p id="resources-folded" class="folded">Asking...</p>
+            <p id="resources-status" class="poll-status" role="status"></p>
         </section>
         <section id="timeline" aria-labelledby="timeline-title">
             <h2 id="timeline-title">Recent activity</h2>
