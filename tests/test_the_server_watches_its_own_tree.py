@@ -135,7 +135,7 @@ class TheServerWatchesItsOwnTree(unittest.TestCase):
 
 
 class ThePageItOpens(unittest.TestCase):
-    """TagPup.cmd starts the server with `--open tagpup`; at a fresh login no browser runs yet, and the one opened
+    """The TagPup app's launcher starts the server with `--open tagpup`; at a fresh login no browser runs yet, and the one opened
     from the server (ShellExecute) would be its child: of its tree, an unexpected child, its figures the server's."""
 
     def test_the_browser_is_handed_to_the_shell_and_is_no_child_of_the_server(self):

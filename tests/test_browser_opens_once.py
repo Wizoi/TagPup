@@ -21,7 +21,7 @@ sys.path.insert(0, WORKSPACE_DIR)
 LAUNCHERS = {"tagpup_web.py": "TAGPUP_WEB"}
 
 #: How a launcher opens the page (tagpup_web.open_page: through the shell, so the browser is no child of the server).
-OPENER = 'processes.start(["explorer.exe", url]'
+OPENER = '(["explorer.exe", url]'
 
 
 def guard_of(filename):
