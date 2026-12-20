@@ -1788,6 +1788,29 @@ button.detail-value.clickable {
 /* A problem said in any step of a gathering (Select's cards, Save's, Finish's) is said in the danger colour. */
 .gather-select-said.gather-problem, .gather-card .gather-problem, .gather-select .gather-problem { color: var(--danger); }
 .gather-card .gather-muted, .gather-select .gather-muted { color: var(--text-muted); }
+/* The Select step's gear, and Your accounts over the page (gathering-accounts.js): each service's accounts of the admin. */
+.gather-select-bar { display: flex; justify-content: flex-end; }
+.accounts-dialog .modal-container { max-width: 680px; }
+.accounts-dialog .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.accounts-dialog p { margin: 0; }
+.accounts-dialog .gather-problem { color: var(--danger); }
+.accounts-dialog .gather-muted { color: var(--text-muted); }
+.connected-whose-line { font-weight: var(--weight-strong); }
+.connected-status { min-height: 1.2em; font-size: var(--text-small); color: var(--text-secondary); }
+.connected-services, .connected-service, .connected-list { display: flex; flex-direction: column; gap: 10px; }
+.connected-service h3 { margin: 0; font-size: var(--text-small); font-weight: var(--weight-strong); }
+.connected-list { margin: 0; padding: 0; list-style: none; }
+.connected-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.connected-who { overflow-wrap: anywhere; }
+.connected-whose, .connected-when, .connected-folder { color: var(--text-muted); font-size: var(--text-caption); }
+.connected-needs_sign_in { color: var(--danger); }
+.connected-buttons { grid-column: 2; grid-row: 1 / span 4; align-self: center; display: flex; gap: 8px; }
+.connected-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.connected-check { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 600px) {
+    .connected-account { grid-template-columns: minmax(0, 1fr); }
+    .connected-buttons { grid-column: 1; grid-row: auto; }
+}
 .gather-dates { display: grid; gap: 10px; }
 /* A gathering's Name step (gathering-name.js) and its folder fields (gathering-folders.js). */
 .gather-name-row { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -1803,6 +1826,7 @@ button.detail-value.clickable {
 .gather-kind-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 @media (max-width: 600px) {
     .gather-kinds { grid-template-columns: 1fr; }
+    .gather-cards { grid-template-columns: 1fr; }   /* the Select step's source cards: three columns ran off a phone's screen */
     /* 16rem and Inside's Browse button were wider than a phone's step: the cards and fields ran off the screen. */
     .gather-name-input { min-width: 0; }
 }

@@ -2,7 +2,8 @@
  * Settings, a view of the workbench page (/<library>/workbench/#settings; docs/plans/workbench-cut-3-the-rail.md, cut 3c;
  * DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): every group of the library's settings, the same on
  * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, the home's
- * Connected accounts (connected.js), and which version of TagPup answers; Elsewhere, the library's other pages (History).
+ * Connected accounts (connected.js: this PC's clients of the services; the accounts themselves are a gathering's, its
+ * gear), and which version of TagPup answers; Elsewhere, the library's other pages (History).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default, info
  * text, whether it is locked and what changing it does -- tagpup.core.validation.SETTINGS), so a setting declared there

@@ -1,25 +1,32 @@
 /**
- * Owner scenario (I38, the page's part): the owner connects accounts from Settings' Connected accounts
- * (web/workbench/connected.js; docs/plans/event-gathering.md, G4), over G1's routes (tagpup/web/connected_routes.py).
- * Add account and Sign in again send the tab to the service, a whole page's navigation; the service sends it back to
- * Settings with `connected=<code>&service=<service>`, whose sentence the list's read says once. Two Google accounts
- * added, one removed; one signed in again; a callback with an error, and a sign-in back after the connection was
- * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS up
- * front and offers no sign-in; rapid clicks send one request; a family member's account is added under their typed
- * name and listed as theirs; each OneDrive account names the one folder it scans; a stale reply is dropped, and Settings left mid-write waits the write out; at this PC Google's
- * client is said with a link to Users' Sign-in settings, and Microsoft's, not set, says so and takes one; elsewhere
- * the clients are said to be set from this PC. Fictional names only.
+ * Owner scenario (I38, the page's part): the owner connects accounts from Your accounts, the gear beside a gathering's
+ * source cards on its Select step (web/tagpup/gathering-accounts.js; docs/plans/connections-per-admin.md, C2), over G1's
+ * routes (tagpup/web/connected_routes.py). The owner at this PC with a Google and two Microsoft connections (one more
+ * removed) opens a gathering, presses the gear, adds a second Google account, comes back from Google onto the same
+ * gathering with the dialog open saying what it did, and picks from the new account; nothing changes for their sources.
+ * Add account and Sign in again send the tab to the service with this gathering as its way back, a whole page's
+ * navigation, once however many presses; a family member's account is added under their typed name; each OneDrive
+ * account names the one folder it scans; a callback with an error, and a sign-in back after the connection was removed in
+ * another tab, each say the server's sentence once; a Remove of one removed already in another tab says so and draws no
+ * stale row; a door no service returns to says the server's NO_ADDRESS up front and offers no sign-in; at this PC a
+ * service whose client is not set says "Set the Microsoft client in Settings first" and offers no Add account; a read
+ * that fails is said, never "no account"; the page given the focus back reads the list again, the name being typed kept;
+ * a read asked while one is out is made after it; the dialog closed mid-change and opened again still waits the change
+ * out; Escape puts it away, and put away before the callback's read answers, its sentence is said on the step; /api/me
+ * answering after the dialog opened still has this PC's clients read; Back from the service's page takes presses again.
+ * Settings keeps each service's client, points at the gear, lists no account, and says what a callback with no page of
+ * its own did. Fictional names only.
  */
-import { test, describe, afterEach } from "node:test";
+import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer, pageExports } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, answer, pageExports, testClock } from "./harness.mjs";
+import { loadViewPage } from "./view-page.mjs";
 
+beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
 
-const LIBRARY = "ridge-track";
-const PAGE = `/${LIBRARY}/workbench/`;
-const AT = `http://localhost:8090${PAGE}#settings`;
-const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#settings`;
+const LIBRARY = "photo_index";
+const GATHERING = `/${LIBRARY}/?view=gathering&value=3`;
 const SERVICE_AT = { google: "https://accounts.google.com/o/oauth2/v2/auth?state=s", microsoft: "https://login.microsoftonline.com/x" };
 /** The server's sentences, as connected_accounts.SAID and connected_routes.NO_ADDRESS say them. */
 const SAID = {
@@ -35,386 +42,545 @@ const NO_ADDRESS = "This address is not one a service can send the browser back 
 const NOT_REVOKED = "Removed. Microsoft offers no way for an app to revoke its access: to end it there too, remove "
   + "TagPup from the account's app permissions.";
 const REMOTE_ME = { success: true, this_pc: false, display_name: "Wren Holloway", role: "admin", can: ["view", "contribute", "admin"] };
+const BOTH_CLIENTS = { google: { client_id: "g-id", secret_set: true }, microsoft: { client_id: "m-id", secret_set: true } };
 
 /** A connection as GET /api/connected lists it (gather.ACCOUNT_COLUMNS). */
 function account(id, service, name, extra = {}) {
   return { id, owner_person_id: 1, for_person_id: 1, for_name: null, service, service_account_id: `sub-${id}`,
-           account_name: name, status: "connected", last_used_at: null, created_at: "2026-12-15T09:00:00Z", ...extra };
+           account_name: name, status: "connected", last_used_at: null, created_at: "2026-12-15T09:00:00Z",
+           folder: service === "microsoft" ? "" : "", folder_name: "", ...extra };
 }
+
+/** A source of the gathering as gatherings.one shows it, its connection the asking admin's unless said. */
+const source = (kind, accountId, extra = {}) => ({ source: kind, account_id: accountId, connection: "yours", past: false,
+  folder: kind === "onedrive" ? "" : null, folder_name: kind === "onedrive" ? "" : null, state: "done", said: null, fetched: 0,
+  seen: 0, failed: 0, updated_at: "2026-12-16T09:00:00Z", held: { library: 0, here: 0, gatherings: [] }, ...extra });
+
+const gathering = (added = []) => ({
+  id: 3, folder: "D:\\Pictures\\2026-12-14 Harbour Day", folder_name: "2026-12-14 Harbour Day", planned: null,
+  window_start: "2026-12-13T23:00:00Z", window_end: "2026-12-15T22:59:59Z", zone: "Europe/London", sources: [],
+  counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 }, created_at: "2026-12-16T09:00:00Z",
+  finished_at: null, cancelled_at: null, open: true, contributors: [], added,
+});
 
 /**
  * The connected accounts' routes over `held` (the gather file's connections): the list (with `said` for a callback's
  * code), start and sign-in again (the service's address), remove (dropping it), and the clients.
  */
-function connectedServer(held, { clients = { google: { client_id: "g-id", secret_set: true } }, me = null, start = null,
-                                 removed = {}, canReturn = true } = {}) {
-  const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] }).on("/api/settings", { library: LIBRARY, groups: [] })
-    .on("/api/server", { version: "test" });
-  if (me) server.on("/api/me", me);
+function connectedRoutes(server, held, { clients = BOTH_CLIENTS, start = null, removed = {}, canReturn = true } = {}) {
   return server
-    .on("/api/connected/clients", (url, body) => {
+    .first("/api/connected/clients", (url, body) => {
       if (body) clients[body.service] = { client_id: body.client_id, secret_set: true };
       return { success: true, clients, redirect_uris: { google: ["http://localhost:8090/api/connected/google/callback"],
                                                          microsoft: ["http://localhost:8090/api/connected/microsoft/callback"] },
                ...(body ? { changed: 1 } : {}) };
     })
-    .on("/api/connected/start", (url, body) => (start ? start(body) : { success: true, url: SERVICE_AT[body.service] }))
-    .on("/api/connected/sign-in-again", (url, body) => ({ success: true, url: SERVICE_AT[held.find((a) => a.id === body.id).service] }))
-    .on("/api/connected/remove", (url, body) => {
+    .first("/api/connected/start", (url, body) => (start ? start(body) : { success: true, url: SERVICE_AT[body.service] }))
+    .first("/api/connected/sign-in-again", (url, body) => ({ success: true, url: SERVICE_AT[held.find((a) => a.id === body.id).service] }))
+    .first("/api/connected/remove", (url, body) => {
       const at = held.findIndex((a) => a.id === body.id);
       const gone = at >= 0 ? held.splice(at, 1)[0] : null;
       return { success: true, changed: gone ? 1 : 0, revoked: Boolean(gone && gone.service === "google"),
                said: gone ? removed[gone.service] || null : null };
     })
-    .on("/api/connected", (url) => {
+    .first(/\/api\/connected(\?|$)/, (url) => {
       const code = new URL(url, "http://localhost").searchParams.get("said");
       return { success: true, accounts: held.map((a) => ({ ...a })), said: code ? SAID[code] || null : null,
                can_return: canReturn, no_address: NO_ADDRESS };
     });
 }
 
-/** Type `text` into `input` as a person does: its value, then the input event. */
-function typeInto(window, input, text) {
-  input.value = text;
-  input.dispatchEvent(new window.Event("input", { bubbles: true }));
-}
-
-async function connectedPage(t, server, url = AT) {
-  const ctx = await loadApp("workbench", { t, url, server });
-  await flush(ctx.window, 10);
+/** The TagPup page on gathering 3 (its sources `added`), the connections `held`; `back` the callback's words in its address. */
+async function gatheringPage(t, held, { added = [], back = "", me, before = null, ...routes } = {}) {
+  const ctx = await loadViewPage(t, {
+    search: `?view=gathering&value=3${back}`, me,
+    onIds: () => ({ source: {}, total: 0, ids: [], videos: [], complete: true, of: 0, months: [], undated: 0 }),
+    onCards: () => ({ cards: [] }),
+  });
+  connectedRoutes(ctx.server, held, routes)
+    .first("/api/gather/one", () => ({ success: true, gathering: gathering(ctx.added), fetching: false }))
+    .first(/\/api\/drop$/, () => ({ success: true, links: [] }))
+    .first("/api/gather/google/session", (url, body) => ({ success: true, session: "s-1", picker_uri: "https://photos.google.com/picker/s-1",
+      poll_after: 5, source: source("google_picker", body.account, { state: "waiting" }) }))
+    .first("/api/gather/fetch", { success: true, fetching: true });
+  if (before) before(ctx.server);   // a route of the test's own, answering before the first draw
+  ctx.added = added;
   const { document, window } = ctx;
-  ctx.section = () => document.querySelector(".settings-connected");
-  ctx.status = () => document.querySelector(".connected-status").textContent;
-  ctx.rows = (service) => [...document.querySelectorAll(`.connected-service[data-service="${service}"] .connected-account strong`)]
+  window.open = () => null;   // the browser held Google's window back: its link is offered instead
+  ctx.posted = (path) => ctx.server.calls.filter((c) => c.url.endsWith(path) && c.method === "POST");
+  ctx.asked = (part) => ctx.server.calls.filter((c) => c.url.includes(part)).map((c) => c.url);
+  ctx.navigations = () => ctx.consoleErrors.filter((e) => /navigation/i.test(e && e.message ? e.message : String(e))).length;
+  ctx.gear = () => document.querySelector(".gather-accounts-gear");
+  ctx.dialog = () => document.querySelector(".accounts-dialog");
+  ctx.status = () => ctx.dialog().querySelector(".connected-status").textContent;
+  ctx.said = () => document.getElementById("gather-select-said").textContent;
+  ctx.rows = (service) => [...ctx.dialog().querySelectorAll(`.connected-service[data-service="${service}"] .connected-account strong`)]
     .map((s) => s.textContent);
+  ctx.openGear = async () => {
+    click(window, ctx.gear());
+    await ctx.settle(60);
+  };
   ctx.press = async (service, text, accountId = null) => {
-    const box = document.querySelector(`.connected-service[data-service="${service}"]`);
+    const box = ctx.dialog().querySelector(`.connected-service[data-service="${service}"]`);
     const scope = accountId === null ? box : box.querySelector(`.connected-account[data-account="${accountId}"]`);
     click(window, [...scope.querySelectorAll("button")].find((b) => b.textContent === text));
-    await flush(window, 10);
+    await ctx.settle(60);
   };
-  ctx.posted = (path) => server.calls.filter((c) => c.url.endsWith(path) && c.method === "POST");
-  ctx.navigations = () => ctx.consoleErrors.filter((e) => /navigation/i.test(e && e.message ? e.message : String(e))).length;
+  ctx.focus = async () => {
+    window.dispatchEvent(new window.FocusEvent("focus"));
+    await ctx.settle(60);
+  };
+  ctx.noErrorButNavigation = () => assert.deepEqual(ctx.consoleErrors.map(String).filter((e) => !/navigation/i.test(e)), []);
+  await ctx.settle(100);
+  await ctx.module("gathering-head.js").readHead();
+  await ctx.settle(100);
   return ctx;
 }
 
-describe("the owner adds two Google accounts, then removes one", () => {
-  test("Add account sends the tab to the service with this page as its way back; each return says what it did", async (t) => {
-    const held = [];
-    const server = connectedServer(held);
-    const first = await connectedPage(t, server);
-    assert.match(first.section().textContent, /Add account opens the service's sign-in in this tab/);
-    assert.deepEqual(first.rows("google"), []);
+const GOOGLE = account(2, "google", "wren.holloway@example.com", { last_used_at: "2026-12-16T10:00:00Z" });
+const ROLL = account(1, "microsoft", "wren.holloway@example.org", { folder: "", folder_name: "" });
+const SCANS = account(4, "microsoft", "plover.dunn@example.net", { for_person_id: null, for_name: "Plover Dunn", folder: "ref-7",
+  folder_name: "Lake trip scans" });
+
+describe("the owner adds a second Google account from the gear, and picks from it", () => {
+  test("the gear opens Your accounts; Add account goes to Google and back to this gathering; its sources are as they were", async (t) => {
+    const held = [GOOGLE, ROLL, SCANS];
+    const added = [source("google_picker", 2, { fetched: 4 }), source("onedrive", 1, { fetched: 7 }),
+      source("onedrive", 3, { connection: "removed", fetched: 2 })];
+    const first = await gatheringPage(t, held, { added });
+    const select = first.document.getElementById("gather-select");
+    assert.ok(select.contains(first.gear()), "the gear on the Select step");
+    assert.ok(first.gear().compareDocumentPosition(first.document.getElementById("gather-select-cards")) & 4, "beside, before, the cards");
+    assert.equal(first.gear().dataset.needs, "admin", "an admin's alone (web/common/me.js)");
+    await first.openGear();
+    assert.ok(first.dialog(), "Your accounts over the page");
+    assert.equal(first.dialog().querySelector("h2").textContent, "Your accounts");
+    assert.match(first.dialog().textContent, /The accounts this PC's admin connected: each admin sees and uses only the accounts they connected\./);
+    assert.deepEqual(first.rows("google"), ["wren.holloway@example.com"]);
+    assert.deepEqual(first.rows("microsoft"), ["wren.holloway@example.org", "plover.dunn@example.net"]);
+    await first.openGear();
+    assert.equal(first.document.querySelectorAll(".accounts-dialog").length, 1, "a second press opens no second dialog");
     await first.press("google", "Add account");
-    assert.deepEqual(first.posted("/api/connected/start").map((c) => c.body), [{ service: "google", next: `${PAGE}#settings` }]);
+    assert.deepEqual(first.posted("/api/connected/start").map((c) => c.body),
+                     [{ service: "google", next: `${GATHERING}&begun=accounts` }], "its way back: this gathering, naming the dialog");
     assert.equal(first.navigations(), 1, "the sign-in is a whole page's navigation");
     assert.equal(first.status(), "Opening Google's sign-in...");
     await first.press("google", "Add account");
     assert.equal(first.posted("/api/connected/start").length, 1, "a press while the tab goes sends nothing");
-    assert.ok(!server.urls().some((u) => u.startsWith("https://")), "the service's address is never fetched");
+    assert.equal(first.status(), "This tab is going to the sign-in.");
+    first.noErrorButNavigation();
 
-    held.push(account(11, "google", "wren.holloway@example.com"));
-    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=google#settings`);
-    assert.ok(server.urls().some((u) => u.includes("/api/connected?said=connected&service=google")), server.urls().join(" "));
-    assert.equal(back.status(), SAID.connected);
-    assert.equal(back.window.location.search, "", "the callback's words are taken out of the address");
-    assert.equal(back.window.location.hash, "#settings");
-    assert.deepEqual(back.rows("google"), ["wren.holloway@example.com"]);
+    // Google sent the tab to the callback, which sent it on to `next` with its words.
+    held.push(account(5, "google", "kestrel.ashby@example.org"));
+    const back = await gatheringPage(t, held, { added, back: "&begun=accounts&connected=connected&service=google" });
+    assert.ok(back.dialog(), "back on the gathering with Your accounts open");
+    assert.equal(back.status(), SAID.connected, "the callback's sentence said in it");
+    assert.equal(back.said(), "", "not on the step's line");
+    assert.equal(back.window.location.search, "?view=gathering&value=3", "the callback's words taken out of the address");
+    assert.equal(back.asked("said=").length, 1, "its sentence asked once");
+    assert.deepEqual(back.rows("google"), ["wren.holloway@example.com", "kestrel.ashby@example.org"]);
+    click(back.window, [...back.dialog().querySelectorAll("button")].find((b) => b.textContent === "Close"));
+    await back.settle(60);
+    assert.equal(back.dialog(), null);
 
-    held.push(account(12, "google", "kestrel.ashby@example.org"));
-    const second = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=google#settings`);
-    assert.deepEqual(second.rows("google"), ["wren.holloway@example.com", "kestrel.ashby@example.org"]);
-    assert.match(second.section().querySelector('.connected-account[data-account="12"]').textContent,
-                 /Connected 2026-12-15, not used yet.*Connected/);
-
-    const asked = answerDialogs(second, true);
-    await second.press("google", "Remove", 11);
-    assert.match(asked.asked[0].text, /Remove wren\.holloway@example\.com\? TagPup stops reading its photos/);
-    assert.deepEqual(second.posted("/api/connected/remove").map((c) => c.body), [{ id: 11 }]);
-    assert.equal(second.status(), "wren.holloway@example.com is removed.");
-    assert.deepEqual(second.rows("google"), ["kestrel.ashby@example.org"], "the list is read again after the write");
+    const card = (accountId) => back.document.querySelector(`.gather-card-google[data-account="${accountId}"]`);
+    assert.equal(card(2).querySelector(".gather-card-line").textContent, "Brought in 4", "the first account's source as it was");
+    assert.equal(card(5).querySelector(".gather-card-line").textContent, "Not looked in yet", "the new account's card");
+    const drive = [...back.document.querySelectorAll(".gather-card-onedrive")];
+    assert.match(drive[0].textContent, /Brought in 7/, "the OneDrive source as it was");
+    assert.match(drive.at(-1).textContent, /This Microsoft account is no longer connected\..*Brought in 2/, "the removed one's result kept");
+    click(back.window, card(5).querySelector("button"));
+    await back.settle(100);
+    assert.deepEqual(back.posted("/api/gather/google/session").map((c) => c.body), [{ gathering: 3, account: 5 }], "picked from it");
+    back.noErrorButNavigation();
   });
 
   test("a family member's account: Add account takes their name, and the row says whose it is", async (t) => {
     const held = [];
-    const server = connectedServer(held);
-    const ctx = await connectedPage(t, server);
-    const box = () => ctx.document.querySelector('.connected-service[data-service="microsoft"] .connected-add');
+    const ctx = await gatheringPage(t, held);
+    await ctx.openGear();
+    const box = () => ctx.dialog().querySelector('.connected-service[data-service="microsoft"] .connected-add');
     const family = box().querySelector('input[value="family"]');
     family.checked = true;
     family.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
-    await flush(ctx.window, 4);
-    typeInto(ctx.window, box().querySelector(".connected-whose-name"), "Plover Dunn");
+    await ctx.settle(20);
+    const name = box().querySelector(".connected-whose-name");
+    name.value = "Plover Dunn";
+    name.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
     await ctx.press("microsoft", "Add account");
     assert.deepEqual(ctx.posted("/api/connected/start").map((c) => c.body),
-                     [{ service: "microsoft", for_name: "Plover Dunn", next: `${PAGE}#settings` }]);
-    held.push(account(13, "microsoft", "plover.dunn@example.net", { for_person_id: null, for_name: "Plover Dunn" }),
-              account(14, "google", "wren.holloway@example.com"));
-    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=microsoft#settings`);
-    assert.equal(back.document.querySelector('.connected-account[data-account="13"] .connected-whose').textContent, " Plover Dunn's account");
-    assert.equal(back.document.querySelector('.connected-account[data-account="14"] .connected-whose').textContent, " The admin's own");
+                     [{ service: "microsoft", for_name: "Plover Dunn", next: `${GATHERING}&begun=accounts` }]);
+    held.push(SCANS, GOOGLE);
+    const back = await gatheringPage(t, held, { back: "&begun=accounts&connected=connected&service=microsoft" });
+    assert.equal(back.dialog().querySelector('.connected-account[data-account="4"] .connected-whose').textContent, " Plover Dunn's account");
+    assert.equal(back.dialog().querySelector('.connected-account[data-account="2"] .connected-whose').textContent, " Your own");
   });
 
   test("each OneDrive account names the one folder it scans; a Google account names none", async (t) => {
-    const held = [account(31, "microsoft", "plover.dunn@example.net", { folder: "", folder_name: "" }),
-                  account(32, "microsoft", "plover.dunn@example.net", { folder: "ref-7", folder_name: "Lake trip scans" }),
-                  account(33, "microsoft", "wren.holloway@example.com", { folder: null, folder_name: "" }),
-                  account(34, "google", "wren.holloway@example.com", { folder: "", folder_name: "" })];
-    const ctx = await connectedPage(t, connectedServer(held));
+    const ctx = await gatheringPage(t, [ROLL, SCANS, account(6, "microsoft", "wren.holloway@example.com", { folder: null }), GOOGLE]);
+    await ctx.openGear();
     const folderOf = (id) => {
-      const line = ctx.document.querySelector(`.connected-account[data-account="${id}"] .connected-folder`);
+      const line = ctx.dialog().querySelector(`.connected-account[data-account="${id}"] .connected-folder`);
       return line ? line.textContent : null;
     };
-    assert.equal(folderOf(31), "Scans Camera Roll");
-    assert.equal(folderOf(32), "Scans Lake trip scans");
-    assert.equal(folderOf(33), "Folder not chosen yet: choose it on a gathering's Select step");
-    assert.equal(folderOf(34), null, "a Google connection scans no folder");
+    assert.deepEqual([folderOf(1), folderOf(4), folderOf(6), folderOf(2)],
+                     ["Scans Camera Roll", "Scans Lake trip scans", "Folder not chosen yet: choose it on its card here", null]);
   });
 
-  test("No at the question removes nothing; a OneDrive removed says the service could not revoke it", async (t) => {
+  test("Remove asks first; No removes nothing; a OneDrive removed says the service could not revoke it", async (t) => {
     const held = [account(21, "microsoft", "plover.dunn@example.net")];
-    const ctx = await connectedPage(t, connectedServer(held, { removed: { microsoft: NOT_REVOKED } }));
-    const answers = answerDialogs(ctx, false);
+    const ctx = await gatheringPage(t, held, { removed: { microsoft: NOT_REVOKED } });
+    await ctx.openGear();
+    ctx.dialogs.answer = false;
     await ctx.press("microsoft", "Remove", 21);
     assert.equal(ctx.posted("/api/connected/remove").length, 0);
-    answers.answer = true;
+    assert.match(ctx.dialogs.asked.at(-1).text, /Remove plover\.dunn@example\.net\? TagPup stops reading its photos/);
+    ctx.dialogs.answer = true;
     await ctx.press("microsoft", "Remove", 21);
     assert.equal(ctx.status(), NOT_REVOKED);
-    assert.deepEqual(ctx.rows("microsoft"), []);
+    assert.deepEqual(ctx.rows("microsoft"), [], "the list read again after the write");
+    assert.equal(ctx.document.querySelector(".gather-card-onedrive .gather-card-line").textContent, "No account connected", "the cards follow");
   });
 });
 
-describe("signing an account in again", () => {
+describe("signing an account in again, and one removed in another tab", () => {
   test("one that needs it says so; Sign in again sends the tab to the service once, however many presses", async (t) => {
     const held = [account(31, "google", "wren.holloway@example.com", { status: "needs_sign_in", last_used_at: "2026-12-14T20:00:00Z" })];
-    const server = connectedServer(held);
-    const ctx = await connectedPage(t, server);
-    assert.match(ctx.section().textContent, /last used 2026-12-14Needs signing in again: press Sign in again/);
+    const ctx = await gatheringPage(t, held);
+    await ctx.openGear();
+    assert.match(ctx.dialog().textContent, /last used 2026-12-14Needs signing in again: press Sign in again/);
     await ctx.press("google", "Sign in again", 31);
     await ctx.press("google", "Sign in again", 31);
-    assert.deepEqual(ctx.posted("/api/connected/sign-in-again").map((c) => c.body), [{ id: 31, next: `${PAGE}#settings` }]);
+    assert.deepEqual(ctx.posted("/api/connected/sign-in-again").map((c) => c.body), [{ id: 31, next: `${GATHERING}&begun=accounts` }]);
     assert.equal(ctx.navigations(), 1);
-
     held[0].status = "connected";
-    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=signed-in-again&service=google#settings`);
+    const back = await gatheringPage(t, held, { back: "&begun=accounts&connected=signed-in-again&service=google" });
     assert.equal(back.status(), SAID["signed-in-again"]);
-    assert.doesNotMatch(back.section().textContent, /Needs signing in again/);
+    assert.doesNotMatch(back.dialog().textContent, /Needs signing in again/);
   });
 
   test("removed in another tab while this one signed it in: the return says so, and the list no longer holds it", async (t) => {
-    const ctx = await connectedPage(t, connectedServer([]), `http://localhost:8090${PAGE}?connected=gone&service=google#settings`);
+    const ctx = await gatheringPage(t, [], { back: "&begun=accounts&connected=gone&service=google" });
     assert.equal(ctx.status(), SAID.gone);
     assert.deepEqual(ctx.rows("google"), []);
   });
 
-  test("two tabs adding one account: both go, and the second return says it was connected already", async (t) => {
-    const held = [];
-    const server = connectedServer(held);
-    const one = await connectedPage(t, server);
-    const two = await connectedPage(t, server);
-    await one.press("google", "Add account");
-    await two.press("google", "Add account");
-    assert.equal(server.calls.filter((c) => c.url.endsWith("/api/connected/start")).length, 2, "each tab begins its own");
-    held.push(account(41, "google", "wren.holloway@example.com"));
-    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=already-connected&service=google#settings`);
-    assert.equal(back.status(), SAID["already-connected"]);
-    assert.deepEqual(back.rows("google"), ["wren.holloway@example.com"]);
+  test("removed in another tab: the focus reads the list again; a Remove of it then says it was removed already", async (t) => {
+    const held = [GOOGLE, ROLL];
+    const ctx = await gatheringPage(t, held);
+    await ctx.openGear();
+    held.splice(0, 1);   // removed in another tab
+    ctx.dialogs.answer = true;
+    await ctx.press("google", "Remove", 2);
+    assert.equal(ctx.status(), "wren.holloway@example.com was removed already.", "the server's answer, changed 0");
+    assert.deepEqual(ctx.rows("google"), [], "no stale row");
+    held.splice(0, 1);   // and the other one too, then this tab given the focus back
+    await ctx.focus();
+    assert.deepEqual(ctx.rows("microsoft"), [], "the page's focus reads the list again");
   });
 });
 
-describe("a sign-in that does not connect", () => {
+describe("a sign-in that does not connect, and what the dialog cannot offer", () => {
   test("the callback with an error says the server's sentence once, and a reload says nothing more", async (t) => {
-    const server = connectedServer([]);
-    const ctx = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=cancelled&service=google#settings`);
+    const ctx = await gatheringPage(t, [], { back: "&begun=accounts&connected=cancelled&service=google" });
     assert.equal(ctx.status(), SAID.cancelled);
-    const again = await connectedPage(t, server, ctx.window.location.href);
-    assert.equal(again.status(), "");
-    assert.ok(!server.urls().slice(-3).some((u) => u.includes("said=")), "the reload asked no sentence");
-  });
-
-  test("a callback with no page of its own: the library chosen at / opens Settings, which says what happened", async (t) => {
-    // The server sent /workbench/?connected=expired&service=google#settings on to / with page=workbench (workbench_routes).
-    const root = await loadApp("tagpup", { t, server: connectedServer([]),
-      url: "http://localhost:8090/?connected=expired&service=google&page=workbench#settings" });
-    const { libraryAddress } = pageExports(root.window, "web/common/library.js");
-    const address = libraryAddress(LIBRARY);
-    assert.equal(address, `${PAGE}?connected=expired&service=google#settings`);
-    const landed = await connectedPage(t, connectedServer([]), `http://localhost:8090${address}`);
-    assert.equal(landed.status(), SAID.expired);
+    const again = await gatheringPage(t, [], { back: "" });
+    assert.equal(again.dialog(), null, "a reload opens no dialog");
+    assert.equal(again.asked("said=").length, 0, "and asks no sentence");
   });
 
   test("a door no service can return to says so up front, and offers no sign-in to press", async (t) => {
-    const held = [account(61, "google", "wren.holloway@example.com")];
-    const ctx = await connectedPage(t, connectedServer(held, { canReturn: false }));
-    assert.equal(ctx.document.querySelector(".connected-no-address").textContent, NO_ADDRESS);
-    const offered = [...ctx.section().querySelectorAll("button")].filter((b) => ["Add account", "Sign in again"].includes(b.textContent));
+    const ctx = await gatheringPage(t, [account(61, "google", "wren.holloway@example.com")], { canReturn: false });
+    await ctx.openGear();
+    assert.equal(ctx.dialog().querySelector(".connected-no-address").textContent, NO_ADDRESS);
+    const buttons = [...ctx.dialog().querySelectorAll("button")];
+    const offered = buttons.filter((b) => ["Add account", "Sign in again"].includes(b.textContent));
     assert.equal(offered.length, 3);
     assert.ok(offered.every((b) => b.disabled));
-    assert.ok([...ctx.section().querySelectorAll("button")].some((b) => b.textContent === "Remove" && !b.disabled), "Remove still works");
+    assert.ok(buttons.some((b) => b.textContent === "Remove" && !b.disabled), "Remove still works");
   });
 
-  test("a start the server refuses says its sentence as an alert, and the tab stays", async (t) => {
+  test("this PC with no Microsoft client: the dialog says where to set it, and offers no Add account for it", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE], { clients: { google: { client_id: "g-id", secret_set: true } } });
+    await ctx.openGear();
+    const missing = ctx.dialog().querySelector('.connected-client[data-client="microsoft"]');
+    assert.equal(missing.textContent, "Set the Microsoft client in Settings first.");
+    assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#settings`);
+    const add = (service) => [...ctx.dialog().querySelectorAll(`.connected-service[data-service="${service}"] button`)]
+      .find((b) => b.textContent === "Add account");
+    assert.ok(add("microsoft").disabled);
+    assert.ok(!add("google").disabled, "Google's client is set");
+    assert.equal(ctx.dialog().querySelector('.connected-client[data-client="google"]'), null);
+  });
+
+  test("the private door: whose accounts they are; the clients are not asked; a start refused says its sentence, the tab stays", async (t) => {
     const refusal = "Set the Microsoft client on this PC first.";
-    const server = connectedServer([], { me: REMOTE_ME, start: () => answer(400, { success: false, error: refusal }) });
-    const ctx = await connectedPage(t, server, REMOTE);
+    const ctx = await gatheringPage(t, [], { me: REMOTE_ME, start: () => answer(400, { success: false, error: refusal }) });
+    await ctx.openGear();
+    assert.match(ctx.dialog().textContent, /The accounts Wren Holloway connected: each admin sees and uses only the accounts they connected\./);
+    assert.equal(ctx.asked("/api/connected/clients").length, 0, "this PC's alone");
     await ctx.press("microsoft", "Add account");
     assert.equal(ctx.status(), refusal);
-    assert.equal(ctx.document.querySelector(".connected-status").getAttribute("role"), "alert");
+    assert.equal(ctx.dialog().querySelector(".connected-status").getAttribute("role"), "alert");
     assert.equal(ctx.navigations(), 0);
     await ctx.press("microsoft", "Add account");
     assert.equal(ctx.posted("/api/connected/start").length, 2, "a refusal leaves the button to press again");
   });
 });
 
-describe("replies that come late, and Settings left mid-write", () => {
-  test("a reply to a read asked before the last is dropped", async (t) => {
-    const held = [account(71, "google", "wren.holloway@example.com")];
-    const waiting = [];
-    const server = connectedServer(held);
-    server.first(/\/api\/connected$/, () => new Promise((resolve) => waiting.push(resolve)));
-    const ctx = await connectedPage(t, server);
-    const { readConnected } = pageExports(ctx.window, "web/workbench/connected.js");
-    readConnected();
-    await flush(ctx.window, 4);
-    assert.equal(waiting.length, 2);
-    waiting[1]({ success: true, accounts: [held[0]], said: null, can_return: true, no_address: NO_ADDRESS });
-    await flush(ctx.window, 6);
-    waiting[0]({ success: true, accounts: [], said: null, can_return: true, no_address: NO_ADDRESS });
-    await flush(ctx.window, 6);
-    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"], "the older reply drew over the newer");
+describe("rapid clicks, a read that fails, a read asked while one is out, and putting the dialog away", () => {
+  test("a list read that fails is said in the dialog and on the cards, never as no account; Select asks it again", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    ctx.server.first(/\/api\/connected(\?|$)/, answer(503, { success: false, error: "The accounts are not readable now." }));
+    await ctx.openGear();
+    const problem = ctx.dialog().querySelector('.connected-services [role="alert"]');
+    assert.equal(problem && problem.textContent, "The accounts are not readable now.");
+    assert.doesNotMatch(ctx.dialog().textContent, /No Google Photos account yet/);
+    assert.match(ctx.document.querySelector(".gather-card-google").textContent, /The accounts are not readable now\./);
+    connectedRoutes(ctx.server, [GOOGLE]);
+    await ctx.focus();
+    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"], "read again on the focus");
   });
 
-  test("Settings left while a Remove is unanswered: shown again, the write is still waited for, then listed", async (t) => {
-    const held = [account(81, "google", "wren.holloway@example.com")];
+  test("a read asked while one is out is made once it is answered: the newer list is the one drawn", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    const waiting = [];
+    ctx.server.first(/\/api\/connected$/, () => new Promise((resolve) => waiting.push(resolve)));
+    await ctx.openGear();
+    await ctx.focus();
+    assert.equal(waiting.length, 1, "one read at a time");
+    waiting[0]({ success: true, accounts: [GOOGLE], said: null, can_return: true, no_address: NO_ADDRESS });
+    await ctx.settle(60);
+    assert.equal(waiting.length, 2, "the read asked meanwhile, made once the first was answered");
+    waiting[1]({ success: true, accounts: [], said: null, can_return: true, no_address: NO_ADDRESS });   // removed in between
+    await ctx.settle(60);
+    assert.deepEqual(ctx.rows("google"), [], "the newer list drawn");
+  });
+
+  test("back from Google, the dialog put away before the list's read answers: the callback's sentence is said on the step", async (t) => {
+    let answerList = null;
+    const held = [GOOGLE];
+    const ctx = await gatheringPage(t, held, { back: "&begun=accounts&connected=connected&service=google",
+      before: (server) => server.first(/\/api\/connected\?said=/, () => new Promise((resolve) => {
+        answerList = () => resolve({ success: true, accounts: held, said: SAID.connected, can_return: true, no_address: NO_ADDRESS });
+      })) });
+    assert.ok(ctx.dialog(), "the dialog opened for the way back");
+    ctx.key(ctx.dialog().querySelector("button"), "Escape");
+    await ctx.settle(20);
+    assert.equal(ctx.dialog(), null, "put away before the read answered");
+    answerList();
+    await ctx.settle(60);
+    assert.equal(ctx.said(), SAID.connected, "what the sign-in did, on the step's line");
+  });
+
+  test("/api/me answers after the dialog opened on the way back: this PC's clients are read, and a missing one said", async (t) => {
+    let answerMe = null;
+    const me = () => new Promise((resolve) => {
+      answerMe = () => resolve({ success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] });
+    });
+    const ctx = await gatheringPage(t, [GOOGLE], { me, back: "&begun=accounts&connected=connected&service=google",
+      clients: { google: { client_id: "g-id", secret_set: true } } });
+    assert.ok(ctx.dialog(), "open before the server said who is asking");
+    assert.equal(ctx.asked("/api/connected/clients").length, 0, "not this PC's yet, as far as the page knows");
+    answerMe();
+    await ctx.settle(60);
+    assert.equal(ctx.asked("/api/connected/clients").length, 1, "read once the server says this PC");
+    assert.equal(ctx.dialog().querySelector('.connected-client[data-client="microsoft"]').textContent,
+                 "Set the Microsoft client in Settings first.");
+  });
+
+  test("Back from the service's sign-in shows the page as it was left: Your accounts takes a press again", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    await ctx.openGear();
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.status(), "Opening Google's sign-in...");
+    const shown = new ctx.window.Event("pageshow");
+    Object.defineProperty(shown, "persisted", { value: true });   // the browser's back-forward cache
+    ctx.window.dispatchEvent(shown);
+    await ctx.settle(20);
+    assert.equal(ctx.status(), "", "no longer opening the sign-in");
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.posted("/api/connected/start").length, 2, "the press sent, not refused as a tab going away");
+  });
+
+  test("a OneDrive card's Connect and Your accounts are one sender: a press in the dialog while the tab goes sends nothing", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE, ROLL]);
+    const connect = [...ctx.document.querySelectorAll(".gather-card-onedrive button")].find((b) => b.textContent === "Connect a OneDrive account");
+    click(ctx.window, connect);
+    await ctx.settle(60);
+    assert.deepEqual(ctx.posted("/api/connected/start").map((c) => c.body), [{ service: "microsoft", next: GATHERING }],
+                     "begun on the card: back on the step, no dialog named");
+    assert.equal(ctx.said(), "Opening Microsoft's sign-in...", "said on the step");
+    await ctx.openGear();
+    await ctx.press("google", "Add account");
+    assert.equal(ctx.posted("/api/connected/start").length, 1, "the dialog's press is not sent while the tab goes");
+    assert.equal(ctx.status(), "This tab is going to the sign-in.");
+  });
+
+  test("a family member's name typed after a tab switch keeps the focus when the list read again is drawn", async (t) => {
+    const ctx = await gatheringPage(t, [GOOGLE]);
+    await ctx.openGear();
+    const box = () => ctx.dialog().querySelector('.connected-service[data-service="microsoft"] .connected-add');
+    const family = box().querySelector('input[value="family"]');
+    family.checked = true;
+    family.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    await ctx.settle(20);
+    const name = box().querySelector(".connected-whose-name");
+    name.focus();
+    name.value = "Plo";
+    name.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    name.setSelectionRange(3, 3);
+    await ctx.focus();   // back from the other tab: the list read again, the dialog drawn again
+    const after = box().querySelector(".connected-whose-name");
+    assert.notEqual(after, name, "drawn again");
+    assert.equal(ctx.document.activeElement, after, "the field still has the focus: the next keystrokes land in it");
+    assert.deepEqual([after.value, after.selectionStart], ["Plo", 3], "what was typed, the caret where it was");
+  });
+
+  test("the dialog put away mid-Remove and opened again: a second press waits, then the list is read after the write", async (t) => {
+    const held = [GOOGLE];
     let answerRemove = null;
-    const server = connectedServer(held);
-    server.first("/api/connected/remove", (url, body) => new Promise((resolve) => {
+    const ctx = await gatheringPage(t, held);
+    ctx.server.first("/api/connected/remove", () => new Promise((resolve) => {
       answerRemove = () => { held.splice(0, 1); resolve({ success: true, changed: 1, revoked: true, said: null }); };
     }));
-    const ctx = await connectedPage(t, server);
-    answerDialogs(ctx, true);
-    await ctx.press("google", "Remove", 81);
-    const showHash = async (hash) => {
-      ctx.window.location.hash = hash;
-      ctx.window.dispatchEvent(new ctx.window.HashChangeEvent("hashchange"));
-      await flush(ctx.window, 10);
-    };
-    await showHash("#history");
-    assert.equal(ctx.section(), null);
-    await showHash("#settings");
-    await ctx.press("google", "Remove", 81);
+    ctx.dialogs.answer = true;
+    await ctx.openGear();
+    await ctx.press("google", "Remove", 2);
+    ctx.key(ctx.dialog().querySelector("button"), "Escape");
+    await ctx.settle(20);
+    assert.equal(ctx.dialog(), null, "Escape puts it away");
+    await ctx.openGear();
+    await ctx.press("google", "Remove", 2);
     assert.equal(ctx.posted("/api/connected/remove").length, 1, "a second Remove went while the first was unanswered");
     assert.equal(ctx.status(), "Wait for the last change to be answered.");
     answerRemove();
-    await flush(ctx.window, 10);
-    assert.deepEqual(ctx.rows("google"), [], "the section shown is read again after the write");
+    await ctx.settle(60);
+    assert.deepEqual(ctx.rows("google"), [], "read again after the write");
   });
 });
 
-describe("where the section is, and each service's client", () => {
-  test("a client save refused keeps what was typed, and a read again keeps a half-typed client", async (t) => {
-    const server = connectedServer([]);
-    server.first((url, body) => url.endsWith("/api/connected/clients") && Boolean(body),
-                 answer(400, { success: false, error: "Paste the Microsoft client ID and secret as they are given." }));
-    const ctx = await connectedPage(t, server);
-    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
-    typeInto(ctx.window, box().querySelectorAll("input")[0], "ms client");
-    typeInto(ctx.window, box().querySelectorAll("input")[1], "ms-secret");
-    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
-    await flush(ctx.window, 10);
-    assert.equal(ctx.status(), "Paste the Microsoft client ID and secret as they are given.");
-    assert.deepEqual([...box().querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
-    await pageExports(ctx.window, "web/workbench/connected.js").readConnected();
-    await flush(ctx.window, 6);
-    assert.deepEqual([...box().querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
-  });
+// ---- Settings keeps the services' clients (web/workbench/connected.js) ------------------------------------------------
 
-  test("a clients' read that fails says so where the clients are, and the accounts stay listed", async (t) => {
-    const server = connectedServer([account(91, "microsoft", "plover.dunn@example.net")]);
-    server.first("/api/connected/clients", answer(503, { success: false, error: "The clients file cannot be read." }));
-    const ctx = await connectedPage(t, server);
-    assert.deepEqual(ctx.rows("microsoft"), ["plover.dunn@example.net"]);
-    assert.match(ctx.section().textContent, /The clients file cannot be read\./);
-  });
+const PAGE = "/ridge-track/workbench/";
+const AT = `http://localhost:8090${PAGE}#settings`;
+const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#settings`;
 
-  test("this PC: a service with no client says so, open, with its return addresses, and takes one", async (t) => {
-    const server = connectedServer([]);
-    const ctx = await connectedPage(t, server);
-    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
-    assert.ok(box().open);
-    assert.match(box().textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
-    assert.match(box().textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
-    const google = ctx.document.querySelector('.connected-client[data-client="google"]');
-    assert.equal(google.textContent, "The Google client is set on this PC, in Users, Sign-in settings (Sign in with Google uses it too).");
-    assert.equal(google.querySelector("a").getAttribute("href"), "#users");
-    assert.equal(google.querySelector("input"), null, "one form a client: Google's is Users'");
-    const [id, secret] = box().querySelectorAll("input");
-    typeInto(ctx.window, id, "ms-client");
-    typeInto(ctx.window, secret, "ms-secret");
-    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
-    await flush(ctx.window, 10);
+function settingsServer(clients = { google: { client_id: "g-id", secret_set: true } }, me = null) {
+  const server = new FakeServer().on("/api/databases", { databases: ["ridge-track"] }).on("/api/settings", { library: "ridge-track", groups: [] })
+    .on("/api/server", { version: "test" });
+  if (me) server.on("/api/me", me);
+  return connectedRoutes(server, [account(11, "google", "wren.holloway@example.com")], { clients });
+}
+
+async function settingsPage(t, server, url = AT) {
+  const ctx = await loadApp("workbench", { t, url, server });
+  await flush(ctx.window, 10);
+  const { document, window } = ctx;
+  ctx.section = () => document.querySelector(".settings-connected");
+  ctx.status = () => document.querySelector(".connected-status").textContent;
+  ctx.box = (service) => document.querySelector(`.connected-client[data-client="${service}"]`);
+  ctx.posted = (path) => server.calls.filter((c) => c.url.endsWith(path) && c.method === "POST");
+  ctx.save = async () => {
+    click(window, [...ctx.box("microsoft").querySelectorAll("button")].find((b) => b.textContent === "Save client"));
+    await flush(window, 10);
+  };
+  ctx.type = (input, text) => {
+    input.value = text;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  };
+  return ctx;
+}
+
+describe("Settings keeps each service's client, and points at the gear", () => {
+  test("this PC: no account listed, the gear named; Microsoft's client not set says so, open, and takes one", async (t) => {
+    const server = settingsServer();
+    const ctx = await settingsPage(t, server);
+    assert.match(ctx.section().textContent, /added, signed in again and removed with the gear, Your accounts, on a gathering's Select step/);
+    assert.equal(ctx.section().querySelector(".connected-account"), null, "no account listed here");
+    assert.ok(!server.urls().some((u) => /\/api\/connected(\?|$)/.test(u.replace(/^https?:\/\/[^/]+/, ""))), "nor read");
+    assert.ok(ctx.box("microsoft").open);
+    assert.match(ctx.box("microsoft").textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
+    assert.match(ctx.box("microsoft").textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
+    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Users, Sign-in settings (Sign in with Google uses it too).");
+    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#users");
+    const [id, secret] = ctx.box("microsoft").querySelectorAll("input");
+    ctx.type(id, "ms-client");
+    ctx.type(secret, "ms-secret");
+    await ctx.save();
     assert.deepEqual(ctx.posted("/api/connected/clients").map((c) => c.body),
                      [{ service: "microsoft", client_id: "ms-client", client_secret: "ms-secret" }]);
     assert.equal(ctx.status(), "The Microsoft client is set.");
-    assert.match(box().textContent, /The Microsoft client is set on this PC/);
+    assert.match(ctx.box("microsoft").textContent, /The Microsoft client is set on this PC/);
   });
 
-  test("the private remote door: the clients are not asked, and are said to be set from this PC", async (t) => {
-    const server = connectedServer([account(51, "google", "wren.holloway@example.com")], { me: REMOTE_ME });
-    const ctx = await connectedPage(t, server, REMOTE);
-    assert.ok(!server.urls().some((u) => u.includes("/api/connected/clients")));
-    assert.equal(ctx.document.querySelector(".connected-client"), null);
-    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser: Google's in Users/);
-    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
+  test("a client save refused keeps what was typed, and a read again keeps a half-typed client", async (t) => {
+    const server = settingsServer();
+    server.first((url, body) => url.endsWith("/api/connected/clients") && Boolean(body),
+                 answer(400, { success: false, error: "Paste the Microsoft client ID and secret as they are given." }));
+    const ctx = await settingsPage(t, server);
+    ctx.type(ctx.box("microsoft").querySelectorAll("input")[0], "ms client");
+    ctx.type(ctx.box("microsoft").querySelectorAll("input")[1], "ms-secret");
+    await ctx.save();
+    assert.equal(ctx.status(), "Paste the Microsoft client ID and secret as they are given.");
+    assert.deepEqual([...ctx.box("microsoft").querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
+    await pageExports(ctx.window, "web/workbench/connected.js").readClients();
+    await flush(ctx.window, 6);
+    assert.deepEqual([...ctx.box("microsoft").querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
   });
-});
 
-describe("three small cuts of the section", () => {
   test("a client changed in another tab reaches this one, and Save pairs the new ID with the new secret", async (t) => {
     const clients = { google: { client_id: "g-id", secret_set: true }, microsoft: { client_id: "old-id", secret_set: true } };
-    const server = connectedServer([], { clients });
-    const ctx = await connectedPage(t, server);
-    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
+    const ctx = await settingsPage(t, settingsServer(clients));
     clients.microsoft = { client_id: "new-id", secret_set: true };
-    await pageExports(ctx.window, "web/workbench/connected.js").readConnected();
+    await pageExports(ctx.window, "web/workbench/connected.js").readClients();
     await flush(ctx.window, 6);
-    assert.equal(box().querySelectorAll("input")[0].value, "new-id", "the other tab's client ID was not drawn");
-    typeInto(ctx.window, box().querySelectorAll("input")[1], "new-secret");
-    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
-    await flush(ctx.window, 10);
+    assert.equal(ctx.box("microsoft").querySelectorAll("input")[0].value, "new-id", "the other tab's client ID was not drawn");
+    ctx.type(ctx.box("microsoft").querySelectorAll("input")[1], "new-secret");
+    await ctx.save();
     assert.deepEqual(ctx.posted("/api/connected/clients").map((c) => c.body),
                      [{ service: "microsoft", client_id: "new-id", client_secret: "new-secret" }]);
   });
 
-  test("a list read that fails after a good one leaves no old list, and a clients read still out does not draw it", async (t) => {
-    const held = [account(61, "google", "wren.holloway@example.com")];
-    const server = connectedServer(held);
-    const ctx = await connectedPage(t, server);
-    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
-    const waiting = [];
-    server.first("/api/connected/clients", () => new Promise((resolve) => waiting.push(resolve)));
-    const { readConnected } = pageExports(ctx.window, "web/workbench/connected.js");
-    readConnected();
-    await flush(ctx.window, 6);
-    assert.equal(waiting.length, 1, "the clients read is out");
-    server.first(/\/api\/connected$/, answer(503, { success: false, error: "The list cannot be read." }));
-    await readConnected();
-    await flush(ctx.window, 6);
-    waiting[0]({ success: true, clients: {}, redirect_uris: {} });
-    await flush(ctx.window, 6);
-    assert.match(ctx.section().textContent, /The list cannot be read\./);
-    assert.deepEqual(ctx.rows("google"), [], "the old list was drawn over the error");
+  test("a clients' read that fails says so where the clients are", async (t) => {
+    const server = settingsServer();
+    server.first("/api/connected/clients", answer(503, { success: false, error: "The clients file cannot be read." }));
+    const ctx = await settingsPage(t, server);
+    assert.match(ctx.section().textContent, /The clients file cannot be read\./);
+  });
+
+  test("the private remote door: the clients are not asked, and are said to be set from this PC", async (t) => {
+    const server = settingsServer(undefined, REMOTE_ME);
+    const ctx = await settingsPage(t, server, REMOTE);
+    assert.ok(!server.urls().some((u) => u.includes("/api/connected/clients")));
+    assert.equal(ctx.document.querySelector(".connected-client"), null);
+    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser: Google's in Users/);
+  });
+});
+
+describe("a callback with no page of its own lands on Settings", () => {
+  test("the library chosen at / opens Settings, which says what happened once, and takes the words out", async (t) => {
+    // The server sent /workbench/?connected=expired&service=google#settings on to / with page=workbench (workbench_routes).
+    const root = await loadApp("tagpup", { t, server: settingsServer(),
+      url: "http://localhost:8090/?connected=expired&service=google&page=workbench#settings" });
+    const { libraryAddress } = pageExports(root.window, "web/common/library.js");
+    const address = libraryAddress("ridge-track");
+    assert.equal(address, `${PAGE}?connected=expired&service=google#settings`);
+    const landed = await settingsPage(t, settingsServer(), `http://localhost:8090${address}`);
+    assert.equal(landed.status(), SAID.expired);
+    assert.equal(landed.window.location.search, "");
+    assert.equal(landed.window.location.hash, "#settings");
   });
 
   test("a phone sent back from a service's sign-in to the workbench stays on it, with the callback's words", async (t) => {
     const aPhone = (window) => { window.matchMedia = (query) => ({ matches: query === "(hover: none) and (pointer: coarse)", media: query }); };
-    const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] }).on("/api/taxonomy/tree", [])
-      .on("/api/settings", { library: LIBRARY, stamped: true, groups: [] });
+    const server = new FakeServer().on("/api/databases", { databases: ["ridge-track"] }).on("/api/taxonomy/tree", [])
+      .on("/api/settings", { library: "ridge-track", stamped: true, groups: [] });
     const gone = (ctx) => ctx.document.documentElement.style.visibility === "hidden";
-    const plain = await loadApp("tagpup", { t, server, url: `http://localhost:8090/${LIBRARY}/`, before: aPhone });
+    const plain = await loadApp("tagpup", { t, server, url: "http://localhost:8090/ridge-track/", before: aPhone });
     assert.ok(gone(plain), "a phone opening the desktop page is still sent to the phone's");
     const back = await loadApp("tagpup", { t, server, before: aPhone,
-      url: `http://localhost:8090/${LIBRARY}/?page=workbench&connected=ok&service=google` });
+      url: "http://localhost:8090/ridge-track/?page=workbench&connected=ok&service=google" });
     assert.ok(!gone(back), "the workbench's address was sent away");
     assert.equal(back.window.location.search, "?page=workbench&connected=ok&service=google");
   });

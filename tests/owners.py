@@ -637,6 +637,11 @@ SCENARIOS = {
             "the account's name, and the owner still lists and fetches; an admin lowered or turned off loses their "
             "connections, revoked at Google once and the token dropped even when Google does not answer, the owner's "
             "untouched; a lowering refused removes nothing."),
+    "I59": ("apps", "The owner at this PC opens a gathering in a real browser, on the desktop and on the phone: the gear "
+            "beside its source cards opens Your accounts whole on screen with their Google and OneDrive accounts, each "
+            "row and its buttons within it, and Escape puts it away; a second admin at the private door opening the "
+            "same gathering sees each source on the owner's connections as a card of its own, its result and no verb, "
+            "named by who connected it and never the account, and their own gear lists none of the owner's accounts."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -868,6 +873,7 @@ _SCENARIO_FILES = {
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
     "I58": "test_a_connection_is_its_admins_own",
+    "I59": "test_the_admin_s_accounts_in_a_browser",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -1215,7 +1221,7 @@ _SIZES = {
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser "
-        "test_finishing_a_gathering_in_a_browser "
+        "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser "
         "test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "

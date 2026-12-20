@@ -113,8 +113,6 @@ NO_SERVICE = "Only Google and Microsoft accounts are connected."
 NO_ADMIN = "Make the admin account first: a connection is an admin's."
 NO_CLIENT = "Set the %s client on this PC first."
 NO_SUCH = "That connection is not there any more."
-NO_PERSON = "That person has no account here. Pick one, or type the name of whose account it is."
-ONE_WHOSE = "Pick a person or type a name, not both."
 NOT_A_NAME = "Type the name of whose account it is, up to %d characters." % MOST_NAME
 AWAY = "%s did not answer, so nothing was removed. Try again in a moment."
 NOT_REVOKED = ("Removed. %s offers no way for an app to revoke its access: to end it there too, remove TagPup from the "
@@ -123,9 +121,13 @@ NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: t
                  "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
 #: What a reader of a service says of a connection to sign in again (a Picker session asked for, a gathering's fetch).
-REFUSED_SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then try again."
+#: Each says where the accounts are set right: Your accounts, the gear on a gathering's Select step (connections-per-admin
+#: C2; Settings keeps only the services' clients).
+REFUSED_SIGN_IN = ("%s refused this account's sign-in: sign it in again in Your accounts, the gear on a gathering's Select "
+                   "step, then try again.")
 NOT_SET = "The %s client is not set on this PC."
-NOT_CONNECTED = "That connection is not there: add the account again under Connected accounts."
+NOT_CONNECTED = ("That connection is not there: add the account again in Your accounts, the gear on a gathering's "
+                 "Select step.")
 WRONG_SERVICE = "That connection is not one of %s."
 FOLDER_KEPT = "This connection's folder is chosen already: for another folder, connect the account again."
 SAME_FOLDER = "This account is connected for that folder already."
@@ -210,10 +212,9 @@ def _opened(sealed):
 
 # --- connecting ---
 
-def begin(data_folder, owner_person_id, service, redirect_uri_of, for_person_id=None, for_name=None, account_id=None,
-          next_path="/"):
+def begin(data_folder, owner_person_id, service, redirect_uri_of, for_name=None, account_id=None, next_path="/"):
     """A connection begun for the admin `owner_person_id`: to `service` for a new connection (whose account it is: the
-    person `for_person_id`, or the typed `for_name`, or the admin's own when neither), or the connection `account_id`
+    typed `for_name`, or the admin's own when none), or the connection `account_id`
     signed in again (its service is the connection's). Result: refused with a sentence, or details["url"], where the
     browser is sent; the callback at `redirect_uri_of(service)` finishes it. Unavailable when the gather, accounts or
     clients file cannot be read."""
@@ -228,17 +229,19 @@ def begin(data_folder, owner_person_id, service, redirect_uri_of, for_person_id=
             result.refuse(NO_SUCH)
             return result
         service, for_person_id, for_name, hint = row["service"], None, None, row["account_name"]
+        # (the connection's own whose is kept by the callback; nothing is asked here)
     elif service not in SERVICES:
         result.refuse(NO_SERVICE)
         return result
     else:
-        why = _whose_refusal(data_folder, for_person_id, for_name)
+        for_person_id = None
+        why = _whose_refusal(for_name)
         if why:
             result.refuse(why)
             return result
         if for_name is not None:
             for_name = for_name.strip()
-        elif for_person_id is None:
+        else:
             for_person_id = owner_person_id
     client = _client(data_folder, service)
     if client is None:
@@ -262,21 +265,13 @@ def begin(data_folder, owner_person_id, service, redirect_uri_of, for_person_id=
     return result
 
 
-def _whose_refusal(data_folder, for_person_id, for_name):
-    """Why whose account it is cannot be what was given; None when it can."""
-    if for_person_id is not None and for_name is not None:
-        return ONE_WHOSE
-    if for_name is not None:
-        name = for_name.strip() if isinstance(for_name, str) else ""
-        if not name or len(name) > MOST_NAME or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
-            return NOT_A_NAME
+def _whose_refusal(for_name):
+    """Why the typed name cannot be whose account it is; None when it can, or when none was typed."""
+    if for_name is None:
         return None
-    if for_person_id is None:
-        return None
-    people = accounts.people(accounts.file_in(data_folder))
-    if (not isinstance(for_person_id, int) or isinstance(for_person_id, bool)
-            or not any(p["id"] == for_person_id and not p["disabled"] for p in people)):
-        return NO_PERSON
+    name = for_name.strip() if isinstance(for_name, str) else ""
+    if not name or len(name) > MOST_NAME or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+        return NOT_A_NAME
     return None
 
 
@@ -556,7 +551,7 @@ def asked(data_folder, account_id, call, bearer):
 
 def refused_by_service(data_folder, account_id):
     """The connection `account_id` marked needs_sign_in because the service answered 401 to a token that looked good
-    (a listing or a download): Connected accounts then offers Sign in again. Changed 1, or 0 for one not connected
+    (a listing or a download): Your accounts and the OneDrive card then offer Sign in again. Changed 1, or 0 for one not connected
     (removed, or already marked)."""
     changed = gather.write(_gather_file(data_folder), lambda conn: store.needs_sign_in(conn, account_id))
     if changed:

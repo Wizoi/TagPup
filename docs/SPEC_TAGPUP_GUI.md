@@ -238,21 +238,33 @@ Scheduled jobs, Snapshots, Server, Resources and Logs are folded until opened, e
   (DECISIONS 2026-12-19; it reads the guest link again, and the accounts after a failed read; the page given the focus back reads the accounts again);
   Approve or **Next: approve N** goes back to the grid. **Select photos** shows done, like Name the folder, once a Google
   Photos or OneDrive source of the gathering has brought photos in (a source's `fetched` in the reply's `added`; a drop
-  link's uploads do not count; DECISIONS 2026-12-19); the step still changes only at the owner's press. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**,
-  one card per connected Google account naming it (DECISIONS 2026-12-19), each with the line of its own source, and one per
-  source whose account is no longer connected, its result with no verb (`gathering-google.js`: `/api/gather/google/session`
+  link's uploads do not count; DECISIONS 2026-12-19); the step still changes only at the owner's press. Beside its cards
+  the gear, **Your accounts** (an admin's; `web/tagpup/gathering-accounts.js`, docs/plans/connections-per-admin.md C2,
+  owner 2026-12-20: the Select step only), opens a dialog of the admin's own connections (`/api/connected`), per service:
+  each one's name, whose it is, when connected and last used, a OneDrive connection's folder and its status, with **Sign in
+  again** and **Remove** (asked first; one removed already in another tab said so), and **Add account** (Mine, or a family
+  member's typed name; several a service). A sign-in's `next` is the gathering's own address with `begun=accounts`
+  (`web/common/connected-back.js`), so back from the service the step opens on Select with the dialog open, saying the
+  callback's sentence once. At this PC a service whose client is not set says "Set the Microsoft client in Settings
+  first" (Google's: in Users, Sign-in settings) and offers no Add account; a door no service returns to says its
+  `no_address` and offers no sign-in; a list that cannot be read is said, never "no account"; one request at a time; the
+  list is read again at each opening, after each change and when the page has the focus back. Its cards, each with its service's logo (`web/common/icons/google-photos.svg`, `onedrive.svg`): **Google Photos**,
+  one card per Google account of the admin's own naming it (DECISIONS 2026-12-19), each with the line of its own source, and one per
+  source on no such card, its result with no verb: another admin's connection (`connection` "another") named as the
+  reply names its contributor, "Google account, connected by <them>", its `said` as sent, or one removed, "no longer
+  connected" (`gathering-sources.js` cardlessSources) (`gathering-google.js`: `/api/gather/google/session`
   for the card's account, its `picker_uri` at `/autoclose` in that account's window, named `tagpup-google-picker-<account>`;
   the owner browses to the gathering's days there, Google's search taking no range; then `/api/gather/fetch` asked for each
   account pressed every `poll_after` seconds while its source waits, never with `again`, an account let go of once its
   source is done or two asks after its window closed with nothing picked, stopping 30 minutes on; the last card's **Connect
-  another Google account**, an admin's, opens Settings, Connected accounts in a window named `tagpup-connect`); **OneDrive**, one card per Microsoft
+  another Google account**, an admin's, opens Your accounts; one to sign in again says so, with **Your accounts**); **OneDrive**, one card per Microsoft
   connection naming its account and the one folder it scans (DECISIONS 2026-12-19; `gathering-onedrive.js`): one verb,
   **Bring in new photos** (`/api/gather/fetch` with `"again": true`: only what is new comes, every decision kept); a
   connection whose folder is still to choose offers it once, **Use Camera Roll** or **Choose another folder...**
   (`/api/gather/onedrive/folders`) and **Use this folder** (`/api/gather/onedrive/choose`), or **Remove this connection**
-  (`/api/connected/remove`, Settings' own: the account connected again for a folder it scans already); a source of a folder the
-  connection no longer scans (`past`) shows its result under the card, no verb, and a source whose connection was removed
-  a card of its own with its result, no verb, as Google's (`goneSources`, `gathering-sources.js`); one to sign in again
+  (`/api/connected/remove`, Your accounts' own: the account connected again for a folder it scans already); a source of a folder the
+  connection no longer scans (`past`) shows its result under the card, no verb, and a source on another admin's
+  connection or one removed a card of its own with its result, no verb, as Google's (`cardlessSources`); one to sign in again
   offers **Sign in again**; the last card's **Connect a OneDrive account** connects another (a second folder), back on this page, where
   the callback's sentence (`connected=`, `service=`) is said on Select once and taken out of the address (Select shown);
   a Google account's ask for its picks refused is said on its own card; **Guest drop link** (`gathering-drop.js`: the gathering's link from
@@ -295,7 +307,7 @@ Scheduled jobs, Snapshots, Server, Resources and Logs are folded until opened, e
 
 ### 3. Tag Taxonomy Tree Manager
 - The tag tree is the library's **Tags** page (`/<library>/workbench/#tags`, `web/workbench/tags.js`; docs/plans/workbench-cut-3-the-rail.md, cut 3e), a page and not a dialog: the rail's **Tags** goes to it from every desktop page, on the server of the page asking. The editor (`web/common/tag-editor.js`) is mounted there; the page's header holds **Name faces from tags** for the whole library. An edit sent there is stamped (`web/common/changed-elsewhere.js`, a cookie, so both ports see it), and TagPup, looked at again after one (a tab switched back to, Back to it, its window given the focus beside the Tags page's), reads again its tree, the tags and people its fields offer and the navigator's counts; looked at with no edit made, it reads nothing. A folder open meanwhile shows a renamed tag under its old name until it is read again (Refresh).
-- The rail's **Settings** goes to the library's Settings page (`/<library>/workbench/#settings`, `web/workbench/settings.js`, over `/api/settings`, which answers every group of the library; DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the library's settings, its folders (**Roots...** and **Manage folders...**) and About, which version of TagPup answers (`/api/server`); among the settings Suggest's candidate words and Smart Rename's format. Neither is locked: a change applies from the next Suggest or rename, and is journaled, so it is in the library's history and can be undone.
+- The rail's **Settings** goes to the library's Settings page (`/<library>/workbench/#settings`, `web/workbench/settings.js`, over `/api/settings`, which answers every group of the library; DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the library's settings, its folders (**Roots...** and **Manage folders...**) and About, which version of TagPup answers (`/api/server`); among the settings Suggest's candidate words and Smart Rename's format. Neither is locked: a change applies from the next Suggest or rename, and is journaled, so it is in the library's history and can be undone. Its Connected accounts (`web/workbench/connected.js`) holds this PC's client of each service (Microsoft's set there, with the addresses to register; Google's, Sign in with Google's, a link to Users' Sign-in settings; elsewhere said to be set from this PC), one line saying the accounts themselves are added, signed in again and removed with a gathering's gear, Your accounts, and the sentence of a sign-in's callback with no page of its own (`connected_accounts.SETTINGS_PAGE`); it lists no account (docs/plans/connections-per-admin.md, C2; owner 2026-12-20, Q4).
 - The rail's **History** and the Settings page's Elsewhere row go to the library's History page (`/<library>/workbench/#history`, `web/workbench/history.js`, over `/api/history`): its last changes -- each bulk edit, file write, save and settings change, newest first, twenty at a time with **Show more**, with when and how many rows and files -- and **Undo** beside each that can be undone. Undo rehearses first and says what would be put back and what refused; **Confirm undo** makes it, one undo at a time. A photo file changed since is refused, named by photo id, never overwritten. After an undo that changed something, the pages read again what they show when they are next looked at (a tab, Back, a window given the focus; `web/common/changed-elsewhere.js`, a cookie per library, either port).
 - **Name faces from tags** in the Tags page's header opens the same dialog on the whole library, with no folder step, whatever TagPup has open.
 - **Manage folders...** in the Settings page's folders opens one dialog, `web/common/folder-manager.js`, that TagPup opens too (from the note of a photo whose file is gone): add folders to the library (browse to a parent, tick its subfolders, queue them to be indexed) or remove a folder the library holds (the removal half below, "Remove"). Its Add has **Open** beside Browse: the folder typed or browsed to is shown in TagPup's Browse at its `?path=` address, to look at, never added (from the Settings page, asked first with a change not saved; a server that cannot say where TagPup is says so). TagPup follows a queue that holds its open folder, or one above it, to the end of its index.

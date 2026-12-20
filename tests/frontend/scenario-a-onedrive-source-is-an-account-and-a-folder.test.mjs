@@ -7,7 +7,7 @@
  * Camera Roll, or Choose another folder... and Use this folder, or Remove this connection (the account connected again
  * for the folder its first connection scans, refused). The same account connected again for another folder is a
  * second card, each card's name then carrying its folder. A gathering whose source scanned a folder its connection no longer scans (the owner's gathering 4) shows
- * that past result under the card with no verb of its own; a source whose connection was removed in Settings keeps a card
+ * that past result under the card with no verb of its own; a source whose connection was removed keeps a card
  * of its own with its result and no verb, as a Google account's does (V67). Back from a connection's sign-in, the callback's sentence is
  * said on the Select step once and taken out of the address. The server's own replies are the fixtures
  * (tests/test_the_gathering_start_replies.py, tests/test_a_fetch_names_who_holds_what_it_skipped.py). Every name is fictional.
@@ -169,7 +169,7 @@ describe("a OneDrive source is an account and a folder", () => {
     click(ctx.window, remove);
     click(ctx.window, remove);
     await ctx.settle(100);
-    assert.deepEqual(ctx.posts("/api/connected/remove"), [{ id: 9 }], "Settings' own remove, once");
+    assert.deepEqual(ctx.posts("/api/connected/remove"), [{ id: 9 }], "Your accounts' own remove, once");
     assert.deepEqual(ctx.cards().map(ctx.line), ["Camera Roll"], "no card asks for a folder any more");
     assert.equal(ctx.said(), "The connection of wren@example.org (Wren Ashby) waiting for its folder is removed; its other connection is kept.",
       "nothing said of the account's access: removing TagPup there would end the connection kept");
@@ -180,7 +180,10 @@ describe("a OneDrive source is an account and a folder", () => {
 
   test("the account's only connection, waiting for its folder, removed: the service's sentence on its access said", async (t) => {
     const ctx = await open(t, { held: gathering(3), accounts: [UNCHOSEN] });
-    ctx.server.first("/api/connected/remove", () => START.onedrive_let_go.reply);
+    ctx.server.first("/api/connected/remove", () => {
+      ctx.accounts = [];   // the server forgets it: the list read after the change no longer holds it
+      return START.onedrive_let_go.reply;
+    });
     const remove = ctx.button(ctx.cards()[0], "Remove this connection");
     assert.ok(remove, "its card offers Remove this connection");
     click(ctx.window, remove);
@@ -219,8 +222,8 @@ describe("a OneDrive source is an account and a folder", () => {
   });
 
   test("a source whose connection was removed keeps a card of its own with its result and no verb, as Google's does", async (t) => {
-    const removed = [row({ account_id: 5, state: "done", fetched: 5 }),
-      row({ account_id: 5, folder: "b!drive7:f-regatta", folder_name: "/Regatta 2026", past: true, state: "done", fetched: 31 })];
+    const removed = [row({ account_id: 5, connection: "removed", state: "done", fetched: 5 }),
+      row({ account_id: 5, connection: "removed", folder: "b!drive7:f-regatta", folder_name: "/Regatta 2026", past: true, state: "done", fetched: 31 })];
     const ctx = await open(t, { held: gathering(4, { pending: 36 }, removed), accounts: [ROLL] });   // connected again: a new id
     click(ctx.window, ctx.document.getElementById("btn-gather-step-select"));
     await ctx.settle(100);

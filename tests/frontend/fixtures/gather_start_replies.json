@@ -145,7 +145,7 @@
  },
  "google_sign_in_again": {
   "reply": {
-   "error": "Google refused this account's sign-in: sign it in again under Connected accounts, then try again.",
+   "error": "Google refused this account's sign-in: sign it in again in Your accounts, the gear on a gathering's Select step, then try again.",
    "sign_in_again": true,
    "success": false
   },

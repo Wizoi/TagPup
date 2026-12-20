@@ -209,7 +209,8 @@ Fetch on a gathering's iCloud card (no live rows: a new source).
 - HEIC with no full-size JPEG: until A4 (or if A0 counts none and A4 is not built), counted "not taken (HEIC)" in the
   source's line, never a silent skip, never a candidate the import then refuses. (A2)
 
-**What the owner sees.** The gathering page's gear (connections-per-admin.md C1): "Add Apple account": Apple ID and
+**What the owner sees.** The gathering page's gear, Your accounts (connections-per-admin.md C2,
+`web/tagpup/gathering-accounts.js`, its SERVICES in `web/common/connected-back.js`; Settings lists no account): "Add Apple account": Apple ID and
 password, then "Type the code Apple showed on your iPhone", then the card (the Apple ID address, shown to its admin
 only; connected / needs sign-in; last used) with Sign in again and Remove. Remove signs the session out at Apple when A0
 found logout works, and says to check Apple's devices list (Settings > your name on the iPhone) either way. The Select
