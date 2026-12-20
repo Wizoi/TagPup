@@ -76,7 +76,7 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
 | Stopping a tree that went over: only a tree this process started (a test file's job, the server's child, an orphan under the checkout), through `processes.kill_tree`, with its record | the caller's layer: `tools/run_tests.py`, `tagpup/jobs/resource_watch.py`, `resources.orphans` -- each judged by `over()` alone | Integration | new |
 | The records: the machine's folder, one writer a file, a line a record, 7 days kept, the size bound, read back bounded | `tagpup/resource_records.py` (beside `tagpup.logs` and `tagpup.launcher`). Not a section of `tagpup.logs`: the logs are per home (`data/logs/`), the records per machine in `%LOCALAPPDATA%` beside the server registry, written by a test run and a sweep that are no home's; it reuses `launcher.write_json` and the logs' bounded tail read where they fit rather than a copy | Integration | new |
 | A record made a warning: the kinds, the collapse, resolved or dismissed | `tagpup/services/resource_health.py` (`warnings`, `dismiss`); its one caller that logs is the server's watcher, which reads `warnings()` after each sample and writes one server-log line for each warning new since the last | Integration | new |
-| Telling the owner | Needs you on the Status page (`services/activity.needs_you`, `web/activity/needs.js`) only: no line on the library pages' batch strip (owner, 2026-12-20; RH8 removes the strip line and the `resource_warnings` field RH7 added) | Integration | existing, extended |
+| Telling the owner | Needs you on the Status page (`services/activity.needs_you`, `web/activity/needs.js`) only: no line on the library pages' batch strip (owner, 2026-12-20; RH8 removed the strip line and the `resource_warnings` field RH7 added) | Integration | existing, extended |
 | The graphs | `web/activity/resources.js`, route `GET /api/activity/resources` | Integration | new |
 
 ## Decisions made here (sensible defaults from the owner's directions; not owner questions)
@@ -114,8 +114,9 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   `tagpup_cli.py`), or it is the server while it holds the turn or within its idle release (`runtime.py`). Unexpected,
   recorded and warned: a TagPup pid on the card with no work under way (a finished index child that has not exited, a
   model loaded outside `tagpup/ml` (#750), the server's context kept long after its idle release); this process's
-  `memory_reserved()` above 0 for 120 s with no work under way; the card's used total above its baseline by more than
-  512 MiB for 10 min while no TagPup work is under way. A CUDA context (about 200 MiB) lives until its process ends
+  `memory_reserved()` above 0 for 120 s with no work under way. (A third state, the card's used total over its
+  lowest seen by 512 MiB for 10 min with no TagPup work, was built in RH4 and is removed by RH9: in use it fired on
+  the owner's own GPU work, #5486.) A CUDA context (about 200 MiB) lives until its process ends
   (measured 2026-12-20), so a pid with no work under way on the card is the signal, whatever its memory. None of these
   is a kill: the warning names the pid and what it last did; a process that stays so past a ceiling is RH6's to judge
   like any other own tree.
@@ -216,10 +217,13 @@ Decision for RH7: owner, 2026-12-20, relayed: "A resource warning must reach the
 tab and reading a graph ... Use the Status page's existing call-out path".
 Decision for RH8: owner, 2026-12-20, relayed: "The existing Status page ... gets a Resources tab. It graphs the collected
 data for the last 7 days ... Make it its own unit, after the recording units." And, asked where else a warning shows:
-"Status page only" (RH8 removes RH7's batch-strip line and the `resource_warnings` field).
+"Status page only" (RH8 removed RH7's batch-strip line and the `resource_warnings` field).
 Decision for RH4: owner, 2026-12-20, on the card: "If the indexer is running for a particular task and the GPU is being
 used, I don't see a problem. If the indexer is not running or not really doing anything and the GPU is being used,
 that's a problem. You want to look for unexpected things or things that shouldn't be happening."
+Decision for RH9: owner, 2026-12-20, asked whether the card's "over baseline" warning may be dropped (#5486: in
+66 min in use it was over its line in 342 of 774 looks from the owner's own GPU work, no TagPup process on the
+card): "Drop it (Recommended)".
 Uncuttable for RH4: owner, 2026-12-20: 1,281 lines after its review rounds, about 80 over; 1,370 after the last
 round's wrong (a kept card state bounded by what the look read and by six blind looks). The server's watch, its
 card judged by work and the fixes its reviews required (B-6/B-23: a card warning reaches Needs you with the next
@@ -266,6 +270,20 @@ One-offs: none. RH5's measurement is two runs of tools that stay (`tools/watch_r
    unexpected ports and Tcpip events; a layer filter), the limits in force and where each comes from (`resources.in_force`
    with `Writer.ceilings()`) and the path of this PC's ceilings.json, the spec row; and removes RH7's batch-strip line and the
    `resource_warnings` field of `/api/activity/batches` with their tests and spec words (Status page only). ~700 lines.
+9. **RH9, the card's over-baseline state removed** (after RH4; Views and AI, Integration): the arm in
+   `resource_watch._card_judged`, `_State.baseline` / `over_since`, `resources.CARD_OVER_MB` / `CARD_OVER_SECONDS`,
+   `resource_health.CARD_STEPS["over baseline"]` and their tests; a scenario that the card filling with no TagPup
+   process on it writes no `gpu` record. Deletes; adds only the scenario. Live: 0 `gpu` records on this PC.
+
+As built (2026-12-20). RH1 12f4b976d, RH2 b19103c6a, RH3 edd122435, RH7 3151e17d5, RH4 c71e0a725 (run 1);
+RH5 af39d856b, RH8 82d848aad, RH6 9e1546917 (workflow, 12:09-13:50); stage end 5fc6c36e6: the one `--fast` found
+5 files red, two from the RH4 stage's end (the no-jobs guard read two docstrings as servers, 1199d9382; the axis
+guard and the watch's thread-local, which holds one run's memory and no library, named in HOLDS_NO_LIBRARY,
+5fc6c36e6, reviewed by the data owner), one from RH6 (d5997ed2e), one from HEVC H2a (b46cc9f26) and the coverage
+map by age; node 2965/0. RH5 kept the ceilings in the table above (the private-bytes pair at a quarter of the
+commit limit, B-3); RH6 stops a server child's tree (asked first through the index queue's stop file, 60 s) and a
+test file's job, writes `near` for the server and related trees, never stops them, and ends an id only with the
+start time it was judged by. RH8's tab reads `ceilings.json` without writing (`resource_records.ceilings_read`).
 
 Proposed to the main session (a hook and CLAUDE.md are not a worker's): a PreToolUse hook refusing a Bash `until` or
 `while` loop with `sleep` and no `timeout` or deadline (the dead session's four loops); a SessionStart hook running
