@@ -547,8 +547,21 @@ function suggestionsNote(sugg) {
     return null;
 }
 
+/** The label the Actions menu gives Suggest's item (index.html), the one words and the hint's button both use. */
+const START_ANALYSIS = 'Start Photo Analysis';
+
+/**
+ * A photo never analysed, where Suggest can be started from this page (#5388): the run of the folder is known (its
+ * status came back) and is not going, this photo has no entry, and verbs.js offers Suggest to this person here. Before
+ * the status is known the box says nothing, so a photo that has suggestions never shows the hint first.
+ */
+function neverAnalysed(sugg) {
+    const run = state.suggestRun;
+    return !sugg && Boolean(run) && !suggestGoes() && offered('suggest').offer === ON && !btnSuggestTags.disabled;
+}
+
 /** The box holding only a line of words, as the faces' strip does while it loads (photo.js); null puts the lists back. */
-function sayAboutSuggestions(words) {
+function sayAboutSuggestions(words, withStart = false) {
     let note = suggestionsSection.querySelector('.suggestions-note');
     if (words && !note) {
         note = document.createElement('div');
@@ -557,7 +570,17 @@ function sayAboutSuggestions(words) {
         suggestionsSection.appendChild(note);
     }
     if (note && !words) note.remove();
-    else if (note) note.textContent = words;
+    else if (note) {
+        note.textContent = words;
+        if (withStart) {
+            const start = document.createElement('button');
+            start.type = 'button';
+            start.className = 'btn btn-secondary btn-sm suggestions-start';
+            start.textContent = START_ANALYSIS;
+            start.addEventListener('click', startSuggestions);
+            note.append(' ', start);
+        }
+    }
     suggestionsSection.querySelector('.suggestions-content').classList.toggle('hidden', Boolean(words));
     btnApplyAllSingleSugg.classList.toggle('hidden', Boolean(words));
 }
@@ -565,8 +588,10 @@ function sayAboutSuggestions(words) {
 // Render suggestions box in right pane for active photo
 export function renderSuggestionsPanel(photoPath) {
     const sugg = state.folderSuggestions[photoPath];
-    const note = !sugg || sugg.error ? suggestionsNote(sugg) : null;
-    sayAboutSuggestions(note);
+    let note = !sugg || sugg.error ? suggestionsNote(sugg) : null;
+    const hint = !note && neverAnalysed(sugg);
+    if (hint) note = 'No suggestions yet. Start them from Actions > ' + START_ANALYSIS + ':';
+    sayAboutSuggestions(note, hint);
     if (note || !sugg) {
         suggestionsSection.classList.toggle('hidden', !note);
         return;
