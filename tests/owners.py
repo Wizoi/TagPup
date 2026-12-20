@@ -658,8 +658,8 @@ SCENARIOS = {
             "A tree of TagPup's own past a ceiling (this PC's ceilings.json lowering one) is stopped with a `kill` "
             "naming the limit, value and ceiling: a test file eating ports fails, named, and a file that left a "
             "process running fails; a server's index child is asked to stop as its Cancel asks and ended 60 s on, an "
-            "ffmpeg at once, a pid since reused never; the server itself, a server the launcher started and a CLI run "
-            "by hand are recorded, never stopped; the sweep ends an orphan shell older than its hour, never a "
+            "ffmpeg at once, a pid since reused never; the server itself and a CLI run by hand are recorded, never "
+            "stopped; the sweep ends an orphan shell older than its hour, never a "
             "repo-run server whose launcher is gone."),
     "I55": ("apps", "A resource warning reaches the owner without the Resources tab: working in a library page when a "
             "test run leaks, the batch strip says \"TagPup needs you: N resource warnings\" within a minute, with no "

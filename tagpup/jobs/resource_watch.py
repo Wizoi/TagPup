@@ -22,7 +22,7 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   resources.GROWTH_WINDOW of no work;
 - `near`, at every whole look, for each tree half way to an acting ceiling of the production layer (resources.over,
   this PC's ceilings.json read at that look) -- and past one, for a tree it never stops: the server's own process (its
-  whole tree's children counted), a server the launcher started to outlive it, a TagPup process it did not start;
+  whole tree's children counted) and a TagPup process it did not start;
 - `kill`, a child of the server past a ceiling, judged as its own tree (an index child, an ffmpeg; never the server with
   its children): first asked to stop the way its own Cancel asks (`ask_to_stop`: an index child's stop file) and given
   ASK_SECONDS, then ended with its tree (processes.kill_tree); one with no Cancel, an ffmpeg, at once. Its start is
@@ -82,13 +82,13 @@ MODELS_KEPT = "models kept"
 ASK_SECONDS = 60
 
 #: What a tree judged by the ceilings is to the server: a child of its own, which a ceiling stops; and what it never
-#: stops, only records -- itself, a server the launcher started to outlive it, a TagPup process it did not start.
-CHILD, ITSELF, OUTLIVES, RELATED = "child", "itself", "outlives", "related"
+#: stops, only records -- itself, and a TagPup process it did not start. (The server starts no child to outlive it:
+#: tagpup.launcher.start_server is the launchers' and the installer's.)
+CHILD, ITSELF, RELATED = "child", "itself", "related"
 
 #: What each tree that is never stopped is called when it is past a ceiling.
 NEVER_STOPPED = {
     ITSELF: "TagPup never stops the server itself: restart it when nothing runs.",
-    OUTLIVES: "It is a server the launcher started, never stopped by another.",
     RELATED: "It is a TagPup process this server did not start (a CLI run by hand, another server): left running.",
 }
 
@@ -621,7 +621,7 @@ class Watch:
         judged = [(self._tree_entry(), [self._pid], ITSELF)]
         for entry in processes.started_here():
             if table is not None and entry["pid"] in table and entry["pid"] not in self._state.stopping:
-                judged.append((entry, resources.tree_of(entry["pid"], table), OUTLIVES if entry["outlives"] else CHILD))
+                judged.append((entry, resources.tree_of(entry["pid"], table), CHILD))
         for pid in sorted(related):
             judged.append(({"pid": pid, "what": "python", "started": processes.started(pid)},
                            resources.tree_of(pid, table) if table is not None and pid in table else [pid], RELATED))
@@ -659,8 +659,7 @@ class Watch:
         if role == ITSELF:
             return "The server's own process"
         return "%s (process %d), %s" % (entry["what"], entry["pid"], {
-            CHILD: "a child of the server", OUTLIVES: "a server the launcher started",
-            RELATED: "a TagPup process this server did not start"}[role])
+            CHILD: "a child of the server", RELATED: "a TagPup process this server did not start"}[role])
 
     def _stop_child(self, entry, past):
         """A child of the server past a ceiling: asked to stop the way its own Cancel asks, and waited for

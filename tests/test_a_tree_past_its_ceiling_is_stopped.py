@@ -210,11 +210,10 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
         self.assertEqual(["Stopping: the indexer went past a resource ceiling..."], statuses)
         self.assertIsNone(processes.started(child.pid))
 
-    def test_an_ffmpeg_is_ended_at_once_and_the_server_and_another_server_are_only_recorded(self):
-        """A child no queue knows (an ffmpeg has no Cancel) is ended at once. The server itself past the same ceiling,
-        and a server the launcher started to outlive it, are `near` records saying they are past it, never ended."""
+    def test_an_ffmpeg_is_ended_at_once_and_the_server_itself_is_only_recorded(self):
+        """A child no queue knows (an ffmpeg has no Cancel) is ended at once. The server itself past the same ceiling
+        is a `near` record saying it is past it, never ended."""
         ffmpeg = self.ended(holding_ten(what="ffmpeg"))
-        other_server = self.ended(holding_ten(own_group=True))
         own = [socket.socket() for _ in range(10)]   # the server's own sockets, past the same ceiling
         for one in own:
             one.bind(("127.0.0.1", 0))
@@ -228,14 +227,10 @@ class AServersChildGoesPastACeiling(unittest.TestCase):
         ffmpeg.wait(timeout=30)
         near = wait_until(lambda: {r["tree"]["pid"]: r for r in written(resource_records.NEAR) if r["past"]},
                           what="the server's own near")
-        wait_until(lambda: other_server.pid in {r["tree"]["pid"] for r in written(resource_records.NEAR)},
-                   what="the other server's near")
-        near = {r["tree"]["pid"]: r for r in written(resource_records.NEAR) if r["past"]}
+        self.assertIn("The server's own process: tcp_held ", near[os.getpid()]["said"])
         self.assertIn("TagPup never stops the server itself", near[os.getpid()]["said"])
-        self.assertIn("a server the launcher started", near[other_server.pid]["said"])
         time.sleep(1)   # wait: three more looks, for a second kill that must not come: an absence has no event
         self.assertEqual([ffmpeg.pid], [r["tree"]["pid"] for r in written(resource_records.KILL)], "one kill only")
-        self.assertIsNone(other_server.poll(), "another server is never ended")
 
     def test_a_pid_given_to_another_process_since_the_judgment_is_never_ended(self):
         """Windows reuses an id soon: the child judged has ended, and its id is now a process of someone else's."""
