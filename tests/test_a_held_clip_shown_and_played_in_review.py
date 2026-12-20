@@ -27,7 +27,7 @@ from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.files import clip_convert, holding, thumbs, video_frames  # noqa: E402
-from tagpup.services import gather_import, held_clips  # noqa: E402
+from tagpup.services import clip_makings, gather_import, held_clips  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
@@ -74,7 +74,7 @@ class HeldClips(gathered.AGathering):
     def setUp(self):
         super().setUp()
         self.holding = gather_import.holding_folder(self.gather_path)
-        held_clips.reopen()   # a test that drained a server in this process leaves the makings halted
+        clip_makings.reopen()   # a test that drained a server in this process leaves the makings halted
 
     def sent_clip(self, name, arguments):
         os.makedirs(self.sources, exist_ok=True)
@@ -135,7 +135,7 @@ class APhoneMovAndAnMp4(HeldClips):
 class AnAskAsItsMakingEnds(unittest.TestCase):
 
     def test_it_answers_what_the_making_ended_with(self):
-        making = held_clips._Making()
+        making = clip_makings._Making()
 
         class Ending:   # the making ends between the answer's reads
             def is_alive(self):
@@ -237,7 +237,7 @@ class AServerStoppedMidConversion(HeldClips):
 
         def not_held_elsewhere():
             answers.append(self.ask(candidate, ".MOV"))
-            return answers[-1].problem != held_clips.CONVERTED_ELSEWHERE
+            return answers[-1].problem != clip_makings.CONVERTED_ELSEWHERE
         wait_until(not_held_elsewhere, 2, 0.25, "the ended server's ffmpeg to let its temp go")
         held = answers[-1]
 
@@ -283,7 +283,7 @@ class ACopyThatDoesNotCheckOut(HeldClips):
             first = self.ask(candidate, ".MOV")
             again = self.ask(candidate, ".MOV")
 
-        self.assertEqual((held_clips.NOT_CONVERTED % short, None, False), (first.problem, first.playable, first.under_way))
+        self.assertEqual((clip_makings.NOT_CONVERTED % short, None, False), (first.problem, first.playable, first.under_way))
         self.assertEqual(first, again)
         self.assertEqual(1, converting.call_count, "a file's problem is not converted again at every ask")
         self.assertEqual([self.held_name(candidate) + holding.POSTER], self.made(), "its poster kept, no temp left")
@@ -307,7 +307,7 @@ class AnAskWhileAnUpdateDrains(HeldClips):
             draining.join(WAIT)
         lifecycle.resume()
 
-        self.assertEqual((held_clips.STOPPED, None, None, False),
+        self.assertEqual((clip_makings.STOPPED, None, None, False),
                          (during.problem, during.poster, during.playable, during.under_way))
         self.assertEqual([], self.made(), "nothing made while the drain held")
         self.assertEqual([{"drained": True}], drained)
@@ -340,7 +340,7 @@ class ManyClipsAskedAtOnce(HeldClips):
             answers = [self.ask(candidate, ".mp4") for candidate in candidates]
 
         self.assertEqual([None] * 5, [answer.problem for answer in answers])
-        self.assertEqual(held_clips.STREAMS_AT_ONCE, most[0])
+        self.assertEqual(clip_makings.STREAMS_AT_ONCE, most[0])
 
 
 class AHeldClipAndALibrarysConvertAtOnce(HeldClips):
@@ -386,7 +386,7 @@ class AMomentsProblem(HeldClips):
         with mock.patch.object(clip_convert, "room_for", return_value=no_room):
             first = self.ask(candidate, ".MOV")
 
-        self.assertEqual((held_clips.NOT_CONVERTED % no_room, None, False),
+        self.assertEqual((clip_makings.NOT_CONVERTED % no_room, None, False),
                          (first.problem, first.playable, first.under_way))
         later = self.ask(candidate, ".MOV")
         self.assertIsNone(later.problem)
@@ -400,7 +400,7 @@ class AMomentsProblem(HeldClips):
         with open(temp, "wb"):   # held open: Windows will not remove it, as another process's ffmpeg holds it
             first = self.ask(candidate, ".MOV")
 
-        self.assertEqual(held_clips.CONVERTED_ELSEWHERE, first.problem, "said once, not wrapped in another sentence")
+        self.assertEqual(clip_makings.CONVERTED_ELSEWHERE, first.problem, "said once, not wrapped in another sentence")
         later = self.ask(candidate, ".MOV")
         self.assertIsNone(later.problem)
         self.assertTrue(later.converted)

@@ -227,7 +227,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        and checks over py_webauthn, for accounts), gather_import (a gathering's files taken
                        in, and its approved ones imported into the event folder with their provenance), gatherings (a
                        library's gatherings as the routes ask: made, read, reviewed, their sources, ended by Finish or Cancel), held_clips
-                       (a held clip's poster and what a browser plays of it, for the review), gather_fetch
+                       (a held clip's poster and what a browser plays of it, for the review, made by
+                       clip_makings: a clip made ready to play into a folder, one making a destination), gather_fetch
                        (a gathering's sources fetched into the holding area, each stopped alone with a sentence),
                        gather_duplicates, gather_clusters, connected_accounts, https_json (the one way a service is
                        asked over HTTPS: its own hosts only, given by the source)

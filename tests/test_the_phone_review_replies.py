@@ -20,7 +20,7 @@ from test_a_gathering_fetched_reviewed_and_imported import AGathering, jpeg  # n
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
-from tagpup.services.held_clips import HeldClip  # noqa: E402
+from tagpup.services.clip_makings import Made  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 REPLIES = page_fixtures.path_of("gather_review_replies.json")
@@ -75,7 +75,7 @@ class ThePhoneReviewReplies(AGathering):
                                      io.BytesIO(corpus.clip_of(next(iter(corpus.SHAPES)))), "VID_0001.mov").details["candidate"]
         replies["video"] = self.get("candidates", id=self.gathering, stack=clip)
         self.assertEqual("video", replies["video"]["candidates"][0]["kind"])
-        making = HeldClip(None, None, None, False, True, None)
+        making = Made(None, None, None, False, True, None)
         with mock.patch.object(gatherings.held_clips, "ask", lambda *_args: making):
             replies["making"] = self.picture(clip, "full", 202).get_json()
         text = json.dumps(self.steady(replies), indent=1, sort_keys=True) + "\n"
