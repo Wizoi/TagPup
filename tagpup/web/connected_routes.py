@@ -4,7 +4,8 @@ connection begun, its callback, one signed in again, one removed, and each servi
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN): never the public door,
 which this blueprint is not registered on (tagpup.web.app) and where the admin is capped anyway. The client settings
 are this PC's alone (security.THIS_PC_ONLY), as the Users view's sign-in providers are. Whose connection a request
-makes is the asker's: at the remote door the admin signed in, at this PC this PC's owner (auth.acting).
+makes is the asker's: at the remote door the admin signed in, at this PC this PC's owner (auth.acting); each route
+reads, signs in again and removes only the asker's own, another admin's answering as one not there (#5402).
 
 A connection's callback is `/api/connected/<service>/callback` at `http://localhost:<port>` (this PC) and at each
 remote door's address (auth.door_addresses, the public door's left out): the address a start was asked at is the one
@@ -77,11 +78,11 @@ def _int_or_none(value):
 
 @routes.get("/api/connected")
 def listed():
-    """{"accounts": [every connection not removed, its columns but the token], "said": the sentence of `said` for
+    """{"accounts": [the asker's connections not removed, their columns but the token], "said": the sentence of `said` for
     `service` (a callback's code), or null, "can_return": whether a service can send the browser back to the door
     asked (_base, the start's own check), "no_address": NO_ADDRESS, the sentence a page says when it cannot}."""
     try:
-        rows = connected_accounts.listed(_data_folder())
+        rows = connected_accounts.listed(_data_folder(), _asker())
     except Unavailable as e:
         return _unavailable(e)
     return jsonify({"success": True, "accounts": rows,
@@ -156,7 +157,7 @@ def remove():
     if account_id is None:
         return responses.error(400, connected_accounts.NO_SUCH)
     try:
-        result = connected_accounts.remove(_data_folder(), account_id)
+        result = connected_accounts.remove(_data_folder(), _asker(), account_id)
     except Unavailable as e:
         return _unavailable(e)
     if result.refused:

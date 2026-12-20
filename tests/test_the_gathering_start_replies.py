@@ -91,7 +91,7 @@ class TheGatherViewsWayInReplies(AGathering):
                       folder="b!drive7:f-shared", folder_name="/Shared regatta")
             gone = self.held(replies, "onedrive_let_go", "/api/connected/remove", id=again)
             self.assertEqual(1, gone["changed"])
-            self.assertEqual([onedrive], [row["id"] for row in connected_accounts.listed(self.home.data)
+            self.assertEqual([onedrive], [row["id"] for row in connected_accounts.listed(self.home.data, self.admin)
                                           if row["service"] == "microsoft"], "the first connection kept")
             self.held(replies, "google_session", "/harbour/api/gather/google/session", gathering=made["id"],
                       account=google)

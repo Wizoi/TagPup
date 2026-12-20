@@ -2,8 +2,11 @@
 tagpup.services.connected_accounts, the one service that writes them. Kept apart from gather.py so each wave-2 service
 over the gather file keeps its statements in a module of its own.
 
-A connection is found by its id, or by (owner, service, the account's id at the service) among those not removed
-(connected_accounts_once keys its folder too: `found` asks for one of no folder chosen yet when told); a list reads ACCOUNT_COLUMNS, never the token, and the token is read only to use it.
+A connection is its admin's own (#5402): a page's look at one (`one`, `listed`) names the admin asking, and another
+admin's answers as one not there. It is found by its id and its admin, or by (owner, service, the account's id at the
+service) among those not removed (connected_accounts_once keys its folder too: `found` asks for one of no folder chosen
+yet when told); a list reads ACCOUNT_COLUMNS, never the token, and the token is read only to use it (`token_of`, by id
+alone, for a reader a press that asked `one` began).
 """
 from tagpup.store.gather import ACCOUNT_COLUMNS, CONNECTED, NEEDS_SIGN_IN, REMOVED
 
@@ -14,22 +17,31 @@ def _as_dict(row):
     return None if row is None else dict(zip(_NAMES, row))
 
 
-def listed(cursor):
-    """Every connection not removed, as dicts of ACCOUNT_COLUMNS, by owner, service and when it was made."""
-    rows = cursor.execute("SELECT " + ACCOUNT_COLUMNS + " FROM connected_accounts WHERE status != ?"
-                          " ORDER BY owner_person_id, service, id", (REMOVED,)).fetchall()
+def listed(cursor, owner_person_id):
+    """The connections of the admin `owner_person_id` not removed, as dicts of ACCOUNT_COLUMNS, by service and when it
+    was made ([] for None)."""
+    rows = cursor.execute("SELECT " + ACCOUNT_COLUMNS + " FROM connected_accounts WHERE owner_person_id = ?"
+                          " AND status != ? ORDER BY service, id", (owner_person_id, REMOVED)).fetchall()
     return [_as_dict(row) for row in rows]
 
 
-def one(cursor, account_id):
-    """The connection `account_id`, removed or not, as a dict of ACCOUNT_COLUMNS; None when there is none."""
-    return _as_dict(cursor.execute("SELECT " + ACCOUNT_COLUMNS + " FROM connected_accounts WHERE id = ?",
-                                   (account_id,)).fetchone())
+def one(cursor, account_id, owner_person_id):
+    """The connection `account_id` of the admin `owner_person_id`, removed or not, as a dict of ACCOUNT_COLUMNS; None
+    when there is none, or it is another admin's (the same answer)."""
+    return _as_dict(cursor.execute("SELECT " + ACCOUNT_COLUMNS + " FROM connected_accounts WHERE id = ?"
+                                   " AND owner_person_id = ?", (account_id, owner_person_id)).fetchone())
+
+
+def whose(cursor):
+    """(id, owner_person_id, status, folder) of every connection, removed ones too: whose the connection a gathering's
+    source reads through is (tagpup.services.connected_accounts.whose)."""
+    return cursor.execute("SELECT id, owner_person_id, status, folder FROM connected_accounts").fetchall()
 
 
 def token_of(cursor, account_id):
-    """(service, status, sealed token) of the connection `account_id`; None when there is none."""
-    return cursor.execute("SELECT service, status, token FROM connected_accounts WHERE id = ?",
+    """(service, status, account name, sealed token) of the connection `account_id`, whoever's: for a reader a press
+    that asked `one` began (a source's fetch), and for a remove that asked it; None when there is none."""
+    return cursor.execute("SELECT service, status, account_name, token FROM connected_accounts WHERE id = ?",
                           (account_id,)).fetchone()
 
 

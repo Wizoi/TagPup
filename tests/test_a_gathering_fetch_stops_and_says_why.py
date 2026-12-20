@@ -48,7 +48,7 @@ ONEDRIVE_FILES = "https://harbour.files.1drv.com/"
 
 def statuses_of_connections(case):
     """The status of the case's Google connection, as Connected accounts lists it."""
-    return [row["status"] for row in connected_accounts.listed(case.home.data) if row["id"] == case.google]
+    return [row["status"] for row in connected_accounts.listed(case.home.data, case.admin) if row["id"] == case.google]
 
 
 class Cut:
@@ -338,7 +338,7 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.wait()
         self.assertEqual(("stopped", gather_fetch.LINKS_RAN_OUT % "Microsoft"), self.states()["onedrive"])
         self.assertIn("Fetch again", gather_fetch.LINKS_RAN_OUT)
-        self.assertEqual(["connected"], [row["status"] for row in connected_accounts.listed(self.home.data)
+        self.assertEqual(["connected"], [row["status"] for row in connected_accounts.listed(self.home.data, self.admin)
                                          if row["id"] == self.onedrive], "the connection is not marked")
         self.press_fetch()
         self.wait()

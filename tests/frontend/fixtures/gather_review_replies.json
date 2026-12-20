@@ -71,6 +71,7 @@
    "added": [
     {
      "account_id": 1,
+     "connection": "yours",
      "failed": 0,
      "fetched": 3,
      "folder": null,

@@ -155,18 +155,19 @@ def _shifted(instant, by):
     return (datetime.datetime.strptime(instant, INSTANT) + by).strftime(INSTANT)
 
 
-def folders(data_folder, account_id, reference):
-    """The folder chooser's look at the OneDrive folder `reference` ("" the drive's root) of the connection
-    `account_id`: {folder: {id, name, path}, parent: its parent's reference or None (the root; a shared folder whose
+def folders(data_folder, asker, account_id, reference):
+    """The folder chooser's look at the OneDrive folder `reference` ("" the drive's root) of the admin `asker`'s
+    connection `account_id`: {folder: {id, name, path}, parent: its parent's reference or None (the root; a shared folder whose
     parent this account cannot see), folders: [{id, name, child_count}] by name, photos: how many photos and videos
     are directly in it, more: whether it holds more than MOST_SHOWN children, only those counted}. Nothing is changed
-    at Microsoft. Refused (a sentence) for a reference that is none or a connection not there or not Microsoft's; SignInAgain
+    at Microsoft. Refused (a sentence) for a reference that is none or a connection not there, another admin's (the same
+    answer, nothing asked of Microsoft) or not Microsoft's; SignInAgain
     for one that needs signing in (a second 401 marks it so); NotFound for a folder not there or not this account's to see;
     Unavailable when Microsoft does not answer or asks TagPup to wait (any other 4xx is NotFound: a refusal about the
     folder)."""
     reference = checked(reference)
-    connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
-    asked = _Asker(data_folder, account_id)
+    connected_accounts.connection(data_folder, asker, account_id, connected_accounts.MICROSOFT)
+    asked = _Asker(data_folder, asker, account_id)
     shown = asked(_item(reference) + "?$select=id,name,root,parentReference")
     children, url = [], _item(reference) + "/children?$top=%d&$select=%s" % (TOP, SHOWN)
     while url and len(children) < MOST_SHOWN:
@@ -182,10 +183,11 @@ def folders(data_folder, account_id, reference):
             "photos": sum(1 for child in children if _kind(child)), "more": url is not None}
 
 
-def choose(data_folder, account_id, folder, folder_name):
-    """The folder the connection `account_id` scans, chosen once after signing in ("" its Camera Roll, else a folder's
-    reference as `folders` lists it): connected_accounts.choose_folder's Result. Refused for a reference that is none."""
-    return connected_accounts.choose_folder(data_folder, account_id, checked(folder), folder_name)
+def choose(data_folder, asker, account_id, folder, folder_name):
+    """The folder the admin `asker`'s connection `account_id` scans, chosen once after signing in ("" its Camera Roll,
+    else a folder's reference as `folders` lists it): connected_accounts.choose_folder's Result. Refused for a reference
+    that is none."""
+    return connected_accounts.choose_folder(data_folder, asker, account_id, checked(folder), folder_name)
 
 
 def _folder_of(child, drive):
@@ -223,8 +225,8 @@ class _Asker:
     """Graph asked with the connection's token, by the one rule of a 401 (connected_accounts.asked): one it refused
     twice, or already marked so, is SignInAgain; one that gives no token otherwise (its client not set) Refused."""
 
-    def __init__(self, data_folder, account_id):
-        self.data_folder, self.account_id = data_folder, account_id
+    def __init__(self, data_folder, asker, account_id):
+        self.data_folder, self.asker, self.account_id = data_folder, asker, account_id
 
     def __call__(self, url):
         return self.checked(*self.status(url))
@@ -240,7 +242,7 @@ class _Asker:
         except NotFound:
             raise Refused(connected_accounts.NOT_CONNECTED) from None
         except connected_accounts.NotUsable as why:
-            marked = connected_accounts.connection(self.data_folder, self.account_id,
+            marked = connected_accounts.connection(self.data_folder, self.asker, self.account_id,
                                                    connected_accounts.MICROSOFT)["status"] == gather.NEEDS_SIGN_IN
             raise (SignInAgain if marked else Refused)(str(why)) from None
         if status == 429:
