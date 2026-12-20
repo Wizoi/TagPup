@@ -35,9 +35,9 @@
 // from the plan read here (clip-convert.js).
 import { api } from './common/api.js';
 import { letGoOfClip } from './common/clips.js';
-import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
+import { clipNamed, clipPlanRoute, copyRoute, videoRoute } from './common/file-addresses.js';
 import { samePath } from './common/paths.js';
-import { clipActionsFollow, copyRoute, offerConvert, offerCopy } from './clip-convert.js';
+import { clipActionsFollow, offerConvert, offerCopy } from './clip-convert.js';
 import { mainImage, mainVideo, panelContent } from './elements.js';
 import { setStatus } from './status.js';
 import { state } from './state.js';
@@ -174,6 +174,23 @@ function videoFailed() {
     const route = mainVideo.dataset.route;
     if (!route) return;                                  // stopped already: an error of the stream let go
     const code = mainVideo.error ? mainVideo.error.code : 0;
+    const copy = mainVideo.dataset.copy;
+    if (!copy) return askOriginal(route, code);
+    // The player was pointed at the clip's playable copy: a copy gone from the cache (404) is no longer the one played, so
+    // the clip plays from its own route again and is asked about as any clip (its offer then shows its button).
+    api.fetch(copy, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' }).then(res => res.status, () => 0).then(status => {
+        if (status === 404 && mainVideo.dataset.copy === copy) {
+            delete mainVideo.dataset.copy;
+            delete state.clipConvert.copies[mainVideo.dataset.clip];
+            mainVideo.src = api.url(route);   // its own failure (or no picture) then asks what it needs
+            return;
+        }
+        askOriginal(route, code);
+    });
+}
+
+/** Ask the server about the clip shown from `route` (its own file): gone, away, or what it needs to play. */
+function askOriginal(route, code) {
     const say = (sentence) => sayOf(route, sentence);
     api.fetch(route, { headers: { Range: 'bytes=0-0' } }).then(
         res => {

@@ -442,7 +442,7 @@ const COPY_PLAYING = "Playing a copy of this video made for this browser: the or
 const NO_COPY = "There is no playable copy of this video yet: ask for one first.";
 /** The copy's modified time, as /api/video-file's Last-Modified gives it (whole seconds), and as POST's `v` gives it. */
 const COPY_MODIFIED = "Sun, 20 Dec 2026 10:15:00 GMT";
-const COPY_V = 1797761700.25;
+const COPY_V = 1797761700;
 const VIEWER = { success: true, this_pc: false, role: "viewer", can: ["view"] };
 
 /**
@@ -455,7 +455,7 @@ async function viewWithAnHevcClip(t, { made = false, me } = {}) {
     plan: { action: "NOTHING", sentence: HEVC, replaces: "Make smaller replaces the original.", copy: true } });
   ctx.copy = { made, answers: [{ under_way: true }] };
   ctx.server
-    .first(/copy=playable/, () => (ctx.copy.made ? {} : replied(404, { success: false, error: NO_COPY })),
+    .first(/copy=playable/, () => (ctx.copy.made ? {} : ctx.copy.refused ? replied(400, { success: false, error: ctx.copy.refused }) : replied(404, { success: false, error: NO_COPY })),
       { status: 206, headers: { "Last-Modified": COPY_MODIFIED } })
     .first("/api/clip/playable-copy", () => {
       const next = ctx.copy.answers.length > 1 ? ctx.copy.answers.shift() : ctx.copy.answers[0];
@@ -517,6 +517,32 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     await press(ctx, "ArrowLeft");
     assert.ok(fromItsCopy(ctx, v), "the clip shown again plays from its copy at once");
     assert.equal(callsTo(ctx, "/api/clip/convert-plan").length, 1, "its plan is not asked again");
+  });
+
+  test("a clip the library holds no document id of is said why no copy can be kept, not offered one it cannot keep", async (t) => {
+    const NO_ID = "This video has no document id in the library, so no playable copy can be kept of it.";
+    const ctx = await viewWithAnHevcClip(t);
+    ctx.copy.refused = NO_ID;
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.equal(shown(ctx, "btn-clip-copy"), false, "no button for a copy that can never be kept");
+    assert.equal(status(ctx), `${HEVC} ${NO_ID}`);
+  });
+
+  test("a copy gone from the cache while the page keeps it: the clip plays from itself again and the offer shows its button", async (t) => {
+    const ctx = await viewWithAnHevcClip(t, { made: true });
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.ok(fromItsCopy(ctx, Date.parse(COPY_MODIFIED) / 1000), "plays from its copy");
+    ctx.copy.made = false;
+    await fails(ctx);
+    Object.defineProperty(video(ctx), "error", { value: null, configurable: true });   // a new src clears the player's error
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.ok(!src(ctx).includes("copy="), `back on the clip's own route (${src(ctx)})`);
+    assert.equal(shown(ctx, "btn-clip-copy"), true, "the copy may be asked for again");
   });
 
   test("a viewer is told what this browser cannot decode, and is offered nothing it may not ask", async (t) => {

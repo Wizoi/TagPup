@@ -123,6 +123,7 @@ class MadeOnceAndKept(AnHevcClip):
 
         played = self.play()
         copy = thumbs.copy_path(self.vl.library.playable, self.clip, DOCUMENT)
+        self.assertEqual(int(os.path.getmtime(copy)), ready.get_json()["v"], "whole seconds, as Last-Modified gives them")
         self.assertEqual((206, "video/mp4"), (played.status_code, played.mimetype))
         with open(copy, "rb") as handle:
             self.assertEqual(handle.read(100), played.data)

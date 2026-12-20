@@ -38,6 +38,11 @@ export function videoRoute(photo) {
     return `/api/video-file?${clipQuery(photo)}&v=${encodeURIComponent(photo.mtime || 0)}`;
 }
 
+/** The route a library's clip `id` is played from as its playable copy (/api/video-file's `copy=playable`), stamped `v`. */
+export function copyRoute(id, v) {
+    return `${videoRoute({ id, mtime: v })}&copy=playable`;
+}
+
 /** The route that says what a clip needs before this browser plays it (/api/clip/convert-plan), naming it as videoRoute does. */
 export function clipPlanRoute(photo) {
     return `/api/clip/convert-plan?${clipQuery(photo)}`;

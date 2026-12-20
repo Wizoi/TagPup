@@ -34,7 +34,7 @@ import { api } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { showEnded } from './common/batch-strip.js';
-import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
+import { clipNamed, clipPlanRoute, copyRoute, videoRoute } from './common/file-addresses.js';
 import { can } from './common/me.js';
 import { baseName, pathKey, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
@@ -95,11 +95,6 @@ function draw() {
     clipConvertNote.classList.toggle('hidden', !live && !copying);
 }
 
-/** Where the playable copy of the library's clip `id` is played from (/api/video-file's `copy=playable`), stamped `v`. */
-export function copyRoute(id, v) {
-    return `${videoRoute({ id, mtime: v })}&copy=playable`;
-}
-
 /** The player shows another clip, or none (media.js showMedia, stopVideo): the buttons follow it. */
 export function clipActionsFollow() {
     draw();
@@ -128,15 +123,21 @@ export function offerCopy(route, plan, play) {
     if (id === undefined) return say(plan.sentence);
     // One byte of the copy, never kept by the browser: a copy made since (another page's) is found, a removed one is not.
     api.fetch(copyRoute(id, 0), { headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
-        .then(res => (res.ok ? res : Promise.reject(new Error(String(res.status)))))
         .then(res => {
-            if (mainVideo.dataset.route === route) copyMade(id, Date.parse(res.headers.get('Last-Modified')) / 1000, play);
-        }, () => {
-            if (mainVideo.dataset.route !== route) return;
+            if (res.ok) {
+                if (mainVideo.dataset.route === route) copyMade(id, Date.parse(res.headers.get('Last-Modified')) / 1000, play);
+                return undefined;
+            }
+            // 404 (NO_COPY): none made. A 400 says why none can be (a clip with no document id): said, not offered.
+            return res.status === 400 ? res.json().then(body => body && body.error, () => null) : null;
+        }, () => null)
+        .then(refusal => {
+            if (refusal === undefined || mainVideo.dataset.route !== route) return;
+            if (refusal) return say(`${plan.sentence} ${refusal}`);
             delete state.clipConvert.copies[id];
             state.clipConvert.offer = { route, clip, mode: 'copy', replaces: null, id, play };
             draw();
-            say(can('admin') ? `${plan.sentence} ${COPY_OFFERED}` : plan.sentence);
+            say(can(btnClipCopy.dataset.needs) ? `${plan.sentence} ${COPY_OFFERED}` : plan.sentence);
         });
 }
 
