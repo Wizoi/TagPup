@@ -26,7 +26,8 @@ import watch_resources  # noqa: E402
 from tagpup import launcher, resource_records  # noqa: E402
 from tagpup.core import processes, resources  # noqa: E402
 
-#: The fake checkout's server: it says where it answers, as the real one does once bound, then waits to be ended.
+#: The fake checkout's server, serve.py: it says where it answers, as the real one does once bound, then waits to be
+#: ended. It starts no jobs, so it is not named as the real one is (tests/test_recurring_jobs.py reads that name).
 SERVER = """import sys, time
 sys.path.insert(0, %r)
 from tagpup import launcher
@@ -39,7 +40,7 @@ LAUNCHER = """import json, sys
 sys.path.insert(0, %r)
 from tagpup.core import processes
 checkout, ready = sys.argv[1], sys.argv[2]
-server = processes.start([sys.executable, checkout + "\\\\tagpup_web.py"], own_group=True)
+server = processes.start([sys.executable, checkout + "\\\\serve.py"], own_group=True)
 shell = processes.start(["cmd.exe", "/d", "/c", "cd /d " + checkout + " && for /l %%i in (0,0,1) do ping -n 2 127.0.0.1 >nul"],
                         own_group=True)
 with open(ready, "w") as handle:
@@ -59,7 +60,7 @@ class ASessionDiesLeavingALoopAndTheLauncherLeavesAServer(unittest.TestCase):
         self.addCleanup(own_home.end_processes, self.home.root)
         self.checkout = os.path.join(self.home.root, "checkout")
         os.makedirs(self.checkout)
-        with open(os.path.join(self.checkout, "tagpup_web.py"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(self.checkout, "serve.py"), "w", encoding="utf-8") as handle:
             handle.write(SERVER % ROOT)
         launch = os.path.join(self.home.root, "launch.py")
         with open(launch, "w", encoding="utf-8") as handle:
@@ -117,7 +118,7 @@ class HowTheSweepFails(unittest.TestCase):
                  50: (99, "python.exe")}
         lines = {10: "bash -c 'cd C:/work/Harbour && until [ -f done ]; do sleep 5; done'",
                  30: "bash -c 'cd /c/work/Harbour && sleep 5'", 20: "explorer.exe", 40: "node.exe",
-                 50: "python C:\\work\\Harbour-public\\tagpup_web.py"}
+                 50: "python C:\\work\\Harbour-public\\serve.py"}
         started = {10: filetime(7200), 20: filetime(60), 30: filetime(7200), 40: filetime(9000), 50: filetime(10)}
         found = self.sweep(table, lines, started)
         self.assertEqual([10], [orphan["tree"]["pid"] for orphan in found["orphans"]],
