@@ -126,7 +126,9 @@ function cloneAt(t, commit) {
 const tree = (dir, commit) => gitIn(dir, ["rev-parse", `${commit}^{tree}`]).stdout.trim();
 
 /** Commits, on the replay's first parent, a plan marking the replayed unit uncuttable; the merge's tree differs by it. */
-function planTheReplay(dir) {
+function planTheReplay(dir, merged) {
+  // these merges predate the page rule (#5383), which skips a ref already in main: the replay is of the budget alone
+  assert.equal(gitIn(dir, ["branch", "-f", "main", merged]).status, 0);
   mkdirSync(path.join(dir, "docs", "plans"), { recursive: true });
   writeFileSync(path.join(dir, "docs", "plans", "replay.md"), "# Replay\nUncuttable for R1: replayed as it merged\n");
   for (const args of [["add", "docs/plans/replay.md"], ["commit", "-q", "-m", "the replay's plan"]]) {
@@ -140,7 +142,7 @@ const besidesThePlan = (dir, commit) => gitIn(dir, ["diff", "--name-only", commi
 test("85aaa017 replayed: a merge stopped at its conflicts is refused at the git commit that finishes it", (t) => {
   const dir = cloneAt(t, "3ac69df1");
   if (!dir) return;
-  planTheReplay(dir);
+  planTheReplay(dir, "31e75b1d");
   const stopped = gitIn(dir, ["merge", "--no-ff", "31e75b1d", "-m", "Merge: Workbench cut 3c, Settings is a page"]);
   assert.equal(stopped.status, 1, "the merge stops at its conflicts");
   const conflicted = gitIn(dir, ["diff", "--name-only", "--diff-filter=U"]).stdout.split("\n").filter(Boolean);
@@ -177,7 +179,7 @@ for (const { merge, first, branch, subject, added, removesMore } of [
   test(`${merge} replayed: a merge whose output is piped is refused, though the pipe says it went well`, (t) => {
     const dir = cloneAt(t, first);
     if (!dir) return;
-    planTheReplay(dir);
+    planTheReplay(dir, branch);
     const piped = shell(dir, `git merge --no-ff ${branch} -m "${subject}" ${PIPE}`);
     assert.equal(piped.status, 0, "the pipe's status is its last command's");
     assert.match(piped.stdout, new RegExp(`adds ${added} lines, over the budget of 1200`));
@@ -337,7 +339,7 @@ test("a one-off is deleted only with its dry run's 0 left in the merge message; 
 });
 
 test("a change to a page merges into main only with a browser scenario test of it (#5383)", (t) => {
-  const { git, branch, merge } = repository(t, { "web/a.js": "a\n", "web/b.js": "b\n", "README": "x\n" });
+  const { dir, git, branch, merge } = repository(t, { "web/a.js": "a\n", "web/b.js": "b\n", "README": "x\n" });
   const BROWSER = "tests/test_the_page_in_a_browser.py";
   branch("page", { "web/a.js": "changed\n" });
   const refused = merge("page", "Merge: a page change");
@@ -354,11 +356,24 @@ test("a change to a page merges into main only with a browser scenario test of i
   branch("no-page", { "README": "y\n" });
   assert.equal(merge("no-page", "Merge: no page").refused, false);
 
+  // the stage workflow merges on a branch of its own, never main: the rule judges that merge
+  git("checkout", "-q", "-b", "merge-1218", "main");
+  branch("page-again", { "web/a.js": "again\n" });
+  git("checkout", "-q", "merge-1218");
+  assert.equal(merge("page-again", "Merge: a page change, on a stage's merge branch").refused, true);
+  // main, carrying a web change, merged into a working branch brings others' pages, not its own
+  git("checkout", "-q", "main");
   git("checkout", "-q", "-b", "work", "main");
-  git("checkout", "-q", "-b", "other", "main");
-  git("commit", "-q", "--allow-empty", "-m", "other");
+  git("checkout", "-q", "main");
+  git("checkout", "-q", "-b", "later", "main");
+  writeFileSync(path.join(dir, "web/a.js"), "main moved on\n");
+  git("commit", "-q", "-am", "main's page change");
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--ff-only", "later");
   git("checkout", "-q", "work");
-  assert.equal(merge("other", "Merge main into a working branch").refused, false, "only a merge into main is judged");
+  writeFileSync(path.join(dir, "README"), "work\n");
+  git("commit", "-q", "-am", "work");
+  assert.equal(merge("main", "Merge main into a working branch").refused, false, "a ref already in main is not judged");
   git("checkout", "-q", "main");
   const plain = gitIn(path.resolve(git("rev-parse", "--show-toplevel").trim()),
                       ["commit", "-q", "--allow-empty", "-m", "a plain commit"]);

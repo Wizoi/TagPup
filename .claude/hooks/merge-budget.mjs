@@ -17,7 +17,7 @@
  *     program and its service merged at 1,523 lines beside the clip panel's own service), or
  *   - merges a branch that deletes a one-off (a `scripts/` program that writes behind `--apply`) without a line, for
  *     each, naming it and saying its dry run's `0 left` (#2871: a script deleted while 7 rows still needed it), or
- *   - merges into `main` a branch that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
+ *   - merges a branch (not one already in `main` or `origin/main`: a trunk merged into a working branch) that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
  *     and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19: a page change merges only with a
  *     browser scenario test of it). No line lets it through.
  * A deletion is never over budget: only added lines count.
@@ -192,9 +192,17 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
     .filter((line) => !line.startsWith("#")).join("\n");
   const { added, removed } = changedLines("MERGE_HEAD", cwd);
   const found = oneOffs("MERGE_HEAD", cwd);
-  const onTrunk = execFileSync("git", ["branch", "--show-current"], { cwd, encoding: "utf8" }).trim() === "main";
-  // the page rule is the trunk's: a merge of main into a working branch brings others' pages, not its own
-  return reasonToBlock(message, added, onTrunk ? found : { ...found, pages: [] },
+  // a trunk merged into a working branch brings others' pages, not its own: the page rule skips a merged ref already in main
+  // (the stage workflow merges on a branch of its own, so the branch's name says nothing; a ref missing counts as not in)
+  const inTrunk = ["main", "origin/main"].some((trunk) => {
+    try {
+      execFileSync("git", ["merge-base", "--is-ancestor", "MERGE_HEAD", trunk], { cwd, stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return reasonToBlock(message, added, inTrunk ? { ...found, pages: [] } : found,
                        { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar });
 }
 
