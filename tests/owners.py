@@ -439,7 +439,7 @@ SCENARIOS = {
     "V74": ("views", "The owner chooses a new gathering's kind in a real browser, on the desktop and on the phone's Desktop "
             "view: three cards each with its icon drawn, side by side on the desktop and stacked on the phone, the step "
             "and its fields within the screen; taps between the cards fast leave the last chosen, and Next goes on with it."),
-    "V75": ("views", "A held folder's photo never analysed says, in its AI Suggestions box, where Photo Analysis is started, "
+    "V75": ("views", "A folder's photo never analysed says, in its AI Suggestions box, where Photo Analysis is started, "
             "with a button that sends the same start; before the run is known, while one goes and for a photo with "
             "suggestions the box says nothing of it."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),

@@ -32,7 +32,7 @@ import { selectedRecords } from './selected.js';
 
 /**
  * A photo the folder's run has suggestions for: an entry, and not one the run could not read (the server's _succeeded:
- * the next Suggest tries it again). The Suggest button, the list's row and the grid's card ask this.
+ * the next Suggest tries it again). The list's row and the grid's card ask this.
  */
 export function suggested(entry) {
     return Boolean(entry) && !entry.error;
@@ -52,8 +52,8 @@ const SUGGEST_TITLE = "Suggest people, keywords and a title for this folder's ph
 
 /**
  * Suggest's button: where verbs.js's table offers it, and then not while a run of the folder is asked for or under way (a second
- * press starts nothing), nor in a folder from the disk whose every photo has its suggestions. A view holds only the cards near
- * the window: its folder's next run is the server's to count.
+ * press starts nothing), nor in a folder from the disk with no photo. Which photos a run analyses is the server's to say
+ * as it begins (jobs/suggestions.py _done: one analysed with other people than the library knows now is analysed again).
  */
 export function updateSuggestButtonState() {
     const { offer, why } = offered('suggest');
@@ -70,13 +70,7 @@ function suggestGoes() {
 
 function somethingToSuggest() {
     if (suggestGoes()) return false;
-    if (state.library) return true;
-    if (state.folderPhotos.length === 0) return false;
-    // What is on the page was found in memory, and the library holds the folder now: the run that saves
-    // is the next Suggest, whatever the page holds already.
-    if (state.suggestionsInMemory && isHere(state.suggestionsInMemory) && !suggestOnlyLooks()) return true;
-    // A photo the run could not read is tried again by the next (the server's _succeeded): not done.
-    return state.folderPhotos.some(photo => !suggested(state.folderSuggestions[photo.path]));
+    return Boolean(state.library) || state.folderPhotos.length > 0;
 }
 
 /**
@@ -557,7 +551,7 @@ const START_ANALYSIS = 'Start Photo Analysis';
  */
 function neverAnalysed(sugg) {
     const run = state.suggestRun;
-    return !sugg && Boolean(run) && !suggestGoes() && offered('suggest').offer === ON && !btnSuggestTags.disabled;
+    return !sugg && Boolean(run) && !suggestGoes() && offered('suggest').offer === ON;
 }
 
 /** The box holding only a line of words, as the faces' strip does while it loads (photo.js); null puts the lists back. */
