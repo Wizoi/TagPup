@@ -636,7 +636,11 @@ SCENARIOS = {
             "on, its children started here (gone once ended), its handles, threads and private bytes, the machine's "
             "totals and the Tcpip port events since a bookmark; on a busy box a tool missing, failing or hung past "
             "its deadline (ended with its tree) is said and never read as zero; a tree past a ceiling of its layer, "
-            "or half way to one, is named with its value, and the machine's totals are warned of, never stopped."),
+            "or half way to one, is named with its value, and the machine's totals are warned of, never stopped. "
+            "A Claude session dies leaving a shell loop polling under the checkout, and the launcher leaves a "
+            "repo-run server: the sweep records the loop a shell and the server other, kept as the registry's; a "
+            "parent id since reused is no parent, a worktree list that fails is said, a process table unread is "
+            "never an empty list; the watcher samples the server and leaves nothing running."),
     "I54": ("apps", "The machine's resource records: a hand-over's two servers on one port, or a server and a test run, "
             "each write a file of their own at once, every line whole; a line cut short by a kill is passed over; a "
             "file at its cap takes one capped record, then events and kills only; a week is kept by the file's date "
@@ -808,7 +812,7 @@ _SCENARIO_FILES = {
     "I47": "test_a_gathering_named_with_a_new_folder",
     "I51": "test_a_gathering_saved_and_finished_at_its_step_4",
     "I52": "test_finishing_a_gathering_in_a_browser",
-    "I53": "test_what_a_tree_uses_is_looked_at",
+    "I53": "test_what_a_tree_uses_is_looked_at test_a_dead_sessions_orphans_are_swept",
     "I54": "test_resource_records_are_kept_and_read_back",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
@@ -1144,6 +1148,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
+        "test_a_dead_sessions_orphans_are_swept "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "
