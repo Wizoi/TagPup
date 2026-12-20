@@ -500,7 +500,10 @@ SCENARIOS = {
     "I24": ("apps", "Agents start the test suite in several worktrees at once, on a machine short of commit: one run at a "
             "time, the next waiting and saying for whom; at most four files at once, fewer as the free commit shrinks, "
             "none below its floor; a test hung is ended at its timeout; the run killed mid-file leaves nothing running; "
-            "a test process that loads the search code holds megabytes, not gigabytes."),
+            "a test process that loads the search code holds megabytes, not gigabytes; the run writes down what it "
+            "used, two lanes at once each file its own, a file that leaves a server listening a leak naming it, its "
+            "process and its port, a clean file's reaper none, and a look that fails or a card with no nvidia-smi said, "
+            "never a zero, the files running on."),
     "I25": ("apps", "Family reach TagPup through a proxy at the remote door: a stranger is sent to sign in (a forged "
             "identity header changes nothing), a viewer sees the grid, Today and a photo by its id of the library they are "
             "granted and no other, nothing this PC's alone and no file by its path, whatever the role; disabled, or "
@@ -782,7 +785,7 @@ _SCENARIO_FILES = {
     "I21": "scenario-using-the-rail",
     "I22": "scenario-changing-a-librarys-settings scenario-making-a-library",
     "I23": "scenario-answering-the-pages-own-question",
-    "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
+    "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing test_a_test_run_writes_down_what_it_used",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in test_the_admin_makes_an_admin_in_a_browser scenario-managing-who-signs-in",
     "I30": "test_recording_what_family_look_at usage-recording",
@@ -1144,6 +1147,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
+        "test_a_test_run_writes_down_what_it_used "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review "
