@@ -341,15 +341,12 @@ def watches_resources():
 
 
 def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None, checkout=None, related=(), **timings):
-    """The server's resource watch (tagpup.jobs.resource_watch.Watch) over `runtime`'s process, or None where it does
-    not watch (watches_resources): a background task its start adds (RESOURCE_WATCH). Handed in by the server's start,
+    """The server's resource watch (tagpup.jobs.resource_watch.Watch) over `runtime`'s process: a background task its
+    start adds (RESOURCE_WATCH) where it watches (watches_resources). Handed in by the server's start,
     which reaches what this layer does not: `writer`, its records (tagpup.resource_records); `ports`, those it bound;
     `work()`, what runs now [(kind, subject)]; `kept()`, the servers of the registry, which the sweep keeps;
     `sweep_writer` and `checkout`, where the home is a checkout. The card is tagpup.ml.gpu's; models kept loaded count
     as work, so memory held by them is not growth."""
-    if not watches_resources():
-        return None
-
     def under_way():
         return list(work()) + ([("models kept", None)] if runtime.models_state()["loaded"] else [])
     return resource_watch_job.Watch(writer, ports=ports, work=under_way, card_use=gpu.card_use,

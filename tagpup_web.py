@@ -295,20 +295,19 @@ def main(argv=None):
     # Its own tree watched and written down (tagpup.jobs.resource_watch): the layer `prod` installed, `dev` from a
     # checkout; the ports it bound are its own, any other its tree listens on is said; the servers of the registry are
     # what the development layer's sweep keeps, where the home is a checkout.
-    home = tagpup_config.home()
-    checkout = home if os.path.exists(os.path.join(home, ".git")) else None
-    # Its records are named by the local door's port as bound (the first socket bind_all binds; a test's port 0 chosen).
-    source = sockets[0].getsockname()[1] if sockets else args.tagpup_port
-    watch = runtimes.resource_watch(
-        runtime, resource_records.Writer(resources.PROD if version else resources.DEV, source),
-        ports=sorted({sock.getsockname()[1] for sock in sockets}) if sockets else sorted(apps),
-        work=lambda: ([(work.kind, work.library) for work in lifecycle.under_way()]
-                      + [(name, None) for name in background.busy()]),
-        kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
-        sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
-        related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")])
-    if watch is not None:
-        background.add(runtimes.RESOURCE_WATCH, watch)
+    if runtimes.watches_resources():
+        home = tagpup_config.home()
+        checkout = home if os.path.exists(os.path.join(home, ".git")) else None
+        # Its records are named by the local door's port as bound (the first socket bind_all binds; port 0 chosen).
+        source = sockets[0].getsockname()[1] if sockets else args.tagpup_port
+        background.add(runtimes.RESOURCE_WATCH, runtimes.resource_watch(
+            runtime, resource_records.Writer(resources.PROD if version else resources.DEV, source),
+            ports=sorted({sock.getsockname()[1] for sock in sockets}) if sockets else sorted(apps),
+            work=lambda: ([(work.kind, work.library) for work in lifecycle.under_way()]
+                          + [(name, None) for name in background.busy()]),
+            kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
+            sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
+            related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")]))
     background.start()
 
     def ready():

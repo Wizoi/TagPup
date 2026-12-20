@@ -53,9 +53,8 @@ class TheServerWatchesItsOwnTree(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self, prefix="resource_watch_")
         self.addCleanup(own_home.end_processes, self.home.root)
-        watching = mock.patch.dict(os.environ, {runtimes.WATCH_RESOURCES: "1"})
-        watching.start()
-        self.addCleanup(watching.stop)
+        with mock.patch.dict(os.environ, {runtimes.WATCH_RESOURCES: "1"}):
+            self.assertTrue(runtimes.watches_resources(), "a test asks for the watch")
         self.sockets = web.bind(0)
         self.addCleanup(lambda: [sock.close() for sock in self.sockets])
         self.port = self.sockets[0].getsockname()[1]
@@ -66,7 +65,6 @@ class TheServerWatchesItsOwnTree(unittest.TestCase):
             runtime, resource_records.Writer(resources.PROD, self.port), ports=[self.port],
             work=lambda: [(work.kind, work.library) for work in self.lifecycle.under_way()],
             related=[(self.home.root, "home")], tick_seconds=0.05, sample_seconds=0.5)
-        self.assertIsNotNone(watch, "a test asked for the watch")
         self.background.add(runtimes.RESOURCE_WATCH, watch)
         self.addCleanup(self.background.stop, 5)
 
