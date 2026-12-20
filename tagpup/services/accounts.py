@@ -77,6 +77,8 @@ EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
+#: Why a person turned off is given no invite and made no admin: nothing turns them on again but Let in (an asker's).
+DISABLED = "That person is disabled."
 
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
 #: A passkey begun past the address's BEGUN_LIMIT or while PENDING_CEREMONIES are pending: no login was typed, so
@@ -594,7 +596,8 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
     sessions end in it, so they sign in again as what they now are (an admin's shorter session; at the public door a
     passkey alone, `_passkey_only`), and its event says who did it and how many sessions ended. One lowered keeps the
     roles they held before. Refused for the last admin who can sign in (LAST_ADMIN; an admin may lower themselves while
-    another can sign in) and for one asking to join (LET_IN_FIRST). Changed: 0, nothing written, when it already was so."""
+    another can sign in), for one asking to join (LET_IN_FIRST) and for one turned off raised (DISABLED). Changed: 0,
+    nothing written, when it already was so."""
     if not isinstance(is_admin, bool):
         return _refused(NOT_AN_ADMIN_SWITCH)
 
@@ -604,6 +607,8 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
             return 0
         if is_admin and store.asked_at(conn, person_id):
             return LET_IN_FIRST
+        if is_admin and row["disabled_at"]:
+            return DISABLED
         if not is_admin and _last_admin(conn, person_id, row["is_admin"], row["disabled_at"]):
             return LAST_ADMIN
         changed = store.set_admin(conn, person_id, is_admin)
@@ -728,7 +733,7 @@ def invite(path, person_id, by=None, address=None):
     def change(conn, now):
         row = store.person(conn, person_id=person_id)
         if row["disabled_at"]:
-            return "That person is disabled."
+            return DISABLED
         holder["admin"] = bool(row["is_admin"])
         holder["expires_at"] = _text(now + INVITE_LIFETIME)
         store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"])

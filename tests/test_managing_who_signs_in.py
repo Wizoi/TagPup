@@ -270,6 +270,22 @@ class ManagingWhoSignsIn(unittest.TestCase):
         self.assertEqual(403, back.get("/library/api/accounts", base_url=REMOTE).status_code, "a contributor again")
         self.assertEqual(404, back.get("/meadow/api/me", base_url=REMOTE).status_code, "their own libraries again")
 
+    def test_one_turned_off_or_asking_to_join_is_not_raised(self):
+        self.first_admin()
+        local = lambda person_id: self.admin_switch(self.local(), person_id, True, base=LOCAL, prefix="", headers={})  # noqa: E731
+        tern = self.family("tern", {"library.db": "viewer"})
+        self.local().post("/api/accounts/disable", base_url=LOCAL, json={"person_id": tern})
+        refused = local(tern)
+        self.assertEqual((400, accounts.DISABLED), (refused.status_code, refused.get_json()["error"]))
+        accounts._ask_to_join(self.accounts, "google", "Google", {}, "rowan.pike@example.org", "Rowan Pike",
+                              "google 1078", "203.0.113.9", False)
+        [rowan] = [p["id"] for p in self.listed()["people"] if p["asked"]]
+        refused = local(rowan)
+        self.assertEqual((400, accounts.LET_IN_FIRST), (refused.status_code, refused.get_json()["error"]))
+        self.assertTrue(accounts.let_in(self.accounts, rowan, {"library.db": "viewer"}).changed)
+        self.assertEqual(1, local(rowan).get_json()["changed"], "let in, then raised")
+        self.assertEqual(["rowan.pike", "warden"], self.admins())
+
     def test_one_added_as_an_admin_is_an_admin_and_a_switch_that_is_not_true_or_false_is_refused(self):
         warden = self.first_admin()
         tamsin = self.family("tamsin", {}, admin=True)
