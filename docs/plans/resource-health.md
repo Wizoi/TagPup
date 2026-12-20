@@ -187,9 +187,10 @@ data for the last 7 days ... Make it its own unit, after the recording units." A
 Decision for RH4: owner, 2026-12-20, on the card: "If the indexer is running for a particular task and the GPU is being
 used, I don't see a problem. If the indexer is not running or not really doing anything and the GPU is being used,
 that's a problem. You want to look for unexpected things or things that shouldn't be happening."
-Uncuttable for RH4: owner, 2026-12-20: 1,281 lines after its review rounds, about 80 over. The server's watch, its
-card judged by work and the two fixes its reviews required (B-6/B-23: a card warning reaches Needs you with the next
-step for its own state; B-24: a look that cannot read keeps the state before it) merge together. A cut that merges the
+Uncuttable for RH4: owner, 2026-12-20: 1,281 lines after its review rounds, about 80 over; 1,370 after the last
+round's wrong (a kept card state bounded by what the look read and by six blind looks). The server's watch, its
+card judged by work and the fixes its reviews required (B-6/B-23: a card warning reaches Needs you with the next
+step for its own state; B-24/B-25: a look that cannot read keeps the state before it, bounded) merge together. A cut that merges the
 watch without them gives the owner a warning with the wrong next step, and the reader's part alone is about 35 lines,
 too few to bring it under the budget.
 
