@@ -1,0 +1,10 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-20 RH2 build | low: tagpup.ml.gpu.card_use reads who holds the turn through read_holder() -> folder(), which under test (the runner imports the tests package, so TAGPUP_NO_MODEL_WEIGHTS is set) makes a temporary folder of the runner's own: a look made a folder. tools/run_tests.py lists it for the next run (own_home.delete_after_exit) and registers own_home.forget_own_list at exit before gpu's removal, so a killed run's folder is deleted and a whole run leaves no list; the simpler shape is card_use reading the holder without making a folder (gpu is Views and AI's, not this branch's file). user action: every run of tools/run_tests.py. | open: a question for the Views and AI owner |
+| B-2 | 2026-12-20 RH2 build | low: the test layer's records carry no "turn" in "gpu" (the plan's record shape names one): in the runner gpu's folder is a test folder of its own, so read_holder() is always None, and each test file takes turns in its own home's folder, never the machine's; a None would read as "nobody held the card". Written instead: "said", why the card could not be asked. user action: every run of tools/run_tests.py. | decided: no "turn" in a test record; the production watcher (RH4) records the machine's |
+| B-3 | 2026-12-20 RH2 build | low: a file's job holds, for some milliseconds after its process ends, a process still tearing down, and for as long as each lives the console host of each console process (a reaper's among them): taken as leaks in the first build. Now a console host and an own_home reaper are matched by command line (run_tests.NO_LEAK) and what is left is given SETTLE (1 s) to end by itself; a real leak makes its file's end 1 s later. user action: every test file that uses tests/own_home.py. | decided: NO_LEAK + SETTLE in tools/run_tests.py, guarded by test_a_test_run_writes_down_what_it_used (the clean file's reaper records no leak) |
