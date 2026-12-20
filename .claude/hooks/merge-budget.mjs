@@ -16,7 +16,10 @@
  *     No `Over budget:` line lets it through (DECISIONS 2026-11-13, the retro's action 1; #2923: the one-time Convert
  *     program and its service merged at 1,523 lines beside the clip panel's own service), or
  *   - merges a branch that deletes a one-off (a `scripts/` program that writes behind `--apply`) without a line, for
- *     each, naming it and saying its dry run's `0 left` (#2871: a script deleted while 7 rows still needed it).
+ *     each, naming it and saying its dry run's `0 left` (#2871: a script deleted while 7 rows still needed it), or
+ *   - merges into `main` a branch that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
+ *     and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19: a page change merges only with a
+ *     browser scenario test of it). No line lets it through.
  * A deletion is never over budget: only added lines count.
  *
  * Git runs the hook on every commit that makes a merge, however the merge was typed (piped, #4205; finished by a later
@@ -38,7 +41,8 @@ export const LIMIT = 1200;
 const OVER_BUDGET = /^Over budget: \S/m;
 const WORKTREE = /^Worktree: \S/;
 const MAIN_BLOCK = /__name__\s*==\s*["']__main__["']/;
-const NO_ONE_OFF = Object.freeze({ added: [], deleted: [] });
+const BROWSER_TEST = /^tests\/[^/]*_in_a_browser\.py$/;
+const NO_ONE_OFF = Object.freeze({ added: [], deleted: [], pages: [], browserTest: false });
 
 /** Whether a merge is in progress in `cwd`: its MERGE_HEAD is there (a worktree's own, wherever its git folder is). */
 export function mergeInProgress(cwd) {
@@ -98,6 +102,12 @@ export function reasonToBlock(message, added, oneOff = NO_ONE_OFF,
       "`--apply`, then put a line for each in the merge message: " +
       unsettled.map((file) => `\`${path.posix.basename(file, ".py")}: dry run 0 left\``).join(", ") + ".";
   }
+  if (oneOff.pages.length && !oneOff.browserTest) {
+    return `This branch changes the page (${oneOff.pages.slice(0, 6).join(", ")}${oneOff.pages.length > 6 ? ", ..." : ""}) ` +
+      "and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19, \"A page change merges only with " +
+      "a browser scenario test of it\"). Add or extend a scenario test that opens the page in Chromium at 1440x900 and " +
+      "390x844, as tests/test_a_stranger_sees_the_shared_page_in_a_browser.py does, and merge again.";
+  }
   return null;
 }
 
@@ -124,8 +134,12 @@ export function oneOffs(ref, cwd) {
   const base = git("merge-base", "HEAD", ref).trim();
   const added = [];
   const deleted = [];
+  const pages = [];
+  let browserTest = false;
   for (const line of git("diff", "--name-status", "--no-renames", base, ref).split(/\r?\n/)) {
     const [status, file] = line.split("\t");
+    if (status !== "D" && file?.startsWith("web/")) pages.push(file); // a rename is a deletion and an addition
+    if (status !== "D" && BROWSER_TEST.test(file ?? "")) browserTest = true;
     if (!file?.endsWith(".py")) continue;
     if (status === "A" && file.startsWith("scripts/")) {
       if (MAIN_BLOCK.test(git("show", `${ref}:${file}`))) added.push(file);
@@ -136,7 +150,7 @@ export function oneOffs(ref, cwd) {
       if (MAIN_BLOCK.test(text) && text.includes("--apply")) deleted.push(file);
     }
   }
-  return { added, deleted };
+  return { added, deleted, pages, browserTest };
 }
 
 /** Lines the branch `ref` adds and removes against its merge base with HEAD (a binary file counts none). */
@@ -177,7 +191,10 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
   const message = readFileSync(path.resolve(cwd, messageFile), "utf8").split(/\r?\n/)
     .filter((line) => !line.startsWith("#")).join("\n");
   const { added, removed } = changedLines("MERGE_HEAD", cwd);
-  return reasonToBlock(message, added, oneOffs("MERGE_HEAD", cwd),
+  const found = oneOffs("MERGE_HEAD", cwd);
+  const onTrunk = execFileSync("git", ["branch", "--show-current"], { cwd, encoding: "utf8" }).trim() === "main";
+  // the page rule is the trunk's: a merge of main into a working branch brings others' pages, not its own
+  return reasonToBlock(message, added, onTrunk ? found : { ...found, pages: [] },
                        { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar });
 }
 

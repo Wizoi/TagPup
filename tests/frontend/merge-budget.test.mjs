@@ -336,6 +336,35 @@ test("a one-off is deleted only with its dry run's 0 left in the merge message; 
   assert.equal(merge("measure", "Merge: the measuring script goes").refused, false);
 });
 
+test("a change to a page merges into main only with a browser scenario test of it (#5383)", (t) => {
+  const { git, branch, merge } = repository(t, { "web/a.js": "a\n", "web/b.js": "b\n", "README": "x\n" });
+  const BROWSER = "tests/test_the_page_in_a_browser.py";
+  branch("page", { "web/a.js": "changed\n" });
+  const refused = merge("page", "Merge: a page change");
+  assert.equal(refused.refused, true);
+  assert.match(refused.stderr, /web\/a\.js.*in_a_browser\.py.*#5383.*DECISIONS 2026-12-19/s);
+  assert.equal(merge("page", "Merge: a page change", "Over budget: no", "Plan: x", "Unit: y").refused, true,
+               "no line lets it through");
+  branch("page-tested", { "web/a.js": "changed\n", [BROWSER]: "t\n" });
+  assert.equal(merge("page-tested", "Merge: a page change with its browser test").refused, false);
+  branch("moved", { "web/c.js": "b\n" }, ["web/b.js"]);
+  assert.equal(merge("moved", "Merge: a page file renamed").refused, true, "a rename is a change");
+  branch("gone", {}, ["web/b.js"]);
+  assert.equal(merge("gone", "Merge: a page file deleted").refused, false, "a deletion alone is never refused");
+  branch("no-page", { "README": "y\n" });
+  assert.equal(merge("no-page", "Merge: no page").refused, false);
+
+  git("checkout", "-q", "-b", "work", "main");
+  git("checkout", "-q", "-b", "other", "main");
+  git("commit", "-q", "--allow-empty", "-m", "other");
+  git("checkout", "-q", "work");
+  assert.equal(merge("other", "Merge main into a working branch").refused, false, "only a merge into main is judged");
+  git("checkout", "-q", "main");
+  const plain = gitIn(path.resolve(git("rev-parse", "--show-toplevel").trim()),
+                      ["commit", "-q", "--allow-empty", "-m", "a plain commit"]);
+  assert.equal(plain.status, 0, "a commit that makes no merge is not looked at");
+});
+
 /** A PATH holding git and its shell but no node, or null when node shares a folder with them. */
 function pathWithoutNode() {
   const folders = (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
