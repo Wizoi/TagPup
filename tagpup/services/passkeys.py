@@ -52,10 +52,12 @@ def options_to_add(party, person_id, login, display_name, existing, timeout_ms):
     return bytes_to_base64url(options.challenge), options_to_json_dict(options)
 
 
-def options_to_sign_in(party, timeout_ms):
-    """The options for navigator.credentials.get(): any passkey of this site, its user verified. (challenge, options)."""
-    options = generate_authentication_options(rp_id=party.id, timeout=timeout_ms,
-                                              user_verification=UserVerificationRequirement.REQUIRED)
+def options_to_sign_in(party, timeout_ms, allowed=()):
+    """The options for navigator.credentials.get(): any passkey of this site, or only those of `allowed` (credential
+    ids, base64url) when it names some, its user verified. (challenge, options)."""
+    options = generate_authentication_options(
+        rp_id=party.id, timeout=timeout_ms, user_verification=UserVerificationRequirement.REQUIRED,
+        allow_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(known)) for known in allowed] or None)
     return bytes_to_base64url(options.challenge), options_to_json_dict(options)
 
 

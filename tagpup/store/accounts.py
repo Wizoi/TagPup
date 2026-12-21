@@ -525,8 +525,8 @@ def add_passkey(conn, person_id, credential_id, public_key, sign_count, name, at
 
 
 def passkey(conn, credential_id):
-    """(id, person_id, public_key, sign_count, door) of the passkey with that credential id, or None."""
-    return conn.execute("SELECT id, person_id, public_key, sign_count, door FROM passkeys WHERE credential_id = ?",
+    """(id, person_id, public_key, sign_count, door, name) of the passkey with that credential id, or None."""
+    return conn.execute("SELECT id, person_id, public_key, sign_count, door, name FROM passkeys WHERE credential_id = ?",
                         (credential_id,)).fetchone()
 
 

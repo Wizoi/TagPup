@@ -119,6 +119,12 @@ SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in agai
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
 #: Why the admin signed in at the public door removes no passkey of the private address: a session there is a
 #: contributor's, and a phone lost while signed in must not take the admin's ways in at the desk away.
+#: Why a session capped at the public door is asked no confirm, and its confirm refused before anything is begun or
+#: written: what a confirm opens (a passkey, a phone link, an email, the Google client) is the private address's.
+CONFIRM_AT_THE_PRIVATE_ADDRESS = ("Here a session is a contributor's: what asks you to confirm it's you is done at the "
+                                  "private address.")
+#: What a passkey's answer to a confirm that does not check out says (a cancel never posts).
+PASSKEY_NOT_CONFIRMED = "That passkey did not confirm it's you. Try again, or use your password."
 REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("A passkey of the private address is removed there, not here: here a session "
                                          "is a contributor's.")
 
@@ -844,21 +850,33 @@ def your_account(path, token):
     return store.read(path, look)
 
 
-def _confirmed(path, found, password, address):
-    """Is `password` the person's own? Asked as a sign-in is, under their login's and the address's limits, so a
-    session left open on a shared computer is no way to guess it; a wrong one is a failed sign-in in the events."""
-    keys = _keys(path, found["login"], address)
+def _confirmed(path, found, password, address, why=None, login=None, ending=None):
+    """Is `password` the person's own? The one check of a password, a sign-in's and one asked again while signed in:
+    `found` their row, or None when no one has the login typed (`login`). Asked under the login's and the address's
+    limits (a key locked: False, nothing counted or written), so a session left open on a shared computer is no way to
+    guess it; checked against a decoy when there is nothing to check (no such login, disabled, no password), so each
+    takes as long. A wrong one is a failed sign-in in the events, `why` (else which it was); with `ending`, the token
+    hash of the session that asked, that session is ended in the same write when the login locks: a session that
+    guesses is taken to be stolen."""
+    keys = _keys(path, login if found is None else found["login"], address)
     if not _admit(keys):
         return False
+    usable = bool(found and found["password_hash"] and not found["disabled_at"])
     try:
-        right = _verifies(password or "", found["password_hash"] or _decoy()) and bool(found["password_hash"])
+        right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
     except BaseException:
         _settle(keys, failed=True)
         raise
     locked = _settle(keys, failed=not right)
     if not right:
-        _record_failure(path, found, address, "wrong password, asked again while signed in", locked)
+        why = why or ("unknown login" if found is None else "disabled" if found["disabled_at"] else
+                      "no password yet" if not found["password_hash"] else "wrong password")
+        _record_failure(path, found, address, why, locked, ending)
     return right
+
+
+#: What a wrong password asked again while signed in is in the events (_confirmed's `why`).
+_ASKED_AGAIN = "wrong password, asked again while signed in"
 
 
 def _for_yourself(path, token, work):
@@ -896,7 +914,7 @@ def change_your_details(path, token, display_name, email, password=None, address
     def work(found, token_hash):
         asked = email != found["email"]
         why = _person_refusal(found["login"], display_name, email)
-        if why is None and asked and not _confirmed(path, found, password, address):
+        if why is None and asked and not _confirmed(path, found, password, address, _ASKED_AGAIN):
             why = NOT_YOUR_PASSWORD
         taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
         if why is None and asked and not _admit(taken):
@@ -947,7 +965,7 @@ def change_your_password(path, token, current, new, address=None):
     stays. Changed: 1. Details: elsewhere_ended."""
     def work(found, token_hash):
         why = password_refusal(new, found["login"])
-        if why is None and not _confirmed(path, found, current, address):
+        if why is None and not _confirmed(path, found, current, address, _ASKED_AGAIN):
             why = NOT_YOUR_PASSWORD
         if why:
             result = Result(attempted=1)
@@ -1273,22 +1291,8 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
         _record_failure(path, found, address, "the admin, by password at door %s" % door, _settle(keys, failed=True))
         result.refuse(ADMIN_BY_PASSKEY)
         return result
-    keys = _keys(path, login, address)
-    if not _admit(keys):
-        result.refuse(FAILED)   # the lock's own event was written when it locked
-        return result
-    usable = bool(found and found["password_hash"] and not found["disabled_at"])
-    try:
-        right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
-    except BaseException:
-        _settle(keys, failed=True)
-        raise
-    locked = _settle(keys, failed=not right)
-    if not right:
-        why = "unknown login" if found is None else "disabled" if found["disabled_at"] else \
-            "no password yet" if not found["password_hash"] else "wrong password"
-        _record_failure(path, found, address, why, locked)
-        result.refuse(FAILED)
+    if not _confirmed(path, found, password, address, login=login):
+        result.refuse(FAILED)   # a locked key's own event was written when it locked
         return result
     stored = found["password_hash"]
     again = hash_password(password) if _cost_of(stored) != COST else None
@@ -1311,14 +1315,18 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
     return result
 
 
-def _record_failure(path, found, address, why, locked=()):
+def _record_failure(path, found, address, why, locked=(), ending=None):
+    """A failed way in in the events, with a "locked" event for each key it locked; with `ending`, the token hash of the
+    session that asked, that session ended in the same write when the login locked."""
     now = _now()
     person_id = found["id"] if found else None
 
     def record(conn):
         _event(conn, now, person_id, "failed", address, why)
         for what in locked:
-            _event(conn, now, person_id, "locked", address, "the %s, after repeated failures" % what)
+            ended = ending is not None and what == "login" and store.end_session(conn, ending)
+            _event(conn, now, person_id, "locked", address, "the %s, after repeated failures%s" % (
+                what, ", and the session that asked ended" if ended else ""))
     store.write(path, record)
 
 
@@ -1365,6 +1373,9 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
 ADD_PASSKEY, PASSKEY_SIGN_IN, PASSKEY_WELCOME = "passkey add", "passkey sign-in", "passkey welcome"
 #: A ceremony begun by the admin's phone link at the public door (phone_link_options), carrying the link's hash.
 PASSKEY_PHONE = "passkey phone"
+#: A ceremony begun by the signed-in person to confirm it is them (confirm_passkey_options), bound to them: it never
+#: signs anyone in, and no sign-in's ceremony confirms.
+PASSKEY_CONFIRM = "passkey confirm"
 #: What a passkey is called when its person names it nothing.
 PASSKEY = "Passkey"
 
@@ -1542,26 +1553,11 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     row, found = store.read(path, look)
     apart = bool(door == PUBLIC_DOOR and found and found["is_admin"])
     login = found and ("%s at door %s" % (found["login"], door) if apart else found["login"])
-    keys = _keys(path, login or None, address)
-    if not _admit(keys):
-        return _refused(FAILED)   # the lock's own event was written when it locked
-    now = _now()
-    try:
-        used = _used(path, ceremony, PASSKEY_SIGN_IN, now)
-        usable = bool(used and found and not found["disabled_at"])
-        handle = passkeys.handle_of(credential)
-        theirs = usable and handle in (None, passkeys.user_handle(found["id"]))
-        count = passkeys.checked_sign_in(party, used[2], credential, row[2], row[3]) if theirs else None
-    except BaseException:
-        _settle(keys, failed=True)
-        raise
-    locked = _settle(keys, failed=count is None)
+    count = _asserted(path, _keys(path, login or None, address), PASSKEY_SIGN_IN, ceremony, credential, party, row,
+                      found, address)
     if count is None:
-        why = "passkey: " + ("ceremony unknown, expired or used" if not used else "unknown passkey" if found is None
-                             else "disabled" if found["disabled_at"] else "another person's" if not theirs
-                             else "not verified")
-        _record_failure(path, found, address, why, locked)
-        return _refused(FAILED)
+        return _refused(FAILED)   # a locked key's own event was written when it locked
+    now = _now()
 
     def open_it(conn):
         person = _person(conn, store.person(conn, person_id=found["id"]))
@@ -1575,6 +1571,34 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     result = Result(attempted=1, changed=1)
     result.details.update(token=token, person_id=found["id"])
     return result
+
+
+def _asserted(path, keys, purpose, ceremony, credential, party, row, found, address, confirming=False, ending=None):
+    """The one check of a passkey's answer to a ceremony, a sign-in's and a confirm's: the ceremony of `purpose` used
+    (once), its passkey `row` (store.passkey) the person `found`'s, who is not disabled and whom its user handle names,
+    and its signature over the ceremony's challenge; `confirming`, also a ceremony begun for that person and a passkey
+    of the private address (door NULL). Asked under the limits `keys`. The authenticator's new sign count, or None: a
+    key locked (nothing counted or written), or a failure, counted against every key, its event written and, with
+    `ending`, that session ended when the login locks (`_record_failure`)."""
+    if not _admit(keys):
+        return None
+    try:
+        used = _used(path, ceremony, purpose, _now())
+        usable = bool(used and row and found and not found["disabled_at"])
+        theirs = usable and row[1] == found["id"] and passkeys.handle_of(credential) in (
+            None, passkeys.user_handle(found["id"]))
+        mine = theirs and (not confirming or (used[0] == found["id"] and row[4] is None))
+        count = passkeys.checked_sign_in(party, used[2], credential, row[2], row[3]) if mine else None
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    locked = _settle(keys, failed=count is None)
+    if count is None:
+        why = "passkey: " + ("ceremony unknown, expired or used" if not used else "unknown passkey" if not row or
+                             not found else "disabled" if found["disabled_at"] else "another person's" if not theirs
+                             else "not one of theirs of the private address" if not mine else "not verified")
+        _record_failure(path, found, address, why, locked, ending)
+    return count
 
 
 def _invited(cur, token_hash, now, purpose):
@@ -1629,6 +1653,78 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
     return result
+
+
+# --- confirm in place: the signed-in person proves it is them again (docs/plans/confirm-in-place.md) ---
+
+def _confirm_session(path, found, token_hash, address, how, used=None):
+    """The session `token_hash` of the person row `found` marked confirmed now (store.confirm_session), its event
+    saying `how`; with `used` (passkey id, sign count), that passkey's count moved in the same write. SIGNED_OUT when
+    the session ended (or became another's) while it was checked; PASSKEY_NOT_CONFIRMED when the passkey was removed
+    or a later count used meanwhile."""
+    def run(conn, now):
+        row = _yours(conn, token_hash, now)
+        if row is None or row["id"] != found["id"]:
+            return SIGNED_OUT
+        if used and not store.used_passkey(conn, used[0], used[1], _text(now)):
+            return PASSKEY_NOT_CONFIRMED
+        changed = store.confirm_session(conn, token_hash, _text(now))
+        _event(conn, now, row["id"], "confirmed", address, how)
+        return changed
+    return _written(path, run)
+
+
+def _still_signed_in(path, token_hash):
+    """The refusal after a confirm that failed: SIGNED_OUT when the session is gone (the login locked by it, or ended
+    elsewhere), else None."""
+    return None if store.read(path, lambda cur: _yours(cur, token_hash, _now())) else SIGNED_OUT
+
+
+def confirm_by_password(path, person, token, password, address=None):
+    """The signed-in `person`'s session, `token`, confirmed by their password (_confirmed, under the sign-in limits):
+    for RECENT_SIGN_IN after it, the session makes a way in (confirmed_lately). Refused
+    CONFIRM_AT_THE_PRIVATE_ADDRESS for a capped session, before anything is asked or written; NOT_YOUR_PASSWORD for a
+    wrong one; SIGNED_OUT when the session is no more, as when the wrong one locked the login, which ends this session in
+    the same write. Changed: 1. Its event: "confirmed", by password."""
+    if person.capped:
+        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+
+    def work(found, token_hash):
+        if not _confirmed(path, found, password, address, "wrong password, confirming it's them", ending=token_hash):
+            return _refused(_still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD)
+        return _confirm_session(path, found, token_hash, address, "by password")
+    return _for_yourself(path, token, work)
+
+
+def confirm_passkey_options(path, person, party):
+    """The options for the signed-in `person` to confirm it is them with one of their passkeys of the private address
+    (allowCredentials), the ceremony bound to them (PASSKEY_CONFIRM). Refused CONFIRM_AT_THE_PRIVATE_ADDRESS for a
+    capped session, nothing begun. Details: ceremony, options."""
+    if person.capped:
+        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+    allowed = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id)) if row[5] is None]
+    challenge, options = passkeys.options_to_sign_in(party, _timeout_ms(), allowed)
+    return _begin(path, PASSKEY_CONFIRM, person.id, None, challenge, options)
+
+
+def confirm_by_passkey(path, person, token, ceremony, credential, party, address=None):
+    """The signed-in `person`'s session, `token`, confirmed by the passkey that answers their confirm ceremony
+    (_asserted: their own, of the private address, counted under their login's limits). Refused
+    CONFIRM_AT_THE_PRIVATE_ADDRESS for a capped session, nothing used; PASSKEY_NOT_CONFIRMED for an answer that does
+    not check out (a sign-in's ceremony, another's passkey, a phone's for the public door, one answered twice);
+    SIGNED_OUT when the session is no more. Changed: 1. Its event: "confirmed", by passkey and its name."""
+    if person.capped:
+        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+
+    def work(found, token_hash):
+        credential_id = passkeys.credential_id_of(credential)
+        row = store.read(path, lambda cur: store.passkey(cur, credential_id)) if credential_id else None
+        count = _asserted(path, _keys(path, found["login"], address), PASSKEY_CONFIRM, ceremony, credential, party, row,
+                          found, address, confirming=True, ending=token_hash)
+        if count is None:
+            return _refused(_still_signed_in(path, token_hash) or PASSKEY_NOT_CONFIRMED)
+        return _confirm_session(path, found, token_hash, address, "by passkey %s" % row[5], used=(row[0], count))
+    return _for_yourself(path, token, work)
 
 
 # --- the admin's phone link: a passkey for the public door, made on the phone (docs/plans/add-a-phone-passkey.md) ---
