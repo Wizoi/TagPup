@@ -68,6 +68,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
 | [tailnet-admin.md](tailnet-admin.md) | built (TA1 430d26b54) | nothing; #5576 (a Status link on the phone) the owner's |
 | [phone-account-tab.md](phone-account-tab.md) | planned 2026-12-20 (owner's decision) | P1 |
+| [add-a-phone-passkey.md](add-a-phone-passkey.md) | planned 2026-12-20 (owner's decision; security-reviewed) | PP1 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
 | [hevc-playable-copy.md](hevc-playable-copy.md) | built (H1 965407d78, H2a aa06759b7, H2b a1a9e7362, H3 98b7c2bd6 + cb6645e23) | nothing |
