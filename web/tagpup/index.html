@@ -141,6 +141,8 @@
                                 </span>
                                 <!-- A clip's conversion to an MP4, each button shown when its plan offers it (web/tagpup/clip-convert.js); an HEVC
                                      clip this browser does not decode is offered a playable copy instead, its original kept. -->
+                                <!-- Shown to anyone while such a clip plays from no copy: the Help's entry on the graphics card (clip-convert.js). -->
+                                <a id="clip-help" class="btn btn-secondary btn-sm hidden" href="/help#video-will-not-play" target="_blank" rel="noopener noreferrer">Why won't this play?</a>
                                 <button id="btn-clip-copy" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Make an H.264 copy of this clip that this browser plays, kept in the library's cache: the original stays as it is">Make a playable copy</button>
                                 <button id="btn-clip-convert" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to an MP4 this browser plays">Convert</button>
                                 <button id="btn-clip-shrink" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>

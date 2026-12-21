@@ -249,3 +249,4 @@ export const filterMediaCurrent = document.getElementById('filter-media-current'
 export const filterMenu = document.getElementById('filter-menu');
 export const btnAddOpenFolder = document.getElementById('btn-add-open-folder');
 export const folderStrip = document.getElementById('folder-strip');
+export const clipHelp = document.getElementById('clip-help');    // the clip panel's "Why won't this play?" (clip-convert.js)

@@ -19,7 +19,9 @@
  * the admin (a viewer is told what the browser cannot decode, and nothing more), its click asked once however often
  * clicked and asked again while the server says it is under way, the player pointed at the copy only once it is ready. A
  * refusal (400, 503) is said in its own sentence; a clip left while its copy is made is said nothing of, and plays from
- * its copy when it is shown again. Fictional names only.
+ * its copy when it is shown again. While such a clip plays from no copy, "Why won't this play?" links to the Help's
+ * entry (docs/plans/video-help.md), to anyone; gone once the copy plays and on another photo; never for a clip that does
+ * not play for another reason. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -120,6 +122,7 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     await open(ctx, CLIP);
     assert.equal(shown(ctx, "btn-clip-convert"), false, "nothing offered before the plan is read");
     await fails(ctx);
+    assert.equal(shown(ctx, "clip-help"), false, "a clip that needs converting is not sent to the graphics card's help");
     assert.equal(shown(ctx, "btn-clip-convert"), true, "Convert is offered");
     assert.equal(shown(ctx, "btn-clip-shrink"), false, "Make smaller is not");
     assert.equal(callsTo(ctx, "/api/clip/convert-plan").length, 1, "the plan media.js asked is the one used");
@@ -194,6 +197,7 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     await open(ctx, CLIP);
     await fails(ctx);
     assert.equal(shown(ctx, "btn-clip-convert") || shown(ctx, "btn-clip-shrink"), false, "a clip that does not play and needs nothing offers no conversion");
+    assert.equal(shown(ctx, "clip-help"), false, "a damaged clip is not sent to the graphics card's help");
 
     const other = await viewWithAClip(t);
     other.dialogs.answer = false;
@@ -474,6 +478,9 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     await plays(ctx, 0);                  // its sound, and no picture
     await ctx.settle(40);
     assert.equal(shown(ctx, "btn-clip-copy"), true, "Make a playable copy is offered");
+    assert.equal(shown(ctx, "clip-help"), true, "and the Help's entry on why it does not play is linked");
+    assert.deepEqual(["href", "target", "rel"].map((name) => el(ctx, "clip-help").getAttribute(name)),
+      ["/help#video-will-not-play", "_blank", "noopener noreferrer"], "at the door's root, in a tab of its own");
     assert.equal(shown(ctx, "btn-clip-convert") || shown(ctx, "btn-clip-shrink"), false, "a phone's original is never offered to be replaced");
     assert.equal(status(ctx), `${HEVC} ${COPY_OFFERED}`);
     assert.equal(asks(ctx).length, 0, "nothing is made until the owner clicks");
@@ -499,6 +506,7 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     assert.ok(ctx.said.includes(COPY_PLAYING), "the owner is told it is a copy, the original kept");
     assert.equal(shown(ctx, "btn-clip-copy") || shown(ctx, "btn-clip-shrink") || shown(ctx, "clip-convert-note"), false,
       "the copy playing offers nothing: not another copy, not Make smaller of the original");
+    assert.equal(shown(ctx, "clip-help"), false, "the copy plays: nothing to explain");
   });
 
   test("a copy made already (by another page) plays at once, nothing offered; shown again after another photo, it plays from it without asking", async (t) => {
@@ -510,6 +518,7 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     assert.ok(fromItsCopy(ctx, v), `plays from its copy (${src(ctx)})`);
     assert.equal(asks(ctx).length, 0, "nothing made");
     assert.equal(shown(ctx, "btn-clip-copy"), false);
+    assert.equal(shown(ctx, "clip-help"), false, "a clip playing from its copy links no help");
     assert.ok(!ctx.said.includes(`${HEVC} ${COPY_OFFERED}`), "no offer said of a clip that plays");
 
     await press(ctx, "ArrowRight");
@@ -528,6 +537,7 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     await ctx.settle(40);
     assert.equal(shown(ctx, "btn-clip-copy"), false, "no button for a copy that can never be kept");
     assert.equal(status(ctx), `${HEVC} ${NO_ID}`);
+    assert.equal(shown(ctx, "clip-help"), true, "the graphics card's fix still applies: the Help is linked");
   });
 
   test("a copy gone from the cache while the page keeps it: the clip plays from itself again and the offer shows its button", async (t) => {
@@ -553,6 +563,27 @@ describe("an HEVC clip this browser does not decode plays from its playable copy
     assert.equal(status(ctx), HEVC, "the plan's sentence alone");
     assert.equal(ctx.document.documentElement.dataset.may, "view");
     assert.equal(el(ctx, "btn-clip-copy").dataset.needs, "admin", "the button is the admin's: the page's style hides it from a viewer");
+    assert.equal(shown(ctx, "clip-help"), true, "the Help is linked to a viewer too: its fix is the viewer's own browser");
+    assert.equal(el(ctx, "clip-help").dataset.needs, undefined, "nothing hides it from a viewer");
+  });
+
+  test("the Help's link follows the clip shown: gone on another photo, back with the clip, gone when its copy plays", async (t) => {
+    const ctx = await viewWithAnHevcClip(t);
+    await open(ctx, CLIP);
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.equal(shown(ctx, "clip-help"), true);
+    await press(ctx, "ArrowRight");
+    assert.equal(shown(ctx, "clip-help"), false, "another photo links no help");
+    await press(ctx, "ArrowLeft");
+    await plays(ctx, 0);
+    await ctx.settle(40);
+    assert.equal(shown(ctx, "clip-help"), true, "the clip shown again, still without a picture: linked again");
+    ctx.copy.answers = [{ ready: true, v: COPY_V }];
+    ctx.copy.made = true;
+    el(ctx, "btn-clip-copy").click();
+    assert.ok(await ctx.until(() => fromItsCopy(ctx, COPY_V)), "its copy plays");
+    assert.equal(shown(ctx, "clip-help"), false, "the copy plays: the link goes with the button");
   });
 
   for (const [code, error] of [[400, "This video has no document id in the library, so no playable copy can be kept of it."],

@@ -30,6 +30,10 @@
 //    nothing. Any other answer ends the asking (the ask after a 503 would start the making again) and is said in its own
 //    sentence while its clip is shown. A clip left while its copy is made is said nothing of: its copy, once ready, is
 //    kept for the page, and plays when the clip is shown again. Another library is another page: nothing outlives it.
+//  * Such a clip playing from no copy (offered one, refused one, or played by its path) shows "Why won't this play?" to
+//    anyone (no data-needs): the Help page's entry on turning on the graphics card's decoding (/help#video-will-not-play,
+//    docs/plans/video-help.md), its offer `mode` 'help' when no copy is offered. Gone once the copy plays or another photo
+//    is shown; never for a clip whose plan says no `copy` (GONE, AWAY, REENCODE: those never reach offerCopy).
 import { api } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { cancelByTicket } from './common/batch-cancel.js';
@@ -39,7 +43,7 @@ import { can } from './common/me.js';
 import { baseName, pathKey, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
-import { btnClipConvert, btnClipConvertCancel, btnClipCopy, btnClipShrink, clipConvertNote, mainVideo } from './elements.js';
+import { btnClipConvert, btnClipConvertCancel, btnClipCopy, btnClipShrink, clipConvertNote, clipHelp, mainVideo } from './elements.js';
 import { setStatus } from './status.js';
 import { photosWritten } from './cache.js';
 import { hasUnsavedEdits, photosRenamed, queueWriteOf } from './edits.js';
@@ -85,6 +89,7 @@ function draw() {
     const live = clip === null ? undefined : state.clipConvert.live[clip];
     const copying = clip === null ? undefined : state.clipConvert.copying[clip];
     btnClipCopy.classList.toggle('hidden', !(offer && offer.mode === 'copy') || Boolean(mainVideo.dataset.copy));
+    clipHelp.classList.toggle('hidden', !(offer && (offer.mode === 'copy' || offer.mode === 'help')) || Boolean(mainVideo.dataset.copy));
     btnClipCopy.disabled = Boolean(copying);
     btnClipConvert.classList.toggle('hidden', !(offer && offer.mode === 'convert'));
     btnClipShrink.classList.toggle('hidden', !(offer && offer.mode === 'shrink'));
@@ -112,6 +117,7 @@ export function offerConvert(route, plan) {
  * media.js read the plan of the clip shown from `route` (it showed no picture) and it says `copy`: a playable copy made
  * already plays at once (`play`, media.js playCopy); else Make a playable copy is offered and the plan's sentence said,
  * with the offer to the one who may ask. A clip played by its path (no library holds it) has no copy kept: its sentence alone.
+ * Whichever, while no copy plays the Help's entry is linked (offer `mode` 'help' where no copy is offered).
  */
 export function offerCopy(route, plan, play) {
     const clip = shownClip();
@@ -120,7 +126,12 @@ export function offerCopy(route, plan, play) {
     const say = (sentence) => {
         if (mainVideo.dataset.route === route) setStatus('error', sentence, { transient: false });
     };
-    if (id === undefined) return say(plan.sentence);
+    const helpAlone = (sentence) => {
+        state.clipConvert.offer = { route, clip, mode: 'help', replaces: null };
+        draw();
+        say(sentence);
+    };
+    if (id === undefined) return helpAlone(plan.sentence);
     // One byte of the copy, never kept by the browser: a copy made since (another page's) is found, a removed one is not.
     api.fetch(copyRoute(id, 0), { headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
         .then(res => {
@@ -133,7 +144,7 @@ export function offerCopy(route, plan, play) {
         }, () => null)
         .then(refusal => {
             if (refusal === undefined || mainVideo.dataset.route !== route) return;
-            if (refusal) return say(`${plan.sentence} ${refusal}`);
+            if (refusal) return helpAlone(`${plan.sentence} ${refusal}`);
             delete state.clipConvert.copies[id];
             state.clipConvert.offer = { route, clip, mode: 'copy', replaces: null, id, play };
             draw();
