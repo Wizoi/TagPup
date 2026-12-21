@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-20 CIP1 build | low: a wrong password in the confirm box that is the login's fifth failure in 15 minutes ends that session even when the other four were typed elsewhere (the sign-in page, another device), since ACCOUNT_LIMIT counts the login, not the session. user action: wrong passwords typed for the admin's login at the private sign-in page, then one mistyped in the box. | decided: the lock is the login's and a session that meets it is taken to be stolen (confirm-in-place.md, Decided here); the person signs in again after the 15 minutes, as after any lock |
+| B-2 | 2026-12-20 CIP1 build | low: a failed passkey confirm counts under the person's login as a wrong password does, and the one that locks it ends the session too (the brief named the password alone; `_asserted` and `_confirmed` end it through the one `_record_failure(..., ending)`). user action: five passkey confirms that do not check out within 15 minutes (a cancel never posts). | decided: one rule for a session that fails to prove itself, whichever way it tried; a sign-in's assertion passes no `ending` |
+| B-3 | 2026-12-20 CIP1 build | low: `confirm_ways` takes `(path, person)` where the brief wrote `confirm_ways(person)`: a Person carries no password or passkey, and reading them in every `session()` would be a query a request for a rare refusal. oauth_clients, which is given the accounts folder, names the file by a new `accounts.file_beside(folder)` (its clients file is beside the accounts file by design). user action: none; a signature. | decided: the ways are read only when a refusal is answered |
+| B-4 | 2026-12-20 CIP1 build | low: `oauth_clients.save` and `remove` returned `(changed, sentence)`; they now return a Result like every write, so the CONFIRM kind reaches both route modules that call them (tagpup/web/accounts_routes.py, tagpup/web/connected_routes.py) and oidc's wrappers: files beyond the brief's list, touched only at those calls. user action: none. | decided: one shape for a write's answer (tagpup/core/result.py) rather than a sentence compared in the routes |
