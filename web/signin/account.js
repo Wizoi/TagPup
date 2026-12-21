@@ -14,7 +14,7 @@
 import { api } from '../common/api.js';
 import { isPlainClick } from '../common/dom.js';
 import { rememberedLibrary } from '../common/library.js';
-import { accountOpenedFrom } from '../common/me.js';
+import { accountOpenedFrom, signOut } from '../common/me.js';
 import { qrSvg } from '../common/qr.js';
 
 const byId = (id) => document.getElementById(id);
@@ -204,11 +204,11 @@ function wire() {
         }
     });
 
-    const signOut = byId('account-sign-out');
-    signOut.addEventListener('click', () => {
-        if (signOut.disabled) return;
-        signOut.disabled = true;
-        post('/api/signout').finally(() => { location.assign('/signin'); });
+    const out = byId('account-sign-out');
+    out.addEventListener('click', () => {
+        if (out.disabled) return;
+        out.disabled = true;
+        signOut();
     });
 }
 

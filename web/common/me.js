@@ -40,6 +40,14 @@ const known = { can: [], who: null, waiting: 0, asking: null, again: null };
 /** The address of the person's own account (web/signin/account.html; the rail's Account, the phone's account button). */
 export const ACCOUNT_ADDRESS = '/account';
 
+/**
+ * Sign out: this browser's session ended (POST /api/signout), then the page goes to /signin whatever was answered. The
+ * rail's Sign out, My account's and the confirm box's (web/common/confirm.js), for a person with nothing to confirm by.
+ */
+export function signOut() {
+    return api.site.json('/api/signout', { method: 'POST' }).catch(() => null).finally(() => { location.assign('/signin'); });
+}
+
 /** Where My account was opened from, this tab's (sessionStorage): what its Back goes to, in one step. */
 const ACCOUNT_FROM = 'tagpup.account.from';
 

@@ -26,8 +26,7 @@
  * this PC's own door shows neither. A click with Ctrl, Shift or the middle button opens the entry's address in a
  * new tab, and leaves this page as it is.
  */
-import { api } from './api.js';
-import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './me.js';
+import { ACCOUNT_ADDRESS, openingAccountFrom, signOut, whoIsSignedIn } from './me.js';
 import { buildElement, isPlainClick } from './dom.js';
 import { albumsShown } from './features.js';
 import { icon } from './icons.js';
@@ -141,9 +140,7 @@ function wireWho(leave) {
     button.addEventListener('click', () => {
         if (button.disabled) return;
         button.disabled = true;
-        api.site.json('/api/signout', { method: 'POST' })
-            .catch(err => console.error('Could not sign out:', err))
-            .finally(() => { window.location.href = '/signin'; });
+        signOut();
     });
     return box;
 }
