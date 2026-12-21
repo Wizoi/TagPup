@@ -83,7 +83,9 @@ function confirmedOptions(ready) {
             afterConfirm = false;
             try {
                 return await confirmedIfAsked(async () => {
-                    const reply = await (held || optionsAsked());
+                    let reply = await (held || optionsAsked());
+                    // A refusal held from the load may be stale (confirmed meanwhile in another tab): asked once more.
+                    if (held && reply instanceof Error) reply = await optionsAsked();
                     afterConfirm = !held;
                     held = null;
                     if (reply instanceof Error) throw reply;

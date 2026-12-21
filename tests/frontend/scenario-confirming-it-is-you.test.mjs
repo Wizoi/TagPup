@@ -256,7 +256,7 @@ function passkeysServer(listed) {
 
 test("the owner's scenario: Add a passkey an hour after signing in, the box, the password, the prompt follows, the passkey listed", async () => {
   const listed = [];
-  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(["password"]), OPTIONS));
+  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(["password"]), confirmFirst(["password"]), OPTIONS));
   const prompts = [];
   const { window, $, box, choice } = await open(PASSKEYS, fake, "/passkeys", withPasskeys(prompts));
   assert.equal(asked(fake, "/api/passkeys/options"), 1, "asked ahead as the page loads, the refusal held");
@@ -274,7 +274,7 @@ test("the owner's scenario: Add a passkey an hour after signing in, the box, the
 
 test("a prompt the browser refuses right after the box says to press again; the next press asks nothing", async () => {
   const listed = [];
-  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(["password"]), OPTIONS));
+  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(["password"]), confirmFirst(["password"]), OPTIONS));
   const prompts = [];
   prompts.refuseCreate = true;
   const { window, $, box, choice } = await open(PASSKEYS, fake, "/passkeys", withPasskeys(prompts));
@@ -294,7 +294,7 @@ test("a prompt the browser refuses right after the box says to press again; the 
 
 test("a passkey of theirs confirms in the box, then the new one is made", async () => {
   const listed = [];
-  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(), OPTIONS));
+  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(), confirmFirst(), OPTIONS));
   const prompts = [];
   const { window, $, box, choice } = await open(PASSKEYS, fake, "/passkeys", withPasskeys(prompts));
   click(window, $("signin-passkey"));
@@ -307,4 +307,40 @@ test("a passkey of theirs confirms in the box, then the new one is made", async 
   assert.equal(asked(fake, "/api/account/confirm"), 0, "no password sent");
   assert.deepEqual(prompts, ["get", "create"]);
   assert.match($("passkeys-list").textContent, /Windows PC/);
+});
+
+// ---- Escape while the password is being checked; a refusal held from before another tab confirmed ----
+
+test("Escape while the password is being checked leaves the box open until the server answers, then the action goes through", async () => {
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const fake = account(inTurn(confirmFirst(["password"]), LINK), () => slow);
+  const { window, $, box, choice } = await open(ACCOUNT, fake, "/account");
+  click(window, $("account-phone-make"));
+  await flush(window, 4);
+  await typed(window, box()[0].querySelector(".confirm-box-password"), PASSWORD);
+  click(window, choice("password"));
+  await flush(window, 4);
+  box()[0].dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await flush(window, 4);
+  assert.equal(box().length, 1, "Escape is held while the check runs, as the buttons are");
+  release({ success: true, changed: 1 });
+  await flush(window, 8);
+  assert.equal(box().length, 0);
+  assert.equal($("account-phone-link").value, LINK.link, "the action done, not a sentence saying to confirm");
+  assert.equal($("account-phone-said").textContent, "");
+});
+
+test("a refusal held from before another tab confirmed is asked again at the press: no box", async () => {
+  const listed = [];
+  const fake = passkeysServer(listed).on(/\/api\/passkeys\/options$/, inTurn(confirmFirst(["password"]), OPTIONS));
+  const prompts = [];
+  const { window, $, box } = await open(PASSKEYS, fake, "/passkeys", withPasskeys(prompts));
+  assert.equal(asked(fake, "/api/passkeys/options"), 1, "the refusal held from the load");
+  click(window, $("signin-passkey"));
+  await flush(window, 8);
+  assert.ok(asked(fake, "/api/passkeys/options") >= 2, "asked again at the press, the session confirmed meanwhile");
+  assert.equal(box().length, 0, "no box for a session the server no longer refuses");
+  assert.deepEqual(prompts, ["create"]);
 });
