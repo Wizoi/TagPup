@@ -34,7 +34,7 @@
 // clip. Zoom stands down because there is no picture. Its Convert and Make smaller follow the clip shown, Convert offered
 // from the plan read here (clip-convert.js).
 import { api } from './common/api.js';
-import { letGoOfClip } from './common/clips.js';
+import { clipShowsNoPicture, letGoOfClip, plansACopy } from './common/clips.js';
 import { clipNamed, clipPlanRoute, copyRoute, videoRoute } from './common/file-addresses.js';
 import { samePath } from './common/paths.js';
 import { clipActionsFollow, offerConvert, offerCopy } from './clip-convert.js';
@@ -160,7 +160,7 @@ function sayWhatItNeeds(route, otherwise) {
     api.fetch(mainVideo.dataset.plan).then(
         res => res.json().then(
             body => {
-                if (res.ok && body && body.copy) return offerCopy(route, body, playCopy);
+                if (plansACopy(res, body)) return offerCopy(route, body, playCopy);
                 sayOf(route, (body && (res.ok ? body.sentence : body.error)) || otherwise);
                 if (res.ok) offerConvert(route, body);
             },
@@ -206,7 +206,7 @@ function askOriginal(route, code) {
 /** Its first data is loaded and there is no picture, with no error: a picture this browser does not decode. */
 function pictureMissing() {
     const route = mainVideo.dataset.route;
-    if (!route || mainVideo.error || mainVideo.videoWidth > 0) return;
+    if (!route || !clipShowsNoPicture(mainVideo)) return;
     sayWhatItNeeds(route, FORMAT);
 }
 

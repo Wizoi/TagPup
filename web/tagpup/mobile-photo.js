@@ -25,7 +25,7 @@
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { letGoOfClip } from './common/clips.js';
+import { clipShowsNoPicture, letGoOfClip, plansACopy } from './common/clips.js';
 import { clipPlanRoute, photoFileUrl, videoRoute } from './common/file-addresses.js';
 import { closeImageZoom, openImageZoom } from './common/image-zoom.js';
 import { folderOf } from './common/paths.js';
@@ -105,16 +105,18 @@ function say(text) {
 /**
  * The clip of `card` would not play (`said`: its sentence said now) or shows no picture (nothing said, as before): its
  * plan asked once a page, by its route (a swipe back asks nothing more: each ask is an ffprobe), and when it says `copy`
- * the sentence is said with the Help's link while that clip is shown. A refusal (403: a phone at this PC's door), a
- * failure or any other plan: the sentence alone, or nothing for a picture never drawn.
+ * the sentence is said with the Help's link while that clip is shown. Only an answer that was read is kept: a refusal or a
+ * failure (a share away, an update, a blip) is forgotten, so the clip's next error asks again. Any other plan, or no
+ * answer: the sentence alone, or nothing for a picture never drawn.
  */
 function clipWillNotPlay(card, said) {
     const route = videoRoute(card);
     if (said) say(CLIP_WILL_NOT_PLAY);
     if (!state.clipPlans.has(route)) {
+        const forget = () => { state.clipPlans.delete(route); return false; };
         state.clipPlans.set(route, api.fetch(clipPlanRoute(card))
-            .then((res) => res.json().then((body) => Boolean(res.ok && body && body.copy)))
-            .catch(() => false));
+            .then((res) => res.json().then((body) => (res.ok ? plansACopy(res, body) : forget()), forget))
+            .catch(forget));
     }
     state.clipPlans.get(route).then((copy) => {
         const shown = state.screen === 'photo' && state.photo && state.photo.media === 'video' && videoRoute(state.photo) === route;
@@ -416,7 +418,7 @@ export function wirePhoto() {
     // Its sound and no picture, with no error (Chrome and HEVC without the graphics card): a picture slow to come is not
     // this, it has not loaded its first frame yet.
     clip.addEventListener('loadeddata', () => {
-        if (!clip.getAttribute('src') || state.screen !== 'photo' || !state.photo || clip.error || clip.videoWidth > 0) return;
+        if (!clip.getAttribute('src') || state.screen !== 'photo' || !state.photo || !clipShowsNoPicture(clip)) return;
         clipWillNotPlay(state.photo, false);
     });
     // The facts sheet: its handle pulled up or down, or tapped; "more" under a long title pulls it up.

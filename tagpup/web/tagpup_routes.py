@@ -1125,7 +1125,7 @@ def clip_convert_plan():
     the photo panel when the browser did not play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409,
     503 with Retry-After), and 503 with
     ffprobe's sentence when it could not read the file just now, 400 with it when it cannot read it as a video. Reads
-    the file's header through ffprobe, bounded; writes nothing. To this PC only (403)."""
+    the file's header through ffprobe, bounded; writes nothing. Needs VIEW (auth.NEEDS), asked by both pages."""
     library = state.require()
     try:
         return jsonify(photo_actions.clip_plan(_clip_asked(library), config.locate_ffmpeg))

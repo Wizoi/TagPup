@@ -378,7 +378,7 @@ describe("looking at a photo on the phone", () => {
     clip.dispatchEvent(new ctx.window.Event("error"));
     await settle(ctx);
     assert.equal(said(ctx), SENTENCE, "an error and a refused ask: the sentence alone");
-    assert.equal(plans(4).length, 1, "a refused ask is not asked again");
+    assert.equal(plans(4).length, 2, "a refused ask is no answer: the next failure asks again");
 
     previous(ctx);
     previous(ctx);
@@ -387,6 +387,22 @@ describe("looking at a photo on the phone", () => {
     await settle(ctx);
     assert.equal(said(ctx), `${SENTENCE}Why won't this play?`, "swiped back to the HEVC clip: linked again");
     assert.equal(plans(2).length, 1, "from the answer kept: no second ffprobe");
+  });
+
+  test("an HEVC clip first opened while its share does not answer links the Help once the share answers", async (t) => {
+    const clipCard = (id) => phoneCard(id, { name: `Oda's Kite ${id}.mp4`, media: "video" });
+    const ctx = await phone(t, { count: 4, card: (id) => (id === 2 ? clipCard(id) : phoneCard(id)) });
+    ctx.server.first("/api/clip/convert-plan", answer(503, { success: false, error: "The share is away." }));
+    const clip = el(ctx, "photo-clip");
+    await openPhoto(ctx, 2);
+    clip.dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    assert.equal(said(ctx), "This clip will not play here. Play it on the PC.", "the share away: the sentence alone");
+    ctx.server.routes.shift();                         // the share answers
+    ctx.server.first("/api/clip/convert-plan", { action: "NOTHING", sentence: "HEVC.", replaces: "", copy: true });
+    clip.dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    assert.match(said(ctx), /Why won't this play\?$/, "asked again, the Help is linked");
   });
 
   test("a clip whose plan comes after it was swiped past says nothing of the photo shown now", async (t) => {
