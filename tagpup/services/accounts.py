@@ -1625,7 +1625,8 @@ def phone_link_options(path, token, party, door, public_name, address=None):
     """The options for the phone that opened the admin's link to make a passkey for the public name. The link is not
     spent: a device that offers no passkey tries again within its minutes. Refused PHONE_LINK_AT_THE_PUBLIC_ADDRESS,
     nothing written, anywhere but the public door for the public name (`_at_the_public_name`); BUSY as welcome_options;
-    PHONE_LINK_GONE for a link that cannot be used, or whose admin is one no longer. Details: ceremony, options."""
+    PHONE_LINK_GONE for a link that cannot be used (lowering or disabling its admin ends it in that write,
+    `_ways_in_ended`; the answer's write reads the admin again). Details: ceremony, options."""
     if not _at_the_public_name(party, door, public_name):
         return _refused(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
     if not _may_begin(path, address):
@@ -1636,7 +1637,7 @@ def phone_link_options(path, token, party, door, public_name, address=None):
         found = _invited(cur, token_hash, _now(), store.PHONE_LINK)
         return found, [row[4] for row in store.passkeys_of(cur, found["id"]) if row[5] == PUBLIC_DOOR] if found else []
     found, existing = store.read(path, look)
-    if found is None or found["disabled_at"] or not found["is_admin"]:
+    if found is None:
         return _refused(PHONE_LINK_GONE)
     challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], existing,
                                                  _timeout_ms())
