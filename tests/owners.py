@@ -452,6 +452,7 @@ SCENARIOS = {
     "V76": ("views", "The card's use is read from nvidia-smi beside this process's turn: its memory used and total and "
             "the processes on it, this process's reserved memory only when torch is already loaded; nvidia-smi "
             "missing, failing, hung past its deadline or saying [N/A] gives no figure and says why, never a zero."),
+    "V77": ("views", "The open photo's header is one row: Back, the heart, Add to collections and the menu a tight group of one height and equal gaps at the left, the title beside it, Delete the rightmost control; a hidden control leaves no gap."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -968,6 +969,7 @@ _SCENARIO_FILES = {
     "V74": "test_choosing_a_gathering_s_kind_in_a_browser",
     "V75": "test_a_photo_never_analysed_says_where_to_start_in_a_browser photo-suggestions-panel",
     "V76": "test_what_a_tree_uses_is_looked_at",
+    "V77": "test_the_photo_header_is_one_aligned_row_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1225,7 +1227,7 @@ _SIZES = {
         "test_a_gathering_s_cards_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
-        "test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
+        "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

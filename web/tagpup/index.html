@@ -119,15 +119,17 @@
                     <!-- Top section: Original Image -->
                     <div class="image-section">
                         <div class="card-header">
-                            <!-- In a library view only: back to the grid as it was left (web/tagpup/view-left.js, #780). Escape and the browser's Back do the same. -->
-                            <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
-                            <!-- Opened from On This Day: back to it as it was left (web/tagpup/today-crumb.js). -->
-                            <button type="button" class="btn btn-secondary btn-sm back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
-                            <!-- A photo of the library: hearted into the person's own Favorites, or not (web/tagpup/favorite.js). F does the same. -->
-                            <button type="button" id="btn-photo-heart" class="btn btn-secondary btn-sm heart-button" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#heart"/></svg></button>
-                            <!-- Add to collections, the one checklist, and the photo's own menu: its original, a link, its path (web/tagpup/open-photo-menu.js). -->
-                            <button type="button" id="btn-photo-collect" class="btn btn-secondary btn-sm" title="Add to collections" aria-label="Add to collections" hidden><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#collection-add"/></svg></button>
-                            <span id="photo-menu-slot" class="photo-menu-slot"></span>
+                            <div class="photo-header-actions">
+                                <!-- In a library view only: back to the grid as it was left (web/tagpup/view-left.js, #780). Escape and the browser's Back do the same. -->
+                                <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
+                                <!-- Opened from On This Day: back to it as it was left (web/tagpup/today-crumb.js). -->
+                                <button type="button" class="btn btn-secondary btn-sm back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
+                                <!-- A photo of the library: hearted into the person's own Favorites, or not (web/tagpup/favorite.js). F does the same. -->
+                                <button type="button" id="btn-photo-heart" class="btn btn-secondary btn-sm heart-button" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#heart"/></svg></button>
+                                <!-- Add to collections, the one checklist, and the photo's own menu: its original, a link, its path (web/tagpup/open-photo-menu.js). -->
+                                <button type="button" id="btn-photo-collect" class="btn btn-secondary btn-sm" title="Add to collections" aria-label="Add to collections" hidden><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#collection-add"/></svg></button>
+                                <span id="photo-menu-slot" class="photo-menu-slot"></span>
+                            </div>
                             <h3>Original Image <span id="photo-position" class="photo-position hidden" title="Where this photo is in the list"></span></h3>
                             <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
                                  no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
