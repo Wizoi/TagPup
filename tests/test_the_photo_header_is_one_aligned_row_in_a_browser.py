@@ -3,7 +3,7 @@
 What the owner lives through: a photo opened from a library view shows "Back to the view", the heart, Add to collections
 and the round menu, then "Original Image 5 of 7", then Delete. They sat in evenly spread slots with wide gaps and the
 round menu taller than the square buttons beside it. Now the four left controls are one tight group: one top, one
-height, equal gaps; Delete is the rightmost control; at 1440x900 and at 390x844 (the Desktop view squeezed) alike. A
+height, equal gaps, no label spilling out of its button; Delete is the rightmost control; at 1190 and at 700 wide alike. A
 control hidden leaves no gap (a viewer who cannot contribute has no turn buttons; the menu slot is empty until drawn).
 
 Chromium (Playwright), every request answered by the app through Flask's test client (no port, no thread), a real JPEG
@@ -27,7 +27,8 @@ NARROW = {"width": 700, "height": 800}
 #: The four controls at the header's left, in their order.
 LEFT = ("#btn-photo-back", "#btn-photo-heart", "#btn-photo-collect", "#photo-menu-slot .photo-menu-button")
 BOXES = """(selectors) => selectors.map(s => { const r = document.querySelector(s).getBoundingClientRect();
-    return { left: r.left, right: r.right, top: r.top, height: r.height }; })"""
+    const e = document.querySelector(s);
+    return { left: r.left, right: r.right, top: r.top, height: r.height, spills: e.scrollHeight > e.clientHeight + 1 }; })"""
 RIGHTMOST = """() => {
     const header = document.querySelector('.image-section > .card-header');
     const right = Math.max(...[...header.querySelectorAll('button, h3')].filter(e => e.offsetParent)
@@ -86,6 +87,7 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
                     page.screenshot(path=os.path.join(folder, "photo-page-%s.png" % width))
                 self.assertEqual(1, len({round(b["top"]) for b in boxes}), "%s: one top, %r" % (name, boxes))
                 self.assertEqual(1, len({round(b["height"]) for b in boxes}), "%s: one height, %r" % (name, boxes))
+                self.assertFalse(any(b["spills"] for b in boxes), "%s: a label spills out of its button, %r" % (name, boxes))
                 gaps = [boxes[i + 1]["left"] - boxes[i]["right"] for i in range(3)]
                 self.assertLessEqual(max(gaps) - min(gaps), 2, "%s: equal gaps, %r" % (name, gaps))
                 self.assertLess(max(gaps), 16, "%s: a tight group, %r" % (name, gaps))

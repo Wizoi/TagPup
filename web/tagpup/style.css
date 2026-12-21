@@ -510,7 +510,7 @@ body {
 .image-section > .card-header > h3 { margin-left: 8px; }
 .image-section > .card-header > .image-rotation-controls { margin-left: auto; flex-wrap: wrap; }
 .image-section > .card-header .btn-sm,
-.image-section > .card-header .photo-menu-button { height: 28px; box-sizing: border-box; }
+.image-section > .card-header .photo-menu-button { height: 28px; box-sizing: border-box; white-space: nowrap; }
 .image-section > .card-header .photo-menu-button { width: 32px; border-radius: var(--radius); }
 .photo-menu-slot { display: inline-flex; align-items: center; }
 .photo-menu-slot:empty { display: none; }
