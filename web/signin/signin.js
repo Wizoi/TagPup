@@ -64,10 +64,11 @@ export async function send(route, body, said) {
  * moments before the click, and a fetch still in flight at the click may spend the tap Safari allows a passkey. A
  * pointer down or focus asks again only when what is held is stale. Each ceremony is a row the server writes and counts
  * against the address (BEGUN_LIMIT), so a page asks at most once a load and once a tap. On the tap itself, which alone may start a passkey in Safari, that ceremony is handed to `use`,
- * which answers the passkey's JSON or null, and that answer sent by `finish(ceremony, credential)`; the button is off
- * while it runs, so a second tap starts nothing and asks for nothing.
+ * which answers the passkey's JSON or null (said as `notUsed`, NOT_USED unless the page has words of its own), and that
+ * answer sent by `finish(ceremony, credential)`; the button is off while it runs, so a second tap starts nothing and
+ * asks for nothing.
  */
-export function wirePasskeyButton(button, ready, use, finish, said) {
+export function wirePasskeyButton(button, ready, use, finish, said, notUsed = NOT_USED) {
     button.hidden = false;
     const ahead = () => {
         if (!button.disabled) ready.ahead();
@@ -87,7 +88,7 @@ export function wirePasskeyButton(button, ready, use, finish, said) {
             }
             const credential = await use(reply.options);
             if (!credential) {
-                said.textContent = NOT_USED;
+                said.textContent = notUsed;
                 return;
             }
             await finish(reply.ceremony, credential);

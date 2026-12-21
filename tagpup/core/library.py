@@ -197,5 +197,5 @@ FACES_PAGE = "faces"
 #: `account` the signed-in person's own account (tagpup.web.app.SIGNIN_PAGES); `s` a public link, `robots.txt` the public
 #: door's (tagpup.web.share_routes).
 ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, FACES_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome",
-                    "about", "privacy", "terms", "help", "account", "passkeys", "s", "robots.txt"})
+                    "add-phone", "about", "privacy", "terms", "help", "account", "passkeys", "s", "robots.txt"})
 

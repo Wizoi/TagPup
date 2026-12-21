@@ -529,9 +529,28 @@
 }
 
 
-/* A field or button the page hides stays hidden whatever its own display says. */
-.account-card [hidden] {
+/* A field, button or card the page hides stays hidden whatever its own display says. */
+.account-card [hidden],
+.account-card[hidden] {
     display: none;
+}
+
+/* The phone link's QR code (web/common/qr.js): dark on white whatever the theme, large enough for a phone's camera. */
+.account-phone-made {
+    display: grid;
+    gap: 1rem;
+}
+
+.account-qr {
+    display: flex;
+    justify-content: center;
+    margin: 0;
+}
+
+.account-qr .qr-code {
+    display: block;
+    width: min(100%, 240px);
+    height: auto;
 }
 
 /* A link that is an action (Your passkeys): the door's outlined button. */

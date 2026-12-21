@@ -3,7 +3,9 @@
  * from the rail's Account or the phone's account button: their name and email are there to change; a new email asks
  * for their password first, a name alone does not; a new password is typed twice, and the server's sentence is shown
  * when it refuses; their other devices are counted and signed out; Sign out goes to sign in. A press while one is sent
- * sends nothing more. Fictional names only.
+ * sends nothing more. The admin signed in at the private address, with a public address set, is offered "Add a phone
+ * for the public address" (I60): pressed, one link is made and shown with its QR code; an old sign-in is told the
+ * server's sentence. Nobody else is offered it. Fictional names only.
  */
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -149,4 +151,35 @@ test("opened from nowhere said, Back goes to the library opened last; an address
     const { $ } = await open(server(), (w) => { remembered(w); w.sessionStorage.setItem("tagpup.account.from", elsewhere); });
     assert.equal($("account-back").getAttribute("href"), "/birch-lane/", elsewhere);
   }
+});
+
+const WARDEN = { ...WREN, login: "warden", display_name: "Ada Warden", admin: true, capped: false,
+  public_address: "https://pond.example.org" };
+const LINK = "https://pond.example.org/add-phone#Qm9ndXNUb2tlbk9mRm9ydHlUaHJlZUNoYXJhY3RlcnNYWQ";
+
+test("Add a phone for the public address is offered only to an admin, at the private address, with a public address", async () => {
+  for (const [who, shown] of [[WREN, false], [{ ...WARDEN, capped: true }, false], [{ ...WARDEN, public_address: null }, false],
+    [WARDEN, true]]) {
+    const { $ } = await open(server(who));
+    assert.equal($("account-phone").hidden, !shown, JSON.stringify(who));
+  }
+});
+
+test("pressed twice quickly, one phone link is made and shown with its QR code; an old sign-in is told why not", async () => {
+  const fake = server(WARDEN).on(/\/api\/account\/phone-link$/, { success: true, link: LINK, expires_at: "2026-12-20T18:40:00Z" });
+  const { window, $ } = await open(fake);
+  click(window, $("account-phone-make"));
+  click(window, $("account-phone-make"));
+  await flush(window, 4);
+  assert.equal(fake.urls().filter((u) => u.endsWith("/api/account/phone-link")).length, 1);
+  assert.equal($("account-phone-made").hidden, false);
+  assert.equal($("account-phone-link").value, LINK);
+  assert.ok($("account-phone-qr").querySelector("svg.qr-code"), "its QR code, drawn in the page");
+  const said = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in.";
+  const stale = server(WARDEN).on(/\/api\/account\/phone-link$/, answer(400, { success: false, error: said }));
+  const old = await open(stale);
+  click(old.window, old.$("account-phone-make"));
+  await flush(old.window, 4);
+  assert.equal(old.$("account-phone-said").textContent, said);
+  assert.equal(old.$("account-phone-made").hidden, true, "no link shown");
 });

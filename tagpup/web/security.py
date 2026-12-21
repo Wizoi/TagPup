@@ -215,12 +215,24 @@ def public_host():
     return named[0][:-len(":443")] if named[0].endswith(":443") else named[0]
 
 
+def _names_the_public(host, public):
+    """Is the remote door's name `host` the public door's name `public` (public_host), with or without its `:443`."""
+    return public is not None and host in (public, public + ":443")
+
+
+def public_is_remote():
+    """Is the public door's name (public_host) one the remote door answers (remote_hosts, with or without its `:443`):
+    else no request reaches a public door, and nothing is made for one."""
+    public = public_host()
+    return any(_names_the_public(host, public) for host in remote_hosts())
+
+
 def private_hosts():
     """The remote door's names but the public door's (remote_hosts less public_host, with or without its `:443`): the
     private address, where the admin's powers are. All of remote_hosts when no public name is declared: the public
     name is declared, never guessed (public_host)."""
     public = public_host()
-    return [host for host in remote_hosts() if public is None or host not in (public, public + ":443")]
+    return [host for host in remote_hosts() if not _names_the_public(host, public)]
 
 
 def both_doors():

@@ -278,7 +278,8 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         signed = self.signed_in_with_password("rowena")
         self.assertEqual(200, self.add(signed, Phone())[0])
         other, token = self.invited("odile")
-        self.assertEqual(200, self.welcome(self.browser(), token, Phone())[0])
+        odile = self.browser()
+        self.assertEqual(200, self.welcome(odile, token, Phone())[0])
         theirs = accounts.passkeys_of(self.accounts, other)[0]["id"]
         self.assertEqual((200, 0), (lambda s, r: (s, r["changed"]))(*self.post(signed, "/api/passkeys/remove",
                                                                                  {"id": theirs})))
@@ -287,8 +288,8 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         self.assertEqual(1, self.post(signed, "/api/passkeys/remove", {"id": mine})[1]["changed"])
         self.assertEqual([], accounts.passkeys_of(self.accounts, self.person))
         # A person with no password keeps their last passkey.
-        refused = accounts.remove_passkey(self.accounts, other, theirs)
-        self.assertEqual(accounts.LAST_WAY_IN, refused.refused)
+        refused = self.post(odile, "/api/passkeys/remove", {"id": theirs})
+        self.assertEqual((400, accounts.LAST_WAY_IN), (refused[0], refused[1]["error"]))
         kinds = [kind for _at, _who, kind, _a, _d in accounts.events(self.accounts, self.person)]
         self.assertEqual(["passkey added", "passkey removed"], [kind for kind in kinds if kind.startswith("passkey")])
 
