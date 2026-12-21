@@ -640,6 +640,14 @@ SCENARIOS = {
             "row and its buttons within it, and Escape puts it away; a second admin at the private door opening the "
             "same gathering sees each source on the owner's connections as a card of its own, its result and no verb, "
             "named by who connected it and never the account, and their own gear lists none of the owner's accounts."),
+    "I60": ("apps", "The admin at the desk, signed in at the private address, makes a link for a phone on My account: the "
+            "phone opens it at the public address, makes a passkey there and lands on the photos a contributor, and "
+            "days later signs in there with it, capped; the admin's password, other passkeys and session stay. The "
+            "link taken at the private address makes nothing; a second link ends the first, a second tab is told it "
+            "no longer works, it expires at 10 minutes (mid-ceremony too) and ends with the admin lowered, disabled, "
+            "invited again or signed out everywhere; a capped admin, a contributor and an old sign-in make none; "
+            "its token is no invite; a public door's passkey is capped wherever presented and counts for no last "
+            "admin."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -873,6 +881,8 @@ _SCENARIO_FILES = {
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
     "I58": "test_a_connection_is_its_admins_own",
     "I59": "test_the_admin_s_accounts_in_a_browser",
+    "I60": ("test_the_admin_adds_a_phone_for_the_public_address "
+            "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser"),
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -1223,6 +1233,8 @@ _SIZES = {
         "test_a_gathering_s_cards_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
+        "test_the_admin_adds_a_phone_for_the_public_address "
+        "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
