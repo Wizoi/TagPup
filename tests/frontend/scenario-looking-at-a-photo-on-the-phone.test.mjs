@@ -14,6 +14,10 @@
  * - Back after swipes is the grid, its ids not asked again, the card swiped to in view.
  * - A file that is gone, a picture the PC could not read, a card that could not be read, a clip that will not play: a
  *   sentence, and the swipe goes on.
+ * - A clip that will not play, or plays its sound with no picture: its plan asked once a page (GET /api/clip/convert-plan,
+ *   an ffprobe each), and when it says `copy` (HEVC) "Why won't this play?" beside the sentence (docs/plans/video-help.md),
+ *   also after a playable copy was made on the PC (the phone plays the original). Another plan, a refusal (403: a phone at
+ *   this PC's door) or a failure: the sentence alone. A picture slow to come asks nothing.
  * - A picture that failed while the server was being updated is shown again once api.js has asked for it again, and
  *   its sentence goes.
  * - Under the picture, its facts (docs/plans/phone-redesign.md, PHOTO): the Date Taken, the title (three lines, then
@@ -317,6 +321,87 @@ describe("looking at a photo on the phone", () => {
     previous(ctx);
     await settle(ctx);
     assert.equal(el(ctx, "photo-name").textContent, "Rowan's Meet 299.jpg");
+  });
+
+  test("an HEVC clip that will not play links the Help, its plan asked once a page; any other answer says the sentence alone", async (t) => {
+    const clipCard = (id) => phoneCard(id, { name: `Oda's Kite ${id}.mp4`, media: "video" });
+    const ctx = await phone(t, { count: 6, card: (id) => (id >= 2 && id <= 4 ? clipCard(id) : phoneCard(id)) });
+    const HEVC = { action: "NOTHING", sentence: "This video's picture is HEVC.", replaces: "", copy: true };
+    // Clip 2 is HEVC (a playable copy made on the PC or not: its plan says copy either way), 3 needs converting, and
+    // asking of 4 is refused, as at this PC's door from the LAN.
+    ctx.server.first("/api/clip/convert-plan", (url) => (url.includes("id=2") ? HEVC
+      : url.includes("id=3") ? { action: "REENCODE", sentence: "It needs converting.", replaces: "" }
+        : answer(403, { success: false, error: "This PC only." })));
+    const plans = (id) => ctx.server.urls().filter((u) => u.includes("/api/clip/convert-plan") && u.includes(`id=${id}`));
+    const clip = el(ctx, "photo-clip");
+    const noPicture = () => {
+      Object.defineProperty(clip, "videoWidth", { value: 0, configurable: true });
+      clip.dispatchEvent(new ctx.window.Event("loadeddata"));
+    };
+    const SENTENCE = "This clip will not play here. Play it on the PC.";
+    const help = () => el(ctx, "photo-problem").querySelector("a");
+
+    await openPhoto(ctx, 2);
+    assert.equal(clip.getAttribute("src"), "/alpha/api/video-file?id=2&v=1718000000.5");
+    assert.equal(plans(2).length, 0, "a picture slow to come is not missing: nothing asked before its first frame");
+    Object.defineProperty(clip, "videoWidth", { value: 320, configurable: true });
+    clip.dispatchEvent(new ctx.window.Event("loadeddata"));
+    await settle(ctx);
+    assert.equal(plans(2).length, 0, "a picture drawn asks nothing");
+
+    noPicture();                                       // its sound, and no picture: Chrome without the graphics card
+    await settle(ctx);
+    assert.deepEqual(plans(2), ["/alpha/api/clip/convert-plan?id=2"], "asked once, of the clip's library by its id");
+    assert.equal(said(ctx), `${SENTENCE}Why won't this play?`);
+    assert.deepEqual(["href", "target", "rel"].map((name) => help().getAttribute(name)),
+      ["/help#video-will-not-play", "_blank", "noopener noreferrer"], "the Help's entry, at the door's root, in a tab of its own");
+    clip.dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    assert.ok(help(), "an error after it keeps the link");
+    assert.equal(plans(2).length, 1, "and asks nothing more");
+    assert.equal(ctx.server.urls().filter((u) => u.includes("copy=playable") || u.includes("playable-copy")).length, 0,
+      "the phone plays the original: it asks for no copy");
+
+    next(ctx);
+    await settle(ctx);
+    assert.equal(said(ctx), "", "the next clip says nothing of the last");
+    clip.dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    assert.equal(said(ctx), SENTENCE, "a clip that needs converting: the sentence alone");
+    assert.equal(plans(3).length, 1);
+
+    next(ctx);
+    await settle(ctx);
+    noPicture();
+    await settle(ctx);
+    assert.equal(said(ctx), "", "no picture and a refused ask: nothing said, as before");
+    clip.dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    assert.equal(said(ctx), SENTENCE, "an error and a refused ask: the sentence alone");
+    assert.equal(plans(4).length, 1, "a refused ask is not asked again");
+
+    previous(ctx);
+    previous(ctx);
+    await settle(ctx);
+    noPicture();
+    await settle(ctx);
+    assert.equal(said(ctx), `${SENTENCE}Why won't this play?`, "swiped back to the HEVC clip: linked again");
+    assert.equal(plans(2).length, 1, "from the answer kept: no second ffprobe");
+  });
+
+  test("a clip whose plan comes after it was swiped past says nothing of the photo shown now", async (t) => {
+    const clipCard = (id) => phoneCard(id, { name: `Oda's Kite ${id}.mp4`, media: "video" });
+    const ctx = await phone(t, { count: 4, card: (id) => (id === 2 ? clipCard(id) : phoneCard(id)) });
+    let late;
+    ctx.server.first("/api/clip/convert-plan", () => new Promise((resolve) => { late = resolve; }));
+    await openPhoto(ctx, 2);
+    el(ctx, "photo-clip").dispatchEvent(new ctx.window.Event("error"));
+    await settle(ctx);
+    next(ctx);
+    await settle(ctx);
+    late({ action: "NOTHING", sentence: "This video's picture is HEVC.", replaces: "", copy: true });
+    await settle(ctx);
+    assert.equal(said(ctx), "", "the photo shown now is not linked to a clip's help");
   });
 
   test("a picture that failed while the server was updated is shown again once it is asked again, its sentence gone", async (t) => {

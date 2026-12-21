@@ -8,7 +8,9 @@
  * where the phone's own pinch enlarges it. A clip plays from /api/video-file, its poster shown until it does. Which file
  * is the card the Grid holds, or, for a card not asked yet (a window still loading, a swipe past it, a reload), read
  * with the cards around it and kept in the view as the Grid's own (#3151); a reply for a photo swiped past is dropped. A missing file, a share that does not answer, a clip the phone
- * cannot play: a sentence, and the swipe goes on. A picture that failed while the server was updated is asked again by
+ * cannot play: a sentence, and the swipe goes on. A clip that will not play, or plays its sound with no picture, has its
+ * plan asked once a page (GET /api/clip/convert-plan, by its route); when the plan says `copy` (HEVC, which Chrome shows
+ * only through the graphics card) the sentence carries "Why won't this play?", the Help's entry (docs/plans/video-help.md). A picture that failed while the server was updated is asked again by
  * api.js once it is back (imagesAfterAnUpdate): loaded, it is shown again and its sentence goes.
  *
  * Under the picture, its facts (docs/plans/phone-redesign.md, PHOTO): a sheet whose first part always shows the Date
@@ -24,7 +26,7 @@ import { api } from './common/api.js';
 import { usage } from './common/usage.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { letGoOfClip } from './common/clips.js';
-import { photoFileUrl, videoRoute } from './common/file-addresses.js';
+import { clipPlanRoute, photoFileUrl, videoRoute } from './common/file-addresses.js';
 import { closeImageZoom, openImageZoom } from './common/image-zoom.js';
 import { folderOf } from './common/paths.js';
 import { SWIPE_MIN_PX, enableSwipeNavigation } from './common/swipe.js';
@@ -90,11 +92,38 @@ function readAround(lib, id, at) {
 }
 
 const GONE = 'This photo is no longer in the library.';
+const CLIP_WILL_NOT_PLAY = 'This clip will not play here. Play it on the PC.';
+/** The Help's entry on a clip this browser shows no picture of, at the door's root (web/signin/help.html; the desktop's clip-convert.js links it too). */
+const CLIP_HELP = '/help#video-will-not-play';
 
 /** Say why the photo is not shown, or '' for nothing to say. */
 function say(text) {
     byId('photo-problem').textContent = text;
     byId('photo-problem').classList.toggle('hidden', !text);
+}
+
+/**
+ * The clip of `card` would not play (`said`: its sentence said now) or shows no picture (nothing said, as before): its
+ * plan asked once a page, by its route (a swipe back asks nothing more: each ask is an ffprobe), and when it says `copy`
+ * the sentence is said with the Help's link while that clip is shown. A refusal (403: a phone at this PC's door), a
+ * failure or any other plan: the sentence alone, or nothing for a picture never drawn.
+ */
+function clipWillNotPlay(card, said) {
+    const route = videoRoute(card);
+    if (said) say(CLIP_WILL_NOT_PLAY);
+    if (!state.clipPlans.has(route)) {
+        state.clipPlans.set(route, api.fetch(clipPlanRoute(card))
+            .then((res) => res.json().then((body) => Boolean(res.ok && body && body.copy)))
+            .catch(() => false));
+    }
+    state.clipPlans.get(route).then((copy) => {
+        const shown = state.screen === 'photo' && state.photo && state.photo.media === 'video' && videoRoute(state.photo) === route;
+        if (!copy || !shown) return;
+        const help = buildElement('a', { className: 'problem-help', text: "Why won't this play?",
+            attrs: { href: CLIP_HELP, target: '_blank', rel: 'noopener noreferrer' } });
+        replaceContent(byId('photo-problem'), CLIP_WILL_NOT_PLAY, help);
+        byId('photo-problem').classList.remove('hidden');
+    });
 }
 
 /** Let go of the clip: paused, its stream dropped. */
@@ -381,8 +410,14 @@ export function wirePhoto() {
         say('');
     });
     clip.addEventListener('error', () => {
-        if (!clip.getAttribute('src') || state.screen !== 'photo') return;
-        say('This clip will not play here. Play it on the PC.');
+        if (!clip.getAttribute('src') || state.screen !== 'photo' || !state.photo) return;
+        clipWillNotPlay(state.photo, true);
+    });
+    // Its sound and no picture, with no error (Chrome and HEVC without the graphics card): a picture slow to come is not
+    // this, it has not loaded its first frame yet.
+    clip.addEventListener('loadeddata', () => {
+        if (!clip.getAttribute('src') || state.screen !== 'photo' || !state.photo || clip.error || clip.videoWidth > 0) return;
+        clipWillNotPlay(state.photo, false);
     });
     // The facts sheet: its handle pulled up or down, or tapped; "more" under a long title pulls it up.
     const handle = byId('photo-facts-handle');
