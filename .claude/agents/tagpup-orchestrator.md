@@ -64,7 +64,9 @@ A subagent is not given the Workflow tool, and a background agent it starts repo
 slowest of its batch at each step: about 600 unit-minutes over 2026-12-18..19 (#5349). So a stage of two or more units
 runs as the saved workflow `.claude/workflows/tagpup-stage.js`, which the main session launches, and you run twice:
 
-1. **Planning run.** Check the state file against git. Settle every question the stage needs from the owner FIRST: a
+1. **Planning run.** Check the state file against git. Launch a planning run's owner sweeps with
+   `run_in_background: false` (in parallel in one message): a background sweep reports to the main session, and the
+   harness hands you back before it does (the HEVC and add-a-phone planning runs, 2026-12-20). Settle every question the stage needs from the owner FIRST: a
    workflow takes no input once it runs, so a unit whose question is open waits for the next stage. Write each unit's
    brief to `<state dir>/briefs/<unit>.md` (see "A unit's brief"), commit any plan or decision line its brief cites
    (a worktree is made from HEAD), and write `<state dir>/stage-args.json`:
