@@ -498,6 +498,23 @@ body {
     align-items: center;
 }
 
+/* The open photo's header, one row: back, heart, collections and the menu as a tight group at the left, the title
+   beside it, the turn, clip and delete controls pushed to the right. A hidden control leaves no gap (an empty menu slot
+   is none), and the row wraps whole at a phone's width. The small buttons share one height, the menu's too. */
+.image-section > .card-header {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.photo-header-actions { display: flex; align-items: center; gap: 8px; }
+.image-section > .card-header > h3 { margin-left: 8px; }
+.image-section > .card-header > .image-rotation-controls { margin-left: auto; flex-wrap: wrap; }
+.image-section > .card-header .btn-sm,
+.image-section > .card-header .photo-menu-button { height: 28px; box-sizing: border-box; white-space: nowrap; }
+.image-section > .card-header .photo-menu-button { width: 32px; border-radius: var(--radius); }
+.photo-menu-slot { display: inline-flex; align-items: center; }
+.photo-menu-slot:empty { display: none; }
+
 /* The two turn buttons, one group to be made inert for a clip (stale.js), laid out as the delete beside them. */
 .rotation-buttons {
     display: contents;
