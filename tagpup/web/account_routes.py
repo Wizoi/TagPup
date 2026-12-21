@@ -20,8 +20,9 @@ from tagpup.web import auth, responses, security
 logger = logging.getLogger(__name__)
 routes = Blueprint("account", __name__)
 
-#: What making a phone link answers with no public door's name the remote door answers.
-NO_PUBLIC_ADDRESS = "No public address is set on this PC, so there is no public door to add a phone for."
+#: What making a phone link answers with no public door's name the remote door answers (security.public_is_remote).
+NO_PUBLIC_ADDRESS = ("There is no public door on this PC to add a phone for: TAGPUP_PUBLIC_HOST must be set to one of "
+                     "the names in TAGPUP_REMOTE_HOSTS.")
 
 
 def _unavailable(error):
@@ -49,10 +50,8 @@ def _address():
 
 def _phone_address():
     """The public door's address a phone link is made of (auth.public_address), when its name is one the remote door
-    answers (security.remote_hosts, with or without its `:443`); else None. Never the private address's name."""
-    host = security.public_host()
-    names = security.remote_hosts()
-    return auth.public_address() if host is not None and (host in names or host + ":443" in names) else None
+    answers (security.public_is_remote); else None. Never the private address's name."""
+    return auth.public_address() if security.public_is_remote() else None
 
 
 def _answered(work):
