@@ -22,9 +22,6 @@
  */
 import { api, failureSaid } from './api.js';
 
-/** The most a read of the queue gives (gather_routes.MOST): the page's one copy, gather.js's too. */
-export const READ_MOST = 1000;
-
 /**
  * Each source of a gathering's candidates, the one table of them: its `name` as the owner reads it -- a candidate's card in
  * TagPup's grid and its details (decision-mark.js), its compare overlay (gather-compare.js)
@@ -119,7 +116,7 @@ export function decisionsSent(g) {
 const KEEP_REJECTS = Object.freeze(['pending', 'approved']);
 
 /**
- * Keep this one of a near-match stack, the one rule (the phone's keepOne, TagPup's compare overlay): the member `kept`
+ * Keep this one of a near-match stack, the one rule (TagPup's compare overlay): the member `kept`
  * (its gather file id) approved, then, once the server has taken it, the stack's other `members` that are pending or
  * approved rejected, as one act. `idOf` reads a member's id (a queue's `id`, a TagPup card's `candidate`), `statusOf` the
  * status the page shows of it.
@@ -129,13 +126,4 @@ export function keepOfStack(g, kept, members, hooks, { gathering = g.id, idOf = 
     const others = members.filter(each => idOf(each) !== kept && KEEP_REJECTS.includes(statusOf(each))).map(idOf);
     const rejects = others.length ? { gathering, ids: others, status: 'rejected', act, then: null } : null;
     decideCandidates(g, [kept], 'approved', hooks, { gathering, act, then: rejects });
-}
-
-/** Keep `candidate` of its near-match stack, its members read from the server first (keepOfStack). */
-export function keepOne(g, candidate, hooks) {
-    const gathering = g.id;
-    const query = new URLSearchParams({ id: gathering, stack: candidate.stack, limit: READ_MOST });
-    return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, 'The server did not answer.'))
-        .then(({ candidates }) => keepOfStack(g, candidate.id, candidates, hooks, { gathering }),
-            err => hooks.said(failureSaid(err, 'Could not read the stack: nothing was changed.'), { problem: true }));
 }
