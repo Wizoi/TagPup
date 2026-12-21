@@ -268,13 +268,20 @@ test("on the phone, signed in at either door, Account is the bar's last tab, a l
   assert.equal(tabOf(away).classList.contains("hidden"), false);
   assert.equal(tabOf(away).getAttribute("href"), "/account");
   assert.match(tabOf(away).title, /Mara Ellery/);
-  assert.equal(tabOf(away).textContent, "Account", "a word under its icon, never the name: no name spills on a narrow screen");
+  assert.equal(tabOf(away).textContent, "MAccount", "the initial in its icon and a word under it, never the name: no name spills on a narrow screen");
+  assert.equal(away.document.getElementById("tab-account-initial").textContent, "M");
   assert.equal(away.document.querySelector("#tabs > :last-child"), tabOf(away), "last in the bar");
   assert.equal(away.document.getElementById("albums-account"), null, "the picture at the top of Albums is gone: one way in");
   // The capped admin at the public door is a contributor there (tagpup/web/auth.py): signed in, the tab is theirs too.
   const capped = await loadApp("phone", { server: new FakeServer().on("/api/me", { ...CONTRIBUTOR, display_name: "Ada Warden" }), t });
   await flush(capped.window, 4);
   assert.equal(tabOf(capped).classList.contains("hidden"), false);
+  // The first character as the old picture took it: a leading space skipped, an emoji whole, '?' for none.
+  for (const [name, letter] of [["  ada lovelace", "A"], ["\u{1F415} Rex", "\u{1F415}"], ["   ", "?"]]) {
+    const named = await loadApp("phone", { server: new FakeServer().on("/api/me", { ...CONTRIBUTOR, display_name: name }), t });
+    await flush(named.window, 4);
+    assert.equal(named.document.getElementById("tab-account-initial").textContent, letter, JSON.stringify(name));
+  }
   const here = await loadApp("phone", { server: new FakeServer(), t });
   await flush(here.window, 4);
   assert.equal(tabOf(here).classList.contains("hidden"), true, "this PC's own door: no account, no /account");

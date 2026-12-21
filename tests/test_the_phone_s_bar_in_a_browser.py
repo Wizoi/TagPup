@@ -96,7 +96,7 @@ class ThePhonesBarInABrowser(unittest.TestCase):
             page.screenshot(path=os.path.join(folder, name))
 
     def tabs(self, page):
-        return page.locator("#tabs .tab:visible").all_inner_texts()
+        return page.locator("#tabs .tab:visible .tab-label").all_inner_texts()
 
     def test_signed_in_at_the_private_door_my_account_is_the_last_tab_and_back_returns_to_the_screen(self):
         page = self.phone(REMOTE)
@@ -121,6 +121,35 @@ class ThePhonesBarInABrowser(unittest.TestCase):
         lit.wait_for(timeout=SETTLED_MS)
         self.assertEqual("collections", lit.get_attribute("data-tab"), "one Back: the screen it was tapped on, lit")
         self.assertTrue(account.is_visible(), "the tab again, the person still signed in")
+
+    def test_the_account_tab_shows_the_persons_initial_in_a_circle(self):
+        for scheme in ("dark", "light"):
+            with self.subTest(scheme=scheme):
+                context = self.browser.new_context(viewport=PHONE, is_mobile=True, has_touch=True)
+                self.addCleanup(context.close)
+                page = context.new_page()
+                page.route("**/*", self.answer)
+                page.goto(REMOTE + "/library/mobile.html")
+                # The phone page does not load theme-early.js and wears the dark set; the light set is put on <html> by
+                # hand, to see the letter drawn in theme.css's light colours too.
+                if scheme == "light":
+                    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+                page.locator("#tab-account").wait_for(state="visible", timeout=SETTLED_MS)
+                initial = page.locator("#tab-account .tab-initial")
+                self.assertEqual("A", initial.inner_text(), "Ada Warden: the first letter")
+                circle = initial.evaluate("el => { const s = getComputedStyle(el); const r = el.getBoundingClientRect();"
+                                          " return [r.width, r.height, s.borderTopLeftRadius, s.color]; }")
+                other = page.locator('#tabs [data-tab="recent"] .tab-icon').evaluate(
+                    "el => { const r = getComputedStyle(el, '::after'); return [r.width, r.height]; }")
+                self.assertEqual(other, ["%spx" % circle[0], "%spx" % circle[1]], "the size of the other icons")
+                self.assertNotEqual("0px", circle[2], "a circle")
+                self.assertEqual("none", page.locator("#tab-account .tab-icon").evaluate(
+                    "el => getComputedStyle(el, '::after').display"), "no mask icon behind the letter")
+                cut = page.evaluate("[...document.querySelectorAll('#tabs .tab-label')]"
+                                    ".filter(label => label.offsetParent && label.scrollWidth > label.clientWidth)"
+                                    ".map(label => label.textContent)")
+                self.assertEqual([], cut, "a tab's word cut off at 390 px")
+                self.saved(page, "phone-bar-account-initial-%s.png" % scheme)
 
     def test_at_a_desktops_width_the_phone_page_has_the_tab_too(self):
         page = self.phone(REMOTE, DESKTOP)

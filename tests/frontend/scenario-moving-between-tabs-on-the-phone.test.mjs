@@ -214,7 +214,7 @@ describe("moving between the tabs of the phone page", () => {
     const ctx = await phone(t, PHONE_PAGE, { me: { success: true, this_pc: false, role: "viewer", can: ["view"], display_name: "Tern Holloway" } });
     const account = el(ctx, "tab-account");
     assert.ok(!account.classList.contains("hidden"));
-    assert.deepEqual([...ctx.document.querySelectorAll("#tabs .tab")].map((b) => b.textContent),
+    assert.deepEqual([...ctx.document.querySelectorAll("#tabs .tab .tab-label")].map((b) => b.textContent),
       ["Today", "Recent", "Library", "Collections", "Account"]);
     await press(ctx, tab(ctx, "collections"));
     const steps = ctx.window.history.length;
