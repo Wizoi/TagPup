@@ -654,7 +654,10 @@ SCENARIOS = {
             "passkey of theirs confirms once, a sign-in's ceremony never confirms nor a confirm's signs in; five wrong "
             "passwords end that session and lock the login; a capped session is never offered the box; a confirm "
             "moves no 90-day end and counts for no other session; the Google-only person is offered no way; an "
-            "accounts file of version 5 is brought to 6 as the remote door starts."),
+            "accounts file of version 5 is brought to 6 as the remote door starts. On the page, the box 'Confirm it's "
+            "you' opens in place (Add a passkey, Add a phone, the Users page's email): a wrong password is said in it "
+            "and it stays, the one that ends the session goes to sign in, Google alone is offered Sign out, a plain "
+            "refusal opens none, two presses give one box, a refused prompt after it says to press again."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -890,7 +893,8 @@ _SCENARIO_FILES = {
     "I59": "test_the_admin_s_accounts_in_a_browser",
     "I60": ("test_the_admin_adds_a_phone_for_the_public_address "
             "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser"),
-    "I61": "test_a_way_in_confirmed_in_place",
+    "I61": ("test_a_way_in_confirmed_in_place scenario-confirming-it-is-you "
+            "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_the_admin_s_accounts_in_a_browser"),
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "

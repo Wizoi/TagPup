@@ -1,7 +1,8 @@
 /**
  * Passkeys in the browser (docs/plans/passkeys-and-google-sign-in.md): the server's options (py_webauthn's JSON, its
  * binary fields base64url) turned into what navigator.credentials wants, and the authenticator's answer turned back into
- * JSON for the server, which checks it (tagpup/services/passkeys.py). The sign-in, welcome and passkeys pages use it.
+ * JSON for the server, which checks it (tagpup/services/passkeys.py). The sign-in, welcome, passkeys and phone link
+ * pages use it.
  *
  * A ceremony's options are asked for as the tap begins (`readyCeremony`, on a pointer down or the button's focus), so the
  * tap reaches Face ID at once: Safari lets only a tap start a passkey, and a request answered between the two may spend

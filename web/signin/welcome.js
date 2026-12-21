@@ -5,7 +5,7 @@
  * has no password; or, when the server offers it, Continue with Google with the invite's token, which binds that Google
  * account to the person (a form posted to /api/signin/oidc/<provider>/start, the token in its body).
  */
-import { deviceName, makePasskey, passkeysWork, readyCeremony } from './passkey.js';
+import { deviceName, makePasskey, passkeysWork, readyCeremony } from '../common/passkey.js';
 import { ask, send, showProviders, wirePasskeyButton } from './signin.js';
 
 const token = () => location.hash.replace(/^#/, '');

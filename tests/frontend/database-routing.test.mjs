@@ -84,7 +84,7 @@ for (const [app, page] of [["tagpup", ""], ["faces", ""], ["workbench", "workben
         if (module.url.endsWith("/common/api.js")) continue;
         module.body.split(/\r?\n/).forEach((line, i) => {
           if (line.trimStart().startsWith("//") || line.trimStart().startsWith("*")) return;
-          if (/(?<!\bapi\.)\bfetch\(/.test(line) || /\.src\s*=\s*[`'"]\/?api\//.test(line)) {
+          if (/(?<!\bapi\.(?:site\.)?)\bfetch\(/.test(line) || /\.src\s*=\s*[`'"]\/?api\//.test(line)) {
             offenders.push(`${module.url}:${i + 1}: ${line.trim()}`);
           }
         });

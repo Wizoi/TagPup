@@ -1,13 +1,13 @@
 /**
  * The remote door's sign-in page (tagpup/web/auth.py): a login, a password and "keep me signed in", sent to
- * POST /api/signin, or "Sign in with a passkey" (passkey.js: POST /api/signin/passkey/options, then the passkey's
+ * POST /api/signin, or "Sign in with a passkey" (web/common/passkey.js: POST /api/signin/passkey/options, then the passkey's
  * answer to /api/signin/passkey), or "Continue with Google" when the server says a provider is set (GET
  * /api/signin/providers; the button goes to /api/signin/oidc/<provider>/start, and the server sends the browser back
  * here with `said`, a code whose sentence it gives: one who asked to join is told to wait); signed in, the page goes back to where it was sent from (`next`,
  * an address of this site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
  */
 import { api } from '../common/api.js';
-import { NOT_USED, passkeysWork, readyCeremony, usePasskey } from './passkey.js';
+import { NOT_USED, passkeysWork, readyCeremony, usePasskey } from '../common/passkey.js';
 
 /**
  * Where to go once signed in: `next` when it is a path of this site, else the site's root. Judged as the browser will
@@ -59,12 +59,13 @@ export async function send(route, body, said) {
 }
 
 /**
- * A passkey's button: its ceremony asked for ahead (`ready`, passkey.js readyCeremony) as the page loads and again after
+ * A passkey's button: its ceremony asked for ahead (`ready`, web/common/passkey.js readyCeremony) as the page loads and again after
  * each attempt, so one is in hand before the tap: iOS Safari focuses no tapped button and its pointer down comes only
  * moments before the click, and a fetch still in flight at the click may spend the tap Safari allows a passkey. A
  * pointer down or focus asks again only when what is held is stale. Each ceremony is a row the server writes and counts
  * against the address (BEGUN_LIMIT), so a page asks at most once a load and once a tap. On the tap itself, which alone may start a passkey in Safari, that ceremony is handed to `use`,
- * which answers the passkey's JSON or null (said as `notUsed`, NOT_USED unless the page has words of its own), and that
+ * which answers the passkey's JSON or null (said as `notUsed`, NOT_USED unless the page has words of its own, or a
+ * function of the press that gives them: the passkeys page's after a confirm), and that
  * answer sent by `finish(ceremony, credential)`; the button is off while it runs, so a second tap starts nothing and
  * asks for nothing.
  */
@@ -88,7 +89,7 @@ export function wirePasskeyButton(button, ready, use, finish, said, notUsed = NO
             }
             const credential = await use(reply.options);
             if (!credential) {
-                said.textContent = notUsed;
+                said.textContent = typeof notUsed === 'function' ? notUsed() : notUsed;
                 return;
             }
             await finish(reply.ceremony, credential);

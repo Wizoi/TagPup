@@ -8,22 +8,27 @@ the page is given the focus back (the list read again, the dialog drawn again) k
 away. A second admin, signed
 in at the private door, opens the same gathering: each of its sources on the owner's connections is a card of its own
 with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
-page), and their own gear lists none of the owner's accounts.
+page), and their own gear lists none of the owner's accounts. An hour after signing in, the second admin sets the owner's
+email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61).
 
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, Google and Microsoft faked at
 tagpup.services.https_json. Chromium (Playwright) loads each door's page, every request answered by the app through
 Flask's test client of that door: no port, no thread. A home of its own; fictional names. With TAGPUP_SCREENSHOTS naming
 a folder, each width's Select step, its dialog and the second admin's cards are saved there.
 """
+import datetime
 import os
 import sys
+from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_a_connection_is_its_admins_own import ADDRESS, NAME, REMOTE, TwoAdmins  # noqa: E402
+from test_a_connection_is_its_admins_own import ADDRESS, NAME, PASSWORD, REMOTE, TwoAdmins  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
 from test_a_gathering_s_cards_in_a_browser import inside  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
+
+from tagpup.services import accounts  # noqa: E402
 
 
 def tearDownModule():
@@ -150,6 +155,35 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         page.locator(".accounts-dialog .connected-service").first.wait_for(timeout=SETTLED_MS)
         self.assertEqual(0, page.locator(".accounts-dialog .connected-account").count(), "none of the owner's accounts")
         self.assertIn("The accounts Tamsin Holloway connected", page.locator(".accounts-dialog").inner_text())
+
+    def test_an_hour_after_signing_in_an_email_is_set_on_the_users_page_after_confirming_its_you(self):
+        real = accounts._now
+        self.enterContext(mock.patch.object(accounts, "_now", lambda: real() + datetime.timedelta(hours=1)))
+        context = self.browser.new_context(viewport=DESKTOP)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
+        page.route("**/*", self.answer)
+        page.goto(REMOTE + "/harbour/workbench/#users")
+        line = page.locator('li[data-person="%d"] .users-person-head' % self.admin)
+        line.wait_for(timeout=SETTLED_MS)
+        line.click()
+        page.locator('li[data-person="%d"] .users-actions button' % self.admin, has_text="Email").click()
+        asked = page.locator(".page-question")
+        asked.locator(".page-question-field").fill("ada.warden@example.org")
+        asked.locator(".btn-primary").click()
+        box = page.locator(".confirm-box")
+        box.wait_for(state="visible", timeout=SETTLED_MS)
+        self.assertIn("an email is set only in the 10 minutes", box.inner_text(), "the server's sentence says why")
+        page.wait_for_timeout(250)   # the dialog's own scale-in
+        self.shot(page, "desktop-users-confirm")
+        box.locator(".confirm-box-password").fill(PASSWORD)
+        box.locator('[data-choice="password"]').click()
+        page.locator(".users-status", has_text="Ada Warden's email is set.").wait_for(timeout=SETTLED_MS)
+        self.assertEqual(0, page.locator(".confirm-box").count())
+        self.assertEqual("ada.warden@example.org", next(p["email"] for p in accounts.people(self.accounts) if p["id"] == self.admin))
 
     def test_on_the_desktop_the_gear_opens_the_owners_accounts_whole_on_screen(self):
         self.the_owner_opens_their_accounts(DESKTOP, False, "desktop")

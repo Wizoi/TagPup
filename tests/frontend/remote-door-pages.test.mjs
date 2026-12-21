@@ -14,7 +14,7 @@ globalThis.fetch = async (url, options) => {
 
 const { api } = await import('../../web/common/api.js');
 const { nextAddress, send, wireReveal, wirePasskeyButton } = await import('../../web/signin/signin.js');
-const { readyCeremony } = await import('../../web/signin/passkey.js');
+const { readyCeremony } = await import('../../web/common/passkey.js');
 
 test('a person checks the password they typed with Show, then hides it again', () => {
     const field = { type: 'password', focus() {} };
