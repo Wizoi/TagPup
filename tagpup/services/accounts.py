@@ -113,8 +113,13 @@ ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private a
 #: (Continue with Google), and a session left open on a shared device must not hand one out.
 SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again first: an email is set only in the 10 "
                            "minutes after a sign-in.")
-#: Why a person's last passkey is not removed when they have no password.
+#: Why a person's last way in is not removed (store.signs_in_without): a passkey of the private address, when they
+#: have no password and no other; a phone's passkey for the public door signs in capped, so it is none.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
+#: Why the admin signed in at the public door removes no passkey of the private address: a session there is a
+#: contributor's, and a phone lost while signed in must not take the admin's ways in at the desk away.
+REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("A passkey of the private address is removed there, not here: here a session "
+                                         "is a contributor's.")
 
 INVITE_LIFETIME = datetime.timedelta(days=7)
 #: How long the admin's link to add a phone works (make_phone_link).
@@ -1457,17 +1462,22 @@ def passkeys_of(path, person_id):
     return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
-def remove_passkey(path, person_id, passkey_id, address=None):
-    """One of the person's own passkeys removed; refused (LAST_WAY_IN) for the last of a person with no password.
-    Changed: 0 when it is not theirs, or gone."""
+def remove_passkey(path, person, passkey_id, address=None):
+    """One of the signed-in `person`'s own passkeys removed. Refused (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of
+    the private address (door NULL) when the session is capped, and (LAST_WAY_IN) when without it they would have no
+    way in (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
+    person_id = person.id
+
     def change(conn, now):
-        mine = {row[0]: row[1] for row in store.passkeys_of(conn, person_id)}
+        mine = {row[0]: row for row in store.passkeys_of(conn, person_id)}
         if passkey_id not in mine:
             return 0
-        if len(mine) == 1 and not store.person(conn, person_id=person_id)["password_hash"]:
+        if person.capped and mine[passkey_id][5] is None:
+            return REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS
+        if not store.signs_in_without(conn, person_id, passkey_id):
             return LAST_WAY_IN
         removed = store.remove_passkeys(conn, person_id, passkey_id)
-        _event(conn, now, person_id, "passkey removed", address, mine[passkey_id])
+        _event(conn, now, person_id, "passkey removed", address, mine[passkey_id][1])
         return removed
     return _change(path, person_id, change, person_id, address)
 

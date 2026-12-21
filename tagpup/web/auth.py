@@ -818,12 +818,13 @@ def add_passkey():
 @routes.post("/api/passkeys/remove")
 @_accounts_route
 def remove_passkey():
-    """{"id"}: one of the signed-in person's own passkeys removed. {"changed": 0 or 1}."""
+    """{"id"}: one of the signed-in person's own passkeys removed. {"changed": 0 or 1}; refused as
+    accounts.remove_passkey says."""
     body = _body()
     asked = body.get("id")
     if not isinstance(asked, int) or isinstance(asked, bool):
         return responses.error(400, "Name a passkey by its id.")
-    result = accounts.remove_passkey(accounts_file(), person().id, asked, address=client_address(request.environ))
+    result = accounts.remove_passkey(accounts_file(), person(), asked, address=client_address(request.environ))
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed})

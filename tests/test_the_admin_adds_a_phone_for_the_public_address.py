@@ -6,9 +6,11 @@ lands on the photos a contributor; days later the phone signs in there with it, 
 admin's changes: their password, other passkeys and session at the desk stay. What must not work: the link taken at the
 private address (either name), a second link's first, a second tab's answer, an expired link (also mid-ceremony), a
 link whose admin was lowered, disabled, invited again or signed out everywhere, a link made by a capped admin or by a
-contributor or with no public name, the link's token as an invite; a public door's passkey counts for no admin who can
-sign in (LAST_ADMIN), and presented where the private door would take its name it still opens a capped session. An
-accounts file of version 4 is brought to version 5 as the remote door starts, its invites still invites.
+contributor or with no public name, the link's token as an invite; a public door's passkey is no way in: not for an
+admin who can sign in (LAST_ADMIN), not for the admin's last passkey of the private address (LAST_WAY_IN), and
+presented where the private door would take its name it still opens a capped session; the phone, capped, removes no
+passkey of the private address. An accounts file of version 4 is brought to version 5 as the remote door starts, its
+invites still invites.
 
 The phone is tests/test_signing_in_with_a_passkey.py's software authenticator; the private door (8091) and the public
 door (8092) are two apps of one home, as the server runs them, through Flask's test client. Fictional names only.
@@ -295,8 +297,10 @@ class NoInvite(PhoneLink):
         self.assertEqual(200, self.take(token)[0], "the link works still")
 
 
-class LastAdmin(PhoneLink):
-    def test_an_admin_with_only_a_public_door_passkey_is_no_admin_who_signs_in(self):
+class NoWayIn(PhoneLink):
+    def bram_with_a_phone(self):
+        """An admin with no password, a passkey of the private address and the phone's: (id, desk, phone's browser,
+        private passkey id, phone's passkey id)."""
         bram = accounts.add_person(self.accounts, "bram", "Bram Fenwick", is_admin=True).details["person_id"]
         invite = accounts.invite(self.accounts, bram).details["token"]
         desk, laptop = self.private.test_client(), Phone()
@@ -304,9 +308,45 @@ class LastAdmin(PhoneLink):
         self.assertEqual(200, self.post(desk, "/api/welcome/passkey", {
             "token": invite, "ceremony": began["ceremony"], "credential": laptop.create(began["options"])})[0])
         _link, token = self.link(desk)
-        self.assertEqual(200, self.take(token)[0])
-        private = [key["id"] for key in accounts.passkeys_of(self.accounts, bram) if key["door"] is None]
-        self.assertEqual(200, self.post(desk, "/api/passkeys/remove", {"id": private[0]})[0])
+        status, _said, phone = self.take(token)
+        self.assertEqual(200, status)
+        keys = {key["door"]: key["id"] for key in accounts.passkeys_of(self.accounts, bram)}
+        return bram, desk, phone, keys[None], keys[accounts.PUBLIC_DOOR]
+
+    def test_an_admin_with_no_password_keeps_their_last_private_passkey_and_may_drop_the_phones(self):
+        bram, desk, _phone, private, public = self.bram_with_a_phone()
+        before = self.rows()
+        self.refused(accounts.LAST_WAY_IN, self.post(desk, "/api/passkeys/remove", {"id": private}))
+        self.assertEqual(before, self.rows(), "the passkey at the desk stays")
+        self.assertEqual((200, 1), (lambda s, r: (s, r["changed"]))(*self.post(desk, "/api/passkeys/remove",
+                                                                                 {"id": public})))
+        self.assertEqual([private], [key["id"] for key in accounts.passkeys_of(self.accounts, bram)])
+
+    def test_the_phone_removes_no_passkey_of_the_private_address(self):
+        bram, _desk, phone, private, public = self.bram_with_a_phone()
+        before = self.rows()
+        self.refused(accounts.REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS,
+                     self.post(phone, "/api/passkeys/remove", {"id": private}, POND))
+        self.assertEqual(before, self.rows())
+        self.assertEqual(1, self.post(phone, "/api/passkeys/remove", {"id": public}, POND)[1]["changed"],
+                         "its own passkey, the phone may drop")
+        self.assertEqual([private], [key["id"] for key in accounts.passkeys_of(self.accounts, bram)])
+        # The owner's case: a password too, and still the phone takes no passkey of the desk's away.
+        desk = self.desk
+        _s, began = self.post(desk, "/api/passkeys/options")
+        self.assertEqual(200, self.post(desk, "/api/passkeys/add", {"ceremony": began["ceremony"],
+                                                                    "credential": Phone().create(began["options"])})[0])
+        _link, token = self.link()
+        _s, _said, warden_phone = self.take(token)
+        mine = [key["id"] for key in accounts.passkeys_of(self.accounts, self.admin) if key["door"] is None]
+        self.refused(accounts.REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS,
+                     self.post(warden_phone, "/api/passkeys/remove", {"id": mine[0]}, POND))
+        self.assertEqual(2, len(accounts.passkeys_of(self.accounts, self.admin)))
+
+    def test_an_admin_with_only_a_public_door_passkey_is_no_admin_who_signs_in(self):
+        bram, _desk, _phone, private, _public = self.bram_with_a_phone()
+        self.assertEqual(1, store.read(self.accounts, lambda cur: store.admins_who_sign_in(cur, self.admin)), "bram")
+        store.write(self.accounts, lambda conn: store.remove_passkeys(conn, bram, private))   # as an older build left it
         self.assertEqual(accounts.LAST_ADMIN, accounts.set_admin(self.accounts, self.admin, False).refused)
 
 

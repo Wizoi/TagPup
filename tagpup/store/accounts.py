@@ -403,13 +403,23 @@ def every_grant(conn):
     return conn.execute("SELECT person_id, library, role FROM grants").fetchall()
 
 
+#: A way in, of the row of `people`: a password, or a passkey of the private address (door NULL) but the one passkey id
+#: bound to its `?` (None: none left out). A public door's passkey signs in capped, a contributor, so it is no way in
+#: (owner, 2026-12-20, add-a-phone-passkey.md). The one rule admins_who_sign_in and signs_in_without ask.
+_A_WAY_IN = ("(password_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys k WHERE k.person_id = people.id "
+             "AND k.door IS NULL AND k.id IS NOT ?))")
+
+
 def admins_who_sign_in(conn, but):
-    """How many admins but person `but` are not disabled and have a password or a passkey of the private address (door
-    NULL): who could sign in as admin. A public door's passkey signs in capped, a contributor, so it is no admin's."""
-    return conn.execute("SELECT COUNT(*) FROM people WHERE is_admin = 1 AND disabled_at IS NULL "
-                        "AND (password_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys k WHERE k.person_id = people.id "
-                        "AND k.door IS NULL)) "
-                        "AND id != ?", (but,)).fetchone()[0]
+    """How many admins but person `but` are not disabled and have a way in (_A_WAY_IN): who could sign in as admin."""
+    return conn.execute("SELECT COUNT(*) FROM people WHERE is_admin = 1 AND disabled_at IS NULL AND " + _A_WAY_IN +
+                        " AND id != ?", (None, but)).fetchone()[0]
+
+
+def signs_in_without(conn, person_id, passkey_id):
+    """Whether the person keeps a way in (_A_WAY_IN) once their passkey `passkey_id` is gone."""
+    return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM people WHERE id = ? AND " + _A_WAY_IN + ")",
+                             (person_id, passkey_id)).fetchone()[0])
 
 
 def grants_of(conn, person_id):
