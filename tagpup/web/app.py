@@ -249,12 +249,16 @@ def _page_routes(app):
     for folder, suffix in libraries.COMMON_FILES:
         app.add_url_rule("/%s/%s/<name>.%s" % (COMMON, folder, suffix), "common_%s_%s" % (folder, suffix), common_file,
                          defaults={"folder": folder, "suffix": suffix})
-    if app.config["DOOR"] == security.REMOTE_DOOR:
-        signin = os.path.join(os.path.dirname(page), SIGNIN)
-        for rule, name in SIGNIN_PAGES.items():
+    # The help and its style answer at every door, the same text for everyone: a clip that will not play links to it
+    # from both pages (docs/plans/video-help.md). The other sign-in pages, and their code, are the remote door's alone.
+    remote = app.config["DOOR"] == security.REMOTE_DOOR
+    signin = os.path.join(os.path.dirname(page), SIGNIN)
+    for rule, name in SIGNIN_PAGES.items():
+        if remote or rule == "/help":
             app.add_url_rule(rule, "signin_" + name.split(".")[0], lambda name=name: send(signin, name, PAGE_FILES["index.html"]))
+    if remote:
         app.add_url_rule("/%s/<name>.js" % SIGNIN, "signin_script", lambda name: module(signin, name))
-        app.add_url_rule("/%s/<name>.css" % SIGNIN, "signin_style", lambda name: stylesheet(signin, name))
+    app.add_url_rule("/%s/<name>.css" % SIGNIN, "signin_style", lambda name: stylesheet(signin, name))
 
 
 def _start_clock():

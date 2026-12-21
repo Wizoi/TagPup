@@ -44,6 +44,11 @@ PASSWORD = "a long meadow walk"
 SIGNED = {"X-TagPup": "1"}
 
 
+def at_the_door(name):
+    """The path a door page's relative `name` asks for: a page at the door's root (`/help`) names `./` for the root."""
+    return "/" + (name[2:] if name.startswith("./") else name)
+
+
 class RemoteDoor(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)
@@ -606,9 +611,36 @@ class ThePublicDoor(RemoteDoor):
             self.assertIn("common/icons/welcome-pup.svg", named, page)
             for name in named:
                 with self.subTest(page=page, name=name):
-                    path = "/" + name
+                    path = at_the_door(name)
                     self.assertFalse(path.startswith(("/api/", "/library/")), "a door page loads a library's file")
                     self.assertEqual(200, self.get(client, path).status_code)
+
+    def test_the_help_answers_at_every_door_signed_out_and_in_and_each_file_it_names_answers_there(self):
+        """A clip that will not play links to /help#video-will-not-play from both pages, at whichever door they were
+        opened (docs/plans/video-help.md): this PC's (8090), the private (8091) and the public (8092), the same text
+        signed out and in, never kept by the browser (an update while its tab is open), and every link and style on it
+        answering at that door. `./` is the door's own page: the library at this PC's door, sign in at a remote door."""
+        local = self.app(security.LOCAL_DOOR)
+        doors = (("this PC's, signed out", local.test_client(), "http://localhost"),
+                 ("the private, signed out", self.app().test_client(), REMOTE),
+                 ("the private, signed in", self.signed_in("wren")[0], REMOTE),
+                 ("the public, signed out", self.public().test_client(), REMOTE),
+                 ("the public, signed in", self.signed_in("wren", app=self.public())[0], REMOTE))
+        for door, client, base in doors:
+            with self.subTest(door=door):
+                reply = client.get("/help", base_url=base)
+                self.assertEqual(200, reply.status_code)
+                self.assertIn("no-store", reply.headers["Cache-Control"])
+                html = reply.get_data(as_text=True)
+                self.assertIn('id="video-will-not-play"', html)
+                self.assertIn("Use graphics acceleration when available", html)
+                named = re.findall(r'(?:href|src)="([^"#:]+)"', html)
+                self.assertIn("signin/signin.css", named)
+                self.assertIn("./", named)
+                for name in named:
+                    with self.subTest(door=door, name=name):
+                        self.assertEqual(200, client.get(at_the_door(name), base_url=base, follow_redirects=True).status_code)
+        self.assertEqual(404, local.test_client().get("/about").status_code, "about, privacy and terms stay at the remote doors")
 
     def test_a_stranger_reads_what_the_site_is_and_keeps_without_signing_in(self):
         """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""
