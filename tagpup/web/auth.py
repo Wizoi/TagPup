@@ -166,6 +166,8 @@ NEEDS = {
     # and their other devices signed out; always the session's own, never a person the body names.
     **_each(VIEW, "/account /api/account"),
     **_each(VIEW, "/api/account/details /api/account/password /api/account/sign-out-elsewhere", "POST"),
+    # The session confirmed in place, by password or a passkey's ceremony (accounts.confirm_by_password, _by_passkey).
+    **_each(VIEW, "/api/account/confirm /api/account/confirm/passkey/options /api/account/confirm/passkey", "POST"),
     # The admin's one-time link to add a phone's passkey at the public door (docs/plans/add-a-phone-passkey.md): an
     # admin's, so never a session capped at the public door.
     **_each(ADMIN, "/api/account/phone-link", "POST"),
@@ -294,7 +296,9 @@ LOOKS = frozenset({"/api/library/folder-children"})
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
-                                                "/api/account/phone-link",
+                                                "/api/account/phone-link", "/api/account/confirm",
+                                                "/api/account/confirm/passkey/options",
+                                                "/api/account/confirm/passkey",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
                                                 "/api/shares/address", "/api/shares/revoke", "/api/connected",
