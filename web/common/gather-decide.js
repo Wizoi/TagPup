@@ -1,6 +1,6 @@
 /**
  * Approve, reject and back to pending of a gathering's candidates -- TagPup's grid of a gathering (gathering-decide.js;
- * docs/plans/gather-redesign.md, V2), its head and compare overlay, and the phone's review -- and Keep this one of a near-match
+ * docs/plans/gather-redesign.md, V2), its head and compare overlay -- and Keep this one of a near-match
  * stack, over POST /api/gather/decide (docs/SPEC_TAGPUP_GUI.md; tagpup.store.gather.set_status, the one writer of a candidate's status).
  *
  * Every press is a decision, sent one at a time in the order pressed, so rapid clicks on one card end as the last
@@ -16,7 +16,7 @@
  * still to go, and what the server said stays shown: a decision's sentence of success, of a press made before it was
  * shown, is not said over it (gather.js sayGather).
  *
- * Each page keeps its own decisions, `g` (TagPup's state.gatherDecide, the phone's review): `id` the gathering
+ * Each page keeps its own decisions, `g` (TagPup's state.gatherDecide): `id` the gathering
  * shown, `acts`, `decisions`, `sending`, `wanted`, `unmoved` and `waiting`; what it shows of a candidate is its hook
  * `shown(id)`: { status, name }, or undefined for one not shown.
  */
@@ -27,7 +27,7 @@ export const READ_MOST = 1000;
 
 /**
  * Each source of a gathering's candidates, the one table of them: its `name` as the owner reads it -- a candidate's card in
- * TagPup's grid and its details (decision-mark.js), its compare overlay (gather-compare.js) and on the phone (mobile-review.js)
+ * TagPup's grid and its details (decision-mark.js), its compare overlay (gather-compare.js)
  * -- and its `logo`, the one its Select step's card and its candidates' cards show (decision-mark.js sourceLogo): its
  * service's image under common/icons/; the drop link, no service's, has none (sourceLogo draws the sprite's link icon).
  */

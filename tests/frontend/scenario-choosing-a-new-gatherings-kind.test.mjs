@@ -208,7 +208,7 @@ describe("choosing a new gathering's kind", () => {
     assert.equal(head.querySelectorAll(".gather-kind").length, 1, "one icon, however often the head is drawn");
   });
 
-  test("no page decides a gathering's kind itself: common/gather-kinds.js does, the phone's review and the TagPup page alike", () => {
+  test("no page decides a gathering's kind itself: common/gather-kinds.js does, on every page", () => {
     const web = path.join(HERE, "..", "..", "web");
     const own = [];
     for (const dir of ["tagpup", "faces"]) {
@@ -218,7 +218,7 @@ describe("choosing a new gathering's kind", () => {
       }
     }
     assert.deepEqual(own.filter((file) => file !== "tagpup/gathering-name.js"), [], "a page asks kindOf / isBackfill / kindName");
-    for (const name of ["gathering-head.js", "mobile-review.js", "gathering-save.js", "gathering-sources.js"]) {
+    for (const name of ["gathering-head.js", "gathering-save.js", "gathering-sources.js"]) {
       assert.match(fs.readFileSync(path.join(web, "tagpup", name), "utf8"), /gather-kinds\.js/, `${name} asks the one module`);
     }
   });

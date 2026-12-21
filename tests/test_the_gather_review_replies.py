@@ -1,5 +1,7 @@
-"""The replies the phone's review queue answers from (tests/frontend/fixtures/gather_review_replies.json; Views, V54;
-docs/plans/event-gathering.md, F7), made here by the real routes over a gathering fetched through a Picker session: the
+"""The gather routes' replies the pages' scenarios answer from (tests/frontend/fixtures/gather_review_replies.json;
+Views, V64: its `listed`, the Name step's gatherings, read by scenario-gathering-from-a-folder-and-the-rail and
+scenario-choosing-a-new-gatherings-kind; the phone's review queue that read the rest was removed, owner 2026-12-20),
+made here by the real routes over a gathering fetched through a Picker session: the
 gatherings listed, one read, the pending queue (two in the window, one out of it), an approve, its undo, a reject
 (put back to pending and rejected again: its held file kept), an action refused on a candidate already imported, that candidate read again by its stack, and
 an empty queue; then a video taken in, as its candidate reads, and its picture while it is being made (202). Held to the file by tests/page_fixtures.py; the times and the folder's path are the only parts made
@@ -28,7 +30,7 @@ TIMES = ("created_at", "updated_at", "last_used_at")
 AT = "2026-12-15T09:30:00Z"
 
 
-class ThePhoneReviewReplies(AGathering):
+class TheGatherReviewReplies(AGathering):
 
     def steady(self, reply):
         """`reply` with its times one instant and the event folder's path one made-up path."""
@@ -40,7 +42,7 @@ class ThePhoneReviewReplies(AGathering):
             return "D:\\Pictures" + reply[len(self.vl.pictures):]
         return reply
 
-    def test_the_replies_the_phone_answers_from(self):
+    def test_the_replies_the_pages_answer_from(self):
         account = self.connect("google", "g-1", "wren@example.org")
         for n, taken in enumerate(("2026-11-22T10:00:00.000Z", "2026-11-22T11:00:00.000Z", "2026-11-24T09:00:00.000Z")):
             self.services.add("picker", "pick-%d" % n, "IMG_%04d.jpg" % n,
@@ -79,7 +81,7 @@ class ThePhoneReviewReplies(AGathering):
         with mock.patch.object(gatherings.held_clips, "ask", lambda *_args: making):
             replies["making"] = self.picture(clip, "full", 202).get_json()
         text = json.dumps(self.steady(replies), indent=1, sort_keys=True) + "\n"
-        page_fixtures.hold_to(self, REPLIES, text, "tests.test_the_phone_review_replies", "the phone's review queue")
+        page_fixtures.hold_to(self, REPLIES, text, "tests.test_the_gather_review_replies", "the gather routes' replies")
 
 
 if __name__ == "__main__":

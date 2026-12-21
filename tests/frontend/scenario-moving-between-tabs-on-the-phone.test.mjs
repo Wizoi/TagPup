@@ -3,8 +3,8 @@
  * between its screens by the bar of tabs at the foot of the screen (web/tagpup/mobile-tabs.js): Albums first
  * (mobile-albums.js, docs/plans/albums.md cut 4, the owner 2026-12-13; what it shows is scenario-looking-at-albums-on-the-phone's), Today (mobile-today.js,
  * docs/plans/on-this-day.md cut 6), Recent beside it (mobile-recent.js, docs/plans/recent-redesign.md cut B; what it shows is
- * scenario-recent-on-the-phone's), Library (Browse) and Collections, and an admin's Review (mobile-review.js; what it shows is
- * scenario-reviewing-a-gathering-on-the-phone's). The Grid has no tab of its own (the owner, 2026-12-12):
+ * scenario-recent-on-the-phone's), Library (Browse) and Collections; no Review (a gathering is reviewed on the desktop,
+ * the owner 2026-12-20). The Grid has no tab of its own (the owner, 2026-12-12):
  * Library's All photos opens it on the whole library, newest first, and Library is lit over it; its Filter is the chip
  * above the grid (web/tagpup/mobile-filter.js). The list of libraries is the top bar's library pill's
  * (docs/plans/workbench-first-slice.md, S6), a step among the tabs' steps, no tab lit on it.
@@ -75,15 +75,15 @@ async function phone(t, url = PHONE_PAGE) {
 afterEach(() => closeAllApps());
 
 describe("moving between the tabs of the phone page", () => {
-  test("a page on a library opens on Today: the bar of four and an admin's Review, Today first and lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
+  test("a page on a library opens on Today: the bar of four, no Review, Today first and lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
     const ctx = await phone(t);
     const sheetOpen = () => !el(ctx, "filter-sheet").classList.contains("hidden");
 
     assert.deepEqual(shown(ctx), ["today"]);
     assert.ok(barShown(ctx));
     assert.deepEqual([...ctx.document.querySelectorAll("#tabs [data-tab]")].map((b) => b.textContent),
-      ["Today", "Recent", "Library", "Collections", "Review"]);
-    assert.equal(tab(ctx, "review").dataset.needs, "admin", "Review is shown to an admin alone (web/common/me.js)");
+      ["Today", "Recent", "Library", "Collections"]);
+    assert.equal(tab(ctx, "review"), null, "a gathering is reviewed on the desktop");
     assert.equal(ctx.document.querySelector("#tabs a"), null, "Account is the picture at the top of Today, not a tab");
     assert.deepEqual(lit(ctx), ["today"]);
     assert.equal(tab(ctx, "library"), null, "the list of libraries is the top bar's pill, not a tab");
