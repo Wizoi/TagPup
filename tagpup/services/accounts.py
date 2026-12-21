@@ -70,6 +70,14 @@ ROLES = (VIEWER, CONTRIBUTOR)
 FAILED = "That login and password did not sign you in. Check them, or wait a while and try again."
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
+#: What the admin's link to add a phone answers once it cannot be used: used, expired, replaced by a newer one, or ended
+#: with the admin's ways in (`_ways_in_ended`).
+PHONE_LINK_GONE = "This link no longer works: make a new one on My account at the private address."
+#: Why a phone link is not taken anywhere but the public door, for the public name: a passkey it made elsewhere would
+#: be for the private address's name, uncapped.
+PHONE_LINK_AT_THE_PUBLIC_ADDRESS = "This link adds a passkey at the public address only: open it on the phone, as given."
+#: Why anyone but an admin makes no phone link: anyone else adds a passkey at the public door directly.
+PHONE_LINK_ADMINS_ONLY = "Only an admin makes a link to add a phone."
 #: Why the last admin who can sign in is not disabled.
 #: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
@@ -99,7 +107,8 @@ ADMIN_BY_PASSKEY = "At this address an admin signs in with a passkey."
 #: added by a capped session (a cookie stolen on the internet) would be the admin's, uncapped, wherever its name
 #: also reaches the private door.
 ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private address, not this one: here a "
-                                      "session is a contributor's.")
+                                      "session is a contributor's. For a phone here, use Add a phone for the public "
+                                      "address on My account at the private address.")
 #: Why the admin's session opened more than RECENT_SIGN_IN ago does not set someone's email: an email is a way in
 #: (Continue with Google), and a session left open on a shared device must not hand one out.
 SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again first: an email is set only in the 10 "
@@ -108,6 +117,8 @@ SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again f
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
 
 INVITE_LIFETIME = datetime.timedelta(days=7)
+#: How long the admin's link to add a phone works (make_phone_link).
+PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 #: How long a ceremony (a passkey's options until its answer) may take.
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
 #: How recently a session must have been opened to add a passkey (SIGN_IN_AGAIN).
@@ -591,6 +602,13 @@ def _last_admin(conn, person_id, is_admin, disabled_at):
     return bool(is_admin) and not disabled_at and not store.admins_who_sign_in(conn, person_id)
 
 
+def _ways_in_ended(conn, person_id):
+    """Every session of the person ended and their unused phone link (make_phone_link) with them, in the caller's
+    write: what lowering, disabling, a new invite and Sign out everywhere end. How many sessions ended."""
+    store.replace_invites(conn, person_id, None, None, None, store.PHONE_LINK)
+    return store.end_sessions_of(conn, person_id)
+
+
 def set_admin(path, person_id, is_admin, by=None, address=None):
     """The person made an admin, `is_admin` True, or no longer one, False (owner, 2026-12-19), in one write: their
     sessions end in it, so they sign in again as what they now are (an admin's shorter session; at the public door a
@@ -613,7 +631,7 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
         if not is_admin and _last_admin(conn, person_id, row["is_admin"], row["disabled_at"]):
             return LAST_ADMIN
         changed = store.set_admin(conn, person_id, is_admin)
-        ended = store.end_sessions_of(conn, person_id)
+        ended = _ways_in_ended(conn, person_id)
         _event(conn, now, person_id, "made admin" if is_admin else "admin taken away", address,
                "%s, %d sessions ended" % (_by(by), ended))
         return changed
@@ -686,7 +704,7 @@ def disable(path, person_id, by=None, address=None):
             return LAST_ADMIN
         changed = store.disable(conn, person_id, _text(now))
         if changed:
-            store.end_sessions_of(conn, person_id)
+            _ways_in_ended(conn, person_id)
             store.replace_invites(conn, person_id, None, None, None)
             _event(conn, now, person_id, "disabled", address, _by(by))
         return changed
@@ -767,9 +785,9 @@ def invite(path, person_id, by=None, address=None):
             return DISABLED
         holder["admin"] = bool(row["is_admin"])
         holder["expires_at"] = _text(now + INVITE_LIFETIME)
-        store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"])
+        store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"], store.INVITE)
         store.set_password(conn, person_id, None, _text(now))
-        ended = store.end_sessions_of(conn, person_id)
+        ended = _ways_in_ended(conn, person_id)
         removed = store.remove_passkeys(conn, person_id)
         _event(conn, now, person_id, "invited", address,
                "%s, %d sessions ended, %d passkeys removed" % (_by(by), ended, removed))
@@ -781,9 +799,9 @@ def invite(path, person_id, by=None, address=None):
 
 
 def sign_out_everywhere(path, person_id, by=None, address=None):
-    """Every session of the person ended. Changed: how many."""
+    """Every session of the person ended, and their phone link. Changed: how many sessions."""
     def change(conn, now):
-        ended = store.end_sessions_of(conn, person_id)
+        ended = _ways_in_ended(conn, person_id)
         _event(conn, now, person_id, "signed out everywhere", address, "%s, %d sessions" % (_by(by), ended))
         return ended
     return _change(path, person_id, change, by, address)
@@ -1300,12 +1318,7 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     token_hash = _token_hash(token or "")
     now = _now()
 
-    def look(cur):
-        row = store.invite(cur, token_hash)
-        if row is None or row[2] or now >= _instant(row[1]):
-            return None
-        return store.person(cur, person_id=row[0])
-    found = store.read(path, look)
+    found = store.read(path, lambda cur: _invited(cur, token_hash, now, store.INVITE))
     if found is None or found["disabled_at"]:
         result.refuse(INVITE_GONE)
         return result
@@ -1316,7 +1329,7 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     hashed = hash_password(password)
 
     def accept(conn):
-        if not store.use_invite(conn, token_hash, _text(now)):
+        if not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return None
         person = _person(conn, store.person(conn, person_id=found["id"]))
         if person is None:
@@ -1337,6 +1350,8 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
 # --- passkeys ---
 
 ADD_PASSKEY, PASSKEY_SIGN_IN, PASSKEY_WELCOME = "passkey add", "passkey sign-in", "passkey welcome"
+#: A ceremony begun by the admin's phone link at the public door (phone_link_options), carrying the link's hash.
+PASSKEY_PHONE = "passkey phone"
 #: What a passkey is called when its person names it nothing.
 PASSKEY = "Passkey"
 
@@ -1385,14 +1400,22 @@ def signed_in_lately(person):
     return person.signed_in_at is not None and _now() - person.signed_in_at < RECENT_SIGN_IN
 
 
-def passkey_options(path, person, party):
-    """The options for the signed-in `person` to add a passkey (none of theirs made again); refused SIGN_IN_AGAIN when
-    their session was opened more than RECENT_SIGN_IN ago, ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS when it is capped.
-    Details: ceremony, options."""
+def _may_add_passkey(person):
+    """Why the signed-in `person` makes no passkey now, or None: ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS when their session
+    is capped (a cookie stolen on the internet adds no way in), SIGN_IN_AGAIN when it was opened more than
+    RECENT_SIGN_IN ago (a stolen session's passkey would outlive Sign out everywhere). The one rule passkey_options,
+    add_passkey and make_phone_link ask."""
     if person.capped:
-        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    if not signed_in_lately(person):
-        return _refused(SIGN_IN_AGAIN)
+        return ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS
+    return None if signed_in_lately(person) else SIGN_IN_AGAIN
+
+
+def passkey_options(path, person, party):
+    """The options for the signed-in `person` to add a passkey (none of theirs made again); refused as
+    `_may_add_passkey` says. Details: ceremony, options."""
+    why = _may_add_passkey(person)
+    if why:
+        return _refused(why)
     existing = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id))]
     challenge, options = passkeys.options_to_add(party, person.id, person.login, person.display_name, existing,
                                                  _timeout_ms())
@@ -1400,13 +1423,11 @@ def passkey_options(path, person, party):
 
 
 def add_passkey(path, person, ceremony, credential, name, party, address=None):
-    """The passkey that answers the signed-in `person`'s ceremony added, named `name`; refused SIGN_IN_AGAIN as
-    passkey_options, and ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS. Details: passkey_id. Any other failure is
-    PASSKEY_NOT_ADDED."""
-    if person.capped:
-        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    if not signed_in_lately(person):
-        return _refused(SIGN_IN_AGAIN)
+    """The passkey that answers the signed-in `person`'s ceremony added, named `name`; refused as passkey_options.
+    Details: passkey_id. Any other failure is PASSKEY_NOT_ADDED."""
+    why = _may_add_passkey(person)
+    if why:
+        return _refused(why)
     person_id, now = person.id, _now()
     used = _used(path, ceremony, ADD_PASSKEY, now)
     made = passkeys.checked_new(party, used[2], credential) if used and used[0] == person_id else None
@@ -1430,9 +1451,10 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
 
 
 def passkeys_of(path, person_id):
-    """The person's passkeys, oldest first: dicts of id, name, created, last_used (or None)."""
+    """The person's passkeys, oldest first: dicts of id, name, created, last_used (or None), door (None for the
+    private address's, PUBLIC_DOOR for one made by a phone link)."""
     rows = store.read(path, lambda cur: store.passkeys_of(cur, person_id))
-    return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3]} for row in rows]
+    return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
 def remove_passkey(path, person_id, passkey_id, address=None):
@@ -1466,7 +1488,9 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     address. Details: token (given once), person_id. Every failure is FAILED; the events say which it was. At the public
     door (PUBLIC_DOOR), the one way the admin comes in there, an admin's failures are counted under a login key of that
     door's own, so strangers on the internet cannot lock the admin out of the private address; signed in there, the
-    admin is a contributor at every door (Person.capped_here, tagpup.web.auth.Door)."""
+    admin is a contributor at every door (Person.capped_here, tagpup.web.auth.Door). A passkey made by a phone link
+    (its door PUBLIC_DOOR) opens a public door's session wherever it is presented: capped, even where the private door
+    would take its name."""
     credential_id = passkeys.credential_id_of(credential)
 
     def look(cur):
@@ -1500,7 +1524,8 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
         person = _person(conn, store.person(conn, person_id=found["id"]))
         if person is None or not store.used_passkey(conn, row[0], count, _text(now)):
             return None   # disabled, the passkey removed, or a later count used, while it was checked
-        return _open_session(conn, now, person, keep, door, user_agent, address, "passkey")
+        return _open_session(conn, now, person, keep, PUBLIC_DOOR if row[4] == PUBLIC_DOOR else door, user_agent,
+                             address, "passkey")
     token = store.write(path, open_it)
     if token is None or isinstance(token, _Shut):
         return _refused(FAILED if token is None else SAID[token.code])
@@ -1509,9 +1534,10 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     return result
 
 
-def _invited(cur, token_hash, now):
-    """The person row of an invite unused and unexpired at `now`, or None."""
-    row = store.invite(cur, token_hash)
+def _invited(cur, token_hash, now, purpose):
+    """The person row of a link of `purpose` (store.INVITE, store.PHONE_LINK) unused and unexpired at `now`, or None:
+    an invite's ways never take a phone link, nor a phone link's an invite."""
+    row = store.invite(cur, token_hash, purpose)
     if row is None or row[2] or now >= _instant(row[1]):
         return None
     return store.person(cur, person_id=row[0])
@@ -1524,7 +1550,7 @@ def welcome_options(path, token, party, address=None):
     if not _may_begin(path, address):
         return _refused(BUSY)
     token_hash = _token_hash(token or "")
-    found = store.read(path, lambda cur: _invited(cur, token_hash, _now()))
+    found = store.read(path, lambda cur: _invited(cur, token_hash, _now(), store.INVITE))
     if found is None or found["disabled_at"]:
         return _refused(INVITE_GONE)
     challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], [],
@@ -1547,7 +1573,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         if store.passkey(conn, made.credential_id):
             return FAILED
         person = _person(conn, store.person(conn, person_id=used[0]))
-        if person is None or not store.use_invite(conn, token_hash, _text(now)):
+        if person is None or not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)
         store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now))
@@ -1557,6 +1583,96 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
     answer = store.write(path, accept)
     if isinstance(answer, (str, _Shut)):
         return _refused(answer if isinstance(answer, str) else SAID[answer.code])
+    result = Result(attempted=1, changed=1)
+    result.details.update(token=answer["token"], person_id=used[0])
+    return result
+
+
+# --- the admin's phone link: a passkey for the public door, made on the phone (docs/plans/add-a-phone-passkey.md) ---
+
+def make_phone_link(path, person, address=None):
+    """The signed-in admin's one-time link to make a passkey on a phone at the public door, good for PHONE_LINK_LIFETIME
+    and once; a new one ends their unused one, and so does whatever ends their sessions (`_ways_in_ended`). Refused as a
+    passkey added (`_may_add_passkey`: capped, or signed in more than RECENT_SIGN_IN ago), and PHONE_LINK_ADMINS_ONLY
+    for anyone not an admin, nothing written. Its event names the admin's address, never the token. Details: token
+    (given once; only its hash is kept), expires_at."""
+    why = _may_add_passkey(person) or (None if person.is_admin else PHONE_LINK_ADMINS_ONLY)
+    if why:
+        return _refused(why)
+    token, holder = secrets.token_urlsafe(32), {}
+
+    def change(conn, now):
+        row = store.person(conn, person_id=person.id)
+        if not row["is_admin"] or row["disabled_at"]:
+            return PHONE_LINK_ADMINS_ONLY
+        holder["expires_at"] = _text(now + PHONE_LINK_LIFETIME)
+        store.replace_invites(conn, person.id, _token_hash(token), _text(now), holder["expires_at"], store.PHONE_LINK)
+        _event(conn, now, person.id, "phone link made", address, "good until %s" % holder["expires_at"])
+        return 1
+    result = _change(path, person.id, change, person.id, address)
+    if result.ok:
+        result.details.update(token=token, expires_at=holder["expires_at"])
+    return result
+
+
+def _at_the_public_name(party, door, public_name):
+    """Is a phone link taken where it may be: at the public door (PUBLIC_DOOR) and for the public name (`public_name`,
+    the host the caller declares public; None when none is), so the passkey it makes is for that name alone."""
+    return door == PUBLIC_DOOR and public_name is not None and party.id == public_name
+
+
+def phone_link_options(path, token, party, door, public_name, address=None):
+    """The options for the phone that opened the admin's link to make a passkey for the public name. The link is not
+    spent: a device that offers no passkey tries again within its minutes. Refused PHONE_LINK_AT_THE_PUBLIC_ADDRESS,
+    nothing written, anywhere but the public door for the public name (`_at_the_public_name`); BUSY as welcome_options;
+    PHONE_LINK_GONE for a link that cannot be used, or whose admin is one no longer. Details: ceremony, options."""
+    if not _at_the_public_name(party, door, public_name):
+        return _refused(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
+    if not _may_begin(path, address):
+        return _refused(BUSY)
+    token_hash = _token_hash(token or "")
+
+    def look(cur):
+        found = _invited(cur, token_hash, _now(), store.PHONE_LINK)
+        return found, [row[4] for row in store.passkeys_of(cur, found["id"]) if row[5] == PUBLIC_DOOR] if found else []
+    found, existing = store.read(path, look)
+    if found is None or found["disabled_at"] or not found["is_admin"]:
+        return _refused(PHONE_LINK_GONE)
+    challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], existing,
+                                                 _timeout_ms())
+    return _begin(path, PASSKEY_PHONE, found["id"], token_hash, challenge, options)
+
+
+def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, door, public_name, user_agent=None,
+                                address=None):
+    """The passkey that answers the phone link's ceremony added to the admin's, for the public door for good, and the
+    phone signed in there (capped, a contributor), in one write: the link spent while unused and unexpired at its own
+    time, the admin read again (still an admin, not disabled). Nothing else of the admin's ends: their password, other
+    passkeys and sessions stay. Refused as phone_link_options, nothing written; PASSKEY_NOT_ADDED for an answer that does
+    not check out (the link not spent); PHONE_LINK_GONE when the link went first (another tab, a newer link, expired, or
+    ended with the admin's ways in). Details: token (the session's, given once), person_id."""
+    if not _at_the_public_name(party, door, public_name):
+        return _refused(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
+    token_hash, now = _token_hash(token or ""), _now()
+    used = _used(path, ceremony, PASSKEY_PHONE, now)
+    made = passkeys.checked_new(party, used[2], credential) if used and used[1] == token_hash else None
+    if made is None:
+        return _refused(PASSKEY_NOT_ADDED)
+    name = _passkey_name(name)
+
+    def add(conn):
+        if store.passkey(conn, made.credential_id):
+            return PASSKEY_NOT_ADDED
+        person = _person(conn, store.person(conn, person_id=used[0]))
+        if person is None or not person.is_admin or not store.use_invite(conn, token_hash, _text(now), store.PHONE_LINK):
+            return PHONE_LINK_GONE
+        store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now),
+                          door=PUBLIC_DOOR)
+        _event(conn, now, person.id, "passkey added", address, "%s, from a phone link" % name)
+        return {"token": _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")}
+    answer = store.write(path, add)
+    if isinstance(answer, str):
+        return _refused(answer)
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
     return result
@@ -1616,7 +1732,7 @@ def oidc_begin(path, provider, values, binding, address=None, invite=None):
         return _refused(FAILED)
     invite_hash = None if invite is None else _token_hash(invite)
     if invite_hash is not None:
-        found = store.read(path, lambda cur: _invited(cur, invite_hash, _now()))
+        found = store.read(path, lambda cur: _invited(cur, invite_hash, _now(), store.INVITE))
         if found is None or found["disabled_at"]:
             return _oidc_refused("invite-gone", "")
     return _begin(path, _oidc(provider), None, invite_hash, json.dumps(dict(values, binding=_token_hash(binding))),
@@ -1734,13 +1850,13 @@ def _accept_with_provider(conn, now, invite_hash, email, subject, door, user_age
     `email` and the account bound to the invited person, the invite spent, their other sessions ended, then a session
     (`_open_session`). `_Shut` `invite-gone` when the invite went first (a second browser), `email-taken` when another
     person has the email; nothing is written for either."""
-    person = _person(conn, _invited(conn, invite_hash, now))
+    person = _person(conn, _invited(conn, invite_hash, now, store.INVITE))
     if person is None:
         return _Shut("invite-gone")
     holder = store.person(conn, email=email)
     if holder is not None and holder["id"] != person.id:
         return _Shut("email-taken")
-    if not store.use_invite(conn, invite_hash, _text(now)):
+    if not store.use_invite(conn, invite_hash, _text(now), store.INVITE):
         return _Shut("invite-gone")
     store.bind_account(conn, person.id, email, subject)
     store.end_sessions_of(conn, person.id)

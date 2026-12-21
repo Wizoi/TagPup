@@ -28,7 +28,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -110,7 +110,16 @@ _UPGRADES = {
     # cut's: docs/plans/public-share-links.md).
     4: ("ALTER TABLE people ADD COLUMN asked_at TEXT",
         "ALTER TABLE people ADD COLUMN may_share INTEGER NOT NULL DEFAULT 0"),
+    # What a one-time link is for (docs/plans/add-a-phone-passkey.md): an invite (every row before), or a phone link,
+    # the admin's own, that makes a passkey at the public door; and which door a passkey is for: NULL the private
+    # address's (every passkey before), `public` one made by a phone link, whose every session is the public door's.
+    5: ("ALTER TABLE invites ADD COLUMN purpose TEXT NOT NULL DEFAULT 'invite'",
+        "ALTER TABLE passkeys ADD COLUMN door TEXT"),
 }
+
+#: What a one-time link (an invites row) is for: an invite of a person, or the admin's link adding a phone's passkey at
+#: the public door. One never answers for the other.
+INVITE, PHONE_LINK = "invite", "phone"
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
 
@@ -395,9 +404,11 @@ def every_grant(conn):
 
 
 def admins_who_sign_in(conn, but):
-    """How many admins but person `but` are not disabled and have a password or a passkey: who could sign in as admin."""
+    """How many admins but person `but` are not disabled and have a password or a passkey of the private address (door
+    NULL): who could sign in as admin. A public door's passkey signs in capped, a contributor, so it is no admin's."""
     return conn.execute("SELECT COUNT(*) FROM people WHERE is_admin = 1 AND disabled_at IS NULL "
-                        "AND (password_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys k WHERE k.person_id = people.id)) "
+                        "AND (password_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys k WHERE k.person_id = people.id "
+                        "AND k.door IS NULL)) "
                         "AND id != ?", (but,)).fetchone()[0]
 
 
@@ -462,45 +473,52 @@ def end_sessions_of(conn, person_id, expired_before=None, but=None):
 
 # --- invites ---
 
-def replace_invites(conn, person_id, token_hash, at, expires_at):
-    """The person's one invite: every earlier one of theirs not used yet is gone, so its link no longer works."""
-    conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL", (person_id,))
+def replace_invites(conn, person_id, token_hash, at, expires_at, purpose=None):
+    """The person's one link of `purpose` (INVITE or PHONE_LINK): every earlier one of theirs of that purpose not used
+    yet is gone, so it no longer works, and `token_hash`'s written unless it is None. With no purpose, every unused one
+    of theirs is gone and none written."""
+    if purpose is None:
+        conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL", (person_id,))
+        return
+    conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL AND purpose = ?", (person_id, purpose))
     if token_hash is not None:
-        conn.execute("INSERT INTO invites (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                     (token_hash, person_id, at, expires_at))
+        conn.execute("INSERT INTO invites (token_hash, person_id, created_at, expires_at, purpose) VALUES (?, ?, ?, ?, ?)",
+                     (token_hash, person_id, at, expires_at, purpose))
 
 
-def invite(conn, token_hash):
-    """(person_id, expires_at, used_at) of an invite, or None."""
-    return conn.execute("SELECT person_id, expires_at, used_at FROM invites WHERE token_hash = ?",
-                        (token_hash,)).fetchone()
+def invite(conn, token_hash, purpose):
+    """(person_id, expires_at, used_at) of a link of `purpose`, or None."""
+    return conn.execute("SELECT person_id, expires_at, used_at FROM invites WHERE token_hash = ? AND purpose = ?",
+                        (token_hash, purpose)).fetchone()
 
 
-def use_invite(conn, token_hash, at):
-    """The invite marked used, only while it is unused and unexpired at `at`. Rows changed: 0 when another use won."""
-    return conn.execute("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
-                        (at, token_hash, at)).rowcount
+def use_invite(conn, token_hash, at, purpose):
+    """The link of `purpose` marked used, only while it is unused and unexpired at `at`. Rows changed: 0 when another
+    use won."""
+    return conn.execute("UPDATE invites SET used_at = ? WHERE token_hash = ? AND purpose = ? AND used_at IS NULL "
+                        "AND expires_at > ?", (at, token_hash, purpose, at)).rowcount
 
 
 # --- passkeys ---
 
-def add_passkey(conn, person_id, credential_id, public_key, sign_count, name, at):
-    """A passkey of the person's; IntegrityError when its credential is someone's already. Its id."""
+def add_passkey(conn, person_id, credential_id, public_key, sign_count, name, at, door=None):
+    """A passkey of the person's, for `door` (None: the private address; `public`: made by a phone link);
+    IntegrityError when its credential is someone's already. Its id."""
     return conn.execute(
-        "INSERT INTO passkeys (person_id, credential_id, public_key, sign_count, name, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)", (person_id, credential_id, public_key, sign_count, name, at)).lastrowid
+        "INSERT INTO passkeys (person_id, credential_id, public_key, sign_count, name, created_at, door) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)", (person_id, credential_id, public_key, sign_count, name, at, door)).lastrowid
 
 
 def passkey(conn, credential_id):
-    """(id, person_id, public_key, sign_count) of the passkey with that credential id, or None."""
-    return conn.execute("SELECT id, person_id, public_key, sign_count FROM passkeys WHERE credential_id = ?",
+    """(id, person_id, public_key, sign_count, door) of the passkey with that credential id, or None."""
+    return conn.execute("SELECT id, person_id, public_key, sign_count, door FROM passkeys WHERE credential_id = ?",
                         (credential_id,)).fetchone()
 
 
 def passkeys_of(conn, person_id):
-    """(id, name, created_at, last_used_at, credential_id) of each of the person's passkeys, oldest first."""
-    return conn.execute("SELECT id, name, created_at, last_used_at, credential_id FROM passkeys WHERE person_id = ? "
-                        "ORDER BY id", (person_id,)).fetchall()
+    """(id, name, created_at, last_used_at, credential_id, door) of each of the person's passkeys, oldest first."""
+    return conn.execute("SELECT id, name, created_at, last_used_at, credential_id, door FROM passkeys "
+                        "WHERE person_id = ? ORDER BY id", (person_id,)).fetchall()
 
 
 def used_passkey(conn, passkey_id, sign_count, at):
