@@ -81,6 +81,19 @@ function setup({ records, layout = {}, options = {}, drawTime = 0 } = {}) {
 
 const records = (n, prefix = "p") => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}` }));
 
+/** Every picture asked for comes, and those it lets ask come too, until none is left coming. */
+const comeAll = async (t) => {
+  for (let round = 0; round < 50; round++) {
+    const coming = [...t.grid.querySelectorAll("img[src]")].filter((i) => !i.dataset.came);
+    if (!coming.length) return;
+    for (const img of coming) {
+      img.dataset.came = "1";
+      img.dispatchEvent(new t.win.Event("load"));
+    }
+    await wait(1);
+  }
+};
+
 describe("the window", () => {
   test("20,000 records: a few dozen cards, and the padding stands for the rest", () => {
     const t = setup({ records: records(20000) });
@@ -326,6 +339,7 @@ describe("pictures", () => {
     const t = setup({ records: records(2000) });
     t.view.refresh();
     await wait(60);
+    await comeAll(t);
     const asked = (i) => t.view.cardFor(`p${i}`).querySelector("img").getAttribute("src");
     // View: rows 0-2 (photos 0-11); the margin is row 3 (12-15). Both ask once the view has stood.
     assert.ok(asked(0) && asked(14));
@@ -333,6 +347,7 @@ describe("pictures", () => {
     await t.scrollTo(100 + 216);
     assert.equal(asked(18), null);
     await wait(60);
+    await comeAll(t);
     assert.ok(asked(18));
   });
 
@@ -348,6 +363,59 @@ describe("pictures", () => {
     assert.equal(t.view.cardFor("p0").querySelector("img").getAttribute("src"), null, "scrolled back to: it waits to stay");
     await wait(60);
     assert.equal(t.view.cardFor("p0").querySelector("img").getAttribute("src"), "/pic/p0");
+  });
+
+  // #5637: a browser has six connections to the server, and a thumbnail made from a share's photo the first time holds one for
+  // seconds. Six of them held every one, and a photo opened waited behind them for 26 s.
+  test("no more than four pictures are fetched at once, the view's in its order; each that comes lets the next ask", async () => {
+    const t = setup({ records: records(400) });
+    t.view.refresh();
+    await wait(60);
+    const asking = () => [...t.grid.querySelectorAll("img[src]")].filter((i) => !i.dataset.came).map((i) => i.parentNode.dataset.id);
+    assert.deepEqual(asking(), ["p0", "p1", "p2", "p3"], "four, the first of the view");
+    const first = t.view.cardFor("p0").querySelector("img");
+    first.dataset.came = "1";
+    first.dispatchEvent(new t.win.Event("load"));
+    await wait(1);
+    assert.deepEqual(asking(), ["p1", "p2", "p3", "p4"], "one came: the next asks");
+    const second = t.view.cardFor("p1").querySelector("img");
+    second.dataset.came = "1";
+    second.dispatchEvent(new t.win.Event("error"));   // the share refused it: its place is free as well
+    await wait(1);
+    assert.deepEqual(asking(), ["p2", "p3", "p4", "p5"]);
+    await comeAll(t);
+    assert.equal(t.grid.querySelectorAll("img[src]").length, 16, "in the end the view (3 rows) and the row below it, all");
+  });
+
+  test("pictures that never come (a share that stopped answering) hold four places, never more", async () => {
+    const t = setup({ records: records(400) });
+    t.view.refresh();
+    await wait(60);
+    await wait(60_000);
+    await t.scrollTo(1);
+    await wait(60);
+    assert.equal(t.grid.querySelectorAll("img[src]").length, 4);
+  });
+
+  test("hidden under an open photo, every picture still coming is let go; shown again, they ask again", async () => {
+    const t = setup({ records: records(400) });
+    t.view.refresh();
+    await wait(60);
+    const came = t.view.cardFor("p0").querySelector("img");
+    came.dataset.came = "1";
+    came.dispatchEvent(new t.win.Event("load"));
+    await wait(1);
+    assert.equal(t.grid.querySelectorAll("img[src]").length, 5, "p0 drawn, four coming");
+    t.here.viewport = 0;                      // a photo opened: the grid is display: none
+    t.view.render();
+    assert.deepEqual([...t.grid.querySelectorAll("img[src]")].map((i) => i.parentNode.dataset.id), ["p0"],
+      "only the picture that came is kept: the photo's requests have the connections");
+    await wait(5000);
+    assert.equal(t.grid.querySelectorAll("img[src]").length, 1, "and nothing asks while it is hidden");
+    t.here.viewport = 600;                    // Back to the view
+    t.view.render();
+    await wait(60);
+    assert.deepEqual([...t.grid.querySelectorAll("img[src]")].map((i) => i.parentNode.dataset.id), ["p0", "p1", "p2", "p3", "p4"]);
   });
 
   test("a picture that failed to load is not asked for again by the same card", async () => {
