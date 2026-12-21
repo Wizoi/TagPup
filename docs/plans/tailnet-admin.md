@@ -1,6 +1,6 @@
 # The admin at the private door: what this PC's own door gets, but its desktop
 
-Status: planned 2026-12-20, one unit (TA1), built after the resource-health stage ends (see "Order").
+Status: built 2026-12-20, TA1 merged 430d26b54 (as built, at the end).
 Reviewed 2026-12-20 before merge: tagpup-security-reviewer (sound; 5 lows folded: the public door's two registered
 POSTs in the guard, the provider writes' recent sign-in, the LIBRARY_FREE note, two stale comments) and
 tagpup-owner-integration (2 wrongs folded: the page's eight rules, batch-strip.js does not gate; 2 lows folded).
@@ -163,3 +163,17 @@ expresses dependencies only within a stage; the main session launches this stage
 1. **TA1, the private door's admin** (Integration; about 350 lines, most of them tests). The NEEDS rows and the
    SIGNED_IN_MAY entries, the public door's two blueprints, the recent sign-in on the provider writes, the page
    controls above, the guard and scenario tests, the spec, INVARIANTS and DECISIONS rows. One merge. Reviewers: `tagpup-owner-integration`, `tagpup-security-reviewer`.
+
+As built (2026-12-20). TA1 430d26b54 (workflow with RH9, 14:15-15:17; build 38 min, reviews 3-7, fix 9.5, quick
+review 4, merge 1). The admin at the private door (8091) gets Status (page_blueprint's nine rules, the svg icons
+route the ninth), roots, New library, the sign-in providers and a service's client; the folder dialog, a photo opened
+in its program, File Explorer, the drain and the first admin stay this PC's. The file name in the photo panel is not
+clickable away from this PC (web/tagpup/photo-path.js). The ten-minute rule on the Google client is asked by its one
+writer, `oauth_clients.save` / `remove` (#5578, wrong, fixed d4fc1e597), with its own sentence
+`oauth_clients.SIGN_IN_TO_SET_GOOGLE` (#5577, #5582); `oidc.ISSUERS` is `oauth_clients.SIGNS_IN` (#5583). New browser
+test tests/test_the_admin_at_the_private_door_opens_status_in_a_browser.py (I25). Decided: barring the public name at
+8091 (#5580; it would leave the admin no way to add a passkey for the public name, since auth.relying_party takes the
+Host as the passkey's site and the public door refuses a capped admin's passkey); a recent sign-in for roots or a
+library made at the private door (#5581). Open: the phone's page has no Status link (#5576, the owner decides).
+Stage end f58ff4c0e: TA1 met C2's gear (gathering-accounts.js read the clients behind 'this-pc'), fixed to 'admin'
+(#5589); fast 4728 tests, node 2999/0; GitHub tier=all 50695196764 on f58ff4c0e: 694 files, 0 failed.

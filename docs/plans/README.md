@@ -66,10 +66,11 @@ named in the plan's own status line. This table is the one place to read what is
 | [faces-strip-follows-the-reply.md](faces-strip-follows-the-reply.md) | built | nothing |
 | [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) | superseded by logins-roles-and-public-access.md (2026-12-11) | nothing |
 | [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
-| [tailnet-admin.md](tailnet-admin.md) | approved 2026-12-20 (owner's decision), built after the resource-health stage | TA1 |
+| [tailnet-admin.md](tailnet-admin.md) | built (TA1 430d26b54) | nothing; #5576 (a Status link on the phone) the owner's |
+| [phone-account-tab.md](phone-account-tab.md) | planned 2026-12-20 (owner's decision) | P1 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
-| [hevc-playable-copy.md](hevc-playable-copy.md) | approved 2026-12-20 (owner's decision), building | H1, H2a, H2b, H3 |
+| [hevc-playable-copy.md](hevc-playable-copy.md) | built (H1 965407d78, H2a aa06759b7, H2b a1a9e7362, H3 98b7c2bd6 + cb6645e23) | nothing |
 | [installer-hand-over-never-hangs.md](installer-hand-over-never-hangs.md) | built | nothing |
 | [manage-folders.md](manage-folders.md) | built; cut 3 optional | cut 3 (optional) |
 | [metadata-step-x.md](metadata-step-x.md) | built | nothing |
@@ -103,7 +104,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [gather-redesign.md](gather-redesign.md) | approved 2026-12-18, building | S1-S6, V1-V4 |
 | [apple-id-source.md](apple-id-source.md) | proposal 2026-12-19, waiting on the owner's units and eight answers | A0-A4 |
 | [connections-per-admin.md](connections-per-admin.md) | proposal 2026-12-19, waiting on the owner's units and six answers; C1 fixes #5402 | C1, C2 |
-| [resource-health.md](resource-health.md) | approved 2026-12-20 (owner: first, ahead of C1, C2), building as one stage | RH1-RH8 |
+| [resource-health.md](resource-health.md) | built (RH1-RH9, last RH9 5daf43235) | the main session's three hooks |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |

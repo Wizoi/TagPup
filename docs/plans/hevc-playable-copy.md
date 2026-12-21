@@ -1,5 +1,5 @@
 # HEVC playable copy: a phone clip this browser cannot decode says why truthfully and plays from a copy kept outside the photo folders, the original untouched
-Status: approved 2026-12-20 (the owner's answers below), nothing built; reviewed by the Media and Integration owners 2026-12-20
+Status: built 2026-12-20, H1-H3 merged (as built, at the end); reviewed by the Media and Integration owners 2026-12-20
 (6 wrong and 13 low, all folded in here: the findings of this plan's merge)
 Live count: 35 of the 40 newest clips of photo_index are Pixel 8 Pro HEVC Main 8-bit (L5.2, hvc1, 3840x2160 30 fps, yuvj420p
 full range, bt709, ~43 Mbit/s, AAC), counted 2026-12-20 by the main session and recounted by camera in the repro. photo_index
@@ -81,3 +81,19 @@ One-offs: none.
 
 Order: H1 and H2a in parallel; H2b after both (it changes `convertible.py` beside H1 and builds on H2a); H3 after H2b
 (its route and the reply's `copy` field).
+
+As built (2026-12-20, workflow 13:12-15:17). H1 965407d78: the panel's HEVC sentence names what decides (Chrome decodes
+HEVC only on the graphics card; chrome://gpu shows whether it can), DECISIONS amends 2026-11-09 item 4 (#5509-#5511).
+H2a aa06759b7: `tagpup/services/clip_makings.py` lifted out of held_clips, keyed by destination, the drain's kind
+MAKING (#5520-#5524). H2b a1a9e7362: `Library.playable` (`cache/<name>/playable`, `<id>_<short_hash(document_id)>.mp4`),
+`clip_makings.stop(source)` at the four per-file doors (`file_changes._carry`, `file_changes.rename_all`,
+`file_only.send`, `convert.convert_clip`), not at `file_changes.exclusively` (it holds every photo write: #5538),
+POST /api/clip/playable-copy (ADMIN), `/api/video-file?copy=playable`, C13; 18 kr_band clips with no document id are
+refused with a sentence (#5539); the ask-without-wait fix (#5536, wrong, fixed 3762c9de6) (#5536-#5553). H3 98b7c2bd6:
+the panel offers Make a playable copy where no picture is decoded and the plan says `copy`, plays a made copy at once,
+and FORMAT no longer promises the Windows extension; browser test
+tests/test_an_hevc_clip_plays_from_its_copy_in_a_browser.py (#5574, #5575; #5489 fixed). H3's fix round (one address
+for the copy in file-addresses.js, no offer for a clip with no document id, a gone copy falls back, a whole-second v)
+was committed on a detached head and missed H3's merge; merged afterwards as claude/hevc-h3-fix (#5584-#5588).
+Stage end: fast 4718 tests, the stale coverage map the one red (remade 31cd70c0c); node 2997/0. The cause in the
+owner's own Chrome (hardware decode off or absent) stays unmeasured: the owner will check chrome://gpu later.
