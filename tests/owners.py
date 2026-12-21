@@ -197,7 +197,10 @@ SCENARIOS = {
     "V33": ("views", "Somebody tags the photos of a folder just added while the index writes its own fields into their files: a save refused as changed on disk is read again and sent once more naming what the page read, the server writing it when the file's tags and caption are as that, the status line saying so; tags changed by someone else meanwhile, or the bake writing again before the second send, are refused again: the refusal as before, nothing merged and no third send; a photo the page no longer lists, or read again gone or unreadable, is not sent again; the next photo or folder opened meanwhile waits for it; from the refusal until the second send is answered it waits in the page, the write line saying so and closing the tab asking, refused again it waits for Retry until written or dismissed; a caption that renames the file follows the rename; two refusals in a row each go once more; a library view's photo, a grid card's title, Carry forward, a suggestion taken and the Edit Date Taken dialog's (its base naming the date the page read; another program's date refused, #3425) the same."),
     "V34": ("views", "Somebody edits a folder's selection and moves on while it is written: another folder asks nothing and the edit's end leaves it as it is; another page asks Stay (first) or Leave, a second way out while it is asked waits its turn, and Stay says how the edit ended."),
     "V30": ("views", "On the phone page somebody moves between its screens by the bar of tabs at the foot: a page on a "
-            "library opens on Library, one on none shows the list with no bar; each tab is one step of history however "
+            "library opens on Today, one on none shows the list with no bar; signed in at either remote door, "
+            "My account is the last tab, two quick taps open /account once and one Back returns to the screen it was "
+            "tapped on, at this PC's own door or before /api/me says who is signed in there is none, and no Review "
+            "(a step left naming it after an update opens Today); each tab is one step of history however "
             "fast it is pressed and none for the tab shown, Back walks back through the tabs to the page's first step, "
             "Library from a level of Browse opens its top, Photos the view the Grid showed last or the whole library, the "
             "Photo screen has no bar, Filter opens its sheet over the Grid (Back closes it, a second Back leaves the Grid), "
@@ -916,7 +919,7 @@ _SCENARIO_FILES = {
     "V27": "scenario-moving-on-while-a-photo-saves scenario-dating-a-photo-in-its-details",
     "V28": "test_filtering_the_library_by_rows scenario-filtering-the-library-by-rows",
     "V29": "scenario-filtering-the-library-in-filter-mode",
-    "V30": "scenario-moving-between-tabs-on-the-phone",
+    "V30": "scenario-moving-between-tabs-on-the-phone test_the_phone_s_bar_in_a_browser",
     "V31": "scenario-filtering-on-the-phone",
     "V32": "scenario-working-on-a-new-folder test_queued_folders_in_the_folders_tab "
            "scenario-queued-folders-in-the-folders-tab scenario-what-a-folder-offers scenario-suggesting-in-a-folders-view",
@@ -1219,6 +1222,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
+        "test_the_phone_s_bar_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
