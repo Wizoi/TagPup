@@ -970,7 +970,8 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
 }
 
 /* The photo's place, a link to the map (mobile-photo.js drawLocation). */
-.photo-location {
+.photo-location,
+.problem-help {
     color: var(--accent-text);
 }
 

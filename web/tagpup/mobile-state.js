@@ -52,6 +52,9 @@ export const state = {
     facts: null,
     factsAsked: null,
     factsOpen: false,
+    // Each clip shown that would not play (mobile-photo.js): by its route, whether its plan says `copy` (a promise of
+    // GET /api/clip/convert-plan's answer), asked once a page.
+    clipPlans: new Map(),
     // The Edit sheet's photo (mobile-edit.js): { id, record (as /api/library/photo read it: the facts' record, the same
     // object, held here too because the facts let it go first when the photo is left and a draft is kept from it), saving,
     // letGo }; null when

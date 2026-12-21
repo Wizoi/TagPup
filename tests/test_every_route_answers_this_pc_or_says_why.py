@@ -38,6 +38,8 @@ OPEN = {
         "/workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico /workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg "
         "/faces/ /faces/<name>.css /faces/<name>.js /faces/common/<name>.css /faces/common/<name>.js "
         "/faces/common/fonts/<name>.woff2 /faces/common/icons/<name>.ico /faces/common/icons/<name>.png /faces/common/icons/<name>.svg",
+    "the door's help and its style, the same text for everyone at every door: no photo, path or name "
+    "(docs/plans/video-help.md)": "/help /signin/<name>.css",
     "who is asking and what they may do: this PC, which may do everything, or the person signed in": "/api/me",
     "the version answering and whether it takes work, which a launcher asks before it drains": "/api/server",
     "what a page saw and opened, reported by a person signed in; this PC's own door records nothing": "/api/usage",

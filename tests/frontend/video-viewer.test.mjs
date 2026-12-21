@@ -493,6 +493,25 @@ describe("a video the browser cannot play says why", () => {
     });
   }
 
+  // A clip that fails for a reason that is not HEVC: no "Why won't this play?" (docs/plans/video-help.md).
+  for (const [what, file, plan] of [
+    ["a format the server cannot say (no plan)", [{}, { status: 206 }], [{}, { status: 500 }]],
+    ["its file gone (404)", [{ success: false, error: "gone" }, { status: 404 }], [{ action: "NOTHING", sentence: PLAN, copy: true }]],
+    ["the share away (503)", [{ success: false, error: "away" }, { status: 503 }], [{ action: "NOTHING", sentence: PLAN, copy: true }]],
+    ["a format it needs converting (REENCODE)", [{}, { status: 206 }], [{ action: "REENCODE", sentence: PLAN }]],
+  ]) {
+    test(`${what}: the Help's entry on the graphics card is not linked`, async (t) => {
+      const ctx = await viewWithAVideo(t);
+      ctx.server.first("/api/video-file", ...file);
+      ctx.server.first("/api/clip/convert-plan", ...plan);
+      await open(ctx, VIDEO);
+      fail(ctx, 4);
+      await ctx.settle(60);
+      assert.notEqual(status(ctx), "", "the failure is said");
+      assert.equal(el(ctx, "clip-help").classList.contains("hidden"), true, "no help link");
+    });
+  }
+
   test("stepped on while the plan is asked: the late answer says nothing of the photo shown now", async (t) => {
     const ctx = await viewWithAVideo(t);
     let answer;

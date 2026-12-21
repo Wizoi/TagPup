@@ -210,7 +210,7 @@ export const state = {
     // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by clip-convert.js
     // clipKey: an id, or the pathKey of one no library holds) whose conversion the server has taken or is being asked:
     // {photo, from, ticket, library, note, cancelling}. An HEVC clip this browser does not decode is offered a playable
-    // copy instead (`offer.mode` 'copy'): `copying`, the clips (by clipKey) whose copy is being made on the owner's click
+    // copy instead (`offer.mode` 'copy', or 'help' when none can be: its Help link alone): `copying`, the clips (by clipKey) whose copy is being made on the owner's click
     // ({id, play, started, note}: one ask in flight a clip), and `copies`, the clips (by id) this page has found a copy of,
     // the copy's `v`: the clip shown again plays from it (media.js showMedia).
     clipConvert: { offer: null, live: {}, copying: {}, copies: {} },
