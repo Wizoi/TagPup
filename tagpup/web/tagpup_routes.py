@@ -1155,7 +1155,8 @@ def clip_playable_copy():
         photo_id = _id_of(body.get("id"))
         made = photo_actions.playable_copy(library, photo_id, state.withheld(), config.locate_ffmpeg)
         if made.converted:
-            return jsonify({"ready": True, "v": photo_actions.copy_of(library, photo_id, state.withheld()).mtime})
+            # Whole seconds, as the copy's Last-Modified gives them: a page that found the copy and one that made it agree.
+            return jsonify({"ready": True, "v": int(photo_actions.copy_of(library, photo_id, state.withheld()).mtime)})
         if made.under_way:
             return jsonify({"under_way": True})
         raise (Unavailable if made.again else Refused)(made.problem or photo_actions.NOT_COPIED)

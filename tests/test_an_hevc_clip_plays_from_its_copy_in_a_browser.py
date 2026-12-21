@@ -29,6 +29,7 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SE
 from test_an_hevc_clip_played_from_its_copy import PIXEL, TOOLS  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
+from tagpup.files import thumbs  # noqa: E402
 from tagpup.services import clip_makings  # noqa: E402
 
 LOCAL = "http://localhost:8090"
@@ -162,6 +163,35 @@ class AnHevcClipPlaysFromItsCopyInABrowser(unittest.TestCase):
             self.assertGreaterEqual(asks, 1, name)
             video.scroll_into_view_if_needed()
             self.look(page, "hevc-copy-playing-" + name)
+        self.assertEqual([], self.errors)
+
+    def test_a_copy_gone_from_the_cache_while_the_panel_keeps_it_offers_the_copy_again_with_its_button(self):
+        for name, viewport, phone in (("desktop", DESKTOP, False), ("phone", PHONE, True)):
+            clip = self.clips[name]
+            page = self.chrome(viewport, phone).new_page()
+            page.on("pageerror", lambda error: self.errors.append(str(error)))
+            page.route("**/*", self.answer)
+            page.goto("%s/library/?%sview=all" % (LOCAL, "desktop=1&" if phone else ""))
+            card = page.locator('#thumbnails-grid [data-id="%d"]' % clip)
+            card.wait_for(timeout=SETTLED_MS)
+            card.locator(".btn-thumbnail-detail").dispatch_event("click")
+            offer = page.locator("#btn-clip-copy")
+            offer.wait_for(state="visible", timeout=OFFERED_MS)
+            offer.dispatch_event("click")
+            page.wait_for_function(PLAYING, timeout=MADE_MS)
+
+            # The library's cache loses the copy (the folder is cleaned) while the panel still holds it.
+            document = "xmp.did:" + ("5d1f0c3a-7e2b-4c11-9a6e-2f0d8b4c7a91" if name == "desktop" else "8e2a4b6c-1d3f-4a5b-9c7d-3e1f0a2b4c6d")
+            os.remove(thumbs.copy_path(self.vl.library.playable, clip, document))
+            page.evaluate("() => { const v = document.getElementById('main-video'); v.src = v.getAttribute('src') + '&again=1'; }")
+
+            offer.wait_for(state="visible", timeout=OFFERED_MS)
+            self.assertNotIn("copy=playable", page.locator("#main-video").get_attribute("src"), name)
+            said = page.locator("#status-text").inner_text()
+            self.assertIn(OFFER, said, name)
+            self.assertTrue(offer.is_visible(), "%s: an offer is never left without its button" % name)
+            offer.scroll_into_view_if_needed()
+            self.look(page, "hevc-copy-gone-" + name)
         self.assertEqual([], self.errors)
 
 
