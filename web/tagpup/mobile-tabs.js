@@ -1,6 +1,6 @@
 /**
  * The phone page's bar of tabs (docs/plans/phone-redesign.md, "The three screens"): Albums first (mobile-albums.js,
- * docs/plans/albums.md cut 4, the owner 2026-12-13; the person's account is its picture at the top of Albums), Today
+ * docs/plans/albums.md cut 4, the owner 2026-12-13), Today
  * (mobile-today.js, docs/plans/on-this-day.md cut 6; the page still opens on it), Recent (mobile-recent.js, docs/plans/recent-redesign.md cut B; beside Today, the owner
  * 2026-12-12, so new photos are a tap away), Library (Browse) and Collections (mobile-collections.js, docs/plans/collections.md
  * cut 3), at the bottom where a thumb reaches them. The Grid has no tab of its own (the owner, 2026-12-12: Photos was the
@@ -11,7 +11,8 @@
  * (openScreen's own check), so rapid presses add a step for each change of tab and none for the same tab again.
  *
  * Albums opens its shelves; Today its tiles; Recent the newest folders; Library the top of Browse; Collections the person's
- * list of them. A gathering is reviewed on the desktop (owner, 2026-12-20). The list of libraries is the bar's library pill's (mobile-library.js; docs/plans/workbench-first-slice.md, S6), not a tab: on it
+ * list of them. Account, last, is a link to My account (mobile-account.js), no screen, so no press of it is a step here.
+ * A gathering is reviewed on the desktop (owner, 2026-12-20). The list of libraries is the bar's library pill's (mobile-library.js; docs/plans/workbench-first-slice.md, S6), not a tab: on it
  * no tab is lit.
  *
  * The bar is drawn from the screen shown after every step (a press, Back, Forward, a reload), the tab of that screen

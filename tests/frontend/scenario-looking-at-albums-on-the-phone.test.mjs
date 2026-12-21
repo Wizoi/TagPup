@@ -115,7 +115,6 @@ describe("Albums on the phone", () => {
     assert.match(view.querySelector("#album-people").textContent, /Tern Holloway/);
     assert.deepEqual([...view.querySelectorAll(".phone-album-day h2")].map((h) => h.textContent.includes("2025")), [true, true]);
     assert.deepEqual([...view.querySelectorAll(".phone-album-photo")].map((b) => b.getAttribute("aria-label")), ["Photo 10", "Photo 11", "Photo 12"]);
-    assert.ok(el(ctx, "albums-account").closest(".album-open"), "the picture gives the header the top");
 
     await ctx.press(view.querySelectorAll(".phone-album-photo")[1]);
     const show = ctx.document.querySelector(".slideshow");

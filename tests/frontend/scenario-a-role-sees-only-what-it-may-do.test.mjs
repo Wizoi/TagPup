@@ -256,20 +256,33 @@ test("at this PC's own door the rail's foot shows no Account and no Sign out", a
   assert.equal(shown(window, null, document.querySelector(".rail-who")), false);
 });
 
-test("on the phone at the remote door the person's picture at the top of Today goes to My account; this PC's own door has none", async (t) => {
-  const away = await loadApp("phone", { server: new FakeServer().on("/api/me", MARA), t });
+test("on the phone, signed in at either door, Account is the bar's last tab, a link to My account; this PC's own door has none, nor an unanswered or failing /api/me", async (t) => {
+  let said;
+  const asked = new Promise((resolve) => { said = () => resolve(MARA); });
+  const away = await loadApp("phone", { server: new FakeServer().on("/api/me", () => asked), t });
+  const tabOf = (ctx) => ctx.document.getElementById("tab-account");
   await flush(away.window, 4);
-  const picture = away.document.getElementById("albums-account");
-  assert.equal(picture.classList.contains("hidden"), false);
-  assert.equal(picture.getAttribute("href"), "/account");
-  assert.match(picture.title, /Mara Ellery/);
-  assert.equal(picture.textContent, "M", "the initial in a circle, never the name: no name spills on a narrow screen");
-  assert.equal(picture.closest('[data-screen="today"]') !== null, true, "on Today, the first screen, not in the bar");
+  assert.equal(tabOf(away).classList.contains("hidden"), true, "none until /api/me has said who is signed in");
+  said();
+  await flush(away.window, 4);
+  assert.equal(tabOf(away).classList.contains("hidden"), false);
+  assert.equal(tabOf(away).getAttribute("href"), "/account");
+  assert.match(tabOf(away).title, /Mara Ellery/);
+  assert.equal(tabOf(away).textContent, "Account", "a word under its icon, never the name: no name spills on a narrow screen");
+  assert.equal(away.document.querySelector("#tabs > :last-child"), tabOf(away), "last in the bar");
+  assert.equal(away.document.getElementById("albums-account"), null, "the picture at the top of Albums is gone: one way in");
+  // The capped admin at the public door is a contributor there (tagpup/web/auth.py): signed in, the tab is theirs too.
+  const capped = await loadApp("phone", { server: new FakeServer().on("/api/me", { ...CONTRIBUTOR, display_name: "Ada Warden" }), t });
+  await flush(capped.window, 4);
+  assert.equal(tabOf(capped).classList.contains("hidden"), false);
   const here = await loadApp("phone", { server: new FakeServer(), t });
   await flush(here.window, 4);
-  assert.equal(here.document.getElementById("albums-account").classList.contains("hidden"), true);
-  // Where this browser has turned Albums on (web/common/features.js), the picture is at the top of Albums.
+  assert.equal(tabOf(here).classList.contains("hidden"), true, "this PC's own door: no account, no /account");
+  const failing = await loadApp("phone", { server: new FakeServer().on("/api/me", { success: false }, { status: 503 }), t });
+  await flush(failing.window, 4);
+  assert.equal(tabOf(failing).classList.contains("hidden"), true, "who is signed in not said: no tab");
+  // Where this browser has turned Albums on (web/common/features.js), the tab stays in the bar.
   const albums = await loadApp("phone", { server: new FakeServer().on("/api/me", MARA), t, before: (window) => window.localStorage.setItem("tagpup.albums", "shown") });
   await flush(albums.window, 4);
-  assert.equal(albums.document.getElementById("albums-account").closest('[data-screen="albums"]') !== null, true);
+  assert.equal(tabOf(albums).closest("#tabs") !== null && !tabOf(albums).classList.contains("hidden"), true);
 });

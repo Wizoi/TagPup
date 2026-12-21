@@ -217,6 +217,7 @@ button:disabled {
     min-width: 0;
     padding: 0.375rem 0.25rem;
     color: var(--text-secondary);
+    text-decoration: none;
     background: none;
     border: none;
 }
@@ -278,8 +279,8 @@ button:disabled {
     opacity: 0.4;
 }
 
-/* Tabs on a narrow phone (320-380 px), up to six of them (Review, an admin's): the labels a step smaller and the tabs
-   without side padding, so Collections is not cut off. */
+/* Tabs on a narrow phone (320-380 px), up to six of them (Albums where this browser shows them, Account while someone
+   is signed in): the labels a step smaller and the tabs without side padding, so Collections is not cut off. */
 @media (max-width: 380px) {
     .tab {
         padding-inline: 0;
@@ -324,6 +325,10 @@ button:disabled {
 
 .tab[data-tab="albums"] {
     --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4zm0 15l3-3.86 2.14 2.58 3-3.86L18 19H6z'/%3E%3C/svg%3E");
+}
+
+.tab-account {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z'/%3E%3C/svg%3E");
 }
 
 .tab[data-tab="collections"] {
@@ -2346,31 +2351,6 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     margin-inline: 1.1rem;
 }
 
-.albums-account {
-    position: absolute;
-    top: 0.7rem;
-    right: 0.8rem;
-    z-index: 2;
-    display: grid;
-    place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: var(--radius-pill);
-    background-color: var(--bg-secondary);
-    color: var(--text-primary);
-    font-weight: var(--weight-strong);
-    text-decoration: none;
-    border: 1px solid var(--border-color);
-}
-
-/* At Today's top while Albums are hidden (mobile-account.js): after its menu, in the row. */
-.today-top .albums-account {
-    position: static;
-    flex: none;
-}
-
-.albums-account.hidden,
-.albums-screen.album-open .albums-account,
 .albums-screen.album-open > #albums-home {
     display: none;
 }

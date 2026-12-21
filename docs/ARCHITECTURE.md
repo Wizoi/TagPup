@@ -538,9 +538,9 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   shows one photo large, swiped through with `web/common/swipe.js`, the swipe the desktop page uses too, and zoomed with
   `web/common/image-zoom.js`. `mobile-tabs.js` is its bar of tabs at the foot of the screen (Albums, Today, Recent, Library,
   Collections): a tab is a screen of `mobile-screens.js` and a press is `openScreen`, so Back goes to the screen it was
-  pressed on; a gathering is reviewed on the desktop (owner, 2026-12-20). `mobile-albums.js` is Albums, read and worded by the desktop's `album-page.js`; the person's account is
-  their picture at its top (`mobile-account.js`), at Today's while Albums are hidden (`web/common/features.js`), their tab and
-  screen then taken out. Browse rows and the People strip at its top show covers from `GET /api/library/covers`
+  pressed on; a gathering is reviewed on the desktop (owner, 2026-12-20). `mobile-albums.js` is Albums, read and worded by the desktop's `album-page.js`; its tab and screen are
+  taken out while Albums are hidden (`web/common/features.js`). The person's account is Account, the bar's last tab, a
+  link to My account while someone is signed in (`mobile-account.js`), never a screen. Browse rows and the People strip at its top show covers from `GET /api/library/covers`
   (`tagpup.services.library_view.covers`: each row's first photo by the views' order and its thumbnail's URL, read from the
   index alone, nothing stored), asked by `mobile-browse.js` for the rows near the screen, at most 24 at a time.
   `mobile-edit.js` is its Edit sheet, a history step of its own over the photo: a tag added

@@ -34,9 +34,8 @@
 
     <main>
         <!-- Albums (mobile-albums.js; docs/plans/albums.md, cut 4): the band and the shelves of covers; a tile opens the album,
-             its header, its feature buttons, its people and its photos by day. The person's picture opens My account. -->
+             its header, its feature buttons, its people and its photos by day. -->
         <section id="albums-screen" class="screen albums-screen hidden" data-screen="albums">
-            <a id="albums-account" class="albums-account hidden" href="/account" aria-label="My account"></a>
             <div id="albums-home"></div>
             <div id="albums-album"></div>
             <div class="today-status">
@@ -305,13 +304,14 @@
 
     <!-- The bar of tabs (mobile-tabs.js), Albums first, then Today and Recent beside it: each opens its screen as a step of
          history; Collections the person's own (mobile-collections.js). The Grid is Library's All photos, its Filter the chip
-         above the grid. The person's account is their picture at the top of Albums (mobile-account.js). -->
+         above the grid. Account, last, is a link to My account while someone is signed in (mobile-account.js). -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
         <button type="button" class="tab" data-tab="albums"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Albums</span></button>
         <button type="button" class="tab" data-tab="today"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Today</span></button>
         <button type="button" class="tab" data-tab="recent"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Recent</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
+        <a class="tab tab-account hidden" id="tab-account" href="/account" aria-label="My account"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Account</span></a>
     </nav>
     <div id="edit-toasts" class="edit-toasts" aria-live="polite"></div>
 

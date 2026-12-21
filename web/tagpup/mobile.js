@@ -18,7 +18,7 @@ import { filterFollows, wireFilter } from './mobile-filter.js';
 import { leavePhoto, showPhoto, wirePhoto } from './mobile-photo.js';
 import { leaveEdit, wireEdit } from './mobile-edit.js';
 import { leaveToday, showToday, wireToday } from './mobile-today.js';
-import { wireAccountButton } from './mobile-account.js';
+import { wireAccountTab } from './mobile-account.js';
 import { leaveCollections, showCollections, showHeart, wireCollections } from './mobile-collections.js';
 import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
@@ -26,7 +26,7 @@ import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
 document.addEventListener('DOMContentLoaded', () => {
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown
-    wireAccountButton();
+    wireAccountTab();
     wireScreens();
     wireTabs();
     for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, drawTabs);

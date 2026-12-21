@@ -18,6 +18,9 @@
  *   (scenario-filtering-on-the-phone).
  * - The Photo screen has no bar (the picture on its own canvas); Back to the Grid shows it again.
  * - A phone turned on its side keeps the bar and the screen: nothing is opened or read again.
+ * - Signed in (either remote door), Account is the last tab, a link to My account (mobile-account.js), no screen: a press
+ *   is no step of this page; at this PC's own door there is none. A step left naming the Review screen, removed by
+ *   an update (the owner, 2026-12-20), opens Today, the screen the page opens on.
  *
  * Another library chosen from the pill's list, and a server updated while the page is open, are the opening scenario's
  * (scenario-opening-the-phone-page.test.mjs).
@@ -54,8 +57,8 @@ async function allPhotos(ctx) {
   await press(ctx, el(ctx, "browse-all"));
 }
 
-/** The page on the library alpha, opened at `url`: a keyword of three photos, the whole library of six. */
-async function phone(t, url = PHONE_PAGE) {
+/** The page on the library alpha, opened at `url`: a keyword of three photos, the whole library of six; `me` who asks. */
+async function phone(t, url = PHONE_PAGE, { me = null, before } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/library/navigator?section=keywords", KEYWORDS)
@@ -67,7 +70,8 @@ async function phone(t, url = PHONE_PAGE) {
       const ids = decodeURIComponent((asked.match(/ids=([^&]+)/) || [])[1] || "").split(",").map(Number);
       return { cards: ids.map((id) => phoneCard(id)) };
     });
-  const ctx = await loadApp("phone", { t, server, url });
+  if (me) server.on("/api/me", me);
+  const ctx = await loadApp("phone", { t, server, url, before });
   phoneLayout(ctx);
   return ctx;
 }
@@ -84,7 +88,7 @@ describe("moving between the tabs of the phone page", () => {
     assert.deepEqual([...ctx.document.querySelectorAll("#tabs [data-tab]")].map((b) => b.textContent),
       ["Today", "Recent", "Library", "Collections"]);
     assert.equal(tab(ctx, "review"), null, "a gathering is reviewed on the desktop");
-    assert.equal(ctx.document.querySelector("#tabs a"), null, "Account is the picture at the top of Today, not a tab");
+    assert.ok(el(ctx, "tab-account").classList.contains("hidden"), "this PC's own door: no Account");
     assert.deepEqual(lit(ctx), ["today"]);
     assert.equal(tab(ctx, "library"), null, "the list of libraries is the top bar's pill, not a tab");
     assert.equal(el(ctx, "bar-library-name").textContent, "alpha", "the pill names the library");
@@ -204,5 +208,40 @@ describe("moving between the tabs of the phone page", () => {
     assert.equal(ctx.window.history.length, steps);
     assert.equal(idsAsked(ctx).length, asked);
     assert.ok(el(ctx, "grid-cards").querySelector(".phone-card[data-id]"), "the cards still drawn");
+  });
+
+  test("signed in, Account is the bar's last tab: a link to My account, no screen, so a press is no step here and two quick presses say where it was opened from once", async (t) => {
+    const ctx = await phone(t, PHONE_PAGE, { me: { success: true, this_pc: false, role: "viewer", can: ["view"], display_name: "Tern Holloway" } });
+    const account = el(ctx, "tab-account");
+    assert.ok(!account.classList.contains("hidden"));
+    assert.deepEqual([...ctx.document.querySelectorAll("#tabs .tab")].map((b) => b.textContent),
+      ["Today", "Recent", "Library", "Collections", "Account"]);
+    await press(ctx, tab(ctx, "collections"));
+    const steps = ctx.window.history.length;
+    // jsdom follows no link: the browser's going to /account and its Back are test_the_phone_s_bar_in_a_browser's.
+    ctx.document.addEventListener("click", (event) => event.preventDefault());
+    click(ctx.window, account);
+    await press(ctx, account);
+    assert.equal(ctx.window.sessionStorage.getItem("tagpup.account.from"), "/alpha/mobile.html", "My account's Back comes here");
+    assert.equal(ctx.window.history.length, steps, "no step of this page: the account is a page of its own");
+    assert.deepEqual([shown(ctx), lit(ctx)], [["collections"], ["collections"]], "the screen it was pressed on, still lit");
+  });
+
+  test("at this PC's own door there is no Account tab", async (t) => {
+    const ctx = await phone(t);
+    assert.ok(el(ctx, "tab-account").classList.contains("hidden"));
+  });
+
+  test("an update while working: a step naming the Review screen, gone, opens Today on a reload and on Back, never a blank page", async (t) => {
+    const reloaded = await phone(t, PHONE_PAGE, { before: (window) => window.history.replaceState({ screen: "review", place: null }, "") });
+    assert.deepEqual([shown(reloaded), lit(reloaded)], [["today"], ["today"]]);
+    assert.ok(barShown(reloaded));
+
+    const ctx = await phone(t);
+    ctx.window.history.pushState({ screen: "review", place: { gathering: 3 } }, "");
+    await press(ctx, tab(ctx, "collections"));
+    await back(ctx);
+    assert.deepEqual([shown(ctx), lit(ctx)], [["today"], ["today"]], "Back onto the old Review step");
+    assert.ok(barShown(ctx));
   });
 });
