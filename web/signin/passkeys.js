@@ -4,7 +4,7 @@
  * /api/passkeys/options, then /api/passkeys/add), named as the person types or after the device.
  */
 import { api } from '../common/api.js';
-import { deviceName, makePasskey, passkeysWork, readyCeremony } from './passkey.js';
+import { deviceName, makePasskey, passkeysWork, readyCeremony } from '../common/passkey.js';
 import { ask, send, wirePasskeyButton } from './signin.js';
 
 const list = document.getElementById('passkeys-list');

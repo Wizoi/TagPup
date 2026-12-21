@@ -8,7 +8,7 @@
  * the link works still within its minutes, on another device. A phone that holds this address's passkey of the admin's
  * already makes no second (the server names it to be left out): ALREADY says so, as it says what a cancel means.
  */
-import { deviceName, makePasskey, passkeysWork, readyCeremony } from './passkey.js';
+import { deviceName, makePasskey, passkeysWork, readyCeremony } from '../common/passkey.js';
 import { ask, send, wirePasskeyButton } from './signin.js';
 
 /** What the page says when no passkey was made: cancelled, or this phone was added already. */
