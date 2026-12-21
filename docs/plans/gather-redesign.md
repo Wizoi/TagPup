@@ -71,8 +71,7 @@ DRAWN; REAL LOGOS" (owner, 2026-12-18: "love it, lets build it").
 Decision for S6: DECISIONS 2026-12-18, "GATHER: A GUEST MAY BEGIN NEW UPLOADS AFTER THE LINK'S END" (owner,
 2026-12-18: "1 - b").
 
-The phone's review (mobile-review.js, `/api/gather/candidates`) stays as it is this round and moves onto the
-`gathering` kind later (owner, 2026-12-18: "2 - later"); V4 keeps `/api/gather/candidates` as the phone's.
+The phone's review (mobile-review.js) was removed 2026-12-20 (owner; docs/plans/phone-account-tab.md), superseding "2 - later"; `/api/gather/candidates` has no page caller now, so V4 does not build for it.
 
 ## Owner sweep 1 (2026-12-19)
 

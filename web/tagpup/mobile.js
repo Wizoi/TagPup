@@ -18,21 +18,20 @@ import { filterFollows, wireFilter } from './mobile-filter.js';
 import { leavePhoto, showPhoto, wirePhoto } from './mobile-photo.js';
 import { leaveEdit, wireEdit } from './mobile-edit.js';
 import { leaveToday, showToday, wireToday } from './mobile-today.js';
-import { wireAccountButton } from './mobile-account.js';
+import { wireAccountTab } from './mobile-account.js';
 import { leaveCollections, showCollections, showHeart, wireCollections } from './mobile-collections.js';
 import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
-import { showReview, wireReview } from './mobile-review.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown
-    wireAccountButton();
+    wireAccountTab();
     wireScreens();
     wireTabs();
-    for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections', 'review']) whenShown(name, drawTabs);
+    for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, drawTabs);
     wireLibraries();
-    for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections', 'review']) whenShown(name, drawPill);
+    for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, drawPill);
     wireAlbums();
     whenShown('albums', showAlbums);
     for (const name of ['today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, leaveAlbums);
@@ -60,8 +59,6 @@ document.addEventListener('DOMContentLoaded', () => {
     whenShown('recent', showRecent);
     for (const name of ['albums', 'today', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, leaveRecent);
     for (const name of ['albums', 'today', 'recent', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, leaveEdit);    // a swipe shows 'photo' anew
-    wireReview();
-    whenShown('review', showReview);
 
     // Last: the view and the library the URL names (the library remembered as the one opened last), then the first screen.
     state.linked = linkedView();

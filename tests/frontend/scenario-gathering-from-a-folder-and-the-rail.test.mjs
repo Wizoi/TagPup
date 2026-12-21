@@ -8,7 +8,7 @@
  * gatherings. The workbench's old Gather addresses (a bookmark, a tab open across an update) go to the same place here, a
  * gathering oldest first as every way in opens it; to a contributor the step says Gather is the admin's. The rail follows
  * the view opened in the page, and its Gather pressed on an open gathering opens the Name step. GET /api/gather's
- * gatherings are the real route's (fixtures/gather_review_replies.json `listed`, tests/test_the_phone_review_replies.py);
+ * gatherings are the real route's (fixtures/gather_review_replies.json `listed`, tests/test_the_gather_review_replies.py);
  * the phone's sentence of the step's address is scenario V23's. Every name is fictional.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";

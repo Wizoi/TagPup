@@ -101,19 +101,6 @@ export const state = {
     // how many of its photos are shown; the list drawn last (its reply's JSON: one the same is not drawn again) and each
     // shelf's sideways scroll by its key, put back when the shelves are shown again.
     albums: { asked: 0, album: null, cards: new Map(), shown: 0, listed: '', scrolled: new Map() },
-    // Review (mobile-review.js, mobile-review-sends.js; an admin's): the asks numbered (a reply to an older one, or landing
-    // after the screen or its place changed, is dropped); the gathering open (its id, the place's) and as GET /api/gather/one
-    // read it (`open`, null until read); the candidates left to show, the first shown; the server's pending `total` at the
-    // last read and how many the page moved since (`moved`); whether a read is out, whether the last was a full page, and
-    // whether the last failed (no read for more by itself until Try again or a decision accepted); Keep and Turn down held
-    // until the next frame (`held`); the stack of the one shown ({top, members}, members null while read). The decisions:
-    // every act made in this page ({gathering, label, undone, counted, parts: [{status, candidates, sent, refused}]}), what
-    // waits to be sent in order ({act, part} or {act, undo}), the one out, whether it found no network, and the timer to
-    // send it again. The picture of the candidate shown, drawn again as it is ({id, element, candidate, video, asking, done,
-    // since}; mobile-review-picture.js).
-    review: { asked: 0, gathering: null, open: null, queue: [], total: 0, moved: 0, reading: false, full: false,
-              readFailed: false, held: false, stack: null, acts: [], outbox: [], sending: null, waiting: false, retry: null,
-              picture: null },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     libraries: { asked: 0 },
 };

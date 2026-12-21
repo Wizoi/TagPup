@@ -197,7 +197,10 @@ SCENARIOS = {
     "V33": ("views", "Somebody tags the photos of a folder just added while the index writes its own fields into their files: a save refused as changed on disk is read again and sent once more naming what the page read, the server writing it when the file's tags and caption are as that, the status line saying so; tags changed by someone else meanwhile, or the bake writing again before the second send, are refused again: the refusal as before, nothing merged and no third send; a photo the page no longer lists, or read again gone or unreadable, is not sent again; the next photo or folder opened meanwhile waits for it; from the refusal until the second send is answered it waits in the page, the write line saying so and closing the tab asking, refused again it waits for Retry until written or dismissed; a caption that renames the file follows the rename; two refusals in a row each go once more; a library view's photo, a grid card's title, Carry forward, a suggestion taken and the Edit Date Taken dialog's (its base naming the date the page read; another program's date refused, #3425) the same."),
     "V34": ("views", "Somebody edits a folder's selection and moves on while it is written: another folder asks nothing and the edit's end leaves it as it is; another page asks Stay (first) or Leave, a second way out while it is asked waits its turn, and Stay says how the edit ended."),
     "V30": ("views", "On the phone page somebody moves between its screens by the bar of tabs at the foot: a page on a "
-            "library opens on Library, one on none shows the list with no bar; each tab is one step of history however "
+            "library opens on Today, one on none shows the list with no bar; signed in at either remote door, "
+            "My account is the last tab, two quick taps open /account once and one Back returns to the screen it was "
+            "tapped on, at this PC's own door or before /api/me says who is signed in there is none, and no Review "
+            "(a step left naming it after an update opens Today); each tab is one step of history however "
             "fast it is pressed and none for the tab shown, Back walks back through the tabs to the page's first step, "
             "Library from a level of Browse opens its top, Photos the view the Grid showed last or the whole library, the "
             "Photo screen has no bar, Filter opens its sheet over the Grid (Back closes it, a second Back leaves the Grid), "
@@ -334,12 +337,6 @@ SCENARIOS = {
             "video's clip playing over its poster and stopped by an arrow or Escape, K deciding nothing under it, F still "
             "hearting the open photo under its own zoom; a refusal said with the cards as the server holds them; a finished "
             "gathering's cards without pictures, read-only; a decision pressed before leaving goes to its own gathering."),
-    "V54": ("views", "The owner reviews a gathering on the phone: Review, an admin's tab, lists the gatherings; one opened "
-            "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
-            "swipes each leave at once and are sent one at a time in order, said until answered; a candidate already "
-            "filed is refused and said, a server's sentence puts the candidate back; Undo after the answer puts a kept "
-            "or turned-down one back; a stack keeps one; a gathering switched mid-load draws the second; an empty queue says so; a finished gathering is not listed, nor its candidates shown; a video is said as being made until it plays; a swipe broken off decides nothing, a decision with "
-            "no network waits and is sent once back online."),
     "V55": ("views", "The owner starts a gathering and the page draws the server's own replies, made by the real routes: "
             "a gathering created, a second Create of a folder with one not finished answered with its id, a Create "
             "refused; a planned folder's first Save finding a folder at its name, and that folder chosen as the "
@@ -923,7 +920,7 @@ _SCENARIO_FILES = {
     "V27": "scenario-moving-on-while-a-photo-saves scenario-dating-a-photo-in-its-details",
     "V28": "test_filtering_the_library_by_rows scenario-filtering-the-library-by-rows",
     "V29": "scenario-filtering-the-library-in-filter-mode",
-    "V30": "scenario-moving-between-tabs-on-the-phone",
+    "V30": "scenario-moving-between-tabs-on-the-phone test_the_phone_s_bar_in_a_browser",
     "V31": "scenario-filtering-on-the-phone",
     "V32": "scenario-working-on-a-new-folder test_queued_folders_in_the_folders_tab "
            "scenario-queued-folders-in-the-folders-tab scenario-what-a-folder-offers scenario-suggesting-in-a-folders-view",
@@ -947,7 +944,6 @@ _SCENARIO_FILES = {
     "V51": "scenario-looking-at-albums-on-the-phone",
     "V52": "test_a_backfills_events_are_offered_folders",
     "V53": "scenario-approving-a-gathering-in-its-grid",
-    "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "test_the_gathering_start_replies",
     "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
     "V58": "test_library_views_scenarios scenario-jumping-by-date scenario-looking-through-photos-on-the-phone",
@@ -957,7 +953,7 @@ _SCENARIO_FILES = {
     "V61": "scenario-selecting-sources-for-a-gathering",
     "V62": "scenario-comparing-and-describing-a-gatherings-candidates",
     "V63": "scenario-naming-a-gathering-and-saving-a-backfill",
-    "V64": "scenario-gathering-from-a-folder-and-the-rail",
+    "V64": "scenario-gathering-from-a-folder-and-the-rail test_the_gather_review_replies",
     "V65": "scenario-the-gathering-pages-layout",
     "V67": "scenario-picking-from-two-google-accounts",
     "V68": "scenario-a-onedrive-source-is-an-account-and-a-folder",
@@ -1228,6 +1224,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
+        "test_the_phone_s_bar_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
@@ -1317,7 +1314,7 @@ _SIZES = {
         "test_a_connection_is_its_admins_own "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

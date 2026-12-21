@@ -51,7 +51,7 @@ Cuts (one domain each, worker brief cites `Plan: docs/plans/event-gathering.md`,
 | G4 | Connected accounts page in Settings (list, add several per service, sign in again, remove) | Views | ~250 | G1 contract | 3 |
 | F5 | Routes and fetch job. Its brief states which sources give a compressed copy a taken_at matching the original's (F3 finds a near copy only within 2 s of it). | Integration | ~350 | F2, F3 | 3 |
 | F6 | Desktop review queue | Views | ~700 | F5 contract | 3 |
-| F7 | Phone review queue | Views | ~400 | F5 contract | 3 |
+| F7 | Phone review queue: removed by the owner 2026-12-20, a gathering is reviewed on the desktop (docs/plans/phone-account-tab.md) | Views | ~400 | F5 contract | 3 |
 | F8 | Video in review | Media | ~200 | F2 | 3 |
 | D1 | Drop link service (token, passcode, closing date, rate limit, chunked upload, type by content) | Integration | ~400 | F2, S3 | 3 |
 | D2 | Drop page and QR | Views | ~400 | D1 contract | 4 |
