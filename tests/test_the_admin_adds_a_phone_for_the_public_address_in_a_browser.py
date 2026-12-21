@@ -165,6 +165,8 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
                 self.assertEqual(held, len(accounts.passkeys_of(self.accounts, self.admin)), "no second passkey")
                 self.within(page, viewport["width"])
                 self.saved(page, "phone-link-added-already-%s.png" % name)
+                page.locator("#add-phone-open").click()
+                page.wait_for_url(lambda url: "/add-phone" not in url, timeout=SETTLED_MS)
 
 
 if __name__ == "__main__":
