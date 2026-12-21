@@ -28,7 +28,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -115,6 +115,9 @@ _UPGRADES = {
     # address's (every passkey before), `public` one made by a phone link, whose every session is the public door's.
     5: ("ALTER TABLE invites ADD COLUMN purpose TEXT NOT NULL DEFAULT 'invite'",
         "ALTER TABLE passkeys ADD COLUMN door TEXT"),
+    # When a session was last proven by its person in it (docs/plans/confirm-in-place.md): NULL, never since it was
+    # opened (every session before). A confirm marks it; it never moves created_at, which the 90 days count from.
+    6: ("ALTER TABLE sessions ADD COLUMN confirmed_at TEXT",),
 }
 
 #: What a one-time link (an invites row) is for: an invite of a person, or the admin's link adding a phone's passkey at
@@ -447,9 +450,15 @@ def add_session(conn, token_hash, person_id, at, expires_at, keep, door, user_ag
 
 
 def session(conn, token_hash):
-    """(person_id, last_seen_at, expires_at, keep, created_at, door) of a session, or None."""
-    return conn.execute("SELECT person_id, last_seen_at, expires_at, keep, created_at, door FROM sessions "
+    """(person_id, last_seen_at, expires_at, keep, created_at, door, confirmed_at) of a session, or None."""
+    return conn.execute("SELECT person_id, last_seen_at, expires_at, keep, created_at, door, confirmed_at FROM sessions "
                         "WHERE token_hash = ?", (token_hash,)).fetchone()
+
+
+def confirm_session(conn, token_hash, at):
+    """The session proven by its person at `at` (a password or a passkey asked again in it): the one writer of
+    confirmed_at. Rows changed."""
+    return conn.execute("UPDATE sessions SET confirmed_at = ? WHERE token_hash = ?", (at, token_hash)).rowcount
 
 
 def touch_session(conn, token_hash, was_seen_at, seen_at, expires_at):
@@ -516,8 +525,8 @@ def add_passkey(conn, person_id, credential_id, public_key, sign_count, name, at
 
 
 def passkey(conn, credential_id):
-    """(id, person_id, public_key, sign_count, door) of the passkey with that credential id, or None."""
-    return conn.execute("SELECT id, person_id, public_key, sign_count, door FROM passkeys WHERE credential_id = ?",
+    """(id, person_id, public_key, sign_count, door, name) of the passkey with that credential id, or None."""
+    return conn.execute("SELECT id, person_id, public_key, sign_count, door, name FROM passkeys WHERE credential_id = ?",
                         (credential_id,)).fetchone()
 
 

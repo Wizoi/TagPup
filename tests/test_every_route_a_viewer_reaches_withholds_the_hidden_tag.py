@@ -48,6 +48,11 @@ CARRIES_NOTHING = {
     ("/api/account/details", "POST"): "the person's own name and email set; its reply is a status",
     ("/api/account/password", "POST"): "the person's own password changed; its reply is a status and a count",
     ("/api/account/sign-out-elsewhere", "POST"): "the person's other sessions ended; its reply is a status and a count",
+    ("/api/account/confirm", "POST"): "the person's own session confirmed by their password; its reply is a status",
+    ("/api/account/confirm/passkey/options", "POST"): "a passkey ceremony's options: the site's name and the ids of "
+                                                      "the person's own passkeys",
+    ("/api/account/confirm/passkey", "POST"): "the person's own session confirmed by their passkey; its reply is a "
+                                              "status",
     ("/api/passkeys", "GET"): "the person's own passkeys: names they gave and dates, nothing of a photo",
     ("/api/passkeys/options", "POST"): "a passkey ceremony's options: the site's name and the person's login",
     ("/api/passkeys/add", "POST"): "a passkey added to the person's own; its reply is a status and its id",

@@ -648,6 +648,13 @@ SCENARIOS = {
             "invited again or signed out everywhere; a capped admin, a contributor and an old sign-in make none; "
             "its token is no invite; a public door's passkey is capped wherever presented and counts for no last "
             "admin."),
+    "I61": ("apps", "The owner at the private address, an hour after signing in, adds a passkey: asked to confirm it's "
+            "them in place, their password confirms the session and the passkey follows, asked again 10 minutes on; "
+            "the confirm opens a phone link, an email and the Google client, whose own refusals still answer; a "
+            "passkey of theirs confirms once, a sign-in's ceremony never confirms nor a confirm's signs in; five wrong "
+            "passwords end that session and lock the login; a capped session is never offered the box; a confirm "
+            "moves no 90-day end and counts for no other session; the Google-only person is offered no way; an "
+            "accounts file of version 5 is brought to 6 as the remote door starts."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -883,6 +890,7 @@ _SCENARIO_FILES = {
     "I59": "test_the_admin_s_accounts_in_a_browser",
     "I60": ("test_the_admin_adds_a_phone_for_the_public_address "
             "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser"),
+    "I61": "test_a_way_in_confirmed_in_place",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -1234,7 +1242,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
-        "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser "
+        "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "

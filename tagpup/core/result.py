@@ -27,6 +27,10 @@ CONFLICT = "conflict"
 #: Asking again never passes, so a page offers its Undo no more: a web route answers 400 as a refusal, saying
 #: `not_applied`.
 NOT_APPLIED = "not_applied"
+#: Refused until the person signed in proves it is them again (a session past accounts.RECENT_SIGN_IN asking to make a
+#: way in): a web route answers 409 saying `confirm` and the ways they may confirm by (`details["ways"]`), so the page
+#: asks in place (docs/plans/confirm-in-place.md); never 401, the pages' sign-out.
+CONFIRM = "confirm"
 
 
 @dataclass
@@ -57,10 +61,23 @@ class Result:
     def fail(self, what, error):
         self.errors.append((str(what), str(error)))
 
-    def refuse(self, why, kind=REFUSED):
-        """Refuse it for `why`, a sentence for the owner, as `kind` (REFUSED unless a route must answer otherwise)."""
+    def refuse(self, why, kind=REFUSED, ways=None):
+        """Refuse it for `why`, a sentence for the owner, as `kind` (REFUSED unless a route must answer otherwise). A
+        CONFIRM must say the `ways` the person may confirm by, which tagpup.web.responses.refused answers with: none
+        given is a ValueError here, not a 500 there."""
+        if kind == CONFIRM:
+            if ways is None:
+                raise ValueError("a CONFIRM refusal says the ways to confirm by")
+            self.details["ways"] = ways
         self.refused = str(why)
         self.refused_kind = kind
+
+    @classmethod
+    def refusing(cls, why, kind=REFUSED, ways=None):
+        """A Result of one attempt, refused `why` (refuse), nothing written."""
+        result = cls(attempted=1)
+        result.refuse(why, kind, ways)
+        return result
 
     def message(self):
         """Why it was refused, or the errors, for a person to read."""

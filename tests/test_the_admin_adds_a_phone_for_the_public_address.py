@@ -280,7 +280,8 @@ class WhoMakesOne(PhoneLink):
         self.assertFalse(account["admin"], "the page offers the button to an admin alone")
         later = accounts._now() + datetime.timedelta(minutes=20)
         with mock.patch.object(accounts, "_now", lambda: later):
-            self.refused(accounts.SIGN_IN_AGAIN, self.post(self.desk, "/api/account/phone-link"))
+            status, said = self.post(self.desk, "/api/account/phone-link")
+        self.assertEqual((409, accounts.SIGN_IN_AGAIN, True), (status, said["error"], said["confirm"]))
 
     def test_no_public_name_no_link(self):
         for named in ({}, {"TAGPUP_PUBLIC_HOST": "elsewhere.example.org"}):

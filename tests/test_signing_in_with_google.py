@@ -303,7 +303,8 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         body = {"person_id": self.relative, "email": "tamsin@example.net"}
         with at(20):
             late = admin.post("/library/api/accounts/email", base_url=REMOTE, headers=SIGNED, json=body)
-        self.assertEqual((400, accounts.SIGN_IN_TO_SET_AN_EMAIL), (late.status_code, late.get_json()["error"]))
+        self.assertEqual((409, accounts.SIGN_IN_TO_SET_AN_EMAIL, True),
+                         (late.status_code, late.get_json()["error"], late.get_json()["confirm"]))
         self.assertEqual(302, self.with_google(self.app().test_client()).status_code, "nothing was changed")
         with at(9):
             made = admin.post("/library/api/accounts/email", base_url=REMOTE, headers=SIGNED, json=body)

@@ -1,7 +1,9 @@
 """The signed-in person's own account, for the My account page (web/signin/account.js, at /account): their name and
 email, their password, and their other devices signed out. The remote door's only (tagpup.web.app registers it with
 tagpup.web.auth.routes); this PC's own door has no person. The admin makes a one-time link here to add a phone's
-passkey at the public door (`make_phone_link`; docs/plans/add-a-phone-passkey.md).
+passkey at the public door (`make_phone_link`; docs/plans/add-a-phone-passkey.md). A session past its 10 minutes
+confirms it is them here, by password or passkey (`confirm_by_password`, `confirm_by_passkey`;
+docs/plans/confirm-in-place.md), when making a way in answered 409 `confirm`.
 
 Every route works on the session the request's cookie is, never on a person id the body names, so nobody can change
 anyone's account but their own; the admin's Users view (tagpup/web/accounts_routes.py) is where anyone else's is
@@ -109,6 +111,33 @@ def phone_link():
         return responses.refused(result)
     return jsonify({"success": True, "link": address + "/add-phone#" + result.details["token"],
                     "expires_at": result.details["expires_at"]})
+
+
+@routes.post("/api/account/confirm")
+def confirm():
+    """{"password"}: this session confirmed by the person's password, so it makes a way in for the next 10 minutes;
+    {"success", "changed": 1}. A wrong one 400 with its sentence; one that locks the login ends this session, 401."""
+    body = _body()
+    return _answered(lambda: accounts.confirm_by_password(
+        auth.accounts_file(), auth.person(), _token(), _text(body.get("password")), address=_address()))
+
+
+@routes.post("/api/account/confirm/passkey/options")
+def confirm_passkey_options():
+    """The options to confirm this session with one of the person's passkeys of the private address:
+    {"success", "changed": 1, "ceremony", "options"}."""
+    return _answered(lambda: accounts.confirm_passkey_options(auth.accounts_file(), auth.person(),
+                                                              auth.relying_party()))
+
+
+@routes.post("/api/account/confirm/passkey")
+def confirm_passkey():
+    """{"ceremony", "credential"}: this session confirmed by the passkey that answers the confirm's ceremony;
+    {"success", "changed": 1}, else 400 with its sentence (401 when the session is no more)."""
+    body = _body()
+    return _answered(lambda: accounts.confirm_by_passkey(
+        auth.accounts_file(), auth.person(), _token(), body.get("ceremony"), body.get("credential"),
+        auth.relying_party(), address=_address()))
 
 
 @routes.post("/api/account/password")

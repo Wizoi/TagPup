@@ -30,7 +30,7 @@ import urllib.request
 
 import jwt
 
-from tagpup.core.result import Unavailable
+from tagpup.core.result import Result, Unavailable
 from tagpup.services import https_json, oauth_clients
 
 #: The providers there are, by the name in their routes, and the issuer each is discovered at.
@@ -76,20 +76,21 @@ def shown(folder):
     return oauth_clients.shown(folder, ISSUERS)
 
 
-def save(folder, name, client_id, client_secret, *, asker):
-    """A sign-in provider's client set (oauth_clients.save, which asks `asker` a recent sign-in): (changed 0 or 1,
-    None), or (0, a refusal sentence)."""
+def save(folder, name, client_id, client_secret, *, asker, accounts_file):
+    """A sign-in provider's client set (oauth_clients.save, which asks `asker` a recent sign-in or confirm): its Result,
+    changed 0 or 1, or refused with its sentence."""
     if not isinstance(name, str) or name not in ISSUERS:
-        return 0, NO_PROVIDER
-    return oauth_clients.save(folder, name, client_id, client_secret, asker=asker)
+        return Result.refusing(NO_PROVIDER)
+    return oauth_clients.save(folder, name, client_id, client_secret, asker=asker,
+                              accounts_file=accounts_file)
 
 
-def remove(folder, name, *, asker):
-    """A sign-in provider's client removed (oauth_clients.remove): (changed 1 or 0 when it was not set, None), or
-    (0, a refusal sentence)."""
+def remove(folder, name, *, asker, accounts_file):
+    """A sign-in provider's client removed (oauth_clients.remove): its Result, changed 1, or 0 when it was not set, or
+    refused with its sentence."""
     if not isinstance(name, str) or name not in ISSUERS:
-        return 0, None
-    return oauth_clients.remove(folder, name, asker=asker)
+        return Result(attempted=1)
+    return oauth_clients.remove(folder, name, asker=asker, accounts_file=accounts_file)
 
 
 # --- the provider, over HTTPS ---

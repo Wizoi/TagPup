@@ -199,13 +199,14 @@ def save_client():
     `changed`."""
     body = _body()
     try:
-        changed, why = oauth_clients.save(_clients_folder(), body.get("service"), body.get("client_id"),
-                                          body.get("client_secret"), asker=auth.person())
+        result = oauth_clients.save(_clients_folder(), body.get("service"), body.get("client_id"),
+                                    body.get("client_secret"), asker=auth.person(),
+                                    accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
-    if why:
-        return responses.error(400, why)
-    return _clients_reply(changed)
+    if result.refused:
+        return responses.refused(result)
+    return _clients_reply(result.changed)
 
 
 @routes.post("/api/connected/clients/remove")
@@ -213,10 +214,11 @@ def remove_client():
     """{"service"}: its client removed (Google's ends its sign-in too, refused as the save is). _clients_reply's with
     `changed` (0: not set)."""
     try:
-        changed, why = oauth_clients.remove(_clients_folder(), _body().get("service"), asker=auth.person())
+        result = oauth_clients.remove(_clients_folder(), _body().get("service"), asker=auth.person(),
+                                      accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
-    if why:
-        return responses.error(400, why)
-    return _clients_reply(changed)
+    if result.refused:
+        return responses.refused(result)
+    return _clients_reply(result.changed)
 
