@@ -251,7 +251,8 @@ def save_sign_in_provider():
     body = _body()
     try:
         result = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
-                           body.get("client_secret"), asker=auth.person())
+                           body.get("client_secret"), asker=auth.person(),
+                           accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
     if result.refused:
@@ -264,7 +265,8 @@ def remove_sign_in_provider():
     """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set.
     Refused at the remote door as the save is."""
     try:
-        result = oidc.remove(_providers_folder(), _body().get("provider"), asker=auth.person())
+        result = oidc.remove(_providers_folder(), _body().get("provider"), asker=auth.person(),
+                             accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
     if result.refused:

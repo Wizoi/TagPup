@@ -301,12 +301,6 @@ def file_in(data_folder):
     return store.file_in(data_folder)
 
 
-def file_beside(folder):
-    """The accounts file of the folder that holds it: how a file kept beside it (tagpup.services.oauth_clients) names
-    it."""
-    return os.path.join(folder, store.FILE)
-
-
 def upgrade(path):
     """The accounts file of an older version brought up to this one, adding tables only: what the remote door asks as
     it starts. The version it was, or None when there was nothing to do; Unavailable when it cannot be read."""
@@ -594,7 +588,7 @@ def set_may_share(path, person_id, may, by=None, address=None):
     False, with an event. Refused for an admin, who always may. A link they made stops answering while it is off
     (still_shares) and answers again when it is turned back on. Changed: 0 when it already was so."""
     if not isinstance(may, bool):
-        return _refused(NOT_A_SWITCH)
+        return Result.refusing(NOT_A_SWITCH)
 
     def change(conn, now):
         if store.person(conn, person_id=person_id)["is_admin"]:
@@ -636,7 +630,7 @@ def set_admin(path, person_id, is_admin, by=None, address=None):
     another can sign in), for one asking to join (LET_IN_FIRST) and for one turned off raised (DISABLED), nothing
     removed then. Changed: 0, nothing written, when it already was so."""
     if not isinstance(is_admin, bool):
-        return _refused(NOT_AN_ADMIN_SWITCH)
+        return Result.refusing(NOT_AN_ADMIN_SWITCH)
 
     def change(conn, now):
         row = store.person(conn, person_id=person_id)
@@ -692,7 +686,7 @@ def set_email(path, person_id, email, by=None, address=None, asker=None):
     provider account to forget."""
     email = _folded(email if isinstance(email, str) else "") or None
     if email is not None and not _EMAIL.match(email):
-        return _refused(NOT_AN_EMAIL)
+        return Result.refusing(NOT_AN_EMAIL)
     refusal = unconfirmed(path, asker, SIGN_IN_TO_SET_AN_EMAIL) if asker is not None else None
     if refusal:
         return refusal
@@ -740,7 +734,7 @@ def let_in(path, person_id, grants, by=None, address=None):
     for library, role in (grants.items() if isinstance(grants, dict) else ()):
         keys[_library_key(library) if isinstance(library, str) else None] = role
     if not keys or None in keys or any(role not in ROLES for role in keys.values()):
-        return _refused(LET_IN_WHERE)
+        return Result.refusing(LET_IN_WHERE)
 
     now = _now()
 
@@ -1380,12 +1374,6 @@ PASSKEY_CONFIRM = "passkey confirm"
 PASSKEY = "Passkey"
 
 
-def _refused(why):
-    result = Result(attempted=1)
-    result.refuse(why)
-    return result
-
-
 def _passkey_name(name):
     """The name a person gives a passkey, trimmed, at most 60 characters; PASSKEY when they give none."""
     name = (name if isinstance(name, str) else "").strip()
@@ -1403,7 +1391,7 @@ def _begin(path, purpose, person_id, invite_hash, challenge, options):
     if not store.write(path, lambda conn: store.add_ceremony(
             conn, _token_hash(ceremony), purpose, person_id, invite_hash, challenge, _text(now),
             _text(now + CEREMONY_LIFETIME), PENDING_CEREMONIES)):
-        return _refused(BUSY)
+        return Result.refusing(BUSY)
     result = Result(attempted=1, changed=1)
     result.details.update(ceremony=ceremony, options=options)
     return result
@@ -1443,10 +1431,7 @@ def unconfirmed(path, person, why):
     again."""
     if confirmed_lately(person):
         return None
-    result = Result(attempted=1)
-    result.refuse(why, CONFIRM)
-    result.details["ways"] = confirm_ways(path, person)
-    return result
+    return Result.refusing(why, CONFIRM, confirm_ways(path, person))
 
 
 def _may_add_passkey(path, person):
@@ -1455,7 +1440,7 @@ def _may_add_passkey(path, person):
     as CONFIRM when it was not proven in the last RECENT_SIGN_IN (a stolen session's passkey would outlive Sign out
     everywhere). The one rule passkey_options, add_passkey and make_phone_link ask."""
     if person.capped:
-        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
+        return Result.refusing(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
     return unconfirmed(path, person, SIGN_IN_AGAIN)
 
 
@@ -1481,7 +1466,7 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
     used = _used(path, ceremony, ADD_PASSKEY, now)
     made = passkeys.checked_new(party, used[2], credential) if used and used[0] == person_id else None
     if made is None:
-        return _refused(PASSKEY_NOT_ADDED)
+        return Result.refusing(PASSKEY_NOT_ADDED)
     name = _passkey_name(name)
 
     def add(conn):
@@ -1493,7 +1478,7 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
         return passkey_id
     passkey_id = store.write(path, add)
     if passkey_id is None:
-        return _refused(PASSKEY_NOT_ADDED)
+        return Result.refusing(PASSKEY_NOT_ADDED)
     result = Result(attempted=1, changed=1)
     result.details["passkey_id"] = passkey_id
     return result
@@ -1530,9 +1515,9 @@ def passkey_sign_in_options(path, party, address=None):
     """The options to sign in with any passkey of this site. Refused FAILED while the address is locked out, BUSY when
     it has begun BEGUN_LIMIT ceremonies or PENDING_CEREMONIES are pending. Details: ceremony, options."""
     if _locked(_keys(path, None, address)):
-        return _refused(FAILED)
+        return Result.refusing(FAILED)
     if not _may_begin(path, address):
-        return _refused(BUSY)
+        return Result.refusing(BUSY)
     challenge, options = passkeys.options_to_sign_in(party, _timeout_ms())
     return _begin(path, PASSKEY_SIGN_IN, None, None, challenge, options)
 
@@ -1556,7 +1541,7 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     count = _asserted(path, _keys(path, login or None, address), PASSKEY_SIGN_IN, ceremony, credential, party, row,
                       found, address)
     if count is None:
-        return _refused(FAILED)   # a locked key's own event was written when it locked
+        return Result.refusing(FAILED)   # a locked key's own event was written when it locked
     now = _now()
 
     def open_it(conn):
@@ -1567,7 +1552,7 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
                              address, "passkey")
     token = store.write(path, open_it)
     if token is None or isinstance(token, _Shut):
-        return _refused(FAILED if token is None else SAID[token.code])
+        return Result.refusing(FAILED if token is None else SAID[token.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=token, person_id=found["id"])
     return result
@@ -1615,11 +1600,11 @@ def welcome_options(path, token, party, address=None):
     be used; BUSY when the address has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details:
     ceremony, options."""
     if not _may_begin(path, address):
-        return _refused(BUSY)
+        return Result.refusing(BUSY)
     token_hash = _token_hash(token or "")
     found = store.read(path, lambda cur: _invited(cur, token_hash, _now(), store.INVITE))
     if found is None or found["disabled_at"]:
-        return _refused(INVITE_GONE)
+        return Result.refusing(INVITE_GONE)
     challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], [],
                                                  _timeout_ms())
     return _begin(path, PASSKEY_WELCOME, found["id"], token_hash, challenge, options)
@@ -1633,7 +1618,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
     used = _used(path, ceremony, PASSKEY_WELCOME, now)
     made = passkeys.checked_new(party, used[2], credential) if used and used[1] == token_hash else None
     if made is None:
-        return _refused(FAILED)
+        return Result.refusing(FAILED)
     name = _passkey_name(name)
 
     def accept(conn):
@@ -1649,7 +1634,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         return opened if isinstance(opened, _Shut) else {"token": opened}
     answer = store.write(path, accept)
     if isinstance(answer, (str, _Shut)):
-        return _refused(answer if isinstance(answer, str) else SAID[answer.code])
+        return Result.refusing(answer if isinstance(answer, str) else SAID[answer.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
     return result
@@ -1687,11 +1672,11 @@ def confirm_by_password(path, person, token, password, address=None):
     wrong one; SIGNED_OUT when the session is no more, as when the wrong one locked the login, which ends this session in
     the same write. Changed: 1. Its event: "confirmed", by password."""
     if person.capped:
-        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+        return Result.refusing(CONFIRM_AT_THE_PRIVATE_ADDRESS)
 
     def work(found, token_hash):
         if not _confirmed(path, found, password, address, "wrong password, confirming it's them", ending=token_hash):
-            return _refused(_still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD)
+            return Result.refusing(_still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD)
         return _confirm_session(path, found, token_hash, address, "by password")
     return _for_yourself(path, token, work)
 
@@ -1701,8 +1686,10 @@ def confirm_passkey_options(path, person, party):
     (allowCredentials), the ceremony bound to them (PASSKEY_CONFIRM). Refused CONFIRM_AT_THE_PRIVATE_ADDRESS for a
     capped session, nothing begun. Details: ceremony, options."""
     if person.capped:
-        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+        return Result.refusing(CONFIRM_AT_THE_PRIVATE_ADDRESS)
     allowed = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id)) if row[5] is None]
+    if not allowed:
+        return Result.refusing(PASSKEY_NOT_CONFIRMED)   # nothing of theirs could answer: no ceremony taking a slot
     challenge, options = passkeys.options_to_sign_in(party, _timeout_ms(), allowed)
     return _begin(path, PASSKEY_CONFIRM, person.id, None, challenge, options)
 
@@ -1714,7 +1701,7 @@ def confirm_by_passkey(path, person, token, ceremony, credential, party, address
     not check out (a sign-in's ceremony, another's passkey, a phone's for the public door, one answered twice);
     SIGNED_OUT when the session is no more. Changed: 1. Its event: "confirmed", by passkey and its name."""
     if person.capped:
-        return _refused(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+        return Result.refusing(CONFIRM_AT_THE_PRIVATE_ADDRESS)
 
     def work(found, token_hash):
         credential_id = passkeys.credential_id_of(credential)
@@ -1722,7 +1709,7 @@ def confirm_by_passkey(path, person, token, ceremony, credential, party, address
         count = _asserted(path, _keys(path, found["login"], address), PASSKEY_CONFIRM, ceremony, credential, party, row,
                           found, address, confirming=True, ending=token_hash)
         if count is None:
-            return _refused(_still_signed_in(path, token_hash) or PASSKEY_NOT_CONFIRMED)
+            return Result.refusing(_still_signed_in(path, token_hash) or PASSKEY_NOT_CONFIRMED)
         return _confirm_session(path, found, token_hash, address, "by passkey %s" % row[5], used=(row[0], count))
     return _for_yourself(path, token, work)
 
@@ -1735,7 +1722,7 @@ def make_phone_link(path, person, address=None):
     passkey added (`_may_add_passkey`: capped, or not proven in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
     for anyone not an admin, nothing written. Its event names the admin's address, never the token. Details: token
     (given once; only its hash is kept), expires_at."""
-    refusal = _may_add_passkey(path, person) or (None if person.is_admin else _refused(PHONE_LINK_ADMINS_ONLY))
+    refusal = _may_add_passkey(path, person) or (None if person.is_admin else Result.refusing(PHONE_LINK_ADMINS_ONLY))
     if refusal:
         return refusal
     token, holder = secrets.token_urlsafe(32), {}
@@ -1767,9 +1754,9 @@ def phone_link_options(path, token, party, door, public_name, address=None):
     PHONE_LINK_GONE for a link that cannot be used (lowering or disabling its admin ends it in that write,
     `_ways_in_ended`; the answer's write reads the admin again). Details: ceremony, options."""
     if not _at_the_public_name(party, door, public_name):
-        return _refused(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
+        return Result.refusing(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
     if not _may_begin(path, address):
-        return _refused(BUSY)
+        return Result.refusing(BUSY)
     token_hash = _token_hash(token or "")
 
     def look(cur):
@@ -1777,7 +1764,7 @@ def phone_link_options(path, token, party, door, public_name, address=None):
         return found, [row[4] for row in store.passkeys_of(cur, found["id"]) if row[5] == PUBLIC_DOOR] if found else []
     found, existing = store.read(path, look)
     if found is None:
-        return _refused(PHONE_LINK_GONE)
+        return Result.refusing(PHONE_LINK_GONE)
     challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], existing,
                                                  _timeout_ms())
     return _begin(path, PASSKEY_PHONE, found["id"], token_hash, challenge, options)
@@ -1792,12 +1779,12 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
     not check out (the link not spent); PHONE_LINK_GONE when the link went first (another tab, a newer link, expired, or
     ended with the admin's ways in). Details: token (the session's, given once), person_id."""
     if not _at_the_public_name(party, door, public_name):
-        return _refused(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
+        return Result.refusing(PHONE_LINK_AT_THE_PUBLIC_ADDRESS)
     token_hash, now = _token_hash(token or ""), _now()
     used = _used(path, ceremony, PASSKEY_PHONE, now)
     made = passkeys.checked_new(party, used[2], credential) if used and used[1] == token_hash else None
     if made is None:
-        return _refused(PASSKEY_NOT_ADDED)
+        return Result.refusing(PASSKEY_NOT_ADDED)
     name = _passkey_name(name)
 
     def add(conn):
@@ -1812,7 +1799,7 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
         return {"token": _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")}
     answer = store.write(path, add)
     if isinstance(answer, str):
-        return _refused(answer)
+        return Result.refusing(answer)
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
     return result
@@ -1857,7 +1844,7 @@ def said(code, label):
 
 
 def _oidc_refused(code, label, values=None):
-    result = _refused(said(code, label))
+    result = Result.refusing(said(code, label))
     result.details.update(said=code, next=(values or {}).get("next"))
     return result
 
@@ -1869,7 +1856,7 @@ def oidc_begin(path, provider, values, binding, address=None, invite=None):
     has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending; INVITE_GONE (`said` invite-gone) for an invite
     that cannot be used. Details: ceremony, the state the provider hands back."""
     if _locked(_keys(path, None, address)) or not _may_begin(path, address):
-        return _refused(FAILED)
+        return Result.refusing(FAILED)
     invite_hash = None if invite is None else _token_hash(invite)
     if invite_hash is not None:
         found = store.read(path, lambda cur: _invited(cur, invite_hash, _now(), store.INVITE))

@@ -123,11 +123,15 @@ class ARefusedResultIsAnsweredAsItsKind(unittest.TestCase):
         from tagpup.services import tags as tags_service
         faces, _home = web_client.app_for(self)
         result = Result()
-        result.refuse("Not now.", kind)
-        if kind == CONFIRM:
-            result.details["ways"] = ["password"]   # as accounts.unconfirmed always gives one
+        result.refuse("Not now.", kind, ways=["password"] if kind == CONFIRM else None)
         with mock.patch.object(tags_service, "merge", return_value=result):
             return faces.test_client().post("/library/api/tags/merge", json={"from": "A/B", "into": "A/C"})
+
+    def test_a_confirm_refusal_that_says_no_ways_cannot_be_made(self):
+        from tagpup.core.result import CONFIRM, Result
+        with self.assertRaises(ValueError):
+            Result.refusing("Not now.", CONFIRM)
+        self.assertEqual([], Result.refusing("Not now.", CONFIRM, ways=[]).details["ways"], "none to offer is a way too")
 
     def test_each_kind_of_refusal_is_answered_as_its_row_says(self):
         from tagpup.web import responses

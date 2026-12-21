@@ -109,43 +109,36 @@ def _value(text):
     return text if len(text) <= 512 and not any(c.isspace() for c in text) else None
 
 
-def _not_lately(folder, name, asker):
+def _not_lately(accounts_file, name, asker):
     """SIGN_IN_TO_SET_GOOGLE as CONFIRM (accounts.unconfirmed) when `asker` (the person signed in at the remote door;
     None for this PC, never asked) may not change the client of `name`, a way in, now; else None."""
     if name in SIGNS_IN and asker is not None:
-        return accounts.unconfirmed(accounts.file_beside(folder), asker, SIGN_IN_TO_SET_GOOGLE)
+        return accounts.unconfirmed(accounts_file, asker, SIGN_IN_TO_SET_GOOGLE)
     return None
 
 
-def refused(why):
-    """A Result refused `why`, nothing written."""
-    result = Result(attempted=1)
-    result.refuse(why)
-    return result
-
-
-def save(folder, name, client_id, client_secret, *, asker):
+def save(folder, name, client_id, client_secret, *, asker, accounts_file):
     """The service's client id, and its secret when one is given (none given keeps the one set), written: a Result,
     changed 0 or 1, or refused with its sentence. `asker`: the person signed in at the remote door who asked
     (tagpup.web.auth.person), None for this PC; a way in (SIGNS_IN) is refused SIGN_IN_TO_SET_GOOGLE as CONFIRM to a
     session not proven in the last accounts.RECENT_SIGN_IN."""
     client_id, client_secret = _value(client_id), _value(client_secret)
     if not isinstance(name, str) or name not in LABELS:
-        return refused(NO_SERVICE)
-    refusal = _not_lately(folder, name, asker)
+        return Result.refusing(NO_SERVICE)
+    refusal = _not_lately(accounts_file, name, asker)
     if refusal:
         return refusal
     if client_id is None or client_secret is None:
-        return refused(NOT_A_VALUE)
+        return Result.refusing(NOT_A_VALUE)
     if not client_id:
-        return refused(NO_CLIENT_ID % LABELS[name])
+        return Result.refusing(NO_CLIENT_ID % LABELS[name])
     if name == "microsoft" and not _GUID.fullmatch(client_id):
-        return refused(NOT_A_GUID)
+        return Result.refusing(NOT_A_GUID)
     with _file_lock:
         providers = _read(folder)
         was = providers.get(name)
         if not client_secret and not (was and was["client_secret"]):
-            return refused(NO_SECRET % LABELS[name])
+            return Result.refusing(NO_SECRET % LABELS[name])
         now = {"client_id": client_id, "client_secret": client_secret or was["client_secret"]}
         if now == was:
             return Result(attempted=1)
@@ -155,12 +148,12 @@ def save(folder, name, client_id, client_secret, *, asker):
     return Result(attempted=1, changed=1)
 
 
-def remove(folder, name, *, asker):
+def remove(folder, name, *, asker, accounts_file):
     """The service's client removed: a Result, changed 1, or 0 when it was not set; refused SIGN_IN_TO_SET_GOOGLE as
     CONFIRM to `asker` as `save` is."""
     if not isinstance(name, str) or name not in LABELS:
         return Result(attempted=1)
-    refusal = _not_lately(folder, name, asker)
+    refusal = _not_lately(accounts_file, name, asker)
     if refusal:
         return refusal
     with _file_lock:

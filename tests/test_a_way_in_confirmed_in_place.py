@@ -197,7 +197,61 @@ class ByPasskey(ConfirmInPlace):
         self.assertEqual([], self.events("confirmed"))
 
 
+    def confirm_ceremony(self):
+        status, began = self.post(self.desk, "/api/account/confirm/passkey/options")
+        self.assertEqual(200, status, began)
+        return began
+
+    def test_a_passkey_made_for_the_public_address_confirms_nothing_though_its_signature_is_good(self):
+        other = Phone()
+        with at(0):
+            self.assertEqual(200, self.add_passkey(self.desk, other)[0])
+        store.write(self.accounts, lambda conn: conn.execute(
+            "UPDATE passkeys SET door = ? WHERE id = (SELECT MAX(id) FROM passkeys)", (accounts.PUBLIC_DOOR,)))
+        with at(60):
+            began = self.confirm_ceremony()
+            said = self.post(self.desk, "/api/account/confirm/passkey",
+                             {"ceremony": began["ceremony"], "credential": other.get(began["options"])})
+            self.assertEqual((400, accounts.PASSKEY_NOT_CONFIRMED), (said[0], said[1]["error"]))
+        self.assertEqual([], self.events("confirmed"))
+
+    def test_another_persons_confirm_ceremony_is_not_one_the_owner_confirms_by(self):
+        relative = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway",
+                                       grants={"library.db": "viewer"}).details["person_id"]
+        with at(60):
+            began = self.confirm_ceremony()
+            store.write(self.accounts, lambda conn: conn.execute("UPDATE ceremonies SET person_id = ?", (relative,)))
+            said = self.post(self.desk, "/api/account/confirm/passkey",
+                             {"ceremony": began["ceremony"], "credential": self.phone.get(began["options"])})
+            self.assertEqual((400, accounts.PASSKEY_NOT_CONFIRMED), (said[0], said[1]["error"]))
+        self.assertEqual([], self.events("confirmed"))
+
+    def test_five_answers_that_do_not_check_out_end_the_session_that_posted_them(self):
+        with at(30):
+            for _try in range(4):
+                began = self.confirm_ceremony()
+                said = self.post(self.desk, "/api/account/confirm/passkey",
+                                 {"ceremony": began["ceremony"], "credential": {}})
+                self.assertEqual((400, accounts.PASSKEY_NOT_CONFIRMED), (said[0], said[1]["error"]))
+            began = self.confirm_ceremony()
+            self.assertEqual(401, self.post(self.desk, "/api/account/confirm/passkey",
+                                            {"ceremony": began["ceremony"], "credential": {}})[0])
+            self.assertEqual(401, self.post(self.desk, "/api/passkeys/options")[0], "signed out")
+        self.assertEqual(["the login, after repeated failures, and the session that asked ended"],
+                         self.events("locked"))
+
+
 class WhatIsRefused(ConfirmInPlace):
+    def test_a_person_with_no_passkey_of_the_private_address_is_begun_no_confirm_ceremony(self):
+        with at(0):
+            desk = self.signed_in()
+        was = store.read(self.accounts, lambda cur: cur.execute("SELECT COUNT(*) FROM ceremonies").fetchone())
+        with at(60):
+            status, said = self.post(desk, "/api/account/confirm/passkey/options")
+        self.assertEqual((400, accounts.PASSKEY_NOT_CONFIRMED), (status, said["error"]))
+        self.assertEqual(was, store.read(self.accounts, lambda cur: cur.execute(
+            "SELECT COUNT(*) FROM ceremonies").fetchone()), "nothing begun")
+
     def test_five_wrong_passwords_end_the_session_that_guessed_and_lock_the_login(self):
         with at(0):
             desk = self.signed_in()

@@ -76,20 +76,21 @@ def shown(folder):
     return oauth_clients.shown(folder, ISSUERS)
 
 
-def save(folder, name, client_id, client_secret, *, asker):
+def save(folder, name, client_id, client_secret, *, asker, accounts_file):
     """A sign-in provider's client set (oauth_clients.save, which asks `asker` a recent sign-in or confirm): its Result,
     changed 0 or 1, or refused with its sentence."""
     if not isinstance(name, str) or name not in ISSUERS:
-        return oauth_clients.refused(NO_PROVIDER)
-    return oauth_clients.save(folder, name, client_id, client_secret, asker=asker)
+        return Result.refusing(NO_PROVIDER)
+    return oauth_clients.save(folder, name, client_id, client_secret, asker=asker,
+                              accounts_file=accounts_file)
 
 
-def remove(folder, name, *, asker):
+def remove(folder, name, *, asker, accounts_file):
     """A sign-in provider's client removed (oauth_clients.remove): its Result, changed 1, or 0 when it was not set, or
     refused with its sentence."""
     if not isinstance(name, str) or name not in ISSUERS:
         return Result(attempted=1)
-    return oauth_clients.remove(folder, name, asker=asker)
+    return oauth_clients.remove(folder, name, asker=asker, accounts_file=accounts_file)
 
 
 # --- the provider, over HTTPS ---

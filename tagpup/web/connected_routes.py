@@ -200,7 +200,8 @@ def save_client():
     body = _body()
     try:
         result = oauth_clients.save(_clients_folder(), body.get("service"), body.get("client_id"),
-                                    body.get("client_secret"), asker=auth.person())
+                                    body.get("client_secret"), asker=auth.person(),
+                                    accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
     if result.refused:
@@ -213,7 +214,8 @@ def remove_client():
     """{"service"}: its client removed (Google's ends its sign-in too, refused as the save is). _clients_reply's with
     `changed` (0: not set)."""
     try:
-        result = oauth_clients.remove(_clients_folder(), _body().get("service"), asker=auth.person())
+        result = oauth_clients.remove(_clients_folder(), _body().get("service"), asker=auth.person(),
+                                      accounts_file=auth.accounts_file())
     except Unavailable as e:
         return _unavailable(e)
     if result.refused:
