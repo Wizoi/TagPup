@@ -542,8 +542,9 @@
 }
 
 .account-qr {
+    display: flex;
+    justify-content: center;
     margin: 0;
-    justify-self: center;
 }
 
 .account-qr .qr-code {
