@@ -108,14 +108,45 @@
     border-top: 1px solid var(--border-color);
 }
 
-/* Confirm it's you (web/common/confirm.js): on a 360px phone a 16px gutter each side, its buttons wrapping; what the
-   server said under the password, in the danger colour. */
+/* Confirm it's you (web/common/confirm.js): on a 360px phone a 16px gutter each side, its buttons wrapping, each a
+   thumb's size, framed here whole since the door pages (My account, Your passkeys) style no .btn; what the server said
+   under the password, in the danger colour. */
 .confirm-box .modal-container {
     max-width: calc(100vw - 32px);
 }
 
 .confirm-box .modal-footer {
     flex-wrap: wrap;
+}
+
+.confirm-box .modal-footer .btn {
+    min-height: var(--tap);
+    padding: 0 18px;
+    border-radius: var(--radius);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.confirm-box .modal-footer .btn-primary {
+    border: 1px solid var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.confirm-box .modal-footer .btn-secondary {
+    border: 1px solid var(--border-color);
+    background-color: transparent;
+    color: var(--text-primary);
+}
+
+.confirm-box .modal-footer .btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.confirm-box-password {
+    min-height: var(--tap);
 }
 
 .confirm-box-said {
