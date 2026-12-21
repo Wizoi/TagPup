@@ -798,8 +798,8 @@ def my_passkeys():
 @routes.post("/api/passkeys/options")
 @_accounts_route
 def add_passkey_options():
-    """The options for the signed-in person to add a passkey: {"ceremony", "options"}; refused (accounts.SIGN_IN_AGAIN)
-    when their session was opened more than ten minutes ago."""
+    """The options for the signed-in person to add a passkey: {"ceremony", "options"}; refused (accounts.SIGN_IN_AGAIN,
+    409 `confirm`) when their session was neither opened nor confirmed in the last ten minutes."""
     return _ceremony(accounts.passkey_options(accounts_file(), person(), relying_party()))
 
 

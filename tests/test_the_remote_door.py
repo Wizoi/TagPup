@@ -934,8 +934,8 @@ class TheAdminAtThePrivateDoor(RemoteDoor):
             for path, body in writes:
                 with self.subTest(path=path):
                     late = admin.post(path, base_url=REMOTE, headers=SIGNED, json=body)
-                    self.assertEqual((400, oauth_clients.SIGN_IN_TO_SET_GOOGLE),
-                                     (late.status_code, late.get_json()["error"]))
+                    self.assertEqual((409, oauth_clients.SIGN_IN_TO_SET_GOOGLE, True),
+                                     (late.status_code, late.get_json()["error"], late.get_json()["confirm"]))
             self.assertEqual({"google": {"client_id": "family.apps.example", "secret_set": True}},
                              self.get(admin, "/api/accounts/sign-in-providers").get_json()["providers"],
                              "nothing was changed; reading them asks no recent sign-in")

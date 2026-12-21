@@ -252,22 +252,24 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         self.assertEqual(200, status, said)
         self.assertEqual("rowena", self.me(fresh).get_json()["login"])
 
-    def test_the_owner_twenty_minutes_after_signing_in_is_asked_to_sign_in_again_to_add_a_passkey(self):
-        """A session stolen (or left open) must not add a passkey, which Sign out everywhere would leave behind."""
+    def test_the_owner_twenty_minutes_after_signing_in_is_asked_to_confirm_before_adding_a_passkey(self):
+        """A session stolen (or left open) must not add a passkey, which Sign out everywhere would leave behind: asked
+        409 `confirm`, with the ways the owner may confirm by (the page's box), never 401 (the pages' sign-out)."""
         start = datetime.datetime.now(datetime.timezone.utc)
         at = lambda minutes: mock.patch.object(accounts, "_now", lambda: start + datetime.timedelta(minutes=minutes))
         with at(0):
             owner = self.signed_in_with_password("warden")
         with at(20):
             status, said = self.post(owner, "/api/passkeys/options")
-        self.assertEqual((400, accounts.SIGN_IN_AGAIN), (status, said["error"]))
+        self.assertEqual((409, accounts.SIGN_IN_AGAIN, True, ["password"]),
+                         (status, said["error"], said["confirm"], said["ways"]))
         with at(9):
             status, began = self.post(owner, "/api/passkeys/options")
         self.assertEqual(200, status, "nine minutes after signing in, a passkey may be begun")
         with at(11):
             status, said = self.post(owner, "/api/passkeys/add", {"ceremony": began["ceremony"],
                                                                   "credential": Phone().create(began["options"])})
-        self.assertEqual((400, accounts.SIGN_IN_AGAIN), (status, said["error"]), "and must be answered within ten")
+        self.assertEqual((409, accounts.SIGN_IN_AGAIN), (status, said["error"]), "and must be answered within ten")
         self.assertEqual([], accounts.passkeys_of(self.accounts, self.admin))
         with at(20):
             again = self.signed_in_with_password("warden")

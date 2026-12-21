@@ -27,6 +27,10 @@ CONFLICT = "conflict"
 #: Asking again never passes, so a page offers its Undo no more: a web route answers 400 as a refusal, saying
 #: `not_applied`.
 NOT_APPLIED = "not_applied"
+#: Refused until the person signed in proves it is them again (a session past accounts.RECENT_SIGN_IN asking to make a
+#: way in): a web route answers 409 saying `confirm` and the ways they may confirm by (`details["ways"]`), so the page
+#: asks in place (docs/plans/confirm-in-place.md); never 401, the pages' sign-out.
+CONFIRM = "confirm"
 
 
 @dataclass

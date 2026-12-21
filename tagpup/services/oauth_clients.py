@@ -5,8 +5,8 @@ One client a service, two uses: Google's serves "Continue with Google" (tagpup.w
 the services it has an issuer for) and the connected accounts' Google Photos Picker (tagpup.services.connected_accounts);
 Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC (the Users view,
 Settings' Connected accounts) or by the admin signed in at the private door (DECISIONS 2026-12-20); Google's, which
-decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_IN after that admin's sign-in, asked
-here in `save` and `remove`, the one write every route goes through. The secret is write-only: `shown` says only whether one is set, and nothing here
+decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_IN after that admin's sign-in or confirm
+(accounts.confirmed_lately), asked here in `save` and `remove`, the one write every route goes through. The secret is write-only: `shown` says only whether one is set, and nothing here
 logs it. No environment value is read (owner, 2026-12-12: the environment does not reach an installed server reliably).
 """
 import json
@@ -15,7 +15,7 @@ import os
 import re
 import threading
 
-from tagpup.core.result import Unavailable
+from tagpup.core.result import Result, Unavailable
 from tagpup.services import accounts
 
 logger = logging.getLogger(__name__)
@@ -30,10 +30,11 @@ LABELS = {"google": "Google", "microsoft": "Microsoft"}
 SIGNS_IN = {"google": "https://accounts.google.com"}
 
 NO_SERVICE = "Only Google and Microsoft clients are kept."
-#: Why a session at the remote door opened more than accounts.RECENT_SIGN_IN ago does not set or remove the Google
+#: Why a session at the remote door not proven in the last accounts.RECENT_SIGN_IN does not set or remove the Google
 #: client: it decides which Google sign-ins are taken, a way in, as an email is (accounts.SIGN_IN_TO_SET_AN_EMAIL).
-SIGN_IN_TO_SET_GOOGLE = ("To set sign-in with Google, sign out and sign in again first: it is set only in the 10 "
-                         "minutes after a sign-in.")
+#: Refused as CONFIRM (accounts.unconfirmed).
+SIGN_IN_TO_SET_GOOGLE = ("Confirm it's you first, or sign out and sign in again: sign-in with Google is set only in "
+                         "the 10 minutes after you sign in or confirm.")
 NO_CLIENT_ID = "Paste the client ID %s gave you."
 NO_SECRET = "Paste the client secret %s gave you."
 NOT_A_VALUE = "That is not a client ID or secret: one line, no spaces."
@@ -108,57 +109,64 @@ def _value(text):
     return text if len(text) <= 512 and not any(c.isspace() for c in text) else None
 
 
-def _not_lately(name, asker):
-    """SIGN_IN_TO_SET_GOOGLE when `asker` (the person signed in at the remote door; None for this PC, never asked) may
-    not change the client of `name`, a way in, now; else None."""
-    if name in SIGNS_IN and asker is not None and not accounts.signed_in_lately(asker):
-        return SIGN_IN_TO_SET_GOOGLE
+def _not_lately(folder, name, asker):
+    """SIGN_IN_TO_SET_GOOGLE as CONFIRM (accounts.unconfirmed) when `asker` (the person signed in at the remote door;
+    None for this PC, never asked) may not change the client of `name`, a way in, now; else None."""
+    if name in SIGNS_IN and asker is not None:
+        return accounts.unconfirmed(accounts.file_beside(folder), asker, SIGN_IN_TO_SET_GOOGLE)
     return None
 
 
+def refused(why):
+    """A Result refused `why`, nothing written."""
+    result = Result(attempted=1)
+    result.refuse(why)
+    return result
+
+
 def save(folder, name, client_id, client_secret, *, asker):
-    """The service's client id, and its secret when one is given (none given keeps the one set), written: (changed 0
-    or 1, None), or (0, a refusal sentence). `asker`: the person signed in at the remote door who asked
-    (tagpup.web.auth.person), None for this PC; a way in (SIGNS_IN) is refused SIGN_IN_TO_SET_GOOGLE to a session
-    opened more than accounts.RECENT_SIGN_IN ago."""
+    """The service's client id, and its secret when one is given (none given keeps the one set), written: a Result,
+    changed 0 or 1, or refused with its sentence. `asker`: the person signed in at the remote door who asked
+    (tagpup.web.auth.person), None for this PC; a way in (SIGNS_IN) is refused SIGN_IN_TO_SET_GOOGLE as CONFIRM to a
+    session not proven in the last accounts.RECENT_SIGN_IN."""
     client_id, client_secret = _value(client_id), _value(client_secret)
     if not isinstance(name, str) or name not in LABELS:
-        return 0, NO_SERVICE
-    refused = _not_lately(name, asker)
-    if refused:
-        return 0, refused
+        return refused(NO_SERVICE)
+    refusal = _not_lately(folder, name, asker)
+    if refusal:
+        return refusal
     if client_id is None or client_secret is None:
-        return 0, NOT_A_VALUE
+        return refused(NOT_A_VALUE)
     if not client_id:
-        return 0, NO_CLIENT_ID % LABELS[name]
+        return refused(NO_CLIENT_ID % LABELS[name])
     if name == "microsoft" and not _GUID.fullmatch(client_id):
-        return 0, NOT_A_GUID
+        return refused(NOT_A_GUID)
     with _file_lock:
         providers = _read(folder)
         was = providers.get(name)
         if not client_secret and not (was and was["client_secret"]):
-            return 0, NO_SECRET % LABELS[name]
+            return refused(NO_SECRET % LABELS[name])
         now = {"client_id": client_id, "client_secret": client_secret or was["client_secret"]}
         if now == was:
-            return 0, None
+            return Result(attempted=1)
         providers[name] = now
         _write(folder, providers)
     logger.info("The %s client is set on this PC.", LABELS[name])
-    return 1, None
+    return Result(attempted=1, changed=1)
 
 
 def remove(folder, name, *, asker):
-    """The service's client removed: (changed 1, None), (0, None) when it was not set, or (0, SIGN_IN_TO_SET_GOOGLE)
-    refused to `asker` as `save` is."""
+    """The service's client removed: a Result, changed 1, or 0 when it was not set; refused SIGN_IN_TO_SET_GOOGLE as
+    CONFIRM to `asker` as `save` is."""
     if not isinstance(name, str) or name not in LABELS:
-        return 0, None
-    refused = _not_lately(name, asker)
-    if refused:
-        return 0, refused
+        return Result(attempted=1)
+    refusal = _not_lately(folder, name, asker)
+    if refusal:
+        return refusal
     with _file_lock:
         providers = _read(folder)
         if providers.pop(name, None) is None:
-            return 0, None
+            return Result(attempted=1)
         _write(folder, providers)
     logger.info("The %s client is removed on this PC.", LABELS[name])
-    return 1, None
+    return Result(attempted=1, changed=1)

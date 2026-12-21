@@ -212,7 +212,8 @@ def admin():
 def email():
     """{"person_id", "email"}: the email their Google account is matched by, set or changed, or removed ("");
     refused for one that is not an address or is someone's already, and at the remote door when the admin signed in
-    more than ten minutes ago (accounts.SIGN_IN_TO_SET_AN_EMAIL: an email is a way in)."""
+    more than ten minutes ago and has not confirmed it is them since (accounts.SIGN_IN_TO_SET_AN_EMAIL, 409
+    `confirm`: an email is a way in)."""
     body = _body()
     return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_email(
         path, person_id, body.get("email"), by, address, asker=auth.person()))
@@ -246,16 +247,16 @@ def sign_in_providers():
 def save_sign_in_provider():
     """{"provider": "google", "client_id", "client_secret"}: set, trimmed; a secret left empty keeps the one set. The
     reply is _providers_reply's with `changed`, which says only whether a secret is set. At the remote door, refused
-    oauth_clients.SIGN_IN_TO_SET_GOOGLE to a session opened more than RECENT_SIGN_IN ago."""
+    oauth_clients.SIGN_IN_TO_SET_GOOGLE as 409 `confirm` to a session not proven in the last RECENT_SIGN_IN."""
     body = _body()
     try:
-        changed, why = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
-                                 body.get("client_secret"), asker=auth.person())
+        result = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
+                           body.get("client_secret"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
-    if why:
-        return responses.error(400, why)
-    return _providers_reply(changed)
+    if result.refused:
+        return responses.refused(result)
+    return _providers_reply(result.changed)
 
 
 @routes.post("/api/accounts/sign-in-providers/remove")
@@ -263,12 +264,12 @@ def remove_sign_in_provider():
     """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set.
     Refused at the remote door as the save is."""
     try:
-        changed, why = oidc.remove(_providers_folder(), _body().get("provider"), asker=auth.person())
+        result = oidc.remove(_providers_folder(), _body().get("provider"), asker=auth.person())
     except Unavailable as e:
         return _unavailable(e)
-    if why:
-        return responses.error(400, why)
-    return _providers_reply(changed)
+    if result.refused:
+        return responses.refused(result)
+    return _providers_reply(result.changed)
 
 
 @routes.post("/api/accounts/let-in")

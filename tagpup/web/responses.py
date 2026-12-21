@@ -12,7 +12,7 @@ from werkzeug.datastructures import Range
 from tagpup.core import paths
 from tagpup.core.result import SignInAgain
 from tagpup.core.result import (
-    CHANGED_ON_DISK, CONFLICT, NOT_APPLIED, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable)
+    CHANGED_ON_DISK, CONFIRM, CONFLICT, NOT_APPLIED, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable)
 from tagpup.services import photos as photo_actions
 
 #: Why a file is not served by its path to a request that is not this PC's own browser (#4293); the one sentence is
@@ -34,9 +34,12 @@ def error(status, message, **extra):
 #: 409 when the file is no longer the one the page built its record from, `changed_on_disk` telling the page to read it
 #: again; 503 when a folder's network share did not answer (try again later); CONFLICT 409, something under way or
 #: changed since the page looked (a run of the library while a root is changed); REFUSED, the request is not one that
-#: is made, 400; NOT_APPLIED, an undo of a change not applied any more, 400 saying `not_applied` (the page drops its Undo).
+#: is made, 400; NOT_APPLIED, an undo of a change not applied any more, 400 saying `not_applied` (the page drops its Undo);
+#: CONFIRM, a way in asked of a session past its 10 minutes, 409 saying `confirm` and the `ways` (the Result's details)
+#: the person may confirm by, so the page asks in place: never 401 (the pages' sign-out) nor `sign_in_again` (a
+#: connected account's).
 STATUS = {REFUSED: (400, {}), CHANGED_ON_DISK: (409, {"changed_on_disk": True}), SHARE_AWAY: (503, {}),
-          CONFLICT: (409, {}), NOT_APPLIED: (400, {"not_applied": True})}
+          CONFLICT: (409, {}), NOT_APPLIED: (400, {"not_applied": True}), CONFIRM: (409, {"confirm": True})}
 
 #: What a service raises that a route answers with the exception's own sentence (tagpup.core.result; a root this machine
 #: does not place, tagpup.core.paths), and how: (status, what the reply says beside the error). NotFound 404; Conflict 409
@@ -89,8 +92,10 @@ def abort_with(why):
 
 
 def refused(result, **extra):
-    """A refused Result's JSON error, as its kind is answered (STATUS)."""
+    """A refused Result's JSON error, as its kind is answered (STATUS); a CONFIRM carries its `ways`."""
     status, said = STATUS[result.refused_kind]
+    if result.refused_kind == CONFIRM:
+        said = dict(said, ways=result.details["ways"])
     return error(status, result.refused, **said, **extra)
 
 

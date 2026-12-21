@@ -55,7 +55,7 @@ from typing import Dict, NamedTuple, Optional
 from tagpup.core import dates
 from tagpup.core import library as core_library
 from tagpup.core import paths
-from tagpup.core.result import Result, Unavailable
+from tagpup.core.result import CONFIRM, Result, Unavailable
 from tagpup.services import passkeys
 from tagpup.store import accounts as store
 
@@ -93,9 +93,10 @@ DISABLED = "That person is disabled."
 #: not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
 BUSY = "Too many passkeys are being started from here just now. Wait a few minutes and try again."
 PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, the device may not offer passkeys here."
-#: Why a passkey is not added by a session opened more than RECENT_SIGN_IN ago: a stolen session's passkey would
-#: outlive Sign out everywhere.
-SIGN_IN_AGAIN = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in."
+#: Why a passkey is not added by a session not proven in the last RECENT_SIGN_IN (confirmed_lately): a stolen session's
+#: passkey would outlive Sign out everywhere. Refused as CONFIRM (`unconfirmed`), so the page asks in place.
+SIGN_IN_AGAIN = ("Confirm it's you first, or sign out and sign in again: a passkey is added only in the 10 minutes "
+                 "after you sign in or confirm.")
 #: The door a session opened at the public door is recorded with (sessions.door; tagpup.web.auth names the door it
 #: answers): the remote door on a port of its own that a proxy open to the internet forwards to (Tailscale Funnel, a
 #: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
@@ -109,10 +110,10 @@ ADMIN_BY_PASSKEY = "At this address an admin signs in with a passkey."
 ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private address, not this one: here a "
                                       "session is a contributor's. For a phone here, use Add a phone for the public "
                                       "address on My account at the private address.")
-#: Why the admin's session opened more than RECENT_SIGN_IN ago does not set someone's email: an email is a way in
-#: (Continue with Google), and a session left open on a shared device must not hand one out.
-SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again first: an email is set only in the 10 "
-                           "minutes after a sign-in.")
+#: Why the admin's session not proven in the last RECENT_SIGN_IN does not set someone's email: an email is a way in
+#: (Continue with Google), and a session left open on a shared device must not hand one out. Refused as CONFIRM.
+SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in again: an email is set only in the 10 "
+                           "minutes after you sign in or confirm.")
 #: Why a person's last way in is not removed (store.signs_in_without): a passkey of the private address, when they
 #: have no password and no other; a phone's passkey for the public door signs in capped, so it is none.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
@@ -126,7 +127,7 @@ INVITE_LIFETIME = datetime.timedelta(days=7)
 PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 #: How long a ceremony (a passkey's options until its answer) may take.
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
-#: How recently a session must have been opened to add a passkey (SIGN_IN_AGAIN).
+#: How recently a session must have been opened or confirmed to make a way in (confirmed_lately).
 RECENT_SIGN_IN = datetime.timedelta(minutes=10)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
 LONG_SESSION = datetime.timedelta(days=30)
@@ -241,14 +242,14 @@ def _token_hash(token):
 @dataclass(frozen=True)
 class Person:
     """A person as a caller sees them: their role in each library they are granted (the library's file name,
-    case-folded), or admin everywhere; `signed_in_at`, when the session they came by was opened (session()), else
-    None."""
+    case-folded), or admin everywhere; `confirmed_at`, when the session they came by was last proven (session(): the
+    later of its opening and its last confirm), else None."""
     id: int
     login: str
     display_name: str
     is_admin: bool
     roles: Dict[str, str] = field(default_factory=dict)
-    signed_in_at: Optional[datetime.datetime] = None
+    confirmed_at: Optional[datetime.datetime] = None
     #: The door the session was opened at, as its sign-in named it (sessions.door): a session opened at the public door
     #: is capped at every door (tagpup.web.auth.Door), whichever one its cookie is later presented at.
     door: Optional[str] = None
@@ -292,6 +293,12 @@ def _person(cursor, row):
 def file_in(data_folder):
     """Where the home's accounts file is, given its data folder (tagpup.config.data_dir)."""
     return store.file_in(data_folder)
+
+
+def file_beside(folder):
+    """The accounts file of the folder that holds it: how a file kept beside it (tagpup.services.oauth_clients) names
+    it."""
+    return os.path.join(folder, store.FILE)
 
 
 def upgrade(path):
@@ -674,16 +681,15 @@ def set_email(path, person_id, email, by=None, address=None, asker=None):
     and with it their way in by a provider (a new invite leaves the email, so this is how the admin takes it away).
     Setting it, even to the one it was, forgets the provider account that first signed in by it, so another account
     holding the address now may sign in. Refused for one that is not an address, or is someone else's, and
-    SIGN_IN_TO_SET_AN_EMAIL when `asker`, the admin's Person at the remote door (None for this PC), signed in more than
-    RECENT_SIGN_IN ago. The event names the domain the email was at. Changed: 0 when it already was so, with no
+    SIGN_IN_TO_SET_AN_EMAIL as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC), was not
+    proven in the last RECENT_SIGN_IN (`unconfirmed`). The event names the domain the email was at. Changed: 0 when it already was so, with no
     provider account to forget."""
     email = _folded(email if isinstance(email, str) else "") or None
-    why = (NOT_AN_EMAIL if email is not None and not _EMAIL.match(email)
-           else SIGN_IN_TO_SET_AN_EMAIL if asker is not None and not signed_in_lately(asker) else None)
-    if why:
-        result = Result(attempted=1)
-        result.refuse(why)
-        return result
+    if email is not None and not _EMAIL.match(email):
+        return _refused(NOT_AN_EMAIL)
+    refusal = unconfirmed(path, asker, SIGN_IN_TO_SET_AN_EMAIL) if asker is not None else None
+    if refusal:
+        return refusal
 
     def change(conn, now):
         was = store.person(conn, person_id=person_id)
@@ -1025,8 +1031,9 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way):
 
 
 def session(path, token):
-    """The Person a session token is, with when it was opened (signed_in_at) and at which door (door), or None: unknown,
-    ended, expired or disabled. Its expiry slides on: written at most once a minute, and never by a clock that went back."""
+    """The Person a session token is, with when it was last proven (confirmed_at: the later of its opening and its last
+    confirm) and at which door (door), or None: unknown, ended, expired or disabled. Its expiry slides on, from its
+    opening (a confirm never moves it): written at most once a minute, and never by a clock that went back."""
     token_hash = _token_hash(token or "")
     now = _now()
 
@@ -1042,7 +1049,8 @@ def session(path, token):
     if now - seen >= SEEN_EVERY:
         store.write(path, lambda conn: store.touch_session(
             conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
-    return replace(person, signed_in_at=_instant(row[4]), door=row[5])
+    opened = _instant(row[4])
+    return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened, door=row[5])
 
 
 def sign_out(path, token):
@@ -1398,29 +1406,54 @@ def _used(path, ceremony, purpose, now):
     return store.write(path, lambda conn: store.use_ceremony(conn, _token_hash(ceremony), purpose, _text(now)))
 
 
-def signed_in_lately(person):
-    """Was the session `person` came by opened in the last RECENT_SIGN_IN? What makes a way in asks it of a person
-    signed in at the remote door: an email set (set_email), a passkey added, the Google client set or removed
-    (tagpup.web.accounts_routes)."""
-    return person.signed_in_at is not None and _now() - person.signed_in_at < RECENT_SIGN_IN
+def confirmed_lately(person):
+    """Was the session `person` came by opened or confirmed in the last RECENT_SIGN_IN? The one rule: what makes a way
+    in asks it of a person signed in at the remote door: an email set (set_email), a passkey added or a phone link made
+    (`_may_add_passkey`), the Google client set or removed (tagpup.services.oauth_clients), each through `unconfirmed`."""
+    return person.confirmed_at is not None and _now() - person.confirmed_at < RECENT_SIGN_IN
 
 
-def _may_add_passkey(person):
-    """Why the signed-in `person` makes no passkey now, or None: ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS when their session
-    is capped (a cookie stolen on the internet adds no way in), SIGN_IN_AGAIN when it was opened more than
-    RECENT_SIGN_IN ago (a stolen session's passkey would outlive Sign out everywhere). The one rule passkey_options,
-    add_passkey and make_phone_link ask."""
+def confirm_ways(path, person):
+    """The ways the signed-in `person` may confirm it is them: `password` when they have one and the door of their
+    session takes it from them (`_passkey_only`), `passkey` when they hold a passkey of the private address (door NULL;
+    a phone's for the public door signs in capped, so it proves nothing here); [] when neither (a person who signs in by
+    Google alone: they sign out and in again)."""
+    def look(cur):
+        row = store.person(cur, person_id=person.id)
+        return row, any(key[5] is None for key in store.passkeys_of(cur, person.id))
+    row, passkey = store.read(path, look)
+    ways = ["password"] if row["password_hash"] and not _passkey_only(row["is_admin"], person.door, "password") else []
+    return ways + (["passkey"] if passkey else [])
+
+
+def unconfirmed(path, person, why):
+    """None when the session the signed-in `person` came by was proven lately (confirmed_lately); else a Result refused
+    `why` as CONFIRM, its details' `ways` the person may confirm by (confirm_ways): the page asks in place, then asks
+    again."""
+    if confirmed_lately(person):
+        return None
+    result = Result(attempted=1)
+    result.refuse(why, CONFIRM)
+    result.details["ways"] = confirm_ways(path, person)
+    return result
+
+
+def _may_add_passkey(path, person):
+    """Why the signed-in `person` makes no passkey now, as a refused Result, or None: ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS
+    when their session is capped (a cookie stolen on the internet adds no way in, and is asked no confirm), SIGN_IN_AGAIN
+    as CONFIRM when it was not proven in the last RECENT_SIGN_IN (a stolen session's passkey would outlive Sign out
+    everywhere). The one rule passkey_options, add_passkey and make_phone_link ask."""
     if person.capped:
-        return ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS
-    return None if signed_in_lately(person) else SIGN_IN_AGAIN
+        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
+    return unconfirmed(path, person, SIGN_IN_AGAIN)
 
 
 def passkey_options(path, person, party):
     """The options for the signed-in `person` to add a passkey (none of theirs made again); refused as
     `_may_add_passkey` says. Details: ceremony, options."""
-    why = _may_add_passkey(person)
-    if why:
-        return _refused(why)
+    refusal = _may_add_passkey(path, person)
+    if refusal:
+        return refusal
     existing = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id))]
     challenge, options = passkeys.options_to_add(party, person.id, person.login, person.display_name, existing,
                                                  _timeout_ms())
@@ -1430,9 +1463,9 @@ def passkey_options(path, person, party):
 def add_passkey(path, person, ceremony, credential, name, party, address=None):
     """The passkey that answers the signed-in `person`'s ceremony added, named `name`; refused as passkey_options.
     Details: passkey_id. Any other failure is PASSKEY_NOT_ADDED."""
-    why = _may_add_passkey(person)
-    if why:
-        return _refused(why)
+    refusal = _may_add_passkey(path, person)
+    if refusal:
+        return refusal
     person_id, now = person.id, _now()
     used = _used(path, ceremony, ADD_PASSKEY, now)
     made = passkeys.checked_new(party, used[2], credential) if used and used[0] == person_id else None
@@ -1603,12 +1636,12 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
 def make_phone_link(path, person, address=None):
     """The signed-in admin's one-time link to make a passkey on a phone at the public door, good for PHONE_LINK_LIFETIME
     and once; a new one ends their unused one, and so does whatever ends their sessions (`_ways_in_ended`). Refused as a
-    passkey added (`_may_add_passkey`: capped, or signed in more than RECENT_SIGN_IN ago), and PHONE_LINK_ADMINS_ONLY
+    passkey added (`_may_add_passkey`: capped, or not proven in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
     for anyone not an admin, nothing written. Its event names the admin's address, never the token. Details: token
     (given once; only its hash is kept), expires_at."""
-    why = _may_add_passkey(person) or (None if person.is_admin else PHONE_LINK_ADMINS_ONLY)
-    if why:
-        return _refused(why)
+    refusal = _may_add_passkey(path, person) or (None if person.is_admin else _refused(PHONE_LINK_ADMINS_ONLY))
+    if refusal:
+        return refusal
     token, holder = secrets.token_urlsafe(32), {}
 
     def change(conn, now):
