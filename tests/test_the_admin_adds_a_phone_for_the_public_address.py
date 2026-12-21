@@ -242,6 +242,19 @@ class TheLinkEnds(PhoneLink):
                 self.assertTrue(end(who).ok)
                 self.refused(accounts.PHONE_LINK_GONE, self.options(token))
 
+    def test_disabling_ends_an_admins_link_and_anyones_invite_not_used_yet(self):
+        bram, desk = self.second_admin("bram")
+        _link, token = self.link(desk)
+        tamsin = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway",
+                                     grants={"library.db": "viewer"}).details["person_id"]
+        invite = accounts.invite(self.accounts, tamsin).details["token"]
+        self.assertTrue(accounts.disable(self.accounts, bram).ok and accounts.disable(self.accounts, tamsin).ok)
+        self.refused(accounts.PHONE_LINK_GONE, self.options(token))
+        self.assertEqual(accounts.INVITE_GONE, accounts.accept_invite(self.accounts, invite, PASSWORD,
+                                                                      security.REMOTE_DOOR).refused)
+        self.assertEqual([], store.read(self.accounts, lambda cur: cur.execute(
+            "SELECT purpose FROM invites WHERE used_at IS NULL").fetchall()))
+
     def test_taken_by_an_admin_lowered_meanwhile(self):
         who, desk = self.second_admin("bram")
         _link, token = self.link(desk)

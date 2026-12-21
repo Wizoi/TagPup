@@ -710,7 +710,7 @@ def disable(path, person_id, by=None, address=None):
         changed = store.disable(conn, person_id, _text(now))
         if changed:
             _ways_in_ended(conn, person_id)
-            store.replace_invites(conn, person_id, None, None, None)
+            store.replace_invites(conn, person_id, None, None, None, store.INVITE)
             _event(conn, now, person_id, "disabled", address, _by(by))
         return changed
     result = _change(path, person_id, change, by, address)

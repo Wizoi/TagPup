@@ -483,13 +483,9 @@ def end_sessions_of(conn, person_id, expired_before=None, but=None):
 
 # --- invites ---
 
-def replace_invites(conn, person_id, token_hash, at, expires_at, purpose=None):
+def replace_invites(conn, person_id, token_hash, at, expires_at, purpose):
     """The person's one link of `purpose` (INVITE or PHONE_LINK): every earlier one of theirs of that purpose not used
-    yet is gone, so it no longer works, and `token_hash`'s written unless it is None. With no purpose, every unused one
-    of theirs is gone and none written."""
-    if purpose is None:
-        conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL", (person_id,))
-        return
+    yet is gone, so it no longer works, and `token_hash`'s written unless it is None."""
     conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL AND purpose = ?", (person_id, purpose))
     if token_hash is not None:
         conn.execute("INSERT INTO invites (token_hash, person_id, created_at, expires_at, purpose) VALUES (?, ?, ?, ?, ?)",
