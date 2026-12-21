@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#F8C267">
+    <title>Add this phone - TagPup</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
+    <link rel="stylesheet" href="common/theme.css">
+    <link rel="stylesheet" href="common/door.css">
+    <link rel="stylesheet" href="signin/signin.css">
+</head>
+<!-- The admin's phone link, opened on the phone at the public address (add-phone.js; docs/plans/add-a-phone-passkey.md). -->
+<body class="door">
+    <div class="door-scene door-band">
+        <img class="door-pup" src="common/icons/welcome-pup.svg" alt="" width="520" height="520">
+        <p class="door-tagline">The family photo album, kept at home.</p>
+    </div>
+    <div class="door-side">
+        <main class="door-card">
+            <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1>Add this phone</h1>
+            <p class="door-lede">Make a passkey on this phone for this address: from now on Face ID, a fingerprint or the
+                phone's PIN signs you in here. Here you can do what a contributor can; the admin's work stays at the
+                private address.</p>
+            <div class="door-ways">
+                <button id="signin-passkey" type="button" hidden>Add a passkey</button>
+            </div>
+            <p id="add-phone-none" class="door-lede" hidden>That passkey was not added. Try again: if it fails again, the device may not offer passkeys here.</p>
+            <p id="signin-said" class="door-said" role="alert"></p>
+            <p class="door-private">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1.5a4.5 4.5 0 0 0-4.5 4.5v2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-.5V6A4.5 4.5 0 0 0 10 1.5Zm-2.5 4.5a2.5 2.5 0 0 1 5 0v2h-5V6Z"/></svg>
+                <span>The link works once, for 10 minutes. If it no longer works, make a new one on My account at the
+                    private address.</span>
+            </p>
+        </main>
+        <footer class="door-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a> · <a href="help">Help</a></footer>
+    </div>
+    <script type="module" src="signin/add-phone.js"></script>
+</body>
+</html>

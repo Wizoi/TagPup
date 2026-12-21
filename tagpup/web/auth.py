@@ -116,13 +116,16 @@ _PAGE_FILES = ("/ /index.html /style.css /<name>.js /mobile.html /mobile.css /ma
 #: What each route needs at the remote door, by (rule, method). Anything else is refused there.
 NEEDS = {
     # The sign-in and welcome pages, their code, and the shared code, style, fonts and icons they load.
-    **_each(PUBLIC, "/signin /welcome /about /privacy /terms /help /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
+    **_each(PUBLIC, "/signin /welcome /add-phone /about /privacy /terms /help /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
                     "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
                     "/common/icons/<name>.svg"),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),
     # A passkey's sign-in, and an invite accepted with one: their options, then the answer.
     **_each(PUBLIC, "/api/signin/passkey/options /api/signin/passkey /api/welcome/passkey/options /api/welcome/passkey",
             "POST"),
+    # The admin's phone link taken on the phone (/add-phone): its options, then the answer; the public door's alone, for
+    # the public name (accounts.phone_link_options says so), the link the only authority.
+    **_each(PUBLIC, "/api/add-phone/passkey/options /api/add-phone/passkey", "POST"),
     # "Continue with Google": which providers are set, the redirect to one, and the way back from it.
     **_each(PUBLIC, "/api/signin/providers /api/signin/oidc/<provider>/start /api/signin/oidc/<provider>/callback"),
     # An invite accepted with a provider: the welcome page's form (FORM_POSTS), never a link.
@@ -163,6 +166,9 @@ NEEDS = {
     # and their other devices signed out; always the session's own, never a person the body names.
     **_each(VIEW, "/account /api/account"),
     **_each(VIEW, "/api/account/details /api/account/password /api/account/sign-out-elsewhere", "POST"),
+    # The admin's one-time link to add a phone's passkey at the public door (docs/plans/add-a-phone-passkey.md): an
+    # admin's, so never a session capped at the public door.
+    **_each(ADMIN, "/api/account/phone-link", "POST"),
     # A viewer's grid, Today, the photo panel and the phone page: reads.
     **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find /api/library/recent-folders "
                   "/api/library/ids /api/library/navigator /api/library/photo /api/photo-file /api/photo-thumb "
@@ -288,6 +294,7 @@ LOOKS = frozenset({"/api/library/folder-children"})
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
+                                                "/api/account/phone-link",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
                                                 "/api/shares/address", "/api/shares/revoke", "/api/connected",
@@ -383,6 +390,13 @@ def public_address():
     the private door's."""
     host = security.public_host()
     return None if host is None else "https://" + host
+
+
+def public_name():
+    """The public door's host, the relying party id of a passkey made there (security.public_host without a port), or
+    None when no public name is declared: where a phone link is taken (accounts.phone_link_options)."""
+    host = security.public_host()
+    return None if host is None else security.hostname_of(host)
 
 
 def relying_party(host=None):
@@ -752,10 +766,32 @@ def welcome_passkey():
         relying_party(), _door_here(), **_who_asks()), False)
 
 
+@routes.post("/api/add-phone/passkey/options")
+@_accounts_route
+def add_phone_options():
+    """The options for the phone that opened the admin's link {"token"} to make a passkey for the public name:
+    {"ceremony", "options"}; the link is not spent."""
+    body = _body()
+    return _ceremony(accounts.phone_link_options(accounts_file(), str(body.get("token") or ""), relying_party(),
+                                                 _door_here(), public_name(), address=client_address(request.environ)))
+
+
+@routes.post("/api/add-phone/passkey")
+@_accounts_route
+def add_phone():
+    """The admin's link taken: {"token", "ceremony", "credential", "name"}, the passkey added for the public door and
+    the phone's session cookie set, capped as every public door's session is."""
+    body = _body()
+    return _signed_in(accounts.add_passkey_from_phone_link(
+        accounts_file(), str(body.get("token") or ""), body.get("ceremony"), body.get("credential"), body.get("name"),
+        relying_party(), _door_here(), public_name(), **_who_asks()), False)
+
+
 @routes.get("/api/passkeys")
 @_accounts_route
 def my_passkeys():
-    """The signed-in person's passkeys: {"passkeys": [{"id", "name", "created", "last_used"}]}."""
+    """The signed-in person's passkeys: {"passkeys": [{"id", "name", "created", "last_used", "door"}]}, door "public"
+    for one made by a phone link."""
     return jsonify({"success": True, "passkeys": accounts.passkeys_of(accounts_file(), person().id)})
 
 

@@ -6,11 +6,16 @@
  * A new email asks for the password (it is how an identity add-on finds them), shown only once the email typed differs
  * from the one saved. Each form says what happened under its own button; a press while its form is sent does nothing.
  * Sign out ends this browser's session and goes to /signin, as the rail's does.
+ *
+ * The admin signed in at the private address, with a public address set, is offered "Add a phone for the public
+ * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
+ * its QR code (web/common/qr.js, drawn here) and Copy; the phone that opens it makes a passkey at the public address.
  */
 import { api } from '../common/api.js';
 import { isPlainClick } from '../common/dom.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom } from '../common/me.js';
+import { qrSvg } from '../common/qr.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -89,6 +94,7 @@ async function show() {
     saved.email = reply.email || '';
     byId('account-who').textContent = `You sign in as ${reply.login}.`;
     byId('account-capped').hidden = !reply.capped;
+    byId('account-phone').hidden = !(reply.admin && !reply.capped && reply.public_address);
     byId('account-login').value = reply.login;
     byId('account-name').value = saved.name;
     byId('account-email').value = saved.email;
@@ -170,6 +176,32 @@ function wire() {
         }
         showElsewhere(0);
         say(said, 'Signed out everywhere else.');
+    });
+
+    const phone = byId('account-phone-make');
+    wireOnce(null, phone, async () => {
+        const said = byId('account-phone-said');
+        said.textContent = '';
+        const reply = await post('/api/account/phone-link');
+        if (!reply.success) {
+            byId('account-phone-made').hidden = true;
+            say(said, reply.error || 'That did not work.', 'error');
+            return;
+        }
+        byId('account-phone-link').value = reply.link;
+        byId('account-phone-qr').replaceChildren(qrSvg(reply.link, 'QR code of the link for your phone'));
+        byId('account-phone-made').hidden = false;
+        phone.textContent = 'Make a new link';
+    });
+    const copy = byId('account-phone-copy');
+    copy.addEventListener('click', async () => {
+        const link = byId('account-phone-link');
+        try {
+            await navigator.clipboard.writeText(link.value);
+            say(byId('account-phone-said'), 'The link is copied.');
+        } catch (err) {
+            link.select();   // the browser let no page write the clipboard: selected, for the person to copy
+        }
     });
 
     const signOut = byId('account-sign-out');

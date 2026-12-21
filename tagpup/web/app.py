@@ -65,7 +65,7 @@ SIGNIN = "signin"
 #: person's own account, /account, and their passkeys, /passkeys (tagpup.web.auth.NEEDS says which is whose).
 SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/account": "account.html", "/about": "about.html",
                 "/privacy": "privacy.html", "/terms": "terms.html", "/help": "help.html",
-                "/passkeys": "passkeys.html"}
+                "/passkeys": "passkeys.html", "/add-phone": "add-phone.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
 #: kept an old script after an install argued with its server for a day.

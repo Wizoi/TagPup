@@ -16,7 +16,8 @@ const day = (instant) => (instant ? instant.slice(0, 10) : 'never');
 function row(passkey) {
     const item = document.createElement('li');
     const text = document.createElement('span');
-    text.textContent = `${passkey.name}: added ${day(passkey.created)}, last used ${day(passkey.last_used)}`;
+    const where = passkey.door === 'public' ? ' (for the public address)' : '';
+    text.textContent = `${passkey.name}${where}: added ${day(passkey.created)}, last used ${day(passkey.last_used)}`;
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Remove';

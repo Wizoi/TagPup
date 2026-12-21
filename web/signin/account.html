@@ -22,7 +22,7 @@
         <p id="account-who" class="account-who"></p>
         <p id="account-capped" class="account-hint" hidden>You are an admin, signed in at the family address: here you
             can do what a contributor can. Users, settings, deleting and the rest of the admin's work are at the private
-            address.</p>
+            address. To sign in here with a passkey, use Add a phone for the public address on My account there.</p>
         <p id="account-said" class="door-said" role="alert"></p>
 
         <section class="account-card" aria-labelledby="account-details-title">
@@ -62,6 +62,21 @@
             <h2 id="account-passkeys-title">Passkeys</h2>
             <p>Sign in with Face ID, a fingerprint or your device's PIN, with no password to type.</p>
             <a class="door-other" href="passkeys">Your passkeys</a>
+        </section>
+
+        <section id="account-phone" class="account-card" aria-labelledby="account-phone-title" hidden>
+            <h2 id="account-phone-title">Add a phone for the public address</h2>
+            <p>Make a passkey on your phone for the public address: scan the code with the phone's camera, or open the
+                link on it. There you can do what a contributor can.</p>
+            <button id="account-phone-make" type="button" class="door-button">Add a phone for the public address</button>
+            <div id="account-phone-made" class="account-phone-made" hidden>
+                <figure id="account-phone-qr" class="account-qr"></figure>
+                <label class="door-field">The link
+                    <input id="account-phone-link" type="text" readonly autocomplete="off" spellcheck="false"></label>
+                <button id="account-phone-copy" type="button" class="door-other">Copy</button>
+                <p class="account-hint">Good for 10 minutes, once.</p>
+            </div>
+            <p id="account-phone-said" class="account-said" role="status"></p>
         </section>
 
         <section class="account-card" aria-labelledby="account-devices-title">
