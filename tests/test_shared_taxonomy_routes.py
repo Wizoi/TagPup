@@ -119,11 +119,13 @@ class ARefusedResultIsAnsweredAsItsKind(unittest.TestCase):
     def merge_refused(self, kind):
         from unittest import mock
 
-        from tagpup.core.result import Result
+        from tagpup.core.result import CONFIRM, Result
         from tagpup.services import tags as tags_service
         faces, _home = web_client.app_for(self)
         result = Result()
         result.refuse("Not now.", kind)
+        if kind == CONFIRM:
+            result.details["ways"] = ["password"]   # as accounts.unconfirmed always gives one
         with mock.patch.object(tags_service, "merge", return_value=result):
             return faces.test_client().post("/library/api/tags/merge", json={"from": "A/B", "into": "A/C"})
 
