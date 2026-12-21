@@ -1,9 +1,10 @@
 """The admin adds a phone for the public address in a real browser (Integration, I60; docs/plans/add-a-phone-passkey.md):
 at the desk, at a desktop's width, My account at the private address offers "Add a phone for the public address";
 pressed, the link and its QR code are drawn in the page, within the screen. On the phone, at a phone's width, the link
-opens the public address's page, the token gone from the address bar; Add a passkey makes one through Chromium's
-virtual authenticator (CDP WebAuthn, a platform passkey with the user verified, as Face ID gives) and the phone lands on
-the photos, signed in capped. Chromium (Playwright) loads each door's pages, every request answered by its app through
+opens the public address's page, and reloaded (a phone that put the tab away) it still holds its token; Add a passkey
+makes one through Chromium's virtual authenticator (CDP WebAuthn, a platform passkey with the user verified, as Face ID
+gives) and the phone lands on the photos, signed in capped. The same phone given a second link, at either width, makes
+no second passkey and is told it may have been added before. Chromium (Playwright) loads each door's pages, every request answered by its app through
 Flask's test client, the desk's with the admin's session, the phone's with its own: no port, no thread. Each in a home
 of its own; fictional names. With TAGPUP_SCREENSHOTS naming a folder, each width's page is saved there to be looked at.
 """
@@ -111,19 +112,35 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
         self.within(page, DESKTOP["width"])
         self.saved(page, "phone-link-desktop.png")
 
-    def test_at_a_phones_width_the_link_makes_a_passkey_and_lands_on_the_photos_capped(self):
-        made = self.desk.post("/api/account/phone-link", base_url=REMOTE, headers=SIGNED).get_json()
+    def made(self):
+        """A new link My account makes at the desk."""
+        return self.desk.post("/api/account/phone-link", base_url=REMOTE, headers=SIGNED).get_json()["link"]
+
+    def phone_page(self, viewport):
+        """A phone's browser at the public address with a passkey authenticator, as Face ID gives: (page, its client)."""
         phone = self.public.test_client()
-        page = self.page(PHONE, self.forwarded(phone, POND), phone=True)
+        page = self.page(viewport, self.forwarded(phone, POND), phone=viewport is PHONE)
         authenticator = page.context.new_cdp_session(page)
         authenticator.send("WebAuthn.enable")
         authenticator.send("WebAuthn.addVirtualAuthenticator", {"options": {
             "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
             "isUserVerified": True, "automaticPresenceSimulation": True}})
-        page.goto(made["link"])
+        return page, phone
+
+    def opened(self, page, link):
+        page.goto(link)
         button = page.locator("#signin-passkey")
         button.wait_for(state="visible", timeout=SETTLED_MS)
-        self.assertEqual(POND + "/add-phone", page.url, "the token is gone from the address bar")
+        return button
+
+    def test_at_a_phones_width_the_link_makes_a_passkey_and_lands_on_the_photos_capped(self):
+        link = self.made()
+        page, phone = self.phone_page(PHONE)
+        self.opened(page, link)
+        self.assertEqual(link, page.url, "the token stays in the fragment")
+        page.reload()   # the phone put the tab away while the owner looked elsewhere
+        button = page.locator("#signin-passkey")
+        button.wait_for(state="visible", timeout=SETTLED_MS)
         self.within(page, PHONE["width"])
         self.saved(page, "phone-link-phone.png")
         button.click()
@@ -133,6 +150,21 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
         self.assertEqual((False, True), (me["admin"], me["capped"]), "a contributor at the public address")
         page.wait_for_load_state("load", timeout=SETTLED_MS)
         self.saved(page, "phone-link-phone-landed.png")
+
+    def test_a_phone_added_already_is_told_so_by_a_second_link_at_either_width(self):
+        for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
+            with self.subTest(name):
+                page, _phone = self.phone_page(viewport)
+                self.opened(page, self.made()).click()
+                page.wait_for_url(lambda url: "/add-phone" not in url, timeout=SETTLED_MS)
+                held = len(accounts.passkeys_of(self.accounts, self.admin))
+                self.opened(page, self.made()).click()
+                said = page.locator("#signin-said")
+                said.filter(has_text="added before").wait_for(state="visible", timeout=SETTLED_MS)
+                self.assertIn("If this phone was added before, it signs in here", said.inner_text())
+                self.assertEqual(held, len(accounts.passkeys_of(self.accounts, self.admin)), "no second passkey")
+                self.within(page, viewport["width"])
+                self.saved(page, "phone-link-added-already-%s.png" % name)
 
 
 if __name__ == "__main__":
