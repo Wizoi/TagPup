@@ -108,6 +108,27 @@
     border-top: 1px solid var(--border-color);
 }
 
+/* Confirm it's you (web/common/confirm.js): on a 360px phone a 16px gutter each side, its buttons wrapping; what the
+   server said under the password, in the danger colour. */
+.confirm-box .modal-container {
+    max-width: calc(100vw - 32px);
+}
+
+.confirm-box .modal-footer {
+    flex-wrap: wrap;
+}
+
+.confirm-box-said {
+    margin: 8px 0 0;
+    color: var(--danger);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.confirm-box-said:empty {
+    display: none;
+}
+
 /* Which collection (web/common/collections-calls.js): one a line, as many as a person keeps, scrolled. */
 .collection-choice .modal-footer {
     flex-direction: column;

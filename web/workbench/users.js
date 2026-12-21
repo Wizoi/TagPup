@@ -25,11 +25,15 @@
  * Sign-in settings, at the bottom and collapsed: the Google client's id and secret (the secret write-only:
  * the server says only whether one is set), Save and Remove, with the redirect addresses; and every recent event.
  *
+ * At the remote door, an email set or cleared and the Google client saved or removed more than 10 minutes after the
+ * admin signed in ask them to confirm it's them first, in the box over the page (web/common/confirm.js), then go on.
+ *
  * One write at a time: a press while one is sent is told to wait, so rapid clicks post once. Each write's answer is
  * said, and the list read again, so what is shown is what the file holds; a reply to a read asked before the last is
  * dropped. The open person, the add flow and the open sections survive the read. A refusal is the server's sentence.
  */
 import { api } from './common/api.js';
+import { confirmedIfAsked } from './common/confirm.js';
 import { askName, askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
@@ -195,7 +199,7 @@ function setEmail(person) {
     return askName(`${person.display_name}'s email, the one their Google account is matched by`, person.email || '')
         .then(email => {
             if (!email) return null;
-            return oneWrite(() => ask('/api/accounts/email', { person_id: person.id, email })
+            return oneWrite(() => confirmedIfAsked(() => ask('/api/accounts/email', { person_id: person.id, email }))
                 .then(answer => say(answer.changed ? `${person.display_name}'s email is set.` : 'Nothing to change.')));
         });
 }
@@ -205,7 +209,7 @@ function clearEmail(person) {
     return askYes(`Clear ${person.display_name}'s email? Continue with Google no longer signs them in.`,
         { yes: 'Clear email' }).then(yes => {
         if (!yes) return null;
-        return oneWrite(() => ask('/api/accounts/email', { person_id: person.id, email: '' })
+        return oneWrite(() => confirmedIfAsked(() => ask('/api/accounts/email', { person_id: person.id, email: '' }))
             .then(answer => say(answer.changed ? `${person.display_name}'s email is cleared.` : 'Nothing to change.')));
     });
 }
@@ -543,15 +547,15 @@ function googleForm(answer) {
     const secret = field(set && set.secret_set ? 'Client secret (set: leave empty to keep it)' : 'Client secret',
         'client_secret', 'password');
     const save = button('Save', 'Keep the client ID and secret on this PC', () =>
-        oneWrite(() => ask('/api/accounts/sign-in-providers', { provider: 'google', client_id: clientId.input.value,
-            client_secret: secret.input.value }).then(reply => {
+        oneWrite(() => confirmedIfAsked(() => ask('/api/accounts/sign-in-providers', { provider: 'google',
+            client_id: clientId.input.value, client_secret: secret.input.value })).then(reply => {
             secret.input.value = '';
             say(reply.changed ? 'Google sign-in is set.' : 'Nothing to change.');
         })), 'btn-primary');
     const remove = button('Remove', 'Google sign-in is no longer offered', () =>
         askYes('Remove Google sign-in? The sign-in page no longer offers it.', { yes: 'Remove' }).then(yes => {
             if (!yes) return null;
-            return oneWrite(() => ask('/api/accounts/sign-in-providers/remove', { provider: 'google' })
+            return oneWrite(() => confirmedIfAsked(() => ask('/api/accounts/sign-in-providers/remove', { provider: 'google' }))
                 .then(() => say('Google sign-in is removed.')));
         }));
     return buildElement('div', { className: 'users-form users-google' }, [

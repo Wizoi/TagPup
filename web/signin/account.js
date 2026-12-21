@@ -10,8 +10,10 @@
  * The admin signed in at the private address, with a public address set, is offered "Add a phone for the public
  * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
  * its QR code (web/common/qr.js, drawn here) and Copy; the phone that opens it makes a passkey at the public address.
+ * More than 10 minutes after signing in, the box that confirms it's you comes first (web/common/confirm.js).
  */
-import { api } from '../common/api.js';
+import { api, failureSaid } from '../common/api.js';
+import { confirmedIfAsked, posted } from '../common/confirm.js';
 import { isPlainClick } from '../common/dom.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom, signOut } from '../common/me.js';
@@ -182,7 +184,8 @@ function wire() {
     wireOnce(null, phone, async () => {
         const said = byId('account-phone-said');
         said.textContent = '';
-        const reply = await post('/api/account/phone-link');
+        const reply = await confirmedIfAsked(() => posted('/api/account/phone-link'))
+            .catch(err => ({ success: false, error: failureSaid(err, 'That did not work.') }));
         if (!reply.success) {
             byId('account-phone-made').hidden = true;
             say(said, reply.error || 'That did not work.', 'error');

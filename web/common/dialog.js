@@ -331,21 +331,43 @@ function questionButton(words, { primary = false, cancel = false, choice } = {})
  * what had it however it closes. Resolves the value chosen. `className` names the question for its page and its tests;
  * the same words and choices are the same question, or the same `key` when it has a `field` (an element shown under the
  * words, which has the focus: "Which person?"'s list of people, person-choice.js, whose words two lists may share).
+ * With `check(value)`, a choice other than `cancel` is checked before it answers (web/common/confirm.js: the password sent):
+ * the question closes when it resolves true, and stays open when false (the check said why, in the field); its buttons
+ * are held while it runs, so a second press or Enter checks nothing twice. Escape still cancels it at once.
  */
-export function askOwner({ title = '', text = '', choices = [], primary, cancel, className = '', field = null, key = null } = {}) {
+export function askOwner({ title = '', text = '', choices = [], primary, cancel, className = '', field = null, key = null,
+    check = null } = {}) {
     return showQuestion(key ?? JSON.stringify(['ask', title, text, choices]), cancel, (finish) => {
         const valueOf = new Map();
+        let checking = false;
+        const choose = async (value) => {
+            if (!check || value === cancel) {
+                finish(value);
+                return;
+            }
+            if (checking) return;
+            checking = true;
+            buttons.forEach(button => { button.disabled = true; });
+            let passed = false;
+            try {
+                passed = await check(value);
+            } finally {
+                checking = false;
+                buttons.forEach(button => { button.disabled = false; });
+            }
+            if (passed) finish(value);
+        };
         const buttons = choices.map(([value, words]) => {
             const button = questionButton(words, { primary: value === primary, cancel: value === cancel, choice: value });
             valueOf.set(button, value);
-            button.addEventListener('click', () => finish(value));
+            button.addEventListener('click', () => choose(value));
             return button;
         });
         const overlay = questionFrame('ask', { className, title, text }, field, buttons);
         overlay.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
-            finish(valueOf.has(document.activeElement) ? valueOf.get(document.activeElement) : primary);
+            choose(valueOf.has(document.activeElement) ? valueOf.get(document.activeElement) : primary);
         });
         const first = field && field.querySelector(TAB_STOPS);
         return { overlay, focus: first || buttons.find(button => valueOf.get(button) === primary) };

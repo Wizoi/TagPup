@@ -2,10 +2,19 @@
  * The signed-in person's passkeys (/passkeys, from the rail's foot beside Sign out): each listed with when it was added
  * and last used, and Remove (POST /api/passkeys/remove); "Add a passkey on this device" makes one (POST
  * /api/passkeys/options, then /api/passkeys/add), named as the person types or after the device.
+ *
+ * More than 10 minutes after signing in, the server asks the person to confirm it's them first (409 `confirm`): the
+ * box over the page (web/common/confirm.js), then the options asked again and the passkey prompt with no other step.
+ * A prompt the browser refuses right after the box (Safari's tap spent on the two requests) says "Confirmed. Press Add
+ * a passkey again.": the next press, within the 10 minutes, asks nothing.
  */
-import { api } from '../common/api.js';
-import { deviceName, makePasskey, passkeysWork, readyCeremony } from '../common/passkey.js';
-import { ask, send, wirePasskeyButton } from './signin.js';
+import { api, failureSaid } from '../common/api.js';
+import { confirmedIfAsked, posted } from '../common/confirm.js';
+import { deviceName, makePasskey, NOT_USED, passkeysWork, readyCeremony } from '../common/passkey.js';
+import { send, wirePasskeyButton } from './signin.js';
+
+const CONFIRMED_PRESS_AGAIN = 'Confirmed. Press Add a passkey again.';
+const DID_NOT_WORK = 'That did not work.';
 
 const list = document.getElementById('passkeys-list');
 const said = document.getElementById('signin-said');
@@ -56,12 +65,49 @@ async function show() {
     }
 }
 
+// Was the passkey's prompt of this press reached through the box? Its options were then asked a second time.
+let afterConfirm = false;
+
+/** The add's options, asked ahead of the tap (readyCeremony): the reply, or the refusal, held as it settled. */
+const optionsAsked = () => posted('/api/passkeys/options').catch(err => err);
+
+/**
+ * The options for this press: the ones held, or, refused with `confirm`, the box and then options asked again. As
+ * wirePasskeyButton reads a reply: {success, ceremony, options} or {success: false, error}.
+ */
+function confirmedOptions(ready) {
+    return {
+        ahead: () => ready.ahead(),
+        async take() {
+            let held = ready.take();
+            afterConfirm = false;
+            try {
+                return await confirmedIfAsked(async () => {
+                    const reply = await (held || optionsAsked());
+                    afterConfirm = !held;
+                    held = null;
+                    if (reply instanceof Error) throw reply;
+                    return reply;
+                });
+            } catch (err) {
+                return { success: false, error: failureSaid(err, DID_NOT_WORK) };
+            }
+        },
+    };
+}
+
 show();
 if (passkeysWork()) {
     document.getElementById('passkeys-form').hidden = false;
     name.value = deviceName();
-    wirePasskeyButton(document.getElementById('signin-passkey'), readyCeremony(() => ask('/api/passkeys/options', {})),
+    wirePasskeyButton(document.getElementById('signin-passkey'), confirmedOptions(readyCeremony(optionsAsked)),
         makePasskey, async (ceremony, credential) => {
-            if (await send('/api/passkeys/add', { ceremony, credential, name: name.value }, said)) await show();
-        }, said);
+            try {
+                await confirmedIfAsked(() => posted('/api/passkeys/add', { ceremony, credential, name: name.value }));
+            } catch (err) {
+                said.textContent = failureSaid(err, DID_NOT_WORK);
+                return;
+            }
+            await show();
+        }, said, () => (afterConfirm ? CONFIRMED_PRESS_AGAIN : NOT_USED));
 }
