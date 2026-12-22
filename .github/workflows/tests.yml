@@ -23,8 +23,10 @@ on:
         description: "fast; all for every tier; or map to make tests/coverage_map.txt.xz"
         default: all
 
+# A newer run of one kind supersedes the older; a dispatch's tier is part of its kind, so a tier=map dispatch never
+# cancels a tier=all one in progress, nor the reverse (#5659).
 concurrency:
-  group: tests-${{ github.event_name }}-${{ github.ref }}
+  group: tests-${{ github.event_name }}-${{ inputs.tier || 'run' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
