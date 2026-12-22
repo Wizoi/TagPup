@@ -1,6 +1,6 @@
 # Apple ID source: the owner signs in an Apple ID once, and a gathering fetches the event's photos and videos from that iCloud Photos library and the Shared Library it belongs to
 
-Status: proposal (2026-12-19), revised the same day with the security review and the owner's answers. From DECISIONS
+Status: proposal (2026-12-19), revised the same day with the security review and the owner's answers; the owner's spike runs (2026-12-22) below, and a shared album by a public link added as a source (DECISIONS 2026-12-22). From DECISIONS
 2026-12-19 "AN APPLE ID SIGN-IN IS A GATHERING SOURCE; ONLY APPLE'S SESSION IS KEPT" and "A CONNECTED ACCOUNT IS ITS
 ADMIN'S OWN, SET UP FROM A GEAR ON THE GATHERING PAGE". Nothing built. The owner decides the units.
 Whose a connection is (the admin who set it up, #5402) and the gear it is set up from are
@@ -146,11 +146,34 @@ tries" holds on the SMS route only: on the bridge route a wrong code needs a new
 ceremony, writes `<id>.cookiejar`/`<id>.session` unless the private `_save_session_data` is overridden (the run says
 whether an in-memory restore holds); (6) the dependency raises certifi, cryptography and pydantic in the one venv.
 
-Awaiting the owner's run (`apple_spike.py`): the files that appear and whether they hold the token in clear; the
-asset version and field names; how many unedited HEIC lack a full-size JPEG (A4); whether an edit's rendering keeps
-Date Taken (question 2); whether the listing is in date order and the 16-query rank probe holds; the Shared Library's
-count and who-added fields; the session's cookie lifetimes; whether a download address needs a cookie; whether an
-in-memory restore from session_token, trust_token and cookies holds; whether logout ends the session at Apple.
+The owner's runs of `apple_spike.py` (2026-12-22; counts and field names only; the output is not kept in the repo):
+- **Sign-in.** SRP 15-22 s; the password is dropped before the code; two-factor by trusted device, 6.5 s. pyicloud
+  writes `<Apple ID>.cookiejar` (LWP, no token in clear) and `<Apple ID>.session` (the session token IN CLEAR), both
+  named after the Apple ID. 23 cookies: HSA-TRUST 90 days, the PCS-*, WEBAUTH-TOKEN/USER and DS-WEB-SESSION-TOKEN 30
+  days. Advanced Data Protection: `isWebAccessAllowed` True. 0 keyring calls.
+- **Restore and logout.** A restore from the files, and one in memory from session_token + trust_token + cookies with
+  no file written, are both trusted with 0 SRP requests, and the restored session lists the same count. Logout is
+  confirmed by Apple and ends the session there: a restore afterwards is refused.
+- **Own library.** Run 1 found none (pyicloud swallowed ServiceNotActivated / ZoneNotFound); run 2, the same day, found
+  25 assets (15 PNG, 4 JPEG, 1 HEIC, 5 videos; 3 edited, 1 Live). The listing is not in assetDate order (23 of 25 out,
+  and the 16-query rank probe out of order 15 times). Of 3 edits, 1 rendering has Date Taken and 0 originals do. 1
+  unedited HEIC has no full-size JPEG on its master (A4). Downloads come from `cvws-hN.icloud-content.com` with no
+  cookie. No Shared Library zone.
+- **Shared albums through the session.** `webgetalbumslist` answers 200 with 0 albums: this Apple ID subscribes to
+  none, so the signed-in route reads no shared album here (Apple invites to an album by email or phone number).
+- **Shared albums by a public link** (`--link`, no sign-in; one album the owner pasted). `webstream` answers 200 with
+  525 items (488 photos, 37 videos) in about 21 s, 0 throttled. Each item: `photoGuid` (stable id), `batchDateCreated`
+  (date added), `dateCreated`, `contributorFirstName`/`LastName`/`FullName`, `caption`, and its `derivatives` (each with
+  `checksum`, `fileSize`, `width`, `height`). Photos come as 2 versions, the largest's long edge 860 / 2049 / 3814 px
+  (min / median / max), 72 KB / 720 KB / 1.7 MB: Apple's reduced shared-album copies (2048-2049 px; a panorama larger),
+  never the original. Videos come as 3 versions (360p, 720p, a poster frame), the largest 1280 px, up to 49 MB.
+  20 largest photos downloaded: DateTimeOriginal 20, camera Make 19, GPS 4. `webasseturls` gives each a download
+  address (`url_location` + `url_path`, with `url_expiry`) on `cvws.icloud-content.com`, no cookie. Items come newest
+  added first. **Only new items:** the answer carries `streamCtag`; `webstream` asked again with it answers 0 items
+  and the same tag.
+
+The share-link route is a source of its own (DECISIONS 2026-12-22): no Apple ID, no stored session, the link itself
+the key. It is planned as its own unit before it is built; the security reviewer reads that plan.
 
 Steady-state writer: imported files are ordinary files in the event folder; the watcher, folder sync and index keep them
 right as any other (as event-gathering.md). A connection's seal is written only by `icloud.py` through
