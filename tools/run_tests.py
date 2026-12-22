@@ -160,6 +160,9 @@ FAILED_RUN = re.compile(r"^run_tests-\d{8}-\d{6}(?:-\d+)?\.log$")
 #: the main checkout, held for the whole run and let go by the system when the run ends however it ends. A test of the
 #: runner, inside a run that holds it, names another (TAGPUP_TEST_RUN_LOCK).
 RUN_LOCK = os.environ.get("TAGPUP_TEST_RUN_LOCK") or os.path.join(tempfile.gettempdir(), "tagpup-run-tests.lock")
+
+#: The record a run's holder writes beside the lock, which tools/watch_resources.py reads rather than take the lock.
+HOLDER = RUN_LOCK + ".holder.json"
 #: How often a run that waits for the lock, or for commit, says so again (seconds).
 SAY_AGAIN = 60
 #: The commit a run leaves the rest of the machine (Windows' available commit, RAM and page file together, which ran out
@@ -555,7 +558,7 @@ def holder():
     deadline = time.monotonic() + HOLDER_WITHIN
     while True:
         try:
-            with open(RUN_LOCK + ".holder.json", encoding="utf-8") as handle:
+            with open(HOLDER, encoding="utf-8") as handle:
                 who = json.load(handle)
             if processes.recorded_alive(who):
                 return "pid %s in %s, started %s" % (who["pid"], who["checkout"], who["since"])
@@ -585,7 +588,7 @@ def alone_on_this_machine():
             raise SystemExit("Not starting: the machine has %s of commit free, below the floor of %s a test run leaves "
                              "the rest of it. Close something, or wait for what is using it, and run it again."
                              % (gigabytes(available), gigabytes(FLOOR)))
-        with open(RUN_LOCK + ".holder.json", "w", encoding="utf-8") as handle:
+        with open(HOLDER, "w", encoding="utf-8") as handle:
             json.dump({"pid": os.getpid(), "started": processes.started(os.getpid()), "checkout": ROOT,
                        "since": dates.recorded()}, handle)
         processes.end_with_this_process(os.getpid())

@@ -9,6 +9,7 @@ under the checkout alone; a process table that cannot be read is said, never an 
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -98,6 +99,23 @@ class ASessionDiesLeavingALoopAndTheLauncherLeavesAServer(unittest.TestCase):
         self.assertIn(lines[0]["run_lock_held"], (True, False, None))
         self.assertIsNotNone(lines[0]["system"], lines[0]["tagpup"]["said"])
         self.assertTrue(any(line.startswith("Card") for line in watch_resources.summary(taken)))
+
+
+class TheWatcherReadsTheRunsRecord(unittest.TestCase):
+    """tools/watch_resources.py asks run_tests.HOLDER, the record a run writes beside its lock, never the lock."""
+
+    def test_a_record_of_a_running_process_is_a_held_lock_and_none_is_not(self):
+        folder = tempfile.mkdtemp(prefix="tagpup_holder_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        record = os.path.join(folder, "run.holder.json")
+        with mock.patch.object(watch_resources.run_tests, "HOLDER", record):
+            self.assertIs(False, watch_resources.run_lock_held(), "no run yet: no record")
+            with open(record, "w", encoding="utf-8") as handle:
+                json.dump({"pid": os.getpid(), "started": processes.started(os.getpid())}, handle)
+            self.assertIs(True, watch_resources.run_lock_held())
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write('{"pid": ')
+            self.assertIsNone(watch_resources.run_lock_held(), "a record mid-write is not read")
 
 
 class HowTheSweepFails(unittest.TestCase):
