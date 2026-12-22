@@ -450,6 +450,9 @@ SCENARIOS = {
             "the processes on it, this process's reserved memory only when torch is already loaded; nvidia-smi "
             "missing, failing, hung past its deadline or saying [N/A] gives no figure and says why, never a zero."),
     "V77": ("views", "The open photo's header is one row: Back, the heart, Add to collections and the menu a tight group of one height and equal gaps at the left, the title beside it, Delete the rightmost control; a hidden control leaves no gap."),
+    "V78": ("views", "A tile pressed while its folder's thumbnails still load from a slow share opens its photo at once: the "
+            "grid (desktop and phone) fetches four pictures at a time and lets them go under the open photo, so the page's "
+            "own requests always have a connection; Back and another tile, and rapid presses, open as fast (#5637)."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -988,6 +991,7 @@ _SCENARIO_FILES = {
     "V75": "test_a_photo_never_analysed_says_where_to_start_in_a_browser photo-suggestions-panel",
     "V76": "test_what_a_tree_uses_is_looked_at",
     "V77": "test_the_photo_header_is_one_aligned_row_in_a_browser",
+    "V78": "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1247,6 +1251,7 @@ _SIZES = {
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
+        "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "

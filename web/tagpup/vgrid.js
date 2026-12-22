@@ -15,7 +15,8 @@
 // record of the same key and calls patch([key, ...]) when the real one is there.
 // and the options:
 //     buildCard(record, i)  the card element for a record; an <img data-src="..."> in it is
-//                           given its src by the grid, once it has stayed in view a moment
+//                           given its src by the grid, once it has stayed in view a moment, and
+//                           no more than `picturesInFlight` of them at a time
 //     cardKey(record)       a string identifying a record across data changes (a path)
 //     isBusy(card)          true while something is being typed in the card: it is kept, not
 //                           rebuilt, and not taken out of the DOM while it scrolls away
@@ -41,6 +42,11 @@ const IMAGE_ROWS = 1;
 // bar is dragged through 760 photos in three seconds (10,400 px/s, measured), so 120 ms lets that
 // fly past, and a reader's scroll (a few hundred px/s) asks as soon as the delay is up.
 const IMAGE_DELAY_MS = 120;
+// A browser opens six connections to a host (HTTP/1.1, which the server speaks), and a picture fetched holds one until it
+// comes. A thumbnail made from a share's photo the first time takes seconds, up to tens of them (kr_band's event folder,
+// 2026-12-20): six of those held every connection, and a photo opened waited behind them for its record, its faces and its
+// picture (#5637: 26 s from the press to the photo). The grid asks for four at a time; two are the page's own.
+const PICTURES_IN_FLIGHT = 4;
 
 /**
  * What the browser says of the grid right now, in CSS pixels: the scroller's height and
@@ -78,6 +84,7 @@ export function createVGrid(options) {
     const bufferRows = options.bufferRows ?? BUFFER_ROWS;
     const imageRows = options.imageRows ?? IMAGE_ROWS;
     const imageDelay = options.imageDelay ?? IMAGE_DELAY_MS;
+    const picturesInFlight = options.picturesInFlight ?? PICTURES_IN_FLIGHT;
     const fallbackCount = options.fallbackCount ?? FALLBACK_COUNT;
     let source = options.source;
     let measure = options.measure || measureDom;
@@ -140,27 +147,50 @@ export function createVGrid(options) {
         marginTo = (clamp(lastSeen + imageRows, 0, rows - 1) + 1) * columns;
     }
 
+    // A picture came or failed: its place is free for the next card waiting, at once.
+    function pictureSettled() {
+        if (destroyed) return;
+        win.clearTimeout(imageTimer);
+        imageTimer = win.setTimeout(() => settleImages(false), 0);
+    }
+
+    // Hidden (a photo open over the grid): every picture still being fetched is let go. The photo's own requests then
+    // have the connections, and the server keeps the thumbnails it was making for the grid shown again. Shown again, the
+    // view is new: the row either side waits for it to stand, and the view's own pictures are asked for first.
+    function hideImages() {
+        win.clearTimeout(imageTimer);
+        imageTimer = 0;
+        moved = -1;
+        for (const entry of live.values()) cancelImage(entry);
+    }
+
     // Give a picture to each card that has stayed in view for imageDelay ms, and take it from
     // one that left before it came. The row either side of the view is asked for once the view
-    // has stood still that long: a scroll that flies past asks for nothing. One timer for all of
-    // them, set for the first that is due; `fresh` is a call from a render that just looked.
+    // has stood still that long: a scroll that flies past asks for nothing. No more than
+    // picturesInFlight are fetched at once, the view's before the row either side, each in the
+    // view's order; the next is asked for when one comes. One timer for all of them, set for the
+    // first that is due; `fresh` is a call from a render that just looked.
     function settleImages(fresh) {
         win.clearTimeout(imageTimer);
         imageTimer = 0;
         if (measured && !fresh && layout) {
             // The view may have moved since it was drawn (a frame, at worst): look again.
             const m = measure({ grid: container, scroller, card: firstCard() });
-            if (m.viewport > 0) {
-                const rows = Math.ceil(source.count() / layout.columns);
-                const top = m.scrollTop - m.gridTop;
-                const first = clamp(Math.floor(top / layout.stride), 0, rows - 1);
-                const last = clamp(Math.floor((top + m.viewport) / layout.stride), first, rows - 1);
-                setViewRange(first, last, layout.columns, rows);
+            if (!(m.viewport > 0)) {
+                hideImages();
+                return;
             }
+            const rows = Math.ceil(source.count() / layout.columns);
+            const top = m.scrollTop - m.gridTop;
+            const first = clamp(Math.floor(top / layout.stride), 0, rows - 1);
+            const last = clamp(Math.floor((top + m.viewport) / layout.stride), first, rows - 1);
+            setViewRange(first, last, layout.columns, rows);
         }
         const now = Date.now();
         if (moved < 0) moved = now;
         let next = Infinity;
+        let flying = 0;
+        const due = [];
         for (const entry of live.values()) {
             const img = entry.img;
             if (!img || !img.isConnected) continue;
@@ -170,18 +200,26 @@ export function createVGrid(options) {
                 cancelImage(entry);
                 continue;
             }
+            if (entry.imgState === 'loading') flying++;
             if (entry.imgState !== 'none') continue;
             const url = img.dataset.src;
             if (!url) continue;
-            // A card drawn again by refresh() shows the picture it had, at once: no flash of grey.
+            // A card drawn again by refresh() shows the picture it had, at once: no flash of grey (the browser holds
+            // it: no connection). With no layout, every picture at once.
             if (!measured || (entry.warm && loaded.has(url))) {
                 startImage(entry, url);
                 continue;
             }
             if (inView && !entry.since) entry.since = now;
-            const due = (inView ? entry.since : moved) + imageDelay;
-            if (due <= now) startImage(entry, url);
-            else next = Math.min(next, due);
+            const at = (inView ? entry.since : moved) + imageDelay;
+            if (at <= now) due.push({ entry, url, inView });
+            else next = Math.min(next, at);
+        }
+        due.sort((a, b) => (Number(b.inView) - Number(a.inView)) || (a.entry.index - b.entry.index));
+        for (const { entry, url } of due) {
+            if (flying >= picturesInFlight) break;
+            startImage(entry, url);
+            flying++;
         }
         if (next < Infinity) imageTimer = win.setTimeout(() => settleImages(false), Math.max(0, next - now));
     }
@@ -193,10 +231,16 @@ export function createVGrid(options) {
         const entry = { key, card, img, imgState: 'none', record, index, generation, since: 0, out: false, warm: false };
         if (img) {
             img.addEventListener('load', () => {
+                if (entry.imgState !== 'loading') return;   // let go of before it came
                 entry.imgState = 'done';
                 if (img.dataset.src) loaded.add(img.dataset.src);
+                pictureSettled();
             });
-            img.addEventListener('error', () => { entry.imgState = 'error'; });
+            img.addEventListener('error', () => {
+                if (entry.imgState !== 'loading') return;
+                entry.imgState = 'error';
+                pictureSettled();
+            });
         }
         return entry;
     }
@@ -357,9 +401,10 @@ export function createVGrid(options) {
         if (!(m.viewport > 0 && m.columns > 0)) {
             if (everLaidOut) {
                 // Hidden (a photo is open over it): the window stays as drawn, no card is built
-                // and no picture asked for; the next render with a layout redraws and puts the
-                // view back where it was.
+                // and no picture asked for, and those still coming are let go; the next render
+                // with a layout redraws, asks again and puts the view back where it was.
                 laidOut = false;
+                hideImages();
                 return;
             }
             drawUnmeasured(total);
