@@ -5,6 +5,7 @@ address but a wildcard or a loopback, and the machine's name, stood in for; nets
 one other program's and every sixteenth of the rest; nvidia-smi's 28 processes to ten). A look that fails or hangs is
 ended with its tree and said, never a zero.
 """
+import glob
 import json
 import os
 import shutil
@@ -277,6 +278,22 @@ class TheCardsUse(unittest.TestCase):
                 mock.patch.object(gpu, "read_holder", return_value=holder):
             found = gpu.card_use()
         self.assertEqual((holder, False), (found["holder"], found["holds_turn"]))
+
+    def test_a_look_at_the_card_makes_no_folder_and_still_reads_a_holder_where_one_is(self):
+        before = set(glob.glob(os.path.join(tempfile.gettempdir(), "tagpup_gpu_test_*")))
+        with mock.patch.dict(os.environ), mock.patch.object(gpu, "_test_folder", None), \
+                mock.patch.object(processes, "output", return_value=""):
+            os.environ.pop(gpu.ENV, None)
+            found = gpu.card_use()
+            self.assertIsNone(found["holder"])
+            self.assertIsNone(gpu._test_folder)
+            there = tempfile.mkdtemp(prefix="tagpup_a_holder_")
+            self.addCleanup(shutil.rmtree, there, True)
+            with open(os.path.join(there, gpu.HOLDER), "w", encoding="utf-8") as f:
+                json.dump({"what": "an index", "since": 1.0, "pid": 4242}, f)
+            os.environ[gpu.ENV] = there
+            self.assertEqual(4242, gpu.card_use()["holder"]["pid"])
+        self.assertEqual(before, set(glob.glob(os.path.join(tempfile.gettempdir(), "tagpup_gpu_test_*"))))
 
     def test_nvidia_smi_missing_or_hung_gives_no_figures_never_zeros(self):
         missing = processes.NoAnswer("nvidia-smi could not be started (The system cannot find the file specified).")

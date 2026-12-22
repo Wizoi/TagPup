@@ -90,7 +90,6 @@ the file: a failure that happens once in six runs is otherwise gone with the con
 unittest's summary, or holds none -- fails. Exits 1 when any file failed.
 """
 import argparse
-import atexit
 import concurrent.futures
 import contextlib
 import json
@@ -680,14 +679,7 @@ class Recording:
 
     def begin(self):
         """The run's `start` -- the checkout, the machine's totals -- and its sampler, looking at once. The card's look
-        reads who holds the turn, in a folder of the run's own under test (tagpup.ml.gpu.folder, made now and removed by
-        gpu at this process's exit): listed for the next run to delete, should this one be killed before then; and the
-        run's list let go once it is gone (forget_own_list, registered before gpu's removal, so run after it)."""
-        if not os.environ.get(gpu.ENV):
-            atexit.register(own_home.forget_own_list)
-            made = gpu.folder()
-            if made == gpu._test_folder:   # the run's own; never the owner's folder, whatever the flag says
-                own_home.delete_after_exit(made)
+        reads who holds the turn and makes no folder of its own."""
         self.write(resource_records.START, tree=self.tree(), checkout=ROOT, **self.snapshot([os.getpid()]))
         self.thread = threading.Thread(target=self._sample, name="resource records", daemon=True)
         self.thread.start()

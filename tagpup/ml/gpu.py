@@ -71,23 +71,30 @@ _TICKET = "%020d-%d-%d.ticket"
 _test_folder = None
 
 
+def _folder_if_made():
+    """Where the turns are, without making anything: TAGPUP_GPU_LOCK, else a test process's own folder if something
+    made it (None while none has), else the user's folder (TagPup/gpu under LOCALAPPDATA)."""
+    found = os.environ.get(ENV)
+    if found:
+        return found
+    from tagpup.ml import under_test
+    if under_test():
+        return _test_folder
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TagPup", "gpu")
+
+
 def folder():
     """Where the turns are kept: TAGPUP_GPU_LOCK, else %LOCALAPPDATA%\\TagPup\\gpu -- the
     user's own folder, which every TagPup process of this user on this machine shares,
     whatever home it serves. In a test run without TAGPUP_GPU_LOCK, a folder of the test
     process's own, deleted when it ends: a test never waits for the owner's index, nor
     holds it up."""
-    found = os.environ.get(ENV)
-    if found:
-        return found
-    from tagpup.ml import under_test
-    if under_test():
-        global _test_folder
-        if _test_folder is None:
-            _test_folder = tempfile.mkdtemp(prefix="tagpup_gpu_test_")
-            atexit.register(_remove_test_folder, _test_folder)
-        return _test_folder
-    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TagPup", "gpu")
+    global _test_folder
+    found = _folder_if_made()
+    if found is None:
+        _test_folder = found = tempfile.mkdtemp(prefix="tagpup_gpu_test_")
+        atexit.register(_remove_test_folder, found)
+    return found
 
 
 def _remove_test_folder(where):
@@ -129,9 +136,13 @@ def _alive(path):
 def read_holder(where=None):
     """What the process holding the card says of itself -- {"what", "since", "pid"} -- or
     None when it said nothing readable. The file can outlive a holder that died while letting go: the
-    byte lock decides who holds the card, this only words the wait (#1638, by design)."""
+    byte lock decides who holds the card, this only words the wait (#1638, by design). With no `where`, only a
+    folder that already exists is read: a look makes none (#5411), and a folder not made holds no one."""
+    where = where or _folder_if_made()
+    if where is None:
+        return None
     try:
-        with open(os.path.join(where or folder(), HOLDER), encoding="utf-8") as handle:
+        with open(os.path.join(where, HOLDER), encoding="utf-8") as handle:
             found = json.load(handle)
     except (OSError, ValueError):
         return None
