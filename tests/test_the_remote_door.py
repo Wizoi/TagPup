@@ -633,6 +633,8 @@ class ThePublicDoor(RemoteDoor):
                 self.assertIn("no-store", reply.headers["Cache-Control"])
                 html = reply.get_data(as_text=True)
                 self.assertIn('id="video-will-not-play"', html)
+                self.assertIn('id="passkey-will-not-save"', html)
+                self.assertIn("Preferred service", html)
                 self.assertIn("Use graphics acceleration when available", html)
                 named = re.findall(r'(?:href|src)="([^"#:]+)"', html)
                 self.assertIn("signin/signin.css", named)
@@ -641,6 +643,29 @@ class ThePublicDoor(RemoteDoor):
                     with self.subTest(door=door, name=name):
                         self.assertEqual(200, client.get(at_the_door(name), base_url=base, follow_redirects=True).status_code)
         self.assertEqual(404, local.test_client().get("/about").status_code, "about, privacy and terms stay at the remote doors")
+
+    def test_a_person_with_a_passkey_problem_follows_a_pages_link_to_its_entry(self):
+        """Each page that makes or uses a passkey links to /help#<id> in a new tab that keeps the page (a phone link's page
+        and its token stay), and the id is one help.html holds; the third-party test site is opened without a referrer
+        (docs/plans/passkey-help.md)."""
+        help_page = self.get(self.public().test_client(), "/help").get_data(as_text=True)
+        self.assertIn('href="https://webauthn.io" target="_blank" rel="noopener noreferrer"', help_page)
+        signed, _ = self.signed_in("wren")
+        pages = (("/signin", self.public().test_client()), ("/welcome?token=abc", self.public().test_client()),
+                 ("/passkeys", signed), ("/add-phone?token=abc", self.public().test_client()))
+        for path, client in pages:
+            with self.subTest(page=path):
+                reply = self.get(client, path)
+                self.assertEqual(200, reply.status_code)
+                html = reply.get_data(as_text=True)
+                links = re.findall(r'<a href="help#([^"]+)" target="_blank" rel="noopener noreferrer">Having trouble with a passkey\?</a>', html)
+                self.assertEqual(["passkey-will-not-save"], links)
+                self.assertIn('id="%s"' % links[0], help_page)
+
+    def test_the_help_does_not_send_a_viewer_to_a_phone_link_only_the_admin_has(self):
+        """The help answers every viewer and contributor at the public door, whose My account has no Add a phone."""
+        text = " ".join(self.get(self.public().test_client(), "/help").get_data(as_text=True).split())
+        self.assertIn("(the admin's; anyone else adds a passkey on Your passkeys at the address they use)", text)
 
     def test_a_stranger_reads_what_the_site_is_and_keeps_without_signing_in(self):
         """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""

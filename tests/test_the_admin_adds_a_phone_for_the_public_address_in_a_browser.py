@@ -226,6 +226,22 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
         page.wait_for_load_state("load", timeout=SETTLED_MS)
         self.saved(page, "phone-link-phone-landed.png")
 
+    def test_a_phone_that_will_not_save_its_passkey_taps_the_link_and_reads_the_entry_at_the_narrow_width(self):
+        page, _phone = self.phone_page(NARROW)
+        self.opened(page, self.made())
+        link = page.locator("a:has-text('Having trouble with a passkey?')")
+        link.wait_for(state="visible", timeout=SETTLED_MS)
+        box = link.bounding_box()
+        self.assertGreaterEqual(box["x"], 16 - 0.5, box)
+        self.assertLessEqual(box["x"] + box["width"], NARROW["width"] - 16 + 0.5, box)
+        self.assertEqual(POND + "/help#passkey-will-not-save", page.evaluate("document.querySelector('a[href^=\"help#\"]').href"))
+        page.goto(POND + "/help#passkey-will-not-save")
+        entry = page.locator("#passkey-will-not-save")
+        entry.wait_for(state="visible", timeout=SETTLED_MS)
+        self.assertTrue(page.locator("text=Preferred service").first.is_visible())
+        self.within(page, NARROW["width"])
+        self.saved(page, "passkey-help-narrow.png")
+
     def test_a_phone_added_already_is_told_so_by_a_second_link_at_either_width(self):
         for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
             with self.subTest(name):
