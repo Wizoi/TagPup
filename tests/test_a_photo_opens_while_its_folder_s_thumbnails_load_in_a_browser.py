@@ -86,6 +86,10 @@ class SixConnections:
             for route in list(queue):
                 if route.request is request:
                     queue.remove(route)
+                    try:
+                        route.abort()
+                    except Exception:  # noqa: BLE001 -- already let go by the page
+                        pass
         self.next()
 
     def next(self):
