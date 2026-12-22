@@ -18,11 +18,13 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import numpy as np  # noqa: E402
 
 import measure_pipeline_holdouts as holdouts  # noqa: E402
+import own_home  # noqa: E402
 import sandbox  # noqa: E402
 from tagpup.core import clustering, holdout, suggesting  # noqa: E402
 
@@ -329,13 +331,11 @@ class TheWorkFolderIsDeletedOnlyIfThisProgramMadeIt(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base, True)
         self.out = os.path.join(self.base, "results")
         self.library_folder = os.path.join(self.base, "libraries")
-        self.home = os.path.join(self.base, "home")
-        for folder in (self.out, self.library_folder, self.home):
+        # The home these runs refuse a work folder inside is this one, not the file's own, which holds the temp folder;
+        # run_models points TAGPUP_HOME at it.
+        self.home = own_home.for_test(self).root
+        for folder in (self.out, self.library_folder):
             os.makedirs(folder)
-        # The home these runs refuse a work folder inside is this one, not the file's own, which holds the temp folder.
-        environment = mock.patch.dict(os.environ, {"TAGPUP_HOME": self.home})
-        environment.start()
-        self.addCleanup(environment.stop)
         self.source = os.path.join(self.library_folder, "photo_index.db")
         for path in (os.path.join(self.out, "model-x.json"), self.source, os.path.join(self.home, "machine_roots.json")):
             with open(path, "w", encoding="utf-8") as handle:

@@ -395,6 +395,7 @@ def run_one(module):
     try:
         code, output, seconds = run_file(command, env)
     finally:
+        wait_for_reapers_in(home)
         remove(home)
         if not page:
             _keep_test_times(module, times)
@@ -904,6 +905,19 @@ class FileUse:
 
     def tree(self):
         return {"pid": self.pid, "what": self.what, "started": self.started}
+
+
+def wait_for_reapers_in(home):
+    """Return once no tests/own_home.py reaper whose list is inside `home` still runs, or after LEFT_WITHIN seconds. A
+    file's reapers delete its homes, which are inside its own (file_env's temp folder): the file's home is deleted by
+    one deleter, after them, never beside them (#5649)."""
+    marker = os.path.normcase(home) + os.sep
+    deadline = time.monotonic() + LEFT_WITHIN
+    while time.monotonic() < deadline:
+        lines = processes.python_command_lines()
+        if lines is None or not any("--reap" in line and marker in os.path.normcase(line) for line in lines):
+            return
+        time.sleep(0.25)
 
 
 def remove(folder):
