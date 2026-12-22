@@ -335,14 +335,22 @@ class TheRunIsKilledMidFile(unittest.TestCase):
         waiting.wait_until(lambda: not still_running(records, test_process), timeout=10,
                            what="the file, its child and its reaper ended with the run")
         left = sorted(os.listdir(checkout.temp))
-        for prefix in ("tagpup_home_", "tagpup_run_tests_", "tagpup_corpus_", "tagpup_exiftool_counts_",
-                       "tagpup_gpu_test_", "tagpup_homes_%d-" % test_process, "tagpup_homes_%d-" % runner):
+        for prefix in ("tagpup_run_tests_", "tagpup_corpus_", "tagpup_exiftool_counts_", "tagpup_gpu_test_",
+                       "tagpup_homes_%d-" % runner):
             self.assertEqual(1, len([name for name in left if name.startswith(prefix)]), (prefix, left))
+        # The file's own home and its reaper's list are inside the file's run home, in its temp folder (file_env, #5649):
+        # the next run deletes them with it, through the runner's list.
+        run_home = os.path.join(checkout.temp, next(name for name in left if name.startswith("tagpup_run_tests_")))
+        inside = sorted(os.listdir(os.path.join(run_home, "temp")))
+        for prefix in ("tagpup_home_", "tagpup_homes_%d-" % test_process):
+            self.assertEqual(1, len([name for name in inside if name.startswith(prefix)]), (prefix, inside))
 
         following = checkout.start_run("test_fictional_takes_its_time")
         output = following.communicate(timeout=180)[0]
         self.assertEqual(0, following.returncode, output)
-        self.assertIn("Deleted 5 temporary home(s) and file(s) left by test processes ended before their reaper", output)
+        # Four, the runner's list: the run home (with the file's home and list inside it), its times file, the corpus and the
+        # ExifTool counts; the file's own list is no longer beside them.
+        self.assertIn("Deleted 4 temporary home(s) and file(s) left by test processes ended before their reaper", output)
         self.assertEqual([], [name for name in left if os.path.exists(os.path.join(checkout.temp, name))],
                          "what the killed run left is gone")
         own = "tagpup_homes_%d-" % int(output.split()[1])

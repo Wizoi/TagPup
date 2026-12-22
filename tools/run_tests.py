@@ -367,8 +367,12 @@ def kept_answers():
 
 def file_env(module, home, more):
     """The environment a test file's process runs in: its own `home`, `more`, and ExifTool as EXIFTOOL says (none of the
-    caller's own), unless the file is one that always runs it (tests/exiftool_replay.py's STAYS_REAL)."""
-    env = dict(os.environ, TAGPUP_HOME=home, **more)
+    caller's own), unless the file is one that always runs it (tests/exiftool_replay.py's STAYS_REAL). Its temporary folder
+    (TEMP, TMP, TMPDIR) is a folder inside `home`, so what a test makes there and leaves, or cannot delete while a file in
+    it is open, goes with the home (#5649), not into the user's %TEMP%."""
+    temp = os.path.join(home, "temp")
+    os.makedirs(temp, exist_ok=True)
+    env = dict(os.environ, TAGPUP_HOME=home, TEMP=temp, TMP=temp, TMPDIR=temp, **more)
     env.pop(exiftool_replay.ENV, None)
     env.pop(exiftool_replay.COUNTS_ENV, None)
     if EXIFTOOL["mode"] and module not in exiftool_replay.STAYS_REAL:
@@ -391,6 +395,7 @@ def run_one(module):
     try:
         code, output, seconds = run_file(command, env)
     finally:
+        wait_for_reapers_in(home)
         remove(home)
         if not page:
             _keep_test_times(module, times)
@@ -900,6 +905,19 @@ class FileUse:
 
     def tree(self):
         return {"pid": self.pid, "what": self.what, "started": self.started}
+
+
+def wait_for_reapers_in(home):
+    """Return once no tests/own_home.py reaper whose list is inside `home` still runs, or after LEFT_WITHIN seconds. A
+    file's reapers delete its homes, which are inside its own (file_env's temp folder): the file's home is deleted by
+    one deleter, after them, never beside them (#5649)."""
+    marker = home.lower() + os.sep
+    deadline = time.monotonic() + LEFT_WITHIN
+    while time.monotonic() < deadline:
+        lines = processes.python_command_lines()
+        if lines is None or not any("--reap" in line and marker in line.lower() for line in lines):
+            return
+        time.sleep(0.25)
 
 
 def remove(folder):
