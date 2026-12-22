@@ -662,6 +662,11 @@ class ThePublicDoor(RemoteDoor):
                 self.assertEqual(["passkey-will-not-save"], links)
                 self.assertIn('id="%s"' % links[0], help_page)
 
+    def test_the_help_does_not_send_a_viewer_to_a_phone_link_only_the_admin_has(self):
+        """The help answers every viewer and contributor at the public door, whose My account has no Add a phone."""
+        text = " ".join(self.get(self.public().test_client(), "/help").get_data(as_text=True).split())
+        self.assertIn("(the admin's; anyone else adds a passkey on Your passkeys at the address they use)", text)
+
     def test_a_stranger_reads_what_the_site_is_and_keeps_without_signing_in(self):
         """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""
         client = self.public().test_client()
