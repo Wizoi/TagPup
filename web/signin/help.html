@@ -56,6 +56,32 @@
         <p>Only the people the admin lets in, and the admin. The privacy page, linked from the sign-in page, says what is
             kept about you and for how long.</p>
 
+        <h2 id="passkeys">Passkeys</h2>
+        <!-- Each entry's id is the address a page links to (web/signin/index.html, welcome.html, passkeys.html, add-phone.html): never change one. -->
+        <h3 id="passkey-will-not-save">My passkey will not save</h3>
+        <p>A passkey is saved by a service on your phone or computer. It will not save when no service is turned on, when
+            the one that is set keeps no passkeys (the browser then offers only "another device", NFC or a USB key), or
+            when the link was opened in a camera's or app's own viewer, which cannot make one.</p>
+        <p><strong>On an Android phone:</strong></p>
+        <ol>
+            <li>Open Settings, then Passwords, passkeys &amp; accounts. Some makers name it a little differently: search
+                Settings for "passkeys".</li>
+            <li>Set Preferred service to Google Password Manager.</li>
+            <li>Check that Chrome is signed in to your Google account and that the phone has a screen lock (a PIN, a
+                pattern or a fingerprint).</li>
+            <li>Open the link in Chrome, not in the camera's viewer.</li>
+        </ol>
+        <p><strong>On an iPhone or iPad:</strong> turn on iCloud Keychain (Passwords) in Settings, make sure a passcode is
+            set, and open the link in Safari.</p>
+        <p><strong>To test the device:</strong> go to
+            <a href="https://webauthn.io" target="_blank" rel="noopener noreferrer">webauthn.io</a>, choose Register, then
+            Authenticate. If it fails there too, the device is the cause, not TagPup.</p>
+        <p><strong>Then try again.</strong> A phone link (Add a phone) works once, for 10 minutes: make a new one on My
+            account at the private address. An invite link: ask the admin for a new one. On Your passkeys or the sign-in
+            page: try again.</p>
+        <p>A passkey works only at the address it was made on. The private address and the public address each need their
+            own: Add a phone, on My account at the private address, makes the public address's.</p>
+
         <h2 id="video">Video</h2>
         <!-- Each entry's id is the address a page links to (web/tagpup/clip-convert.js, mobile-photo.js): never change one. -->
         <h3 id="video-will-not-play">Why won't this video play?</h3>
