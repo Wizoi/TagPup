@@ -106,7 +106,7 @@ class HowTheSweepFails(unittest.TestCase):
     CHECKOUT = "C:\\work\\Harbour"
 
     def sweep(self, table, lines, started):
-        with mock.patch.object(resources, "process_table", return_value=table), \
+        with mock.patch.object(processes, "process_table", return_value=table), \
                 mock.patch.object(processes, "command_lines", return_value=lines), \
                 mock.patch.object(processes, "started", side_effect=lambda pid: started.get(pid)), \
                 mock.patch.object(processes, "output", side_effect=processes.NoAnswer("git failed (exit 128).")):
@@ -163,7 +163,7 @@ class HowTheSweepFails(unittest.TestCase):
 
     def test_a_process_table_that_cannot_be_read_is_said_never_an_empty_list(self):
         home = own_home.for_test(self)
-        with mock.patch.object(resources, "process_table", return_value=None):
+        with mock.patch.object(processes, "process_table", return_value=None):
             self.assertEqual(1, watch_resources.sweep(self.CHECKOUT, say=lambda line: None))
         records = resource_records.read(os.path.join(home.root, "resources"))["records"]
         self.assertEqual([(resource_records.SAMPLE, None)], [(record["kind"], record["children"]) for record in records])

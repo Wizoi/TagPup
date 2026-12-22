@@ -139,7 +139,7 @@ def _measurer(table):
 
 def sample(looked_for, server, late=0):
     """One sample as a JSON-able dict (the record's shape, docs/plans/resource-health.md)."""
-    table = resources.process_table() or {}
+    table = processes.process_table() or {}
     lines = processes.command_lines(python_only=True) or {}
     ours = [pid for pid, line in lines.items() if resources.named(line, looked_for)]
     ours = {one for pid in ours for one in resources.tree_of(pid, table)} if table else set(ours)

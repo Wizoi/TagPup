@@ -14,7 +14,7 @@ it looks, through the tools Windows has, each run through tagpup.core.processes 
   ceilings.json (CEILINGS_FILE, beside the records) changes any of them by its name, read at each check (overrides).
 - orphans(checkout, kept): the development layer's sweep -- each process whose parent ended and whose command line
   names the checkout, a worktree of it or the project's Claude scratch folder, classed a shell or other, from one
-  snapshot of Windows' process table (process_table) and one read of the command lines.
+  snapshot of Windows' process table (processes.process_table) and one read of the command lines.
 
 A look that fails says so -- `failed`, or `said` in a snapshot, with the figures None -- and is never read as zero.
 The card is the models' owner's: tagpup.ml.gpu.card_use.
@@ -374,47 +374,6 @@ def named(line, looked_for):
     return None
 
 
-def process_table():
-    """{pid: (parent pid, image)} of every process now, from one snapshot of Windows' process table (Toolhelp32: a few
-    milliseconds for the whole machine), or None when it cannot be read. A parent pid is what the process was given at
-    its start: that parent may have ended since, and its id gone to another process (orphans() asks their starts)."""
-    if os.name != "nt":
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):   # PROCESSENTRY32W
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
-    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
-    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
-    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_PROCESSES, 0)
-    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
-        return None
-    found = {}
-    try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(entry)
-        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
-        while more:
-            found[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
-            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(snapshot)
-    return found or None
-
-
-#: CreateToolhelp32Snapshot's flag for the processes.
-_SNAP_PROCESSES = 0x2
-
-
 def tree_of(pid, table):
     """`pid` and every process under it in `table` (process_table()), `pid` first: each child of a process in it by
     _started_under. The one tree of the watch, its stops (end_tree) and the sweep."""
@@ -447,7 +406,7 @@ def orphans(checkout, kept=None):
     "seconds": its age, "kept": None or why, "said": a sentence naming no folder}], "folders": how many were looked for,
     "said": None or why only the checkout was, "cut": True when more than ORPHANS_AT_MOST were found} -- the fields of
     a `child` record -- or {"failed": sentence}: never an empty list for a look that did not happen."""
-    table = process_table()
+    table = processes.process_table()
     if table is None:
         return {"failed": "Windows' process table could not be read: no orphan was looked for."}
     lines = processes.command_lines()

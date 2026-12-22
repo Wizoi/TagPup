@@ -326,7 +326,7 @@ class Watch:
         began = self._clock()
         now = began
         known = {entry["pid"] for entry in processes.started_here()} | set(self._state.children)
-        table = resources.process_table()
+        table = processes.process_table()
         tree = self._tree(table)
         known |= {entry["pid"] for entry in processes.started_here()}
         looked = resources.sockets()
@@ -727,7 +727,7 @@ def end_tree(tree):
     ended, or None when that id is no longer that process -- it ended, or Windows gave the id to another process since
     the judgment -- and nothing is ended."""
     pid = tree["pid"]
-    table = resources.process_table()
+    table = processes.process_table()
     pids = resources.tree_of(pid, table) if table is not None and pid in table else [pid]
     before = {one: processes.started(one) for one in pids}
     if before[pid] is None or before[pid] != tree["started"]:

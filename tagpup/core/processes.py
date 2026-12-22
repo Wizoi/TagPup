@@ -377,6 +377,47 @@ class Job:
             self._handle = None
 
 
+def process_table():
+    """{pid: (parent pid, image)} of every process now, from one snapshot of Windows' process table (Toolhelp32: a few
+    milliseconds for the whole machine), or None when it cannot be read. A parent pid is what the process was given at
+    its start: that parent may have ended since, and its id gone to another process (orphans() asks their starts)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):   # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_PROCESSES, 0)
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return None
+    found = {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(entry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return found or None
+
+
+#: CreateToolhelp32Snapshot's flag for the processes.
+_SNAP_PROCESSES = 0x2
+
+
 def _threads_of(pid):
     """The ids of process `pid`'s threads now, from one snapshot of the machine's threads. Raises OSError when no
     snapshot can be taken."""
