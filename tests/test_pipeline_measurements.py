@@ -332,6 +332,10 @@ class TheWorkFolderIsDeletedOnlyIfThisProgramMadeIt(unittest.TestCase):
         self.home = os.path.join(self.base, "home")
         for folder in (self.out, self.library_folder, self.home):
             os.makedirs(folder)
+        # The home these runs refuse a work folder inside is this one, not the file's own, which holds the temp folder.
+        environment = mock.patch.dict(os.environ, {"TAGPUP_HOME": self.home})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.source = os.path.join(self.library_folder, "photo_index.db")
         for path in (os.path.join(self.out, "model-x.json"), self.source, os.path.join(self.home, "machine_roots.json")):
             with open(path, "w", encoding="utf-8") as handle:

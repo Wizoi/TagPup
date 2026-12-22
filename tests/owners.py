@@ -852,7 +852,7 @@ _SCENARIO_FILES = {
     "I21": "scenario-using-the-rail",
     "I22": "scenario-changing-a-librarys-settings scenario-making-a-library",
     "I23": "scenario-answering-the-pages-own-question",
-    "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing test_a_test_run_writes_down_what_it_used",
+    "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do "
            "test_the_admin_at_the_private_door_opens_status_in_a_browser",
     "I26": "test_managing_who_signs_in test_the_admin_makes_an_admin_in_a_browser scenario-managing-who-signs-in",
@@ -1226,7 +1226,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
-        "test_a_test_run_writes_down_what_it_used "
+        "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
         "test_a_tree_past_its_ceiling_is_stopped "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
@@ -1249,7 +1249,7 @@ _SIZES = {
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "
-        "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
+        "test_a_test_run_takes_its_turn_and_leaves_nothing test_a_test_leaves_nothing_in_the_users_temp_folder test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
         "test_a_caption_repeating_the_title_is_cleared test_a_chunked_tag_write_is_one_line_of_history "

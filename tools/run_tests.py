@@ -367,8 +367,12 @@ def kept_answers():
 
 def file_env(module, home, more):
     """The environment a test file's process runs in: its own `home`, `more`, and ExifTool as EXIFTOOL says (none of the
-    caller's own), unless the file is one that always runs it (tests/exiftool_replay.py's STAYS_REAL)."""
-    env = dict(os.environ, TAGPUP_HOME=home, **more)
+    caller's own), unless the file is one that always runs it (tests/exiftool_replay.py's STAYS_REAL). Its temporary folder
+    (TEMP, TMP, TMPDIR) is a folder inside `home`, so what a test makes there and leaves, or cannot delete while a file in
+    it is open, goes with the home (#5649), not into the user's %TEMP%."""
+    temp = os.path.join(home, "temp")
+    os.makedirs(temp, exist_ok=True)
+    env = dict(os.environ, TAGPUP_HOME=home, TEMP=temp, TMP=temp, TMPDIR=temp, **more)
     env.pop(exiftool_replay.ENV, None)
     env.pop(exiftool_replay.COUNTS_ENV, None)
     if EXIFTOOL["mode"] and module not in exiftool_replay.STAYS_REAL:
