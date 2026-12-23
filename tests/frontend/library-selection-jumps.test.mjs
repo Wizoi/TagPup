@@ -246,3 +246,15 @@ describe("Organize's panel is not split", () => {
     assert.ok(el(ctx, "selection-navigation").classList.contains("hidden"));
   });
 });
+
+describe("the panel's groups line up", () => {
+  test("the selection's Date Taken is a group of the panel like People jump and Collections: no padding, rule or font of its own (#5707)", async (t) => {
+    const ctx = await view(t);
+    const groups = ["selection-people-jump-group", "selection-date-group", "selection-collections"].map((id) => el(ctx, id));
+    for (const group of groups) {
+      assert.ok(group.classList.contains("selection-summary-group"), `${group.id} is laid out as the panel's groups are`);
+      assert.equal(group.getAttribute("style"), null, `${group.id} carries no layout of its own`);
+    }
+    assert.equal(el(ctx, "selection-date-value").getAttribute("style"), null, "its value reads as the other groups' do");
+  });
+});
