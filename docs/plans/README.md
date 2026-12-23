@@ -72,7 +72,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [confirm-in-place.md](confirm-in-place.md) | planned 2026-12-20 (owner's decision; security-reviewed) | CIP1, CIP2 |
 | [video-help.md](video-help.md) | planned 2026-12-20 (owner's decision; Integration- and security-reviewed) | VH1 |
 | [passkey-help.md](passkey-help.md) | planned 2026-12-21 (owner's decision) | PH1 |
-| [icloud-shared-album-link.md](icloud-shared-album-link.md) | proposal 2026-12-22 (DECISIONS 2026-12-22; Integration- and security-reviewed); 4 owner questions open | SA1, SA2, once the owner decides them |
+| [icloud-shared-album-link.md](icloud-shared-album-link.md) | decided 2026-12-22 (DECISIONS 2026-12-22; Integration- and security-reviewed; the owner answered the 4 questions) | SA1, then SA2 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
 | [hevc-playable-copy.md](hevc-playable-copy.md) | built (H1 965407d78, H2a aa06759b7, H2b a1a9e7362, H3 98b7c2bd6 + cb6645e23) | nothing |
