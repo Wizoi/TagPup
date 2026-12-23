@@ -10,7 +10,7 @@ import { wireImageZoom } from './common/image-zoom.js';
 import { libraryOfThePage } from './common/library.js';
 import { state } from './mobile-state.js';
 import { startScreens, whenShown, wireScreens } from './mobile-screens.js';
-import { drawTabs, wireTabs } from './mobile-tabs.js';
+import { drawTabs, wearTheBar, wireTabs } from './mobile-tabs.js';
 import { drawPill, showLibraries, wireLibraries } from './mobile-library.js';
 import { linkedView, showBrowse, wireBrowse } from './mobile-browse.js';
 import { forgetGrid, showGrid, wireGrid } from './mobile-grid.js';
@@ -22,13 +22,6 @@ import { wireAccountTab } from './mobile-account.js';
 import { leaveCollections, showCollections, showHeart, wireCollections } from './mobile-collections.js';
 import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
-
-// The browser's own bar wears the page's bar colour in the set this browser chose (theme-early.js): a meta tag cannot
-// follow a cookie by itself, and the manifest's colours cannot at all (an installed app's splash stays the dark set's).
-function wearTheBar() {
-    const bar = getComputedStyle(document.documentElement).getPropertyValue('--bg-secondary').trim();
-    if (bar) document.querySelector('meta[name="theme-color"]').setAttribute('content', bar);
-}
 
 document.addEventListener('DOMContentLoaded', () => {
     wearTheBar();
