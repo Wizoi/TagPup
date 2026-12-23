@@ -514,7 +514,7 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   classic script first in each desktop page's `<head>`, reads the cookie `tagpup-theme` (the one place its name is spelled) and
   sets `data-theme` before the first paint; Settings' "This browser" row writes it (`window.tagpupTheme.choose`). A
   cookie is per host and ignores the port, so TagPup, the Faces page and Activity on `localhost` share one choice, on either door's port; the
-  phone's page does not run the script and wears dark until it has a More screen (owner, 2026-12-07); no cookie is dark, and the system's preference is not followed. The desktop pages link
+  phone's page runs it first (`mobile.html`) and wears this host's choice, with no switch of its own (owner, 2026-12-22, #5596); no cookie is dark, and the system's preference is not followed. The desktop pages link
   `web/common/fonts.css`: IBM Plex Sans 400 and 600 and Plex Mono 400 in `web/common/fonts/` with their licence
   (`OFL.txt`), served never cached at `/common/fonts/<name>.woff2` (`tagpup/web/app.py`; `/activity/common/fonts/` by
   `activity_routes.py`), nothing from a CDN; the phone keeps the system font. `tests/test_the_pages_wear_one_theme.py`
