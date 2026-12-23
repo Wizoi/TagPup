@@ -4,8 +4,9 @@
  * The owner ticks Light on the library's Settings page, under "This browser": it turns light at once, and nothing of the
  * library is written. The Faces page on the other port and the Activity page then open light, and so does TagPup loaded again:
  * the choice is one cookie of this host (web/common/theme-early.js), and a cookie ignores the port. The phone, through
- * Tailscale Serve a host of its own, opens dark; and opened on this PC's own host it is dark too, as its theme colour
- * and manifest are: the phone wears dark until it has a More screen (owner, 2026-12-07; #3896). A second tab already
+ * Tailscale Serve a host of its own, opens dark; opened on this PC's own host it opens light, as every page of the host
+ * does: it has no Light switch until it has a More screen (owner, 2026-12-07), and follows its host's choice (#5596).
+ * A second tab already
  * open keeps its look until it is loaded again. No cookie, or any value but "light", is dark; the system's preference
  * is never asked.
  *
@@ -58,7 +59,7 @@ async function tick(ctx, box, checked) {
 }
 
 describe("a theme chosen on one page holds on every page of this browser", () => {
-  test("Light on the Settings page: Faces, Activity and TagPup open light; the phone's host opens dark", async (t) => {
+  test("Light on the Settings page: Faces, Activity and TagPup open light; the phone's own host opens dark", async (t) => {
     const jar = new CookieJar();
     const { ctx: tagpup, light } = await openSettings(jar, t);
     assert.equal(worn(tagpup), "dark", "no cookie is dark");
@@ -84,7 +85,7 @@ describe("a theme chosen on one page holds on every page of this browser", () =>
     assert.equal(again.light.checked, true, "the box shows what the page wears");
 
     assert.equal(worn(await open("phone", PHONE, jar, t)), "dark", "another host keeps its own: none chosen there");
-    assert.equal(worn(await open("phone", PHONE_ON_THIS_PC, jar, t)), "dark", "the phone's page is dark on this host too");
+    assert.equal(worn(await open("phone", PHONE_ON_THIS_PC, jar, t)), "light", "the phone's page on this host wears its choice");
   });
 
   test("a tab already open keeps its look until it is loaded again; Light taken off is dark everywhere next", async (t) => {
