@@ -410,7 +410,7 @@ export function tellOwner(text, { title = '' } = {}) {
  * of a datalist the field offers as it is typed (the Faces page's people, for Assign Cluster). `type` 'password' hides
  * what is typed (an iCloud album's link, a key to its photos: gathering-icloud.js). With `check(name)`, OK sends it before
  * it answers: `checking` is said under the field while it runs, its buttons and Escape held; it resolves true to close,
- * else the sentence to say there, the field kept as typed for a second try.
+ * else the sentence to say there, the field kept as typed for a second try (the sentence gone once it is typed in).
  */
 export function askName(title, initial = '', { list = null, type = 'text', check = null, checking = '' } = {}) {
     return showQuestion(JSON.stringify(['name', title, initial]), null, (finish) => {
@@ -452,7 +452,10 @@ export function askName(title, initial = '', { list = null, type = 'text', check
             field.focus();
         };
         ok.disabled = !typed();
-        field.addEventListener('input', () => { ok.disabled = busy || !typed(); });
+        field.addEventListener('input', () => {
+            ok.disabled = busy || !typed();
+            if (said) said.textContent = '';   // a refusal said of what was typed before
+        });
         field.addEventListener('focus', () => field.select(), { once: true });
         ok.addEventListener('click', answer);
         cancel.addEventListener('click', () => finish(null));
