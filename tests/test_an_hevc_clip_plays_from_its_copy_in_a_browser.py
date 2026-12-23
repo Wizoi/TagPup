@@ -4,7 +4,7 @@ side; docs/plans/hevc-playable-copy.md, H3; the panel's dead end of #5489).
 What the owner lives through: a Pixel's HEVC clip opens in the photo panel of a Chrome that decodes HEVC only on the
 graphics card and has no hardware decode for it: its sound plays and no picture shows, with no error. The panel asks what
 the clip needs (/api/clip/convert-plan says `copy`), says what this browser cannot decode and offers Make a playable copy,
-never Convert or Make smaller (a phone's original is never replaced). The click asks the server for the copy and asks
+never Convert, nor Make smaller while it shows no picture (DECISIONS 2026-12-23). The click asks the server for the copy and asks
 again while it is made; once it is ready the player plays the H.264 copy, its picture shown (videoWidth above 0). At both
 widths: 1440x900, and 390x844, where the page is the Desktop view squeezed (the phone's own page has no photo panel, and a
 phone decodes HEVC itself).

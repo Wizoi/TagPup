@@ -20,7 +20,7 @@
 //    photo stepped to meanwhile is not touched. A closed tab, or another library (another page),
 //    stops the reading and loses nothing: the server finishes the conversion and the clip's row follows the MP4.
 //  * An HEVC clip this browser does not decode (its plan, asked by media.js, says `copy`; its action stays NOTHING, so
-//    neither Convert nor Make smaller is offered: a phone's original is never replaced) plays from a playable copy, an
+//    Convert is never offered, and Make smaller only once it plays with its picture) plays from a playable copy, an
 //    H.264 copy kept in the library's cache (docs/plans/hevc-playable-copy.md). One made already, by this page or another,
 //    plays at once (asked of /api/video-file's `copy=playable`, a byte of it); else Make a playable copy is offered, the
 //    admin's (data-needs hides it from anyone else, who is told what this browser cannot decode and nothing more). Its

@@ -154,8 +154,6 @@ ORIGINAL_CHANGED = ("it was converted, but its original changed meanwhile (anoth
 CHANGED_SINCE = "it changed since it was converted: it holds neither what the conversion found nor its converted copy"
 PLAYS_ALREADY = "it plays as it is: it is made smaller (Make smaller), not converted; nothing was converted"
 DOES_NOT_PLAY = "it does not play as it is: it is converted (Convert), not made smaller; nothing was converted"
-PLAYS_FROM_A_COPY = ("it is HEVC, which plays from a playable copy here: its original is never replaced (DECISIONS "
-                     "2026-12-20); nothing was converted")
 NOT_SMALLER = "its MP4 came out no smaller than it is: left as it is"
 NOT_DELETED = ("its original could not be deleted (%s), so its converted copy, which takes its name, is not put in "
                "its place; the original is as it was")
@@ -396,8 +394,6 @@ def _ready(library, fields, tools, source, reason):
     if streams.duration is None:
         return clip_convert.NO_LENGTH
     plan = convertible.plan_for(os.path.splitext(source)[1], streams.video, streams.audio)
-    if reason == SMALLER and convertible.plays_from_a_copy(streams.video):
-        return PLAYS_FROM_A_COPY
     if plan.action != NEEDS[reason]:
         return PLAYS_ALREADY if plan.action == convertible.NOTHING else DOES_NOT_PLAY
     room = clip_convert.room_for(source, stamp[1])

@@ -54,7 +54,8 @@ def plays_sound(audio):
 def plays_from_a_copy(video):
     """Is a clip whose picture is of codec `video` (ffprobe's) one a browser that does not decode it plays from an
     H.264 copy kept outside the photo folders (docs/plans/hevc-playable-copy.md): HEVC, which a browser decodes only on
-    the graphics card. Its plan stays NOTHING: the original is never converted or replaced."""
+    the graphics card. Its plan stays NOTHING: never offered Convert; Make smaller, on the owner's click, replaces it
+    as it does any clip that plays (DECISIONS 2026-12-23)."""
     return video == "hevc"
 
 

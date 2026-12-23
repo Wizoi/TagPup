@@ -2,8 +2,8 @@
 save, removed with its row (scenario C13; docs/plans/hevc-playable-copy.md, H2b).
 
 What the owner lives through: a Pixel's HEVC clip opens in the photo panel and shows no picture (Chrome decodes HEVC
-only on the graphics card); /api/clip/convert-plan says `copy`, its plan still NOTHING, so nothing offers to replace
-the original. The owner clicks for a copy: POST /api/clip/playable-copy starts its making (a second click, or a second
+only on the graphics card); /api/clip/convert-plan says `copy`, its plan still NOTHING, so Convert is never offered (Make
+smaller, clicked where it plays, replaces it with an H.264 MP4 as any clip's, and takes its copy: #5706). The owner clicks for a copy: POST /api/clip/playable-copy starts its making (a second click, or a second
 page, joins it: one conversion), and once it is ready /api/video-file's `copy=playable` plays an H.264 copy kept in the
 library's cache, never in the photo folder, the original's bytes untouched. A tag saved afterwards keeps the copy (it is
 keyed by the clip's document id); one saved while the copy is made stops the making first (the write door's
@@ -309,17 +309,23 @@ class RefusedOrNotNeeded(AnHevcClip):
         self.assertEqual([], self.conversions)
 
 
-class NeverReplaced(AnHevcClip):
+class MadeSmaller(AnHevcClip):
 
-    def test_make_smaller_of_an_hevc_clip_is_refused_and_its_original_and_copy_stay(self):
-        self.ask()
-        self.assertTrue(self.made().get_json()["ready"])
+    def test_make_smaller_of_an_hevc_clip_makes_it_an_h264_mp4_and_takes_its_copy(self):
+        # The owner's click on a concert clip too big to keep (#5706): an HEVC clip held at a quality its H.264 is smaller
+        # than, as a phone's 43 Mbit/s 4K is.
+        big = [("log-level=error:lossless=1" if arg == "log-level=error" else arg) for arg in PIXEL]
+        path = corpus.clip(os.path.join(self.folder, "PXL_20261223_190500456.mp4"), big, TOOLS.ffmpeg)
+        clip = self.vl.photo("Ferry", os.path.basename(path), fields={"XMP:DocumentID": DOCUMENT + "-4"})
+        self.ask(clip=clip)
+        self.assertTrue(self.made(clip=clip).get_json()["ready"])
+        before = os.path.getsize(path)
         with field_values.opened() as fields:
-            result = convert.convert_clip(self.vl.library, fields, TOOLS, self.path, reason=convert.SMALLER)
-        self.assertEqual(0, result.changed)
-        self.assertIn(convert.PLAYS_FROM_A_COPY, result.message())
-        self.assertEqual(self.original, digest(self.path), "the Pixel's original is never replaced")
-        self.assertEqual(1, len(self.copies()), "its copy stays")
+            result = convert.convert_clip(self.vl.library, fields, TOOLS, path, reason=convert.SMALLER)
+        self.assertEqual(1, result.changed, result.message())
+        self.assertLess(os.path.getsize(path), before)
+        self.assertEqual(("h264", "aac"), video_frames.streams(TOOLS, path)[:2])
+        self.assertEqual([], self.copies(), "its playable copy went with the HEVC it was made of")
 
 
 class RemovedWithItsRow(AnHevcClip):
