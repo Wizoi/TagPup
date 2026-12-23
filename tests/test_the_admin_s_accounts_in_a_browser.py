@@ -155,7 +155,7 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         google = page.locator('.gather-card-google[aria-label="Google Photos, Google account, connected by Ada Warden"]')
         google.wait_for(timeout=SETTLED_MS)
         self.assertEqual("Google account, connected by Ada Warden", google.locator(".gather-card-account").inner_text())
-        self.assertEqual("Waiting for your picks", google.locator(".gather-card-line").inner_text())
+        self.assertEqual("Waiting for your picks.", google.locator(".gather-card-line").inner_text())
         self.assertNotIn("Look in Google Photos", google.inner_text(), "no verb on another admin's source")
         drive = page.locator('.gather-card-onedrive[aria-label="OneDrive, Microsoft account, connected by Ada Warden"]')
         self.assertEqual(0, drive.locator("button").count(), "no verb on another admin's source")

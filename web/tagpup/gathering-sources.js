@@ -113,15 +113,16 @@ export function broughtLine(source, again) {
 }
 
 /**
- * What a source of a card holds, said (the OneDrive cards' and the albums'): `idle` before it was added, its count while it
- * is fetched, the server's sentence once it stopped (and that `verb`, the card's press, goes on, unless `goesOn` is false: a
- * card with no verb, or one whose server's sentences say what to do), what it brought in once done, with the server's
- * sentence of a done run when it said one (an album that listed 0 items).
+ * What a source of a card holds, said (every source card's: Google's, the OneDrive cards' and the albums'): `idle` before it
+ * was added, `waiting` once added and not yet fetched, its count while it is fetched, the server's sentence once it stopped
+ * (and that `verb`, the card's press, goes on, unless `goesOn` is false: a card with no verb, or one whose server's sentences
+ * say what to do), what it brought in once done, with the server's sentence of a done run when it said one (an album that
+ * listed 0 items). Each a sentence, with its full stop.
  */
-export function lineOf(source, { verb, idle, goesOn = true }) {
+export function lineOf(source, { verb, idle, waiting = 'Waiting to bring in.', goesOn = true }) {
     if (!source) return idle;
     if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
     if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : '.'}${goesOn ? ` ${verb} goes on.` : ''}`;
     if (source.state === 'done') return `${broughtLine(source, verb)}.${source.said ? ` ${source.said}` : ''}`;
-    return 'Waiting to bring in.';
+    return waiting;
 }

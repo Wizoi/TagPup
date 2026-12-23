@@ -48,7 +48,7 @@ describe("a fetch names who holds what it skipped", () => {
   test("the Google card names the open backfill holding its picks; OneDrive's says it brought only the photos not held", async (t) => {
     const ctx = await open(t, [HELD.google_held_open, HELD.onedrive_held_open]);
     const google = ctx.card("google").querySelector(".gather-card-line").textContent;
-    assert.equal(google, "Brought in 1; 4 are held by an open backfill");
+    assert.equal(google, "Brought in 1; 4 are held by an open backfill.");
     assert.doesNotMatch(ctx.card("google").textContent, /sent before/);
     assert.match(ctx.card("onedrive").textContent, /Brought in 1; 3 are held by an open backfill\./);
     assert.doesNotMatch(ctx.card("onedrive").textContent, /sent before/);
@@ -57,6 +57,6 @@ describe("a fetch names who holds what it skipped", () => {
   test("the backfill ended: the Google card says so and which press brings its picks in", async (t) => {
     const ctx = await open(t, [HELD.google_held_ended]);
     assert.equal(ctx.card("google").querySelector(".gather-card-line").textContent,
-      "Brought in 1; 4 were held by a backfill, ended since: Pick more in Google Photos brings in any it let go");
+      "Brought in 1; 4 were held by a backfill, ended since: Pick more in Google Photos brings in any it let go.");
   });
 });
