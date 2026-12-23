@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
+from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
 from test_the_remote_door import HOST, PASSWORD, REMOTE, SIGNED  # noqa: E402
 
 from tagpup.core.library import Library  # noqa: E402
@@ -41,11 +42,12 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         made = web.create_app(startup=Library(self.home.library("library.db")), runtime=Runtime(),
                               door=security.REMOTE_DOOR)
         made.testing = True
-        self.admin = made.test_client()
+        self.admin = self.who = made.test_client()
         reply = self.admin.post("/api/signin", base_url=REMOTE, headers=SIGNED,
                                 json={"login": "warden", "password": PASSWORD})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         self.assertIsNotNone(self.admin.get_cookie(auth.COOKIE, domain=HOST), "signed in")
+        self.made = made
         try:
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
@@ -61,9 +63,9 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         asked = where.path + ("?" + where.query if where.query else "")
         headers = {name: value for name, value in route.request.headers.items() if name.lower() != "cookie"}
         if route.request.method == "POST":
-            reply = self.admin.post(asked, base_url=REMOTE, headers=headers, data=route.request.post_data_buffer)
+            reply = self.who.post(asked, base_url=REMOTE, headers=headers, data=route.request.post_data_buffer)
         else:
-            reply = self.admin.get(asked, base_url=REMOTE, headers=headers)
+            reply = self.who.get(asked, base_url=REMOTE, headers=headers)
         kept = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
         route.fulfill(status=reply.status_code, headers=kept, body=reply.get_data())
 
@@ -111,6 +113,53 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         self.assertFalse(modal.locator("button", has_text="Browse...").is_visible(),
                          "a folder dialog would open on this PC's screen")
         self.saved(page, "private-door-new-library-desktop.png")
+
+    def on_my_account(self, viewport, phone):
+        """The page of My account, reached as a person reaches it: from the phone's bottom bar, from the rail at a desk."""
+        page = self.page(viewport, phone=phone)
+        page.goto(REMOTE + "/library/")
+        page.locator("#tab-account" if phone else '.rail [data-rail="account"]').click()
+        page.wait_for_url(REMOTE + "/account**", timeout=SETTLED_MS)
+        page.locator("#account-who").wait_for(timeout=SETTLED_MS)
+        page.wait_for_function("document.querySelector('#account-who').textContent.trim() !== ''", timeout=SETTLED_MS)
+        return page
+
+    def test_at_a_phones_width_the_admin_opens_status_from_my_account(self):
+        page = self.on_my_account(PHONE, True)
+        row = page.locator("#account-status")
+        row.wait_for(state="visible", timeout=SETTLED_MS)
+        box = row.locator("a").bounding_box()
+        self.assertLessEqual(box["x"] + box["width"], PHONE["width"], "the row is wider than the screen")
+        self.saved(page, "private-door-account-status-phone.png")
+        row.locator("a").click()
+        self.drawn(page, PHONE["width"])
+        page.go_back()
+        page.wait_for_url(REMOTE + "/account**", timeout=SETTLED_MS)
+
+    def test_at_a_desktops_width_my_account_offers_status(self):
+        page = self.on_my_account(DESKTOP, False)
+        page.locator("#account-status a").wait_for(state="visible", timeout=SETTLED_MS)
+        self.saved(page, "private-door-account-status-desktop.png")
+
+    def test_a_contributor_sees_no_status_row(self):
+        made = accounts.add_person(accounts.file_in(self.home.data), "tern", "Tern Holloway",
+                                   grants={"library.db": accounts.VIEWER})
+        token = accounts.invite(accounts.file_in(self.home.data), made.details["person_id"]).details["token"]
+        accounts.accept_invite(accounts.file_in(self.home.data), token, PASSWORD, "test")
+        self.who = self.made.test_client()
+        reply = self.who.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "tern", "password": PASSWORD})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        page = self.on_my_account(PHONE, True)
+        self.assertTrue(page.locator("#account-status").is_hidden())
+
+    def test_the_admin_capped_at_the_public_door_sees_no_status_row(self):
+        public = web.create_app(startup=Library(self.home.library("library.db")), runtime=Runtime(),
+                                door=security.REMOTE_DOOR, public=True)
+        public.testing = True
+        self.who = admin_by_passkey(self.admin, public.test_client(), REMOTE)
+        page = self.on_my_account(PHONE, True)
+        page.locator("#account-capped").wait_for(state="visible", timeout=SETTLED_MS)
+        self.assertTrue(page.locator("#account-status").is_hidden())
 
     def test_at_a_phones_width_the_status_page_fits(self):
         page = self.page(PHONE, phone=True)
