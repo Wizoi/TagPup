@@ -146,6 +146,7 @@ body {
     font-size: 12px;
     padding: 1px 4px;
     outline: none;
+    min-width: 0;          /* in a narrow panel it gives way rather than running past it (#5590) */
 }
 
 .folder-action-buttons {
@@ -506,7 +507,7 @@ body {
     flex-wrap: wrap;
     gap: 8px;
 }
-.photo-header-actions { display: flex; align-items: center; gap: 8px; }
+.photo-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .image-section > .card-header > h3 { margin-left: 8px; }
 .image-section > .card-header > .image-rotation-controls { margin-left: auto; flex-wrap: wrap; }
 .image-section > .card-header .btn-sm,
@@ -700,6 +701,7 @@ button.detail-value.clickable {
 
 .title-edit-container input {
     flex: 1;
+    min-width: 0;          /* the Save and wand buttons beside it stay whole in a narrow panel (#5590) */
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius);
@@ -1284,7 +1286,11 @@ button.detail-value.clickable {
    left the grid 296 px at 1,000 and 40 at 720. Under 1,100 px (below it the grid cannot hold two cards beside both: 360 +
    340 + 2 x 150 + the gap and the padding) the panel is out of the row, behind this button (aria-expanded, aria-controls),
    and opened lies over the grid's right edge: the grid keeps the width, and nothing scrolls sideways either way.
-   details-panel.js sets .details-open and the button's aria-expanded; a wide window ignores both. */
+   details-panel.js sets .details-open and the button's aria-expanded; a wide window ignores both.
+   An open photo in the same narrow window (#5590): the sidebar kept its 360 px, and no less than its search box, and left
+   the photo's box (.details-panel) 0 px at 390, past the window's edge, and 292 at 700, its menu and fields cut off. Under
+   1,100 px the sidebar takes at most half the row, so the grid has the rest, and an open photo lies over the sidebar, the
+   window's width less the rail: Back to the view shows the sidebar again. Its details take one column there. */
 .details-toggle,
 .details-close {
     display: none;
@@ -1308,6 +1314,26 @@ button.detail-value.clickable {
         z-index: 20;
         max-width: 100%;
         border-left: 1px solid var(--border-color);
+    }
+
+    .app-content {
+        position: relative;
+    }
+
+    /* max-width, not width: it holds a width the resizer dragged (folder.js) to half as well. */
+    .sidebar {
+        max-width: 50%;
+        min-width: 0;
+    }
+
+    .details-panel:has(> .panel-content:not(.hidden)) {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+    }
+
+    .details-grid {
+        grid-template-columns: 1fr;
     }
 }
 
