@@ -251,8 +251,9 @@ def to_fetch(cursor):
 
 #: What a source's cursor says of the source itself, kept when it starts over; the rest is a run's (page, walk, said,
 #: counts).
-PICKS = {"google_picker": "session", "onedrive": "folder"}   # the key of what a source is told to fetch
-OWN = (*PICKS.values(), "folder_name", "contributor")
+PICKS = {"google_picker": "session", "onedrive": "folder", "icloud_link": "link"}   # what a source is told to fetch
+#: An album's `ctag` too: the tag its last done run listed up to (tagpup.services.gather_fetch._Run._album).
+OWN = (*PICKS.values(), "folder_name", "contributor", "ctag")
 
 
 def from_start(cursor):
@@ -262,10 +263,11 @@ def from_start(cursor):
 
 def runs_again(source_name, cursor):
     """Does the owner's own press run the source again (DECISIONS 2026-12-18, "GATHER: A DONE SOURCE RUNS AGAIN ON THE
-    OWNER'S PRESS"): a done OneDrive source, listed from its start (from_start) over the gathering's window as it is
-    then, what it brought before skipped as seen (gather_duplicates.seen) and none of it changed. Not a Picker session:
-    one fetched whole is deleted at Google, so its again is a new session (gatherings.picker_session)."""
-    return source_name == "onedrive" and cursor is not None and not to_fetch(cursor)
+    OWNER'S PRESS"): a done OneDrive source, or a done iCloud shared album (its `ctag` kept: only what was added since),
+    listed from its start (from_start) over the gathering's window as it is then, what it brought before skipped as
+    seen (gather_duplicates.seen) and none of it changed. Not a Picker session: one fetched whole is deleted at Google,
+    so its again is a new session (gatherings.picker_session)."""
+    return source_name in ("onedrive", "icloud_link") and cursor is not None and not to_fetch(cursor)
 
 
 def put_source(conn, gathering_id, source_name, account_id, cursor, at, place=""):

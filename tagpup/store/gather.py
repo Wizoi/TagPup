@@ -78,7 +78,7 @@ SCHEMA_VERSION = 5
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
-SOURCES = ("drop", "google_picker", "onedrive")
+SOURCES = ("drop", "google_picker", "onedrive", "icloud_link")
 #: A candidate's states.
 PENDING, APPROVED, REJECTED, IMPORTED, DUPLICATE = "pending", "approved", "rejected", "imported", "duplicate"
 #: The states a settle checks a candidate in (tagpup.services.gather_duplicates.check): one approved before its settle

@@ -32,6 +32,7 @@ export const SOURCE_SAID = Object.freeze({
     drop: Object.freeze({ name: 'the drop link', logo: null }),
     google_picker: Object.freeze({ name: 'Google Photos', logo: 'google-photos.svg' }),
     onedrive: Object.freeze({ name: 'OneDrive', logo: 'onedrive.svg' }),
+    icloud_link: Object.freeze({ name: 'an iCloud shared album', logo: 'icloud.svg' }),
 });
 
 const DECIDED_WORDS = Object.freeze({ approved: 'approved', rejected: 'rejected', pending: 'back to pending' });
