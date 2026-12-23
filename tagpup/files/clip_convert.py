@@ -6,8 +6,9 @@
     made = clip_convert.convert(tools, source, temp, streams, stop=threading.Event())
     problem = clip_convert.verified(tools, source, streams, temp)     # None: the temp is the clip, whole
 
-What it writes: the picture re-encoded to H.264 at CRF 23 (ffmpeg's default quality, the owner's choice: about half the
-size of the old formats), 4:2:0 so every browser decodes it; the sound to AAC at 160 kb/s, or copied when it is AAC
+What it writes: the picture re-encoded to H.264 on the graphics card where it encodes (NVENC at constant quality 23,
+GPU_VIDEO; owner, 2026-12-23), else, or when the card failed on it, on the processor at CRF 23 (ffmpeg's default
+quality, the owner's choice: about half the size of the old formats), 4:2:0 so every browser decodes it; the sound to AAC at 160 kb/s, or copied when it is AAC
 already (the 11 .mp4 clips of photo_index whose picture is MPEG-4 Part 2 carry AAC sound, counted 2026-11-09); the
 container's own metadata (`-map_metadata 0`: its title), its creation time cleared, always
 (`-metadata creation_time=`: every mvhd, tkhd and mdhd of the copy zero, measured on a dated .mov 2026-11-13).
@@ -89,8 +90,22 @@ _turns = threading.BoundedSemaphore(CONVERSIONS)
 #: How often a conversion waiting for its turn asks its `stop`, in seconds.
 TURN_POLL = 0.25
 
-#: The picture: H.264 at CRF 23, ffmpeg's default (owner, 2026-11-09), 4:2:0 for every browser's decoder.
+#: The picture on the graphics card, first (owner, 2026-12-23: "ffmpeg conversions should always use GPU"): decoded by
+#: the card where it can (`-hwaccel cuda`; a codec it cannot decode is decoded by ffmpeg itself) and encoded by its
+#: H.264 encoder (NVENC) at constant quality 23, its CRF's counterpart, 4:2:0 for every browser's decoder. NVENC and the
+#: card's decoder are engines of their own beside the models' cores, a few hundred MB of the card's memory: no model is
+#: loaded, so no turn of tagpup.ml.gpu is taken, and a conversion never waits behind Suggest or the indexer.
+GPU_INPUT = ("-hwaccel", "cuda")
+GPU_VIDEO = ("-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "23", "-b:v", "0",
+             "-spatial-aq", "1", "-pix_fmt", "yuv420p")
+#: The picture on the processor, the fallback where the card cannot encode (no NVIDIA card, its driver too old, or a
+#: conversion on it that failed): H.264 at CRF 23, ffmpeg's default (owner, 2026-11-09).
 VIDEO = ("-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p")
+#: Seconds the one look at whether this machine's card encodes (gpu_encodes) may take.
+GPU_LOOK_SECONDS = 30
+#: {ffmpeg's path: whether the card encodes with it}, looked at once a process (gpu_encodes).
+_GPU = {}
+_GPU_LOCK = threading.Lock()
 #: The container's metadata carried: its title; its creation time cleared, every header's (the module).
 METADATA = ("-map_metadata", "0", "-metadata", "creation_time=")
 #: The sound, re-encoded; or copied when it is one of COPIED_AUDIO.
@@ -113,6 +128,13 @@ DEADLINE_FLOOR = 600
 READ_RATE = 1024 * 1024
 #: How long a stopped or stuck ffmpeg is waited for once killed.
 KILL_WAIT = 5
+#: How long the temp of an ffmpeg that has ended is tried again while Windows still holds it for that ffmpeg, and how
+#: often: one killed on the graphics card holds its files a moment after it is seen to end (every stop of a conversion
+#: on NVENC, measured 2026-12-23), as its card's work is let go.
+RELEASE_WAIT = 2
+RELEASE_POLL = 0.05
+#: Windows' error of a file another process holds open (ERROR_SHARING_VIOLATION).
+SHARING_VIOLATION = 32
 #: How far the temp's length may be from the original's, in seconds.
 DURATION_SLACK = 0.5
 #: Seconds a verification's ffprobe and poster may take, each.
@@ -186,12 +208,32 @@ def deadline_for(size):
     return time.monotonic() + DEADLINE_FLOOR + size / READ_RATE
 
 
-def arguments(tools, source, temp, audio):
+def gpu_encodes(tools):
+    """Does this machine's graphics card encode H.264 through `tools.ffmpeg` (NVENC)? One look a process, a tenth of a
+    second of black encoded to nothing, kept: False where ffmpeg has no NVENC, there is no NVIDIA card, its driver is too
+    old, or the look fails or passes GPU_LOOK_SECONDS."""
+    with _GPU_LOCK:
+        if tools.ffmpeg not in _GPU:
+            try:
+                looked = processes.run([tools.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                                        "color=c=black:s=256x256:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       timeout=GPU_LOOK_SECONDS)
+                _GPU[tools.ffmpeg] = looked.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _GPU[tools.ffmpeg] = False
+            logger.info("Clips are converted on the %s", "graphics card (NVENC)" if _GPU[tools.ffmpeg] else
+                        "processor: this machine's card does not encode H.264 through ffmpeg")
+        return _GPU[tools.ffmpeg]
+
+
+def arguments(tools, source, temp, audio, gpu=False):
     """ffmpeg's arguments to convert `source` into `temp` (claimed: written over), whose sound is of codec `audio` (None:
-    none)."""
+    none): on the graphics card when `gpu` (GPU_INPUT, GPU_VIDEO), else on the processor (VIDEO)."""
     sound = ("-c:a", "copy") if audio in COPIED_AUDIO else AUDIO
-    return ([tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "error", "-y", "-i", source,
-             "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"] + list(VIDEO) + list(sound)
+    return ([tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "error", "-y"]
+            + list(GPU_INPUT if gpu else ()) + ["-i", source,
+             "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"] + list(GPU_VIDEO if gpu else VIDEO) + list(sound)
             + list(METADATA)
             + ["-movflags", "+faststart", "-progress", "pipe:1", "-f", "mp4", temp])
 
@@ -215,8 +257,21 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL)
 
 
 def _converted(tools, source, temp, streams, stop, deadline, stall):
-    """convert, once its turn came."""
-    args = arguments(tools, source, temp, streams.audio)
+    """convert, once its turn came: on the graphics card where it encodes (gpu_encodes), and once more on the processor
+    when ffmpeg failed there (FAILED: a picture the card's encoder refuses, its sessions all taken), the temp claimed again
+    first (claimed: the failure removed it; one another conversion took meanwhile is not written over)."""
+    if not gpu_encodes(tools):
+        return _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=False)
+    problem = _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=True)
+    if problem is None or not the_files(problem) or claimed(temp) is not True:
+        return problem
+    logger.info("A clip the graphics card could not convert is converted on the processor")
+    return _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=False)
+
+
+def _encoded(tools, source, temp, streams, stop, deadline, stall, gpu):
+    """One ffmpeg of convert, on the card when `gpu`."""
+    args = arguments(tools, source, temp, streams.audio, gpu)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as problem:
@@ -350,8 +405,18 @@ def removed(temp):
     """None when the temp file at `temp` is gone (removed now, or never made); else TEMP_LEFT, why it is still there.
     Only a conversion's own temp is passed here: never a listing's find, never the original. A "not found" is a temp gone
     only while its share answers (shares.bounded): of a share asleep it is "the share did not answer"; of a temp another
-    program holds open (a scanner given the new file), who holds it (lock_owners.explain)."""
-    state, error = shares.bounded(os.path.dirname(temp), lambda: os.remove(temp), shares.LISTING_WAIT)
+    program holds open (a scanner given the new file) for RELEASE_WAIT, who holds it (lock_owners.explain)."""
+    def remove():
+        until = time.monotonic() + RELEASE_WAIT
+        while True:
+            try:
+                os.remove(temp)
+                return
+            except PermissionError as problem:
+                if getattr(problem, "winerror", None) != SHARING_VIOLATION or time.monotonic() > until:
+                    raise
+            time.sleep(RELEASE_POLL)
+    state, error = shares.bounded(os.path.dirname(temp), remove, shares.LISTING_WAIT)
     if state == "ok" or isinstance(error, FileNotFoundError):
         return None
     if state == "away":
