@@ -1,0 +1,10 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-22 the phone page in Light (six-lows-L4-phone-light) | low: in Light the phone's browser bar stays the dark set's: mobile.html's `<meta name="theme-color" content="#1A1A1A">` and manifest.webmanifest's theme_color/background_color are the dark set's --bg-secondary/--bg-primary, so a phone that chose Light shows a dark strip of browser chrome above the light bar (an installed app's splash too). A meta tag cannot follow a cookie by `media`; the fix is a line where the theme is worn (web/common/theme-early.js, Integration's: set the meta's content from the set worn) or in mobile.js, neither of them L4's files. user action: choose Light in Settings' This browser row on the phone (Desktop view), then open the phone page. | open |
+| B-2 | 2026-12-22 the phone page in Light (six-lows-L4-phone-light) | wrong: the desktop's print shown large (web/common/today.css, `.today-lightbox`) lies on --photo-canvas, light in the light set (#D3D3CF), with --on-scrim (white) words: its caption and count are white on light grey in Light, about 1.5:1. The phone's slideshow had the same pair and now takes --text-primary on the canvas (its buttons keep the scrim and the scrim's words); the desktop's rule is Views' common/today.css, not L4's file. user action: choose Light in Settings' This browser row, then open a print large from On This Day on the desktop page. | open |
+| B-3 | 2026-12-22 the phone page in Light (six-lows-L4-phone-light) | wrong: the phone's Library screen draws Favorites' icon as a plain filled square, in both sets: `#browse-favorites` (web/tagpup/mobile.html) has no `data-section` and mobile.css gives it no `--icon`, so `.browse-section::before`'s mask is empty and its background shows whole (seen in the screenshots of tests/test_the_phone_s_bar_in_a_browser.py, dark and light). Not a theme rule, so left for its own change. user action: open the phone page's Library tab. | open |
