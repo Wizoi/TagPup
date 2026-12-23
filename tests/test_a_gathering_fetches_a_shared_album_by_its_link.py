@@ -425,7 +425,7 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
                          queue)
         self.assertEqual(("done", 4, 0), (self.album()["state"], self.album()["fetched"], self.album()["failed"]))
 
-    def test_a_download_of_no_kind_the_library_takes_is_counted_failed_and_nothing_of_it_held(self):
+    def test_bytes_the_library_does_not_take_are_said_not_taken_the_run_is_done_and_the_next_asks_only_since_its_tag(self):
         heic = (20).to_bytes(4, "big") + b"ftypheic" + bytes(4) + b"heicmif1" + bytes(200)
         self.apple.add(0, heic)
         self.apple.add(1, b"<html>sorry</html>" * 20)
@@ -434,10 +434,16 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.paste()
         self.fetch()
         album = self.album()
-        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 3, 3), (album["state"], album["said"], album["failed"]))
+        self.assertEqual(("done", 0, 1), (album["state"], album["failed"], album["fetched"]), "final: not 'Fetch again'")
+        self.assertEqual(gather_fetch.NOT_TAKEN % (3, icloud_link.NOT_TAKEN_OTHER + "; " + icloud_link.NOT_TAKEN_HEIF),
+                         album["said"], "how many, and why, once each")
         self.assertEqual([held(3)], [c["original_name"] for c in self.queue()])
         parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
         self.assertEqual([], os.listdir(parts), "nothing half held")
+        self.fetch(again=True)
+        self.assertEqual([None, None, "ctag-4"],[body["streamCtag"] for endpoint, body in self.apple.bodies
+                                            if endpoint == "webstream"], "the tag kept: asked since it, nothing downloaded again")
+        self.assertEqual(4, self.downloads())
 
     def test_a_download_cut_after_its_first_bytes_leaves_nothing_held_and_comes_whole_the_next_time(self):
         self.photo(0)
