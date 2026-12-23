@@ -367,12 +367,18 @@ def kept_answers():
     EXIFTOOL["mode"] = exiftool_replay.REPLAY
 
 
+#: The test file's temporary folder inside its run home. One letter: a test home inside it is named twice in the deepest
+#: path a test makes (a share in the home, mirrored under the home's Downloads), and GitHub's temp folder is longer than
+#: this PC's, so each letter here is two less under MAX_PATH (the delete tests, 2026-12-23).
+FILE_TEMP = "t"
+
+
 def file_env(module, home, more):
     """The environment a test file's process runs in: its own `home`, `more`, and ExifTool as EXIFTOOL says (none of the
     caller's own), unless the file is one that always runs it (tests/exiftool_replay.py's STAYS_REAL). Its temporary folder
     (TEMP, TMP, TMPDIR) is a folder inside `home`, so what a test makes there and leaves, or cannot delete while a file in
     it is open, goes with the home (#5649), not into the user's %TEMP%."""
-    temp = os.path.join(home, "temp")
+    temp = os.path.join(home, FILE_TEMP)
     os.makedirs(temp, exist_ok=True)
     env = dict(os.environ, TAGPUP_HOME=home, TEMP=temp, TMP=temp, TMPDIR=temp, **more)
     env.pop(exiftool_replay.ENV, None)

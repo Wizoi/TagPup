@@ -341,7 +341,7 @@ class TheRunIsKilledMidFile(unittest.TestCase):
         # The file's own home and its reaper's list are inside the file's run home, in its temp folder (file_env, #5649):
         # the next run deletes them with it, through the runner's list.
         run_home = os.path.join(checkout.temp, next(name for name in left if name.startswith("tagpup_run_tests_")))
-        inside = sorted(os.listdir(os.path.join(run_home, "temp")))
+        inside = sorted(os.listdir(os.path.join(run_home, run_tests.FILE_TEMP)))
         for prefix in ("tagpup_home_", "tagpup_homes_%d-" % test_process):
             self.assertEqual(1, len([name for name in inside if name.startswith(prefix)]), (prefix, inside))
 
