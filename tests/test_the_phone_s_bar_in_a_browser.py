@@ -284,6 +284,14 @@ class ThePhoneWearsTheThemeThisBrowserChose(unittest.TestCase):
         self.assertEqual(tokens["--text-primary"], page.locator('.browse-section[data-section="folders"]').evaluate(
             "el => getComputedStyle(el).color"), "a row's words")
         self.saved(page, "phone-theme-%s-library-%s.png" % (scheme, width))
+        # Favorites' row has an icon of its own (#5673: its mask was empty and the square showed whole).
+        self.assertNotEqual("none", page.locator("#browse-favorites").evaluate(
+            "el => getComputedStyle(el, '::before').maskImage || getComputedStyle(el, '::before').webkitMaskImage"),
+            "Favorites' icon")
+        # The browser's own bar wears the set (#5671): the meta's colour is the bar's ground in this set.
+        bar = page.locator('meta[name="theme-color"]').get_attribute("content")
+        self.assertEqual(tokens["--bg-secondary"], "rgb(%d, %d, %d)" % tuple(int(bar[i:i + 2], 16) for i in (1, 3, 5)),
+                         "the browser's bar")
         page.locator("#browse-all").click()
         card = page.locator("#grid-cards .phone-card[data-id]").first
         card.wait_for(state="visible", timeout=SETTLED_MS)
@@ -323,6 +331,20 @@ class ThePhoneWearsTheThemeThisBrowserChose(unittest.TestCase):
 
     def test_a_browser_that_chose_nothing_is_dark(self):
         self.walk(self.browser_of(PHONE, light=False), "dark", 390)
+
+    def test_the_desktops_large_on_this_day_print_has_legible_words_in_light(self):
+        """#5672: its caption and count are the page's words on the canvas, its buttons the scrim's."""
+        for light in (True, False):
+            with self.subTest(light=light):
+                scheme = "light" if light else "dark"
+                page = self.browser_of(DESKTOP, light=light)
+                page.goto(LOCAL + "/library/?desktop=1&view=all")
+                box = page.locator("#today-lightbox")
+                box.wait_for(state="attached", timeout=SETTLED_MS)
+                self.assertEqual(COLOURS[scheme]["--text-primary"], page.locator("#today-lightbox .today-lb-said").evaluate(
+                    "el => getComputedStyle(el).color"), "the caption")
+                self.assertEqual(WHITE, page.locator("#today-lightbox .today-lb-close").evaluate(
+                    "el => getComputedStyle(el).color"), "a button keeps the scrim's words")
 
     def test_at_a_desktops_width_the_phone_page_wears_light_too(self):
         page = self.browser_of(DESKTOP, light=True)

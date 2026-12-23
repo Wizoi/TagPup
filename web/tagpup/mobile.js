@@ -23,7 +23,15 @@ import { leaveCollections, showCollections, showHeart, wireCollections } from '.
 import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
 
+// The browser's own bar wears the page's bar colour in the set this browser chose (theme-early.js): a meta tag cannot
+// follow a cookie by itself, and the manifest's colours cannot at all (an installed app's splash stays the dark set's).
+function wearTheBar() {
+    const bar = getComputedStyle(document.documentElement).getPropertyValue('--bg-secondary').trim();
+    if (bar) document.querySelector('meta[name="theme-color"]').setAttribute('content', bar);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    wearTheBar();
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown
     wireAccountTab();
