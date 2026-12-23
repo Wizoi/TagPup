@@ -471,9 +471,10 @@ class _Run:
         (Refused, PASTE_AGAIN, when it cannot be: nothing asked), its listing asked once, in full or since the tag the
         last done run kept (`ctag`), its items those of the gathering's window, then a page of icloud_link.PER_ASK at a
         time (_album_page). A cut run lists again in full next time, what came in skipped by its remote id. The tag is
-        kept, by `go`'s write of the run done, only when nothing was missed and Apple listed items: an answer of 0
-        items is nothing new, changes nothing that came in and keeps the tag it had, said (EMPTIED) unless it is
-        Apple's own "nothing since your tag" (the same tag back). Past MOST_ITEMS the source stops, said. How many
+        kept, by `go`'s write of the run done, only when nothing was missed and every item Apple listed was in the
+        window: a tag never passes an item left out by its date, so dates widened later (gatherings.redate) list it
+        again. An answer of 0 items is nothing new, changes nothing that came in and keeps the tag it had, said
+        (EMPTIED) unless it is Apple's own "nothing since your tag" (the same tag back). Past MOST_ITEMS the source stops, said. How many
         items were missed."""
         token = icloud_link.opened(self.cursor.get("link"))
         self._still()
@@ -485,10 +486,11 @@ class _Run:
             missed += self._album_page(token, album.host, album.items[start:start + icloud_link.PER_ASK])
         if album.cut:
             raise _SourceStopped(icloud_link.TOO_MANY)
-        if not missed and album.listed:
+        if not album.listed:
+            if sent is None or album.ctag != sent:
+                self.said_done = icloud_link.EMPTIED
+        elif not missed and len(album.items) == album.listed:
             self.cursor["ctag"] = album.ctag
-        elif not missed and (sent is None or album.ctag != sent):
-            self.said_done = icloud_link.EMPTIED
         return missed
 
     def _album_page(self, token, host, page):

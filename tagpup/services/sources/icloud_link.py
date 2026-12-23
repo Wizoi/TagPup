@@ -20,8 +20,9 @@ page at a time just before the page's downloads (tagpup.services.gather_fetch).
 
 Only new items: the answer's `streamCtag`, sent back, makes Apple list only what was added since (measured: an
 album not changed answers 0 items and the same tag). The tag is a shortcut: what came in is skipped by its remote id
-(gather_duplicates.seen) whatever Apple lists, and the tag is kept only when a run ends done having listed items, so a
-cut run, or an answer of 0 items, lists in full next time.
+(gather_duplicates.seen) whatever Apple lists, and the tag is kept only when a run ends done having listed items, every
+one in the gathering's dates, so a cut run, an answer of 0 items, or one holding an item left out by its date (dates
+widened later bring it in) lists in full next time.
 
 Which items (the owner, 2026-12-22, "Only the event's dates"): `in_window`, the one place an item is kept or left by
 its date. Not measured yet: whether `dateCreated` is the time taken or the upload's; it is changed there if it is the

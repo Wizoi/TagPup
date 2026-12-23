@@ -350,6 +350,21 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         dated = {c["original_name"]: c["taken_at"] for c in self.queue()}
         self.assertEqual((True, None), (dated["IMG_0000.JPG"].startswith("2026-11-22T10:00:00"), dated["IMG_0002.JPG"]))
 
+    def test_dates_widened_after_a_done_fetch_bring_in_the_album_items_they_now_cover(self):
+        self.photo(0, taken="2026-11-22T10:00:00Z")
+        self.photo(1, taken="2026-11-18T10:00:00Z")   # days before the event as first dated
+        self.paste()
+        self.fetch()
+        self.assertEqual(["IMG_0000.JPG"], [c["original_name"] for c in self.queue()])
+        self.assertNotIn("ctag", self.cursor(), "an item left out by its date: no tag past it")
+        self.post("dates", id=self.gathering, window_start="2026-11-17T00:00:00Z", window_end="2026-11-23T00:00:00Z",
+                  zone="Europe/London")   # the owner widens the event's dates
+        self.fetch(again=True)
+        self.assertEqual(("done", 1), (self.album()["state"], self.album()["fetched"]))
+        self.assertEqual(["IMG_0000.JPG", "IMG_0001.JPG"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual(2, self.downloads(), "the first never downloaded twice")
+        self.assertEqual("ctag-2", self.cursor()["ctag"], "every item listed in the dates: the tag kept")
+
     def test_a_video_comes_as_its_720p_copy_dated_by_apple_where_it_holds_no_date(self):
         clip = corpus.clip_of(next(iter(corpus.SHAPES)))
         self.apple.add(0, clip, taken="2026-11-22T09:30:00Z", video=True)
