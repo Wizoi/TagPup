@@ -70,6 +70,9 @@ NOT_A_PATH = frozenset({
     # refuses one Windows would change: a separator among them)
     "window_start", "window_end", "zone", "sources", "candidates", "caption", "source", "session", "folder_name",
     "new_folder",
+    # an iCloud shared album's public link pasted as a source (tagpup.web.gather_routes, services.sources.icloud_link
+    # .parsed): an https address of icloud.com, sealed and never shown again, never a path of this machine
+    "link",
     # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below);
     # a source's Fetch pressed by the owner, a done OneDrive source run again (a flag)
     "account", "again",
