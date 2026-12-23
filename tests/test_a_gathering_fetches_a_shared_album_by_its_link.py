@@ -377,7 +377,7 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
             "SELECT taken_at, taken_from FROM candidates").fetchone())
         self.assertEqual(("2026-11-22T09:30:00Z", gather_fetch.FROM_SERVICE), tuple(taken), "Apple's date, the clip holding none")
 
-    def test_an_album_past_5000_items_stops_said_with_what_it_looked_at_taken(self):
+    def test_an_answer_past_5000_items_is_looked_at_for_5000_and_keeps_no_tag(self):
         self.photo(0)
         listing = self.apple.stream(None)
         listing["photos"] += [{"photoGuid": "old-%d" % n, "dateCreated": "2020-01-01T10:00:00Z",
@@ -385,8 +385,9 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.paste()
         self.apple.script["webstream"] = [listing]
         self.fetch()
-        self.assertEqual(("stopped", icloud_link.TOO_MANY), (self.album()["state"], self.album()["said"]))
+        self.assertEqual(("done", None), (self.album()["state"], self.album()["said"]))
         self.assertEqual(1, len(self.queue()), "the first 5,000 looked at, the one of the event's dates taken")
+        self.assertNotIn("ctag", self.cursor(), "more listed than looked at: listed in full next time")
 
     def test_a_file_sending_more_than_it_stated_is_counted_failed_and_nothing_of_it_held(self):
         self.photo(0, stated=100)   # Apple states 100 bytes; the file sends more
@@ -560,13 +561,13 @@ class TheListingsLimits(AppleAtTheTransport):
         self.assertEqual(icloud_link.TOO_LARGE, str(said.exception))
         self.assertEqual(1 << 20, https_json.MOST_BYTES, "every other caller's cap unchanged")
 
-    def test_a_6000_item_answer_is_looked_at_for_5000_and_says_it_was_cut(self):
+    def test_a_6000_item_answer_is_looked_at_for_5000(self):
         photos = [{"photoGuid": "g-%d" % n, "dateCreated": "2026-11-22T10:00:00Z",
                    "derivatives": {"2049": {"checksum": "c%d" % n, "fileSize": "10", "width": "2", "height": "2"}}}
                   for n in range(6000)]
         self.apple.script["webstream"] = [{"streamName": "Big", "streamCtag": "t", "photos": photos}]
         album = icloud_link.listed(TOKEN, None, None)
-        self.assertEqual((6000, icloud_link.MOST_ITEMS, True), (album.listed, len(album.items), album.cut))
+        self.assertEqual((6000, icloud_link.MOST_ITEMS), (album.listed, len(album.items)))
         self.assertEqual("g-0", album.items[0].guid, "the added last kept: Apple lists them first")
 
     def test_a_download_sending_more_than_it_stated_is_stopped(self):

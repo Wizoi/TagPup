@@ -62,7 +62,8 @@ PLACE = re.compile(r"[0-9a-f]{64}")
 #: The video derivative that is its poster frame, a still: never the one downloaded.
 POSTER = "PosterFrame"
 
-#: The most items a listing is read for (Security 5).
+#: The most items a listing is read for (Security 5): Apple's own cap on a shared album, so its listing never holds
+#: more; an answer that did is looked at for these and keeps no tag (more listed than kept: gather_fetch._Run._album).
 MOST_ITEMS = 5000
 #: The most of a `webstream` answer read: 525 items are about 1 MiB (Security 5).
 MOST_LISTING = 16 << 20
@@ -78,8 +79,6 @@ ALBUM_OFF = ("This album's link no longer opens it: its owner may have turned of
              "link again, or remove the album.")
 PASTE_AGAIN = "This album's link cannot be opened on this PC: paste the album's link again."
 TOO_LARGE = "This album is too large to read: Apple's listing of it is past %d MB." % (MOST_LISTING >> 20)
-TOO_MANY = ("This album lists more than %d items: the %d added last were looked at, the rest not."
-            % (MOST_ITEMS, MOST_ITEMS))
 EMPTIED = ("The album listed 0 items: nothing new. If it should have photos, ask its owner whether it was "
            "emptied.")
 NOT_ITS_HOST = "Apple named a host that is not one of its album hosts"
@@ -103,14 +102,13 @@ class Item(NamedTuple):
 
 
 class Album(NamedTuple):
-    """An album's listing: its name, its `streamCtag`, the host it answered on, how many items Apple listed, the items
-    kept (`in_window`, at most MOST_ITEMS looked at) and whether more were listed than were looked at."""
+    """An album's listing: its name, its `streamCtag`, the host it answered on, how many items Apple listed and the
+    items kept (`in_window`, at most MOST_ITEMS looked at)."""
     name: str
     ctag: Optional[str]
     host: str
     listed: int
     items: list
-    cut: bool
 
 
 def parsed(paste):
@@ -224,7 +222,7 @@ def listed(token, ctag, window):
     name = answer.get("streamName")
     name = name.strip()[:MOST_NAME] if isinstance(name, str) and name.strip() else UNNAMED
     tag = answer.get("streamCtag") if isinstance(answer.get("streamCtag"), str) else None
-    return Album(name, tag, host, len(photos), items, len(photos) > MOST_ITEMS)
+    return Album(name, tag, host, len(photos), items)
 
 
 def in_window(item, window):

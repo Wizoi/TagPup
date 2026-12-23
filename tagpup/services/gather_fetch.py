@@ -474,8 +474,7 @@ class _Run:
         kept, by `go`'s write of the run done, only when nothing was missed and every item Apple listed was in the
         window: a tag never passes an item left out by its date, so dates widened later (gatherings.redate) list it
         again. An answer of 0 items is nothing new, changes nothing that came in and keeps the tag it had, said
-        (EMPTIED) unless it is Apple's own "nothing since your tag" (the same tag back). Past MOST_ITEMS the source stops, said. How many
-        items were missed."""
+        (EMPTIED) unless it is Apple's own "nothing since your tag" (the same tag back). How many items were missed."""
         token = icloud_link.opened(self.cursor.get("link"))
         self._still()
         self._recount()
@@ -484,8 +483,6 @@ class _Run:
         missed = 0
         for start in range(0, len(album.items), icloud_link.PER_ASK):
             missed += self._album_page(token, album.host, album.items[start:start + icloud_link.PER_ASK])
-        if album.cut:
-            raise _SourceStopped(icloud_link.TOO_MANY)
         if not album.listed:
             if sent is None or album.ctag != sent:
                 self.said_done = icloud_link.EMPTIED

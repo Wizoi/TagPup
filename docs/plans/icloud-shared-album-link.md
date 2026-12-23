@@ -87,7 +87,8 @@ reply); its pages read only reply fields.
   same gathering is the same `place` (the token's SHA-256) and refused "This album is in the gathering already". (SA1)
 - One album in two gatherings: two source rows, each its own seal and cursor; a photo already in the first gathering's
   library is held (`_holder`) as for any source. One album pasted into two libraries' gatherings: the same. (SA1)
-- A large album (thousands of items, videos up to about 50 MB): `MOST_ITEMS` 5,000 a listing, said if passed; an item
+- A large album (thousands of items, videos up to about 50 MB): `MOST_ITEMS` 5,000 a listing, Apple's own cap on a
+  shared album, so never passed by Apple (an answer past it is looked at for 5,000 and keeps no tag); an item
   whose download outruns its stated `fileSize` stopped and counted failed; the existing stop-and-go-on bounds a run. (SA1)
 - A pasted string that is not an album link (an iCloud Drive link, a Google link, a bare word, text around it):
   refused before anything is sent, "That is not an iCloud shared-album link." (SA1)
