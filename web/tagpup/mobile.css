@@ -714,7 +714,7 @@ body:has(> main > .grid-screen:not(.hidden)) > main {
     position: absolute;
     padding: 0 0.375rem;
     font-size: var(--text-caption);
-    color: var(--text-primary);
+    color: var(--on-scrim);
     background-color: var(--scrim);
     border-radius: var(--radius-pill);
 }
@@ -737,7 +737,7 @@ body:has(> main > .grid-screen:not(.hidden)) > main {
     right: 0.25rem;
     display: flex;
     padding: 0.125rem;
-    color: var(--text-primary);
+    color: var(--on-scrim);
     background-color: var(--scrim);
     border-radius: var(--radius-pill);
 }
@@ -799,7 +799,7 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
     right: calc(0.5rem + env(safe-area-inset-right));
     padding: 0.125rem 0.625rem;
     font-size: var(--text-caption);
-    color: var(--text-primary);
+    color: var(--on-scrim);
     background-color: var(--scrim);
     border-radius: var(--radius-pill);
     pointer-events: none;
@@ -2165,7 +2165,8 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 
 /* The slideshow (web/common/slideshow.js) over the whole page, on the photo's canvas: the desktop's look (today.css's
    .today-lightbox) is not linked here, so its frame is given here: each half of the screen steps back or on (the photo
-   over them letting taps through), its pace (Pause, the speed slider) below it, Close at the top. */
+   over them letting taps through), its pace (Pause, the speed slider) below it, Close at the top. Its words lie on the
+   canvas, light in the light set, so they are the page's; its buttons carry the scrim and the scrim's words. */
 .slideshow {
     position: fixed;
     inset: 0;
@@ -2175,7 +2176,7 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     align-items: center;
     justify-items: center;
     background: var(--photo-canvas);
-    color: var(--on-scrim);
+    color: var(--text-primary);
 }
 
 .slideshow.active {

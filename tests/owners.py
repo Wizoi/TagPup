@@ -204,7 +204,9 @@ SCENARIOS = {
             "fast it is pressed and none for the tab shown, Back walks back through the tabs to the page's first step, "
             "Library from a level of Browse opens its top, Photos the view the Grid showed last or the whole library, the "
             "Photo screen has no bar, Filter opens its sheet over the Grid (Back closes it, a second Back leaves the Grid), "
-            "and a phone turned keeps the bar and the screen."),
+            "and a phone turned keeps the bar and the screen; Light ticked in Settings' This browser row on the same "
+            "host, the phone page opened next wears the light set on Today, its menu sheet, Library, the Grid, a photo "
+            "and the slideshow, words on a scrim legible in both, and a browser that chose nothing is dark (#5596)."),
     "V31": ("views", "On the phone page somebody filters the library from the Filter sheet over the Grid: two people and a "
             "keyword marked any of and a keyword tapped round to not are one search, its chips above the grid; rapid taps "
             "on one row cycle it in one place of history and a reply for a mark left is dropped; Filter over a group's, a "
