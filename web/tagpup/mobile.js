@@ -10,7 +10,7 @@ import { wireImageZoom } from './common/image-zoom.js';
 import { libraryOfThePage } from './common/library.js';
 import { state } from './mobile-state.js';
 import { startScreens, whenShown, wireScreens } from './mobile-screens.js';
-import { drawTabs, wireTabs } from './mobile-tabs.js';
+import { drawTabs, wearTheBar, wireTabs } from './mobile-tabs.js';
 import { drawPill, showLibraries, wireLibraries } from './mobile-library.js';
 import { linkedView, showBrowse, wireBrowse } from './mobile-browse.js';
 import { forgetGrid, showGrid, wireGrid } from './mobile-grid.js';
@@ -24,6 +24,7 @@ import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 import { leaveAlbums, showAlbums, wireAlbums } from './mobile-albums.js';
 
 document.addEventListener('DOMContentLoaded', () => {
+    wearTheBar();
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown
     wireAccountTab();

@@ -161,12 +161,12 @@ body.today-open .app-content { display: none; }
 
 /* A print shown large (today-lightbox.js), on the photo's canvas. */
 .today-lightbox { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; justify-items: center;
-    background: var(--photo-canvas); color: var(--on-scrim); }
+    background: var(--photo-canvas); color: var(--text-primary); }
 .today-lb-figure { margin: 0; display: grid; justify-items: center; gap: 12px; }
 .today-lb-pic img, .today-lb-pic video { display: block; max-width: min(86vw, 1600px); max-height: 76vh; object-fit: contain; }
 .today-lb-said { font-family: var(--today-words); font-size: var(--text-small); }
 .today-lb-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.today-lb-count { margin-left: 12px; color: color-mix(in srgb, var(--on-scrim) 60%, transparent); }
+.today-lb-count { margin-left: 12px; color: color-mix(in srgb, var(--text-primary) 60%, transparent); }
 .today-lb-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
     border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 1.2rem; cursor: pointer; }
 .today-lb-button[hidden] { visibility: hidden; }
