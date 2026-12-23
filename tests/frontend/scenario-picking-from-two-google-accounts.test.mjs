@@ -87,22 +87,22 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.document.querySelector(".gather-card-google select"), null, "no account select");
     assert.equal(ctx.card(4).getAttribute("aria-label"), "Google Photos, wren.ashby@example.net");
     assert.match(ctx.card(9).textContent, /tamsin\.oakes@example\.com \(Tamsin Oakes\)/, "the card names its account and whose it is");
-    assert.equal(ctx.line(4), "Brought in 12");
-    assert.equal(ctx.line(9), "Not looked in yet");
+    assert.equal(ctx.line(4), "Brought in 12.");
+    assert.equal(ctx.line(9), "Not looked in yet.");
     assert.equal(ctx.button(4).textContent, "Pick more in Google Photos");
 
     click(ctx.window, ctx.button(9));
     await ctx.settle(100);
     assert.deepEqual(ctx.posts("/api/gather/google/session"), [{ gathering: 3, account: 9 }], "B's session alone");
     assert.deepEqual(ctx.windows.map((w) => [w.name, w.location.href]), [["tagpup-google-picker-9", "https://photos.google.com/picker/s-9/autoclose"]]);
-    assert.equal(ctx.line(9), "Waiting for your picks");
+    assert.equal(ctx.line(9), "Waiting for your picks.");
     ctx.g.held = gathering([picker(4, "done", 12), picker(9, "done", 5)]);   // Done pressed in B's window
     await ctx.settle(5100);
     const asked = ctx.posts("/api/gather/fetch");
     assert.ok(asked.length >= 2, "B's picks asked for until they came");
     assert.ok(asked.every((body) => body.account === 9 && body.source === "google_picker" && !("again" in body)), "only B's source runs, never sent again");
-    assert.equal(ctx.line(9), "Brought in 5", "B's line on B's card");
-    assert.equal(ctx.line(4), "Brought in 12", "A's past result stays on A's card");
+    assert.equal(ctx.line(9), "Brought in 5.", "B's line on B's card");
+    assert.equal(ctx.line(4), "Brought in 12.", "A's past result stays on A's card");
     const after = asked.length;
     await ctx.settle(15000);
     assert.equal(ctx.posts("/api/gather/fetch").length, after, "the poller stopped once B's source was done");
@@ -126,7 +126,7 @@ describe("gathering from two Google accounts", () => {
     ctx.windows[1].closed = true;
     await ctx.settle(5100);
     assert.ok(ctx.posts("/api/gather/fetch").some((body) => body.account === 4), "A's picks still asked for");
-    assert.equal(ctx.line(9), "Brought in 3");
+    assert.equal(ctx.line(9), "Brought in 3.");
     const before = ctx.posts("/api/gather/fetch").filter((body) => body.account === 9).length;
     await ctx.settle(5100);
     assert.equal(ctx.posts("/api/gather/fetch").filter((body) => body.account === 9).length, before, "B done: no longer asked");
@@ -155,7 +155,7 @@ describe("gathering from two Google accounts", () => {
     ctx.g.held = gathering([picker(4, "done", 7), picker(9, "waiting")]);   // Done pressed in A's window
     await ctx.settle(5100);
     assert.ok(ctx.posts("/api/gather/fetch").filter((body) => body.account === 4).length > before, "A's poller went on");
-    assert.equal(ctx.line(4), "Brought in 7", "A's Done read");
+    assert.equal(ctx.line(4), "Brought in 7.", "A's Done read");
     assert.equal(ctx.posts("/api/gather/google/session").filter((body) => body.account === 4).length, 1, "A's session not started again");
     assert.equal(ctx.posts("/api/gather/fetch").filter((body) => body.account === 9).length, 1, "B asked once, then let go");
     assert.ok(problem(9), "B's refusal stays on its card while A's picks come in");
@@ -207,7 +207,7 @@ describe("gathering from two Google accounts", () => {
     assert.equal(ctx.window.stillThisPage, true, "no reload");
     assert.deepEqual(ctx.googleCards().map((card) => card.dataset.account), ["9", "11", "4"]);
     assert.equal(ctx.button(11).textContent, "Look in Google Photos", "the new account's card");
-    assert.equal(ctx.line(4), "Brought in 12", "the removed account's past result");
+    assert.equal(ctx.line(4), "Brought in 12.", "the removed account's past result");
     assert.match(ctx.card(4).textContent, /no longer connected/);
     assert.deepEqual([...ctx.card(4).querySelectorAll("button")].map((b) => b.textContent), ["Connect another Google account"],
       "and no verb: the last card's Connect alone");
@@ -226,7 +226,7 @@ describe("gathering from two Google accounts", () => {
     const google = ctx.card(21);
     assert.equal(google.getAttribute("aria-label"), "Google Photos, Google account, connected by Ada Warden");
     assert.equal(google.querySelector(".gather-card-account").textContent, "Google account, connected by Ada Warden", "its sender as sent");
-    assert.equal(ctx.line(21), "Brought in 6", "its result");
+    assert.equal(ctx.line(21), "Brought in 6.", "its result");
     assert.deepEqual([...google.querySelectorAll("button")].map((b) => b.textContent), ["Connect a Google account"],
       "no verb: the admin's own Connect alone, the last card's");
     const onedrive = ctx.document.querySelector('.gather-card-onedrive[data-account="22"]');

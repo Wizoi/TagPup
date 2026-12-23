@@ -19,12 +19,29 @@ WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
 #: planned, or a backfill's" its readers ask.
 _GATHERING = ("id, library, folder, window_start, window_end, zone, created_at, finished_at, cancelled_at, planned, "
               + gather.EVENT_FOLDER)
+#: The cursor key of a OneDrive source's folder name and of an album's name as Apple gave it: written by the service
+#: (tagpup.services.gatherings) and read by _CANDIDATE for a candidate's album, both through this one spelling.
+FOLDER_NAME = "folder_name"
+#: What ends an album item's place in its remote id (album_item): `<place>:<photoGuid>`.
+_PLACE_ENDS = ":"
+#: A candidate's album (an icloud_link candidate's): its source row by the place its remote id leads with
+#: (album_item), read for the album's name as Apple gave it; none once the album is removed from the gathering, as
+#: Remove deletes the row.
+_ALBUM = ("LEFT JOIN source_cursors s ON c.source = 'icloud_link' AND s.source = c.source AND s.gathering_id ="
+          " c.gathering_id AND s.account_id = c.account_id"
+          " AND s.place = substr(c.remote_id, 1, instr(c.remote_id, '%s') - 1)" % _PLACE_ENDS)
+#: What a candidate's row is read from: its gathering, its sender (k), who added it (a: candidates.added_by) and its album.
+_JOINED = (" FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
+           " LEFT JOIN contributors a ON a.id = c.added_by " + _ALBUM)
 _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
               " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
-              " c.tags, c.title, c.caption, c.imported_photo_id, c.late" % gather._OUT_OF_WINDOW)
+              " c.tags, c.title, c.caption, c.imported_photo_id, c.late, c.added_by, a.display_name,"
+              " json_extract(s.cursor, '$.%s')" % (gather._OUT_OF_WINDOW, FOLDER_NAME))
+#: A candidate's fields: `added_by_id` and `added_by` the contributor who added an item its service credits to another
+#: (the admin who pasted an album's link) and their name, both None for every other; `album` its album's name.
 CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_name", "kind", "size", "width", "height",
                   "taken_at", "out_of_window", "status", "stack", "duplicate_of", "duplicate_of_photo_id", "compressed",
-                  "tags", "title", "caption", "imported_photo_id", "late")
+                  "tags", "title", "caption", "imported_photo_id", "late", "added_by_id", "added_by", "album")
 #: A candidate the owner's review may still describe: pending, or approved and its import has not copied or placed it
 #: (gather._NOT_COPIED, the rule set_status keeps). The one spelling: describe's refusal and a card's `describable`.
 _DESCRIBABLE = "(status IN ('%s', '%s') AND %s)" % (gather.PENDING, gather.APPROVED, gather._NOT_COPIED)
@@ -134,8 +151,7 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     if contributor is not None:
         where.append("c.contributor_id = ?")
         args.append(contributor)
-    joined = (" FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id ="
-              " c.contributor_id WHERE " + " AND ".join(where))
+    joined = _JOINED + " WHERE " + " AND ".join(where)
     total = conn.execute("SELECT COUNT(*)" + joined, args).fetchone()[0]
     order = " ORDER BY COALESCE(%s, 0), c.taken_at, c.id LIMIT ? OFFSET ?" % gather._OUT_OF_WINDOW
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
@@ -153,8 +169,7 @@ def viewed(conn, gathering_id):
 
 def cards_of(conn, gathering_id, candidate_ids):
     """[tuples of CARD_KEYS] of those of `candidate_ids` (at most a page of cards) that are the gathering's."""
-    joined = " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-    return conn.execute("SELECT " + _CANDIDATE + ", " + _DESCRIBABLE + joined + " WHERE c.gathering_id = ? AND c.id IN (%s)"
+    return conn.execute("SELECT " + _CANDIDATE + ", " + _DESCRIBABLE + _JOINED + " WHERE c.gathering_id = ? AND c.id IN (%s)"
                         % ",".join("?" * len(candidate_ids)), [gathering_id] + list(candidate_ids)).fetchall()
 
 
@@ -253,7 +268,14 @@ def to_fetch(cursor):
 #: counts).
 PICKS = {"google_picker": "session", "onedrive": "folder", "icloud_link": "link"}   # what a source is told to fetch
 #: An album's `ctag` too: the tag its last done run listed up to (tagpup.services.gather_fetch._Run._album).
-OWN = (*PICKS.values(), "folder_name", "contributor", "ctag")
+OWN = (*PICKS.values(), FOLDER_NAME, "contributor", "ctag")
+
+
+def album_item(place, guid):
+    """An album item's remote id, as gather_duplicates.seen keys it: its album's place and its `photoGuid`. The one
+    spelling of its shape, which _ALBUM reads the place back from (tagpup.services.sources.icloud_link's place_of: a
+    SHA-256 in hex, holding no _PLACE_ENDS)."""
+    return place + _PLACE_ENDS + guid
 
 
 def from_start(cursor):

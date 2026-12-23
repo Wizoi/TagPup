@@ -15,7 +15,7 @@
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { broughtLine, cardButton, cardlessNote, cardlessSources, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
+import { broughtLine, cardButton, cardlessNote, cardlessSources, lineOf, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
     from './gathering-sources.js';
 import { accountSaid, accountsOf, beginSignIn, changeAccount, keepAccounts, refusedOn } from './gathering-accounts.js';
 
@@ -113,14 +113,9 @@ function bringIn(g, account) {
         err => refusedOn(g.id, err, 'The server did not answer: nothing was brought in.')));
 }
 
-/** What the connection's source holds, said; `account` null for a source whose connection was removed (no verb). */
-function lineOf(source, account) {
-    if (!source) return `Nothing brought in yet: ${VERB} reads ${folderSaid(account)} for the photos taken in the dates.`;
-    if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
-    if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : '.'}${account ? ` ${VERB} goes on.` : ''}`;
-    if (source.state === 'done') return `${broughtLine(source, VERB)}.`;
-    return 'Waiting to bring in.';
-}
+/** What the connection's source holds, said (lineOf); `account` null for a source whose connection was removed (no verb). */
+const driveLine = (source, account) => lineOf(source, { verb: VERB, goesOn: Boolean(account),
+    idle: account ? `Nothing brought in yet: ${VERB} reads ${folderSaid(account)} for the photos taken in the dates.` : '' });
 
 /** One Microsoft connection's card; its name carries its folder when another of `mine` is the same account, so the
  * two cards of one account connected for two folders are told apart by name. */
@@ -141,7 +136,7 @@ function accountCard(g, account, mine) {
         body.push(...chooseRows(g, account));
     } else {
         const fetching = Boolean(source && source.state === 'fetching');
-        body.push(buildElement('p', { className: 'gather-card-text', text: lineOf(source, account) }),
+        body.push(buildElement('p', { className: 'gather-card-text', text: driveLine(source, account) }),
             buildElement('div', { className: 'gather-card-buttons' }, [cardButton(VERB, () => bringIn(g, account),
                 { primary: true, disabled: fetching || state.gatherSelect.out.has(`onedrive|${account.id}`) })]));
     }
@@ -155,7 +150,7 @@ function accountCard(g, account, mine) {
  * longer connected (cardlessNote, `unknown` while the connections are not known), and its result, no verb. */
 function cardlessCard(g, source, unknown) {
     const card = sourceCard('onedrive', 'onedrive', 'OneDrive', folderSaid(source), [...cardlessNote(g, source, 'Microsoft', unknown),
-        buildElement('p', { className: 'gather-card-text', text: lineOf(source, null) })], source.state === 'done');
+        buildElement('p', { className: 'gather-card-text', text: driveLine(source, null) })], source.state === 'done');
     card.dataset.account = String(source.account_id);
     if (source.connection === 'another') card.setAttribute('aria-label', `OneDrive, ${senderOf(g, source)}`);
     return card;

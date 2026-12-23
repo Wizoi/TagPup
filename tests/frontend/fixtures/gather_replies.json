@@ -229,6 +229,9 @@
  },
  "read_keys": {
   "candidate": [
+   "added_by",
+   "added_by_id",
+   "album",
    "caption",
    "compressed",
    "contributor",

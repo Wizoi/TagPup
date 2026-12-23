@@ -24,6 +24,9 @@ from dataclasses import dataclass
 #: is theirs, with this PC's powers, as their queued work's thread has.
 ENV = "TAGPUP_ACTOR"
 
+#: What this PC is called where it acts as no one signed in: /api/me at the local door, a gathering's contributors.
+THIS_PC_NAME = "This PC"
+
 
 @dataclass(frozen=True)
 class Actor:

@@ -62,6 +62,8 @@ class TheGatherFileTheOwnerHas(unittest.TestCase):
         self.camera_roll()
         self.version_four()
         self.assertEqual(4, self.version(), "made as the version 4 code made it")
+        self.width = db.read_with_connection(self.path, lambda cur: len(cur.execute(
+            "PRAGMA table_info(candidates)").fetchall()))   # the version 4 code's columns; a later version's come after
         self.before = self.rows()
         made = web.create_app(startup=self.vl.library, runtime=Runtime())
         made.testing = True
@@ -188,7 +190,7 @@ class TheGatherFileTheOwnerHas(unittest.TestCase):
     def rows(self):
         """Every candidate and every source cursor, as the file holds them."""
         return db.read_with_connection(self.path, lambda cur: (
-            cur.execute("SELECT * FROM candidates ORDER BY id").fetchall(),
+            [row[:self.width] for row in cur.execute("SELECT * FROM candidates ORDER BY id")],
             {(source, gathering_id, account_id, place): json.loads(kept) for source, gathering_id, account_id, place, kept
              in cur.execute("SELECT source, gathering_id, account_id, place, cursor FROM source_cursors")}))
 
@@ -223,7 +225,7 @@ class ItsFirstLookBringsItToVersionFive(TheGatherFileTheOwnerHas):
     def test_each_connection_scans_its_camera_roll_and_the_folder_source_is_a_past_result(self):
         listed = self.check(self.client.get("/api/connected", base_url=LOCAL))["accounts"]
         self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
-        self.assertEqual(5, gather.SCHEMA_VERSION)
+        self.assertGreaterEqual(gather.SCHEMA_VERSION, 5)
         self.assertEqual({MICROSOFT: ("microsoft", "", ""), GOOGLE: ("google", "", "")},
                          {each["id"]: (each["service"], each["folder"], each["folder_name"]) for each in listed},
                          "each kept connection scans its Camera Roll, the by-date source's folder")

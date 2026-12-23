@@ -13,7 +13,7 @@ import logging
 import os
 from typing import NamedTuple, Optional
 
-from tagpup.core import dates, paths, validation
+from tagpup.core import actor, dates, paths, validation
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
@@ -71,6 +71,9 @@ NOT_A_SESSION = "A Picker session is named by letters, digits, - and _ alone."
 CHOOSE_FOLDER = "Choose this OneDrive account's folder first."
 ALBUM_THERE = "This album is in the gathering already."
 NO_ALBUM = "An album is named by its place, as the gathering's reply gives it."
+#: Who added an album pasted where no admin is known (auth.acting None: no admin made yet, or the accounts file not read
+#: at once), or whose name the accounts file did not give: this PC, never the album, which is no one who adds.
+THIS_PC = actor.THIS_PC_NAME
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
@@ -562,7 +565,7 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
             "held": held or {"library": 0, "here": 0, "gatherings": []},
             "folder": cursor.get("folder") if source in ("onedrive", "icloud_link") else None,
-            "folder_name": cursor.get("folder_name", "") if source in ("onedrive", "icloud_link") else None}
+            "folder_name": cursor.get(store.FOLDER_NAME, "") if source in ("onedrive", "icloud_link") else None}
 
 
 def _senders(conn, gathering_id, whose):
@@ -577,8 +580,8 @@ def _senders(conn, gathering_id, whose):
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
                offset=0, limit=200, *, asker):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` named
-    as the admin `asker` may see it (_senders)."""
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` and
+    `added_by` named as the admin `asker` may see them (_senders)."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
@@ -593,7 +596,8 @@ def candidates(library, data_folder, gathering_id, status=None, stack=None, out_
     if found is None:
         raise NotFound(NO_SUCH)
     (total, rows), senders = found
-    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]))
+    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]),
+                        added_by=senders.get(each["added_by_id"], each["added_by"]))
                    for each in map(_candidate_shown, rows)]
 
 
@@ -881,9 +885,10 @@ def _album_added(library, data_folder, gathering_id, link, asker):
     shape (Refused, nothing asked, for any other), the album asked once for its name (Refused, ALBUM_OFF, for a link
     that no longer opens it; Unavailable when Apple is away), then kept in one write as the source keyed by its place,
     the token's SHA-256, the token sealed under its cursor's `link` and never anywhere else; its sender the admin
-    `asker`, by their name (the album's when it cannot be read). An album the gathering has already is refused,
+    `asker`. An album the gathering has already is refused,
     ALBUM_THERE, before Apple is asked and again in the write (two pastes at once). The Source shown, waiting: its
-    fetch is its own press's."""
+    fetch is its own press's. Its sender, who added each of its items, is the admin `asker` by their name, THIS_PC
+    when no admin is known."""
     token = icloud_link.parsed(link)
     keyed = ("icloud_link", 0, icloud_link.place_of(token))
     gather_path = gather.file_in(data_folder)
@@ -896,8 +901,8 @@ def _album_added(library, data_folder, gathering_id, link, asker):
     if gather.read(gather_path, not_there) is None:
         raise NotFound(NO_SUCH)
     name = icloud_link.listed(token, None, None).name
-    told = {"link": icloud_link.sealed(token), "folder": keyed[2], "folder_name": name}
-    shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": name,
+    told = {"link": icloud_link.sealed(token), "folder": keyed[2], store.FOLDER_NAME: name}
+    shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": THIS_PC,
              "for_person_id": asker}
 
     def work(conn):
@@ -1011,7 +1016,7 @@ def added_source(library, data_folder, gathering_id, source, account_id=0, folde
         (open_row if again else owned)(conn, library, gathering_id)
         cursor = store.source(conn, gathering_id, *keyed)
         if again and cursor is None and scans is not None:   # the card's first press: its folder over the dates
-            _started(conn, gathering_id, keyed, scans, {"folder": keyed[2], "folder_name": scans["folder_name"]})
+            _started(conn, gathering_id, keyed, scans, {"folder": keyed[2], store.FOLDER_NAME: scans["folder_name"]})
             return True
         if again and store.runs_again(source, cursor):
             store.put_source(conn, gathering_id, *keyed[:2], store.from_start(cursor), _now(), keyed[2])

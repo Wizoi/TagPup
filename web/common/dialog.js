@@ -407,30 +407,66 @@ export function tellOwner(text, { title = '' } = {}) {
 /**
  * The prompt: a name typed under `title`, starting from `initial` (selected). Resolves the name, trimmed, or null when
  * cancelled (Cancel, Escape). OK, and Enter in the field, wait for a name: an empty one is not an answer. `list` is the id
- * of a datalist the field offers as it is typed (the Faces page's people, for Assign Cluster).
+ * of a datalist the field offers as it is typed (the Faces page's people, for Assign Cluster). `type` 'password' hides
+ * what is typed (an iCloud album's link, a key to its photos: gathering-icloud.js). With `check(name)`, OK sends it before
+ * it answers: `checking` is said under the field while it runs, its buttons and Escape held; it resolves true to close,
+ * else the sentence to say there, the field kept as typed for a second try (the sentence gone once it is typed in).
  */
-export function askName(title, initial = '', { list = null } = {}) {
+export function askName(title, initial = '', { list = null, type = 'text', check = null, checking = '' } = {}) {
     return showQuestion(JSON.stringify(['name', title, initial]), null, (finish) => {
         const field = buildElement('input', {
             className: 'page-question-field',
-            attrs: { type: 'text', value: initial ?? '', autocomplete: 'off', 'aria-label': title, list },
+            attrs: { type, value: initial ?? '', autocomplete: 'off', 'aria-label': title, list },
         });
+        const said = check ? buildElement('p', { className: 'page-question-text page-question-said', attrs: { role: 'status' } }) : null;
         const cancel = questionButton('Cancel', { cancel: true });
         const ok = questionButton('OK', { primary: true });
         const typed = () => field.value.trim();
-        const answer = () => { if (typed()) finish(typed()); };
+        let busy = false;
+        const held = (now) => {
+            busy = now;
+            field.readOnly = now;
+            cancel.disabled = now;
+            ok.disabled = now || !typed();
+        };
+        const answer = async () => {
+            const name = typed();
+            if (!name || busy) return;
+            if (!check) {
+                finish(name);
+                return;
+            }
+            held(true);
+            said.textContent = checking;
+            let passed = false;
+            try {
+                passed = await check(name);
+            } finally {
+                held(false);
+            }
+            if (passed === true) {
+                finish(name);
+                return;
+            }
+            said.textContent = passed || '';
+            field.focus();
+        };
         ok.disabled = !typed();
-        field.addEventListener('input', () => { ok.disabled = !typed(); });
+        field.addEventListener('input', () => {
+            ok.disabled = busy || !typed();
+            if (said) said.textContent = '';   // a refusal said of what was typed before
+        });
         field.addEventListener('focus', () => field.select(), { once: true });
         ok.addEventListener('click', answer);
         cancel.addEventListener('click', () => finish(null));
-        const overlay = questionFrame('name', { title }, field, [cancel, ok]);
+        const overlay = questionFrame('name', { title }, said ? buildElement('div', {}, [field, said]) : field, [cancel, ok]);
         overlay.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
+            if (busy) return;
             if (document.activeElement === cancel) finish(null);
             else answer();
         });
-        return { overlay, focus: field };
+        return { overlay, focus: field, busy: () => busy };
     });
 }

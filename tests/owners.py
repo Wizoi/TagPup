@@ -455,6 +455,11 @@ SCENARIOS = {
     "V78": ("views", "A tile pressed while its folder's thumbnails still load from a slow share opens its photo at once: the "
             "grid (desktop and phone) fetches four pictures at a time and lets them go under the open photo, so the page's "
             "own requests always have a connection; Back and another tile, and rapid presses, open as fast (#5637)."),
+    "V79": ("views", "A family member texts an iCloud shared album's link and the admin adds it to a gathering on its "
+            "Select step, on the desktop and on a phone: the field hides the link as a password, a word pasted by mistake "
+            "is refused in the dialog with the field kept, the album's card is named as Apple names it; Fetch says what came "
+            "in, an album its owner turned off and one answering empty each said; a candidate's details name who sent it, the "
+            "album and the admin who added it; the link in no request address and never shown again."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -1002,6 +1007,7 @@ _SCENARIO_FILES = {
     "V76": "test_what_a_tree_uses_is_looked_at",
     "V77": "test_the_photo_header_is_one_aligned_row_in_a_browser",
     "V78": "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser",
+    "V79": "test_an_icloud_album_s_card_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1256,7 +1262,7 @@ _SIZES = {
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
-        "test_a_gathering_s_cards_in_a_browser "
+        "test_a_gathering_s_cards_in_a_browser test_an_icloud_album_s_card_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "

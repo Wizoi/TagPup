@@ -4,8 +4,9 @@
  * source's line (broughtLine), and the sources drawn on no card of the admin's own accounts (cardlessSources): each a
  * card of its own with its result and no verb, saying whose its connection is as the reply's `connection` says it
  * (docs/plans/connections-per-admin.md, C2; cardlessNote). gathering-google.js draws a card per Google account,
- * gathering-onedrive.js a card per Microsoft connection, both from the accounts gathering-accounts.js reads, and
- * gathering-drop.js the guest drop link; gathering-select.js puts them in the step.
+ * gathering-onedrive.js a card per Microsoft connection, both from the accounts gathering-accounts.js reads,
+ * gathering-icloud.js a card per iCloud shared album and gathering-drop.js the guest drop link; gathering-select.js puts
+ * them in the step.
  */
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
@@ -109,4 +110,19 @@ function heldSaid(held, seen, again) {
 /** A source's line once its fetch is done, Google's card's and OneDrive's: "Brought in 0; 24 are held by an open backfill". */
 export function broughtLine(source, again) {
     return [`Brought in ${source.fetched.toLocaleString()}`, ...heldSaid(source.held, source.seen, again)].join('; ');
+}
+
+/**
+ * What a source of a card holds, said (every source card's: Google's, the OneDrive cards' and the albums'): `idle` before it
+ * was added, `waiting` once added and not yet fetched, its count while it is fetched, the server's sentence once it stopped
+ * (and that `verb`, the card's press, goes on, unless `goesOn` is false: a card with no verb, or one whose server's sentences
+ * say what to do), what it brought in once done, with the server's sentence of a done run when it said one (an album that
+ * listed 0 items). Each a sentence, with its full stop.
+ */
+export function lineOf(source, { verb, idle, waiting = 'Waiting to bring in.', goesOn = true }) {
+    if (!source) return idle;
+    if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far.`;
+    if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : '.'}${goesOn ? ` ${verb} goes on.` : ''}`;
+    if (source.state === 'done') return `${broughtLine(source, verb)}.${source.said ? ` ${source.said}` : ''}`;
+    return waiting;
 }

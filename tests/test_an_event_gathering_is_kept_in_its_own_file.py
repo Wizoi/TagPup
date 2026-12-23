@@ -12,6 +12,7 @@ it is now; the queue reads in its index's order; a list of accounts never reads 
 
 Each test runs in a home of its own. Fictional names only.
 """
+import json
 import os
 import sqlite3
 import sys
@@ -53,6 +54,64 @@ def an_older_gathering(conn, folder=FOLDER):
 
 def a_sender(conn, gathering_id, name="Marisol Venn"):
     return gather.add_contributor(conn, gathering_id, name, "drop", AT)
+
+
+#: The versions of the gather file the owner has had: G4's install made it at 1; the live file was counted read-only at
+#: 2 (2026-12-16), 3 (2026-12-18) and 5 (2026-12-23, 905 candidates); 4 lay between.
+OWNERS_VERSIONS = (1, 2, 3, 4, 5)
+#: A column's default as PRAGMA table_info spells it, as a row reads it.
+DEFAULT = {None: None, "0": 0, "''": ""}
+
+
+def older_file(version):
+    """The gather file of `version` as that version's code made it: _TABLES up to the step that made the next."""
+    return home_file.HomeFile("The gather file", gather._TABLES[:gather._TABLES.index(gather._UPGRADES[version + 1][0])],
+                              version, {})
+
+
+def rows_of_every_table(version):
+    """A write of the code of `version` (1 to 5): a connected account, a finished gathering (from 2, when finished_at
+    came) and an open one, a sender, a candidate, a Picker and a OneDrive source (a OneDrive one keyed by its folder from
+    3, when sources were keyed by place). (finished, open) gathering ids."""
+    def rows(conn):
+        conn.execute(
+            "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
+            " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'microsoft', 'm-1001',"
+            " 'rowan.example@outlook.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
+        finished, open_one = an_older_gathering(conn), an_older_gathering(conn, folder=None)
+        if version >= 2:
+            conn.execute("UPDATE gatherings SET finished_at = ? WHERE id = ?", (AT, finished))
+        sender = conn.execute("INSERT INTO contributors (gathering_id, display_name, source, created_at)"
+                              " VALUES (?, 'Marisol Venn', 'drop', ?)", (open_one, AT)).lastrowid
+        conn.execute("INSERT INTO candidates (gathering_id, source, contributor_id, held_name, sha256, size, kind,"
+                     " created_at) VALUES (?, 'drop', ?, ?, ?, 10, 'photo', ?)", (open_one, sender, "ab" * 32, "ab" * 32, AT))
+        for source, cursor, place in (("google_picker", '{"session": "s-1"}', ""), ("onedrive", '{"folder": "AAAA!7"}', "AAAA!7")):
+            if version >= 3:
+                conn.execute("INSERT INTO source_cursors (source, gathering_id, account_id, place, cursor, updated_at)"
+                             " VALUES (?, ?, 1, ?, ?, ?)", (source, open_one, place, cursor, AT))
+            else:
+                conn.execute("INSERT INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
+                             " VALUES (?, ?, 1, ?, ?)", (source, open_one, cursor, AT))
+        return finished, open_one
+    return rows
+
+
+def every_row(cur):
+    """{table: (its columns, {column: its default as SQL}, its rows)} of every table of the file."""
+    kept = {}
+    for (table,) in cur.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        columns = cur.execute("PRAGMA table_info(%s)" % table).fetchall()
+        kept[table] = ([c[1] for c in columns], {c[1]: c[4] for c in columns},
+                       sorted(cur.execute("SELECT * FROM %s" % table).fetchall(), key=repr))
+    return kept
+
+
+def brought_up(table, column, default, row):
+    """What a column a later step added holds on a row kept from before it: its default, but for a OneDrive source's
+    place, which the step to version 3 took from its cursor's folder."""
+    if (table, column) == ("source_cursors", "place") and row["source"] == "onedrive":
+        return json.loads(row["cursor"])["folder"]
+    return DEFAULT[default]
 
 
 def the_gatherings(cur):
@@ -159,31 +218,41 @@ class AFileItCannotTrust(GatherFileCase):
         self.assertEqual(gather.SCHEMA_VERSION + 1, self.version())
 
 
-    def test_the_version_one_file_the_owner_has_reaches_version_two_with_every_row_kept(self):
-        """G4's install made the live file at version 1, holding connected accounts: made here as the v1 code made it
-        (the CREATE statements before finished_at was added), with an account and a gathering, never the real file."""
-        v1 = gather._TABLES[:gather._TABLES.index(gather._FINISHED[0])]
-        home_file.HomeFile("The gather file", v1, 1, {}).write(self.path, lambda conn: None)
-        self.assertEqual(1, self.version())
+    def test_each_file_the_owner_has_had_is_brought_up_by_its_first_look_with_every_row_kept(self):
+        """A file of each version the owner has had (OWNERS_VERSIONS), made here as that version's code made it, never
+        the real file: its first look brings it to SCHEMA_VERSION, every row of every table as it was, each column a
+        later step added at its default (a OneDrive source keyed by its folder), and the newest code reads and writes
+        it."""
+        for version in OWNERS_VERSIONS:
+            with self.subTest(version=version):
+                self.path = os.path.join(os.path.dirname(gather.file_in(self.home.data)), "v%d" % version, gather.FILE)
+                with mock.patch.object(gather, "_FILE", older_file(version)):
+                    _finished, open_one = gather.write(self.path, rows_of_every_table(version))
+                    before = gather.read(self.path, every_row)
+                self.assertEqual(version, self.version())
+                after = gather.read(self.path, every_row)
+                self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
+                self.assertEqual(set(before), set(after), "no table made or dropped")
+                for table, (columns, defaults, rows) in after.items():
+                    was_columns, _defaults, was_rows = before[table]
+                    was = [dict(zip(was_columns, row)) for row in was_rows]
+                    expected = sorted((tuple(row[column] if column in row else brought_up(table, column, defaults[column], row)
+                                             for column in columns) for row in was), key=repr)
+                    self.assertEqual(expected, rows, table)
 
-        def rows(conn):
-            conn.execute(
-                "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
-                " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'google', 'g-1001',"
-                " 'rowan.example@gmail.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
-            return an_older_gathering(conn)
-        with mock.patch.object(gather, "_FILE", home_file.HomeFile("The gather file", v1, 1, {})):
-            gathering_id = gather.write(self.path, rows)
-            self.assertEqual(1, self.version())
-        self.assertEqual(1, self.version())
-        kept = gather.read(self.path, lambda cur: (
-            cur.execute("SELECT id, finished_at, library, folder FROM gatherings").fetchall(),
-            cur.execute("SELECT service_account_id, account_name, status, token FROM connected_accounts").fetchall()))
-        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
-        self.assertEqual(([(gathering_id, None, LIBRARY, FOLDER)],
-                          [("g-1001", "rowan.example@gmail.example", "connected", b"sealed")]), kept)
-        self.assertEqual(["drop", "google_picker"], gather.read(self.path, lambda cur: [
-            row[0] for row in cur.execute("SELECT source FROM gathering_sources ORDER BY source")]))
+                _total, queue = gather.read(self.path, lambda cur: review.candidates(cur, open_one))
+                added = ("added_by_id", "added_by", "album", "late")
+                self.assertEqual([{"added_by_id": None, "added_by": None, "album": None, "late": 0}],
+                                 [{key: value for key, value in zip(review.CANDIDATE_KEYS, row) if key in added}
+                                  for row in queue])
+                gather.write(self.path, lambda conn: review.put_source(conn, open_one, "onedrive", 1, {"folder": ""}, AT))
+                self.assertEqual({("google_picker", 1, ""), ("onedrive", 1, ""), ("onedrive", 1, "AAAA!7")},
+                                 set(gather.read(self.path, lambda cur: review.sources(cur, open_one))),
+                                 "a Camera Roll by date beside the shared folder")
+                if version >= 2:
+                    self.assertEqual("finished", gather.read(self.path, lambda cur: review.how_ended(cur, _finished)))
+                self.assertTrue(gather.write(self.path, lambda conn: review.finish(conn, open_one, AT, cancelled=True)))
+                self.assertEqual("cancelled", gather.read(self.path, lambda cur: review.how_ended(cur, open_one)))
 
 
 class TheRulesTheSchemaHolds(GatherFileCase):
@@ -256,65 +325,6 @@ class TheRulesTheSchemaHolds(GatherFileCase):
             "SELECT %s FROM connected_accounts WHERE owner_person_id = ?" % gather.ACCOUNT_COLUMNS, (ADMIN,)).fetchall())
         self.assertEqual(4, len(listed))
         self.assertNotIn("token", gather.ACCOUNT_COLUMNS)
-
-    def test_the_version_two_file_the_owner_has_reaches_version_three_with_its_sources_kept_by_place(self):
-        """The live file is at version 2 (holding connected accounts, no source yet, counted read-only 2026-12-16): made
-        here as the v2 code made it, with an account, a gathering and a Picker and a OneDrive source, never the real
-        file. Version 3 keys a source by its place too: the OneDrive one's is its cursor's folder."""
-        v2 = gather._TABLES[:gather._TABLES.index(gather._PLACES[0])]
-        older = home_file.HomeFile("The gather file", v2, 2, {})
-        self.path = os.path.join(os.path.dirname(self.path), "older", gather.FILE)   # this case's own, made at v2
-
-        def rows(conn):
-            conn.execute(
-                "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
-                " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'microsoft', 'm-1001',"
-                " 'rowan.example@outlook.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
-            gathering_id = an_older_gathering(conn)
-            for source, cursor in (("google_picker", '{"session": "s-1"}'), ("onedrive", '{"folder": "AAAA!7"}')):
-                conn.execute("INSERT INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
-                             " VALUES (?, ?, 1, ?, ?)", (source, gathering_id, cursor, AT))
-            return gathering_id
-        with mock.patch.object(gather, "_FILE", older):
-            gathering_id = gather.write(self.path, rows)
-        self.assertEqual(2, self.version())
-        kept = gather.read(self.path, lambda cur: (
-            cur.execute("SELECT source, gathering_id, account_id, place, cursor FROM source_cursors"
-                        " ORDER BY source").fetchall(),
-            cur.execute("SELECT service_account_id, token FROM connected_accounts").fetchall()))
-        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
-        self.assertEqual(([("google_picker", gathering_id, 1, "", '{"session": "s-1"}'),
-                           ("onedrive", gathering_id, 1, "AAAA!7", '{"folder": "AAAA!7"}')],
-                          [("m-1001", b"sealed")]), kept)
-        gather.write(self.path, lambda conn: review.put_source(conn, gathering_id, "onedrive", 1, {"folder": ""}, AT))
-        self.assertEqual({("google_picker", 1, ""), ("onedrive", 1, ""), ("onedrive", 1, "AAAA!7")},
-                         set(gather.read(self.path, lambda cur: review.sources(cur, gathering_id))),
-                         "a Camera Roll by date beside the shared folder")
-
-    def test_the_version_three_file_the_owner_has_reaches_version_four_none_cancelled_and_none_late(self):
-        """The live file is at version 3 (3 gatherings, 2 finished, counted read-only 2026-12-18): made here as the v3
-        code made it, a finished gathering and an open one with a candidate, never the real file. Version 4 adds a
-        gathering's planned folder and cancelled_at and a candidate's late."""
-        v3 = gather._TABLES[:gather._TABLES.index(gather._ENDS[0])]
-        older = home_file.HomeFile("The gather file", v3, 3, {})
-        self.path = os.path.join(os.path.dirname(self.path), "older", gather.FILE)   # this case's own, made at v3
-
-        def rows(conn):
-            finished, open_one = an_older_gathering(conn), an_older_gathering(conn, folder=None)
-            conn.execute("UPDATE gatherings SET finished_at = ? WHERE id = ?", (AT, finished))
-            gather.add_candidate(conn, open_one, a_sender(conn, open_one), "drop", "ab" * 32, "ab" * 32, 10, "photo", AT)
-            return finished, open_one
-        with mock.patch.object(gather, "_FILE", older):
-            finished, open_one = gather.write(self.path, rows)
-        self.assertEqual(3, self.version())
-        kept = gather.read(self.path, lambda cur: (
-            cur.execute("SELECT id, finished_at, cancelled_at, planned FROM gatherings ORDER BY id").fetchall(),
-            cur.execute("SELECT gathering_id, status, late FROM candidates").fetchall()))
-        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
-        self.assertEqual(([(finished, AT, None, None), (open_one, None, None, None)], [(open_one, "pending", 0)]), kept)
-        self.assertEqual("finished", gather.read(self.path, lambda cur: review.how_ended(cur, finished)))
-        self.assertTrue(gather.write(self.path, lambda conn: review.finish(conn, open_one, AT, cancelled=True)))
-        self.assertEqual("cancelled", gather.read(self.path, lambda cur: review.how_ended(cur, open_one)))
 
     def test_a_source_goes_on_from_one_cursor_a_gathering_or_an_account(self):
         def kept(gathering_id, account_id, cursor):

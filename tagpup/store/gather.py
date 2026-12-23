@@ -37,7 +37,10 @@ What each table holds (wave 2 adds functions over them, never tables):
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
   (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
   into the file. `original_name` is the name it was sent under, `file_name` that name made one Windows takes (the
-  sent name's characters Windows refuses replaced, tagpup.core.renaming.safe_file_name). `import_name` is the name
+  sent name's characters Windows refuses replaced, tagpup.core.renaming.safe_file_name). `added_by` is who added the
+  item to the gathering when its service names another as its sender: the admin who pasted an iCloud album's link (the
+  album source's own contributor), the album's item sent by the contributor Apple names; NULL for every other.
+  `import_name` is the name
   in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
   on at that name; `import_copied` says its import renamed its copy there, so a file at that name is its own whatever
   it holds now. An imported one names the library and the photo row it became. A candidate's status is changed
@@ -74,7 +77,7 @@ FOLDER = "gather"
 FILE = "gather.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
@@ -254,13 +257,19 @@ _FOLDERS = (
 )
 _TABLES += _FOLDERS
 
+#: Who added a candidate its service credits to another (docs/plans/icloud-shared-album-link.md, SA2; the main session,
+#: 2026-12-22): the admin who pasted an iCloud album's link, kept on the candidate since it has no place and Remove deletes
+#: the album's source row; NULL for every candidate kept before and every one of another source.
+_ADDED_BY = ("ALTER TABLE candidates ADD COLUMN added_by INTEGER REFERENCES contributors(id)",)
+_TABLES += _ADDED_BY
+
 #: What each version adds to the one before it, by the version it makes: additions (a table, a column, an index), and
 #: a key widened by making its table again with every row (3).
 #: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished). 2 to 3: a source's place.
 #: 3 to 4: a gathering's planned folder and cancelled_at, NULL for every one kept before (none cancelled); a candidate's
 #: late, 0 for each kept before. 4 to 5: a connection's folder, "" for every one kept before (its Camera Roll), and
-#: its index widened by it.
-_UPGRADES = {2: _FINISHED, 3: _PLACES, 4: _ENDS, 5: _FOLDERS}
+#: its index widened by it. 5 to 6: a candidate's added_by, NULL for every one kept before.
+_UPGRADES = {2: _FINISHED, 3: _PLACES, 4: _ENDS, 5: _FOLDERS, 6: _ADDED_BY}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
 ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "

@@ -354,9 +354,14 @@ class _Run:
         return self.senders[name]
 
     def _take(self, stream, name, kind, remote_id, taken, compressed, sender=None):
+        """The item taken in as a candidate sent by `sender` (_sender). An album's item, of whatever sender, was added
+        by the source's own sender, the admin who pasted the album's link: kept as its `added_by` in the write that
+        makes it (None for every other source), so both are named after the album is removed. The one rule of who
+        added an item (the plan's): by its source, never by whether Apple named a contributor."""
+        added_by = self.cursor["contributor"] if self.source == "icloud_link" else None
         taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self._sender(sender), self.source,
                                          stream, name, kind=kind, remote_id=remote_id, account_id=self.account_id,
-                                         taken_at=taken)
+                                         taken_at=taken, added_by=added_by)
         if taken_in.refused == gather_import.FINISHED:
             raise _SourceStopped(gather_import.FINISHED)
         if taken_in.refused or not taken_in.details["new"]:   # SEEN or the same bytes: this gathering holds it
@@ -497,7 +502,7 @@ class _Run:
         wanted = []
         for item in page:
             self._still()
-            holder = self._holder(icloud_link.remote_id(self.place, item.guid))
+            holder = self._holder(store.album_item(self.place, item.guid))
             if holder is None:
                 wanted.append(item)
             else:
@@ -532,7 +537,7 @@ class _Run:
         try:
             status, _taken = https_json.download(url, lambda stream: self._take(
                 icloud_link.capped(stream, item), icloud_link.file_name(url, item), item.kind,
-                icloud_link.remote_id(self.place, item.guid), item.taken, True, item.sender),
+                store.album_item(self.place, item.guid), item.taken, True, item.sender),
                 hosts=icloud_link.serves_files)
         except icloud_link.TooLarge:
             return PAST_ITS_SIZE

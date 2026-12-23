@@ -31,7 +31,7 @@ import { failureSaid } from './common/api.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { reread } from './gathering-decide.js';
-import { broughtLine, cardButton, cardlessNote, cardlessSources, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
+import { cardButton, cardlessNote, cardlessSources, lineOf, pressOnce, sayStep, senderOf, sourceCard, sourcesAsk, stillShown }
     from './gathering-sources.js';
 import { accountOf, accountSaid, accountsOf, openAccounts, refusedOn } from './gathering-accounts.js';
 
@@ -160,14 +160,9 @@ function lookInGoogle(g, account) {
         }));
 }
 
-/** What the account's Google source holds, said for the card's line. */
-function googleLine(source) {
-    if (!source) return 'Not looked in yet';
-    if (source.state === 'waiting') return 'Waiting for your picks';
-    if (source.state === 'fetching') return `Bringing in: ${source.fetched.toLocaleString()} so far`;
-    if (source.state === 'stopped') return `Stopped${source.said ? `: ${source.said}` : ''}`;
-    return broughtLine(source, 'Pick more in Google Photos');
-}
+/** What the account's Google source holds, said for the card's line (lineOf): a stopped one's sentence says what to do. */
+const googleLine = source => lineOf(source, { verb: 'Pick more in Google Photos', goesOn: false,
+    idle: 'Not looked in yet.', waiting: 'Waiting for your picks.' });
 
 /** Connect another Google account: Your accounts, where Add account under Google Photos adds it (an admin's alone). */
 const connectButton = any => buildElement('div', { className: 'gather-card-buttons' }, [

@@ -184,8 +184,8 @@ describe("the owner adds a second Google account from the gear, and picks from i
     assert.equal(back.dialog(), null);
 
     const card = (accountId) => back.document.querySelector(`.gather-card-google[data-account="${accountId}"]`);
-    assert.equal(card(2).querySelector(".gather-card-line").textContent, "Brought in 4", "the first account's source as it was");
-    assert.equal(card(5).querySelector(".gather-card-line").textContent, "Not looked in yet", "the new account's card");
+    assert.equal(card(2).querySelector(".gather-card-line").textContent, "Brought in 4.", "the first account's source as it was");
+    assert.equal(card(5).querySelector(".gather-card-line").textContent, "Not looked in yet.", "the new account's card");
     const drive = [...back.document.querySelectorAll(".gather-card-onedrive")];
     assert.match(drive[0].textContent, /Brought in 7/, "the OneDrive source as it was");
     assert.match(drive.at(-1).textContent, /This Microsoft account is no longer connected\..*Brought in 2/, "the removed one's result kept");

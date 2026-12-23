@@ -126,6 +126,9 @@
  "queue": {
   "candidates": [
    {
+    "added_by": null,
+    "added_by_id": null,
+    "album": null,
     "caption": null,
     "compressed": false,
     "contributor": "Wren Ashby",
@@ -149,6 +152,9 @@
     "width": 48
    },
    {
+    "added_by": null,
+    "added_by_id": null,
+    "album": null,
     "caption": null,
     "compressed": false,
     "contributor": "Wren Ashby",
@@ -172,6 +178,9 @@
     "width": 48
    },
    {
+    "added_by": null,
+    "added_by_id": null,
+    "album": null,
     "caption": null,
     "compressed": false,
     "contributor": "Wren Ashby",
@@ -214,6 +223,9 @@
  "reread": {
   "candidates": [
    {
+    "added_by": null,
+    "added_by_id": null,
+    "album": null,
     "caption": null,
     "compressed": false,
     "contributor": "Wren Ashby",
@@ -249,6 +261,9 @@
  "video": {
   "candidates": [
    {
+    "added_by": null,
+    "added_by_id": null,
+    "album": null,
     "caption": null,
     "compressed": false,
     "contributor": "Wren Ashby",

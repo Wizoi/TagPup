@@ -621,7 +621,9 @@ def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None)
     "", `taken` its wall clock in the gathering's zone, `thumb` its picture (/api/gather/picture; None once the
     gathering is finished: its held files were let go) -- with its `candidate` id, `status`, `source`, `contributor`,
     `size`, `width`, `height`, `stack`, `out_of_window`, `duplicate_of_photo_id`, `late` (a guest sent it past its
-    drop link's date), the `caption` the owner gave it and `describable` (POST /api/gather/describe would take it:
+    drop link's date), `added_by` (who added an item its service credits to `contributor`: the admin who pasted an
+    album's link; None for every other) and `album` (its album's name, while the album is in the gathering), the
+    `caption` the owner gave it and `describable` (POST /api/gather/describe would take it:
     gather_review's one rule), `in_folder` false. NotFound for a
     gathering not there or of another library; no gather file is no card."""
     wanted = [-each for each in view_ids if each < 0]
@@ -643,6 +645,7 @@ def gathering_cards(library, data_folder, gathering_id, view_ids, withheld=None)
             "contributor": one["contributor"], "size": one["size"], "width": one["width"], "height": one["height"],
             "stack": one["stack"], "out_of_window": bool(one["out_of_window"]),
             "duplicate_of_photo_id": one["duplicate_of_photo_id"], "late": bool(one["late"]),
+            "added_by": one["added_by"], "album": one["album"],
             "caption": one["caption"] or "", "describable": bool(one["describable"]), "in_folder": False}
     photo_ids = [each for each in view_ids if each > 0]
     if photo_ids:

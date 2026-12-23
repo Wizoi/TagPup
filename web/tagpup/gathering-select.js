@@ -6,7 +6,8 @@
  * shown, read-only, for a finished gathering, whose other steps are off) and the
  * Select step under it: the gear (gathering-accounts.js, Your accounts: the admin's connected accounts), the source cards
  * (gathering-google.js's Google Photos, one a Google account, gathering-onedrive.js's
- * OneDrive, one a Microsoft connection, gathering-drop.js's guest drop link), each with its service's own logo, and a summary of what the gathering holds:
+ * OneDrive, one a Microsoft connection, gathering-icloud.js's iCloud shared albums, one an album, gathering-drop.js's guest drop
+ * link), each with its service's own logo, and a summary of what the gathering holds:
  * gathered, new, and those the library has, set aside. Select shows first for a gathering opened with no candidates yet,
  * and stays while its sources bring the first ones in (the step changes only at the owner's press); the strip's Select,
  * its one way in (DECISIONS 2026-12-19), shows it again, Approve or Next goes back to the grid. Drawn from the gathering the head
@@ -30,6 +31,7 @@ import { count, heldOnes, newOnes } from './gathering-view.js';
 import { stillShown } from './gathering-sources.js';
 import { accountsWanted, closeAccounts, readAccounts, takeBack } from './gathering-accounts.js';
 import { driveCards } from './gathering-onedrive.js';
+import { albumCards } from './gathering-icloud.js';
 import { googleCards } from './gathering-google.js';
 import { dropCard, readDropLink } from './gathering-drop.js';
 import { drawName } from './gathering-name.js';
@@ -137,7 +139,7 @@ export function drawSelect() {
         return;
     }
     accountsWanted();
-    replaceContent(gatherSelectCards, ...googleCards(g), ...driveCards(g), dropCard(g));
+    replaceContent(gatherSelectCards, ...googleCards(g), ...driveCards(g), ...albumCards(g), dropCard(g));
     replaceContent(gatherSelectSummary, ...summary(g), btnGatherNext);
 }
 
