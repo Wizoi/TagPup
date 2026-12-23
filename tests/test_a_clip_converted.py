@@ -294,6 +294,38 @@ class TheConversion(AnOldClipInTheLibrary):
         self.assertIn("not undone, the original is deleted", json.dumps(reply.get_json()))
 
 
+class OnTheGraphicsCard(AnOldClipInTheLibrary):
+    """The card first (owner, 2026-12-23: "ffmpeg conversions should always use GPU"), the processor where it cannot."""
+
+    def encoders(self, card, gpu_video=None):
+        """Convert a clip with the card said to encode (`card`), its encoder's arguments `gpu_video` when given: the encoder
+        of each ffmpeg the conversion started, in order, and the Result."""
+        started, real = [], processes.start
+
+        def recorded(args, *more, **kwargs):
+            if "-progress" in args:
+                started.append(args[args.index("-c:v") + 1])
+            return real(args, *more, **kwargs)
+        source, _photo_id = self.clip("pier-%s.avi" % ("card" if card else "processor"))
+        with mock.patch.object(clip_convert, "gpu_encodes", return_value=card), \
+                mock.patch.object(processes, "start", side_effect=recorded), \
+                (mock.patch.object(clip_convert, "GPU_VIDEO", gpu_video) if gpu_video else contextlib.nullcontext()):
+            result = self.convert(source)
+        return started, result
+
+    def test_a_clip_is_converted_on_the_card_and_on_the_processor_only_where_the_card_cannot(self):
+        if clip_convert.gpu_encodes(TOOLS):
+            started, result = self.encoders(True)
+            self.assertEqual((1, ["h264_nvenc"]), (result.changed, started), result.message())
+        started, result = self.encoders(False)
+        self.assertEqual((1, ["libx264"]), (result.changed, started), result.message())
+
+    def test_a_clip_the_card_fails_on_is_converted_again_on_the_processor(self):
+        refused = ("-c:v", "no_such_encoder", "-pix_fmt", "yuv420p")   # as a card whose encoder refuses the picture
+        started, result = self.encoders(True, gpu_video=refused)
+        self.assertEqual((1, ["no_such_encoder", "libx264"]), (result.changed, started), result.message())
+
+
 class CutShort(AnOldClipInTheLibrary):
     """The conversion killed at each of its steps (convert.STEPS), then settled as the next start settles it."""
 
