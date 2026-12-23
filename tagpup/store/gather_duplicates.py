@@ -13,10 +13,11 @@ Candidate = collections.namedtuple(
     "Candidate", "id gathering_id library contributor_id person_id source remote_id original_name held_name size width "
                  "height taken_at status duplicate_of duplicate_of_photo_id stack tags caption imported_library "
                  "imported_photo_id created_at")
-#: One sender of a kept candidate or of its duplicate: a provenance row's own columns, and the sender's person.
+#: One sender of a kept candidate or of its duplicate: a provenance row's own columns, the sender's person, and who
+#: added it when its service credits it to the sender (candidates.added_by, and their person; both None for none).
 CopySender = collections.namedtuple("CopySender",
                                     "candidate_id gathering_id contributor_id source remote_id original_name received_at "
-                                    "person_id")
+                                    "person_id added_by added_by_person")
 #: The signature a settle keeps of a held file that did not decode: settled, no picture, never decoded again.
 NO_PICTURE = b""
 
@@ -152,8 +153,9 @@ def credit(conn, library, photo_id, senders):
 def copies(cur, kept_id):
     """[CopySender] of the candidate `kept_id`, then of each of its duplicates, as they came."""
     columns = ("c.id, c.gathering_id, c.contributor_id, c.source, c.remote_id, c.original_name, c.created_at,"
-               " p.person_id"
-               " FROM candidates c JOIN contributors p ON p.id = c.contributor_id")
+               " p.person_id, c.added_by, a.person_id"
+               " FROM candidates c JOIN contributors p ON p.id = c.contributor_id"
+               " LEFT JOIN contributors a ON a.id = c.added_by")
     rows = cur.execute("SELECT %s WHERE c.id = ? UNION ALL SELECT %s WHERE c.duplicate_of = ?" % (columns, columns),
                        (kept_id, kept_id)).fetchall()
     return [CopySender(*row) for row in sorted(rows, key=lambda row: (row[0] != kept_id, row[0]))]

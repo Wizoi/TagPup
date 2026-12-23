@@ -577,8 +577,8 @@ def _senders(conn, gathering_id, whose):
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
                offset=0, limit=200, *, asker):
-    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` named
-    as the admin `asker` may see it (_senders)."""
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates), each one's `contributor` and
+    `added_by` named as the admin `asker` may see them (_senders)."""
     if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
                                              gather.DUPLICATE):
         raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
@@ -593,7 +593,8 @@ def candidates(library, data_folder, gathering_id, status=None, stack=None, out_
     if found is None:
         raise NotFound(NO_SUCH)
     (total, rows), senders = found
-    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]))
+    return total, [dict(each, contributor=senders.get(each["contributor_id"], each["contributor"]),
+                        added_by=senders.get(each["added_by_id"], each["added_by"]))
                    for each in map(_candidate_shown, rows)]
 
 

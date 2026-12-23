@@ -262,15 +262,20 @@ def _keep(conn, candidate_id, its_picture):
 
 def senders(cur, kept_id):
     """[Sender] of the candidate `kept_id` and its duplicates, for the import to write into the provenance of the photo it
-    becomes: the kept one's sender first, the photographer, then each duplicate's sender not listed yet (a person once,
-    by their person id, else the contributor), as they came."""
+    becomes: the kept one's sender first, the photographer, then who added it (an album's item: the admin who pasted the
+    album's link, never the photographer), then each duplicate's sender and who added it, each not listed yet (a person
+    once, by their person id, else the contributor), as they came."""
     found, listed = [], set()
     for sender in store.copies(cur, kept_id):
-        who = ("person", sender.person_id) if sender.person_id is not None else ("contributor", sender.contributor_id)
-        if who not in listed:
-            listed.add(who)
-            found.append(Sender(*sender[:-1], photographer=int(sender.candidate_id == kept_id),
-                                person_id=sender.person_id))
+        for contributor_id, person_id, photographer in (
+                (sender.contributor_id, sender.person_id, sender.candidate_id == kept_id),
+                (sender.added_by, sender.added_by_person, False)):
+            who = ("person", person_id) if person_id is not None else ("contributor", contributor_id)
+            if contributor_id is not None and who not in listed:
+                listed.add(who)
+                found.append(Sender(sender.candidate_id, sender.gathering_id, contributor_id, sender.source,
+                                    sender.remote_id, sender.original_name, sender.received_at,
+                                    photographer=int(photographer), person_id=person_id))
     return found
 
 

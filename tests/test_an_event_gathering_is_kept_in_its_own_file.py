@@ -186,6 +186,31 @@ class AFileItCannotTrust(GatherFileCase):
             row[0] for row in cur.execute("SELECT source FROM gathering_sources ORDER BY source")]))
 
 
+    def test_the_version_five_file_the_owner_has_reaches_version_six_its_candidates_added_by_no_one(self):
+        """The live file is at version 5 (counted read-only 2026-12-23, 905 candidates): made here as the v5 code made it,
+        with two candidates, never the real file. Its first look adds candidates.added_by, NULL on each, nothing else
+        changed."""
+        v5 = home_file.HomeFile("The gather file", gather._TABLES[:gather._TABLES.index(gather._ADDED_BY[0])], 5, {})
+
+        def rows(conn):
+            gathering_id = a_gathering(conn)
+            sender = a_sender(conn, gathering_id)
+            for n in range(2):
+                gather.add_candidate(conn, gathering_id, sender, "drop", "held-%d.jpg" % n, "%064d" % n, 100 + n, "photo", AT)
+            return gathering_id
+        with mock.patch.object(gather, "_FILE", v5):
+            gathering_id = gather.write(self.path, rows)
+            before = gather.read(self.path, lambda cur: cur.execute("SELECT * FROM candidates ORDER BY id").fetchall())
+        self.assertEqual(5, self.version())
+        after = gather.read(self.path, lambda cur: cur.execute("SELECT * FROM candidates ORDER BY id").fetchall())
+        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
+        self.assertEqual([row + (None,) for row in before], after, "each candidate as it was, added by no one")
+        _total, queue = gather.read(self.path, lambda cur: review.candidates(cur, gathering_id))
+        added = ("added_by_id", "added_by", "album")
+        self.assertEqual([dict.fromkeys(added)] * 2, [{key: value for key, value in zip(review.CANDIDATE_KEYS, row)
+                                                       if key in added} for row in queue])
+
+
 class TheRulesTheSchemaHolds(GatherFileCase):
     def setUp(self):
         super().setUp()

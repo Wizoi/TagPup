@@ -354,9 +354,14 @@ class _Run:
         return self.senders[name]
 
     def _take(self, stream, name, kind, remote_id, taken, compressed, sender=None):
+        """The item taken in as a candidate sent by `sender` (_sender). One its service names a sender of (an album's
+        item, by Apple's contributor) was added by the source's own sender, the admin who pasted the album's link: kept
+        as its `added_by` in the write that makes it (None for every other), so both are named after the album is
+        removed."""
+        added_by = None if sender is None else self.cursor["contributor"]
         taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self._sender(sender), self.source,
                                          stream, name, kind=kind, remote_id=remote_id, account_id=self.account_id,
-                                         taken_at=taken)
+                                         taken_at=taken, added_by=added_by)
         if taken_in.refused == gather_import.FINISHED:
             raise _SourceStopped(gather_import.FINISHED)
         if taken_in.refused or not taken_in.details["new"]:   # SEEN or the same bytes: this gathering holds it

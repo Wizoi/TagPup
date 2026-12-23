@@ -1,6 +1,8 @@
 """The owner pastes an iCloud shared album's public link into a gathering, and its Fetch brings in the album's photos and
 videos (Integration, I62; docs/plans/icloud-shared-album-link.md, SA1): a family member texts the link, the admin
-pastes it, presses Fetch, and a week later presses again after more were added, only the new ones coming in.
+pastes it, presses Fetch, and a week later presses again after more were added, only the new ones coming in. Each
+item names both who sent it (the contributor Apple names) and who added it (the admin who pasted the link: SA2's
+candidates.added_by), in the queue and in the provenance of the photo it becomes, also once the album is removed.
 
 The link is a key to photos of children (Security 1-6): only the one shape is taken, refused before anything is sent
 (a Drive or Google link, a bare word, text around it, a token holding a path); the token goes only to Apple's album
@@ -34,7 +36,9 @@ from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
 from tagpup.services.sources import icloud_link  # noqa: E402
-from tagpup.store import gather  # noqa: E402
+from tagpup import runtime as runtimes  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
+from tagpup.store import gather, gather_imports  # noqa: E402
 from tagpup.web import auth  # noqa: E402
 
 REAL_ASK, REAL_DOWNLOAD = https_json.ask, https_json.download
@@ -209,6 +213,28 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
         contributors = {(c["display_name"], c["source"]) for c in self.get("one", id=self.gathering)["gathering"]["contributors"]}
         self.assertEqual({("Ada Warden", "icloud_link"), ("Ava Lindqvist", "icloud_link"),
                           ("Noor Halvorsen", "icloud_link")}, contributors, "the admin who pasted it, and Apple's two")
+
+    def test_an_imported_item_names_apples_contributor_and_the_admin_who_pasted_it_after_the_album_is_removed(self):
+        self.photo(0)
+        self.paste()
+        self.fetch()
+        [item] = self.queue()
+        self.assertEqual(("Ava Lindqvist", "Ada Warden", "Beach Week"), (item["contributor"], item["added_by"], item["album"]))
+        self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="icloud_link", account=0,
+                                      folder=self.place)["changed"])
+        [item] = self.queue()
+        self.assertEqual(("Ava Lindqvist", "Ada Warden", None), (item["contributor"], item["added_by"], item["album"]),
+                         "both still named; the album's name went with its source row")
+        self.post("decide", id=self.gathering, candidates=[item["id"]], status="approved")
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        photo_id = self.queue(status="imported")[0]["imported_photo_id"]
+        names = {each["id"]: each["display_name"] for each in self.get("one", id=self.gathering)["gathering"]["contributors"]}
+        credited = gather.read(gather.file_in(self.home.data), lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, photo_id))
+        self.assertEqual([("Ava Lindqvist", "icloud_link", 1), ("Ada Warden", "icloud_link", 0)],
+                         [(names[contributor], source, photographer) for contributor, source, _name, photographer in credited],
+                         "Apple's contributor the photographer, the admin who pasted the link named beside them")
 
     def test_the_same_album_twice_is_refused_and_any_other_text_before_apple_is_asked(self):
         self.photo(0)

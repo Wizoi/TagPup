@@ -129,11 +129,12 @@ def now():
 # ---- taking in ----
 
 def take_in(gather_path, gathering_id, contributor_id, source, stream, original_name, kind=None, remote_id=None,
-            account_id=0, taken_at=None, at=None, late=False, admit=None):
+            account_id=0, taken_at=None, at=None, late=False, admit=None, added_by=None):
     """Take the bytes of `stream` into holding as a candidate of `gathering_id` sent by `contributor_id` through `source`
     under `original_name` (its kind, 'photo' or 'video', by its safe name unless given); `late`, a guest's file a drop
     link took past its closing instant (tagpup.services.sources.drop), kept in the candidate's write, and of a new
-    candidate alone (one sent again keeps what it had). A Result: details `candidate`
+    candidate alone (one sent again keeps what it had), as `added_by` is (the contributor who added an item its service
+    credits to `contributor_id`: gather_fetch's album item). A Result: details `candidate`
     (its id), `new` (False: this sender sent these bytes already, whatever became of that candidate), `sha256`, `size`.
     Refused, nothing held, for a name of no photo or clip, for a clip the field writer cannot write (an older format by
     its first bytes: NOT_A_KEPT_CLIP), for a remote id the gathering has from that source and
@@ -174,7 +175,7 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
         return gather_imports.add_received(conn, gathering_id, contributor_id, source, held_name, part.sha256,
                                            part.size, kind, os.path.basename(original_name), file_name, at,
                                            remote_id=remote_id, account_id=account_id, taken_at=taken_at,
-                                           late=late), True
+                                           late=late, added_by=added_by), True
     try:
         candidate_id, new = gather.write(gather_path, work)
         if not new:
