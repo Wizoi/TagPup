@@ -11,7 +11,7 @@ with its result and no verb, named "Google account, connected by <the owner>" (t
 page), and their own gear lists none of the owner's accounts. An hour after signing in, the second admin sets the owner's
 email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61). A photo
 an iCloud shared album brought in (I62) carries the album's logo on its card, and its details name the contributor Apple
-names and where it came from.
+names, the album it came from and the admin who pasted its link.
 
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, Google and Microsoft faked at
 tagpup.services.https_json (Apple at its opener, as tests/test_a_gathering_fetches_a_shared_album_by_its_link
@@ -188,7 +188,7 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         self.press(info, phone)
         details = page.locator("#candidate-info")
         details.wait_for(timeout=SETTLED_MS)
-        self.assertIn("Sent by Ava Lindqvist from an iCloud shared album", details.inner_text())
+        self.assertIn("Sent by Ava Lindqvist to Beach Week, added by Ada Warden", details.inner_text())
         self.assertNotIn(TOKEN[3:], page.content(), "the link never on the page")
         self.shot(page, label + "-album-photo")
 

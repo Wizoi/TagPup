@@ -40,12 +40,24 @@ export function sourceLogo(source, className) {
 }
 
 /**
- * What a candidate's details say, a line each: its name, who sent it and from where, when it was taken (outside the
- * gathering's dates, when it was), its size, its decision, and a near match of another when it is one.
+ * Who sent a candidate and from where, from its card's fields alone: an item its service credits to another than who added
+ * it (`added_by`: an iCloud album's, the admin who pasted the link) "Sent by <Apple's contributor> to <the album>, added by
+ * <the admin>" (the album's name while the album is in the gathering, else its source's); every other "Sent by <them> from
+ * <its source>", or its source alone. A candidate's details and the compare overlay say it so (owner, 2026-12-22: "both
+ * should be named").
+ */
+export function sentSaid(photo) {
+    const from = SOURCE_SAID[photo.source].name;
+    if (photo.added_by) return `Sent by ${photo.contributor} ${photo.album ? `to ${photo.album}` : `from ${from}`}, added by ${photo.added_by}`;
+    return photo.contributor ? `Sent by ${photo.contributor} from ${from}` : `From ${from}`;
+}
+
+/**
+ * What a candidate's details say, a line each: its name, who sent it and from where (sentSaid), when it was taken (outside
+ * the gathering's dates, when it was), its size, its decision, and a near match of another when it is one.
  */
 export function candidateSaid(photo, takenSaid) {
-    const from = SOURCE_SAID[photo.source].name;
-    const sent = photo.contributor ? `Sent by ${photo.contributor} from ${from}` : `From ${from}`;
+    const sent = sentSaid(photo);
     const size = [photo.width && photo.height ? `${photo.width} x ${photo.height}` : '', fileSizeSaid(photo.size)].filter(Boolean).join(', ');
     const near = photo.stack !== null && photo.stack !== undefined ? 'A near match of another photo gathered' : '';
     return [photo.name, sent, `Taken ${takenSaid || 'at an unknown time'}`, photo.out_of_window ? "Taken outside the gathering's dates" : '',
