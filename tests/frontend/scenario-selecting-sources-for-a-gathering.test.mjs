@@ -80,7 +80,7 @@ describe("selecting a gathering's sources", () => {
     assert.ok(ctx.selectShown(), "Select first for a gathering with no candidates");
     assert.equal(ctx.document.getElementById("btn-gather-step-select").getAttribute("aria-current"), "true");
     assert.deepEqual([...ctx.document.querySelectorAll(".gather-card img.gather-card-logo")].map((img) => img.getAttribute("src")),
-      ["common/icons/google-photos.svg", "common/icons/onedrive.svg"]);
+      ["common/icons/google-photos.svg", "common/icons/onedrive.svg", "common/icons/icloud.svg"]);
     assert.match(ctx.card("google").textContent, /search does not take a range of dates: browse to Jun 14 2026 to Jun 15 2026/, "#5062");
     assert.match(ctx.document.getElementById("gather-select-summary").textContent, /0 gathered0 new0 already in your library, set aside/);
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
