@@ -158,6 +158,10 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
                     left = page.evaluate("() => [document.getElementById('details-panel').getBoundingClientRect().left,"
                                          " document.querySelector('.sidebar').getBoundingClientRect().right]")
                     self.assertEqual(beside, left[0] >= left[1], "%s at %d: beside the sidebar %s, %r" % (name, width, beside, left))
+                    # what the photo lies over is out of the Tab order: focus finds nothing there (user action: Tab past the last field)
+                    reached = page.evaluate("() => { const box = document.getElementById('library-search-words'); box.focus();"
+                                            " return document.activeElement === box; }")
+                    self.assertEqual(beside, reached, "%s at %d: the covered search box takes focus %s" % (name, width, reached))
             if name == "wide":
                 continue   # no Details button and no panel to open: Selection Details sits beside the grid
             page.locator("#btn-photo-back").click()
@@ -167,6 +171,9 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
             self.assertLessEqual(said["right"], said["window"], "%s: %r" % (name, said))
             self.assertEqual((False, "false", "btn-details-toggle"), (said["open"], said["expanded"], said["focus"]),
                              "%s: closed, with the focus on Details, %r" % (name, said))
+            self.assertTrue(page.evaluate("() => { const box = document.getElementById('library-search-words'); box.focus();"
+                                          " return document.activeElement === box; }"),
+                            "%s: Back to the view gives the sidebar its Tab stops again" % name)
             if folder:
                 page.screenshot(path=os.path.join(folder, "grid-page-%s.png" % name))
             card = page.locator('#thumbnails-grid [data-id="%d"] .btn-thumbnail-detail' % self.photo)
