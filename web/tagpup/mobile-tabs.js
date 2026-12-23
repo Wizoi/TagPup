@@ -33,7 +33,6 @@ const OPENS = {
 /** The tab lit over each screen that has none of its own: the Grid is the library's photos. */
 const LIT_OVER = { grid: 'browse' };
 
-/** The bar for the screen shown: that screen's tab lit, or no bar. */
 // The browser's own bar wears the page's bar colour in the set this browser chose (theme-early.js): a meta tag cannot
 // follow a cookie by itself, and the manifest's colours cannot at all (an installed app's splash stays the dark set's).
 export function wearTheBar() {
@@ -41,6 +40,7 @@ export function wearTheBar() {
     if (bar) document.querySelector('meta[name="theme-color"]').setAttribute('content', bar);
 }
 
+/** The bar for the screen shown: that screen's tab lit, or no bar. */
 export function drawTabs() {
     const bar = document.getElementById('tabs');
     const overAll = state.screen === 'photo' || (state.screen === 'today' && state.place !== null);
