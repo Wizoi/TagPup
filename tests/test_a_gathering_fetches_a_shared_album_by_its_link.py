@@ -24,10 +24,15 @@ import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
+from test_a_gathering_fetch_stops_and_says_why import _Reply  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering, jpeg  # noqa: E402
 
+from tagpup.core import dpapi  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
-from tagpup.services import gather_duplicates, gather_fetch, gatherings, https_json  # noqa: E402
+from tagpup.files import holding  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
 from tagpup.services.sources import icloud_link  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import auth  # noqa: E402
@@ -40,23 +45,6 @@ TOKEN = "B0Q" + SECRET
 LINK = "https://www.icloud.com/sharedalbum/#" + TOKEN
 ALBUM_HOST = "p26-sharedstreams.icloud.com"
 FILE_HOST = "cvws.icloud-content.com"
-
-
-class _Reply:
-    """A 200 answer of `data` as urllib's reply reads."""
-
-    def __init__(self, data):
-        self.status, self._data = 200, data
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def read(self, size=-1):
-        piece, self._data = (self._data, b"") if size < 0 else (self._data[:size], self._data[size:])
-        return piece
 
 
 class FakeApple:
@@ -255,6 +243,155 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
     def test_the_link_is_added_only_by_an_admin_at_this_pc_or_the_private_door(self):
         self.assertEqual(auth.ADMIN, auth.NEEDS[("/api/gather/sources/add", "POST")])
         self.assertEqual(auth.ADMIN, auth.NEEDS[("/api/gather/fetch", "POST")])
+
+
+class HowAnAlbumsFetchFails(AnAlbumInAGathering):
+    """Each way a fetch of an album meets Apple failing or changing, said, what came in kept."""
+
+    def cursor(self):
+        return gather.read(gather.file_in(self.home.data), lambda conn: json.loads(conn.execute(
+            "SELECT cursor FROM source_cursors WHERE source = 'icloud_link'").fetchone()[0]))
+
+    def fetched_once(self, count=2):
+        for n in range(count):
+            self.photo(n)
+        self.paste()
+        self.fetch()
+        self.assertEqual("done", self.album()["state"])
+
+    def test_public_website_turned_off_stops_it_said_and_what_came_in_and_the_seal_stay(self):
+        self.fetched_once()
+        self.apple.script["webstream"] = [404]
+        self.fetch(again=True)
+        album = self.album()
+        self.assertEqual(("stopped", icloud_link.ALBUM_OFF), (album["state"], album["said"]))
+        self.assertNotIn("later", album["said"])
+        self.assertEqual(2, len(self.queue()), "what came in stays")
+        self.assertIn("link", self.cursor(), "the sealed link kept until the owner removes the album")
+        self.photo(5)   # turned back on, one more added: Fetch goes on
+        self.fetch()
+        self.assertEqual(("done", 3), (self.album()["state"], len(self.queue())))
+
+    def test_apple_away_or_asking_to_wait_is_fetch_again_later_and_nothing_waits_on_the_job(self):
+        self.photo(0)
+        self.paste()
+        for answer, said in ((503, "Fetch again later"), (429, "Apple asked TagPup to wait: Fetch again later.")):
+            self.apple.script["webstream"] = [answer]
+            self.fetch()
+            with self.subTest(answer=answer):
+                self.assertEqual("stopped", self.album()["state"])
+                self.assertIn(said, self.album()["said"])
+        self.apple.script["download"] = [429]
+        self.fetch()
+        self.assertIn("Apple asked TagPup to wait", self.album()["said"])
+        self.fetch()
+        self.assertEqual(("done", 1), (self.album()["state"], len(self.queue())), "the place kept: Fetch goes on")
+
+    def test_a_download_address_that_ran_out_is_asked_again_once_then_counted_failed(self):
+        self.photo(0)
+        self.photo(1)
+        self.paste()
+        self.apple.script["download"] = [403]   # the first item's address ran out
+        self.fetch()
+        self.assertEqual(("done", 2), (self.album()["state"], len(self.queue())))
+        self.assertEqual(2, self.apple.endpoints().count("webasseturls"), "the page's addresses asked again, once")
+        self.photo(2)
+        self.photo(3)
+        self.apple.script["download"] = [410, 410, 410]   # refused, asked again, refused again: then the page goes on
+        self.fetch(again=True)
+        album = self.album()
+        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 2, 2), (album["state"], album["said"], album["failed"]))
+        self.assertEqual("ctag-2", self.cursor()["ctag"], "not done: the tag kept where the last done run left it")
+        self.fetch()
+        self.assertEqual(("done", 4), (self.album()["state"], len(self.queue())))
+
+    def test_a_run_cut_part_way_goes_on_from_its_listing_nothing_twice_and_the_tag_kept_only_at_its_end(self):
+        self.fetched_once()
+        for n in (2, 3, 4):   # a week later, three more added
+            self.photo(n)
+        taken, original = [], gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(fetch_job.Fetcher, "ask"):   # the owner's press taken; its run below
+            self.post("fetch", id=self.gathering, source="icloud_link", account=0, folder=self.place, again=True)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):   # an update's drain cuts it after one item
+            result = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 1,
+                                        ("icloud_link", 0, self.place))
+        self.assertEqual(1, result.changed)
+        self.assertEqual(("stopped", gather_fetch.STOPPED_HERE), (self.album()["state"], self.album()["said"]))
+        self.assertEqual("ctag-2", self.cursor()["ctag"], "a cut run keeps no tag of its own")
+        self.fetch()   # the new version's server: the owner presses Fetch
+        self.assertEqual(("done", 5), (self.album()["state"], len(self.queue())))
+        self.assertEqual(5, self.downloads(), "nothing downloaded twice")
+        self.assertEqual("ctag-5", self.cursor()["ctag"])
+
+    def test_an_answer_of_0_items_after_a_full_one_is_nothing_new_said_and_changes_nothing(self):
+        self.fetched_once()
+        self.fetch(again=True)   # nothing added: Apple's own "nothing since your tag", the same tag back
+        self.assertEqual(("done", None), (self.album()["state"], self.album()["said"]))
+        self.apple.script["webstream"] = [{"streamName": "Beach Week", "streamCtag": "ctag-9", "itemsReturned": "0",
+                                           "photos": []}]   # an hour later, the album answers empty
+        self.fetch(again=True)
+        self.assertEqual(("done", icloud_link.EMPTIED), (self.album()["state"], self.album()["said"]))
+        self.assertEqual(2, len(self.queue()), "nothing removed or marked")
+        self.assertEqual({"pending"}, {c["status"] for c in self.queue()})
+        self.assertEqual("ctag-2", self.cursor()["ctag"], "a 0-item answer never advances the tag")
+
+    def test_only_the_events_dates_come_in_and_an_item_of_no_date_is_kept(self):
+        self.photo(0, taken="2026-11-22T10:00:00Z")
+        self.photo(1, taken="2026-06-01T10:00:00Z")   # months before the event
+        self.photo(2, taken=None)                       # no date at all
+        self.paste()
+        self.fetch()
+        self.assertEqual(sorted(["IMG_0000.JPG", "IMG_0002.JPG"]), sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual(2, self.downloads(), "the one outside the dates never downloaded")
+        dated = {c["original_name"]: c["taken_at"] for c in self.queue()}
+        self.assertEqual((True, None), (dated["IMG_0000.JPG"].startswith("2026-11-22T10:00:00"), dated["IMG_0002.JPG"]))
+
+    def test_a_video_comes_as_its_720p_copy_dated_by_apple_where_it_holds_no_date(self):
+        clip = corpus.clip_of(next(iter(corpus.SHAPES)))
+        self.apple.add(0, clip, taken="2026-11-22T09:30:00Z", video=True)
+        self.paste()
+        self.fetch()
+        video = self.queue()[0]
+        self.assertEqual(("video", "IMG_0000.MP4", True), (video["kind"], video["original_name"], video["compressed"]))
+        self.assertEqual(len(clip), video["size"], "the 720p copy, never the poster frame")
+        taken = gather.read(gather.file_in(self.home.data), lambda conn: conn.execute(
+            "SELECT taken_at, taken_from FROM candidates").fetchone())
+        self.assertEqual(("2026-11-22T09:30:00Z", gather_fetch.FROM_SERVICE), tuple(taken), "Apple's date, the clip holding none")
+
+    def test_an_album_past_5000_items_stops_said_with_what_it_looked_at_taken(self):
+        self.photo(0)
+        listing = self.apple.stream(None)
+        listing["photos"] += [{"photoGuid": "old-%d" % n, "dateCreated": "2020-01-01T10:00:00Z",
+                               "derivatives": {"2049": {"checksum": "c%d" % n, "fileSize": "10"}}} for n in range(6000)]
+        self.paste()
+        self.apple.script["webstream"] = [listing]
+        self.fetch()
+        self.assertEqual(("stopped", icloud_link.TOO_MANY), (self.album()["state"], self.album()["said"]))
+        self.assertEqual(1, len(self.queue()), "the first 5,000 looked at, the one of the event's dates taken")
+
+    def test_a_file_sending_more_than_it_stated_is_counted_failed_and_nothing_of_it_held(self):
+        self.photo(0, stated=100)   # Apple states 100 bytes; the file sends more
+        self.photo(1)
+        self.paste()
+        self.fetch()
+        album = self.album()
+        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 1, 1), (album["state"], album["said"], album["failed"]))
+        self.assertEqual(["IMG_0001.JPG"], [c["original_name"] for c in self.queue()])
+        parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
+        self.assertEqual([], os.listdir(parts), "nothing half held")
+
+    def test_a_seal_that_will_not_open_here_says_paste_it_again_and_asks_apple_nothing(self):
+        self.photo(0)
+        self.paste()
+        self.apple.asked.clear()
+        with mock.patch.object(dpapi, "unseal", side_effect=dpapi.Unsealable("another Windows user")):
+            self.fetch()
+        self.assertEqual(("stopped", icloud_link.PASTE_AGAIN), (self.album()["state"], self.album()["said"]))
+        self.assertEqual([], self.apple.asked)
 
 
 class TheLinkIsNeverWrittenNorSaid(AnAlbumInAGathering):

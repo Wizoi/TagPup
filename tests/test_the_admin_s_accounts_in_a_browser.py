@@ -9,10 +9,13 @@ away. A second admin, signed
 in at the private door, opens the same gathering: each of its sources on the owner's connections is a card of its own
 with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
 page), and their own gear lists none of the owner's accounts. An hour after signing in, the second admin sets the owner's
-email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61).
+email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61). A photo
+an iCloud shared album brought in (I62) carries the album's logo on its card, and its details name the contributor Apple
+names and where it came from.
 
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, Google and Microsoft faked at
-tagpup.services.https_json. Chromium (Playwright) loads each door's page, every request answered by the app through
+tagpup.services.https_json (Apple at its opener, as tests/test_a_gathering_fetches_a_shared_album_by_its_link
+fakes it). Chromium (Playwright) loads each door's page, every request answered by the app through
 Flask's test client of that door: no port, no thread. A home of its own; fictional names. With TAGPUP_SCREENSHOTS naming
 a folder, each width's Select step, its dialog and the second admin's cards are saved there.
 """
@@ -24,11 +27,13 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_connection_is_its_admins_own import ADDRESS, NAME, PASSWORD, REMOTE, TwoAdmins  # noqa: E402
-from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, jpeg  # noqa: E402
+from test_a_gathering_fetches_a_shared_album_by_its_link import LINK, REAL_ASK, REAL_DOWNLOAD, TOKEN, FakeApple  # noqa: E402
 from test_a_gathering_s_cards_in_a_browser import inside  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 
-from tagpup.services import accounts  # noqa: E402
+from tagpup.services import accounts, https_json  # noqa: E402
+from tagpup.services.sources import icloud_link  # noqa: E402
 
 
 def tearDownModule():
@@ -64,8 +69,8 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         headers = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
         route.fulfill(status=reply.status_code, headers=headers, body=reply.get_data())
 
-    def select_step(self, door, viewport, phone):
-        """The gathering's Select step at `door` and `viewport`, its cards drawn (on a phone, the desktop page it chose)."""
+    def gathering_page(self, door, viewport, phone):
+        """The gathering's page at `door` and `viewport` (on a phone, the desktop page it chose), no error in it."""
         context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
         self.addCleanup(context.close)
         page = context.new_page()
@@ -74,6 +79,11 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
         page.route("**/*", self.answer)
         page.goto(door + "/harbour/?view=gathering&value=%d" % self.gathering + ("&desktop=1" if phone else ""))
+        return page
+
+    def select_step(self, door, viewport, phone):
+        """The gathering's Select step at `door` and `viewport`, its cards drawn (on a phone, the desktop page it chose)."""
+        page = self.gathering_page(door, viewport, phone)
         page.locator(".gather-card-google").first.wait_for(timeout=SETTLED_MS)
         page.locator(".gather-card-onedrive").first.wait_for(timeout=SETTLED_MS)
         page.wait_for_timeout(200)   # the frame the step is laid out in
@@ -155,6 +165,38 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         page.locator(".accounts-dialog .connected-service").first.wait_for(timeout=SETTLED_MS)
         self.assertEqual(0, page.locator(".accounts-dialog .connected-account").count(), "none of the owner's accounts")
         self.assertIn("The accounts Tamsin Holloway connected", page.locator(".accounts-dialog").inner_text())
+
+    def an_albums_photo_shows_its_mark(self, viewport, phone, label):
+        """The owner pastes an album's link and fetches it; the photo it brought in is a card in the grid whose mark is
+        the album's logo, and whose details say who Apple names as its sender and where it came from."""
+        apple = FakeApple()
+        apple.add(0, jpeg(self.sent, "album-0.jpg", (60, 140, 90)), sender="Ava Lindqvist")
+        with mock.patch.object(https_json, "_OPENER", apple), mock.patch.object(https_json, "ask", REAL_ASK), \
+                mock.patch.object(https_json, "download", REAL_DOWNLOAD):
+            self.post("sources/add", id=self.gathering, source="icloud_link", link=LINK)
+            self.post("fetch", id=self.gathering, source="icloud_link", account=0, folder=icloud_link.place_of(TOKEN))
+            self.wait()
+        page = self.gathering_page(LOCAL, viewport, phone)
+        info = page.locator(".thumbnail-card .gather-info").first
+        info.wait_for(timeout=SETTLED_MS)
+        logo = page.locator(".thumbnail-card .gather-source-logo").first
+        self.assertEqual("common/icons/icloud.svg", logo.get_attribute("src"))
+        page.wait_for_function("(img) => img.complete && img.naturalWidth > 0", arg=logo.element_handle(),
+                               timeout=SETTLED_MS)
+        self.assertTrue(logo.is_visible(), "the album's logo drawn on its card")
+        self.assertEqual("Details: from an iCloud shared album", info.get_attribute("aria-label"))
+        self.press(info, phone)
+        details = page.locator("#candidate-info")
+        details.wait_for(timeout=SETTLED_MS)
+        self.assertIn("Sent by Ava Lindqvist from an iCloud shared album", details.inner_text())
+        self.assertNotIn(TOKEN[3:], page.content(), "the link never on the page")
+        self.shot(page, label + "-album-photo")
+
+    def test_on_the_desktop_an_albums_photo_carries_its_logo_and_its_sender(self):
+        self.an_albums_photo_shows_its_mark(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_an_albums_photo_carries_its_logo_and_its_sender(self):
+        self.an_albums_photo_shows_its_mark(PHONE, True, "phone")
 
     def test_an_hour_after_signing_in_an_email_is_set_on_the_users_page_after_confirming_its_you(self):
         real = accounts._now
