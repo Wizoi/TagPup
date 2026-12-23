@@ -29,6 +29,8 @@ import re
 import sys
 import threading
 
+from tagpup.core import processes
+
 try:
     import ctypes.wintypes as wintypes
 except (ImportError, ValueError):   # a platform without the Windows types: every lookup there is []
@@ -142,42 +144,12 @@ _KINDS = {0: "unknown", 1: "application", 2: "application", 3: "service", 4: "ex
           1000: "critical"}
 
 
-if wintypes is not None:
-    class _PROCESSENTRY32(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
-
-
 def running():
-    """{process id: executable name} of every process now (a snapshot of the process table; no
-    administrator needed, and the name of a protected process too). {} where it cannot be read."""
+    """{process id: executable name} of every process now (processes.process_table; no administrator needed, and
+    the name of a protected process too). {} where it cannot be read."""
     if not available():
         return {}
-    try:
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32)]
-        kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32)]
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
-        if snapshot in (None, ctypes.c_void_p(-1).value, wintypes.HANDLE(-1).value):
-            return {}
-        found = {}
-        try:
-            entry = _PROCESSENTRY32()
-            entry.dwSize = ctypes.sizeof(entry)
-            more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-            while more:
-                found[entry.th32ProcessID] = entry.szExeFile
-                more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        finally:
-            kernel.CloseHandle(snapshot)
-        return found
-    except Exception:
-        return {}
+    return {pid: image for pid, (_parent, image) in (processes.process_table() or {}).items()}
 
 
 def _ask(path):

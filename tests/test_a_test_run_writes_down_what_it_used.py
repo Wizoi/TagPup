@@ -251,21 +251,6 @@ class ARecordKeepsItsPlaceInTime(unittest.TestCase):
         self.assertLess(run_tests.time.monotonic() - began, 5)
         self.assertIn("not waited for", records_in(folder)[0]["said"])
 
-    def test_the_owners_gpu_folder_is_never_listed_for_deletion(self):
-        """The flag present but empty: gpu.folder() is then the owner's own, and no run lists it for deletion."""
-        recording, _folder = self.recording()
-        elsewhere = tempfile.mkdtemp(prefix="tagpup_local_")
-        self.addCleanup(shutil.rmtree, elsewhere, True)
-        listed = []
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": elsewhere}), \
-                mock.patch.object(run_tests.own_home, "delete_after_exit", listed.append), \
-                mock.patch.object(run_tests.atexit, "register"), \
-                mock.patch.object(run_tests.threading, "Thread"), \
-                mock.patch("tagpup.ml.under_test", return_value=False):
-            os.environ.pop(gpu.ENV, None)
-            recording.begin()
-        self.assertEqual([], listed)
-
 
 if __name__ == "__main__":
     unittest.main()

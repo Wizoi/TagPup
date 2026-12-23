@@ -109,7 +109,7 @@ def run_lock_held():
     """Did a test run hold RUN_LOCK at this moment, as the record its holder writes beside it says? Read, never the lock
     taken: taking it even a moment would make a run starting then wait. None when the record cannot be read."""
     try:
-        with open(run_tests.RUN_LOCK + ".holder.json", encoding="utf-8") as handle:
+        with open(run_tests.HOLDER, encoding="utf-8") as handle:
             return processes.recorded_alive(json.load(handle))
     except FileNotFoundError:
         return False
@@ -139,7 +139,7 @@ def _measurer(table):
 
 def sample(looked_for, server, late=0):
     """One sample as a JSON-able dict (the record's shape, docs/plans/resource-health.md)."""
-    table = resources.process_table() or {}
+    table = processes.process_table() or {}
     lines = processes.command_lines(python_only=True) or {}
     ours = [pid for pid, line in lines.items() if resources.named(line, looked_for)]
     ours = {one for pid in ours for one in resources.tree_of(pid, table)} if table else set(ours)
