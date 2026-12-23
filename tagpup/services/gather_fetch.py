@@ -354,11 +354,11 @@ class _Run:
         return self.senders[name]
 
     def _take(self, stream, name, kind, remote_id, taken, compressed, sender=None):
-        """The item taken in as a candidate sent by `sender` (_sender). One its service names a sender of (an album's
-        item, by Apple's contributor) was added by the source's own sender, the admin who pasted the album's link: kept
-        as its `added_by` in the write that makes it (None for every other), so both are named after the album is
-        removed."""
-        added_by = None if sender is None else self.cursor["contributor"]
+        """The item taken in as a candidate sent by `sender` (_sender). An album's item, of whatever sender, was added
+        by the source's own sender, the admin who pasted the album's link: kept as its `added_by` in the write that
+        makes it (None for every other source), so both are named after the album is removed. The one rule of who
+        added an item (the plan's): by its source, never by whether Apple named a contributor."""
+        added_by = self.cursor["contributor"] if self.source == "icloud_link" else None
         taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self._sender(sender), self.source,
                                          stream, name, kind=kind, remote_id=remote_id, account_id=self.account_id,
                                          taken_at=taken, added_by=added_by)

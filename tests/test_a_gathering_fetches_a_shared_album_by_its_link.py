@@ -249,6 +249,15 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
         names = {each["display_name"] for each in self.get("one", id=self.gathering)["gathering"]["contributors"]}
         self.assertEqual({"Ava Lindqvist", "this PC"}, names, "no contributor named Beach Week")
 
+    def test_an_item_apple_names_no_contributor_for_is_still_said_to_come_to_the_album_added_by_the_admin(self):
+        """Every album item is added by the admin who pasted the link (candidates.added_by by its source); one Apple
+        names no contributor for has the admin as its sender too, no one else being known."""
+        self.photo(0, sender=None)
+        self.paste()
+        self.fetch()
+        [item] = self.queue()
+        self.assertEqual(("Ada Warden", "Ada Warden", "Beach Week"), (item["contributor"], item["added_by"], item["album"]))
+
     def test_the_same_album_twice_is_refused_and_any_other_text_before_apple_is_asked(self):
         self.photo(0)
         self.paste()
