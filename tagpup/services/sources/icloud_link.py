@@ -31,13 +31,13 @@ upload's.
 import base64
 import datetime
 import hashlib
-import os
 import re
 import urllib.parse
 from typing import NamedTuple, Optional
 
-from tagpup.core import dpapi
+from tagpup.core import dpapi, renaming
 from tagpup.core.result import Refused, Unavailable
+from tagpup.files import containers
 from tagpup.services import https_json
 from tagpup.services.sources import onedrive
 
@@ -263,9 +263,45 @@ def _address(entry):
     return "https://" + location + path
 
 
-def file_name(url, item):
-    """The name a downloaded item is held under: the address's own last part (Apple's file name), else its guid."""
-    return os.path.basename(urllib.parse.unquote(urllib.parse.urlsplit(url).path)) or item.guid
+#: What the first bytes of a download may be, and the name's ending and kind each is held as: the library's own (a HEIC
+#: is no kind the library scans, images.PHOTO_TYPES), so it is counted failed, said, never held with an ending nothing takes.
+_HELD_AS = {"jpeg": (".jpg", "photo"), "mov": (".mov", "video"), "mp4": (".mp4", "video")}
+NOT_A_KIND = "it is not a JPEG, MOV or MP4 (a HEIC is not a kind the library takes)"
+
+
+class NotAKind(Exception):
+    """A download whose first bytes are none of _HELD_AS: counted failed with NOT_A_KIND, never held."""
+
+
+def named(stream, item):
+    """(`stream` again, its name, its kind) for a download: the name is the item's own id (Apple's `photoGuid`, whole, as
+    renaming.safe_file_name makes it) and the ending its first bytes say (containers.head_kind), never any part of the
+    address. Reads only the first containers.HEAD bytes, which the returned stream gives again before the rest. Raises
+    NotAKind for bytes of no kind of _HELD_AS (a file shorter than a head too), and whatever the stream raised."""
+    head = b""
+    while len(head) < containers.HEAD:
+        piece = stream.read(containers.HEAD - len(head))
+        if not piece:
+            break
+        head += piece
+    held = _HELD_AS.get(containers.head_kind(head))
+    if held is None:
+        raise NotAKind()
+    return _Headed(head, stream), renaming.safe_file_name(item.guid + held[0]), held[1]
+
+
+class _Headed:
+    """A stream whose first bytes were read already, giving them again before the rest."""
+
+    def __init__(self, head, stream):
+        self._head, self._stream = head, stream
+
+    def read(self, size=-1):
+        if size < 0:
+            head, self._head = self._head, b""
+            return head + self._stream.read(-1)
+        head, self._head = self._head[:size], self._head[size:]
+        return head if head else self._stream.read(size)
 
 
 def capped(stream, item):

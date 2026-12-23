@@ -442,6 +442,33 @@ def format_of(start):
     return found
 
 
+#: The brands of the HEIF family (HEIC and AVIF, still and sequence): a box file of one is no clip, whatever it holds.
+HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"mif2",
+                         b"msf1", b"miaf", b"avif", b"avis"})
+#: How many first bytes head_kind needs: a phone's ftyp box (its brands) is some thirty.
+HEAD = 64
+
+
+def brands_of(ftyp):
+    """The brands (the major, then the compatible ones) an ftyp box's payload `ftyp` names."""
+    return {ftyp[:4]} | {ftyp[at:at + 4] for at in range(8, len(ftyp) - 3, 4)}
+
+
+def head_kind(start):
+    """What a file is by its first HEAD bytes `start` alone: "jpeg", "heif" (an ftyp naming a HEIF brand), "mov" (major
+    brand `qt  `) or "mp4" (any other ftyp), None for any other. By format_of and brands_of: the one rule of what the
+    bytes are; the file's end is not looked at."""
+    found = format_of(start)
+    if found == "jpeg":
+        return "jpeg"
+    if found != "clip":
+        return None
+    size = int.from_bytes(start[:4], "big")
+    if brands_of(start[8:max(size, 8)]) & HEIF_BRANDS:
+        return "heif"
+    return "mov" if start[8:12] == b"qt  " else "mp4"
+
+
 def read(handle, start=None, kept=frozenset()):
     """The layout of the file open in `handle` (binary, seekable): `Video`, `Jpeg`, `Png`, `TiffFile` or `Unreadable`.
     Never raises for what the bytes hold or for a read that fails. `start`: its first START bytes, read already by a

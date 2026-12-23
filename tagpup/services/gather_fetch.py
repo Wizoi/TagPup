@@ -531,11 +531,13 @@ class _Run:
             return PAST_ITS_SIZE
         try:
             status, _taken = https_json.download(url, lambda stream: self._take(
-                icloud_link.capped(stream, item), icloud_link.file_name(url, item), item.kind,
+                *icloud_link.named(icloud_link.capped(stream, item), item),
                 icloud_link.remote_id(self.place, item.guid), item.taken, True, item.sender),
                 hosts=icloud_link.serves_files)
         except icloud_link.TooLarge:
             return PAST_ITS_SIZE
+        except icloud_link.NotAKind:
+            return icloud_link.NOT_A_KIND
         if status == 429:
             self._no_item_of_its_own(status, icloud_link)
         return status

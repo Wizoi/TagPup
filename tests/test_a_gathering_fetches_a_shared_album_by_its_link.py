@@ -47,6 +47,11 @@ ALBUM_HOST = "p26-sharedstreams.icloud.com"
 FILE_HOST = "cvws.icloud-content.com"
 
 
+def held(n, ending=".jpg"):
+    """The name item `n` of FakeApple is held under: its whole guid and the ending its bytes say."""
+    return "0E2C8D1F-0000-4000-8000-%012d%s" % (n, ending)
+
+
 class FakeApple:
     """Apple's album endpoints, as https_json's opener reaches them: `webstream` on the album's host, `webasseturls`,
     and the downloads on its content host. Each item added is a new version of the album (its `streamCtag`): asked with
@@ -66,7 +71,8 @@ class FakeApple:
         guid = "0E2C8D1F-0000-4000-8000-%012d" % n
         checksum = "ck%04d" % n
         self.files[checksum] = data
-        self.paths[checksum] = "/S/AQ%04d/%s?o=Asig%d&e=1890000000" % (n, "IMG_%04d.%s" % (n, "MP4" if video else "JPG"), n)
+        # Apple's path is a bare id, no ending, a query after it: the shape nobody has seen, taken as the worst case
+        self.paths[checksum] = "/S/AQ%04d/Bx%dQ7?o=Asig%d&e=1890000000" % (n, n, n)
         derivatives = {"720p" if video else "2049": {"checksum": checksum, "fileSize": str(stated or len(data)),
                                                     "width": "1280" if video else "2049", "height": "720" if video else "1536"},
                        "360p" if video else "342": {"checksum": checksum + "s", "fileSize": "900", "width": "342",
@@ -104,6 +110,8 @@ class FakeApple:
             return _Reply(json.dumps(answer).encode("utf-8"))
         if isinstance(answer, bytes):
             return _Reply(answer)
+        if isinstance(answer, _Reply):   # a download cut part-way
+            return answer
         if endpoint == "download":
             return _Reply(self.files[parts.path.split("/")[2].replace("AQ", "ck")])
         body = json.loads(request.data)
@@ -197,7 +205,7 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
         queue = self.queue()
         self.assertEqual(["Ava Lindqvist", "Noor Halvorsen"], sorted(c["contributor"] for c in queue))
         self.assertEqual({True}, {c["compressed"] for c in queue}, "Apple's reduced copies")
-        self.assertEqual(["IMG_0000.JPG", "IMG_0001.JPG"], sorted(c["original_name"] for c in queue))
+        self.assertEqual([held(0), held(1)], sorted(c["original_name"] for c in queue))
 
         self.photo(2, sender="Ava Lindqvist")   # a week later, one more added
         self.fetch(again=True)
@@ -345,23 +353,23 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.photo(2, taken=None)                       # no date at all
         self.paste()
         self.fetch()
-        self.assertEqual(sorted(["IMG_0000.JPG", "IMG_0002.JPG"]), sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual(sorted([held(0), held(2)]), sorted(c["original_name"] for c in self.queue()))
         self.assertEqual(2, self.downloads(), "the one outside the dates never downloaded")
         dated = {c["original_name"]: c["taken_at"] for c in self.queue()}
-        self.assertEqual((True, None), (dated["IMG_0000.JPG"].startswith("2026-11-22T10:00:00"), dated["IMG_0002.JPG"]))
+        self.assertEqual((True, None), (dated[held(0)].startswith("2026-11-22T10:00:00"), dated[held(2)]))
 
     def test_dates_widened_after_a_done_fetch_bring_in_the_album_items_they_now_cover(self):
         self.photo(0, taken="2026-11-22T10:00:00Z")
         self.photo(1, taken="2026-11-18T10:00:00Z")   # days before the event as first dated
         self.paste()
         self.fetch()
-        self.assertEqual(["IMG_0000.JPG"], [c["original_name"] for c in self.queue()])
+        self.assertEqual([held(0)], [c["original_name"] for c in self.queue()])
         self.assertNotIn("ctag", self.cursor(), "an item left out by its date: no tag past it")
         self.post("dates", id=self.gathering, window_start="2026-11-17T00:00:00Z", window_end="2026-11-23T00:00:00Z",
                   zone="Europe/London")   # the owner widens the event's dates
         self.fetch(again=True)
         self.assertEqual(("done", 1), (self.album()["state"], self.album()["fetched"]))
-        self.assertEqual(["IMG_0000.JPG", "IMG_0001.JPG"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual([held(0), held(1)], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual(2, self.downloads(), "the first never downloaded twice")
         self.assertEqual("ctag-2", self.cursor()["ctag"], "every item listed in the dates: the tag kept")
 
@@ -371,7 +379,7 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.paste()
         self.fetch()
         video = self.queue()[0]
-        self.assertEqual(("video", "IMG_0000.MP4", True), (video["kind"], video["original_name"], video["compressed"]))
+        self.assertEqual(("video", held(0, ".mp4"), True), (video["kind"], video["original_name"], video["compressed"]))
         self.assertEqual(len(clip), video["size"], "the 720p copy, never the poster frame")
         taken = gather.read(gather.file_in(self.home.data), lambda conn: conn.execute(
             "SELECT taken_at, taken_from FROM candidates").fetchone())
@@ -396,9 +404,47 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.fetch()
         album = self.album()
         self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 1, 1), (album["state"], album["said"], album["failed"]))
-        self.assertEqual(["IMG_0001.JPG"], [c["original_name"] for c in self.queue()])
+        self.assertEqual([held(1)], [c["original_name"] for c in self.queue()])
         parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
         self.assertEqual([], os.listdir(parts), "nothing half held")
+
+    def test_a_name_is_the_items_id_and_what_its_bytes_say_whatever_the_address_ends_in(self):
+        """Apple's `url_path` ends in a bare id with a query (FakeApple): no ending to take a name from."""
+        self.photo(0)
+        self.apple.add(1, corpus.clip_of(next(iter(corpus.SHAPES))), video=True)   # an MP4
+        self.apple.add(2, corpus.clip_of([name for name in corpus.SHAPES if name.startswith("mov")][0]), video=True)
+        self.paste()
+        self.fetch()
+        queue = {c["original_name"]: c["kind"] for c in self.queue()}
+        self.assertEqual({held(0): "photo", held(1, ".mp4"): "video", held(2, ".mov"): "video"}, queue)
+        self.assertEqual(("done", 3, 0), (self.album()["state"], self.album()["fetched"], self.album()["failed"]))
+        self.assertEqual({".jpg", ".mp4", ".mov"}, {os.path.splitext(name)[1] for name in queue}, "each takes the indexer's")
+
+    def test_a_download_of_no_kind_the_library_takes_is_counted_failed_and_nothing_of_it_held(self):
+        heic = (20).to_bytes(4, "big") + b"ftypheic" + bytes(4) + b"heicmif1" + bytes(200)
+        self.apple.add(0, heic)
+        self.apple.add(1, b"<html>sorry</html>" * 20)
+        self.apple.add(2, b"\xff\xd8")   # shorter than a head, of no whole kind
+        self.photo(3)
+        self.paste()
+        self.fetch()
+        album = self.album()
+        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 3, 3), (album["state"], album["said"], album["failed"]))
+        self.assertEqual([held(3)], [c["original_name"] for c in self.queue()])
+        parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
+        self.assertEqual([], os.listdir(parts), "nothing half held")
+
+    def test_a_download_cut_after_its_first_bytes_leaves_nothing_held_and_comes_whole_the_next_time(self):
+        self.photo(0)
+        data = self.apple.files["ck0000"]
+        self.apple.script["download"] = [lambda request: _Reply(data, error=OSError("the connection was reset"))]
+        self.paste()
+        self.fetch()
+        self.assertEqual(([], "stopped"), ([c["original_name"] for c in self.queue()], self.album()["state"]))
+        parts = os.path.join(gather_import.holding_folder(gather.file_in(self.home.data)), holding.PARTS)
+        self.assertEqual([], os.listdir(parts), "nothing half held")
+        self.fetch(again=True)
+        self.assertEqual([held(0)], [c["original_name"] for c in self.queue()])
 
     def test_a_seal_that_will_not_open_here_says_paste_it_again_and_asks_apple_nothing(self):
         self.photo(0)

@@ -122,9 +122,6 @@ MOST_SEGMENTS = 1024
 #: The most pixels a photo sent here may say it holds: half the library's own cap (the pixel cap Pillow is given in
 #: tagpup.files.images), a phone's largest photo (200 MP) within it.
 MOST_PIXELS = 250 * 1000 * 1000
-#: The brands of the HEIF family (HEIC and AVIF, still and sequence): a box file of one is no clip, whatever it holds.
-HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"mif2",
-                         b"msf1", b"miaf", b"avif", b"avis"})
 #: How much of a JPEG is read at a time looking for its end, when its last two bytes are not it.
 _SCAN = 1024 * 1024
 _JPEG_END = b"\xff\xd9"
@@ -614,7 +611,7 @@ def kind_of(path, sent_name):
     scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
     and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
     length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
-    MOV or MP4 whose ftyp names no HEIF brand (HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
+    MOV or MP4 whose ftyp names no HEIF brand (containers.HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
     a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (ENDINGS), else is
     given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
     header past the file's end. Raises the OSError of a read that failed."""
@@ -735,8 +732,7 @@ def _clip_whole(handle, size):
     if ftyp is None:
         return False
     named = _at(handle, ftyp[0], min(ftyp[1] - ftyp[0], 4 * MOST_BOXES))
-    brands = {named[:4]} | {named[at:at + 4] for at in range(8, len(named) - 3, 4)}
-    if brands & HEIF_BRANDS:
+    if containers.brands_of(named) & containers.HEIF_BRANDS:
         return False
     movie = _box(handle, 0, size, b"moov")
     return movie is not None and _box(handle, movie[0], movie[1], b"trak") is not None
