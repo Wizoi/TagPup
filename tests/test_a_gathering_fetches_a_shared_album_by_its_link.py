@@ -15,6 +15,7 @@ import collections
 import email.message
 import io
 import json
+import logging
 import os
 import sys
 import unittest
@@ -23,10 +24,13 @@ import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering, jpeg  # noqa: E402
 
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
-from tagpup.services import https_json  # noqa: E402
+from tagpup.services import gather_duplicates, gather_fetch, gatherings, https_json  # noqa: E402
 from tagpup.services.sources import icloud_link  # noqa: E402
+from tagpup.store import gather  # noqa: E402
+from tagpup.web import auth  # noqa: E402
 
 REAL_ASK, REAL_DOWNLOAD = https_json.ask, https_json.download
 #: The fixture's token: of Apple's shape (a `B`, then two digits naming host p26), and distinctive, so that any copy
@@ -66,7 +70,7 @@ class FakeApple:
         self.token, self.home = token, icloud_link.host_of(token)
         self.photos, self.files, self.added_in = [], {}, []
         self.name, self.version = "Beach Week", 0
-        self.paths, self.stated = {}, {}
+        self.paths, self.bodies = {}, []
         self.script, self.asked = collections.defaultdict(list), []
 
     def add(self, n, data, taken="2026-11-22T10:00:00Z", sender="Ava Lindqvist", video=False, stated=None):
@@ -115,6 +119,7 @@ class FakeApple:
         if endpoint == "download":
             return _Reply(self.files[parts.path.split("/")[2].replace("AQ", "ck")])
         body = json.loads(request.data)
+        self.bodies.append((endpoint, body))
         if endpoint == "webstream":
             return _Reply(json.dumps(self.stream(body.get("streamCtag"))).encode("utf-8"))
         return _Reply(json.dumps(self.urls(body["photoGuids"])).encode("utf-8"))
@@ -153,6 +158,158 @@ class AppleAtTheTransport(unittest.TestCase):
         self.enterContext(mock.patch.object(https_json, "_OPENER", self.apple))
         self.enterContext(mock.patch.object(https_json, "ask", REAL_ASK))
         self.enterContext(mock.patch.object(https_json, "download", REAL_DOWNLOAD))
+
+
+class AnAlbumInAGathering(AGathering):
+    """A gathering of the harbour library's folder, Apple faked at the transport (FakeApple), the admin at this PC."""
+
+    def setUp(self):
+        super().setUp()
+        self.apple = FakeApple()
+        self.enterContext(mock.patch.object(https_json, "_OPENER", self.apple))
+        self.enterContext(mock.patch.object(https_json, "ask", REAL_ASK))
+        self.enterContext(mock.patch.object(https_json, "download", REAL_DOWNLOAD))
+        self.place = icloud_link.place_of(TOKEN)
+
+    def photo(self, n, taken="2026-11-22T10:00:00Z", sender="Ava Lindqvist", **rest):
+        """Item `n` added to the album: a JPEG of its own picture holding no date of its own."""
+        return self.apple.add(n, jpeg(self.sent, "a%d.jpg" % n, (40 + 50 * n, 90, 200 - 30 * n)), taken, sender, **rest)
+
+    def paste(self, link=LINK, expect=200, gathering=None):
+        return self.post("sources/add", expect, id=self.gathering if gathering is None else gathering,
+                         source="icloud_link", link=link)
+
+    def fetch(self, again=False, expect=200, gathering=None):
+        """The album's own Fetch pressed (`again`: the owner's press on a done one), waited for."""
+        reply = self.post("fetch", expect, id=self.gathering if gathering is None else gathering, source="icloud_link",
+                          account=0, folder=self.place, again=again)
+        self.wait()
+        return reply
+
+    def album(self, gathering=None):
+        shown = self.get("one", id=self.gathering if gathering is None else gathering)["gathering"]["added"]
+        return next(source for source in shown if source["source"] == "icloud_link")
+
+    def downloads(self):
+        return self.apple.endpoints().count("download")
+
+
+class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
+
+    def test_pasted_fetched_and_a_week_later_only_the_new_ones_come_in_each_sent_by_apples_contributor(self):
+        self.photo(0)
+        self.photo(1, sender="Noor Halvorsen")
+        added = self.paste()["source"]
+        self.assertEqual(("icloud_link", 0, "waiting", self.place, "Beach Week"),
+                         (added["source"], added["account_id"], added["state"], added["folder"], added["folder_name"]))
+        self.assertEqual(["webstream"], self.apple.endpoints(), "the album asked once for its name, nothing fetched")
+        self.fetch()
+        album = self.album()
+        self.assertEqual(("done", None, 2, None), (album["state"], album["said"], album["fetched"], album["connection"]))
+        queue = self.queue()
+        self.assertEqual(["Ava Lindqvist", "Noor Halvorsen"], sorted(c["contributor"] for c in queue))
+        self.assertEqual({True}, {c["compressed"] for c in queue}, "Apple's reduced copies")
+        self.assertEqual(["IMG_0000.JPG", "IMG_0001.JPG"], sorted(c["original_name"] for c in queue))
+
+        self.photo(2, sender="Ava Lindqvist")   # a week later, one more added
+        self.fetch(again=True)
+        self.assertEqual(("done", 1), (self.album()["state"], self.album()["fetched"]))
+        self.assertEqual(3, self.downloads(), "only the new one downloaded")
+        self.assertEqual([None, None, "ctag-2"], [body["streamCtag"] for endpoint, body in self.apple.bodies
+                                                  if endpoint == "webstream"], "asked since the tag the done run kept")
+        self.assertEqual(3, len(self.queue()))
+        contributors = {(c["display_name"], c["source"]) for c in self.get("one", id=self.gathering)["gathering"]["contributors"]}
+        self.assertEqual({("Ada Warden", "icloud_link"), ("Ava Lindqvist", "icloud_link"),
+                          ("Noor Halvorsen", "icloud_link")}, contributors, "the admin who pasted it, and Apple's two")
+
+    def test_the_same_album_twice_is_refused_and_any_other_text_before_apple_is_asked(self):
+        self.photo(0)
+        self.paste()
+        self.assertEqual(gatherings.ALBUM_THERE, self.paste(expect=400)["error"])
+        self.assertEqual(["webstream"], self.apple.endpoints(), "the second refused before Apple was asked")
+        for paste in ("https://photos.app.goo.gl/AbCdEfGh12345", "hello", "Look: " + LINK, None):
+            with self.subTest(paste=paste):
+                self.assertEqual(icloud_link.NOT_A_LINK, self.paste(paste, expect=400)["error"])
+        self.assertEqual(["webstream"], self.apple.endpoints())
+        self.assertEqual(1, len(self.sources()))
+
+    def test_one_album_in_two_gatherings_is_two_sources_and_the_second_skips_what_the_first_holds(self):
+        self.photo(0)
+        self.paste()
+        self.fetch()
+        other = self.post("create", folder=self.held_folder("Harbour Night"), window_start="2026-11-22T00:00:00Z",
+                          window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.paste(gathering=other)
+        self.fetch(gathering=other)
+        second = self.album(other)
+        self.assertEqual(("done", 0, 1), (second["state"], second["fetched"], second["seen"]))
+        self.assertEqual([self.gathering], [held["id"] for held in second["held"]["gatherings"]], "held by the first")
+        self.assertEqual(1, self.downloads())
+
+    def test_a_dead_albums_paste_is_refused_said_and_apple_away_is_later(self):
+        self.apple.script["webstream"] = [404, 503]
+        self.assertEqual(icloud_link.ALBUM_OFF, self.paste(expect=400)["error"])
+        self.paste(expect=503)
+        self.assertEqual([], self.sources(), "nothing kept")
+
+    def test_the_link_is_added_only_by_an_admin_at_this_pc_or_the_private_door(self):
+        self.assertEqual(auth.ADMIN, auth.NEEDS[("/api/gather/sources/add", "POST")])
+        self.assertEqual(auth.ADMIN, auth.NEEDS[("/api/gather/fetch", "POST")])
+
+
+class TheLinkIsNeverWrittenNorSaid(AnAlbumInAGathering):
+    """Security 1 and 2: the token is in the cursor's seal alone."""
+
+    def test_no_file_of_the_home_no_reply_and_no_log_line_holds_the_token(self):
+        lines = []
+
+        class Kept(logging.Handler):
+            def emit(self, record):
+                lines.append(self.format(record) + (logging.Formatter().formatException(record.exc_info)
+                                                    if record.exc_info else ""))
+        root = logging.getLogger()
+        handler, level = Kept(logging.DEBUG), root.level
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        self.addCleanup(root.setLevel, level)
+        self.addCleanup(root.removeHandler, handler)
+
+        self.photo(0)
+        self.photo(1)
+        self.photo(2)
+        self.apple.script["webstream"] = [("330", "p42-sharedstreams.icloud.com")]   # a hop at the paste
+        replies = [self.paste()]
+        with mock.patch.object(gather_duplicates, "settle", side_effect=RuntimeError("unforeseen")):
+            self.fetch()   # an error no one foresaw: logged with its trace
+        self.assertEqual(gather_fetch.BROKE, self.album()["said"])
+        self.apple.script["download"] = [404, 404]   # the next item refused, its page asked again, refused again
+        self.fetch()
+        self.assertEqual(("stopped", 1), (self.album()["state"], self.album()["failed"]))
+        self.apple.script["webstream"] = [500]   # Apple away
+        self.fetch()
+        self.assertIn("Fetch again later", self.album()["said"])
+        replies += [self.get("one", id=self.gathering), self.get("candidates", id=self.gathering),
+                    self.check(self.client.get("/harbour/api/gather", base_url=LOCAL, query_string={"folder": self.folder}))]
+
+        secret = SECRET.encode("ascii")
+        for reply in replies:
+            self.assertNotIn(SECRET, json.dumps(reply))
+        self.assertTrue(lines, "the log was heard")
+        self.assertEqual([], [line for line in lines if SECRET in line])
+        held = []
+        for folder, _dirs, names in os.walk(self.home.root):
+            for name in names:
+                self.assertNotIn(SECRET, name)
+                with open(os.path.join(folder, name), "rb") as handle:
+                    if secret in handle.read():
+                        held.append(os.path.relpath(os.path.join(folder, name), self.home.root))
+        self.assertEqual([], held, "no file of the home holds it: the gather file, its journal, the library, the logs")
+        remote = gather.read(gather.file_in(self.home.data), lambda conn: [row[0] for row in conn.execute(
+            "SELECT remote_id FROM candidates ORDER BY id")])
+        self.assertEqual({self.place}, {each.split(":")[0] for each in remote}, "an item's remote id is <place>:<guid>")
+        self.assertEqual(TOKEN, icloud_link.opened(gather.read(gather.file_in(self.home.data), lambda conn: json.loads(
+            conn.execute("SELECT cursor FROM source_cursors WHERE source = 'icloud_link'").fetchone()[0]))["link"]),
+            "the seal opens on this PC")
 
 
 class APastedLink(unittest.TestCase):

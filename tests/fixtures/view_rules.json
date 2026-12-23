@@ -8,7 +8,8 @@
  "gather_sources": [
   "drop",
   "google_picker",
-  "onedrive"
+  "onedrive",
+  "icloud_link"
  ],
  "kinds": [
   "all",

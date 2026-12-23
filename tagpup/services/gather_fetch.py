@@ -55,14 +55,14 @@ from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
 from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json, share_links
-from tagpup.services.sources import google_picker, onedrive
+from tagpup.services.sources import google_picker, icloud_link, onedrive
 from tagpup.store import gather
 from tagpup.store import gather_review as store
 
 logger = logging.getLogger(__name__)
 
 #: The sources fetched a page at a time.
-LISTERS = {"google_picker": google_picker, "onedrive": onedrive}
+LISTERS = {"google_picker": google_picker, "onedrive": onedrive, "icloud_link": icloud_link}
 #: Where the file's date came from, and the service's.
 FROM_FILE, FROM_SERVICE = "file", "service"
 #: A cursor's counts of the items it skipped, by who holds each (`held_by`): {"library" or a gathering's id: n}.
@@ -84,6 +84,8 @@ REFUSED_SESSION = "Google refused this Picker session (it may have run out): pic
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
 UNCHECKED = "candidates not yet checked for duplicates"
+#: An album item not taken: it stated, or sent, more than icloud_link takes (`_Run._album_item`).
+PAST_ITS_SIZE = "it sent more than it stated, or more than %d MB" % (icloud_link.MOST_FILE >> 20)
 
 
 class _SourceStopped(Exception):
@@ -255,6 +257,7 @@ class _Run:
         (self.source, self.account_id, self.place), self.gathering_id, self.zone = keyed, gathering_id, zone
         self.window, self.event = dated
         self.reader, self.stopping, self.result, self.cursor = reader, stopping, result, {}
+        self.senders, self.said_done = {}, None   # the run's senders by name (_sender); a done run's sentence
 
     def keep(self, **changes):
         self.cursor.update(changes)
@@ -283,7 +286,7 @@ class _Run:
         self.cursor = cursor
         try:
             missed = self._pages()
-            state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, None)
+            state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, self.said_done)
         except Exception as e:
             state, said = _stopped_by(e)
         self.cursor.update(state=state, said=said)
@@ -340,8 +343,18 @@ class _Run:
             return
         self.cursor.update(seen=marks["page"]["seen"], **{HELD: dict(marks["page"][HELD])})
 
-    def _take(self, stream, name, kind, remote_id, taken, compressed):
-        taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self.cursor["contributor"], self.source,
+    def _sender(self, name):
+        """The contributor of an item its service says `name` sent (an album's item, by Apple's contributor), made the
+        first time and kept for the run; the source's own sender (its cursor's) for None."""
+        if name is None:
+            return self.cursor["contributor"]
+        if name not in self.senders:
+            self.senders[name] = gather.write(self.gather_path, lambda conn: store.contributor_of(
+                conn, self.gathering_id, self.source, self.account_id, name, None, gather_import.now()))
+        return self.senders[name]
+
+    def _take(self, stream, name, kind, remote_id, taken, compressed, sender=None):
+        taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self._sender(sender), self.source,
                                          stream, name, kind=kind, remote_id=remote_id, account_id=self.account_id,
                                          taken_at=taken)
         if taken_in.refused == gather_import.FINISHED:
@@ -381,7 +394,9 @@ class _Run:
     def _pages(self):
         """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
         be (an answer of their own, a 404 say), so the source ends stopped and Fetch again lists them again from the
-        start, what came in skipped as seen."""
+        start, what came in skipped as seen. An album is listed in one answer (_album)."""
+        if self.source == "icloud_link":
+            return self._album()
         lister = LISTERS[self.source]
         where = self.cursor.get("session") or self.cursor.get("folder")
         walked = self.source == "onedrive"   # its folder and every folder under it, Camera Roll or chosen
@@ -450,3 +465,78 @@ class _Run:
                                        **{COUNTED: dict.fromkeys(("page", "folder"), {"seen": 0, HELD: {}})})
                 return missed
             self.keep(page=following, **({"walk": walk} if walked else {}), **self._mark("page"))
+
+    def _album(self):
+        """An iCloud shared album's run (icloud_link), asked with no account: its token opened from the cursor's seal
+        (Refused, PASTE_AGAIN, when it cannot be: nothing asked), its listing asked once, in full or since the tag the
+        last done run kept (`ctag`), its items those of the gathering's window, then a page of icloud_link.PER_ASK at a
+        time (_album_page). A cut run lists again in full next time, what came in skipped by its remote id. The tag is
+        kept, by `go`'s write of the run done, only when nothing was missed and Apple listed items: an answer of 0
+        items is nothing new, changes nothing that came in and keeps the tag it had, said (EMPTIED) unless it is
+        Apple's own "nothing since your tag" (the same tag back). Past MOST_ITEMS the source stops, said. How many
+        items were missed."""
+        token = icloud_link.opened(self.cursor.get("link"))
+        self._still()
+        self._recount()
+        sent = self.cursor.get("ctag")
+        album = icloud_link.listed(token, sent, self._near(True))
+        missed = 0
+        for start in range(0, len(album.items), icloud_link.PER_ASK):
+            missed += self._album_page(token, album.host, album.items[start:start + icloud_link.PER_ASK])
+        if album.cut:
+            raise _SourceStopped(icloud_link.TOO_MANY)
+        if not missed and album.listed:
+            self.cursor["ctag"] = album.ctag
+        elif not missed and (sent is None or album.ctag != sent):
+            self.said_done = icloud_link.EMPTIED
+        return missed
+
+    def _album_page(self, token, host, page):
+        """One page of an album's items: those held skipped and counted, the rest's download addresses asked, each
+        downloaded and taken in. A download refused (its address ran out, say) asks the page's addresses again, once;
+        refused again, or past its size, the item is counted failed and the page goes on. How many were missed."""
+        wanted = []
+        for item in page:
+            self._still()
+            holder = self._holder(icloud_link.remote_id(self.place, item.guid))
+            if holder is None:
+                wanted.append(item)
+            else:
+                self._skipped(holder)
+        if not wanted:
+            return 0
+        urls = icloud_link.addresses(token, host, [item.guid for item in wanted])
+        missed, asked_again = 0, False
+        for item in wanted:
+            self._still()
+            status = self._album_item(item, urls.get(item.checksum))
+            if (status is None or isinstance(status, int) and 400 <= status < 500) and not asked_again:
+                asked_again = True
+                urls = icloud_link.addresses(token, host, [item.guid for item in wanted])
+                status = self._album_item(item, urls.get(item.checksum))
+            if status != 200:
+                missed += 1
+                self.cursor["failed"] = self.cursor.get("failed", 0) + 1
+                self.result.fail("icloud_link item", "%s answered %d" % (icloud_link.NAME, status)
+                                 if isinstance(status, int) else status or "Apple gave no address for it")
+            self.keep()
+        return missed
+
+    def _album_item(self, item, url):
+        """An album's item downloaded from `url` (Apple's content hosts alone, no token) and taken in as Apple's reduced
+        copy, sent by Apple's contributor: 200, or the download's status, None for no address, PAST_ITS_SIZE for one
+        stating or sending more than icloud_link takes. A 429 stops the source (later)."""
+        if url is None:
+            return None
+        if item.size > icloud_link.MOST_FILE:
+            return PAST_ITS_SIZE
+        try:
+            status, _taken = https_json.download(url, lambda stream: self._take(
+                icloud_link.capped(stream, item), icloud_link.file_name(url, item), item.kind,
+                icloud_link.remote_id(self.place, item.guid), item.taken, True, item.sender),
+                hosts=icloud_link.serves_files)
+        except icloud_link.TooLarge:
+            return PAST_ITS_SIZE
+        if status == 429:
+            self._no_item_of_its_own(status, icloud_link)
+        return status

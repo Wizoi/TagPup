@@ -17,7 +17,7 @@ from tagpup.core import dates, paths, validation
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
-from tagpup.services.sources import drop, google_picker, onedrive
+from tagpup.services.sources import drop, google_picker, icloud_link, onedrive
 from tagpup.store import db, folders, gather, gather_drop, gather_imports
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
@@ -69,6 +69,8 @@ NO_PICKER_API = "Google refused the photo picker for this account (is the Photos
 NO_SESSION = "Google answered with no picker to open"
 NOT_A_SESSION = "A Picker session is named by letters, digits, - and _ alone."
 CHOOSE_FOLDER = "Choose this OneDrive account's folder first."
+ALBUM_THERE = "This album is in the gathering already."
+NO_ALBUM = "An album is named by its place, as the gathering's reply gives it."
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
@@ -515,7 +517,8 @@ def one(library, data_folder, gathering_id, held, asker):
             one_source = _source_shown(source, account_id, cursor, keyed in running and store.to_fetch(cursor),
                                        _held(conn, to_paths, gathering_id, cursor.get("held")))
             shown["added"].append(dict(one_source, said=connected_accounts.said_to(whose, account_id, one_source["said"]),
-                                       connection=known.connection, past=source == "onedrive" and known.folder != place))
+                                       connection=known.connection if source in SERVICE_OF else None,
+                                       past=source == "onedrive" and known.folder != place))
         return shown
     found = gather.read(gather_path, work)
     if found is None:
@@ -547,7 +550,8 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
     """The Source as the contract shows it: one state at a time with its own sentence, and who holds what its fetch
     skipped (`held`, _held's; a source just started holds none). A source whose fetch runs or waits (`running`, never a
     done one: store.to_fetch) is fetching, saying nothing of an earlier run (Google's "not finished", a refusal); one
-    whose row says fetching that no run holds is stopped, CUT_OFF."""
+    whose row says fetching that no run holds is stopped, CUT_OFF. A OneDrive source's `folder` and `folder_name`, an
+    album's place and name; never an album's `link`."""
     state, said = cursor.get("state", store.WAITING), cursor.get("said")
     if running:
         state, said = store.FETCHING, None
@@ -557,8 +561,8 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
             "said": said, "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
             "held": held or {"library": 0, "here": 0, "gatherings": []},
-            "folder": cursor.get("folder") if source == "onedrive" else None,
-            "folder_name": cursor.get("folder_name", "") if source == "onedrive" else None}
+            "folder": cursor.get("folder") if source in ("onedrive", "icloud_link") else None,
+            "folder_name": cursor.get("folder_name", "") if source in ("onedrive", "icloud_link") else None}
 
 
 def _senders(conn, gathering_id, whose):
@@ -840,11 +844,14 @@ def _started(conn, gathering_id, keyed, shown, cursor):
 
 def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, *, asker):
     """Add the admin `asker`'s connection's Picker session (`where`) to the gathering as its google_picker source, or start it over (a
-    OneDrive source starts on its card's one press instead: added_source). Its sender made; the Source shown, waiting:
+    OneDrive source starts on its card's one press instead: added_source); or an iCloud shared album by its pasted
+    link (`where`: _album_added). Its sender made; the Source shown, waiting:
     its fetch is its own press's (/api/gather/fetch). Started over while its fetch runs, the run stops at its next item
     and writes nothing over the new start (its STARTED stamp: gather_review.move_source), what it took in kept; the
     session it replaces is no longer the row's from this one write, and is deleted at Google after it, best effort
     (end_session), so its tab says it ended."""
+    if source == "icloud_link":
+        return _album_added(library, data_folder, gathering_id, where, asker)
     gather_path = gather.file_in(data_folder)
     if source != "google_picker":
         raise Refused(NO_SOURCE)
@@ -867,6 +874,37 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
     for session in replaced:   # its open tab then says the session ended; nothing reads it again
         end_session(data_folder, account_id, session)
     return shown
+
+
+def _album_added(library, data_folder, gathering_id, link, asker):
+    """The iCloud shared album of the pasted `link` added to the gathering (icloud_link): its token taken in its one
+    shape (Refused, nothing asked, for any other), the album asked once for its name (Refused, ALBUM_OFF, for a link
+    that no longer opens it; Unavailable when Apple is away), then kept in one write as the source keyed by its place,
+    the token's SHA-256, the token sealed under its cursor's `link` and never anywhere else; its sender the admin
+    `asker`, by their name (the album's when it cannot be read). An album the gathering has already is refused,
+    ALBUM_THERE, before Apple is asked and again in the write (two pastes at once). The Source shown, waiting: its
+    fetch is its own press's."""
+    token = icloud_link.parsed(link)
+    keyed = ("icloud_link", 0, icloud_link.place_of(token))
+    gather_path = gather.file_in(data_folder)
+
+    def not_there(conn):
+        open_row(conn, library, gathering_id)
+        if store.source(conn, gathering_id, *keyed) is not None:
+            raise Refused(ALBUM_THERE)
+        return True
+    if gather.read(gather_path, not_there) is None:
+        raise NotFound(NO_SUCH)
+    name = icloud_link.listed(token, None, None).name
+    told = {"link": icloud_link.sealed(token), "folder": keyed[2], "folder_name": name}
+    shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": name,
+             "for_person_id": asker}
+
+    def work(conn):
+        not_there(conn)
+        kept = _started(conn, gathering_id, keyed, shown, told)
+        return _source_shown(keyed[0], 0, dict(kept, updated_at=_now()))
+    return gather.write(gather_path, work)
 
 
 def _connection(data_folder, asker, source, account_id):
@@ -939,9 +977,14 @@ def end_session(data_folder, account_id, session):
 
 def source_key(source, account_id=0, folder=""):
     """(source, account_id, place), a source's key as store.sources keys it, from what a request names: a OneDrive
-    source by its `folder` too ("" or None its Camera Roll by date). Refused for a source that is not fetched."""
+    source by its `folder` too ("" or None its Camera Roll by date), an album by its place (`folder`, as the reply
+    gives it; Refused, NO_ALBUM, for anything else). Refused for a source that is not fetched."""
     if source not in PICKS:
         raise Refused(NO_SOURCE)
+    if source == "icloud_link":
+        if not isinstance(folder, str) or not icloud_link.PLACE.fullmatch(folder):
+            raise Refused(NO_ALBUM)
+        return source, account_id, folder
     return source, account_id, onedrive.checked(folder if folder is not None else "") if source == "onedrive" else ""
 
 

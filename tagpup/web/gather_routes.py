@@ -294,9 +294,9 @@ def gather_source_add():
     def added():
         body = _body()
         source = body.get("source")
+        where = body.get("link") if source == "icloud_link" else body.get("session")
         return {"source": gatherings.add_source(state.require(), _data(), _int(body.get("id")), source,
-                                                account_id=_int(body.get("account"), 0), where=body.get("session"),
-                                                asker=_asker())}
+                                                account_id=_int(body.get("account"), 0), where=where, asker=_asker())}
     return _answered(added)
 
 
