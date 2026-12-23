@@ -72,7 +72,7 @@ from typing import NamedTuple
 
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.core import paths
-from tagpup.files import containers, images
+from tagpup.files import containers
 from tagpup.services import accounts, gather_import, link_tokens, share_links
 from tagpup.store import gather, gather_drop
 
@@ -133,12 +133,6 @@ _TIFF_SIDES = (256, 257)
 _FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 #: An upload's files in its gathering's folder: what it was begun with, its bytes so far, and what became of it.
 META, PART, DONE = ".json", ".part", ".done"
-#: What a file is named by, for each kind its bytes tell (kind_of): the endings its sent name may keep, the first given to
-#: one whose name ends otherwise; the library's own (images.PHOTO_TYPES, VIDEO_TYPES), by the MIME type of each.
-_MP4, _MOV = ([ending for ending, mime in images.VIDEO_TYPES.items() if mime == wanted]
-              for wanted in ("video/mp4", "video/quicktime"))
-ENDINGS = dict({kind: tuple(ending for ending, mime in images.PHOTO_TYPES.items() if mime == containers.MIME_TYPES[kind])
-                for kind in ("jpeg", "png", "tiff")}, mov=tuple(_MOV + _MP4), mp4=tuple(_MP4 + _MOV))
 
 NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
@@ -612,7 +606,7 @@ def kind_of(path, sent_name):
     and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
     length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
     MOV or MP4 whose ftyp names no HEIF brand (containers.HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
-    a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (ENDINGS), else is
+    a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (containers.ENDINGS), else is
     given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
     header past the file's end. Raises the OSError of a read that failed."""
     with open(path, "rb") as handle:   # unbounded: the home's own folder, not a photo's
@@ -621,13 +615,13 @@ def kind_of(path, sent_name):
         found = containers.format_of(start)
         stem, ending = os.path.splitext(os.path.basename(sent_name))
         if found == "jpeg" and _jpeg_whole(handle, size):
-            kind, endings = "photo", ENDINGS["jpeg"]
+            kind, endings = "photo", containers.ENDINGS["jpeg"]
         elif found == "png" and _png_whole(handle, size):
-            kind, endings = "photo", ENDINGS["png"]
-        elif found == "tiff" and ending.lower() in ENDINGS["tiff"] and _tiff_whole(handle, size, start):
-            kind, endings = "photo", ENDINGS["tiff"]
+            kind, endings = "photo", containers.ENDINGS["png"]
+        elif found == "tiff" and ending.lower() in containers.ENDINGS["tiff"] and _tiff_whole(handle, size, start):
+            kind, endings = "photo", containers.ENDINGS["tiff"]
         elif found == "clip" and _clip_whole(handle, size):
-            kind, endings = "video", ENDINGS["mov" if start[8:12] == b"qt  " else "mp4"]
+            kind, endings = "video", containers.ENDINGS[containers.head_kind(_at(handle, 0, containers.HEAD))]
         else:
             return None
     if ending.lower() in endings:

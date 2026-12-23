@@ -23,6 +23,8 @@ import urllib.error
 import urllib.parse
 from unittest import mock
 
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corpus  # noqa: E402
 from test_a_gathering_fetch_stops_and_says_why import _Reply  # noqa: E402
@@ -413,12 +415,15 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.photo(0)
         self.apple.add(1, corpus.clip_of(next(iter(corpus.SHAPES))), video=True)   # an MP4
         self.apple.add(2, corpus.clip_of([name for name in corpus.SHAPES if name.startswith("mov")][0]), video=True)
+        screenshot = io.BytesIO()   # Apple may serve a screenshot as a PNG: a kind the library takes
+        Image.new("RGB", (8, 8), (10, 120, 30)).save(screenshot, "PNG")
+        self.apple.add(3, screenshot.getvalue())
         self.paste()
         self.fetch()
         queue = {c["original_name"]: c["kind"] for c in self.queue()}
-        self.assertEqual({held(0): "photo", held(1, ".mp4"): "video", held(2, ".mov"): "video"}, queue)
-        self.assertEqual(("done", 3, 0), (self.album()["state"], self.album()["fetched"], self.album()["failed"]))
-        self.assertEqual({".jpg", ".mp4", ".mov"}, {os.path.splitext(name)[1] for name in queue}, "each takes the indexer's")
+        self.assertEqual({held(0): "photo", held(1, ".mp4"): "video", held(2, ".mov"): "video", held(3, ".png"): "photo"},
+                         queue)
+        self.assertEqual(("done", 4, 0), (self.album()["state"], self.album()["fetched"], self.album()["failed"]))
 
     def test_a_download_of_no_kind_the_library_takes_is_counted_failed_and_nothing_of_it_held(self):
         heic = (20).to_bytes(4, "big") + b"ftypheic" + bytes(4) + b"heicmif1" + bytes(200)
@@ -617,7 +622,7 @@ class TheListingsLimits(AppleAtTheTransport):
         self.assertEqual("g-0", album.items[0].guid, "the added last kept: Apple lists them first")
 
     def test_a_download_sending_more_than_it_stated_is_stopped(self):
-        item = icloud_link.Item("g", "photo", None, "c", 10, None)
+        item = icloud_link.Item("g", None, "c", 10, None)
         stream = icloud_link.capped(io.BytesIO(b"x" * 11), item)
         with self.assertRaises(icloud_link.TooLarge):
             while stream.read(4):
@@ -629,8 +634,8 @@ class TheListingsLimits(AppleAtTheTransport):
         self.apple.add(1, b"photo", taken="2026-01-01T10:00:00Z")   # long before the window
         self.apple.add(2, b"photo2", taken="2026-11-22T23:30:00Z")   # within the window's margin
         album = icloud_link.listed(TOKEN, None, ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z"))
-        self.assertEqual([("ck0002", "photo", "2026-11-22T23:30:00Z"), ("ck0000", "video", None)],
-                         [(item.checksum, item.kind, item.taken) for item in album.items])
+        self.assertEqual([("ck0002", "2026-11-22T23:30:00Z"), ("ck0000", None)],
+                         [(item.checksum, item.taken) for item in album.items])
         self.assertEqual(("Beach Week", "ctag-3", 3), (album.name, album.ctag, album.listed))
 
 

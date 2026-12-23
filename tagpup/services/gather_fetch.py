@@ -536,8 +536,8 @@ class _Run:
                 hosts=icloud_link.serves_files)
         except icloud_link.TooLarge:
             return PAST_ITS_SIZE
-        except icloud_link.NotAKind:
-            return icloud_link.NOT_A_KIND
+        except icloud_link.NotTaken as e:
+            return e.why
         if status == 429:
             self._no_item_of_its_own(status, icloud_link)
         return status

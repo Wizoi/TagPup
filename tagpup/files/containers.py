@@ -40,6 +40,8 @@ import struct
 import zlib
 from dataclasses import dataclass, field, replace
 
+from tagpup.files import images
+
 #: The usertype of the `uuid` box that holds a video's XMP.
 XMP_UUID = bytes.fromhex("BE7ACFCB97A942E89C71999491E3AFAC")
 #: Boxes that hold nothing and may be taken by a write beside them.
@@ -449,20 +451,28 @@ HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b
 HEAD = 64
 
 
+#: What a file is named by, for each kind its bytes tell (head_kind): the endings of its kind, the first given to a name
+#: that ends otherwise; the library's own (images.PHOTO_TYPES, VIDEO_TYPES), by the MIME type of each.
+_MP4, _MOV = ([ending for ending, mime in images.VIDEO_TYPES.items() if mime == wanted]
+              for wanted in ("video/mp4", "video/quicktime"))
+ENDINGS = dict({kind: tuple(ending for ending, mime in images.PHOTO_TYPES.items() if mime == MIME_TYPES[kind])
+                for kind in ("jpeg", "png", "tiff")}, mov=tuple(_MOV + _MP4), mp4=tuple(_MP4 + _MOV))
+#: Whether each kind of ENDINGS is a "photo" or a "video".
+MEDIA = dict.fromkeys(("jpeg", "png", "tiff"), "photo") | dict.fromkeys(("mov", "mp4"), "video")
+
+
 def brands_of(ftyp):
     """The brands (the major, then the compatible ones) an ftyp box's payload `ftyp` names."""
     return {ftyp[:4]} | {ftyp[at:at + 4] for at in range(8, len(ftyp) - 3, 4)}
 
 
 def head_kind(start):
-    """What a file is by its first HEAD bytes `start` alone: "jpeg", "heif" (an ftyp naming a HEIF brand), "mov" (major
-    brand `qt  `) or "mp4" (any other ftyp), None for any other. By format_of and brands_of: the one rule of what the
-    bytes are; the file's end is not looked at."""
+    """What a file is by its first HEAD bytes `start` alone: "jpeg", "png", "tiff", "heif" (an ftyp naming a HEIF brand:
+    no kind the library takes), "mov" (major brand `qt  `) or "mp4" (any other ftyp), None for any other. By format_of
+    and brands_of: the one rule of what the bytes are; the file's end is not looked at. The kinds ENDINGS has."""
     found = format_of(start)
-    if found == "jpeg":
-        return "jpeg"
     if found != "clip":
-        return None
+        return found
     size = int.from_bytes(start[:4], "big")
     if brands_of(start[8:max(size, 8)]) & HEIF_BRANDS:
         return "heif"
