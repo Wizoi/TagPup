@@ -502,7 +502,7 @@ class _Run:
         wanted = []
         for item in page:
             self._still()
-            holder = self._holder(icloud_link.remote_id(self.place, item.guid))
+            holder = self._holder(store.album_item(self.place, item.guid))
             if holder is None:
                 wanted.append(item)
             else:
@@ -537,7 +537,7 @@ class _Run:
         try:
             status, _taken = https_json.download(url, lambda stream: self._take(
                 icloud_link.capped(stream, item), icloud_link.file_name(url, item), item.kind,
-                icloud_link.remote_id(self.place, item.guid), item.taken, True, item.sender),
+                store.album_item(self.place, item.guid), item.taken, True, item.sender),
                 hosts=icloud_link.serves_files)
         except icloud_link.TooLarge:
             return PAST_ITS_SIZE

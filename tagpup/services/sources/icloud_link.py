@@ -6,7 +6,7 @@ The link's token (the part after `#`) is the album's key: anyone holding it read
 shape Apple's page gives (`parsed`), kept only sealed (`sealed`, core/dpapi: this Windows user on this PC; under the
 source cursor's `link` key, tagpup.services.gatherings.add_source), opened only to ask Apple (`opened`), and never put
 in a sentence, a log line, a key or a file name: the source's place is its SHA-256 (`place_of`), an item's remote id
-`<place>:<photoGuid>` (`remote_id`).
+`<place>:<photoGuid>` (tagpup.store.gather_review.album_item, the store's SQL reading the place back from it).
 
 Apple's album endpoints, as icloud.com/sharedalbum asks them (measured 2026-12-22, docs/plans/apple-id-source.md,
 "Shared albums by a public link"): a POST of `webstream` (`{"streamCtag": ...}`) to the album's host, which the token's
@@ -157,11 +157,6 @@ def serves_files(host):
 def place_of(token):
     """The source's place, its album key: the token's SHA-256, hex. Never the token itself."""
     return hashlib.sha256(token.encode("ascii")).hexdigest()
-
-
-def remote_id(place, guid):
-    """An item's remote id, as gather_duplicates.seen keys it: its album's place and its `photoGuid`."""
-    return "%s:%s" % (place, guid)
 
 
 def sealed(token):

@@ -565,7 +565,7 @@ def _source_shown(source, account_id, cursor, running=False, held=None):
             "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
             "held": held or {"library": 0, "here": 0, "gatherings": []},
             "folder": cursor.get("folder") if source in ("onedrive", "icloud_link") else None,
-            "folder_name": cursor.get("folder_name", "") if source in ("onedrive", "icloud_link") else None}
+            "folder_name": cursor.get(store.FOLDER_NAME, "") if source in ("onedrive", "icloud_link") else None}
 
 
 def _senders(conn, gathering_id, whose):
@@ -901,7 +901,7 @@ def _album_added(library, data_folder, gathering_id, link, asker):
     if gather.read(gather_path, not_there) is None:
         raise NotFound(NO_SUCH)
     name = icloud_link.listed(token, None, None).name
-    told = {"link": icloud_link.sealed(token), "folder": keyed[2], "folder_name": name}
+    told = {"link": icloud_link.sealed(token), "folder": keyed[2], store.FOLDER_NAME: name}
     shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": THIS_PC,
              "for_person_id": asker}
 
@@ -1016,7 +1016,7 @@ def added_source(library, data_folder, gathering_id, source, account_id=0, folde
         (open_row if again else owned)(conn, library, gathering_id)
         cursor = store.source(conn, gathering_id, *keyed)
         if again and cursor is None and scans is not None:   # the card's first press: its folder over the dates
-            _started(conn, gathering_id, keyed, scans, {"folder": keyed[2], "folder_name": scans["folder_name"]})
+            _started(conn, gathering_id, keyed, scans, {"folder": keyed[2], store.FOLDER_NAME: scans["folder_name"]})
             return True
         if again and store.runs_again(source, cursor):
             store.put_source(conn, gathering_id, *keyed[:2], store.from_start(cursor), _now(), keyed[2])
