@@ -249,6 +249,8 @@ class AFileItCannotTrust(GatherFileCase):
                 self.assertEqual({("google_picker", 1, ""), ("onedrive", 1, ""), ("onedrive", 1, "AAAA!7")},
                                  set(gather.read(self.path, lambda cur: review.sources(cur, open_one))),
                                  "a Camera Roll by date beside the shared folder")
+                if version >= 2:
+                    self.assertEqual("finished", gather.read(self.path, lambda cur: review.how_ended(cur, _finished)))
                 self.assertTrue(gather.write(self.path, lambda conn: review.finish(conn, open_one, AT, cancelled=True)))
                 self.assertEqual("cancelled", gather.read(self.path, lambda cur: review.how_ended(cur, open_one)))
 

@@ -46,6 +46,7 @@ from werkzeug.http import parse_cookie
 
 from tagpup import config as tagpup_config
 from tagpup import launcher
+from tagpup.core import actor
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
@@ -627,7 +628,7 @@ def me():
     library = request.environ.get("tagpup.library")
     name = os.path.basename(library.path) if library is not None else None
     if security.door() == security.LOCAL_DOOR:
-        return jsonify({"success": True, "this_pc": True, "login": None, "display_name": "This PC", "admin": True,
+        return jsonify({"success": True, "this_pc": True, "login": None, "display_name": actor.THIS_PC_NAME, "admin": True,
                         "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES),
                         "asking": _asking()})
     who = person()

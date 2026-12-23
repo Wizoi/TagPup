@@ -13,7 +13,7 @@ import logging
 import os
 from typing import NamedTuple, Optional
 
-from tagpup.core import dates, paths, validation
+from tagpup.core import actor, dates, paths, validation
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, SignInAgain, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, libraries, photos
@@ -73,7 +73,7 @@ ALBUM_THERE = "This album is in the gathering already."
 NO_ALBUM = "An album is named by its place, as the gathering's reply gives it."
 #: Who added an album pasted where no admin is known (auth.acting None: no admin made yet, or the accounts file not read
 #: at once), or whose name the accounts file did not give: this PC, never the album, which is no one who adds.
-THIS_PC = "this PC"
+THIS_PC = actor.THIS_PC_NAME
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]

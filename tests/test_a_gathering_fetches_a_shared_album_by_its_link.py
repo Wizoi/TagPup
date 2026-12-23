@@ -30,7 +30,7 @@ import corpus  # noqa: E402
 from test_a_gathering_fetch_stops_and_says_why import _Reply  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering, jpeg  # noqa: E402
 
-from tagpup.core import dpapi  # noqa: E402
+from tagpup.core import actor, dpapi  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
@@ -244,10 +244,10 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
             self.paste()
         self.fetch()
         [item] = self.queue()
-        self.assertEqual(("Ava Lindqvist", "this PC", "Beach Week"),
+        self.assertEqual(("Ava Lindqvist", "This PC", "Beach Week"),
                          (item["contributor"], item["added_by"], item["album"]))
         names = {each["display_name"] for each in self.get("one", id=self.gathering)["gathering"]["contributors"]}
-        self.assertEqual({"Ava Lindqvist", "this PC"}, names, "no contributor named Beach Week")
+        self.assertEqual({"Ava Lindqvist", actor.THIS_PC_NAME}, names, "no contributor named Beach Week")
 
     def test_an_item_apple_names_no_contributor_for_is_still_said_to_come_to_the_album_added_by_the_admin(self):
         """Every album item is added by the admin who pasted the link (candidates.added_by by its source); one Apple
