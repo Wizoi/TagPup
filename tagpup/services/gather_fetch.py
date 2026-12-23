@@ -82,6 +82,7 @@ AWAY = "%s: Fetch again later."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
+NOT_TAKEN = "%d not taken: %s."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
 UNCHECKED = "candidates not yet checked for duplicates"
 #: An album item not taken: it stated, or sent, more than icloud_link takes (`_Run._album_item`).
@@ -479,15 +480,19 @@ class _Run:
         kept, by `go`'s write of the run done, only when nothing was missed and every item Apple listed was in the
         window: a tag never passes an item left out by its date, so dates widened later (gatherings.redate) list it
         again. An answer of 0 items is nothing new, changes nothing that came in and keeps the tag it had, said
-        (EMPTIED) unless it is Apple's own "nothing since your tag" (the same tag back). How many items were missed."""
+        (EMPTIED) unless it is Apple's own "nothing since your tag" (the same tag back). An item whose bytes the library
+        does not take (icloud_link.NotTaken) is final, not missed: it keeps no tag back, and the done run says how many
+        and why (NOT_TAKEN). How many items were missed."""
         token = icloud_link.opened(self.cursor.get("link"))
         self._still()
         self._recount()
         sent = self.cursor.get("ctag")
         album = icloud_link.listed(token, sent, self._near(True))
-        missed = 0
+        missed, not_taken = 0, []
         for start in range(0, len(album.items), icloud_link.PER_ASK):
-            missed += self._album_page(token, album.host, album.items[start:start + icloud_link.PER_ASK])
+            missed += self._album_page(token, album.host, album.items[start:start + icloud_link.PER_ASK], not_taken)
+        if not_taken:
+            self.said_done = NOT_TAKEN % (len(not_taken), "; ".join(dict.fromkeys(not_taken)))
         if not album.listed:
             if sent is None or album.ctag != sent:
                 self.said_done = icloud_link.EMPTIED
@@ -495,10 +500,11 @@ class _Run:
             self.cursor["ctag"] = album.ctag
         return missed
 
-    def _album_page(self, token, host, page):
+    def _album_page(self, token, host, page, not_taken):
         """One page of an album's items: those held skipped and counted, the rest's download addresses asked, each
         downloaded and taken in. A download refused (its address ran out, say) asks the page's addresses again, once;
-        refused again, or past its size, the item is counted failed and the page goes on. How many were missed."""
+        refused again, or past its size, the item is counted failed and the page goes on; one whose bytes the library
+        does not take is added to `not_taken` (why, as a sentence) and the page goes on. How many were missed."""
         wanted = []
         for item in page:
             self._still()
@@ -518,7 +524,9 @@ class _Run:
                 asked_again = True
                 urls = icloud_link.addresses(token, host, [item.guid for item in wanted])
                 status = self._album_item(item, urls.get(item.checksum))
-            if status != 200:
+            if isinstance(status, icloud_link.NotTaken):
+                not_taken.append(status.why)
+            elif status != 200:
                 missed += 1
                 self.cursor["failed"] = self.cursor.get("failed", 0) + 1
                 self.result.fail("icloud_link item", "%s answered %d" % (icloud_link.NAME, status)
@@ -529,18 +537,20 @@ class _Run:
     def _album_item(self, item, url):
         """An album's item downloaded from `url` (Apple's content hosts alone, no token) and taken in as Apple's reduced
         copy, sent by Apple's contributor: 200, or the download's status, None for no address, PAST_ITS_SIZE for one
-        stating or sending more than icloud_link takes. A 429 stops the source (later)."""
+        stating or sending more than icloud_link takes, the NotTaken for bytes the library does not take. A 429 stops the source (later)."""
         if url is None:
             return None
         if item.size > icloud_link.MOST_FILE:
             return PAST_ITS_SIZE
         try:
             status, _taken = https_json.download(url, lambda stream: self._take(
-                icloud_link.capped(stream, item), icloud_link.file_name(url, item), item.kind,
+                *icloud_link.named(icloud_link.capped(stream, item), item),
                 store.album_item(self.place, item.guid), item.taken, True, item.sender),
                 hosts=icloud_link.serves_files)
         except icloud_link.TooLarge:
             return PAST_ITS_SIZE
+        except icloud_link.NotTaken as e:
+            return e
         if status == 429:
             self._no_item_of_its_own(status, icloud_link)
         return status

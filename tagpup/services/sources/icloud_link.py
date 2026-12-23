@@ -31,13 +31,13 @@ upload's.
 import base64
 import datetime
 import hashlib
-import os
 import re
 import urllib.parse
 from typing import NamedTuple, Optional
 
 from tagpup.core import dpapi
 from tagpup.core.result import Refused, Unavailable
+from tagpup.files import containers
 from tagpup.services import https_json
 from tagpup.services.sources import onedrive
 
@@ -91,10 +91,9 @@ class TooLarge(Exception):
 
 
 class Item(NamedTuple):
-    """An item of the album, as a fetch takes it: its `photoGuid`, kind, `dateCreated` as an instant (None: none),
+    """An item of the album, as a fetch takes it: its `photoGuid`, `dateCreated` as an instant (None: none),
     the chosen derivative's checksum and stated size (0: not stated), and the sender Apple names (None: none)."""
     guid: str
-    kind: str
     taken: Optional[str]
     checksum: str
     size: int
@@ -258,9 +257,49 @@ def _address(entry):
     return "https://" + location + path
 
 
-def file_name(url, item):
-    """The name a downloaded item is held under: the address's own last part (Apple's file name), else its guid."""
-    return os.path.basename(urllib.parse.unquote(urllib.parse.urlsplit(url).path)) or item.guid
+#: Why a download's bytes are not taken: those of a kind the library does not take (head_kind's "heif"), and any other.
+NOT_TAKEN_HEIF = "it is a HEIF picture (a HEIC, say): not a kind the library takes"
+NOT_TAKEN_OTHER = "it is not a photo or video"
+
+
+class NotTaken(Exception):
+    """A download whose first bytes are of no kind the library takes (containers.ENDINGS): never held, and final: Apple
+    sends the same bytes again, so the item is counted not taken, not missed. `why` is the sentence."""
+
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+def named(stream, item):
+    """(`stream` again, its name, its kind) for a download: the name is the item's own id (Apple's `photoGuid`, whole)
+    and the ending its first bytes say (containers.head_kind, ENDINGS), never any part of the address. Reads only the
+    first containers.HEAD bytes, which the returned stream gives again before the rest. Raises NotTaken for bytes the
+    library does not take (a file shorter than a head too), and whatever the stream raised."""
+    head = b""
+    while len(head) < containers.HEAD:
+        piece = stream.read(containers.HEAD - len(head))
+        if not piece:
+            break
+        head += piece
+    found = containers.head_kind(head)
+    if found not in containers.ENDINGS:
+        raise NotTaken(NOT_TAKEN_HEIF if found == "heif" else NOT_TAKEN_OTHER)
+    return _Headed(head, stream), item.guid + containers.ENDINGS[found][0], containers.MEDIA[found]
+
+
+class _Headed:
+    """A stream whose first bytes were read already, giving them again before the rest."""
+
+    def __init__(self, head, stream):
+        self._head, self._stream = head, stream
+
+    def read(self, size=-1):
+        if size < 0:
+            head, self._head = self._head, b""
+            return head + self._stream.read(-1)
+        head, self._head = self._head[:size], self._head[size:]
+        return head if head else self._stream.read(size)
 
 
 def capped(stream, item):
@@ -291,7 +330,7 @@ def _item(photo):
     chosen = _chosen(photo.get("derivatives"), video)
     if chosen is None:
         return None
-    return Item(photo["photoGuid"], "video" if video else "photo", _instant(photo.get("dateCreated")),
+    return Item(photo["photoGuid"], _instant(photo.get("dateCreated")),
                 chosen["checksum"], _number(chosen.get("fileSize")), _sender(photo))
 
 
