@@ -11,7 +11,8 @@ the narrow rule's edge at 1,000 and a wide 1440: the photo's box, its menu and i
 nothing covers them. Under 1,100 px it lies over the sidebar, the window's width less the rail; it ran past the right edge
 at 390 (0 px wide) and was cut at 700. Resized across 1,100 with the photo open, it moves beside the sidebar and back.
 Selection Details opened and closed twice fast ends closed with the focus on Details (#720), and a photo opened and left
-twice fast ends on the grid.
+twice fast ends on the grid. Two photos selected in a wide window: Selection Details' Date Taken lines up with its other
+groups, one left edge and one label style (#5707: it sat 20 px further in, in a font of its own).
 
 Chromium (Playwright), every request answered by the app through Flask's test client (no port, no thread), a real JPEG
 recorded as the indexer records a read, in a home of the test's own. With TAGPUP_SCREENSHOTS naming a folder, each width
@@ -66,12 +67,21 @@ LEFT = ("#btn-photo-back", "#btn-photo-heart", "#btn-photo-collect", "#photo-men
 BOXES = """(selectors) => selectors.map(s => { const r = document.querySelector(s).getBoundingClientRect();
     const e = document.querySelector(s);
     return { left: r.left, right: r.right, top: r.top, height: r.height, spills: e.scrollHeight > e.clientHeight + 1 }; })"""
+#: Each shown group of Selection Details: its box's edges, its label's left and font.
+GROUPS = """() => [...document.querySelectorAll('#folder-selection-sidebar .detail-label')].filter(e => e.offsetParent)
+    .map(e => { const g = e.parentElement.getBoundingClientRect(), r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        return { id: e.id || e.textContent.trim(), group: [Math.round(g.left), Math.round(g.right)], left: Math.round(r.left),
+                 font: [s.fontSize, s.fontWeight] }; })"""
 RIGHTMOST = """() => {
     const header = document.querySelector('.image-section > .card-header');
     const right = Math.max(...[...header.querySelectorAll('button, h3')].filter(e => e.offsetParent)
         .map(e => e.getBoundingClientRect().right));
     return { delete: document.getElementById('btn-delete-photo').getBoundingClientRect().right, right };
 }"""
+
+
+def tearDownModule():
+    Browser.stop()
 
 
 class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
@@ -182,6 +192,28 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
                 page.locator("#btn-photo-back").click()
             page.locator("#thumbnails-grid").wait_for(state="visible", timeout=SETTLED_MS)
             self.assertTrue(page.locator("#panel-content").is_hidden(), "%s: left on the grid" % name)
+
+    def test_selection_details_date_taken_lines_up_with_its_other_groups(self):
+        second = self.vl.photo("Ferry", "IMG_0002.jpg", real=True)
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.route("**/*", self.answer)
+        page.goto("%s/library/?view=all" % LOCAL)
+        for photo, keys in ((self.photo, []), (second, ["Shift"])):
+            card = page.locator('#thumbnails-grid [data-id="%d"]' % photo)
+            card.wait_for(timeout=SETTLED_MS)
+            card.click(modifiers=keys)
+        page.locator("#selection-date-group").wait_for(state="visible", timeout=SETTLED_MS)
+        groups = page.evaluate(GROUPS)
+        folder = os.environ.get("TAGPUP_SCREENSHOTS")
+        if folder:
+            page.locator("#folder-selection-sidebar").screenshot(path=os.path.join(folder, "selection-details.png"))
+        self.assertIn("selection-date-label", [g["id"] for g in groups], groups)
+        self.assertGreater(len(groups), 1, "another group to line up with, %r" % groups)
+        self.assertEqual(1, len({tuple(g["group"]) for g in groups}), "one box edge for every group, %r" % groups)
+        self.assertEqual(1, len({g["left"] for g in groups}), "one left edge for every label, %r" % groups)
+        self.assertEqual(1, len({tuple(g["font"]) for g in groups}), "one label style, %r" % groups)
 
     def test_a_viewer_without_contribute_loses_the_turn_buttons_and_the_group_stays_tight(self):
         page = self.opened(DESKTOP, False, "light")
