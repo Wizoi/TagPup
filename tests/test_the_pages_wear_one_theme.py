@@ -4,8 +4,9 @@ web/common/theme.css holds both colour sets, the dark one on :root and the light
 its `color-scheme`, which every select and its list inherit: the white strip under a dark page's list came back after a
 fix in each page's own stylesheet (#782), so no other stylesheet sets a scheme or an option's colour, and
 web/common/dark-select.css keeps an option the select's own colour. web/common/theme-early.js, the first script of every
-desktop page's head, is the one place the theme cookie is spelled; the phone's page does not run it and wears
-dark until it has a More screen (owner, 2026-12-07; #3896). A token a page uses with no fallback is defined by theme.css or
+page's head, the phone's too (#5596: it wore dark in a browser that chose Light), is the one place the theme cookie is
+spelled; the phone has no Light switch of its own until it has a More screen (owner, 2026-12-07), and follows the
+choice its host holds. A token a page uses with no fallback is defined by theme.css or
 the stylesheet itself: `--bg-card` and `--text-color` were defined by nothing the desktop pages load, so a background went
 transparent and a colour was inherited (#3890), and the Activity page used four tokens of a theme it did not import.
 The desktop's type is IBM Plex from web/common/fonts/, served by the pages' own server, never a CDN: nothing a page loads
@@ -168,13 +169,10 @@ class TheScheme(unittest.TestCase):
 
 
 class TheChoice(unittest.TestCase):
-    def test_the_theme_script_is_the_first_thing_each_desktop_page_runs(self):
-        for folder, html, desktop in PAGES:
+    def test_the_theme_script_is_the_first_thing_each_page_runs(self):
+        # The phone's page too: without it the phone wore dark in a browser that chose Light (#5596).
+        for folder, html, _desktop in PAGES:
             top = head(folder, html)
-            if not desktop:
-                # The phone wears dark whatever this host chose: its theme colour and manifest are the dark set's (#3896).
-                self.assertNotIn(THEME_SCRIPT, read(WEB, folder, html), "%s/%s" % (folder, html))
-                continue
             script = top.find('<script src="%s"></script>' % THEME_SCRIPT)
             self.assertGreater(script, 0, "%s/%s has no theme script in its head" % (folder, html))
             self.assertEqual(-1, top.find("<link", 0, script), "%s/%s: a stylesheet before the theme" % (folder, html))
