@@ -102,8 +102,9 @@ reply); its pages read only reply fields.
 - A video whose 720p copy holds no date: `taken_at` is the item's `dateCreated` ("service"), as Picker videos today. (SA1)
 
 **What the owner sees.** The gathering's Select step: "Add a shared album", a field (its text hidden as a password's)
-"Paste the album's link (iCloud > the album > Share > Public Website)". Then a card named with the album's name as
-Apple gives it, "Apple's reduced copies (photos about 2048 px, videos 720p)", Fetch and Remove; after Fetch, the line
+"Paste the album's link (iCloud > the album > Share > Public Website)". The paste reads the album once, on the request,
+to check its link opens it and to name its card (about 21 s for the measured 525 items): the dialog says it is reading
+the album until it answers (SA2). Then a card named with the album's name as Apple gives it, "Apple's reduced copies (photos about 2048 px, videos 720p)", Fetch and Remove; after Fetch, the line
 OneDrive's card has ("Brought in 214; 31 already in the library"); on a later Fetch only what was added since; stopped,
 its sentence. Each candidate's details say "Sent by <Apple's contributor> to <the album's name>, added by <the
 admin who pasted the link>" (SA2; until SA2 merges, SA1's "Sent by <Apple's contributor>").
