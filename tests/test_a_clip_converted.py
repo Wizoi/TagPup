@@ -614,7 +614,8 @@ class Refused(AnOldClipInTheLibrary):
         self.before = self.read_bytes(self.source)
 
     def test_ffmpeg_failing_leaves_the_original_and_no_temp(self):
-        with mock.patch.object(clip_convert, "VIDEO", ("-c:v", "no_such_encoder")):
+        refused = ("-c:v", "no_such_encoder")
+        with mock.patch.object(clip_convert, "GPU_VIDEO", refused), mock.patch.object(clip_convert, "VIDEO", refused):
             result = self.convert(self.source)
         self.assertEqual(0, result.changed)
         self.assertIn("ffmpeg could not convert it", result.message())

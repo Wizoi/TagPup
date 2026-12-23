@@ -128,6 +128,13 @@ DEADLINE_FLOOR = 600
 READ_RATE = 1024 * 1024
 #: How long a stopped or stuck ffmpeg is waited for once killed.
 KILL_WAIT = 5
+#: How long the temp of an ffmpeg that has ended is tried again while Windows still holds it for that ffmpeg, and how
+#: often: one killed on the graphics card holds its files a moment after it is seen to end (every stop of a conversion
+#: on NVENC, measured 2026-12-23), as its card's work is let go.
+RELEASE_WAIT = 2
+RELEASE_POLL = 0.05
+#: Windows' error of a file another process holds open (ERROR_SHARING_VIOLATION).
+SHARING_VIOLATION = 32
 #: How far the temp's length may be from the original's, in seconds.
 DURATION_SLACK = 0.5
 #: Seconds a verification's ffprobe and poster may take, each.
@@ -398,8 +405,18 @@ def removed(temp):
     """None when the temp file at `temp` is gone (removed now, or never made); else TEMP_LEFT, why it is still there.
     Only a conversion's own temp is passed here: never a listing's find, never the original. A "not found" is a temp gone
     only while its share answers (shares.bounded): of a share asleep it is "the share did not answer"; of a temp another
-    program holds open (a scanner given the new file), who holds it (lock_owners.explain)."""
-    state, error = shares.bounded(os.path.dirname(temp), lambda: os.remove(temp), shares.LISTING_WAIT)
+    program holds open (a scanner given the new file) for RELEASE_WAIT, who holds it (lock_owners.explain)."""
+    def remove():
+        until = time.monotonic() + RELEASE_WAIT
+        while True:
+            try:
+                os.remove(temp)
+                return
+            except PermissionError as problem:
+                if getattr(problem, "winerror", None) != SHARING_VIOLATION or time.monotonic() > until:
+                    raise
+            time.sleep(RELEASE_POLL)
+    state, error = shares.bounded(os.path.dirname(temp), remove, shares.LISTING_WAIT)
     if state == "ok" or isinstance(error, FileNotFoundError):
         return None
     if state == "away":
