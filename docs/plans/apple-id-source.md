@@ -173,7 +173,7 @@ The owner's runs of `apple_spike.py` (2026-12-22; counts and field names only; t
   and the same tag.
 
 The share-link route is a source of its own (DECISIONS 2026-12-22): no Apple ID, no stored session, the link itself
-the key. It is planned as its own unit before it is built; the security reviewer reads that plan.
+the key. It is planned in `docs/plans/icloud-shared-album-link.md` (2026-12-22).
 
 Steady-state writer: imported files are ordinary files in the event folder; the watcher, folder sync and index keep them
 right as any other (as event-gathering.md). A connection's seal is written only by `icloud.py` through
