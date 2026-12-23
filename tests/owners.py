@@ -449,7 +449,7 @@ SCENARIOS = {
     "V76": ("views", "The card's use is read from nvidia-smi beside this process's turn: its memory used and total and "
             "the processes on it, this process's reserved memory only when torch is already loaded; nvidia-smi "
             "missing, failing, hung past its deadline or saying [N/A] gives no figure and says why, never a zero."),
-    "V77": ("views", "The open photo's header is one row: Back, the heart, Add to collections and the menu a tight group of one height and equal gaps at the left, the title beside it, Delete the rightmost control; a hidden control leaves no gap."),
+    "V77": ("views", "The open photo's header is one row: Back, the heart, Add to collections and the menu a tight group of one height and equal gaps at the left, the title beside it, Delete the rightmost control; a hidden control leaves no gap. The open photo fits the window at 390 (Desktop view on a phone), 700, 1000 and 1440, over the sidebar under 1,100 px, its menu and first fields whole and reachable, beside the sidebar again when widened; Selection Details opened and closed twice fast ends closed with the focus on Details."),
     "V78": ("views", "A tile pressed while its folder's thumbnails still load from a slow share opens its photo at once: the "
             "grid (desktop and phone) fetches four pictures at a time and lets them go under the open photo, so the page's "
             "own requests always have a connection; Back and another tile, and rapid presses, open as fast (#5637)."),

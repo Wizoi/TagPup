@@ -6,6 +6,13 @@ round menu taller than the square buttons beside it. Now the four left controls 
 height, equal gaps, no label spilling out of its button; Delete is the rightmost control; at 1190 and at 700 wide alike. A
 control hidden leaves no gap (a viewer who cannot contribute has no turn buttons; the menu slot is empty until drawn).
 
+And the photo fits the window it is opened in (#5590): Desktop view on a 390 px phone, a window at half a laptop's screen,
+the narrow rule's edge at 1,000 and a wide 1440: the photo's box, its menu and its first fields lie within the window and
+nothing covers them. Under 1,100 px it lies over the sidebar, the window's width less the rail; it ran past the right edge
+at 390 (0 px wide) and was cut at 700. Resized across 1,100 with the photo open, it moves beside the sidebar and back.
+Selection Details opened and closed twice fast ends closed with the focus on Details (#720), and a photo opened and left
+twice fast ends on the grid.
+
 Chromium (Playwright), every request answered by the app through Flask's test client (no port, no thread), a real JPEG
 recorded as the indexer records a read, in a home of the test's own. With TAGPUP_SCREENSHOTS naming a folder, each width
 is saved there. Fictional names only.
@@ -21,9 +28,39 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import PHONE, SETTLED_MS,
 from view_library import ViewLibrary  # noqa: E402
 
 LOCAL = "http://localhost:8090"
-#: The owner's window, and a narrow one: the Desktop view at 390 leaves its photo panel 48 px (B-1), so the phone is a screenshot only.
+#: The owner's window, and a narrow one.
 DESKTOP = {"width": 1190, "height": 800}
 NARROW = {"width": 700, "height": 800}
+#: Where the photo must fit (#5590): Desktop view on a phone, half a laptop's screen, the narrow rule's edge, a wide window.
+FITTING = (("phone", PHONE, True), ("half", NARROW, False), ("edge", {"width": 1000, "height": 800}, False),
+           ("wide", {"width": 1440, "height": 900}, False))
+#: The photo's box, its menu, and the first fields of its details and their buttons.
+PARTS = ("#details-panel", "#photo-menu-slot .photo-menu-button", "#input-smart-rename-one", "#btn-smart-rename-one",
+         "#input-date-taken", "#input-photo-title", "#btn-save-title")
+#: Each part brought into view (down, never sideways: a sideways scroll would hide a cut): its box, the window's width,
+#: whether a click at its middle reaches it, and whether a box around it that hides its overflow cuts it.
+WITHIN = """(selectors) => selectors.map(s => { const e = document.querySelector(s);
+    if (s !== '#details-panel') e.scrollIntoView({ block: 'center' });
+    for (let a = e; a; a = a.parentElement) a.scrollLeft = 0;
+    const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    let cut = null;
+    for (let a = e.parentElement; a && !cut; a = a.parentElement) {
+        if (getComputedStyle(a).overflowX === 'visible') continue;
+        const b = a.getBoundingClientRect();
+        if (r.left < b.left - 1 || r.right > b.right + 1) cut = a.className || a.tagName;
+    }
+    return { s, left: Math.round(r.left), right: Math.round(r.right), width: r.width, window: innerWidth, cut,
+             reached: !!hit && (hit === e || e.contains(hit)) }; })"""
+#: Selection Details opened and closed twice, each click at once after the last (#720).
+TWICE_FAST = """() => { const toggle = document.getElementById('btn-details-toggle');
+    const close = document.getElementById('btn-details-close');
+    toggle.click(); const r = document.getElementById('folder-selection-sidebar').getBoundingClientRect();
+    close.click(); toggle.click(); close.click();
+    return { left: r.left, right: r.right, window: innerWidth, open: document.getElementById('folder-selection-sidebar')
+             .classList.contains('details-open'), expanded: toggle.getAttribute('aria-expanded'),
+             focus: document.activeElement && document.activeElement.id }; }"""
+#: A file name with no space to break at, longer than a phone is wide: it must not widen the panel.
+LONG_NAME = "Ferry_crossing_at_dawn_the_whole_family_on_the_upper_deck_IMG_0001_edited_final_version.jpg"
 #: The four controls at the header's left, in their order.
 LEFT = ("#btn-photo-back", "#btn-photo-heart", "#btn-photo-collect", "#photo-menu-slot .photo-menu-button")
 BOXES = """(selectors) => selectors.map(s => { const r = document.querySelector(s).getBoundingClientRect();
@@ -43,7 +80,7 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
         self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
-        self.photo = self.vl.photo("Ferry", "IMG_0001.jpg", real=True)
+        self.photo = self.vl.photo("Ferry", LONG_NAME, real=True)
         try:
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
@@ -99,11 +136,52 @@ class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
                         page.locator(".image-section > .card-header").screenshot(
                             path=os.path.join(folder, "photo-header-%s.png" % width))
 
-    def test_the_phone_width_is_saved_for_the_owner_to_look_at(self):
-        page = self.opened(PHONE, True, "light")
+    def assert_within(self, page, name):
+        for part in page.evaluate(WITHIN, list(PARTS)):
+            self.assertGreater(part["width"], 0, "%s: %r" % (name, part))
+            self.assertGreaterEqual(part["left"], 0, "%s: %r" % (name, part))
+            self.assertLessEqual(part["right"], part["window"], "%s: past the window's edge, %r" % (name, part))
+            self.assertIsNone(part["cut"], "%s: cut by a box around it, %r" % (name, part))
+            self.assertTrue(part["reached"], "%s: covered, %r" % (name, part))
+
+    def test_the_photo_fits_the_window_and_the_panels_keep_their_turns(self):
         folder = os.environ.get("TAGPUP_SCREENSHOTS")
-        if folder:
-            page.screenshot(path=os.path.join(folder, "photo-page-phone.png"), full_page=True)
+        for name, viewport, phone in FITTING:
+            page = self.opened(viewport, phone, "light")
+            if folder:
+                page.screenshot(path=os.path.join(folder, "photo-page-%s.png" % name))
+            self.assert_within(page, name)
+            if name == "edge":   # resized across the rule's 1,100 px with the photo open: beside the sidebar, then over it
+                for width, beside in ((1100, True), (1099, False), (1000, False)):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    self.assert_within(page, "%s at %d" % (name, width))
+                    left = page.evaluate("() => [document.getElementById('details-panel').getBoundingClientRect().left,"
+                                         " document.querySelector('.sidebar').getBoundingClientRect().right]")
+                    self.assertEqual(beside, left[0] >= left[1], "%s at %d: beside the sidebar %s, %r" % (name, width, beside, left))
+                    # what the photo lies over is out of the Tab order: focus finds nothing there (user action: Tab past the last field)
+                    reached = page.evaluate("() => { const box = document.getElementById('library-search-words'); box.focus();"
+                                            " return document.activeElement === box; }")
+                    self.assertEqual(beside, reached, "%s at %d: the covered search box takes focus %s" % (name, width, reached))
+            if name == "wide":
+                continue   # no Details button and no panel to open: Selection Details sits beside the grid
+            page.locator("#btn-photo-back").click()
+            page.locator("#btn-details-toggle").wait_for(state="visible", timeout=SETTLED_MS)
+            said = page.evaluate(TWICE_FAST)
+            self.assertGreaterEqual(said["left"], 0, "%s: Selection Details opened within the window, %r" % (name, said))
+            self.assertLessEqual(said["right"], said["window"], "%s: %r" % (name, said))
+            self.assertEqual((False, "false", "btn-details-toggle"), (said["open"], said["expanded"], said["focus"]),
+                             "%s: closed, with the focus on Details, %r" % (name, said))
+            self.assertTrue(page.evaluate("() => { const box = document.getElementById('library-search-words'); box.focus();"
+                                          " return document.activeElement === box; }"),
+                            "%s: Back to the view gives the sidebar its Tab stops again" % name)
+            if folder:
+                page.screenshot(path=os.path.join(folder, "grid-page-%s.png" % name))
+            card = page.locator('#thumbnails-grid [data-id="%d"] .btn-thumbnail-detail' % self.photo)
+            for _ in range(2):   # a photo opened and left twice fast
+                card.dispatch_event("click")
+                page.locator("#btn-photo-back").click()
+            page.locator("#thumbnails-grid").wait_for(state="visible", timeout=SETTLED_MS)
+            self.assertTrue(page.locator("#panel-content").is_hidden(), "%s: left on the grid" % name)
 
     def test_a_viewer_without_contribute_loses_the_turn_buttons_and_the_group_stays_tight(self):
         page = self.opened(DESKTOP, False, "light")
