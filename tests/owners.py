@@ -663,6 +663,13 @@ SCENARIOS = {
             "you' opens in place (Add a passkey, Add a phone, the Users page's email): a wrong password is said in it "
             "and it stays, the one that ends the session goes to sign in, Google alone is offered Sign out, a plain "
             "refusal opens none, two presses give one box, a refused prompt after it says to press again."),
+    "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
+            "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
+            "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
+            "shape and kept sealed, never in the gather file's text, a reply, a log line or a remote id; it goes only "
+            "to Apple's hosts. An album turned off, Apple away, an address run out, a run cut part way, an answer of 0 "
+            "items after a full one, an album past 5,000 items and a file past its stated size are each said, and "
+            "what came in stays."),
     "I50": ("apps", "The owner's gather file of version 4 (a Microsoft and a Google connection, OneDrive sources by date "
             "on four gatherings and a chosen folder's on the fourth) is brought to version 5 by its first look: each "
             "connection scans its Camera Roll, the folder source a past result, every candidate, decision and source as "
@@ -878,6 +885,7 @@ _SCENARIO_FILES = {
     "I45": "test_each_gathering_source_fetched_on_its_own_press",
     "I39": "test_a_gathering_fetched_reviewed_and_imported",
     "I40": "test_a_gathering_fetch_stops_and_says_why",
+    "I62": "test_a_gathering_fetches_a_shared_album_by_its_link",
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
@@ -1174,6 +1182,7 @@ SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
 #: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
 _SIZES = {
     "pure": (
+        "test_a_gathering_fetches_a_shared_album_by_its_link "
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "

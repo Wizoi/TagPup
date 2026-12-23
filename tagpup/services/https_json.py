@@ -6,7 +6,7 @@ Google" (tagpup.web.identity.oidc) and the connected accounts (tagpup.services.c
 Only https is asked, and a redirect is never followed (a token or a form is sent only where the caller named, a
 3xx answered as its status), but a download's to one of the `hosts` the caller names (a service's own, given by its
 source: tagpup.services.sources), the token sent again there; given `hosts`, a request to any other host is Refused,
-nothing sent; an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
+nothing sent; an answer is read up to MOST_BYTES (a caller may name more: `most_bytes`) within a timeout; a 4xx answer's body is read too (a token
 endpoint says `invalid_grant` there); a service that does not answer, is cut mid-answer or answers 5xx is Unavailable,
 never a 500. What a status means is the caller's. Nothing here logs a form, a token or an answer.
 """
@@ -59,8 +59,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect())
 
 
-def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None, body=None, method=None):
-    """(HTTP status, the JSON object answered, or None when the answer is not one or is past MOST_BYTES): `form`
+def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None, body=None, method=None, most_bytes=MOST_BYTES):
+    """(HTTP status, the JSON object answered, or None when the answer is not one or is past `most_bytes`): `form`
     POSTed when given, or `body` POSTed as JSON, `bearer` sent as the access token when given, `method` (DELETE) in
     place of GET or POST. Unavailable when `url` is not https, or the service does not answer, is cut mid-answer, or
     answers 5xx; Refused, nothing sent, for a host not of `hosts`."""
@@ -77,11 +77,11 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None, body=None, met
     try:
         with _OPENER.open(urllib.request.Request(url, data=data, headers=headers, method=method),
                           timeout=timeout) as reply:
-            status, body = reply.status, reply.read(MOST_BYTES + 1)
+            status, body = reply.status, reply.read(most_bytes + 1)
     except urllib.error.HTTPError as e:
         status = e.code
         try:
-            body = e.read(MOST_BYTES + 1) if e.fp is not None else b""
+            body = e.read(most_bytes + 1) if e.fp is not None else b""
         except (OSError, http.client.HTTPException):
             body = b""
         e.close()
@@ -90,7 +90,7 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None, body=None, met
     if status >= 500:
         raise Unavailable("%s answered %d" % (host, status))
     try:
-        answer = json.loads(body) if len(body) <= MOST_BYTES else None
+        answer = json.loads(body) if len(body) <= most_bytes else None
     except ValueError:
         answer = None
     return status, answer if isinstance(answer, dict) else None

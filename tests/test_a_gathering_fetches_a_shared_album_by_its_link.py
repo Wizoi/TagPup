@@ -1,0 +1,282 @@
+"""The owner pastes an iCloud shared album's public link into a gathering, and its Fetch brings in the album's photos and
+videos (Integration, I62; docs/plans/icloud-shared-album-link.md, SA1): a family member texts the link, the admin
+pastes it, presses Fetch, and a week later presses again after more were added, only the new ones coming in.
+
+The link is a key to photos of children (Security 1-6): only the one shape is taken, refused before anything is sent
+(a Drive or Google link, a bare word, text around it, a token holding a path); the token goes only to Apple's album
+hosts, a 330 followed once and only to one of them, a download only to Apple's content hosts and only `https`; the
+listing is read up to 16 MiB and 5,000 items, a download stopped past the size it stated.
+
+Apple is faked at the transport: https_json's opener (FakeApple), so the real `ask` and `download` run, every request
+that reached Apple kept. A library in a home of its own, Flask's test client; the fetch on the job's own thread,
+waited for. Fictional names; the token is a distinctive fixture, looked for wherever it must never be.
+"""
+import collections
+import email.message
+import io
+import json
+import os
+import sys
+import unittest
+import urllib.error
+import urllib.parse
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from tagpup.core.result import Refused, Unavailable  # noqa: E402
+from tagpup.services import https_json  # noqa: E402
+from tagpup.services.sources import icloud_link  # noqa: E402
+
+REAL_ASK, REAL_DOWNLOAD = https_json.ask, https_json.download
+#: The fixture's token: of Apple's shape (a `B`, then two digits naming host p26), and distinctive, so that any copy
+#: of it anywhere is found.
+SECRET = "KestrelWharf7Lantern9"
+TOKEN = "B0Q" + SECRET
+LINK = "https://www.icloud.com/sharedalbum/#" + TOKEN
+ALBUM_HOST = "p26-sharedstreams.icloud.com"
+FILE_HOST = "cvws.icloud-content.com"
+
+
+class _Reply:
+    """A 200 answer of `data` as urllib's reply reads."""
+
+    def __init__(self, data):
+        self.status, self._data = 200, data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, size=-1):
+        piece, self._data = (self._data, b"") if size < 0 else (self._data[:size], self._data[size:])
+        return piece
+
+
+class FakeApple:
+    """Apple's album endpoints, as https_json's opener reaches them: `webstream` on the album's host, `webasseturls`,
+    and the downloads on its content host. Each item added is a new version of the album (its `streamCtag`): asked with
+    an older tag, only the items added since are listed. `script[endpoint]` holds what that endpoint (`webstream`,
+    `webasseturls`, `download`) answers next instead: a status, ("330", host), a dict (answered 200 as it is) or a
+    callable called first. Every request kept in `asked` as (host, the last part of its path)."""
+
+    def __init__(self, token=TOKEN):
+        self.token, self.home = token, icloud_link.host_of(token)
+        self.photos, self.files, self.added_in = [], {}, []
+        self.name, self.version = "Beach Week", 0
+        self.paths, self.stated = {}, {}
+        self.script, self.asked = collections.defaultdict(list), []
+
+    def add(self, n, data, taken="2026-11-22T10:00:00Z", sender="Ava Lindqvist", video=False, stated=None):
+        """Item `n` added to the album, its derivative `data` (and a smaller one), Apple naming `sender`."""
+        guid = "0E2C8D1F-0000-4000-8000-%012d" % n
+        checksum = "ck%04d" % n
+        self.files[checksum] = data
+        self.paths[checksum] = "/S/AQ%04d/%s?o=Asig%d&e=1890000000" % (n, "IMG_%04d.%s" % (n, "MP4" if video else "JPG"), n)
+        derivatives = {"720p" if video else "2049": {"checksum": checksum, "fileSize": str(stated or len(data)),
+                                                    "width": "1280" if video else "2049", "height": "720" if video else "1536"},
+                       "360p" if video else "342": {"checksum": checksum + "s", "fileSize": "900", "width": "342",
+                                                    "height": "256"}}
+        if video:   # the poster frame: the largest in pixels, never the one downloaded
+            derivatives["PosterFrame"] = {"checksum": checksum + "p", "fileSize": "99", "width": "1920", "height": "1080"}
+        photo = {"photoGuid": guid, "batchGuid": "batch-1", "dateCreated": taken, "batchDateCreated": taken,
+                 "contributorFirstName": (sender or "").split(" ")[0], "contributorFullName": sender,
+                 "caption": "", "derivatives": derivatives}
+        if video:
+            photo["mediaAssetType"] = "video"
+        if taken is None:
+            del photo["dateCreated"]
+        self.version += 1
+        self.photos.insert(0, photo)   # newest added first, as Apple lists them
+        self.added_in.insert(0, self.version)
+        return guid
+
+    def ctag(self, version=None):
+        return "ctag-%d" % (self.version if version is None else version)
+
+    def open(self, request, timeout=None):
+        url = request.full_url
+        parts = urllib.parse.urlsplit(url)
+        endpoint = "download" if parts.hostname == FILE_HOST else parts.path.rsplit("/", 1)[1]
+        self.asked.append((parts.hostname, endpoint))
+        answer = self.script[endpoint].pop(0) if self.script[endpoint] else None
+        if callable(answer):
+            answer = answer(request)
+        if isinstance(answer, tuple):   # a 330 naming a host, as Apple's JSON body does
+            return self._status(url, 330, {"X-Apple-MMe-Host": answer[1]})
+        if isinstance(answer, int):
+            return self._status(url, answer, {})
+        if isinstance(answer, dict):
+            return _Reply(json.dumps(answer).encode("utf-8"))
+        if isinstance(answer, bytes):
+            return _Reply(answer)
+        if endpoint == "download":
+            return _Reply(self.files[parts.path.split("/")[2].replace("AQ", "ck")])
+        body = json.loads(request.data)
+        if endpoint == "webstream":
+            return _Reply(json.dumps(self.stream(body.get("streamCtag"))).encode("utf-8"))
+        return _Reply(json.dumps(self.urls(body["photoGuids"])).encode("utf-8"))
+
+    def stream(self, ctag):
+        since = int(ctag.rsplit("-", 1)[1]) if ctag else 0
+        photos = [photo for photo, version in zip(self.photos, self.added_in) if version > since]
+        return {"streamName": self.name, "userFirstName": "Ava", "streamCtag": self.ctag(),
+                "itemsReturned": str(len(photos)), "photos": photos}
+
+    def urls(self, guids):
+        items = {}
+        for photo in self.photos:
+            if photo["photoGuid"] in guids:
+                for derivative in photo["derivatives"].values():
+                    checksum = derivative["checksum"]
+                    if checksum in self.paths:
+                        items[checksum] = {"url_expiry": "2026-11-22T11:00:00Z", "url_location": FILE_HOST,
+                                           "url_path": self.paths[checksum]}
+        return {"items": items, "locations": {FILE_HOST: {"scheme": "https", "hosts": [FILE_HOST]}}}
+
+    def _status(self, url, status, body):
+        raise urllib.error.HTTPError(url, status, "answered", email.message.Message(),
+                                     io.BytesIO(json.dumps(body).encode("utf-8")))
+
+    def endpoints(self):
+        return [endpoint for _host, endpoint in self.asked]
+
+
+class AppleAtTheTransport(unittest.TestCase):
+    """Apple faked at https_json's opener, the real `ask` and `download` running."""
+
+    def setUp(self):
+        super().setUp()
+        self.apple = FakeApple()
+        self.enterContext(mock.patch.object(https_json, "_OPENER", self.apple))
+        self.enterContext(mock.patch.object(https_json, "ask", REAL_ASK))
+        self.enterContext(mock.patch.object(https_json, "download", REAL_DOWNLOAD))
+
+
+class APastedLink(unittest.TestCase):
+    """Security 4: the one shape taken, everything else refused before anything is sent."""
+
+    def test_only_the_shared_album_shape_is_taken_and_the_rest_refused_said(self):
+        self.assertEqual(TOKEN, icloud_link.parsed(LINK))
+        self.assertEqual(TOKEN, icloud_link.parsed("  " + LINK + "\n"), "blanks of a paste let go")
+        refused = [
+            "https://www.icloud.com/iclouddrive/0abcDEF#Holiday",          # an iCloud Drive link
+            "https://photos.app.goo.gl/AbCdEfGh12345",                      # a Google one
+            "https://1drv.ms/f/s!AbCdEfGh12345",                             # a OneDrive one
+            TOKEN,                                                          # a bare word
+            "Look at these! " + LINK,                                       # text around it
+            LINK + " from Ava",
+            "http://www.icloud.com/sharedalbum/#" + TOKEN,                  # not https
+            "https://icloud.com/sharedalbum/#" + TOKEN,                     # another host
+            "https://www.icloud.com.evil.example/sharedalbum/#" + TOKEN,
+            "https://ava@www.icloud.com/sharedalbum/#" + TOKEN,             # a user, a port
+            "https://www.icloud.com:8443/sharedalbum/#" + TOKEN,
+            "https://www.icloud.com/sharedalbum/?x=1#" + TOKEN,             # a query
+            "https://www.icloud.com/sharedalbum/",                          # no token
+            "https://www.icloud.com/sharedalbum/#B0Q",                      # too short
+            "https://share.icloud.com/photos/0abcDEF",                      # a shape no one has pasted yet
+            None, 42,
+        ]
+        for paste in refused:
+            with self.subTest(paste=paste), self.assertRaises(Refused) as said:
+                icloud_link.parsed(paste)
+            self.assertEqual(icloud_link.NOT_A_LINK, str(said.exception))
+
+    def test_a_token_holding_a_path_is_refused_first(self):
+        for bad in ("B0Q/../" + SECRET, "B0Q.." + SECRET, "B0Q%2e%2e" + SECRET, "B0Q#" + SECRET, "B0Q@" + SECRET,
+                    "B0Q" + SECRET + ";x", "B0Q_" + SECRET, "B0Q-" + SECRET):
+            with self.subTest(token=bad), self.assertRaises(Refused):
+                icloud_link.parsed("https://www.icloud.com/sharedalbum/#" + bad)
+
+    def test_the_album_host_comes_from_the_token_never_the_paste(self):
+        self.assertEqual(ALBUM_HOST, icloud_link.host_of(TOKEN))
+        self.assertEqual("p01-sharedstreams.icloud.com", icloud_link.host_of("A1" + SECRET))
+        self.assertIsNone(icloud_link.host_of("Bzz" + SECRET), "a partition past 999 names no host of Apple's")
+        with self.assertRaises(Refused):
+            icloud_link.parsed("https://www.icloud.com/sharedalbum/#Bzz" + SECRET)
+
+
+class TheTokenGoesOnlyToApplesAlbumHosts(AppleAtTheTransport):
+    """Security 3: hosts, the one 330 hop, the addresses composed."""
+
+    def test_a_330_is_followed_once_to_an_album_host_of_apples(self):
+        self.apple.add(0, b"x")
+        self.apple.script["webstream"] = [("330", "p42-sharedstreams.icloud.com")]
+        album = icloud_link.listed(TOKEN, None, None)
+        self.assertEqual("p42-sharedstreams.icloud.com", album.host, "the album's own host, asked there after")
+        self.assertEqual([ALBUM_HOST, "p42-sharedstreams.icloud.com"], [host for host, _e in self.apple.asked])
+
+    def test_a_330_naming_another_host_or_a_second_330_is_refused_and_nothing_sent_there(self):
+        for named in ("p42-sharedstreams.icloud.com.evil.example", "127.0.0.1", "www.icloud.com", ALBUM_HOST, None):
+            self.apple.asked.clear()
+            self.apple.script["webstream"] = [("330", named)]
+            with self.subTest(host=named), self.assertRaises(Unavailable):
+                icloud_link.listed(TOKEN, None, None)
+            self.assertEqual([ALBUM_HOST], [host for host, _e in self.apple.asked], "nothing sent to %s" % named)
+        self.apple.asked.clear()
+        self.apple.script["webstream"] = [("330", "p42-sharedstreams.icloud.com"), ("330", "p43-sharedstreams.icloud.com")]
+        with self.assertRaises(Unavailable):
+            icloud_link.listed(TOKEN, None, None)
+        self.assertEqual(2, len(self.apple.asked), "one hop, never two")
+
+    def test_an_address_off_apples_content_hosts_or_of_another_shape_is_left_out_unasked(self):
+        guid = self.apple.add(0, b"x")
+        for location, path in (("127.0.0.1", "/S/AQ0000/IMG.JPG"), ("cvws.icloud-content.com.evil.example", "/S/x"),
+                               ("cvws.icloud-content.com:8443", "/S/x"), ("ava@cvws.icloud-content.com", "/S/x"),
+                               (FILE_HOST, "//evil.example/S/x"), (FILE_HOST, "/S/x#y"), (FILE_HOST, "/S/x\\y"),
+                               (FILE_HOST, "/S/a@b"), (FILE_HOST, "S/x")):
+            self.apple.script["webasseturls"] = [{"items": {"ck0000": {"url_location": location, "url_path": path}}}]
+            with self.subTest(location=location, path=path):
+                self.assertEqual({}, icloud_link.addresses(TOKEN, ALBUM_HOST, [guid]))
+        self.assertEqual({"ck0000": "https://" + FILE_HOST + self.apple.paths["ck0000"]},
+                         icloud_link.addresses(TOKEN, ALBUM_HOST, [guid]), "Apple's signed address, query and all")
+
+    def test_a_download_goes_only_to_apples_content_hosts_and_only_over_https(self):
+        for url in ("http://" + FILE_HOST + "/S/AQ0000/IMG.JPG", "https://127.0.0.1/S/AQ0000/IMG.JPG",
+                    "https://cvws.icloud-content.com.evil.example/S/AQ0000/IMG.JPG"):
+            with self.subTest(url=url), self.assertRaises((Refused, Unavailable)):
+                https_json.download(url, lambda stream: stream.read(), hosts=icloud_link.serves_files)
+        self.assertEqual([], self.apple.asked, "nothing reached the transport")
+
+
+class TheListingsLimits(AppleAtTheTransport):
+    """Security 5: the listing read up to 16 MiB and 5,000 items; a download past what it stated."""
+
+    def test_an_answer_past_16_mib_stops_saying_the_album_is_too_large(self):
+        self.apple.script["webstream"] = [b"{" + b" " * icloud_link.MOST_LISTING + b"}"]
+        with self.assertRaises(Refused) as said:
+            icloud_link.listed(TOKEN, None, None)
+        self.assertEqual(icloud_link.TOO_LARGE, str(said.exception))
+        self.assertEqual(1 << 20, https_json.MOST_BYTES, "every other caller's cap unchanged")
+
+    def test_a_6000_item_answer_is_looked_at_for_5000_and_says_it_was_cut(self):
+        photos = [{"photoGuid": "g-%d" % n, "dateCreated": "2026-11-22T10:00:00Z",
+                   "derivatives": {"2049": {"checksum": "c%d" % n, "fileSize": "10", "width": "2", "height": "2"}}}
+                  for n in range(6000)]
+        self.apple.script["webstream"] = [{"streamName": "Big", "streamCtag": "t", "photos": photos}]
+        album = icloud_link.listed(TOKEN, None, None)
+        self.assertEqual((6000, icloud_link.MOST_ITEMS, True), (album.listed, len(album.items), album.cut))
+        self.assertEqual("g-0", album.items[0].guid, "the added last kept: Apple lists them first")
+
+    def test_a_download_sending_more_than_it_stated_is_stopped(self):
+        item = icloud_link.Item("g", "photo", None, "c", 10, None)
+        stream = icloud_link.capped(io.BytesIO(b"x" * 11), item)
+        with self.assertRaises(icloud_link.TooLarge):
+            while stream.read(4):
+                pass
+        self.assertEqual(b"x" * 10, icloud_link.capped(io.BytesIO(b"x" * 10), item).read())
+
+    def test_a_video_is_its_720p_copy_never_its_poster_frame_and_an_item_with_no_date_is_kept(self):
+        self.apple.add(0, b"clip", video=True, taken=None)
+        self.apple.add(1, b"photo", taken="2026-01-01T10:00:00Z")   # long before the window
+        self.apple.add(2, b"photo2", taken="2026-11-22T23:30:00Z")   # within the window's margin
+        album = icloud_link.listed(TOKEN, None, ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z"))
+        self.assertEqual([("ck0002", "photo", "2026-11-22T23:30:00Z"), ("ck0000", "video", None)],
+                         [(item.checksum, item.kind, item.taken) for item in album.items])
+        self.assertEqual(("Beach Week", "ctag-3", 3), (album.name, album.ctag, album.listed))
+
+
+if __name__ == "__main__":
+    unittest.main()
