@@ -26,8 +26,8 @@ export const PASTE = "Paste the album's link (iCloud > the album > Share > Publi
 /** What every album's photos are (the plan: Apple's reduced copies, the owner's limits accepted 2026-12-22). */
 export const COPIES = "Apple's reduced copies (photos about 2048 px, videos 720p)";
 
-/** An album's name as its card says it: Apple's, as the server kept it. */
-const nameOf = source => source.folder_name || 'Shared album';
+/** An album's name as its card says it: Apple's, as the server kept it (icloud_link.UNNAMED for an album Apple names not). */
+const nameOf = source => source.folder_name;
 
 /** The album's line (lineOf): its server's sentences say what to do, so no "Fetch goes on" is added to them. */
 const albumLine = source => lineOf(source, { verb: VERB, goesOn: false,
