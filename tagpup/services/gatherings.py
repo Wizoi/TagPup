@@ -71,6 +71,9 @@ NOT_A_SESSION = "A Picker session is named by letters, digits, - and _ alone."
 CHOOSE_FOLDER = "Choose this OneDrive account's folder first."
 ALBUM_THERE = "This album is in the gathering already."
 NO_ALBUM = "An album is named by its place, as the gathering's reply gives it."
+#: Who added an album pasted where no admin is known (auth.acting None: no admin made yet, or the accounts file not read
+#: at once), or whose name the accounts file did not give: this PC, never the album, which is no one who adds.
+THIS_PC = "this PC"
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
@@ -882,9 +885,10 @@ def _album_added(library, data_folder, gathering_id, link, asker):
     shape (Refused, nothing asked, for any other), the album asked once for its name (Refused, ALBUM_OFF, for a link
     that no longer opens it; Unavailable when Apple is away), then kept in one write as the source keyed by its place,
     the token's SHA-256, the token sealed under its cursor's `link` and never anywhere else; its sender the admin
-    `asker`, by their name (the album's when it cannot be read). An album the gathering has already is refused,
+    `asker`. An album the gathering has already is refused,
     ALBUM_THERE, before Apple is asked and again in the write (two pastes at once). The Source shown, waiting: its
-    fetch is its own press's."""
+    fetch is its own press's. Its sender, who added each of its items, is the admin `asker` by their name, THIS_PC
+    when no admin is known."""
     token = icloud_link.parsed(link)
     keyed = ("icloud_link", 0, icloud_link.place_of(token))
     gather_path = gather.file_in(data_folder)
@@ -898,7 +902,7 @@ def _album_added(library, data_folder, gathering_id, link, asker):
         raise NotFound(NO_SUCH)
     name = icloud_link.listed(token, None, None).name
     told = {"link": icloud_link.sealed(token), "folder": keyed[2], "folder_name": name}
-    shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": name,
+    shown = {"for_name": connected_accounts.admins_named(data_folder).get(asker), "account_name": THIS_PC,
              "for_person_id": asker}
 
     def work(conn):

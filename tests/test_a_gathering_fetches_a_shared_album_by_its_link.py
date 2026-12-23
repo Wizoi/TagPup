@@ -34,7 +34,7 @@ from tagpup.core import dpapi  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
-from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
+from tagpup.services import accounts, gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
 from tagpup.services.sources import icloud_link  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
@@ -235,6 +235,19 @@ class TheOwnerPastesAnAlbumsLink(AnAlbumInAGathering):
         self.assertEqual([("Ava Lindqvist", "icloud_link", 1), ("Ada Warden", "icloud_link", 0)],
                          [(names[contributor], source, photographer) for contributor, source, _name, photographer in credited],
                          "Apple's contributor the photographer, the admin who pasted the link named beside them")
+
+    def test_an_album_pasted_where_no_admin_is_known_is_added_by_this_pc_never_by_the_album(self):
+        """The product's first run, no admin made yet (or the accounts file not read at once): this PC acts as no one,
+        and the paste still answers. Who added each item is this PC, never a contributor named after the album."""
+        self.photo(0)
+        with mock.patch.object(accounts, "this_pcs_owner", return_value=None):
+            self.paste()
+        self.fetch()
+        [item] = self.queue()
+        self.assertEqual(("Ava Lindqvist", "this PC", "Beach Week"),
+                         (item["contributor"], item["added_by"], item["album"]))
+        names = {each["display_name"] for each in self.get("one", id=self.gathering)["gathering"]["contributors"]}
+        self.assertEqual({"Ava Lindqvist", "this PC"}, names, "no contributor named Beach Week")
 
     def test_the_same_album_twice_is_refused_and_any_other_text_before_apple_is_asked(self):
         self.photo(0)
