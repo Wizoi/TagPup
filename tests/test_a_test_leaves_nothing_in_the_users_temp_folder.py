@@ -18,8 +18,8 @@ import run_tests  # noqa: E402
 from tagpup.files import recycle_bin  # noqa: E402
 from test_a_test_run_takes_its_turn_and_leaves_nothing import AFictionalCheckout  # noqa: E402
 
-#: The temporary folder of GitHub's Windows runner, as its logs spell it: three letters longer than this PC's.
-GITHUB_TEMP = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp"
+#: The temporary folder of GitHub's Windows runner, as its logs spell it (36 characters, three more than this PC's).
+GITHUB_TEMP = ntpath.join("C:\\", "Users", "RUNNER~1", "AppData", "Local", "Temp")
 #: The deepest photo a test deletes through this PC, under its home (test_delete_a_photo's share, its second copy's name).
 DEEPEST_PHOTO = ("nas", "Pictures", "2019 Regatta", "IMG_0001 (2).jpg")
 
