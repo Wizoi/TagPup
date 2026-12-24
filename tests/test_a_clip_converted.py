@@ -1704,6 +1704,30 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         self.assertEqual(before, self.read_bytes(source), "the original as it was")
         self.assertEqual([], self.leftovers())
 
+    def test_each_shape_converted_as_before_the_carry_is_refused_as_losing_its_camera(self):
+        """The check alone sees the loss (#5708): each shape converted with the carry off -- ffmpeg's arguments of before,
+        +faststart and no box carried -- is refused NOT_ITS_CAMERA naming what the copy lost, the original kept, no temp
+        left."""
+        real = clip_convert.convert
+
+        def uncarried(*args, carry=None, **kwargs):
+            return real(*args, **kwargs)
+        shapes = (("trail.mp4", self.pixel, ["QuickTime:AndroidMake", "QuickTime:AndroidModel", "Composite:GPSLatitude",
+                                             "Composite:GPSLongitude"]),
+                  ("lagoon.mov", self.ipad, ["QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel",
+                                             "QuickTime:CreationDate"]),
+                  ("eos-quay.mov", self.canon, ["QuickTime:Make", "QuickTime:Model"] + list(clip_fields.CAMERA_EXIF)))
+        for name, made, lost in shapes:
+            with self.subTest(name):
+                source = made(name)
+                before = self.read_bytes(source)
+                with mock.patch.object(clip_convert, "convert", uncarried):
+                    result = self.convert(source, reason=convert.SMALLER)
+                self.assertEqual(0, result.changed)
+                self.assertIn(clip_convert.NOT_ITS_CAMERA % ", ".join(lost), result.message())
+                self.assertEqual(before, self.read_bytes(source), "the original as it was")
+                self.assertEqual([], self.leftovers())
+
     def test_a_conversion_reads_its_copys_camera_with_its_own_fields(self):
         """One Fields an operation: the copy's camera is read back, in its check, by the Fields the conversion was given."""
         source, real = self.ipad("cove.mov"), clip_convert.verified
