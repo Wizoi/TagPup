@@ -502,8 +502,18 @@ def _read_into(stream, chunks):
     stream.close()
 
 
-def _ids(pids):
-    return ", ".join("pid %d" % pid for pid in pids) or "none"
+def _ids(pids, lines=None):
+    """The pids as a record says them; with `lines` ({pid: command line}, processes.command_lines), each with the program
+    it runs, so a leak says what was left (2026-12-24: four left once, and nothing said which program they were)."""
+    return ", ".join("pid %d" % pid + (" (%s)" % _program(lines.get(pid)) if lines and lines.get(pid) else "")
+                     for pid in pids) or "none"
+
+
+def _program(line):
+    """The program's file name of a command line: its first word, quoted or not, without its folder."""
+    line = line.strip()
+    first = line[1:].split('"', 1)[0] if line.startswith('"') else line.split(" ", 1)[0]
+    return os.path.basename(first)
 
 
 def available_commit():
@@ -844,7 +854,7 @@ class Recording:
         if left and code is not None:
             listening = self.snapshot(left).get("listening") or []
             said = "%s ended (code %d) leaving %d process(es) of its own running: %s%s" % (
-                use.what, code, len(left), _ids(left),
+                use.what, code, len(left), _ids(left, lines),
                 ", listening on %s" % ", ".join(map(str, listening)) if listening else "")
             with self.lock:
                 self.leaks.append(said)

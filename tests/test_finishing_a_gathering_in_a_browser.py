@@ -28,10 +28,6 @@ from tagpup.services import gather_import  # noqa: E402
 FINISHED = "Finished: nothing more is saved into it."
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
     """The step 4 gathering (two kept, one undecided) opened on this PC's TagPup page in Chromium."""
 

@@ -26,10 +26,6 @@ from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)

@@ -40,10 +40,6 @@ NARROW = {"width": 360, "height": 740}
 GUTTER = 16
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)

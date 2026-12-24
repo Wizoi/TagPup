@@ -41,10 +41,6 @@ ICONS = """cards => Promise.all(cards.map(async (card) => {
 }))"""
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheOwnerChoosesAGatheringsKindInABrowser(unittest.TestCase):
     def setUp(self):
         self.vl = ViewLibrary(self, "harbour")
