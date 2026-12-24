@@ -1,6 +1,6 @@
 # A converted clip keeps its camera: Convert and Make smaller carry the original's camera, lens and location boxes into the copy that replaces it
 Status: planned 2026-12-23 by the main session (finding #5708); reviewed by the Media and Files owners 2026-12-23 (4 wrong
-and 6 low, all folded in here); no unit decided yet
+and 6 low, all folded in here); CK1 decided 2026-12-23
 Live count (counted read-only 2026-12-23, the main session): the 3,334 clips of the seven libraries, every one walked by
 `containers.read` (3,333 a moov clip, 1 not): moov/meta with an `mdta` handler (Apple's and Android's keys) in 1,627;
 moov/udta children other than `meta`, `free` and `Xtra`: CNCV 1,163, CNTH 967, CNDM 967 (Canon), (c)day 729, SDLN/smrd/smta
@@ -24,7 +24,7 @@ No census box type holds an absolute file offset (CNTH and MVTG are self-contain
 are text), and ffmpeg's plain MP4 writes no sidx, saio or trun: only `stco`/`co64` move (Media owner, 2026-12-23).
 
 ## Decisions
-Decision for CK1: (not yet: the owner decides the unit after reading this plan)
+Decision for CK1: owner, 2026-12-23: "Yes" (asked: build it, one unit)
 Main session, 2026-12-23 (reversible): only the copy that REPLACES the original carries (Convert, Make smaller). A playable
 copy (`clip_makings`) carries nothing: it is derived, nothing reads its fields, and it is remade from the original. (This
 keeps no location from anyone: a playable original, and the copy this plan makes, are streamed byte for byte to a viewer
