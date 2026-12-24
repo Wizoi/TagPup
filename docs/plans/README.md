@@ -76,7 +76,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
 | [hevc-playable-copy.md](hevc-playable-copy.md) | built (H1 965407d78, H2a aa06759b7, H2b a1a9e7362, H3 98b7c2bd6 + cb6645e23) | nothing |
-| [conversion-keeps-camera-metadata.md](conversion-keeps-camera-metadata.md) | planned 2026-12-23 (#5708); owner reviews pending; no unit decided | CK1 |
+| [conversion-keeps-camera-metadata.md](conversion-keeps-camera-metadata.md) | planned 2026-12-23 (#5708; Media- and Files-reviewed); no unit decided | CK1 |
 | [installer-hand-over-never-hangs.md](installer-hand-over-never-hangs.md) | built | nothing |
 | [manage-folders.md](manage-folders.md) | built; cut 3 optional | cut 3 (optional) |
 | [metadata-step-x.md](metadata-step-x.md) | built | nothing |
