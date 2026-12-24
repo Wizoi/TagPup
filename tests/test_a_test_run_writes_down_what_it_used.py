@@ -129,6 +129,7 @@ class TwoLanesOneLeavesAServer(unittest.TestCase):
         self.assertIn(server, mine[0]["left"])
         self.assertEqual([port], mine[0]["listening"])
         self.assertIn("tests.test_fictional_leaves_a_server ended (code 0) leaving", mine[0]["said"])
+        self.assertRegex(mine[0]["said"].lower(), r"pid %d \(python[^)]*\)" % server, "the leak names the program left")
         self.assertEqual([], [r for r in leaks if r["tree"]["what"] == "tests.test_fictional_clean"],
                          "its reaper, meant to outlive it, is no leak")
         at_the_end = [r for r in leaks if r["tree"]["what"] == "run"]
