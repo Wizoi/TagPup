@@ -15,7 +15,8 @@ What is carried, no byte of it changed (the plan's table):
           the XMP's (Canon's CNTH: 40), among the copy's moov children in the original's order beside udta: before the
           copy's udta when the original had it before its udta, else after (clip_fields answers the last copy of a tag in
           file order: a clip holding its location in udta's (c)xyz and in its keys reads back as its original does);
-  moov/udta's children but an item list's meta (ffmpeg's, which holds the title), a title item (containers.TITLE_ITEM:
+  moov/udta's children but an item list's meta (of containers.ITEM_HANDLER, as Video.item_lists reads one: ffmpeg's
+          holds the title; every one of the 3,024 live udta metas, counted 2026-12-23), a title item (containers.TITLE_ITEM:
           a second would make Video.title_item None), an XMP box, the Xtra (its Windows Tags are carried as tags by
           tagpup.services.convert) and free boxes: appended to the copy's udta, made when it has none;
   the meta of the original's first video track (its keys: 8 live), appended to the copy's first video track.
@@ -39,7 +40,7 @@ _TO_TABLES = ("mdia", "minf", "stbl")
 _TABLES = frozenset({"stco", "co64"})
 #: The largest offset an stco entry holds.
 _STCO_MOST = 0xFFFFFFFF
-#: The udta/meta's children that make it an item list's meta, which the copy has of its own (ffmpeg's, the title).
+#: The udta children left out but its item list's meta: the copy has its own title, its tags are carried as tags.
 _UDTA_LEFT = containers.FREE_TYPES | {containers.TITLE_ITEM, containers.XTRA}
 
 
@@ -66,7 +67,7 @@ def carried(original, original_moov, copy, copy_moov):
                   if (box.type == "meta" and box.handler == "mdta") or (box.type == "uuid" and box.uuid != containers.XMP_UUID)]
     udta_items = [child for udta in original.moov.children if udta.type == "udta" for child in udta.children
                   if not (child.is_xmp or child.type in _UDTA_LEFT
-                          or (child.type == "meta" and any(c.type in containers.ITEM_LISTS for c in child.children)))]
+                          or (child.type == "meta" and child.handler == containers.ITEM_HANDLER))]
     video = source.video_track()
     track_metas = [box for box in video.children if box.type == "meta"] if video is not None else []
     udtas = [box.offset for box in original.moov.children if box.type == "udta"]

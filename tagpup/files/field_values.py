@@ -85,6 +85,13 @@ from tagpup.files import (bake, clip_fields, clip_patch, containers, images, in_
 
 logger = logging.getLogger(__name__)
 
+#: A clip's camera fields as the clip reader reads them (clip_fields): its camera, lens, location and Apple date, which
+#: Convert and Make smaller carry in their boxes (tagpup.files.clip_carry) and check the copy holds (camera_held,
+#: camera_given; clip_convert.verified). Read of the original with Convert's read (tagpup.services.convert), never planned
+#: or written by a journal: a field the original holds and no reader reads is carried with its box, unchecked.
+CAMERA_READ = ("QuickTime:Make", "QuickTime:Model", "QuickTime:AndroidMake", "QuickTime:AndroidModel", "QuickTime:LensModel",
+               "QuickTime:CreationDate", "Composite:GPSLatitude", "Composite:GPSLongitude") + clip_fields.CAMERA_EXIF
+
 #: Why a file the own reader could not open is Unreadable: the OS's words follow (a file gone since it was listed, one
 #: held open by another program). It names no path.
 NOT_OPENED = "its file could not be opened: %s"
@@ -694,6 +701,52 @@ def clip_whole(path):
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
     return layout is not None and clip_patch.understood(layout)
+
+
+def moov_held(path):
+    """(the layout of the clip at `path`, containers.Video, and its moov's bytes), for a conversion to carry its camera's
+    boxes into its copy (clip_carry; tagpup.services.convert); None for a file the walk reads as no MOV/MP4/M4V, or one
+    with no moov (an old format). Read as packet_held reads, bounded by in_place.SECONDS: the boxes' headers and the moov,
+    no byte of its media; nothing written. Raises NotAnswered when its share does not answer, the OSError of the open or a
+    read (a moov read short)."""
+    def read():
+        with open(path, "rb") as handle:
+            layout = containers.read(handle)
+            if isinstance(layout, containers.Unreadable) and layout.error is not None:
+                raise layout.error
+            if not isinstance(layout, containers.Video) or layout.moov is None:
+                return None
+            handle.seek(layout.moov.offset)
+            moov = handle.read(layout.moov.size)
+            if len(moov) != layout.moov.size:
+                raise OSError("its moov could not be read whole")
+            return layout, moov
+    state, answer = shares.bounded(path, read, in_place.SECONDS, waited_behind=False)
+    if state == "away":
+        raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS)
+    if state == "error":
+        raise answer
+    return answer
+
+
+def camera_held(held):
+    """The camera record of a clip from a read of its fields asked CAMERA_READ (Fields.read_one's answer): {field: its
+    texts} of each field, [] for one it does not hold. Its pair, camera_given, is the copy's."""
+    return {field: fields.field_values(held.get(field)) for field in CAMERA_READ}
+
+
+def camera_given(scratch):
+    """The camera record (camera_held's) of `scratch`, a conversion's copy not yet recorded, read as the index will read
+    it (Fields.whole, told a clip: its temp's name is no clip's). Raises Unreadable with why it was not read (NotAnswered
+    when its share did not answer)."""
+    with opened() as reader:
+        record, = reader.whole([scratch], kinds={scratch: "video"})
+    if record.get("unread"):
+        raise NotAnswered(record.get("read_error") or record["unread"])
+    if record.get("read_error"):
+        raise Unreadable(record["read_error"])
+    raw = record["raw_metadata"]
+    return {field: fields.field_values(raw.get(fields.read_key(field))) for field in CAMERA_READ}
 
 
 def packet_given(scratch, packet):

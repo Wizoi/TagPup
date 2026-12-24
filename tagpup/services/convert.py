@@ -27,7 +27,9 @@ How one conversion goes, the original kept until its copy is in place and holds 
    Before the lock, beside the refusals above, its XMP packet is read (field_values.packet_held), to be carried whole into
    its copy (owner 2026-11-13: every XMP property is kept, those TagPup does not use too; #2938); a clip holding XMP no
    patch reads (two XMP boxes) is refused by its read (UNREADABLE, clip_fields.NO_PACKET), and an old format holds none
-   to carry.
+   to carry. So are its layout and moov (field_values.moov_held), whose camera, lens and location boxes its copy carries
+   (clip_convert, clip_carry; #5708), and its camera fields (field_values.CAMERA_READ, in the read of its fields), which
+   its copy is checked to hold (clip_convert.verified). An old format has neither: its copy carries its title alone.
    Its fingerprint (file_changes.fingerprint) is taken before any of it is read, and taken again under the lock: a clip
    another program wrote meanwhile (seconds: the library's read of its fields, the packet's, ffprobe's) is refused CHANGED, so what is
    planned, carried and deleted is the file that was read.
@@ -173,11 +175,12 @@ def _reached(step):
 class _Ready:
     """What a conversion found of the clip before it planned (_ready): `photo_id`, its row's id, None for a clip the
     library holds no row of; `before`, its fingerprint taken before it was read; `packet`, the XMP packet it holds
-    (bytes), None for none."""
+    (bytes), None for none; `boxes`, (its layout, its moov's bytes) whose camera boxes its copy carries, and `camera`,
+    its camera record (field_values.camera_held) the copy is checked to hold: None both for an old format."""
 
-    def __init__(self, photo_id, stamp, before, streams, carry, target, packet):
+    def __init__(self, photo_id, stamp, before, streams, carry, target, packet, boxes, camera):
         self.photo_id, self.stamp, self.streams, self.carry, self.target = photo_id, stamp, streams, carry, target
-        self.before, self.packet = before, packet
+        self.before, self.packet, self.boxes, self.camera = before, packet, boxes, camera
 
 
 def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
@@ -229,11 +232,11 @@ def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
             raise
     try:
         problem = clip_convert.convert(tools, source, temp, ready.streams, stop=stop,
-                                       deadline=clip_convert.deadline_for(ready.stamp[1]))
+                                       deadline=clip_convert.deadline_for(ready.stamp[1]), carry=ready.boxes)
         if problem is None and ready.packet is not None:
             problem = _packet_carried(temp, ready.packet)
         if problem is None:
-            problem = clip_convert.verified(tools, source, ready.streams, temp)
+            problem = clip_convert.verified(tools, source, ready.streams, temp, camera=ready.camera)
         made = file_changes.fingerprint(temp) if problem is None else None
         if made is not None and reason == SMALLER and made["size"] >= ready.stamp[1]:
             result.details["size_after"] = made["size"]
@@ -359,7 +362,8 @@ def _ready(library, fields, tools, source, reason):
     # Whole, in the indexer's shape: its Date Taken is the row's (dates.date_taken of what the indexer records), but
     # for a date in its name, which is not carried: the copy has the clip's name and is dated by it again.
     try:
-        held, whole = fields.read_one(source, list(READ) + [core_fields.CLIP_CATEGORY], whole=True)
+        held, whole = fields.read_one(source, list(READ) + [core_fields.CLIP_CATEGORY] + list(field_values.CAMERA_READ),
+                                      whole=True)
     except field_values.NotAnswered:
         return AWAY
     except field_values.OldFormat:
@@ -382,6 +386,7 @@ def _ready(library, fields, tools, source, reason):
         return UNREADABLE % (e.strerror or e)
     try:
         packet = field_values.packet_held(source)
+        boxes = field_values.moov_held(source)
     except field_values.NotAnswered:
         return AWAY
     except field_values.Unreadable as e:
@@ -405,7 +410,8 @@ def _ready(library, fields, tools, source, reason):
     carry = {"tags": list(vocabulary.extract_tags(core_fields.keyword_fields(*core_fields.expand_tag_fields(tags + windows)))),
              "title": core_fields.own_title(held),
              "name": names.preserved_name(held) or os.path.basename(source), "date": dates.date_taken(whole, None, dates.VIDEO)}
-    return _Ready(found and found[0], stamp, before, streams, carry, clip_convert.target_of(source), packet)
+    return _Ready(found and found[0], stamp, before, streams, carry, clip_convert.target_of(source), packet, boxes,
+                  None if boxes is None else field_values.camera_held(held))
 
 
 def _packet_carried(temp, packet):
