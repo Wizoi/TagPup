@@ -1,5 +1,5 @@
 # A converted clip keeps its camera: Convert and Make smaller carry the original's camera, lens and location boxes into the copy that replaces it
-Status: planned 2026-12-23 by the main session (finding #5708); reviewed by the Media and Files owners 2026-12-23 (4 wrong
+Status: built 2026-12-23, CK1 merged 5010d4256 (#5708 fixed). Planned 2026-12-23 by the main session (finding #5708); reviewed by the Media and Files owners 2026-12-23 (4 wrong
 and 6 low, all folded in here); CK1 decided 2026-12-23
 Live count (counted read-only 2026-12-23, the main session): the 3,334 clips of the seven libraries, every one walked by
 `containers.read` (3,333 a moov clip, 1 not): moov/meta with an `mdta` handler (Apple's and Android's keys) in 1,627;
