@@ -501,6 +501,17 @@ def read(handle, start=None, kept=frozenset()):
         return Unreadable("the file could not be read: %s" % problem, problem)
 
 
+def video_of(handle):
+    """The layout of the clip open in `handle` (a Video), or None when it is no MOV/MP4/M4V the walk reads. Raises the
+    OSError of a read that failed on the way (a share gone part-way through the walk), which is "could not be read",
+    never "no clip" (#2540): the one telling of a walk's failure a patch's read (in_place) and a conversion's
+    (clip_carry.held) of one clip share."""
+    layout = read(handle)
+    if isinstance(layout, Unreadable) and layout.error is not None:
+        raise layout.error
+    return layout if isinstance(layout, Video) else None
+
+
 def _read_at(handle, offset, count):
     handle.seek(offset)
     return handle.read(count)

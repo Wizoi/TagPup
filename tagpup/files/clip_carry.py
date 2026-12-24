@@ -51,10 +51,8 @@ def held(handle):
     moov's bytes, None when it holds none), what `carried` takes of the original and of the copy: the boxes' headers and
     the moov read, no byte of its media. Raises the OSError of a read that failed on the way (a share gone part-way
     through the walk, #2540: "could not be read", never "no clip") or of a moov read short."""
-    layout = containers.read(handle)
-    if isinstance(layout, containers.Unreadable) and layout.error is not None:
-        raise layout.error
-    if not isinstance(layout, containers.Video):
+    layout = containers.video_of(handle)
+    if layout is None:
         return None, None
     if layout.moov is None:
         return layout, None

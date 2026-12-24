@@ -585,7 +585,7 @@ def layout_held(path):
     Raises Away when its share does not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
-            return _video_of(handle)
+            return containers.video_of(handle)
     return _read_bounded(path, read)
 
 
@@ -619,23 +619,13 @@ def header_held(path):
     return _read_bounded(path, read)
 
 
-def _video_of(handle):
-    """The layout of the clip open in `handle` (containers.Video), or None when it is no MOV/MP4/M4V. Raises the OSError
-    of a read that failed on the way (a share gone part-way through the walk), which is "could not be read", never "not
-    a patch's" (#2540)."""
-    layout = containers.read(handle)
-    if isinstance(layout, containers.Unreadable) and layout.error is not None:
-        raise layout.error
-    return layout if isinstance(layout, containers.Video) else None
-
-
 def _packet_of(handle, title=None, category=None):
     """(the clip's layout, the packet its one XMP box holds, None for none, the freed title boxes an undo giving `title`
     back reads: ((box, its bytes after its header), ...), clip_patch.freed_titles, the boxes a write of `category`
     reads: ((box, its bytes, header and all), ...), clip_patch.xtra_boxes) of the open file, or None when it is
     not a patch's: no MOV/MP4/M4V, or no XMP box a patch reads (clip_fields.packet). Raises the OSError of a read that
-    failed on the way (_video_of). Reads the boxes' headers, the packet and those boxes, no other byte."""
-    layout = _video_of(handle)
+    failed on the way (containers.video_of). Reads the boxes' headers, the packet and those boxes, no other byte."""
+    layout = containers.video_of(handle)
     if layout is None:
         return None
     packet = clip_fields.packet(handle, layout)
