@@ -166,8 +166,9 @@ class ABrowserFileNeverStopsItsBrowser(unittest.TestCase):
         self.addCleanup(Browser.stop)
         Browser.stop()
         try:
-            result = unittest.TextTestRunner(stream=open(os.devnull, "w"), verbosity=0).run(
-                unittest.defaultTestLoader.loadTestsFromTestCase(Probe))
+            with open(os.devnull, "w") as quiet:
+                result = unittest.TextTestRunner(stream=quiet, verbosity=0).run(
+                    unittest.defaultTestLoader.loadTestsFromTestCase(Probe))
         except Exception as error:  # noqa: BLE001
             self.skipTest("no Chromium for Playwright here: %s" % error)
         if not started:
