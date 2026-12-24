@@ -80,11 +80,16 @@ not counted: `clip_plan` asks ffprobe of the file, and the shares do not answer 
 2. **No rule written twice.** Met: whether a browser plays a clip is `convertible`'s alone; where a patch goes,
    `clip_patch`'s; a clip's fields read from its boxes, `clip_fields`' (its packet `clip_fields.packet`, an item's data
    atoms `clip_patch.data_atoms`); ffmpeg reads a clip in `video_frames` and writes one in `clip_convert` (which reads
-   its temp's length with ffprobe, `length_of`, to verify it); `config.ffmpeg_problem` runs `-version` alone, the
+   its temp's length with ffprobe, `length_of`, to verify it); the moov a conversion's copy carries (its original's
+   camera, lens and location boxes, #5708) is laid in `clip_carry`, which reads the original's and the copy's layout and
+   moov alike (`clip_carry.held`), and put at the front of the temp by `clip_convert`; the camera fields checked are
+   `clip_fields.CAMERA_READ`, made from its camera readers; `config.ffmpeg_problem` runs `-version` alone, the
    prerequisite check.
 3. **No hidden coupling.** Met: a clip's patch, its settle and the packet Convert carries change together by test (C2,
    C5, C7: `tests/test_a_clip_converted.py` among them). Media's reach into Files' packet is the one pair
-   `field_values.packet_held` / `packet_given` (with `Unreadable` and `NotAnswered`), contract row 77.
+   `field_values.packet_held` / `packet_given` (with `Unreadable` and `NotAnswered`), contract row 77;
+   `packet_held` answers the moov the copy carries from the same walk, and `camera_held` / `camera_given` the camera
+   record `clip_convert.verified` compares, read back by the conversion's own Fields.
 4. **No concept that could collapse.** Met: a clip is a photo row of another kind, not a second table or write path.
 5. **No branch without an instance.** Met (0 rows of an old format in any library file, counted 2026-12-09 above; on
    disk, 2026-12-07, walking every root location on this machine: 0 .wmv, .mpg, .mpeg, .avi, .mod, .3gp, .asf, .mts or
