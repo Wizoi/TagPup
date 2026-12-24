@@ -4,7 +4,7 @@
     temp = clip_convert.temp_of(clip_convert.target_of(source))
     clip_convert.claimed(temp)                                          # True: the temp is this conversion's
     made = clip_convert.convert(tools, source, temp, streams, stop=threading.Event(), carry=(layout, moov))
-    problem = clip_convert.verified(tools, source, streams, temp, camera=camera)   # None: the temp is the clip, whole
+    problem = clip_convert.verified(tools, source, streams, temp, camera=(record, fields))   # None: the temp is the clip, whole
 
 What it writes: the picture re-encoded to H.264 on the graphics card where it encodes (NVENC at constant quality 23,
 GPU_VIDEO; owner, 2026-12-23), else, or when the card failed on it, on the processor at CRF 23 (ffmpeg's default
@@ -84,7 +84,7 @@ import time
 from typing import Optional
 
 from tagpup.core import processes
-from tagpup.files import clip_carry, containers, field_values, lock_owners, shares, video_frames
+from tagpup.files import clip_carry, field_values, lock_owners, shares, video_frames
 from tagpup.core.processes import unnamed
 
 logger = logging.getLogger(__name__)
@@ -413,16 +413,13 @@ def _carried(temp, carry, stop, deadline):
 
 
 def _laid(handle, carry):
-    """clip_carry's Carried of the temp open in `handle` and `carry`; a sentence when the temp is not laid out as ffmpeg
-    lays one."""
-    layout = containers.read(handle)
-    if isinstance(layout, containers.Unreadable) and layout.error is not None:
-        raise layout.error
-    if not isinstance(layout, containers.Video) or layout.moov is None:
+    """clip_carry's Carried of the temp open in `handle` (read by clip_carry.held, as the original was) and `carry`; a
+    sentence when the temp is not laid out as ffmpeg lays one."""
+    layout, moov = clip_carry.held(handle)
+    if moov is None:
         return "its copy holds no moov"
-    handle.seek(layout.moov.offset)
     try:
-        return clip_carry.carried(carry[0], carry[1], layout, handle.read(layout.moov.size))
+        return clip_carry.carried(carry[0], carry[1], layout, moov)
     except ValueError as problem:
         return str(problem)
 
@@ -554,9 +551,10 @@ def verified(tools, path, source, temp, stop=None, camera=None):
     whole: its picture H.264 and its sound AAC (or none, when the original has none), its length within DURATION_SLACK of
     the original's as its packets give it (length_of), and a picture of it decodes. Else why not, a sentence; the temp is
     the caller's to remove. `stop`, an Event: its ffprobe and its picture are ended by it (video_frames), and it is asked
-    before the read of the length, which only its own deadline bounds. `camera`: the original's camera record
-    (field_values.camera_held), which the temp's (field_values.camera_given) must equal field for field; None for a
-    copy that carries none."""
+    before the read of the length, which only its own deadline bounds. `camera`: (the original's camera record,
+    field_values.camera_held, and the operation's Fields, which reads the temp's, field_values.camera_given): the temp's
+    must equal it field for field; None for a copy that carries none. Raises field_values.NotAnswered when the temp's
+    share does not answer the read of its camera: the caller's away, as every other of its operation."""
     made = video_frames.streams(tools, temp, VERIFY_SECONDS, stop=stop)
     if made.problem:
         return "its converted copy could not be read back (%s)" % made.problem
@@ -564,11 +562,14 @@ def verified(tools, path, source, temp, stop=None, camera=None):
         return "its converted copy holds %s and %s, not %s and %s" % (made.video, made.audio, MADE_VIDEO,
                                                                        MADE_AUDIO if source.audio else "no sound")
     if camera is not None:
+        record, reader = camera
         try:
-            given = field_values.camera_given(temp)
+            given = field_values.camera_given(reader, temp)
+        except field_values.NotAnswered:
+            raise
         except field_values.Unreadable as problem:
             return "its converted copy's camera details could not be read back (%s)" % problem
-        differ = [field for field in camera if given.get(field, []) != camera[field]]
+        differ = [field for field in record if given.get(field, []) != record[field]]
         if differ:
             return NOT_ITS_CAMERA % ", ".join(differ)
     if stop is not None and stop.is_set():

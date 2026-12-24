@@ -6,9 +6,11 @@ does not keep (docs/plans/conversion-keeps-camera-metadata.md, CK1; finding #570
     carried.moov       # the copy's new moov, written at carried.start
     carried.media      # (start, end): the copy's bytes after its ftyp, moved carried.shift bytes on
 
-Pure: it opens no file. `original` and `copy` are the containers.Video of the original and of ffmpeg's copy as ffmpeg
+It opens no file. `original` and `copy` are the containers.Video of the original and of ffmpeg's copy as ffmpeg
 left it (ftyp, its media, the moov last: tagpup.files.clip_convert writes no +faststart when it carries), each with the
-bytes of its moov. clip_convert writes the new moov at the front and moves the media after it.
+bytes of its moov, each read by `held` from a handle its caller opened and bounds on a share (the original's in
+tagpup.files.in_place.packet_held, the temp's in clip_convert). clip_convert writes the new moov at the front and moves
+the media after it.
 
 What is carried, no byte of it changed (the plan's table):
   moov/meta of an `mdta` handler (Apple's and Android's keys: 1,627 of the 3,334 live clips) and every moov `uuid` but
@@ -42,6 +44,25 @@ _TABLES = frozenset({"stco", "co64"})
 _STCO_MOST = 0xFFFFFFFF
 #: The udta children left out but its item list's meta: the copy has its own title, its tags are carried as tags.
 _UDTA_LEFT = containers.FREE_TYPES | {containers.TITLE_ITEM, containers.XTRA}
+
+
+def held(handle):
+    """(the layout of the clip open in `handle`, containers.Video, or None when it is no MOV/MP4/M4V the walk reads; its
+    moov's bytes, None when it holds none), what `carried` takes of the original and of the copy: the boxes' headers and
+    the moov read, no byte of its media. Raises the OSError of a read that failed on the way (a share gone part-way
+    through the walk, #2540: "could not be read", never "no clip") or of a moov read short."""
+    layout = containers.read(handle)
+    if isinstance(layout, containers.Unreadable) and layout.error is not None:
+        raise layout.error
+    if not isinstance(layout, containers.Video):
+        return None, None
+    if layout.moov is None:
+        return layout, None
+    handle.seek(layout.moov.offset)
+    moov = handle.read(layout.moov.size)
+    if len(moov) != layout.moov.size:
+        raise OSError("its moov could not be read whole")
+    return layout, moov
 
 
 @dataclass(frozen=True)

@@ -1607,7 +1607,7 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         return reshaped(path, ["udta", keys, "mvhd", "vide", "soun"], udta + boxes.box("free", bytes(185)))
 
     def camera_of(self, path):
-        return field_values.camera_held(self.held(path, *field_values.CAMERA_READ))
+        return field_values.camera_held(self.held(path, *clip_fields.CAMERA_READ))
 
     def made_smaller(self, source, expected):
         """`source` tagged and made smaller: its copy holds the camera fields `expected` (and every other the original
@@ -1701,6 +1701,30 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
             result = self.convert(source, reason=convert.SMALLER)
         self.assertEqual(0, result.changed)
         self.assertIn(clip_convert.NOT_ITS_CAMERA % "Composite:GPSLatitude, Composite:GPSLongitude", result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual([], self.leftovers())
+
+    def test_a_conversion_reads_its_copys_camera_with_its_own_fields(self):
+        """One Fields an operation: the copy's camera is read back, in its check, by the Fields the conversion was given."""
+        source, real = self.ipad("cove.mov"), clip_convert.verified
+
+        def checked(*args, **kwargs):
+            with mock.patch.object(field_values, "opened", side_effect=AssertionError("a second Fields opened")):
+                return real(*args, **kwargs)
+        with mock.patch.object(clip_convert, "verified", checked):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(1, result.changed, result.message())
+
+    def test_a_share_that_stops_answering_while_the_copys_camera_is_read_back_is_away(self):
+        """A share asleep during the check is AWAY, as every other away of a conversion, not "unreadable camera
+        details"; the original as it was, no temp left."""
+        source = self.ipad("cove.mov")
+        before = self.read_bytes(source)
+        with mock.patch.object(field_values, "camera_given",
+                               side_effect=field_values.NotAnswered("its folder did not answer the read in 5 s")):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(0, result.changed)
+        self.assertIn(convert.AWAY, result.message())
         self.assertEqual(before, self.read_bytes(source), "the original as it was")
         self.assertEqual([], self.leftovers())
 

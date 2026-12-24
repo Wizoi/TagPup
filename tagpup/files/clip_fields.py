@@ -211,18 +211,26 @@ def _position(held, at):
     return None if found is None else "%.15g" % (float(found.group(at + 1)) + 0.0)
 
 
-_READERS = {
-    **{field: (lambda held, field=field: held.headers.get(field)) for field in fields.CLIP_HEADER_DATES},
-    "QuickTime:Title": lambda held: _tag(held, "Title"),
-    "QuickTime:CreationDate": _creation_date,
-    "QuickTime:LensModel": lambda held: _tag(held, "LensModel"),
+#: The camera's fields of a clip, each by the key ExifTool answers it under and its reader: its camera, lens, location
+#: and Apple date, which Convert and Make smaller carry in their boxes (tagpup.files.clip_carry) and check its copy holds
+#: (field_values.camera_held, camera_given; clip_convert.verified). CAMERA_READ is them: a camera field read here is
+#: one the copy is checked to hold.
+_CAMERA_READERS = {
     "QuickTime:Make": lambda held: _tag(held, "Make"),
     "QuickTime:Model": lambda held: _tag(held, "Model"),
     "QuickTime:AndroidMake": lambda held: _tag(held, "AndroidMake"),
     "QuickTime:AndroidModel": lambda held: _tag(held, "AndroidModel"),
-    **{key: (lambda held, key=key: held.exif.get(key)) for key in CAMERA_EXIF},
+    "QuickTime:LensModel": lambda held: _tag(held, "LensModel"),
+    "QuickTime:CreationDate": _creation_date,
     "Composite:GPSLatitude": lambda held: _position(held, 0),
     "Composite:GPSLongitude": lambda held: _position(held, 1),
+    **{key: (lambda held, key=key: held.exif.get(key)) for key in CAMERA_EXIF},
+}
+CAMERA_READ = tuple(_CAMERA_READERS)
+_READERS = {
+    **{field: (lambda held, field=field: held.headers.get(field)) for field in fields.CLIP_HEADER_DATES},
+    "QuickTime:Title": lambda held: _tag(held, "Title"),
+    **_CAMERA_READERS,
     fields.read_key(fields.CLIP_CATEGORY): lambda held: held.category,
 }
 

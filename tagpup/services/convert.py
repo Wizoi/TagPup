@@ -27,9 +27,10 @@ How one conversion goes, the original kept until its copy is in place and holds 
    Before the lock, beside the refusals above, its XMP packet is read (field_values.packet_held), to be carried whole into
    its copy (owner 2026-11-13: every XMP property is kept, those TagPup does not use too; #2938); a clip holding XMP no
    patch reads (two XMP boxes) is refused by its read (UNREADABLE, clip_fields.NO_PACKET), and an old format holds none
-   to carry. So are its layout and moov (field_values.moov_held), whose camera, lens and location boxes its copy carries
-   (clip_convert, clip_carry; #5708), and its camera fields (field_values.CAMERA_READ, in the read of its fields), which
-   its copy is checked to hold (clip_convert.verified). An old format has neither: its copy carries its title alone.
+   to carry. The same read of its boxes gives its layout and moov, whose camera, lens and location boxes its copy
+   carries (clip_convert, clip_carry; #5708); its camera fields (clip_fields.CAMERA_READ, in the read of its fields) are
+   what its copy is checked to hold (clip_convert.verified, read back by the conversion's own Fields; a share that stops
+   answering then is AWAY). An old format has neither: its copy carries its title alone.
    Its fingerprint (file_changes.fingerprint) is taken before any of it is read, and taken again under the lock: a clip
    another program wrote meanwhile (seconds: the library's read of its fields, the packet's, ffprobe's) is refused CHANGED, so what is
    planned, carried and deleted is the file that was read.
@@ -83,7 +84,7 @@ import threading
 from tagpup.core import dates, fields as core_fields, paths, vocabulary
 from tagpup.core.result import (CHANGED_ON_DISK, CHANGED_ON_DISK_SENTENCE, Conflict, NotFound, Refused, Result,
                                 Unavailable)
-from tagpup.files import (clip_convert, convertible, field_values, images, lock_owners, names, shares,
+from tagpup.files import (clip_convert, clip_fields, convertible, field_values, images, lock_owners, names, shares,
                           video_frames)
 from tagpup.services import batches, clip_makings, file_changes, tagging, thumbnails
 from tagpup.services import photos as photo_actions
@@ -236,7 +237,11 @@ def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
         if problem is None and ready.packet is not None:
             problem = _packet_carried(temp, ready.packet)
         if problem is None:
-            problem = clip_convert.verified(tools, source, ready.streams, temp, camera=ready.camera)
+            try:
+                problem = clip_convert.verified(tools, source, ready.streams, temp,
+                                                camera=None if ready.camera is None else (ready.camera, fields))
+            except field_values.NotAnswered:
+                problem = AWAY
         made = file_changes.fingerprint(temp) if problem is None else None
         if made is not None and reason == SMALLER and made["size"] >= ready.stamp[1]:
             result.details["size_after"] = made["size"]
@@ -362,7 +367,7 @@ def _ready(library, fields, tools, source, reason):
     # Whole, in the indexer's shape: its Date Taken is the row's (dates.date_taken of what the indexer records), but
     # for a date in its name, which is not carried: the copy has the clip's name and is dated by it again.
     try:
-        held, whole = fields.read_one(source, list(READ) + [core_fields.CLIP_CATEGORY] + list(field_values.CAMERA_READ),
+        held, whole = fields.read_one(source, list(READ) + [core_fields.CLIP_CATEGORY] + list(clip_fields.CAMERA_READ),
                                       whole=True)
     except field_values.NotAnswered:
         return AWAY
@@ -385,8 +390,7 @@ def _ready(library, fields, tools, source, reason):
             return lock_owners.explain(e, source, HELD_OPEN)
         return UNREADABLE % (e.strerror or e)
     try:
-        packet = field_values.packet_held(source)
-        boxes = field_values.moov_held(source)
+        packet, boxes = field_values.packet_held(source)
     except field_values.NotAnswered:
         return AWAY
     except field_values.Unreadable as e:
