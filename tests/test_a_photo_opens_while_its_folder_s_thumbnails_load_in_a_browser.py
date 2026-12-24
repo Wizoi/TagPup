@@ -36,10 +36,6 @@ PHONE_SHOWN = """() => { const m = document.getElementById('photo-picture');
     return !!m && !m.classList.contains('hidden') && !!m.getAttribute('src') && m.complete && m.naturalWidth > 0; }"""
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class SixConnections:
     """The browser's six connections to the server, the share behind it answering no thumbnail until told."""
 

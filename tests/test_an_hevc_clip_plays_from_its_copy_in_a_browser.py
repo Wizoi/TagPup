@@ -57,7 +57,8 @@ PLAYING = """() => {
 
 
 class InstalledChrome:
-    """The machine's Playwright, started once for the file's tests."""
+    """The machine's Playwright, started once for the file's tests. It stops itself when the module ends, as
+    Browser does: a test file never stops it."""
     playwright = None
 
     @classmethod
@@ -65,6 +66,7 @@ class InstalledChrome:
         if cls.playwright is None:
             from playwright.sync_api import sync_playwright
             cls.playwright = sync_playwright().start()
+            unittest.addModuleCleanup(cls.stop)
         return cls.playwright
 
     @classmethod
@@ -72,10 +74,6 @@ class InstalledChrome:
         if cls.playwright is not None:
             cls.playwright.stop()
             cls.playwright = None
-
-
-def tearDownModule():
-    InstalledChrome.stop()
 
 
 @unittest.skipIf(TOOLS.problem, "ffmpeg is not installed on this machine")

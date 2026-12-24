@@ -31,10 +31,6 @@ HINT = "No suggestions yet. Start them from Actions > Start Photo Analysis:"
 CARD = "#thumbnails-grid [data-path]"
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class APhotoNeverAnalysedInABrowser(unittest.TestCase):
 
     def setUp(self):

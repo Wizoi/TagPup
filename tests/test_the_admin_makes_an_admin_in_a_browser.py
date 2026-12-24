@@ -27,10 +27,6 @@ from tagpup.web import security  # noqa: E402
 PASSWORD = "a long meadow walk"
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheAdminMakesAnAdminInABrowser(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)

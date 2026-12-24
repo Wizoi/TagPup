@@ -30,10 +30,6 @@ LOCAL = "http://localhost:8090"
 TCP = '#resources-body .rs-graph[data-figure="tcp"]'
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheResourcesTabInABrowser(unittest.TestCase):
 
     def setUp(self):

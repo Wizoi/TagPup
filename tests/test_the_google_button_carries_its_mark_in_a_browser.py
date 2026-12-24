@@ -15,10 +15,6 @@ from test_signing_in_with_google import HOST, NAME, REMOTE, GoogleDoor  # noqa: 
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheGoogleButtonInABrowser(GoogleDoor):
     def setUp(self):
         super().setUp()

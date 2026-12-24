@@ -80,10 +80,6 @@ RIGHTMOST = """() => {
 }"""
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class ThePhotoHeaderIsOneAlignedRowInABrowser(unittest.TestCase):
 
     def setUp(self):

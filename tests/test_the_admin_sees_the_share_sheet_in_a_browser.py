@@ -12,15 +12,11 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser, InABrowser  # noqa: E402
+from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, InABrowser  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 #: The public door's name the sheet's address is made of.
 PUBLIC_NAME = "tagpup.harbour-lane.example.org"
-
-
-def tearDownModule():
-    Browser.stop()
 
 
 class TheAdminSeesTheShareSheetInABrowser(InABrowser):

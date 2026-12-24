@@ -31,10 +31,6 @@ from tagpup.services.sources import icloud_link  # noqa: E402
 FETCHED_MS = 15000
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class AnIcloudAlbumsCardInABrowser(AnAlbumInAGathering):
     def setUp(self):
         super().setUp()

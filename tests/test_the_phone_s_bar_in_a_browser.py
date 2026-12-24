@@ -60,10 +60,6 @@ WHITE = COLOURS["dark"]["--on-scrim"]
 PAIR = "el => { const s = getComputedStyle(el); return [s.backgroundColor, s.color]; }"
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class ThePhonesBarInABrowser(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)

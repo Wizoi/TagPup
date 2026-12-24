@@ -36,10 +36,6 @@ from tagpup.services import accounts, https_json  # noqa: E402
 from tagpup.services.sources import icloud_link  # noqa: E402
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class TheAdminsAccountsInABrowser(TwoAdmins):
     def setUp(self):
         super().setUp()   # the owner's Google and OneDrive (Camera Roll) connected; the second admin signed in at the door

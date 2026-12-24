@@ -57,10 +57,6 @@ CARDS_LAID_OUT = """() => {
 }"""
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 def jpeg_of(img, quality=90):
     out = io.BytesIO()
     img.save(out, "JPEG", quality=quality)

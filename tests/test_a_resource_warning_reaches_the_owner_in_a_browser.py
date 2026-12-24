@@ -23,10 +23,6 @@ LOCAL = "http://localhost:8090"
 WARNING = '#needs-body .need[data-kind="resources"]'
 
 
-def tearDownModule():
-    Browser.stop()
-
-
 class AResourceWarningInABrowser(unittest.TestCase):
 
     def setUp(self):

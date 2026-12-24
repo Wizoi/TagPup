@@ -23,7 +23,9 @@ SETTLED_MS = 10000
 
 
 class Browser:
-    """One Chromium for the file's tests, or the reason there is none."""
+    """One Chromium for the file's tests, or the reason there is none. It stops itself: start() registers its stop as a
+    module cleanup, which unittest runs when the module whose test started it ends, so a test file never stops it (no
+    tearDownModule) and the next module launches afresh."""
     playwright = browser = None
 
     @classmethod
@@ -32,6 +34,7 @@ class Browser:
             from playwright.sync_api import sync_playwright
             cls.playwright = sync_playwright().start()
             cls.browser = cls.playwright.chromium.launch()
+            unittest.addModuleCleanup(cls.stop)
         return cls.browser
 
     @classmethod
@@ -40,10 +43,6 @@ class Browser:
             cls.browser.close()
             cls.playwright.stop()
             cls.browser = cls.playwright = None
-
-
-def tearDownModule():
-    Browser.stop()
 
 
 class InABrowser(PublicLinks):
@@ -144,6 +143,40 @@ class AStrangerSeesTheSharedPageInABrowser(InABrowser):
         page.locator("#share-ended").wait_for(timeout=SETTLED_MS)
         self.assertEqual({"share-album": False, "share-grid": False, "share-passcode": False, "share-ended": True},
                          self.visible(page, *CARDS))
+
+
+class ABrowserFileNeverStopsItsBrowser(unittest.TestCase):
+    """A file that starts the browser and says nothing about stopping it leaves no Chromium running when its module ends
+    (2026-12-24: one file without a tearDownModule left six behind on every run)."""
+
+    def test_the_browser_a_module_started_is_stopped_when_the_module_ends(self):
+        import types
+        from tagpup.core import processes, resources
+
+        started = []
+
+        class Probe(unittest.TestCase):
+            def test_starts_the_browser(self):
+                started.append(Browser.start())
+
+        module = types.ModuleType("a_browser_file_with_no_tearDownModule")   # no tearDownModule, as a new file's
+        Probe.__module__ = module.__name__
+        sys.modules[module.__name__] = module
+        self.addCleanup(sys.modules.pop, module.__name__, None)
+        self.addCleanup(Browser.stop)
+        Browser.stop()
+        try:
+            result = unittest.TextTestRunner(stream=open(os.devnull, "w"), verbosity=0).run(
+                unittest.defaultTestLoader.loadTestsFromTestCase(Probe))
+        except Exception as error:  # noqa: BLE001
+            self.skipTest("no Chromium for Playwright here: %s" % error)
+        if not started:
+            self.skipTest("no Chromium for Playwright here: %s" % [text for _case, text in result.errors + result.failures])
+        self.assertIsNone(Browser.browser, "the module ended and its browser still runs")
+        table = processes.process_table()
+        alive = [pid for pid in resources.tree_of(os.getpid(), table)[1:]
+                 if any(word in table[pid][1].lower() for word in ("chrom", "headless", "node"))]
+        self.assertEqual([], alive, "Chromium or its driver still runs under this process")
 
 
 if __name__ == "__main__":
