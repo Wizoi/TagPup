@@ -72,9 +72,10 @@ the whole-file rewrite (owner, 2026-11-05, Q2). It is opened once, alone, as a p
 2026-11-05, Q7), never waited for, the sentence naming who holds it when this PC can tell (lock_owners.explain, #2969). A crash after its record is saved, part-way or after the last byte is settled by its bytes like a photo's
 (held: OLD, TORN, NEW); a torn grown file is put back to its old bytes and size (put_back).
 
-**A clip's packet read** (`packet_held`): the packet a patch would read, read alone and bounded, for a conversion that
-carries it whole into its copy (field_values.packet_held and packet_given, the pair tagpup.services.convert calls; owner
-2026-11-13, #2938). Nothing is written.
+**A clip's packet read** (`packet_held`): the packet a patch would read and the clip's boxes (layout and moov,
+clip_carry.held), from one bounded walk, for a conversion that carries the packet whole into its copy and its camera,
+lens and location boxes beside it (field_values.packet_held and packet_given, the pair tagpup.services.convert calls;
+owner 2026-11-13, #2938; #5708). Nothing is written.
 """
 import base64
 import contextlib
@@ -84,7 +85,7 @@ import shutil
 import threading
 
 from tagpup.core.result import Refused
-from tagpup.files import clip_fields, clip_patch, containers, lock_owners, segment_edits, shares
+from tagpup.files import clip_carry, clip_fields, clip_patch, containers, lock_owners, segment_edits, shares
 
 logger = logging.getLogger(__name__)
 
@@ -562,17 +563,20 @@ def _patch_of(found, new_packet, title=None, category=None, dates=None):
 
 
 def packet_held(path):
-    """The XMP packet the clip at `path` holds, as a patch reads it (clip_fields.packet), for a conversion to carry whole into
-    its copy (field_values.packet_held, its one caller): its bytes; None when it holds no XMP box, or is no MOV/MP4/M4V the walk reads
-    (an old format, .wmv, .mpg or .avi, is containers.Unreadable: taken as holding no packet to carry, so its Convert
-    goes on as before; decided by the main session 2026-11-13, #2938); clip_fields.UNREAD when it holds XMP no patch
-    reads (two XMP boxes, or an item list's XMP_ item that is not one data atom). Read
-    with a plain open, bounded by SECONDS: the boxes' headers and the packet, no other byte; nothing written. Raises
-    Away when its share does not answer, or the OSError of the open or a read."""
+    """What a conversion carries of the clip at `path` into its copy (field_values.packet_held, its one caller), from one
+    walk of its boxes: (the XMP packet it holds, as a patch reads it (clip_fields.packet): its bytes, None when it holds
+    no XMP box, clip_fields.UNREAD when it holds XMP no patch reads (two XMP boxes, or an item list's XMP_ item that is
+    not one data atom); its boxes, (its layout and its moov's bytes, clip_carry.held), None when it holds no moov). A
+    file no MOV/MP4/M4V the walk reads (an old format, .wmv, .mpg or .avi, is containers.Unreadable) is (None, None):
+    taken as holding nothing to carry, so its Convert goes on as before (decided by the main session 2026-11-13, #2938).
+    Read with a plain open, bounded by SECONDS: the boxes' headers, the packet and the moov, no byte of its media; nothing
+    written. Raises Away when its share does not answer, or the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
-            layout = _video_of(handle)
-            return None if layout is None else clip_fields.packet(handle, layout)
+            layout, moov = clip_carry.held(handle)
+            if layout is None:
+                return None, None
+            return clip_fields.packet(handle, layout), None if moov is None else (layout, moov)
     return _read_bounded(path, read)
 
 
@@ -582,7 +586,7 @@ def layout_held(path):
     Raises Away when its share does not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
-            return _video_of(handle)
+            return containers.video_of(handle)
     return _read_bounded(path, read)
 
 
@@ -616,23 +620,13 @@ def header_held(path):
     return _read_bounded(path, read)
 
 
-def _video_of(handle):
-    """The layout of the clip open in `handle` (containers.Video), or None when it is no MOV/MP4/M4V. Raises the OSError
-    of a read that failed on the way (a share gone part-way through the walk), which is "could not be read", never "not
-    a patch's" (#2540)."""
-    layout = containers.read(handle)
-    if isinstance(layout, containers.Unreadable) and layout.error is not None:
-        raise layout.error
-    return layout if isinstance(layout, containers.Video) else None
-
-
 def _packet_of(handle, title=None, category=None):
     """(the clip's layout, the packet its one XMP box holds, None for none, the freed title boxes an undo giving `title`
     back reads: ((box, its bytes after its header), ...), clip_patch.freed_titles, the boxes a write of `category`
     reads: ((box, its bytes, header and all), ...), clip_patch.xtra_boxes) of the open file, or None when it is
     not a patch's: no MOV/MP4/M4V, or no XMP box a patch reads (clip_fields.packet). Raises the OSError of a read that
-    failed on the way (_video_of). Reads the boxes' headers, the packet and those boxes, no other byte."""
-    layout = _video_of(handle)
+    failed on the way (containers.video_of). Reads the boxes' headers, the packet and those boxes, no other byte."""
+    layout = containers.video_of(handle)
     if layout is None:
         return None
     packet = clip_fields.packet(handle, layout)

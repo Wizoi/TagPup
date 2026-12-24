@@ -3,8 +3,8 @@
 
     temp = clip_convert.temp_of(clip_convert.target_of(source))
     clip_convert.claimed(temp)                                          # True: the temp is this conversion's
-    made = clip_convert.convert(tools, source, temp, streams, stop=threading.Event())
-    problem = clip_convert.verified(tools, source, streams, temp)     # None: the temp is the clip, whole
+    made = clip_convert.convert(tools, source, temp, streams, stop=threading.Event(), carry=(layout, moov))
+    problem = clip_convert.verified(tools, source, streams, temp, camera=(record, fields))   # None: the temp is the clip, whole
 
 What it writes: the picture re-encoded to H.264 on the graphics card where it encodes (NVENC at constant quality 23,
 GPU_VIDEO; owner, 2026-12-23), else, or when the card failed on it, on the processor at CRF 23 (ffmpeg's default
@@ -16,14 +16,23 @@ ffmpeg is never given a date: a creation_time spelled without a `Z` is stored as
 and a .wmv's ASF creation time is when its file was made, not its Date Taken (DECISIONS 2026-11-09, item 6). The
 Date Taken the library reads is carried by the caller into the copy's XMP and its QuickTime headers in one journaled
 patch, as a clip's date is saved (tagpup.services.convert; DECISIONS 2026-11-13, A CLIP'S DATE TAKEN IS WRITTEN INTO
-ITS QUICKTIME HEADERS). And the index at the front (`+faststart`, so the player starts before the whole file has
-come over a share). The clip's XMP is not carried by ffmpeg: its caller puts the original's packet whole into the temp before it
+ITS QUICKTIME HEADERS). And the index at the front, so the player starts before the whole file has come over a share:
+ffmpeg's `+faststart` for a playable copy (tagpup.services.clip_makings, `carry` None); for the copy that replaces its
+original (Convert, Make smaller: `carry`, the original's layout and moov), the original's camera, lens and location
+boxes, which ffmpeg does not keep (#5708), carried into the moov tagpup.files.clip_carry lays, and that moov put at the
+front by this module (_carried): ffmpeg then writes no `+faststart`, no `loci` (`-metadata location=`: the carried
+(c)xyz is the location) and no chapters (`-map_chapters -1`: the carried chpl is). The clip's XMP is not carried by ffmpeg: its caller puts the original's packet whole into the temp before it
 is verified (tagpup.services.convert, #2938), and its tags, title and kept name are written over it into the MP4
 afterwards by the journaled write of a clip. No
 caption is carried: none of the 2,833 clips of photo_index holds one (its Description blank in every row, counted
 2026-11-12), and a clip's journaled write names none (fields.CLIP_WRITES). An MP4 made
 so takes that XMP by a patch in place: it holds no XMP box, its moov before mdat, so the packet is appended at its end in a uuid box (tagpup.files.clip_patch, case 4; measured on a
 generated clip of each old format, 2026-11-12).
+
+The temp's writers, in order: ffmpeg; the carry's rewrite (_carried: the moov written after the ftyp and the media moved
+after it, from its end backwards, CHUNK bytes a bounded call, `stop` and the deadline asked between chunks; cut short,
+the temp is removed as ffmpeg's is, and a crash leaves a temp no record names, which the settle removes); then the
+caller's field_values.packet_given (the XMP packet, appended after the media). It is flushed once, after the rewrite.
 
 Where: a temp file beside the original, on its volume (`<stem>.mp4.tagpup-convert`, temp_of), never over it: a rename
 puts it in place once verified, and nothing but the conversion that made it, or the settle of one cut short, removes it
@@ -75,7 +84,7 @@ import time
 from typing import Optional
 
 from tagpup.core import processes
-from tagpup.files import lock_owners, shares, video_frames
+from tagpup.files import clip_carry, field_values, lock_owners, shares, video_frames
 from tagpup.core.processes import unnamed
 
 logger = logging.getLogger(__name__)
@@ -147,6 +156,11 @@ TOO_LONG = "the conversion passed its deadline and was stopped; the original is 
 FAILED = "ffmpeg could not convert it (%s); the original is as it was"
 NOT_STARTED = "ffmpeg could not be started (%s); the original is as it was"
 NOT_FLUSHED = "its converted copy could not be written to its disk (%s); the original is as it was"
+NOT_CARRIED = "its camera details could not be put into its converted copy (%s); the original is as it was"
+NOT_ITS_CAMERA = "its converted copy does not hold the camera details the original holds (%s)"
+#: The bytes the carry's rewrite moves in one bounded call, and the seconds one such call may take on a share.
+CHUNK = 8 * 1024 * 1024
+CHUNK_SECONDS = 60
 #: Added to a problem (this module's, or convert's) when the copy could not be removed: a sentence of its own, after one
 #: that claims no removal of the copy (#2884).
 TEMP_LEFT = ". Its unfinished copy could not be removed just now (%s); it is removed when the change is settled."
@@ -227,21 +241,25 @@ def gpu_encodes(tools):
         return _GPU[tools.ffmpeg]
 
 
-def arguments(tools, source, temp, audio, gpu=False):
+def arguments(tools, source, temp, audio, gpu=False, carry=False):
     """ffmpeg's arguments to convert `source` into `temp` (claimed: written over), whose sound is of codec `audio` (None:
-    none): on the graphics card when `gpu` (GPU_INPUT, GPU_VIDEO), else on the processor (VIDEO)."""
+    none): on the graphics card when `gpu` (GPU_INPUT, GPU_VIDEO), else on the processor (VIDEO). `carry`: the original's
+    boxes are carried (the module): no +faststart, no location and no chapters of ffmpeg's."""
     sound = ("-c:a", "copy") if audio in COPIED_AUDIO else AUDIO
     return ([tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "error", "-y"]
             + list(GPU_INPUT if gpu else ()) + ["-i", source,
              "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"] + list(GPU_VIDEO if gpu else VIDEO) + list(sound)
             + list(METADATA)
-            + ["-movflags", "+faststart", "-progress", "pipe:1", "-f", "mp4", temp])
+            + (["-metadata", "location=", "-map_chapters", "-1"] if carry else ["-movflags", "+faststart"])
+            + ["-progress", "pipe:1", "-f", "mp4", temp])
 
 
-def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL):
+def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL, carry=None):
     """Convert the clip at `source` into `temp` (see the module). `streams` is video_frames.streams of the source, read
     by the caller (its sound decides copy or re-encode; its duration tells when ffmpeg is at the end). `stop` an Event asked between progress lines; `deadline` a
-    time.monotonic() after which it is stopped. `temp` is claimed by the caller (claimed). Returns None when ffmpeg finished
+    time.monotonic() after which it is stopped. `temp` is claimed by the caller (claimed). `carry`: (the original's
+    containers.Video, its moov's bytes) whose camera boxes the copy carries (the module, _carried); None for a playable
+    copy, which carries none. Returns None when ffmpeg finished
     and the temp is on its disk (_flushed) to verify, else the problem,
     the temp removed (or TEMP_LEFT said)."""
     waited = time.monotonic()
@@ -251,27 +269,34 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL)
     try:
         if deadline is not None:
             deadline += time.monotonic() - waited
-        return _converted(tools, source, temp, streams, stop, deadline, stall)
+        problem = _converted(tools, source, temp, streams, stop, deadline, stall, carry is not None)
+        if problem is None and carry is not None:
+            problem = _carried(temp, carry, stop, deadline)
+        if problem is None:
+            problem = _flushed(temp)
+            if problem:
+                problem += removed(temp) or ""
+        return problem
     finally:
         _turns.release()
 
 
-def _converted(tools, source, temp, streams, stop, deadline, stall):
+def _converted(tools, source, temp, streams, stop, deadline, stall, carry):
     """convert, once its turn came: on the graphics card where it encodes (gpu_encodes), and once more on the processor
     when ffmpeg failed there (FAILED: a picture the card's encoder refuses, its sessions all taken), the temp claimed again
     first (claimed: the failure removed it; one another conversion took meanwhile is not written over)."""
     if not gpu_encodes(tools):
-        return _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=False)
-    problem = _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=True)
+        return _encoded(tools, source, temp, streams, stop, deadline, stall, False, carry)
+    problem = _encoded(tools, source, temp, streams, stop, deadline, stall, True, carry)
     if problem is None or not the_files(problem) or claimed(temp) is not True:
         return problem
     logger.info("A clip the graphics card could not convert is converted on the processor")
-    return _encoded(tools, source, temp, streams, stop, deadline, stall, gpu=False)
+    return _encoded(tools, source, temp, streams, stop, deadline, stall, False, carry)
 
 
-def _encoded(tools, source, temp, streams, stop, deadline, stall, gpu):
-    """One ffmpeg of convert, on the card when `gpu`."""
-    args = arguments(tools, source, temp, streams.audio, gpu)
+def _encoded(tools, source, temp, streams, stop, deadline, stall, gpu, carry):
+    """One ffmpeg of convert, on the card when `gpu`, its arguments carrying when `carry`."""
+    args = arguments(tools, source, temp, streams.audio, gpu, carry)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as problem:
@@ -343,11 +368,75 @@ def _watched(child, readers, lines, said, source, temp, streams, stop, deadline,
         logger.info("ffmpeg could not convert a clip: %s", unnamed(last_said[-1], [source, temp]) if last_said else
                     "it said nothing")
         problem = FAILED % ("exit code %s" % child.returncode)
-    if problem is None:
-        problem = _flushed(temp)
     if problem:
         return problem + (removed(temp) or "")
     return None
+
+
+def _carried(temp, carry, stop, deadline):
+    """None once the temp at `temp`, as ffmpeg left it (ftyp, its media, its moov last), holds the moov clip_carry lays of
+    it and `carry` (the original's layout and moov bytes) after its ftyp, its media moved after that moov; else the
+    problem, the temp removed (or TEMP_LEFT said). The media moves from its end backwards, CHUNK bytes a call bounded by
+    CHUNK_SECONDS (shares.bounded), `stop` and the deadline asked between chunks: no byte is written over before it is
+    read, since every chunk moves on, past where it was."""
+    folder = os.path.dirname(temp)
+
+    def call(work, seconds=CHUNK_SECONDS):
+        state, answer = shares.bounded(folder, work, seconds, waited_behind=False)
+        if state == "ok":
+            return None, answer
+        return NOT_CARRIED % ("the share did not answer" if state == "away" else (answer.strerror or answer)), None
+
+    why, handle = call(lambda: open(temp, "r+b"))
+    if why:
+        return why + (removed(temp) or "")
+    try:
+        why, laid = call(lambda: _laid(handle, carry))
+        if not why and isinstance(laid, str):
+            why = NOT_CARRIED % laid
+        at = laid.media[1] if not why else None
+        while not why and at > laid.media[0]:
+            if stop is not None and stop.is_set():
+                why = STOPPED
+            elif deadline is not None and time.monotonic() > deadline:
+                why = TOO_LONG
+            else:
+                count = min(CHUNK, at - laid.media[0])
+                at -= count
+                why = call(lambda at=at, count=count: _moved_on(handle, at, count, laid.shift))[0]
+        if not why:
+            why = call(lambda: _moved_on(handle, None, laid.moov, laid.start))[0]
+    finally:
+        closed = call(handle.close)[0]
+    why = why or closed
+    return why + (removed(temp) or "") if why else None
+
+
+def _laid(handle, carry):
+    """clip_carry's Carried of the temp open in `handle` (read by clip_carry.held, as the original was) and `carry`; a
+    sentence when the temp is not laid out as ffmpeg lays one."""
+    layout, moov = clip_carry.held(handle)
+    if moov is None:
+        return "its copy holds no moov"
+    try:
+        return clip_carry.carried(carry[0], carry[1], layout, moov)
+    except ValueError as problem:
+        return str(problem)
+
+
+def _moved_on(handle, at, count, shift):
+    """The `count` bytes of the file open in `handle` at `at` written `shift` bytes on; with `at` None, `count` (bytes)
+    written at `shift`."""
+    if at is None:
+        handle.seek(shift)
+        handle.write(count)
+        return
+    handle.seek(at)
+    data = handle.read(count)
+    if len(data) != count:
+        raise OSError("its copy ended before its media did")
+    handle.seek(at + shift)
+    handle.write(data)
 
 
 def _flushed(temp):
@@ -457,18 +546,32 @@ def length_of(tools, path):
     return max(ends) - start if ends else None
 
 
-def verified(tools, path, source, temp, stop=None):
+def verified(tools, path, source, temp, stop=None, camera=None):
     """None when the file at `temp` is the clip at `path` whose streams are `source` (video_frames.Streams of it), made
     whole: its picture H.264 and its sound AAC (or none, when the original has none), its length within DURATION_SLACK of
     the original's as its packets give it (length_of), and a picture of it decodes. Else why not, a sentence; the temp is
     the caller's to remove. `stop`, an Event: its ffprobe and its picture are ended by it (video_frames), and it is asked
-    before the read of the length, which only its own deadline bounds."""
+    before the read of the length, which only its own deadline bounds. `camera`: (the original's camera record,
+    field_values.camera_held, and the operation's Fields, which reads the temp's, field_values.camera_given): the temp's
+    must equal it field for field; None for a copy that carries none. Raises field_values.NotAnswered when the temp's
+    share does not answer the read of its camera: the caller's away, as every other of its operation."""
     made = video_frames.streams(tools, temp, VERIFY_SECONDS, stop=stop)
     if made.problem:
         return "its converted copy could not be read back (%s)" % made.problem
     if made.video != MADE_VIDEO or made.audio != (MADE_AUDIO if source.audio else None):
         return "its converted copy holds %s and %s, not %s and %s" % (made.video, made.audio, MADE_VIDEO,
                                                                        MADE_AUDIO if source.audio else "no sound")
+    if camera is not None:
+        record, reader = camera
+        try:
+            given = field_values.camera_given(reader, temp)
+        except field_values.NotAnswered:
+            raise
+        except field_values.Unreadable as problem:
+            return "its converted copy's camera details could not be read back (%s)" % problem
+        differ = [field for field in record if given.get(field, []) != record[field]]
+        if differ:
+            return NOT_ITS_CAMERA % ", ".join(differ)
     if stop is not None and stop.is_set():
         return STOPPED
     length = length_of(tools, path)

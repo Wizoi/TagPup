@@ -671,18 +671,20 @@ def _clip_written(photo_path, values, saving, minting=False, seen=None):
 
 
 def packet_held(path):
-    """The XMP packet the clip at `path` holds, for a conversion to carry whole into its copy (packet_given, its pair;
-    tagpup.services.convert), read as a patch reads it (in_place.packet_held): its bytes; None when it holds none, or is
-    an old format the box walk does not read. Nothing written. Raises Unreadable(clip_fields.NO_PACKET) for XMP no patch
-    reads (two XMP boxes), as the clip's read does; NotAnswered when its share does not answer, the OSError of the open or
-    a read."""
+    """What the clip at `path` holds that a conversion carries into its copy (tagpup.services.convert), from one read of
+    its boxes (in_place.packet_held): (its XMP packet, put whole into the copy by packet_given, its pair: its bytes, None
+    when it holds none; its boxes, (its layout, containers.Video, and its moov's bytes), whose camera, lens and location
+    boxes the copy carries (clip_convert.convert's `carry`, tagpup.files.clip_carry), None when it holds no moov). An old
+    format the box walk does not read is (None, None). Nothing written. Raises Unreadable(clip_fields.NO_PACKET) for XMP
+    no patch reads (two XMP boxes), as the clip's read does; NotAnswered when its share does not answer, the OSError of
+    the open or a read (a moov read short)."""
     try:
-        found = in_place.packet_held(path)
+        packet, boxes = in_place.packet_held(path)
     except in_place.Away:
-        raise NotAnswered("its folder did not answer the read of its XMP in %d s" % in_place.SECONDS) from None
-    if found is clip_fields.UNREAD:
+        raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
+    if packet is clip_fields.UNREAD:
         raise Unreadable(clip_fields.NO_PACKET)
-    return found
+    return packet, boxes
 
 
 def clip_whole(path):
@@ -694,6 +696,27 @@ def clip_whole(path):
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
     return layout is not None and clip_patch.understood(layout)
+
+
+def camera_held(held):
+    """The camera record of a clip from a read of its fields asked clip_fields.CAMERA_READ (Fields.read_one's answer):
+    {field: its texts} of each field, [] for one it does not hold. Read of the original with Convert's read
+    (tagpup.services.convert), never planned or written by a journal: a field the original holds and no reader reads is
+    carried with its box, unchecked. Its pair, camera_given, is the copy's."""
+    return {field: fields.field_values(held.get(field)) for field in clip_fields.CAMERA_READ}
+
+
+def camera_given(reader, scratch):
+    """The camera record (camera_held's) of `scratch`, a conversion's copy not yet recorded, read by `reader`, the
+    operation's Fields, as the index will read it (Fields.whole, told a clip: its temp's name is no clip's). Raises
+    Unreadable with why it was not read; NotAnswered, its subclass, when its share did not answer."""
+    record, = reader.whole([scratch], kinds={scratch: "video"})
+    if record.get("unread"):
+        raise NotAnswered(record.get("read_error") or record["unread"])
+    if record.get("read_error"):
+        raise Unreadable(record["read_error"])
+    raw = record["raw_metadata"]
+    return {field: fields.field_values(raw.get(fields.read_key(field))) for field in clip_fields.CAMERA_READ}
 
 
 def packet_given(scratch, packet):

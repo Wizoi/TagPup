@@ -27,9 +27,11 @@ fails the test (AnOldClipInTheLibrary). Skipped, saying so, without ffmpeg or
 ExifTool. Fictional names only.
 """
 import contextlib
+import io
 import json
 import os
 import re
+import struct
 import sys
 import threading
 import unittest
@@ -41,6 +43,7 @@ import corpus  # noqa: E402
 import page_fixtures  # noqa: E402
 import photo_rows  # noqa: E402
 import test_a_clip_patched_in_place as patched  # noqa: E402
+import test_a_clips_fields_read_from_its_boxes as boxes  # noqa: E402
 import test_xmp_packet_edits_what_it_owns as shapes  # noqa: E402
 from test_a_clip_tagged_through_the_journal import TOOLS, ALibraryHoldingAClip  # noqa: E402
 from test_a_clips_fields_read_from_its_boxes import exiftool_read  # noqa: E402
@@ -49,7 +52,7 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import fields, paths, processes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.files import (clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
+from tagpup.files import (clip_carry, clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
                           shares, thumbs, video_frames)
 from tests import oracle  # noqa: E402
 from tagpup.services import batches, clip_makings, convert, file_changes, sync, tagging  # noqa: E402
@@ -1469,6 +1472,345 @@ class AClipNoLibraryHolds(AnOldClipInTheLibrary):
         gone = self.post("clip/convert", {"path": source, "mode": "shrink", "stamp": {"mtime": stamp[0], "size": stamp[1]}})
         self.assertEqual([409, 404], [deleting.status_code, gone.status_code])
         self.assertEqual([], self.converted_files())
+
+
+#: The camera boxes of the owner's clips, captured read-only 2026-12-23 from copies of four photo_index clips (each
+#: moov's children and udta's in order, with sizes; the keys' names; no value, no picture): a Pixel 8a's .mp4 (moov
+#: last: mvhd, udta[(c)xyz 29, meta mdir 109, free 257], meta mdta[hdlr, keys capture.fps/model/manufacturer, ilst], a
+#: video, a sound and a metadata track), an iPad's .mov (moov last: mvhd, its sound track, its video track holding a meta
+#: of Apple keys, udta[(c)mak, (c)swr, (c)day, (c)mod, meta mdir, free 133], meta mdta[make, creationdate, software,
+#: model]) and a Canon EOS's .mov (moov FIRST: udta[CNCV 38, CNDM 12, CNTH 65,552, meta mdir, free 193], meta mdta[make,
+#: model, rating.user, free 1,784 inside it], mvhd, three tracks, free 28,254). The values are fictional; a metadata or
+#: timecode track ffmpeg does not convert is left out.
+HERE, THERE = boxes.HERE, boxes.THERE
+FICTIONAL_LENS = "Wrenfield back camera 4.2mm f/1.8"
+
+
+def _udta_text(kind, text):
+    """A udta text item ((c)mak, (c)xyz): its length, a language of 0 (the default), the text."""
+    raw = text.encode("utf-8")
+    return boxes.box(kind, struct.pack(">HH", len(raw), 0) + raw)
+
+
+def _keys(*pairs, plain=False, room=0):
+    """moov/meta of an mdta handler: `pairs` its keys and values, each in Apple's eng-US, or the default language when
+    `plain`; `room`, a free box of that size inside it, as Canon's holds."""
+    keys = boxes.full("keys", struct.pack(">I", len(pairs)) + b"".join(boxes.box("mdta", name.encode("ascii"))
+                                                                     for name, _ in pairs))
+    items = b"".join(boxes.box(struct.pack(">I", at + 1), boxes.data(value) if plain else
+                               boxes.data(value, boxes.US, boxes.ENG)) for at, (_, value) in enumerate(pairs))
+    return boxes.box("meta", boxes.hdlr(b"mdta") + keys + boxes.box("ilst", items)
+                     + (boxes.box("free", bytes(room - 8)) if room else b""))
+
+
+def _cnth(size):
+    """Canon's CNTH of `size` bytes: its CNDA's thumbnail JPEG (its EXIF the fictional camera's), zeros after it."""
+    cnda = boxes.box("CNDA", boxes.thumbnail())
+    return boxes.box("CNTH", cnda + bytes(size - 8 - len(cnda)))
+
+
+def _chunks_moved(track, by):
+    """A track of ffmpeg's (bytes) whose one stco's chunk offsets are moved `by` bytes: its media moved after a moov
+    grown in front of it."""
+    at = track.index(b"stco") + 8
+    count = struct.unpack(">I", track[at:at + 4])[0]
+    entries = struct.unpack(">%dI" % count, track[at + 4:at + 4 + 4 * count])
+    return track[:at + 4] + struct.pack(">%dI" % count, *(entry + by for entry in entries)) + track[at + 4 + 4 * count:]
+
+
+def reshaped(path, order, udta):
+    """The clip at `path` (ffmpeg's: its moov last, or first) with its moov's children laid in `order` -- "vide" and
+    "soun" its tracks, another type ffmpeg's child of it, bytes put in -- and its udta holding ffmpeg's children then
+    `udta` (bytes). A moov first ends with a free box, as a Canon's does, and its tracks' chunk offsets move by what it
+    grew."""
+    with open(path, "rb") as handle:
+        whole = handle.read()
+        layout = containers.read(handle)
+    moov = layout.moov
+    kids = {}
+    for child in moov.children:
+        kids.setdefault(child.type, []).append(whole[child.offset:child.end])
+    tracks = {b"soun" in raw[:400] and "soun" or "vide": raw for raw in kids["trak"]}
+    first = moov.offset < layout.of_type("mdat")[0].offset
+
+    def laid(by):
+        content = b""
+        for part in order:
+            if part in ("vide", "soun"):
+                content += _chunks_moved(tracks[part], by)
+            elif part == "udta":
+                content += boxes.box("udta", kids["udta"][0][8:] + udta)
+            elif isinstance(part, str):
+                content += kids[part][0]
+            else:
+                content += part
+        return boxes.box("moov", content + (boxes.box("free", bytes(28246)) if first else b""))
+    new = laid(0)
+    if first:
+        new = laid(len(new) - moov.size)
+    whole = whole[:moov.offset] + new + whole[moov.end:]
+    with open(path, "wb") as handle:
+        handle.write(whole)
+    return path
+
+
+class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
+    """Convert and Make smaller carry the original's camera, lens and location boxes into the copy that replaces it
+    (docs/plans/conversion-keeps-camera-metadata.md, CK1; #5708): every camera field read back from the copy by TagPup
+    and by ExifTool, the row's camera kept; its moov first, it plays; its tags and title still carried."""
+
+    def made(self, name, video, crf, first=False):
+        """A clip `name` that plays, of picture `video` (libx264 or libx265, `crf` 0: lossless, larger than its MP4), its
+        moov last, or `first`."""
+        path = os.path.join(self.folder, name)
+        codec = ["-c:v", video] + (["-x265-params", "log-level=error:lossless=1", "-tag:v", "hvc1"] if video == "libx265"
+                                   else ["-preset", "ultrafast", "-crf", str(crf)])
+        corpus.clip(path, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-f", "lavfi",
+                           "-i", "sine=frequency=440:sample_rate=22050", "-t", "1"] + codec
+                    + ["-pix_fmt", "yuv420p", "-c:a", "aac", "-metadata", "title=" + TITLE]
+                    + (["-movflags", "+faststart"] if first else []) + ["-f", "mov" if name.endswith(".mov") else "mp4"], TOOLS.ffmpeg)
+        return path
+
+    def pixel(self, name, keys_location=None):
+        """The Pixel's shape: (c)xyz HERE in udta, its Android keys after udta; `keys_location`, a location in its keys
+        too, in the default language (the last copy answers, clip_fields)."""
+        pairs = [("com.android.capture.fps", "30.0"), ("com.android.model", "Wrenfield W8"),
+                 ("com.android.manufacturer", "Wrenfield")]
+        pairs += [("com.apple.quicktime.location.ISO6709", keys_location)] if keys_location else []
+        return reshaped(self.made(name, "libx265", 0), ["mvhd", "udta", _keys(*pairs, plain=True), "vide", "soun"],
+                        _udta_text("\xa9xyz", HERE) + boxes.box("free", bytes(249)))
+
+    def ipad(self, name):
+        """The iPad's shape: its sound track first, the video track's meta (a lens), udta's (c)mak/(c)swr/(c)day/(c)mod
+        then its Apple keys after udta."""
+        lens = _keys(("com.apple.quicktime.camera.identifier", "Back"),
+                     ("com.apple.quicktime.camera.lens_model", FICTIONAL_LENS))
+        path = self.made(name, "libx264", 0)
+        with open(path, "rb") as handle:
+            layout = containers.read(handle)
+            whole = handle.seek(0) or handle.read()
+        video = next(child for child in layout.moov.children if child.type == "trak")
+        track = boxes.box("trak", whole[video.payload:video.end] + lens)
+        udta = b"".join(_udta_text(kind, text) for kind, text in (("\xa9mak", "Wrenfield"), ("\xa9swr", "17.2"),
+                        ("\xa9day", "2019-05-04T10:00:00-0700"), ("\xa9mod", "Wrenfield Tab 9")))
+        keys = _keys(("com.apple.quicktime.make", "Wrenfield"), ("com.apple.quicktime.creationdate", "2019-05-04T10:00:00-0700"),
+                     ("com.apple.quicktime.software", "17.2"), ("com.apple.quicktime.model", "Wrenfield Tab 9"))
+        return reshaped(path, ["mvhd", "soun", track, "udta", keys], udta + boxes.box("free", bytes(125)))
+
+    def canon(self, name, cnth=65552):
+        """The Canon's shape: moov first, udta[CNCV, CNDM, CNTH of `cnth` bytes] first in moov, its keys holding a free
+        box, then mvhd and the tracks, a free box at its end."""
+        keys = _keys(("com.apple.quicktime.make", "Kestrel Optics"), ("com.apple.quicktime.model", "Kestrel K-20 Mark II"),
+                     ("com.apple.quicktime.rating.user", "0"), room=1784)
+        udta = boxes.box("CNCV", b"KestrelMovie0001".ljust(30, b"\0")) + boxes.box("CNDM", bytes(4)) + _cnth(cnth)
+        path = self.made(name, "libx264", 0, first=True)
+        return reshaped(path, ["udta", keys, "mvhd", "vide", "soun"], udta + boxes.box("free", bytes(185)))
+
+    def camera_of(self, path):
+        return field_values.camera_held(self.held(path, *clip_fields.CAMERA_READ))
+
+    def made_smaller(self, source, expected):
+        """`source` tagged and made smaller: its copy holds the camera fields `expected` (and every other the original
+        held) as TagPup and ExifTool read them, its moov first, its tag and title; its row keeps its camera. The copy."""
+        photo_id = self.index(source)[0]
+        saved = file_changes.write_fields(self.vl.library, "save", field_values.opened(), [source], list(tagging.KEYWORD_READ),
+                                          tagging.keywords_planner(self.vl.library, lambda _p, _h: (["Trips/Coast"], ())))
+        self.assertEqual(1, saved.changed, saved.message())
+        before = self.camera_of(source)
+        self.assertEqual(expected, {field: values for field, values in before.items() if values}, "the fixture's camera")
+        (camera,), = self.vl.rows("SELECT camera FROM photos WHERE id = ?", photo_id)
+        self.assertTrue(camera, "the row names its camera")
+        result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(1, result.changed, result.message())
+        target = self.assert_converted(source, photo_id, TITLE)
+        self.assertEqual(before, self.camera_of(target), "TagPup reads the original's camera from its copy")
+        theirs = exiftool_read([target], list(expected))[paths.key(target)]
+        self.assertEqual({field: values for field, values in expected.items()},
+                         {field: fields.field_values(theirs.get(fields.read_key(field))) for field in expected},
+                         "ExifTool reads it too")
+        with open(target, "rb") as handle:
+            kinds = [box.type for box in containers.read(handle).boxes]
+        self.assertLess(kinds.index("moov"), kinds.index("mdat"), "its moov first: it plays over a share at once")
+        self.assertEqual([(camera,)], self.vl.rows("SELECT camera FROM photos WHERE id = ?", photo_id), "the row's camera")
+        self.assertIn("Trips/Coast", self.row_of(photo_id)[1], "its tag carried")
+        return target
+
+    def test_a_pixel_hevc_clip_made_smaller_keeps_its_android_keys_and_its_location(self):
+        lat, lon = "47.6062", "-122.3321"
+        self.made_smaller(self.pixel("trail.mp4"), {"QuickTime:AndroidMake": ["Wrenfield"],
+                                                    "QuickTime:AndroidModel": ["Wrenfield W8"],
+                                                    "Composite:GPSLatitude": [lat], "Composite:GPSLongitude": [lon]})
+
+    def test_a_phone_clip_holding_its_location_in_udta_and_in_keys_reads_back_the_one_its_original_answers(self):
+        target = self.made_smaller(self.pixel("ridge.mp4", keys_location=THERE), {
+            "QuickTime:AndroidMake": ["Wrenfield"], "QuickTime:AndroidModel": ["Wrenfield W8"],
+            "Composite:GPSLatitude": ["40.7128"], "Composite:GPSLongitude": ["-74.006"]})
+        self.assertTrue(target.endswith(".mp4"))
+
+    def test_an_ipad_mov_made_smaller_keeps_its_apple_keys_its_udta_camera_and_its_lens(self):
+        self.made_smaller(self.ipad("lagoon.mov"), {"QuickTime:Make": ["Wrenfield"], "QuickTime:Model": ["Wrenfield Tab 9"],
+                                                     "QuickTime:LensModel": [FICTIONAL_LENS],
+                                                     "QuickTime:CreationDate": ["2019:05:04 10:00:00-07:00"]})
+
+    def test_a_canon_mov_made_smaller_keeps_its_cnth_exif_even_one_of_a_megabyte(self):
+        expected = {"QuickTime:Make": ["Kestrel Optics"], "QuickTime:Model": ["Kestrel K-20 Mark II"],
+                    "EXIF:Make": ["Kestrel Optics"], "EXIF:Model": ["Kestrel K-20 Mark II"],
+                    "EXIF:LensMake": ["Kestrel Optics"], "EXIF:LensModel": ["KO 18-55mm f/3.5"], "EXIF:Rating": ["4"],
+                    "EXIF:DateTimeOriginal": ["2019:06:01 12:00:00"], "EXIF:CreateDate": ["2019:06:01 12:00:05"]}
+        for name, size in (("eos-quay.mov", 65552), ("eos-quay-large.mov", 1048531)):
+            with self.subTest(name):
+                self.made_smaller(self.canon(name, size), expected)
+
+    def test_stopped_mid_shift_leaves_no_temp_and_the_original_as_it_was(self):
+        source = self.ipad("cove.mov")
+        photo_id = self.index(source)[0]
+        before = self.read_bytes(source)
+        stop, real = threading.Event(), clip_convert._moved_on
+
+        def moving(handle, at, count, shift):
+            real(handle, at, count, shift)
+            stop.set()   # Cancel, or an update's drain, while the media moves
+        with mock.patch.object(clip_convert, "CHUNK", 4096), mock.patch.object(clip_convert, "_moved_on", moving):
+            result = self.convert(source, reason=convert.SMALLER, stop=stop)
+        self.assertEqual(0, result.changed)
+        self.assertIn(clip_convert.STOPPED, result.message())
+        self.assertEqual([], self.leftovers(), "no temp left")
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual(paths.key(source), paths.key(self.row_of(photo_id)[0]))
+
+    def test_a_share_that_stops_answering_mid_shift_is_said_and_leaves_the_original(self):
+        source = self.ipad("cove.mov")
+        before, real, calls = self.read_bytes(source), shares.bounded, []
+
+        def bounded(location, call, seconds, *args, **kwargs):
+            if seconds == clip_convert.CHUNK_SECONDS:
+                calls.append(1)
+                if len(calls) == 4:
+                    return "away", None
+            return real(location, call, seconds, *args, **kwargs)
+        with mock.patch.object(clip_convert, "CHUNK", 4096), mock.patch.object(shares, "bounded", bounded):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(0, result.changed)
+        self.assertIn(clip_convert.NOT_CARRIED % "the share did not answer", result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+
+    def test_a_copy_that_does_not_hold_the_originals_camera_is_refused_and_the_original_kept(self):
+        source = self.pixel("trail.mp4")
+        before = self.read_bytes(source)
+        with mock.patch.object(clip_carry, "_UDTA_LEFT", clip_carry._UDTA_LEFT | {"\xa9xyz"}):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(0, result.changed)
+        self.assertIn(clip_convert.NOT_ITS_CAMERA % "Composite:GPSLatitude, Composite:GPSLongitude", result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual([], self.leftovers())
+
+    def test_each_shape_converted_as_before_the_carry_is_refused_as_losing_its_camera(self):
+        """The check alone sees the loss (#5708): each shape converted with the carry off -- ffmpeg's arguments of before,
+        +faststart and no box carried -- is refused NOT_ITS_CAMERA naming what the copy lost, the original kept, no temp
+        left."""
+        real = clip_convert.convert
+
+        def uncarried(*args, carry=None, **kwargs):
+            return real(*args, **kwargs)
+        shapes = (("trail.mp4", self.pixel, ["QuickTime:AndroidMake", "QuickTime:AndroidModel", "Composite:GPSLatitude",
+                                             "Composite:GPSLongitude"]),
+                  ("lagoon.mov", self.ipad, ["QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel",
+                                             "QuickTime:CreationDate"]),
+                  ("eos-quay.mov", self.canon, ["QuickTime:Make", "QuickTime:Model"] + list(clip_fields.CAMERA_EXIF)))
+        for name, made, lost in shapes:
+            with self.subTest(name):
+                source = made(name)
+                before = self.read_bytes(source)
+                with mock.patch.object(clip_convert, "convert", uncarried):
+                    result = self.convert(source, reason=convert.SMALLER)
+                self.assertEqual(0, result.changed)
+                self.assertIn(clip_convert.NOT_ITS_CAMERA % ", ".join(lost), result.message())
+                self.assertEqual(before, self.read_bytes(source), "the original as it was")
+                self.assertEqual([], self.leftovers())
+
+    def test_a_conversion_reads_its_copys_camera_with_its_own_fields(self):
+        """One Fields an operation: the copy's camera is read back, in its check, by the Fields the conversion was given."""
+        source, real = self.ipad("cove.mov"), clip_convert.verified
+
+        def checked(*args, **kwargs):
+            with mock.patch.object(field_values, "opened", side_effect=AssertionError("a second Fields opened")):
+                return real(*args, **kwargs)
+        with mock.patch.object(clip_convert, "verified", checked):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(1, result.changed, result.message())
+
+    def test_a_share_that_stops_answering_while_the_copys_camera_is_read_back_is_away(self):
+        """A share asleep during the check is AWAY, as every other away of a conversion, not "unreadable camera
+        details"; the original as it was, no temp left."""
+        source = self.ipad("cove.mov")
+        before = self.read_bytes(source)
+        with mock.patch.object(field_values, "camera_given",
+                               side_effect=field_values.NotAnswered("its folder did not answer the read in 5 s")):
+            result = self.convert(source, reason=convert.SMALLER)
+        self.assertEqual(0, result.changed)
+        self.assertIn(convert.AWAY, result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual([], self.leftovers())
+
+    def test_a_playable_copy_carries_nothing_and_is_made_as_before(self):
+        args = clip_convert.arguments(TOOLS, "a.mov", "a.mp4.tagpup-convert", "aac")
+        self.assertIn("+faststart", args)
+        self.assertNotIn("-map_chapters", args)
+        carrying = clip_convert.arguments(TOOLS, "a.mov", "a.mp4.tagpup-convert", "aac", carry=True)
+        self.assertNotIn("+faststart", carrying)
+        self.assertEqual(["location=", "-1"], [carrying[carrying.index("-metadata", carrying.index("creation_time=")) + 1],
+                                               carrying[carrying.index("-map_chapters") + 1]])
+
+
+def _table_track(handler, kind, entries):
+    """A track whose media's handler is `handler` and whose chunk table `kind` (stco, co64) holds `entries`."""
+    width = "Q" if kind == "co64" else "I"
+    table = boxes.full(kind, struct.pack(">I%d%s" % (len(entries), width), len(entries), *entries))
+    stbl = boxes.box("stbl", boxes.full("stsd", bytes(4)) + table)
+    return boxes.box("trak", boxes.full("tkhd", bytes(80)) + boxes.box("mdia", boxes.full("mdhd", bytes(20))
+                     + boxes.hdlr(handler) + boxes.box("minf", boxes.box("dinf", b"") + stbl)))
+
+
+class TheCarriedMoov(unittest.TestCase):
+    """clip_carry's moov on synthetic copies: a copy just under 4 GiB whose shifted chunk offsets pass it (never a 4 GB
+    file: its mdat a sparse read)."""
+
+    def layout(self, head, body, moov):
+        sparse = boxes._Sparse(head, body, moov)
+        return containers.read(sparse)
+
+    def test_an_stco_shifted_past_4_gib_becomes_a_co64_and_the_shift_holds(self):
+        head = boxes.box("ftyp", b"isom\0\0\x02\0isomiso2avc1mp41") + boxes.box("free")
+        body = (4 << 30) - 4096
+        mdat = struct.pack(">I", 1) + b"mdat" + struct.pack(">Q", 16 + body)
+        near = 0xFFFFFFFF - 100          # a chunk 100 bytes short of 4 GiB: past it once moved
+        moov = boxes.box("moov", boxes.mvhd() + _table_track(b"vide", "stco", [len(head) + 16, near])
+                         + _table_track(b"soun", "stco", [len(head) + 32]) + boxes.box("udta", boxes.titled(TITLE)))
+        copy = self.layout(head + mdat, body, moov)
+        original_moov = boxes.box("moov", boxes.mvhd() + _table_track(b"vide", "stco", [40])
+                                  + boxes.box("udta", _udta_text("\xa9xyz", HERE)) + _keys(("com.android.model", "W8")))
+        original = self.layout(boxes.box("ftyp", b"isom\0\0\x02\0isom"), 0, original_moov)
+        laid = clip_carry.carried(original, original_moov, copy, moov)
+        self.assertEqual(len(laid.moov), laid.shift, "the shift is the new moov's size, taken again until it holds")
+        self.assertEqual((copy.boxes[0].end, copy.moov.offset), laid.media, "the free box and mdat after the ftyp move")
+        blob = head[:copy.boxes[0].end] + laid.moov
+        new = containers.read(io.BytesIO(blob))
+        tables = {}
+        for track in (child for child in new.moov.children if child.type == "trak"):
+            handle = io.BytesIO(blob)
+            (mdia,) = [c for c in track.children if c.type == "mdia"]
+            minf = next(c for c in containers.boxes_in(handle, mdia.payload, mdia.end)[0] if c.type == "minf")
+            stbl = next(c for c in containers.boxes_in(handle, minf.payload, minf.end)[0] if c.type == "stbl")
+            table = next(c for c in containers.boxes_in(handle, stbl.payload, stbl.end)[0] if c.type in ("stco", "co64"))
+            raw = blob[table.payload + 4:table.end]
+            count, width = struct.unpack(">I", raw[:4])[0], 8 if table.type == "co64" else 4
+            tables[table.type] = list(struct.unpack(">%d%s" % (count, "Q" if width == 8 else "I"), raw[4:]))
+        self.assertEqual({"co64": [len(head) + 16 + laid.shift, near + laid.shift], "stco": [len(head) + 32 + laid.shift]},
+                         tables, "the video track's table made co64; the sound's, still under 4 GiB, an stco")
+        udta = [c for c in new.moov.children if c.type == "udta"]
+        self.assertEqual(["meta", "\xa9xyz"], [c.type for c in udta[0].children], "ffmpeg's title meta, then the carried")
+        self.assertEqual(["mvhd", "trak", "trak", "udta", "meta"], [c.type for c in new.moov.children],
+                         "the keys after udta, as the original had them")
 
 
 if __name__ == "__main__":

@@ -56,8 +56,9 @@ scenario tests cite.
      (its regions and TagPup's namespace, `xmp_packet`, J3c) and an identity minted with it are the library's as any
      save's fields; one minted alone (`XMP-xmpMM:DocumentID` is in `EDITED_AS`) is patched where the XMP has room,
      and is the library's rewrite where it lacks room (as any other save the patch does not fit). A clip is patched by `clip_patch`
-     (a clip patch is outside `field_values.write`; Media's Convert reaches Files' packet only through
-     `field_values.packet_held` / `packet_given`, `Unreadable`, `NotAnswered`: contract row 77).
+     (a clip patch is outside `field_values.write`; Media's Convert reaches Files' packet, boxes and camera
+     record only through `field_values.packet_held` / `packet_given`, `camera_held` / `camera_given`, `Unreadable`,
+     `NotAnswered`: contract row 77).
      It writes every photo beside itself and moves the new file over it only once its picture is the photo's
      (`containers.picture_of`: a JPEG's first scan to its end, a PNG's first IDAT to its end, a TIFF's strips or tiles
      span for span; `_landed`, #2377, DECISIONS 2026-11-03; the library's rewrite also finds the photo's bytes before its picture as it
