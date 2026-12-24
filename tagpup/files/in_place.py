@@ -72,9 +72,10 @@ the whole-file rewrite (owner, 2026-11-05, Q2). It is opened once, alone, as a p
 2026-11-05, Q7), never waited for, the sentence naming who holds it when this PC can tell (lock_owners.explain, #2969). A crash after its record is saved, part-way or after the last byte is settled by its bytes like a photo's
 (held: OLD, TORN, NEW); a torn grown file is put back to its old bytes and size (put_back).
 
-**A clip's packet read** (`packet_held`): the packet a patch would read, read alone and bounded, for a conversion that
-carries it whole into its copy (field_values.packet_held and packet_given, the pair tagpup.services.convert calls; owner
-2026-11-13, #2938). Nothing is written.
+**A clip's packet read** (`packet_held`): the packet a patch would read and the clip's boxes (layout and moov,
+clip_carry.held), from one bounded walk, for a conversion that carries the packet whole into its copy and its camera,
+lens and location boxes beside it (field_values.packet_held and packet_given, the pair tagpup.services.convert calls;
+owner 2026-11-13, #2938; #5708). Nothing is written.
 """
 import base64
 import contextlib
