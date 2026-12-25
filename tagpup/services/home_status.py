@@ -247,8 +247,8 @@ def _people_card(accounts_file):
 
 
 def _changes_card(answers, accounts_file):
-    """[{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}] of the newest changes of
-    every library, as its History lists them (journal.lines)."""
+    """{"newest": [{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}]}: the newest
+    changes of every library that answers, as its History lists them (journal.lines)."""
     changes = [{"library": library.name, "photos": sum(change["files"].values()),
                 **{key: change[key] for key in ("id", "created", "operation", "status", "actor")}}
                for library in answers for change in journal.lines(library, CHANGES_LISTED, accounts_file)["changes"]]
