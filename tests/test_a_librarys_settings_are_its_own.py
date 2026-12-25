@@ -151,6 +151,10 @@ class TheSettingsPage(unittest.TestCase):
             for field in ("label", "type", "default", "info", "locked", "consequences"):
                 self.assertEqual(shown[key][field], validation.SETTINGS[key][field], (key, field))
         self.assertEqual("40", shown["audit.cap_gb"]["value"])
+        self.assertEqual({"audit.cap_gb"}, {key for key in everything if not shown[key]["at_default"]}, "every stamped row is at its default")
+        settings.change(self.other, {"audit.cap_gb": "50"})   # put back: held as a row still, and the default
+        answer = self.client.get("/library/api/settings").get_json()
+        self.assertTrue(all(s["at_default"] for group in answer["groups"] for s in group["settings"]))
         groups = {g["name"]: g for g in answer["groups"]}
         self.assertEqual(["clip", "face-model", "library", "suggest", "renaming", "audit", "access"], list(groups))
         # The library's folders change nothing already made: not locked.

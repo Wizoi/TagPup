@@ -784,8 +784,9 @@ def edit_ignored(library, edit):
 def described(settings):
     """The settings as the Settings page is made from them: each group, in order, with its title, whether it is locked
     and what changing it does, and each of its settings' declaration (label, type, default, info, locked,
-    consequences) with the library's value. Every group of the library, the same whichever app asks, but one changed
-    elsewhere (`settings_page` False: Hidden from Today, which Today's own sheet changes)."""
+    consequences) with the library's value, and `at_default`: that value is the default's text, whether the library
+    holds a row of it or not (a stamp writes the defaults too, so a row says nothing of who set it). Every group of the
+    library, the same whichever app asks, but one changed elsewhere (`settings_page` False: Hidden from Today, which Today's own sheet changes)."""
     groups = []
     for name, group in validation.SETTING_GROUPS.items():
         if group.get("settings_page") is False:
@@ -801,6 +802,7 @@ def described(settings):
             "settings": [{"key": key, "kind": validation.setting_kind(key), "label": declared["label"],
                           "type": declared["type"], "default": declared["default"], "info": declared["info"],
                           "locked": declared["locked"], "consequences": list(declared["consequences"]),
-                          "value": settings.values[key]} for key, declared in members],
+                          "value": settings.values[key], "at_default": settings.values[key] == declared["default"]}
+                         for key, declared in members],
         })
     return {"stamped": settings.stamped, "groups": groups}
