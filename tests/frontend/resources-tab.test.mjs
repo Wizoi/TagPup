@@ -2,8 +2,9 @@
  * The Status page's Resources tab (I55; docs/plans/resource-health.md, RH8): after the phone says "no longer
  * connected", the owner opens Status and sees the Tcpip mark beside TagPup's flat socket line. Unopened, it asks nothing;
  * opened, it asks at once and draws a graph a figure, a line a writer (a hand-over's two servers two lines, the second
- * dashed), the events that warn marked on the time axis and listed, a dismissed one said so; a layer chosen redraws
- * from what was read, its button keeping the focus; the limits in force say which come from this PC's ceilings.json and
+ * dashed), the events that warn as ticks under the time axis and listed, a dismissed one said so; each graph says its
+ * scale, its ceiling, where it warns and whether the week was normal (#5848); a layer chosen, or how far up the graphs
+ * reach, redraws from what was read, its button keeping the focus; the limits in force say which come from this PC's ceilings.json and
  * where that file is; no records says why; records that could not be read, or a read cut at its bound, are said; a
  * reply that fails is said under the heading as the other sections say it. Every answer is the real route's
  * (tests/test_a_week_of_resource_records_on_the_status_page.py writes fixtures/resources.json). Fictional names only.
@@ -53,6 +54,12 @@ const graphs = (document) => [...document.querySelectorAll("#resources-body .rs-
 const graphOf = (document, figure) => document.querySelector(`#resources-body .rs-graph[data-figure="${figure}"]`);
 const layerButton = (document, layer) => document.querySelector(`#resources-layers button[data-layer="${layer}"]`);
 
+const reachButton = (document, reach) => document.querySelector(`#resources-reach button[data-reach="${reach}"]`);
+const saidOf = (graph) => graph.querySelector(".rs-said").textContent;
+const drawingOf = (graph) => graph.querySelector("svg.rs-drawing");
+const labelsOf = (graph, kind = "") => [...graph.querySelectorAll(`.rs-label${kind && `-${kind}`}`)].map((each) => each.textContent);
+const limitsOf = (graph) => [...graph.querySelectorAll(".rs-drawing .rs-limit")].map((each) => each.getAttribute("class").split("rs-limit-")[1]);
+
 /** The y of each point of a path's `d` ("M1 2h0.5L3 4..."). */
 function ysOf(d) {
   return [...d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((match) => Number(match[2]));
@@ -68,7 +75,7 @@ describe("the Resources tab", () => {
     await settled(() => graphs(document).length === 7, "seven graphs drawn");
     assert.equal(asked(server), 1);
     assert.deepEqual(graphs(document).map((each) => each.dataset.figure), SERVED.week.figures.map((each) => each.figure));
-    assert.match(graphs(document)[0].textContent, /TCP sockets held/, "titled in the reply's words");
+    assert.match(graphs(document)[0].textContent, /Network connections held open/, "titled in the reply's words");
     const tcp = graphOf(document, "tcp");
     assert.equal(tcp.querySelectorAll("path.rs-line").length, 9, "two servers, six test runs, the sweep");
     assert.equal(tcp.querySelector("svg").getAttribute("role"), "img");
@@ -120,13 +127,99 @@ describe("the Resources tab", () => {
     assert.equal(asked(server), 1, "a layer chosen asks nothing");
   });
 
-  test("a mark dismissed in Needs you is drawn dashed and said so", async (t) => {
+  test("each graph says its scale, its ceiling, where it warns and whether the week was normal, in words", async (t) => {
+    const { document, window } = await open(t, { resources: "week" });
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    const tcp = () => graphOf(document, "tcp");
+    assert.equal(saidOf(tcp()), "Most 8 of 3,000: normal");
+    assert.deepEqual(labelsOf(tcp()), ["ceiling 3,000", "warns at 1,500", "0", "1,000", "2,000"]);
+    assert.deepEqual(limitsOf(tcp()), ["ceiling", "warns"], "one pair: the layers agree");
+    assert.equal(tcp().querySelector(".rs-key"), null);
+    assert.equal(drawingOf(tcp()).getAttribute("aria-label"),
+                 "Network connections held open, the last 7 days: Most 8 of 3,000: normal", "what the caption says");
+    assert.equal(saidOf(graphOf(document, "listening")), "Most 3, no ceiling");
+    assert.deepEqual(labelsOf(graphOf(document, "listening")), ["0", "1", "2", "3"], "none repeated, none a fraction");
+    assert.equal(saidOf(graphOf(document, "card_mb")), "Most 4.7 of 10.0 GB");
+    assert.deepEqual(labelsOf(graphOf(document, "card_mb")).slice(0, 2), ["10.0 GB", "0.0 GB"], "its top is the card's size");
+    click(window, layerButton(document, "test"));
+    assert.deepEqual(limitsOf(tcp()), ["ceiling"], "nothing warns a test run at half");
+    click(window, layerButton(document, "dev"));
+    assert.equal(saidOf(tcp()), "not read");
+    assert.deepEqual([...tcp().querySelectorAll("path.rs-line")].map((line) => line.getAttribute("d")), [""], "no line at 0");
+  });
+
+  test("up to the readings shows the line's shape, the ceiling said and not drawn, through a layer chosen and a poll", async (t) => {
+    const world = { resources: "week" };
+    const { document, window, server } = await open(t, world);
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    const handles = () => graphOf(document, "handles");
+    const flat = () => { const ys = ysOf(handles().querySelector("path.rs-layer-prod").getAttribute("d")); return Math.max(...ys) - Math.min(...ys); };
+    click(window, layerButton(document, "prod"));
+    assert.ok(flat() < 0.2, "814 to 820 of 40,000 is flat");
+    const zoom = reachButton(document, "readings");
+    zoom.focus();
+    click(window, zoom);
+    assert.equal(document.activeElement, zoom);
+    assert.equal(zoom.getAttribute("aria-pressed"), "true");
+    assert.ok(flat() > 0.5, "its shape seen");
+    assert.deepEqual([limitsOf(handles()), labelsOf(handles(), "ceiling")], [[], []], "a line above the view is not at its top edge");
+    assert.match(saidOf(handles()), /^Most 820 of 40,000: normal$/);
+    assert.deepEqual(labelsOf(graphOf(document, "children")), ["0", "1", "2"]);
+    assert.deepEqual(labelsOf(graphOf(document, "udp")), ["0", "1"], "none in use");
+    click(window, layerButton(document, "dev"));
+    assert.equal(saidOf(graphOf(document, "udp")), "not read");
+    assert.deepEqual(labelsOf(graphOf(document, "udp"), "ceiling"), ["ceiling 200"], "no reading to reach up to");
+    world.resources = { ...SERVED.week, now: SERVED.week.now + 60, marks: SERVED.week.marks.slice(1) };
+    const before = handles();
+    await pageExports(window, "web/common/poll.js").askAgain("resources");
+    await settled(() => !before.isConnected, "drawn again");
+    assert.equal(document.activeElement, zoom);
+    assert.equal(zoom.getAttribute("aria-pressed"), "true");
+    click(window, layerButton(document, "all"));
+    click(window, reachButton(document, "ceiling"));
+    assert.deepEqual(limitsOf(handles()), ["ceiling", "warns"]);
+    assert.equal(asked(server), 2, "a choice asks nothing");
+  });
+
+  test("a ceiling set for the server alone: every value its line and its layers' names, the peak past it inside", async (t) => {
+    const { document, window } = await open(t, { resources: "past" });
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    const tcp = () => graphOf(document, "tcp");
+    assert.equal(saidOf(tcp()), "This PC's server: most 8 of 5: past its ceiling");
+    assert.deepEqual([...tcp().querySelectorAll(".rs-key li")].map((li) => li.textContent),
+                     ["ceiling 5: This PC's server", "warns at 3: This PC's server", "ceiling 2,000: Testing, Development"]);
+    assert.equal(limitsOf(tcp()).length, 3);
+    const tops = [...tcp().querySelectorAll(".rs-label")].map((label) => parseFloat(label.style.top)).sort((a, b) => a - b);
+    assert.ok(tops.every((top, i) => !i || top - tops[i - 1] >= 13.9), `labels apart: ${tops}`);
+    click(window, layerButton(document, "prod"));
+    assert.equal(saidOf(tcp()), "Most 8 of 5: past its ceiling");
+    assert.deepEqual([limitsOf(tcp()), tcp().querySelector(".rs-key")], [["ceiling", "warns"], null]);
+    const ys = ysOf(tcp().querySelector("path.rs-line").getAttribute("d"));
+    assert.ok(Math.min(...ys) > 4, "past the ceiling, and inside the drawing");
+    click(window, reachButton(document, "readings"));
+    assert.deepEqual(limitsOf(tcp()), ["ceiling", "warns"], "below the readings: still in view");
+  });
+
+  test("events at the week's first and last minute stay whole in their strip, and 25 of them leave the line alone", async (t) => {
+    const { now, days, marks: [mark] } = SERVED.week;
+    const marks = Array.from({ length: 25 }, (_, i) => ({ ...mark, key: `${mark.key} ${i}`, t: now - days * 86400 + (i * days * 86400) / 24 }));
+    const { document } = await open(t, { resources: { ...SERVED.week, marks } });
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    const tcp = graphOf(document, "tcp");
+    assert.equal(drawingOf(tcp).querySelectorAll("line").length, 0, "nothing of them among the readings");
+    const xs = [...tcp.querySelectorAll(".rs-strip line.rs-mark")].map((line) => Number(line.getAttribute("x1")));
+    assert.equal(xs.length, 25);
+    assert.deepEqual([Math.min(...xs), Math.max(...xs)], [2, 598]);
+  });
+
+  test("a mark dismissed in Needs you is drawn shorter and said so", async (t) => {
     const { document } = await open(t, { resources: "dismissed" });
     await settled(() => graphs(document).length === 7, "graphs drawn");
     const port = document.querySelector('#resources-body .rs-marks li[data-kind="port"]');
     assert.match(port.textContent, /dismissed/);
     assert.ok(graphOf(document, "tcp").querySelector("line.rs-mark-port.rs-dismissed"));
     assert.equal(graphOf(document, "tcp").querySelectorAll("line.rs-dismissed").length, 1);
+    assert.deepEqual([...graphOf(document, "tcp").querySelectorAll("line.rs-mark")].map((line) => line.getAttribute("y1")), ["6", "0", "0"]);
   });
 
   test("the limits in force say which come from this PC's file, what of it was ignored, and where it is", async (t) => {
@@ -215,5 +308,16 @@ describe("the Resources tab", () => {
     click(window, tabOf(document, "resources"));   // come back to: asked at once
     await settled(() => graphs(document).length === 7, "graphs drawn");
     assert.equal(document.getElementById("resources-status").textContent, "");
+  });
+
+  test("a card read only as 0 MB is drawn on a scale, no NaN in its line or its labels", async (t) => {
+    const week = structuredClone(SERVED.week);
+    for (const peak of Object.values(week.figures.find((each) => each.figure === "card_mb").peaks)) peak.most = 0;
+    const world = { resources: week };
+    const { document, window } = await open(t, world);
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    click(window, reachButton(document, "readings"));
+    const card = graphOf(document, "card_mb");
+    assert.doesNotMatch(card.innerHTML, /NaN/);
   });
 });

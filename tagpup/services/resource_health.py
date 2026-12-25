@@ -33,9 +33,10 @@ those kinds are the tree's own children and turns, kept for the graphs).
   POINTS points each -- a week of the server's 60 s samples is about 10,000, taken in runs, a point the most of its run
   so a peak is never smoothed away, a look that failed a gap and never a zero; the events that warn, whole, each
   saying whether its warning is dismissed; and the ceilings in force (tagpup.core.resources.in_force) with the path of
-  this PC's ceilings file and what of it was ignored, each limit beside what the server's newest look found of it. What
-  each figure, mark and limit is called, its unit and when it warns are said here (FIGURES, WARNED, LIMITS): the page
-  holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
+  this PC's ceilings file and what of it was ignored, each limit beside what the server's newest look found of it; and
+  of each figure the most in the days beside its ceiling, and how that stands (normal, near, past: _stands, the one
+  rule, a limit's newest look judged by it too). What each figure, mark and limit is called, its unit and when it warns
+  are said here (FIGURES, WARNED, LIMITS): the page holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
   (2026-12-20); it is asked often: Needs attention and the rail's count when shown, when
 the page is looked at again and after an action. The answer is kept by the folder's names, sizes
@@ -133,16 +134,20 @@ DAYS = records.KEEP_DAYS
 POINTS = 2000
 
 #: What a point holds after its time (seconds since the epoch), each a sample's figure or None when it was not looked
-#: at, by its name, with the words its graph is titled: (name, words).
+#: at, by its name, with the limit it is judged by (resources.CEILINGS), whose words and unit are its graph's; or, for
+#: one no limit holds, None and its own: (name, limit, words, unit).
 FIGURES = (
-    ("tcp", "TCP sockets held (every state but TIME_WAIT)"),
-    ("time_wait", "TIME_WAIT on its ports"),
-    ("udp", "UDP endpoints"),
-    ("listening", "Ports listened on"),
-    ("children", "Child processes"),
-    ("handles", "Handles (its busiest process)"),
-    ("card_mb", "Graphics card memory in use (MiB, the whole card)"),
+    ("tcp", "tcp_held", None, None),
+    ("time_wait", "time_wait", None, None),
+    ("udp", "udp", None, None),
+    ("listening", None, "Ports listened on", ""),
+    ("children", "children", None, None),
+    ("handles", "handles", None, None),
+    ("card_mb", None, "Graphics card memory in use, the whole card", "MB"),
 )
+
+#: How a figure stands to its ceiling, the least first, and what the page says of it.
+STANDS = {"normal": "normal", "near": "near its ceiling", "past": "past its ceiling"}
 
 #: When a limit warns (tagpup.jobs.resource_watch._ceilings_judged): one acted on, one of a run's time, and the
 #: machine's own totals.
@@ -200,11 +205,14 @@ def warnings(where=None):
 def graphs(days=DAYS, where=None):
     """The records of the last `days` days (at most DAYS) as the Resources section draws them: {"series": [{"layer",
     "source", "pid", "what", "first", "last", "samples", "every", "points": [[t, *FIGURES]]}], "marks": [{"t", "at",
-    "layer", "source", "kind", "words", "subject", "said", "key", "dismissed"}], "figures": [{"figure", "words"}],
+    "layer", "source", "kind", "words", "subject", "said", "key", "dismissed"}], "figures": [{"figure", "words",
+    "unit", "limit", "size", "peaks": {layer or "all": {"layer", "most", "ceiling", "stands", "said"}}}],
     "ceilings": {"file", "ignored", "limits": [{"limit", "words", "unit", "warns", "tile", "acts", "now", "stands",
-    "layers": {layer: {"ceiling", "from"}}}]}, "looked": when the server last looked, or None, "looked_said": the sentence for it ("" when the records could not be read), "card": {"used_mb",
+    "layers": {layer: {"ceiling", "from", "warns_at"}}}]}, "looked": when the server last looked, or None, "looked_said": the sentence for it ("" when the records could not be read), "card": {"used_mb",
     "total_mb"} as that look found it, "turn": who has the card now, in a sentence, "layers": LAYER_SAID, "folder",
-    "days", "now", "cut", "failed"}. A limit's `now` is what that look found, None when it was not read.
+    "days", "now", "cut", "failed"}. A limit's `now` is what that look found, None when it was not read;
+    its `warns_at`, where a warning is written before the ceiling, None in a layer that has none. A figure's `peaks`:
+    _peaks.
     A series is one writer's samples by its layer, source and process, oldest first, `every` samples a point (1 when it
     holds no more than POINTS); a mark is a record of an event that warns (WARNED's events: a kill, a leak, a Tcpip
     exhaustion, an unexpected port or child), `dismissed` when a dismissal covers it. `t` is seconds since the
@@ -245,7 +253,7 @@ def _every_said():
 
 def _graphs(days, where, now):
     changed, ignored = records.ceilings_read(where)
-    answer = {"series": [], "marks": [], "figures": [{"figure": name, "words": words} for name, words in FIGURES],
+    answer = {"series": [], "marks": [], "figures": [],
               "ceilings": _ceilings(where, changed, ignored), "looked": None, "looked_said": LOOKED_NEVER, "card": _card({}), "layers": LAYER_SAID, "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
     try:
         read = records.read(where, days, records.READ_AT_MOST)
@@ -288,6 +296,7 @@ def _graphs(days, where, now):
                                  "points": [_most(points[at:at + every]) for at in range(0, len(points), every)]})
     answer["series"].sort(key=lambda each: (each["layer"], each["first"]))
     answer["marks"].sort(key=lambda each: each["t"])
+    answer["figures"] = _figures_said(answer["series"], answer["ceilings"]["limits"], answer["card"])
     answer["cut"] = read["cut"]
     return answer
 
@@ -320,27 +329,78 @@ def _most(run):
     return point
 
 
+def _figures_said(series, limits, card):
+    """FIGURES as the graphs show them: each its words and unit (its limit's, when one holds it), the `size` it cannot
+    pass (the card's memory; None for the others), and its _peaks."""
+    limits = {limit["limit"]: limit for limit in limits}
+    said = []
+    for at, (name, limit, words, unit) in enumerate(FIGURES, start=1):
+        judged = limits[limit] if limit else {"words": words, "unit": unit, "layers": {}}   # a name CEILINGS lacks is an error
+        said.append({"figure": name, "words": judged["words"], "unit": judged["unit"], "limit": limit,
+                     "size": card["total_mb"] if name == "card_mb" else None,
+                     "peaks": _peaks(series, at, judged["layers"])})
+    return said
+
+
+def _peaks(series, at, held):
+    """The most of the figure `at` of a point in the days, for each layer with a series and for "all" of them: {layer:
+    {"layer", "most": None when no look read it, "ceiling": None when no limit holds it, "stands": a name of STANDS or
+    None, "said": its words, or ""}}. "all" is the layer nearest its own ceiling, one that stands worse before one that
+    does not: a test run is warned of nothing at half its ceiling, and never hides that the server was."""
+    peaks = {}
+    for layer in sorted({each["layer"] for each in series}):
+        read = [point[at] for each in series if each["layer"] == layer for point in each["points"]
+                if point[at] is not None]
+        most, limit = max(read, default=None), held.get(layer, {"ceiling": None, "warns_at": None})
+        stands = _stands(most, limit["ceiling"], limit["warns_at"])
+        peaks[layer] = {"layer": layer, "most": most, "ceiling": limit["ceiling"], "stands": stands,
+                        "said": STANDS.get(stands, "")}
+
+    def nearest(peak):
+        if peak["most"] is None:
+            return (-1, 0)
+        return (list(STANDS).index(peak["stands"] or "normal"), peak["most"] / (peak["ceiling"] or 1))
+
+    if peaks:
+        peaks["all"] = max(peaks.values(), key=nearest)
+    return peaks
+
+
+def _stands(value, ceiling, warns_at):
+    """How `value` stands to its ceiling, a name of STANDS: at the ceiling it is past it, as resources.over judges it;
+    None when it was not read or has no ceiling."""
+    if value is None or ceiling is None:
+        return None
+    if value >= ceiling:
+        return "past"
+    return "near" if warns_at is not None and value >= warns_at else "normal"
+
+
 def _ceilings(where, changed, ignored, look=None, earlier=None):
     """The limits in force in every layer, in CEILINGS' order, each its value and whether it is the default or this
-    PC's file's, in LIMITS' words; and what `look`, the server's newest (`earlier`, the one before it), found of each
+    PC's file's, and where it warns before that (`warns_at`: resources.NEAR of an acting limit of the server's, whose
+    watch alone writes a `near`; None for the others), in LIMITS' words; and what `look`, the server's newest (`earlier`, the one before it), found of each
     that holds for it: the figure, None when not read, and how it stands near its ceiling, or ""."""
     look = look or {}
-    near = {one["limit"]: "Past its ceiling" if one["value"] >= one["ceiling"] else "Near its ceiling"
-            for one in resources.over(look, resources.PROD, earlier, at=resources.NEAR, changed=changed)
-            if one["acts"]}   # a limit that never acts is shown, not stood at: its words say "never by itself"
     limits = {}
     for ceiling in resources.CEILINGS:
         words, unit, warns = LIMITS[ceiling.limit]
         limits[ceiling.limit] = {"limit": ceiling.limit, "words": words, "unit": unit, "warns": warns,
                                  "tile": ceiling.limit in TILES, "acts": ceiling.acts,
                                  "now": resources.value_of(ceiling.limit, look, earlier),
-                                 "stands": near.get(ceiling.limit, ""), "layers": {}}
+                                 "stands": "", "layers": {}}
     for layer in resources.LAYERS:
         for ceiling in resources.in_force(layer, changed):
-            limits[ceiling["limit"]]["layers"][layer] = {"ceiling": ceiling["ceiling"], "from": ceiling["from"]}
+            warns_at = ceiling["ceiling"] * resources.NEAR if ceiling["acts"] and layer == resources.PROD else None
+            limits[ceiling["limit"]]["layers"][layer] = {"ceiling": ceiling["ceiling"], "from": ceiling["from"],
+                                                         "warns_at": warns_at}
     for limit in limits.values():
-        if resources.PROD not in limit["layers"]:
+        servers = limit["layers"].get(resources.PROD)
+        if servers is None:
             limit["now"] = None   # no limit of the server's
+        elif limit["acts"]:   # one that never acts is shown, not stood at: its words say "never by itself"
+            stands = _stands(limit["now"], servers["ceiling"], servers["warns_at"])
+            limit["stands"] = STANDS[stands].capitalize() if stands in ("near", "past") else ""
     return {"file": os.path.join(where, resources.CEILINGS_FILE), "ignored": ignored, "limits": list(limits.values())}
 
 

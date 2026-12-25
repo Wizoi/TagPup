@@ -44,10 +44,12 @@ export const state = {
     //: What gives Run now to a library's row (jobs.js controlsFor), so the table can draw itself again.
     runControls: null,
     //: What Resources last read (/api/activity/resources) or null; the layer it shows ('all', 'dev', 'test' or
-    //: 'prod'); and what it last drew (the layer and the reply less its `now`, as JSON): drawn again only when either
-    //: changes, so a mark's title under the pointer stays through a poll that brought nothing new.
+    //: 'prod'); how far up its graphs reach ('ceiling' or 'readings'); and what it last drew (both choices and the reply
+    //: less its `now`, as JSON): drawn again only when one of them changes, so a mark's title under the pointer stays
+    //: through a poll that brought nothing new.
     resources: null,
     resourcesLayer: 'all',
+    resourcesReach: 'ceiling',
     resourcesDrawn: '',
     logs: {
         files: [],
