@@ -6,11 +6,13 @@ export function doorName(door) {
     return DOORS[door] || door;
 }
 
-/** A stored event's detail in the words of now. Events are kept a year as written, in two shapes from before: "door remote",
- * and "..., signed in at the public door". Nothing else of the text is touched: it may hold a name someone chose. */
+/** A stored event's detail in the words of now. Events are kept a year as written, with "door remote", "door public" and
+ * "the admin, by password at door public" (8 of 80 events in the owner's accounts file, counted 2026-12-25). What
+ * end_your_session wrote between two installs of 2026-12-25, "signed in at the public door", has none (0 of 80): not read.
+ * Nothing else of the text is touched: it may hold a name someone chose. */
 export function inTodaysWords(detail) {
-    return detail.replace(/door (remote|public)/, (_said, door) => doorName(door))
-        .replace(/(signed in at the (?:private|public)) door/, '$1 address');
+    return detail.replace(/\bat door (remote|public)/, (_said, door) => `at the ${doorName(door)}`)
+        .replace(/\bdoor (remote|public)/, (_said, door) => doorName(door));
 }
 
 /** How many are signed in at a door now, /api/activity/home's `sessions`: none can be at this PC, and one not read is no 0. */

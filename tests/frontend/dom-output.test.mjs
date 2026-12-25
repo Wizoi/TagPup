@@ -201,6 +201,14 @@ describe('a person reads "address", never "door"', () => {
     }
     assert.deepEqual(said, [], "a door's name is doorName's, web/common/doors.js");
   });
+
+  test("an event kept as it was written reads in today's words, a name someone chose untouched", async () => {
+    const { inTodaysWords } = await import("../../web/common/doors.js");
+    assert.equal(inTodaysWords("door public"), "public address");
+    assert.equal(inTodaysWords("the admin, at door public"), "the admin, at the public address");
+    assert.equal(inTodaysWords("the admin, by password at door remote"), "the admin, by password at the private address");
+    assert.equal(inTodaysWords("signed in at the public address"), "signed in at the public address");
+  });
 });
 
 describe("TagPup's placement question shows the tag as typed", () => {

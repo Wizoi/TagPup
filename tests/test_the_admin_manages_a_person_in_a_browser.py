@@ -137,7 +137,8 @@ class TheAdminManagesAPerson(TwoAdmins):
     def reads_the_addresses(self, viewport, phone, label):
         self.assertTrue(accounts.sign_in(self.accounts, "tamsin", PASSWORD, security.REMOTE_DOOR, user_agent=TABLET).ok)
         for day, detail in (("2026-01-05", "door public"),
-                            ("2026-01-06", "by themselves, another device, signed in at the public door")):
+                            ("2026-01-06", "by themselves, another device, signed in at the public address"),
+                            ("2026-01-04", "the admin, by password at door public")):
             store.write(self.accounts, lambda conn: store.add_event(conn, day + "T08:00:00+00:00", self.wren, "signed out",
                                                                     None, detail))
         context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
@@ -170,6 +171,7 @@ class TheAdminManagesAPerson(TwoAdmins):
                 events.first.wait_for(timeout=SETTLED_MS)
                 said = [events.nth(n).locator("td").last.inner_text().removeprefix("What").strip() for n in range(events.count())]
                 self.assertEqual(["by themselves, another device, signed in at the private address",
+                                  "the admin, by password at the public address",
                                   "by themselves, another device, signed in at the public address", "public address"],
                                  [each.partition(", from ")[0] for each in said])
                 self.assertNotIn("door", page.locator("body").inner_text().lower())
