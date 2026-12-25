@@ -457,8 +457,9 @@ class Asked:
     review_url: Callable
 
 
-def attention(libraries, asked):
-    """What waits for the admin, in `libraries` and `asked` (Asked): {"items": [{"key", "severity", "title", "why",
+def attention(looked, unread, asked):
+    """What waits for the admin, in the libraries `looked` at and `asked` (Asked), `unread` those that did not answer
+    (answering's two lists, asked once by the caller: each library held costs a wait): {"items": [{"key", "severity", "title", "why",
     "next", "actions": [{"label", "address"} | {"label", "post", "body", "confirm"}]}], "count", "stale": [{"source",
     "error"}]}, the worst first. `address` and `post` are paths on this server; `confirm`: asked in place first.
 
@@ -476,7 +477,6 @@ def attention(libraries, asked):
             stale.append({"source": source, "error": str(e)})
             return []
 
-    looked, unread = answering(libraries)
     stale += [{"source": library["name"], "error": library["error"]} for library in unread]
     on_shares = _network_shares({library.name: read(library.name, _roots, library) for library in looked})
     for library in looked:

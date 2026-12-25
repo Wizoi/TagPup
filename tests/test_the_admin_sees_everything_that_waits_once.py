@@ -340,8 +340,10 @@ class TheOverview(WhatWaits):
         self.held("meadow.db")
         with open(self.accounts, "wb") as handle:
             handle.write(b"no accounts here" * 512)
-        with self.assertLogs("tagpup.services", "WARNING"):
+        with self.assertLogs("tagpup.services", "WARNING"), \
+                mock.patch.object(activity, "answering", wraps=activity.answering) as waits:
             said = self.asked(self.here(), OVERVIEW)
+        self.assertEqual(1, waits.call_count, "a held library is waited for once a reply")
         self.assertEqual({"error"}, set(said["people"]))
         self.assertEqual(["meadow", "people asking to join"], [mark["source"] for mark in said["attention"]["stale"]])
         self.assertEqual(["meadow"], [each["name"] for each in said["unread"]])
@@ -349,6 +351,24 @@ class TheOverview(WhatWaits):
         self.assertEqual(status.OLD, said["status"]["version"]["installed"])
         self.assertIn("limits", said["status"]["resources"])
         self.assertEqual(4, said["settings"]["libraries"])
+
+    def test_a_library_moved_here_with_its_root_not_placed_leaves_the_others_changes(self):
+        """Its History cannot be read until machine_roots.json says where the root is (a home moved to another PC)."""
+        folder = os.path.join(self.home.root, "Tarn Pictures")
+        os.makedirs(folder)
+        self.a_photo_in("tarn.db", folder)
+        tarn = Library(self.home.library("tarn.db"))
+        placed = roots_service.set_root(tarn, "tarnside", folder, runtimes.machine(), apply=True)
+        self.assertTrue(placed.ok, placed.message())
+        for ignored in (os.path.join(folder, "Scans"), ""):
+            self.assertTrue(library_settings.change(tarn, {library_settings.IGNORED: ignored}).ok)
+        os.remove(config.machine_roots_path())
+        with self.assertLogs("tagpup.services", "WARNING"):
+            changes = self.asked(self.here(), OVERVIEW)["changes"]
+        self.assertEqual({"library", "harbour", "meadow"}, {change["library"] for change in changes["newest"]})
+        (left_out,) = changes["unread"]
+        self.assertEqual("tarn", left_out["name"])
+        self.assertIn("tarnside", left_out["error"])
 
 
 if __name__ == "__main__":

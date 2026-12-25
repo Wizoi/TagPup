@@ -198,11 +198,11 @@ def overview(here, every, attention, running, next_sync):
     """{"attention", "status", "people", "changes", "settings", "unread"}: what the Admin overview shows, a part a card
     and each {"error"} alone when it fails, of the server `here` (Here) over the libraries `every`; `unread`, [{"name",
     "error"}], the libraries no card could read. `attention`, `running` and `next_sync` are called for what another layer
-    reads: activity.attention's answer and, of the libraries that answer, the runs under way (activity.runs_now) and when
-    the next daily sync is due."""
+    reads: activity.attention's answer, given the libraries that answer and those that do not, and, of those that answer,
+    the runs under way (activity.runs_now) and when the next daily sync is due."""
     accounts_file = accounts.file_in(here.data)
     answers, unread = activity.answering(every)
-    return {"attention": _part("what needs attention", attention),
+    return {"attention": _part("what needs attention", attention, answers, unread),
             "status": _status_card(here, lambda: running(answers), lambda: next_sync(answers)),
             "people": _part("the people", _people_card, accounts_file),
             "changes": _part("the newest changes", _changes_card, answers, accounts_file),
@@ -247,12 +247,21 @@ def _people_card(accounts_file):
 
 
 def _changes_card(answers, accounts_file):
-    """{"newest": [{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}]}: the newest
-    changes of every library that answers, as its History lists them (journal.lines)."""
-    changes = [{"library": library.name, "photos": sum(change["files"].values()),
-                **{key: change[key] for key in ("id", "created", "operation", "status", "actor")}}
-               for library in answers for change in journal.lines(library, CHANGES_LISTED, accounts_file)["changes"]]
-    return {"newest": sorted(changes, key=lambda change: change["created"], reverse=True)[:CHANGES_LISTED]}
+    """{"newest": [{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}], "unread": [{"name",
+    "error"}]}: the newest changes of every library that answers, as its History lists them (journal.lines); `unread`, those
+    whose History cannot be read (a root this PC has no place for), which take none of the others' changes."""
+    changes, unread = [], []
+    for library in answers:
+        try:
+            lines = journal.lines(library, CHANGES_LISTED, accounts_file)["changes"]
+        except Exception as e:
+            logger.warning("Could not read the newest changes of %s: %s", library.name, e)
+            unread.append({"name": library.name, "error": str(e)})
+            continue
+        changes += [{"library": library.name, "photos": sum(change["files"].values()),
+                     **{key: change[key] for key in ("id", "created", "operation", "status", "actor")}} for change in lines]
+    return {"newest": sorted(changes, key=lambda change: change["created"], reverse=True)[:CHANGES_LISTED],
+            "unread": unread}
 
 
 def _settings_card(here, every):

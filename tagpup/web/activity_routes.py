@@ -423,8 +423,8 @@ def library_rows():
 
 # ---- The Admin overview ---------------------------------------------------------------------
 
-def _attention(here, every):
-    return activity.attention(every, activity.Asked(
+def _attention(here, looked, unread):
+    return activity.attention(looked, unread, activity.Asked(
         run_now=_run_now(), resources=resource_health.warnings(), asking=accounts.asking(accounts.file_in(here.data)),
         running=here.version, installed=launcher.read_current(here.installed), review_url=_review_url))
 
@@ -432,7 +432,7 @@ def _attention(here, every):
 @routes.get("/api/activity/attention")
 def attention():
     """What waits for the admin and how many, one item per cause, read now and kept nowhere (activity.attention)."""
-    return jsonify(_attention(_here(), _libraries()))
+    return jsonify(_attention(_here(), *activity.answering(_libraries())))
 
 
 def _next_sync(every):
@@ -446,7 +446,7 @@ def _next_sync(every):
 @routes.get("/api/activity/overview")
 def overview():
     here, every = _here(), _libraries()
-    return jsonify(home_status.overview(here, every, attention=lambda: _attention(here, every),
+    return jsonify(home_status.overview(here, every, attention=lambda looked, unread: _attention(here, looked, unread),
                                         running=lambda answers: _running(answers, _watching())[0],
                                         next_sync=_next_sync))
 
