@@ -42,6 +42,7 @@ NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only 
                   "reach TagPup by in front of it.")
 NAME_A_PERSON = "Say which person: {\"person_id\": number}."
 NAME_A_SESSION = "Say which session: its \"id\" and \"created_at\", as the list gave them."
+NAME_A_PASSKEY = "Say which passkey: its \"id\", as the list gave it."
 
 
 def _body():
@@ -342,12 +343,14 @@ def sign_out_everywhere():
 
 @routes.get("/api/accounts/sessions")
 def sessions():
-    """?person=<id>: where they are signed in now, the last seen first (accounts.sessions_of)."""
+    """?person=<id>: where they are signed in now, the last seen first (accounts.sessions_of), and the passkeys they
+    may sign in with (accounts.passkeys_of)."""
     person_id = _asked_number("person", request.args.get("person"))
     if person_id is None:
         return responses.error(400, "Say whose: ?person=<id>.")
     try:
-        return jsonify({"success": True, "sessions": _sessions(person_id)})
+        return jsonify({"success": True, "sessions": _sessions(person_id),
+                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
     except Unavailable as e:
         return _unavailable(e)
 
@@ -364,6 +367,20 @@ def end_session():
         person_id, lambda path, person_id, by, address: accounts.end_session(
             path, person_id, session_id, created_at, by, address),
         lambda result: {"person": _person_now(person_id), "sessions": _sessions(person_id)})
+
+
+@routes.post("/api/accounts/passkeys/remove")
+def remove_passkey():
+    """{"person_id", "id"}: that one passkey removed, no session ended; their last way in is refused. Changed: 0 when it
+    is gone already; with it, the person and their passkeys as they are now."""
+    body = _body()
+    person_id, passkey_id = body.get("person_id"), body.get("id")
+    if not _number(passkey_id):
+        return responses.error(400, NAME_A_PASSKEY)
+    return _about_a_person(
+        person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address),
+        lambda result: {"person": _person_now(person_id),
+                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
 
 
 @routes.get("/api/accounts/events")

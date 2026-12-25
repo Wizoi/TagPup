@@ -116,6 +116,9 @@ SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in agai
 #: Why a person's last way in is not removed (store.signs_in_without): a passkey of the private address, when they
 #: have no password and no other; a phone's passkey for the public door signs in capped, so it is none.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
+#: The same, said to an admin who removes another person's.
+THEIR_LAST_WAY_IN = ("They have no password and no other passkey of the private address: make them a new invite, or "
+                     "turn them off, instead.")
 #: Why the admin signed in at the public door removes no passkey of the private address: a session there is a
 #: contributor's, and a phone lost while signed in must not take the admin's ways in at the desk away.
 #: Why a session capped at the public door is asked no confirm, and its confirm refused before anything is begun or
@@ -1528,24 +1531,23 @@ def passkeys_of(path, person_id):
     return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
-def remove_passkey(path, person, passkey_id, address=None):
-    """One of the signed-in `person`'s own passkeys removed. Refused (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of
-    the private address (door NULL) when the session is capped, and (LAST_WAY_IN) when without it they would have no
-    way in (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
-    person_id = person.id
-
+def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=False):
+    """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. Refused
+    (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of the private address (door NULL) when the asking session is
+    `capped`, and (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no way in (store.signs_in_without).
+    Changed: 0 when it is not theirs, or gone."""
     def change(conn, now):
         mine = {row[0]: row for row in store.passkeys_of(conn, person_id)}
         if passkey_id not in mine:
             return 0
-        if person.capped and mine[passkey_id][5] is None:
+        if capped and mine[passkey_id][5] is None:
             return REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS
         if not store.signs_in_without(conn, person_id, passkey_id):
-            return LAST_WAY_IN
+            return LAST_WAY_IN if by == person_id else THEIR_LAST_WAY_IN
         removed = store.remove_passkeys(conn, person_id, passkey_id)
-        _event(conn, now, person_id, "passkey removed", address, mine[passkey_id][1])
+        _event(conn, now, person_id, "passkey removed", address, "%s, %s" % (mine[passkey_id][1], _by(by)))
         return removed
-    return _change(path, person_id, change, person_id, address)
+    return _change(path, person_id, change, by, address)
 
 
 def passkey_sign_in_options(path, party, address=None):

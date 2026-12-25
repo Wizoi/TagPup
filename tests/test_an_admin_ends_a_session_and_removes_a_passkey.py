@@ -1,10 +1,11 @@
-"""An admin looks at where a person is signed in and ends one of those sessions (Data, D17;
+"""An admin looks at where a person is signed in, ends one of those sessions and removes a passkey (Data, D17;
 docs/plans/admin-redesign.md, "An admin ends a session").
 
 What the admin lives through: a tablet left at a friend's house is signed out from the desk, and its next request is
 refused while the person's own phone stays signed in. Two admins look at the same list and both press Sign out on the
 same row: one ends it, the other is told nothing changed. An admin signs out the very browser they ask from. A row
-number used again by a later sign-in is not the session the list named.
+number used again by a later sign-in is not the session the list named. A lost phone's passkey is removed, nobody signed
+out by it; the last way in is refused, another admin's too, and when two admins remove one each at the same moment.
 
 Whole flows through Flask's test client, on the two doors of tests/test_the_admin_adds_a_phone_for_the_public_address.py
 and this PC's own. Fictional names only.
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -29,6 +31,7 @@ from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
 
 SESSIONS, END = "/library/api/accounts/sessions", "/library/api/accounts/sessions/end"
+REMOVE = "/library/api/accounts/passkeys/remove"
 #: All a page is told of a session.
 KEYS = {"id", "created_at", "last_seen_at", "expires_at", "keep", "door", "user_agent", "address", "yours"}
 
@@ -142,9 +145,78 @@ class ASessionIsEnded(TheAdminsDesk):
             self.assertFalse([text for text in said if secret in text], "a token, or its hash, was told")
 
 
+class APasskeyIsRemoved(TheAdminsDesk):
+    def with_passkeys(self, *names):
+        """Someone with no password, a passkey of each name and a browser signed in: (their id, the browser)."""
+        made = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
+        person_id = made.details["person_id"]
+        token, phone, browser = accounts.invite(self.accounts, person_id).details["token"], Phone(), self.private.test_client()
+        _s, began = self.post(browser, "/api/welcome/passkey/options", {"token": token})
+        status, said = self.post(browser, "/api/welcome/passkey", {
+            "token": token, "ceremony": began["ceremony"], "credential": phone.create(began["options"]), "name": names[0]})
+        self.assertEqual(200, status, said)
+        for name in names[1:]:
+            _s, began = self.post(browser, "/api/passkeys/options")
+            status, said = self.post(browser, "/api/passkeys/add", {
+                "ceremony": began["ceremony"], "credential": Phone().create(began["options"]), "name": name})
+            self.assertEqual(200, status, said)
+        return person_id, browser
+
+    def passkeys(self, person_id):
+        return self.get(self.desk, "%s?person=%d" % (SESSIONS, person_id))[1]["passkeys"]
+
+    def remove(self, person_id, passkey, client=None):
+        return self.post(client or self.desk, REMOVE, {"person_id": person_id, "id": passkey["id"]})
+
+    def test_a_lost_phones_goes_nobody_signed_out_and_the_last_one_stays(self):
+        tamsin, browser = self.with_passkeys("Old phone", "Laptop")
+        old, laptop = self.passkeys(tamsin)
+        self.assertEqual(["Old phone", "Laptop"], [old["name"], laptop["name"]])
+        self.assertEqual(0, self.remove(self.wren, old)[1]["changed"], "not this person's")
+        status, said = self.remove(tamsin, old)
+        self.assertEqual((200, 1, [laptop], 1), (status, said["changed"], said["passkeys"], said["person"]["passkeys"]))
+        self.assertTrue(self.is_in(browser), "removing a passkey ends no session")
+        self.assertEqual(0, self.remove(tamsin, old)[1]["changed"], "a second press")
+        self.assertEqual(["Old phone, by person %d" % self.admin], self.events_of("passkey removed"))
+        self.refused(accounts.THEIR_LAST_WAY_IN, self.remove(tamsin, laptop))
+        self.assertEqual([laptop], self.passkeys(tamsin))
+        own = self.post(browser, "/api/passkeys/remove", {"id": laptop["id"]})
+        self.refused(accounts.LAST_WAY_IN, own)
+
+    def test_another_admins_last_way_in_is_refused_too(self):
+        tamsin, _browser = self.with_passkeys("Laptop")
+        self.assertEqual(1, accounts.set_admin(self.accounts, tamsin, True).changed)
+        self.refused(accounts.THEIR_LAST_WAY_IN, self.remove(tamsin, self.passkeys(tamsin)[0]))
+
+    def test_two_admins_removing_one_each_at_once_leave_one(self):
+        """Asked inside the write's transaction, the second asks once the first has written; asked before it, both would
+        pass and she would have none."""
+        tamsin, _browser = self.with_passkeys("Old phone", "Laptop")
+        old, laptop = self.passkeys(tamsin)
+        bram, _desk = self.second_admin("bram")
+        real, main = store.signs_in_without, threading.current_thread()
+        second_asked, overlapped, answers = threading.Event(), [], {}
+        other = threading.Thread(target=lambda: answers.setdefault(
+            "second", accounts.remove_passkey(self.accounts, tamsin, laptop["id"], by=bram)))
+
+        def asked(conn, person_id, passkey_id):
+            if threading.current_thread() is not main:
+                second_asked.set()
+            elif not overlapped:
+                other.start()
+                overlapped.append(second_asked.wait(0.5))
+            return real(conn, person_id, passkey_id)
+        with mock.patch.object(store, "signs_in_without", asked):
+            first = accounts.remove_passkey(self.accounts, tamsin, old["id"], by=self.admin)
+            other.join(10)
+        self.assertEqual([False], overlapped, "the second did not ask while the first's write was open")
+        self.assertEqual((1, accounts.THEIR_LAST_WAY_IN), (first.changed, answers["second"].refused))
+        self.assertEqual([laptop], self.passkeys(tamsin))
+
+
 class WhoMayAsk(TheAdminsDesk):
     #: The writes this file is about: each refused, whoever asks but an admin, with nothing written.
-    WRITES = {END: {"id": 1, "created_at": "2026-01-01T00:00:00Z"}}
+    WRITES = {END: {"id": 1, "created_at": "2026-01-01T00:00:00Z"}, REMOVE: {"id": 1}}
     READS = (SESSIONS + "?person=1",)
 
     def test_the_admin_and_this_pc_alone_and_no_other_sites_page(self):
@@ -181,6 +253,9 @@ class WhoMayAsk(TheAdminsDesk):
         for wrong in ({"person_id": None}, {"id": True}, {"id": "1"}, {"id": 2 ** 63}, {"created_at": None},
                       {"person_id": 999}):
             status, said = self.post(self.desk, END, {**good, **wrong})
+            self.assertEqual((400, False), (status, said["success"]), wrong)
+        for wrong in ({}, {"id": None}, {"id": True}, {"id": 2 ** 63}, {"id": 1, "person_id": 999}):
+            status, said = self.post(self.desk, REMOVE, {"person_id": self.wren, **wrong})
             self.assertEqual((400, False), (status, said["success"]), wrong)
 
     def test_an_accounts_file_that_cannot_be_read_is_503_never_no_sessions(self):

@@ -222,7 +222,8 @@ NEEDS = {
     **_each(ADMIN, "/api/accounts /api/accounts/events /api/accounts/sessions"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
                    "/api/accounts/remove-request /api/accounts/may-share /api/accounts/admin "
-                   "/api/accounts/sign-out-everywhere /api/accounts/email /api/accounts/sessions/end", "POST"),
+                   "/api/accounts/sign-out-everywhere /api/accounts/email /api/accounts/sessions/end "
+                   "/api/accounts/passkeys/remove", "POST"),
     # Connected accounts (tagpup.web.connected_routes; docs/plans/event-gathering.md, G1): the admin's at the private
     # door, never the public one (not registered there, and the admin is capped there); the service's callback is the
     # browser's navigation back, carrying the admin's session (SameSite=Lax). Each service's client is this PC's alone.
@@ -830,7 +831,9 @@ def remove_passkey():
     asked = body.get("id")
     if not isinstance(asked, int) or isinstance(asked, bool):
         return responses.error(400, "Name a passkey by its id.")
-    result = accounts.remove_passkey(accounts_file(), person(), asked, address=client_address(request.environ))
+    who = person()
+    result = accounts.remove_passkey(accounts_file(), who.id, asked, by=who.id,
+                                     address=client_address(request.environ), capped=who.capped)
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed})
