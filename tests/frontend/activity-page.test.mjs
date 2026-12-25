@@ -1126,9 +1126,11 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
 describe("A library's folders to review, in its row", () => {
   const SCANS = "D:\\Photos\\<b>Scans</b>";
   const SLIDES = "D:\\Photos\\Slides & negatives";
-  const folder = (path, ignore_refused = null) => ({ path, photos: 1204, ignore_refused });
-  const found = (name, folders) => ({ ...SYNC.libraries[0], name, roots: [], review_folders: folders && folders.length,
-                                      review: folders && { looked_for: "2026-09-26 08:59:00", folders } });
+  // The server's own reply (fixtures/activity.json: jetty's), its folders and its time changed to the scenario's.
+  const JETTY = SERVED.morning.sync.libraries.find((library) => library.name === "jetty");
+  const folder = (path, ignore_refused = null) => ({ ...JETTY.review.folders[0], path, photos: 1204, ignore_refused });
+  const found = (name, folders) => ({ ...JETTY, name, review_folders: folders && folders.length,
+                                      review: folders && { ...JETTY.review, looked_for: "2026-09-26 08:59:00", folders } });
   const reviewed = (document, library = "harbour") => opened(document, library).querySelector('[data-part="review"]');
   const line = (document, path, library) => [...reviewed(document, library).querySelectorAll("li")].find((li) => li.dataset.folder === path);
   const presses = (li) => [...li.querySelectorAll("button")].map((button) => button.textContent);
