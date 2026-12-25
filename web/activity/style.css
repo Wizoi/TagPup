@@ -43,7 +43,7 @@ section h2 { font-size: 16px; margin: 0 0 10px; border-bottom: 1px solid var(--b
 .activity .percent { font-variant-numeric: tabular-nums; }
 #now-summary { margin: 4px 0 8px; }
 .activity.at .detail { overflow-wrap: anywhere; }
-.path, .detail { overflow-wrap: anywhere; min-width: 0; }
+.path, .detail, .none { overflow-wrap: anywhere; min-width: 0; }
 .what { font-weight: 600; }
 .path { font-family: var(--font-mono); font-size: 12px; }
 .phase { color: var(--text-primary); }
