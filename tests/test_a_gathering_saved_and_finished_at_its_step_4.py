@@ -12,6 +12,7 @@ names only.
 """
 import os
 import sys
+import time
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,7 +46,14 @@ class AGatheringAtItsStep4(AGathering):
         return {status: n for status, n in self.shown()["counts"].items() if n}
 
     def finish(self, expect=200):
-        return self.post("finish", expect, id=self.gathering)
+        """The press, then the index it queued ended: a press while one covers the folder is refused, rightly (#5849)."""
+        reply = self.post("finish", expect, id=self.gathering)
+        queue = self.runtime.index_queues.of(self.vl.library)
+        deadline = time.monotonic() + 30
+        while queue.busy() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(queue.busy(), "the index the press queued did not end")
+        return reply
 
     def saved_files(self):
         return sorted(os.listdir(self.folder))

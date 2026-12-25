@@ -49,11 +49,16 @@ NO_TEST_HOME = ("This test run has no home of its own, and would use the owner's
                 "`python tools/run_tests.py <file>` or `python -m unittest tests.<file>`, from the checkout's folder.")
 
 
-def home():
-    """The TagPup home: TAGPUP_HOME, else the code folder. In a test run nobody gave a home (TEST_HOME), RuntimeError:
-    a test file run alone in the owner's checkout upgraded their live accounts file (#5842)."""
+def refuse_a_test_run_with_no_home():
+    """In a test run nobody gave a home (TEST_HOME), RuntimeError: a test file run alone in the owner's checkout upgraded
+    their live accounts file (#5842), and one asking the owner's records folders wrote among them (#5855)."""
     if not os.environ.get(TEST_HOME) and main_program.is_a_test_run():
         raise RuntimeError(NO_TEST_HOME)
+
+
+def home():
+    """The TagPup home: TAGPUP_HOME, else the code folder; a test run with no home of its own is refused."""
+    refuse_a_test_run_with_no_home()
     return os.path.abspath(os.environ.get("TAGPUP_HOME") or CODE_ROOT)
 
 

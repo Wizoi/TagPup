@@ -24,7 +24,7 @@ import re
 import threading
 import time
 
-from tagpup import launcher, logs
+from tagpup import config, launcher, logs
 from tagpup.core import resources
 
 #: Where the records are, when not the user's own folder (a test's home, a sandbox).
@@ -67,6 +67,8 @@ _capped = set()
 
 def folder():
     """The folder the records are in: the user's own (TAGPUP_RESOURCES overrides it)."""
+    if not os.environ.get(ENV):
+        config.refuse_a_test_run_with_no_home()
     return os.environ.get(ENV) or os.path.join(launcher.default_installed(), "resources")
 
 

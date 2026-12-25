@@ -104,6 +104,22 @@ if __name__ == "__main__":
     unittest.main()
 """
 
+#: A test file that asks where the records of servers or of resources are (ASKS says which), with no home of its own.
+ASKS_THE_RECORD_FOLDERS = """
+import os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tagpup import launcher, resource_records
+
+
+class AsksFolders(unittest.TestCase):
+    def test_it_asks(self):
+        {"servers": launcher, "resources": resource_records}[os.environ["ASKS"]].folder()
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+
 
 def source(name):
     with open(os.path.join(TESTS, name), encoding="utf-8") as handle:
@@ -262,6 +278,19 @@ class SomebodyRunsOneTestFileInTheOwnersCheckout(unittest.TestCase):
                     self.assertIn("Ran 1 test", done.stderr)
                     self.assertEqual(has_a_home, done.returncode == 0, done.stderr)
                     self.assertEqual(not has_a_home, tagpup_config.NO_TEST_HOME in done.stderr, done.stderr)
+
+    def test_a_file_run_as_a_program_with_no_home_is_refused_where_it_asks_for_the_record_folders(self):
+        with open(os.path.join(self.checkout, "tests", "test_asks_folders.py"), "w", encoding="utf-8") as handle:
+            handle.write(ASKS_THE_RECORD_FOLDERS)
+        profile = self.shell["LOCALAPPDATA"]
+        for variable in ("TAGPUP_SERVERS", "TAGPUP_RESOURCES"):
+            self.shell.pop(variable, None)
+        for asks in ("servers", "resources"):
+            done = processes.run([sys.executable, os.path.join("tests", "test_asks_folders.py")], cwd=self.checkout,
+                                 env={**self.shell, "ASKS": asks}, capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(0, done.returncode, done.stderr)
+            self.assertIn(tagpup_config.NO_TEST_HOME, done.stderr, asks)
+        self.assertFalse(os.path.exists(profile), "it read or made something under the owner's profile")
 
     def test_the_package_and_the_files_share_one_own_home_module_so_one_reaper_runs(self):
         code = "import tests, own_home, sys; print('tests.own_home' in sys.modules, own_home._reap_list)"
