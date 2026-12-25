@@ -25,8 +25,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-from tagpup.core import dates
+from tagpup.core import dates, paths
 from tagpup.store import db, file_journal, schema
+from tagpup.store import roots as store_roots
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +373,9 @@ def latest(db_path):
 # and ended like any job: a manual sync never makes the catch-up not due, but the watcher's sync of a whole library is a run
 # of that job (recurring.sync_whole: one walk of a library at a time, #2102), and one that ends done does. A run's `changed` holds
 # {"in_step": 0 or 1, "change": the journal's change, if it wrote one, "found_<what>": counts of what it found, <what>: counts of
-# what it changed}; counts and ids, never a path or a name. Whether it was of the whole library is the job's name.
+# what it changed}: counts and ids. One key more holds paths, the folders to review a sync of the whole library listed
+# (_REVIEW): no reader of a sync's counts is given it (_sync), and `kept_review` alone reads it. Whether it was of the whole
+# library is the job's name.
 # Migration 32 folded the table `sync_runs` into these.
 
 SYNC_WHOLE, SYNC_FOLDER = "sync-whole", "sync-folder"
@@ -384,10 +387,16 @@ SYNC_KEEP = 200
 
 _FOUND = "found_"
 
+#: The folders to review a sync of the whole library that looked at every folder listed, [{"path", "photos"}], each path as a
+#: photo's row holds one (store.roots.to_row). Absent from any other sync's run, and from one made before it was kept.
+_REVIEW = "review"
 
-def record_sync(db_path, started, whole, in_step, found, changed, change_id=None):
+
+def record_sync(db_path, started, whole, in_step, found, changed, change_id=None, review=None):
     """Record a sync of the library at `db_path` that started at `started` (a run's time, `stamp`) and has just finished.
-    `found` and `changed` are {what: count}. Returns the run's id. Older runs beyond SYNC_KEEP of the same job go."""
+    `found` and `changed` are {what: count}; `review`, the folders to review [{"path", "photos"}] of a sync of the whole
+    library that looked at every folder, None of any other. Returns the run's id. Older runs beyond SYNC_KEEP of the same
+    job go."""
     schema.ensure(db_path)
     job = SYNC_WHOLE if whole else SYNC_FOLDER
     # The library's name, as tagpup.core.library.Library.name spells it.
@@ -399,6 +408,8 @@ def record_sync(db_path, started, whole, in_step, found, changed, change_id=None
         counts["change"] = change_id
 
     def store(conn):
+        if review is not None:
+            counts[_REVIEW] = [{"path": store_roots.to_row(conn, each["path"]), "photos": each["photos"]} for each in review]
         run_id = conn.execute(
             "INSERT INTO job_runs (job, library, started, finished, outcome, changed) VALUES (?, ?, ?, ?, 'done', ?)",
             (job, library, started, stamp(time.time()), json.dumps(counts, sort_keys=True))).lastrowid
@@ -410,8 +421,10 @@ def record_sync(db_path, started, whole, in_step, found, changed, change_id=None
 
 
 def _sync(run):
-    """A sync's run as the pages read it: {"id", "started", "finished", "whole", "in_step", "found", "changed", "change_id"}."""
+    """A sync's run as the pages read it: {"id", "started", "finished", "whole", "in_step", "found", "changed", "change_id"}:
+    counts, never the folders to review (kept_review)."""
     counts = dict(run.changed)
+    counts.pop(_REVIEW, None)
     in_step, change_id = counts.pop("in_step", 0), counts.pop("change", None)
     found = {what[len(_FOUND):]: n for what, n in counts.items() if what.startswith(_FOUND)}
     return {"id": run.id, "started": run.started, "finished": run.finished, "whole": run.job == SYNC_WHOLE,
@@ -430,15 +443,28 @@ def recent_syncs(conn, limit=50):
     return [_sync(_run(row)) for row in _sync_rows(conn, SYNC_JOBS, limit)]
 
 
-def newest_sync(conn, whole=None, looked_at_all=False):
-    """The newest sync of the whole library (`whole`), of one folder (not), or of either (None), or None. With
-    `looked_at_all`, the newest of those that looked at every folder (found no `folders_not_looked_at`): one whose share
-    was away counted what it could not see as nothing, and is passed over."""
+def newest_sync(conn, whole=None):
+    """The newest sync of the whole library (`whole`), of one folder (not), or of either (None), or None."""
     jobs = SYNC_JOBS if whole is None else (SYNC_WHOLE,) if whole else (SYNC_FOLDER,)
-    for row in _sync_rows(conn, jobs, SYNC_KEEP if looked_at_all else 1):
-        found = _sync(_run(row))
-        if not looked_at_all or not found["found"].get("folders_not_looked_at"):
-            return found
+    for row in _sync_rows(conn, jobs):
+        return _sync(_run(row))
+    return None
+
+
+def kept_review(conn):
+    """(when it began, [{"path", "photos"}]) of the sync of the whole library begun last among those that hold the folders to
+    review they listed -- not the newest record, which is of the one that finished last; of two begun in one second, the
+    later record -- each path this machine's; None before any. None too when that list names a root the library has not any
+    more (removed since: its rows were made paths again, the list was not): the next sync of the whole library lists anew."""
+    for started, changed in conn.execute(
+            "SELECT started, changed FROM job_runs WHERE job = ? ORDER BY started DESC, id DESC", (SYNC_WHOLE,)):
+        listed = json.loads(changed).get(_REVIEW)
+        if listed is None:
+            continue
+        try:
+            return started, [{"path": store_roots.from_row(conn, each["path"]), "photos": each["photos"]} for each in listed]
+        except paths.UnknownRoot:
+            return None
     return None
 
 

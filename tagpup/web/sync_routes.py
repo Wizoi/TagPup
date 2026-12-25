@@ -11,11 +11,11 @@ scans TagPup keeps are let go, as after any rewrite of photos. An applied sync o
 `folder` is a folder's Refresh (tagpup.jobs.recurring.refresh_folder): it takes the
 library's walk, and a file it finds gone starts the whole sync on the recurring runner.
 
-The folders to review -- under the library's roots, holding photos and no indexed photo,
-not ignored -- are GET /api/sync/review, with their paths: the page that asks lists them,
-as Remove Folder's list does. Include indexes one with its subfolders on this process's
-index queue; Ignore adds it to the library's ignored folders, a journaled change of its
-settings.
+The folders to review -- holding photos and no indexed photo, not ignored, under the library's
+roots when it has any -- are GET /api/sync/review, with their paths: the list the newest sync of
+the whole library kept, as /api/activity/sync has it, no folder walked. Include adds one with its
+subfolders, as an Add does, and queues it on this process's index queue; Ignore adds it to the
+library's ignored folders, a journaled change of its settings.
 """
 import logging
 
@@ -98,7 +98,8 @@ def sync_review_include():
     result = state.runtime().include(library, body.get("folder"))
     if result.refused:
         return responses.refused(result)
-    return jsonify({"success": True, "queued": result.changed})
+    # What the queue took, not `changed`, the folders recorded as added: none for one the library was given before.
+    return jsonify({"success": True, "queued": len(result.details["queued"])})
 
 
 @routes.post("/api/sync/review/ignore")

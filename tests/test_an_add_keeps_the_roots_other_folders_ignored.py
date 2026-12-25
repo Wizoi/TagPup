@@ -248,6 +248,7 @@ class AnAddUnderARoot(unittest.TestCase):
         self.add(self.regatta)
         harbour = os.path.join(self.photos, "2026 Harbour")
         rl.make_jpeg(os.path.join(harbour, "IMG_0010.jpg"))
+        self.assertTrue(runtime.Runtime().sync(self.library, apply=True, index_new=False).ok)
         offered = {entry["path"]: entry["ignore_refused"] for entry in runtime.review(self.library)["folders"]}
         self.assertEqual([self.photos, harbour], sorted(offered, key=paths.key))
         self.assertIn(self.regatta, offered[self.photos] or "", "Folders to review offered Ignore of the root")

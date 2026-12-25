@@ -278,10 +278,10 @@ def _sync_entry(library, record):
 
 
 def sync_state(library):
-    """{"last_in_step", "last_whole", "last_folder", "review_folders"}: when the library was
+    """{"last_in_step", "last_whole", "last_folder", "review_folders", "review"}: when the library was
     last in step with its folders, its newest sync of the whole library and of one folder,
-    and how many folders under its roots wait to be reviewed now (sync.waiting_for_review;
-    None before any sync)."""
+    and how many folders wait to be reviewed now, and which (sync.waiting_for_review; both None before any sync kept
+    them). `review` alone names folders: a reply of counts leaves it out."""
     conn = _look(library)
     try:
         last = job_runs.last_sync(conn)
@@ -291,7 +291,7 @@ def sync_state(library):
     finally:
         conn.close()
     return {"last_in_step": last["last_in_step"], "last_whole": _sync_entry(library, whole),
-            "last_folder": _sync_entry(library, folder), "review_folders": review}
+            "last_folder": _sync_entry(library, folder), **review}
 
 
 def snapshot_list(library, now=None):
