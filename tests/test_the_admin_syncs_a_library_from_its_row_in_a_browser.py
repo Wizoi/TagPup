@@ -1,8 +1,10 @@
 """The admin reads Now and works on the libraries in a real browser (V81; docs/plans/admin-redesign.md, AR3): Now says the
 doors and the version; on Libraries a row opened is synced, asked first; while its sync walks another library's row is
 opened and the first's Sync now pressed again, which sends nothing; the sync over, the row says what it found with no
-reload, lists the folder to review, and the Faces page opens on it in a tab of its own. At 1440x900 a table; at 390x844 a
-row is a block, each cell under its column's name; nothing scrolls sideways.
+reload, lists the folder to review, and the Faces page opens on it in a tab of its own, its notice saying the one folder;
+the folder ignored there and the page opened again, the notice is gone (the count is of what waits now, not the sync's
+record).
+At 1440x900 a table; at 390x844 a row is a block, each cell under its column's name; nothing scrolls sideways.
 
 The recurring runner and the sync are the real ones, the walk held on an event while the admin presses; every request is
 answered as test_going_through_status_s_tabs_in_a_browser answers them. Fictional names only.
@@ -138,8 +140,18 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
                 self.look(page, "ar3-reviewed-" + width)
                 with page.context.expect_page() as opening:
                     detail.get_by_role("link", name="Review on the Faces page").click()
-                opening.value.locator("#review-modal").get_by_text("Scans of the pier").wait_for(timeout=SETTLED_MS)
-                self.assertIn("/%s/faces/?review=1" % name, opening.value.url)
+                faces = opening.value
+                faces.locator("#review-modal").get_by_text("Scans of the pier").wait_for(timeout=SETTLED_MS)
+                self.assertIn("/%s/faces/?review=1" % name, faces.url)
+                faces.wait_for_load_state("networkidle")
+                self.assertEqual("1 folder to review", faces.locator("#review-notice").inner_text())
+                faces.locator("#review-modal .review-folder").get_by_role("button", name="Ignore").click()
+                faces.locator("#review-modal").get_by_text("No folders to review").wait_for(timeout=SETTLED_MS)
+                faces.goto(faces.url.split("?")[0])      # plain: ?review=1 would open the dialog, whose walk sets the notice
+                faces.wait_for_load_state("networkidle")
+                self.assertTrue(faces.locator("#review-notice").evaluate("e => e.classList.contains('hidden')"),
+                                "the notice says the sync's count after the folder was ignored")
+                self.look(faces, "ar5-faces-notice-gone-" + width)
                 page.context.close()
         self.assertEqual([], self.errors)
 

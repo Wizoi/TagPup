@@ -2,9 +2,9 @@
 // indexed photo (docs/ARCHITECTURE.md, phase 8). Sync never indexes one on its own; this
 // dialog offers each with Include -- indexed with its subfolders, on the index queue --
 // or Ignore, which adds it to the library's ignored folders (a journaled change of its
-// settings). Reached from its button in the header, and from a notice beside it saying how many there are, which
-// the last sync's counts give (/api/sync); the list itself is /api/sync/review, one walk
-// of the roots. The page's state is state.js's; requests go through api.js.
+// settings). Reached from its button in the header, and from a notice beside it saying how many there are, as they
+// stand now (/api/sync's review_folders: the count every page shows, an Include or an Ignore leaving it at once); the
+// list itself is /api/sync/review, one walk of the roots. The page's state is state.js's; requests go through api.js.
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -19,11 +19,10 @@ function noticeSays(count) {
     reviewNotice.textContent = count === 1 ? '1 folder to review' : `${count} folders to review`;
 }
 
-/** Show how many folders wait to be reviewed, as the library's last sync counted them. */
+/** Show how many folders wait to be reviewed now (the server's one count, the Admin's and the libraries' rows'). */
 export function showReviewNotice() {
     return api.json('/api/sync').then(data => {
-        const found = data && data.last_run && data.last_run.found;
-        noticeSays(found ? found.review_folders || 0 : 0);
+        noticeSays((data && data.review_folders) || 0);
         return data;
     }).catch(err => {
         console.error('Could not read the last sync:', err);
