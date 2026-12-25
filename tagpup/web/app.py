@@ -190,7 +190,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     if public:
         app.register_blueprint(share_routes.robots)
     app.register_blueprint(auth.asking)
-    auth.open_accounts()   # at every door's start: the Users view on this PC reads the file too
+    auth.open_accounts()   # at every door's start: Admin, People on this PC reads the file too
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
         app.register_blueprint(account_routes.routes)

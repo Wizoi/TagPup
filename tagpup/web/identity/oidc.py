@@ -7,7 +7,7 @@ published keys, through PyJWT's PyJWKClient), issuer, audience, expiry, nonce an
 (`verified_email`). What it answers is a verified email, or why not: who that is, the ceremony, the limits and the
 session are tagpup.services.accounts'.
 
-A provider is configured on this PC (the Users view, the local door only): its client is the one
+A provider is configured on this PC (Admin, People, the local door only): its client is the one
 tagpup.services.oauth_clients keeps for the service, in a file of its own beside the accounts file, the secret
 write-only; nothing here logs it, a code or a token. `google` alone has a built-in issuer (ISSUERS) and is the only
 client offered as a sign-in (`configured`, `shown`, `save` and `remove` answer it alone): Microsoft's client is kept for
@@ -72,7 +72,7 @@ def configured(folder):
 
 
 def shown(folder):
-    """What the Users view is told: {name: {"client_id", "secret_set"}} of the sign-in providers, never the secret."""
+    """What Admin, People is told: {name: {"client_id", "secret_set"}} of the sign-in providers, never the secret."""
     return oauth_clients.shown(folder, ISSUERS)
 
 

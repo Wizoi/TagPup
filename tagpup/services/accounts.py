@@ -265,7 +265,7 @@ class Person:
     #: every library; the admin's powers are the private address's and this PC's (owner, 2026-12-12).
     capped: bool = False
     #: Whether the admin lets this person make public links of their own collections (people.may_share; the admin's
-    #: switch on the Users page, set_may_share).
+    #: switch on a person's page, set_may_share).
     may_share: bool = False
 
     @property
@@ -330,7 +330,7 @@ def has_people(path):
 
 
 def people(path):
-    """Everyone with an account, by login, for the Users page: dicts of id, login, display_name, email, admin, grants
+    """Everyone with an account, by login, for Admin, People: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
     None) and locked (the
     sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
@@ -627,7 +627,7 @@ LET_IN_FIRST = "They asked to join and are not let in yet: let them in first."
 def _last_admin(conn, person_id, is_admin, disabled_at):
     """Is the person the last admin who can sign in (LAST_ADMIN): an admin, not disabled, and no other admin who is not
     disabled holds a password or a passkey. The one rule disable and set_admin ask inside the write that would lower
-    them, so two admins doing so to each other at once leave one; people() asks it to show the Users page."""
+    them, so two admins doing so to each other at once leave one; people() asks it to show Admin, People."""
     return bool(is_admin) and not disabled_at and not store.admins_who_sign_in(conn, person_id)
 
 
@@ -1881,7 +1881,7 @@ NOT_TAKING_REQUESTS = "The admin is not taking requests to join just now. Try ag
 #: Why Let in was refused: it names the libraries and a role in each.
 LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor for it."
 #: The most people asking to join at once: past it a request is refused (NOT_TAKING_REQUESTS), so a stranger cannot
-#: fill the Users view.
+#: fill Admin, People.
 ASKING_LIMIT = 20
 SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED, "waiting": WAITING,
         "turned-away": TURNED_AWAY, "no-access": NO_ACCESS, "full": NOT_TAKING_REQUESTS, "invite-gone": INVITE_GONE,

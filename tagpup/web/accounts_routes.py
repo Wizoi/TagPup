@@ -1,5 +1,5 @@
 """The accounts, for the workbench's Admin, People (web/workbench/users.js, person.js; docs/plans/logins-roles-and-public-access.md,
-"Accounts and sign-in" and the Users page's row of "Where each piece is wired").
+"Accounts and sign-in" and the Admin, People row of "Where each piece is wired").
 
 The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS; capped at the public
 door), this PC's at the local one.
@@ -35,7 +35,7 @@ from tagpup.web.identity import oidc
 logger = logging.getLogger(__name__)
 routes = Blueprint("accounts", __name__)
 
-#: How many events the Users view lists, the newest first.
+#: How many events a person's page lists, the newest first.
 EVENTS_SHOWN = 200
 #: What an invite's reply says when no remote name is set.
 NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only the link's path: put the address family "

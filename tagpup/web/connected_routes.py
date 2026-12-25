@@ -3,7 +3,7 @@ connection begun, its callback, one signed in again, one removed, and each servi
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN): never the public door,
 which this blueprint is not registered on (tagpup.web.app) and where the admin is capped anyway. The client settings
-are this PC's and that admin's, as the Users view's sign-in providers are: Google's, a way in, set at the remote door
+are this PC's and that admin's, as Admin, People's sign-in providers are: Google's, a way in, set at the remote door
 only in the 10 minutes after a sign-in (oauth_clients.save, remove: the one writer asks it). Whose connection a request
 makes is the asker's: at the remote door the admin signed in, at this PC this PC's owner (auth.acting); each route
 reads, signs in again and removes only the asker's own, another admin's answering as one not there (#5402).

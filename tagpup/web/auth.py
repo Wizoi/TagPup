@@ -218,7 +218,7 @@ NEEDS = {
     **_each(SHARE, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
     **_each(SHARE, "/api/shares/address"),
     **_each(ADMIN, "/api/shares"),
-    # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
+    # The accounts (Admin, People): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events /api/accounts/sessions"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
                    "/api/accounts/enable "
@@ -389,7 +389,7 @@ def open_accounts():
 def door_addresses():
     """The remote door's addresses, `https://` and each configured name as written (443 left out, as a browser does),
     in the order of TAGPUP_REMOTE_HOSTS: what a browser's Origin is there, and what a provider is told to send it back
-    to (the Users view lists them to paste into the provider's client)."""
+    to (Admin, People lists them to paste into the provider's client)."""
     return ["https://" + (name[:-len(":443")] if name.endswith(":443") else name) for name in security.remote_hosts()]
 
 

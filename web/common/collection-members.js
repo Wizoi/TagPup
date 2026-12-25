@@ -60,7 +60,7 @@ function drawMembers(kept, reply) {
     replaceContent(sheet.body, ...(people.length ? [
         buildElement('p', { text: 'Who may look at this collection, and who may add to it. Each sees only the photos they may see.' }),
         ...people.map(person => memberRow(kept, person, roles.get(person.person)))]
-        : [buildElement('p', { text: 'No one else has this library yet. The admin adds family on the Users page.' })]));
+        : [buildElement('p', { text: 'No one else has this library yet. The admin adds family in Admin, People.' })]));
 }
 
 /** The members read again and drawn, `said` then said (the server's sentence when it fails). */
