@@ -705,6 +705,11 @@ SCENARIOS = {
             "is asked of at a tab, and Stay puts the address back; another library chosen is the same place there. A "
             "count that could not be read is the last one marked, never 0. A contributor and a viewer see no Admin and are "
             "told it is not open to their role, nothing of it asked."),
+    "I66": ("apps", "The owner looks for who changed something without knowing the library: every library's changes are one "
+            "list, newest first, each naming its library, a write in chunks one line at its last chunk; narrowed by who, what "
+            "and when, and undone in its own library. One library being synced answers; one held or gone is named, and the "
+            "rest are listed. What people looked at is counted by days, someone's day in two libraries once, a folder of one "
+            "name in each its own line, a photo no longer held not at all; a look writes nothing."),
     "I68": ("apps", "The owner taps Admin on the phone's My account at the private door and lands on the overview, then connects "
             "a photos account from Settings and lands where they began; a connection begun before the update comes back to "
             "the address it left, which Admin's table sends on; the card is shown to no contributor, viewer or public-door "
@@ -938,6 +943,7 @@ _SCENARIO_FILES = {
     "I64": "test_the_admin_sees_everything_that_waits_once",
     "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
             "scenario-opening-the-workbench-page"),
+    "I66": "test_the_admin_sees_every_librarys_changes_and_looking",
     "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
@@ -1416,7 +1422,7 @@ _SIZES = {
         "test_a_connection_is_its_admins_own "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "
