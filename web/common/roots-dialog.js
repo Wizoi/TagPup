@@ -17,7 +17,7 @@ import { samePath } from './paths.js';
 const TIMES = String.fromCharCode(0xd7);
 
 const dialog = { modal: null, body: null, status: null, open: false, token: 0, busy: false, checking: null,
-    seesOnlyItsOwn: '' };
+    seesOnlyItsOwn: '', changed: null };
 
 /** Put `nodes`, a list, in place of what `container` held. */
 function show(container, nodes) {
@@ -136,6 +136,8 @@ function confirmChange(ask, confirm, check, done) {
     lines(check, ['Changing it...'], 'roots-wait');
     return ask(false).then(answer => {
         dialog.busy = false;
+        // The page is told whether or not the dialog is still open: the root was changed.
+        if (answer && answer.success && dialog.changed) dialog.changed();
         if (stale(token)) return answer;
         if (!answer || !answer.success) {
             lines(check, [(answer && answer.error) || 'Could not change it.'], 'validation-error');
@@ -447,9 +449,10 @@ function buildRootsDialog() {
     done.addEventListener('click', closeRoots);
 }
 
-/** Open the dialog, the roots read now. */
-export function openRoots() {
+/** Open the dialog, the roots read now. `changed` is called each time a root was set, moved or removed. */
+export function openRoots({ changed = null } = {}) {
     if (!dialog.modal) buildRootsDialog();
+    dialog.changed = changed;
     dialog.open = true;
     dialog.token += 1;
     dialog.modal.classList.remove('hidden');

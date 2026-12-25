@@ -34,7 +34,7 @@ export const state = {
     settings: {
         /** What /api/settings answered, last shown. */
         data: null,
-        /** key -> { setting, input, problem } */
+        /** key -> { setting, input, problem, standing, back } */
         fields: new Map(),
         /** The locked groups opened through Change..., by name -> their consequence boxes. */
         opened: new Map(),
@@ -43,7 +43,7 @@ export const state = {
         saving: false,
         /** Saved, and the page going: nothing here is lost by leaving. */
         left: false,
-        /** The view's controls: { save, discard, status, groups }. */
+        /** The view's controls: { save, discard, status, unsaved, groups, folders }. */
         parts: null,
     },
     /** History (history.js), while its view is shown. */

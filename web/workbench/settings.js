@@ -1,38 +1,45 @@
 /**
- * Settings, a view of the workbench page (/<library>/workbench/#settings; docs/plans/workbench-cut-3-the-rail.md, cut 3c;
- * DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): every group of the library's settings, the same on
- * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, the home's
- * Connected accounts (connected.js: this PC's clients of the services; the accounts themselves are a gathering's, its
- * gear), and which version of TagPup answers; Elsewhere, the library's other pages (History).
+ * Settings, This library, a tab of Admin (/<library>/workbench/#admin/settings/library; docs/plans/admin-redesign.md,
+ * AR12; DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the library's folders, shown and changed by their
+ * dialogs alone (settings-folders.js), then every group of its settings, the models and the write audit under Advanced.
+ * Below them, until they have tabs of their own: This browser (the Light theme) and the home's Connected accounts
+ * (connected.js: this PC's clients of the services; the accounts themselves are a gathering's, its gear).
  *
- * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default, info
- * text, whether it is locked and what changing it does -- tagpup.core.validation.SETTINGS), so a setting declared there
- * appears here without a line of this file changing. Each value is checked as it is typed against the rules /api/rules
- * publishes (validate.js), and the server checks it again before it writes; until both are read, nothing can be saved.
- * A read that fails says so, with Try again; a reply to a read asked before the last is dropped.
+ * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default,
+ * whether it is at that default, info text, whether it is locked and what changing it does --
+ * tagpup.core.validation.SETTINGS), so a setting declared there appears here without a line of this file changing. Each
+ * says "default", or "set" and the default; Back to default puts the default in its field, saved as any change is. Each
+ * value is checked as it is typed against the rules /api/rules publishes (validate.js), and the server checks it again
+ * before it writes; until both are read, nothing can be saved. A read that fails says so, with Try again; a reply to a
+ * read asked before the last is dropped.
  *
  * A setting whose change has consequences is locked: shown, not editable. Its group opens only through Change...,
  * which lists each consequence with a box to tick; Save is enabled only once every box of every group opened is
- * ticked. A change is saved as one change of the library's journal, which History can undo, and after a locked one is
- * saved the page loads again. "This browser" is the screen's, not the library's: it applies at once, outside Save, is
- * never journaled, and is kept for every page of this PC by web/common/theme-early.js.
+ * ticked. The save bar names what is not saved, and only that is sent, as one change of the library's journal, which
+ * History can undo; after a locked one is saved the page loads again. "This browser" is the screen's, not the
+ * library's: it applies at once, outside Save, is never journaled, and is kept for every page of this PC by
+ * web/common/theme-early.js.
  *
- * Leaving with a change not saved -- another library from the pill, another page or view from the rail, Back -- asks
- * once: Save, Discard or Stay (`leaving`); closing the tab or loading it again is the browser's own question. A
- * library made a moment ago opens here, and Manage folders opens over it once, at its root (library.js).
+ * Leaving with a change not saved -- another library from the pill, another tab, page or view, Back -- asks once: Save,
+ * Discard or Stay (`leaving`); closing the tab or loading it again is the browser's own question. A library made a
+ * moment ago opens here, and Manage folders opens over it once, at its root (library.js).
  */
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { connectedSection } from './connected.js';
 import { openFolderManager } from './common/folder-manager.js';
-import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
-import { adminAddress, pageAddress } from './common/rail.js';
+import { NEW_LIBRARY_LINE, libraryOfThePage, takeNewLibraryWelcome } from './common/library.js';
+import { pageAddress } from './common/rail.js';
 import { openRoots } from './common/roots-dialog.js';
 import { choicesOf, loadRules, ruleProblem } from './common/validate.js';
+import { foldersSection, ofFolders, readFoldersAgain, sayOfFolders, showFolders } from './settings-folders.js';
 import { state } from './state.js';
 
 const TRUE_WORDS = ['true', 'yes', 'on', '1'];
+
+/** The groups shown under Advanced: rarely changed. */
+const ADVANCED = ['clip', 'face-model', 'audit'];
 
 /** A setting's value as the input shows it, and back: a boolean as a checkbox. */
 function inputValue(setting, input) {
@@ -40,12 +47,13 @@ function inputValue(setting, input) {
     return input.value;
 }
 
-function shownValue(setting) {
-    if (setting.type === 'boolean') {
-        return TRUE_WORDS.includes(String(setting.value).trim().toLowerCase()) ? 'true' : 'false';
-    }
-    return setting.value;
+function shownValue(setting, value = setting.value) {
+    if (setting.type === 'boolean') return TRUE_WORDS.includes(String(value).trim().toLowerCase()) ? 'true' : 'false';
+    return value;
 }
+
+/** Does the field show `value` of its setting? */
+const shows = ({ setting, input }, value) => inputValue(setting, input).trim() === String(shownValue(setting, value)).trim();
 
 function say(text) {
     const parts = state.settings.parts;
@@ -56,10 +64,14 @@ function say(text) {
 function changedValues() {
     const changed = {};
     for (const [key, field] of state.settings.fields) {
-        const now = inputValue(field.setting, field.input);
-        if (now.trim() !== String(shownValue(field.setting)).trim()) changed[key] = now;
+        if (!shows(field, field.setting.value)) changed[key] = inputValue(field.setting, field.input);
     }
     return changed;
+}
+
+/** The names of the settings changed here and not saved, for the save bar and the question before leaving. */
+function changedNames() {
+    return Object.keys(changedValues()).map(key => state.settings.fields.get(key).setting.label).join(', ');
 }
 
 /** Does the page hold a change of the library's settings not saved, which leaving it would lose? */
@@ -85,14 +97,31 @@ function whyNotSave() {
     return null;
 }
 
-/** Enable Save and Discard when something changed, every value may be set, and every consequence is ticked. */
+/** What a row says of its setting -- default, set, or not saved -- and Back to default, where there is one to go to. */
+function showStanding(field) {
+    const { setting, input, standing, back } = field;
+    const changed = !shows(field, setting.value);
+    const usual = setting.type !== 'boolean' ? setting.default : shownValue(setting, setting.default) === 'true' ? 'on' : 'off';
+    standing.textContent = changed ? 'not saved' : setting.at_default ? 'default' : `set; default ${usual || 'empty'}`;
+    standing.classList.toggle('is-set', changed || !setting.at_default);
+    back.classList.toggle('hidden', input.disabled || input.readOnly || shows(field, setting.default));
+}
+
+/**
+ * Enable Save and Discard when something changed, every value may be set, and every consequence is ticked; name what is
+ * not saved. While a save is sent nothing can be typed: the fields are drawn again from what the library then holds.
+ */
 function refreshSave() {
-    const { parts, saving } = state.settings;
+    const { parts, saving, fields } = state.settings;
     if (!parts) return;
+    fields.forEach(showStanding);
+    const count = Object.keys(changedValues()).length;
+    parts.unsaved.textContent = count ? `${count} change${count === 1 ? '' : 's'} not saved: ${changedNames()}` : '';
+    parts.groups.inert = saving;
     const why = whyNotSave();
     parts.save.disabled = why !== null || saving;
     parts.save.title = why || 'Save the changed settings to this library';
-    parts.discard.disabled = saving || !Object.keys(changedValues()).length;
+    parts.discard.disabled = saving || !count;
 }
 
 function lockGroup(group, locked) {
@@ -147,8 +176,7 @@ function settingRow(setting) {
     } else if (setting.type === 'boolean') {
         input = buildElement('input', { id, attrs: { type: 'checkbox' } });
         input.checked = shownValue(setting) === 'true';
-    } else if (setting.key === 'candidates.tags' || setting.type === 'folders') {
-        // Folders are one a line (the validator's `folders`), and a name may hold a comma.
+    } else if (setting.key === 'candidates.tags') {
         input = buildElement('textarea', { id, className: 'settings-input', attrs: { rows: 3, spellcheck: 'false' } });
         input.value = setting.value;
     } else {
@@ -172,21 +200,32 @@ function settingRow(setting) {
     const problem = buildElement('div', { className: 'validation-error hidden', attrs: { role: 'alert' } });
     input.addEventListener('input', refreshSave);
     input.addEventListener('change', refreshSave);
-    state.settings.fields.set(setting.key, { setting, input, problem });
+    const standing = buildElement('span', { className: 'settings-standing' });
+    const back = buildElement('button', { className: 'btn btn-secondary btn-sm settings-back', text: 'Back to default',
+        title: `Put ${setting.label} back to its default; Save writes it`, attrs: { type: 'button' } });
+    back.addEventListener('click', () => {
+        if (setting.type === 'boolean') input.checked = shownValue(setting, setting.default) === 'true';
+        else input.value = setting.default;
+        refreshSave();
+        input.focus();   // the button is hidden now
+    });
+    state.settings.fields.set(setting.key, { setting, input, problem, standing, back });
     return buildElement('div', { className: 'settings-row', data: { key: setting.key } }, [
-        buildElement('div', { className: 'settings-label' }, [
-            buildElement('label', { text: setting.label, attrs: { for: id } }),
-            infoButton,
+        buildElement('div', {}, [
+            buildElement('div', { className: 'settings-label' }, [
+                buildElement('label', { text: setting.label, attrs: { for: id } }),
+                infoButton,
+            ]),
+            info,
         ]),
-        input,
-        problem,
-        info,
+        buildElement('div', { className: 'settings-control' }, [
+            input, problem, buildElement('div', { className: 'settings-buttons' }, [standing, back])]),
     ]);
 }
 
-function groupSection(group) {
+function groupSection(group, heading) {
     const section = buildElement('section', { className: 'settings-group', data: { group: group.name } }, [
-        buildElement('h3', { text: group.title }),
+        buildElement(heading, { text: group.title }),
     ]);
     for (const setting of group.settings) section.append(settingRow(setting));
     if (group.locked) {
@@ -205,12 +244,26 @@ function groupSection(group) {
     return section;
 }
 
+/** The groups of `data` as sections, Advanced last; the library's folders are not among them (settings-folders.js). */
+function groupSections(data) {
+    const groups = data.groups.filter(group => !group.settings.some(ofFolders));
+    const advanced = groups.filter(group => ADVANCED.includes(group.name));
+    return [
+        ...groups.filter(group => !advanced.includes(group)).map(group => groupSection(group, 'h3')),
+        buildElement('section', { className: 'settings-advanced' }, [
+            buildElement('h3', { text: 'Advanced' }),
+            buildElement('p', { className: 'settings-info', text: 'The models and the write audit; rarely changed.' }),
+            ...advanced.map(group => groupSection(group, 'h4')),
+        ]),
+    ];
+}
+
 /** Show `data` (/api/settings' answer) as the library holds it: what was typed and ticked here is let go. */
 function renderSettings(data) {
     state.settings.data = data;
     state.settings.fields = new Map();
     state.settings.opened = new Map();
-    replaceContent(state.settings.parts.groups, ...data.groups.map(groupSection));
+    replaceContent(state.settings.parts.groups, ...groupSections(data));
     refreshSave();
 }
 
@@ -218,6 +271,7 @@ function renderSettings(data) {
 function failed(text) {
     const again = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Try again', attrs: { type: 'button' } });
     again.addEventListener('click', readSettings);
+    sayOfFolders('Not read.');
     replaceContent(state.settings.parts.groups, buildElement('p', { className: 'validation-error', text }), again);
 }
 
@@ -230,6 +284,7 @@ function readSettings() {
     const current = () => read === state.settings.reads && state.settings.parts;
     state.settings.fields = new Map();
     replaceContent(state.settings.parts.groups, buildElement('p', { className: 'settings-loading', text: 'Reading the settings...' }));
+    sayOfFolders('Reading...');
     refreshSave();
     return Promise.all([api.json('/api/settings'), loadRules()])
         .then(([data, rules]) => {
@@ -239,6 +294,7 @@ function readSettings() {
             } else if (!rules) {
                 failed('Could not read the rules the settings are checked by.');
             } else {
+                showFolders(data);
                 renderSettings(data);
             }
         })
@@ -317,7 +373,7 @@ function askToLeave(where) {
             attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'settings-leave-title' },
         }, [buildElement('div', { className: 'settings-leave-content' }, [
             buildElement('h3', { id: 'settings-leave-title', text: 'Save the changed settings?' }),
-            buildElement('p', { text: `${count} setting(s) changed here ${count === 1 ? 'is' : 'are'} not saved, and `
+            buildElement('p', { text: `${changedNames()} ${count === 1 ? 'is' : 'are'} changed here and not saved, and `
                 + `${where} would leave ${count === 1 ? 'it' : 'them'} behind.` }),
             buildElement('div', { className: 'modal-footer' }, buttons),
         ])]);
@@ -374,9 +430,12 @@ function openOnBrowse(path, close) {
     }, () => {}, { page: 'Browse' });
 }
 
+/** A dialog changed the library's folders: they are read again, and what is typed on the page stays. */
+const foldersChanged = () => readFoldersAgain(readSettings);
+
 /** Manage folders over the page; a library just made opens it at its root (`welcome`). */
 function manageFolders(welcome, parent) {
-    openFolderManager({ welcome, parent, open: openOnBrowse });
+    openFolderManager({ welcome, parent, open: openOnBrowse, queued: foldersChanged, removed: foldersChanged });
 }
 
 function browserSection() {
@@ -391,53 +450,7 @@ function browserSection() {
     ]);
 }
 
-function foldersSection() {
-    const button = (text, title, open, needs) => {
-        const made = buildElement('button', { className: 'btn btn-secondary', text, title, attrs: { type: 'button' } });
-        if (needs) made.dataset.needs = needs;   // web/common/me.js
-        made.addEventListener('click', () => open());
-        return made;
-    };
-    return buildElement('section', { className: 'settings-folders' }, [
-        buildElement('h3', { text: 'Folders' }),
-        buildElement('div', { className: 'settings-buttons' }, [
-            button('Roots...', 'The folders this library holds its photos under, by name, and where this computer keeps each',
-                openRoots, 'admin'),
-            button('Manage folders...', 'Add folders to this library and index them, or remove one from it (its photo '
-                + 'files stay)', () => manageFolders()),
-        ]),
-    ]);
-}
-
-/** The library's other places in Admin: a link each, left as the rail's are (asked first with a change not saved). */
-function elsewhereSection() {
-    const row = (hash, text, info) => buildElement('li', {}, [
-        buildElement('a', { className: 'settings-elsewhere-link', text, attrs: { href: hash } }),
-        buildElement('span', { className: 'settings-info', text: ` ${info}` }),
-    ]);
-    return buildElement('section', { className: 'settings-elsewhere' }, [
-        buildElement('h3', { text: 'Elsewhere' }),
-        buildElement('ul', { className: 'settings-elsewhere-list' }, [
-            row(adminAddress('activity', 'changes'), 'History', "The library's last changes, each settings change among them, and Undo beside each."),
-        ]),
-    ]);
-}
-
-/** Which version of TagPup answers, from /api/server's `version`: the installed one's name, or none run from its code. */
-function versionText(status) {
-    if (!status || typeof status !== 'object' || !('version' in status)) return '';
-    return status.version ? `TagPup ${status.version}` : 'TagPup, run from its code folder';
-}
-
-function aboutSection() {
-    const line = buildElement('p', { className: 'settings-version', text: '' });
-    api.json('/api/server')
-        .then(status => { line.textContent = versionText(status); })
-        .catch(() => { line.textContent = 'Could not ask which version of TagPup answers.'; });
-    return buildElement('section', { className: 'settings-about' }, [buildElement('h3', { text: 'About' }), line]);
-}
-
-/** The view: This browser, the library's settings and Save, its folders, Connected accounts, About. */
+/** The view: the library's folders, its settings and Save; then This browser and Connected accounts. */
 function show(main) {
     const save = buildElement('button', { id: 'btn-settings-save', className: 'btn btn-primary', text: 'Save',
         attrs: { type: 'button', disabled: true } });
@@ -445,23 +458,25 @@ function show(main) {
         title: 'Show the settings as the library holds them', attrs: { type: 'button', disabled: true } });
     const status = buildElement('span', { className: 'settings-status', attrs: { role: 'status' } });
     const groups = buildElement('div', { className: 'settings-groups' });
-    Object.assign(state.settings, { parts: { save, discard, status, groups }, saving: false, left: false });
+    const unsavedNow = buildElement('span', { className: 'settings-unsaved' });
+    const folders = foldersSection({ change: () => openRoots({ changed: foldersChanged }), manage: () => manageFolders() });
+    Object.assign(state.settings, { parts: { save, discard, status, unsaved: unsavedNow, groups, folders: folders.places },
+        saving: false, left: false });
     save.addEventListener('click', () => saveSettings());
     discard.addEventListener('click', () => {
         renderSettings(state.settings.data);
         say('');
     });
     main.append(buildElement('div', { className: 'settings-page' }, [
-        buildElement('h2', { text: 'Settings' }),
-        browserSection(),
+        buildElement('h2', { text: `This library: ${libraryOfThePage()}` }),
+        folders.section,
         buildElement('section', { className: 'settings-library' }, [
             groups,
-            buildElement('div', { className: 'settings-footer' }, [status, discard, save]),
+            buildElement('div', { className: 'settings-footer' }, [
+                buildElement('div', { className: 'settings-said' }, [unsavedNow, status]), discard, save]),
         ]),
-        foldersSection(),
+        browserSection(),
         connectedSection(),
-        elsewhereSection(),
-        aboutSection(),
     ]));
     readSettings();
     const welcome = takeNewLibraryWelcome();

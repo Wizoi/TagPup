@@ -377,15 +377,6 @@ describe("from the other pages", () => {
     });
   }
 
-  test("Settings' Elsewhere row goes to History on the same page", async (t) => {
-    const ctx = await historyPage(t, { url: `http://localhost:8090/${LIBRARY}/workbench/#settings` });
-    const link = [...ctx.document.querySelectorAll(".settings-elsewhere a")].find((a) => a.textContent === "History");
-    assert.equal(link.getAttribute("href"), "#admin/activity/changes");
-    ctx.window.location.hash = "#admin/activity/changes";
-    await flush(ctx.window, 6);
-    assert.equal(ctx.document.querySelectorAll(".history-change").length, 3);
-  });
-
   test("Status with no library opened in this browser: History is the address naming none, the server's to send on", async (t) => {
     const none = await loadApp("activity", { t, url: "http://localhost:8090/activity/", server: new FakeServer() });
     await flush(none.window, 4);

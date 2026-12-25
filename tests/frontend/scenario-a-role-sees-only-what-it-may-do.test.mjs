@@ -198,7 +198,7 @@ test("the admin at the private door sets a root by typing its folder: Roots offe
     if (me) server.on("/api/me", me);
     const { window, document } = await loadApp("workbench", { server, t, url: WORKBENCH + "#settings" });
     await flush(window, 6);
-    click(window, [...document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === "Roots..."));
+    click(window, [...document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === "Change folders..."));
     await flush(window, 6);
     const dialog = document.getElementById("roots-modal");
     assert.equal(shown(window, null, dialog.querySelector(".roots-add-browse")), me === null, who);
