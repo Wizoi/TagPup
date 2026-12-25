@@ -19,6 +19,10 @@ export const pollers = [];
 /** The longest a failing poller waits before asking again, unless its own interval is longer. */
 const LONGEST_WAIT = 60000;
 
+/** The interval of what is asked when it is shown, looked at again or changed alone (askAgain): the longest a timer
+ * takes (24 days). */
+export const SHOWN = 2 ** 31 - 1;
+
 /** A request the server did not answer (answerOf()): what a poller counts, unlike an error drawing an answer. */
 class NoAnswer extends Error {
     constructor(cause) {
@@ -119,6 +123,12 @@ export function poller(name, load, ms, said = () => {}) {
     }
     pollers.push(self);
     return self;
+}
+
+/** `askAgain` for the sections this page asks at all: the rail's count (`attention`) is asked by an admin's page alone, and a
+ * module that changes what waits (People's let in, Status's Sync now) says so without knowing which page it is on. */
+export function askAgainIfAsked(...sections) {
+    return askAgain(...sections.filter(section => pollers.some(each => each.name === section)));
 }
 
 /** What a module just changed is shown by `sections`: ask each once more, now or once its answer in flight is in; resolving when all are. */

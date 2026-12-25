@@ -1,5 +1,5 @@
 """A resource warning reaches the owner without reading a graph (I55; docs/plans/resource-health.md, RH7, "Warnings"
-and "Where it shows"): Needs you on the Status page, the one place it shows (owner, 2026-12-20).
+and "Where it shows"): Needs attention on Admin's overview, the one place it shows (docs/plans/admin-redesign.md).
 
 Records written as every layer's writer writes them (tagpup.resource_records.Writer), in a home of its own: each kind
 gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
@@ -12,6 +12,7 @@ Fictional names only.
 import datetime
 import json
 import os
+import re
 import sys
 import types
 import unittest
@@ -21,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import page_fixtures  # noqa: E402
 import web_client  # noqa: E402
 
-from tagpup import resource_records  # noqa: E402
+from tagpup import launcher, resource_records  # noqa: E402
 from tagpup.core import resources  # noqa: E402
 from tagpup.resource_records import (CHILD, END, EXHAUSTION, GPU, GROWTH, KILL, LEAK, NEAR, PORT,  # noqa: E402
                                      SAMPLE, START, Writer)
@@ -51,6 +52,8 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
     def setUp(self):
         self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
+        self.enterContext(mock.patch.object(launcher, "default_installed",
+                                            lambda: os.path.join(self.home.root, "none installed")))
         self.clock = Clock()
         self.enterContext(mock.patch.object(resource_records, "datetime", self.clock.module))
         self.server = Writer(resources.PROD, "8090")
@@ -251,29 +254,27 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
 
     def test_the_replies_the_pages_read_are_the_page_tests_fixture(self):
         self.every_kind()
-        found = {"jobs": self.steady(self.client.get("/api/activity/jobs").get_json())}
-        key = [each["key"] for each in found["jobs"]["needs_you"][-1]["items"] if each["kind"] == KILL][0]
+        found = {"overview": self.overview()}
+        key = [item["key"] for item in found["overview"]["attention"]["items"] if item["key"].startswith("resource:kill|")][0]
+        key = key[len("resource:"):]
         found["dismissed"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
         found["dismissed_again"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
-        found["jobs_after"] = self.steady(self.client.get("/api/activity/jobs").get_json())
+        found["attention_after"] = self.overview()["attention"]
         with mock.patch.dict(os.environ, {resource_records.ENV: self.not_a_folder()}):
-            found["jobs_unread"] = self.steady(self.client.get("/api/activity/jobs").get_json())
-        self.assertEqual((8, 7), tuple(len(found[name]["needs_you"][-1]["items"]) for name in ("jobs", "jobs_after")))
+            found["attention_unread"] = self.overview()["attention"]
+        self.assertEqual((8, 7), tuple(len(each["items"]) for each in (found["overview"]["attention"], found["attention_after"])))
         text = "{\n" + ",\n".join("%s: %s" % (json.dumps(name), json.dumps(found[name], sort_keys=True))
                                   for name in sorted(found)) + "\n}\n"
         page_fixtures.hold_to(self, FIXTURE, text, "tests.test_resource_warnings_reach_the_owner", "the resource warnings")
 
-    @staticmethod
-    def steady(jobs):
-        """The jobs' answer as the page reads Needs you from it: its groups, the times and the folder made fixed."""
-        groups = []
-        for group in jobs["needs_you"]:
-            group = dict(group, items=[dict(item, since="2026-12-20 01:45:34", last="2026-12-20 01:47:34")
-                                       for item in group["items"]])
-            if group.get("failed"):
-                group["failed"] = "TagPup could not read its resource records: [WinError 267] The directory name is invalid"
-            groups.append(group)
-        return {"needs_you": groups}
+    def overview(self):
+        """/api/activity/overview as Admin draws it, its times and the folder made fixed, and what is this PC's."""
+        said = json.dumps(self.client.get("/api/activity/overview").get_json())
+        said = json.loads(re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?", "2026-12-20 01:47:34", said))
+        for each in said["attention"]["stale"]:
+            if each["source"] == "resource warnings":
+                each["error"] = "TagPup could not read its resource records: [WinError 267] The directory name is invalid"
+        return said
 
 
 if __name__ == "__main__":

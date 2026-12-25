@@ -87,7 +87,7 @@ describe("the Settings page shows every group of the library", () => {
     assert.equal(field("model.name").value, "ViT-SO400M-14-SigLIP2");
     assert.equal(field("model.preserve_full_frame").checked, true);
     assert.equal(document.querySelector(".settings-version").textContent, "TagPup 20261208-101500-abc1234");
-    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["settings"]);
+    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["admin"]);
   });
 
   test("each setting's info button says what it changes; locked ones cannot be edited, the others can", async (t) => {
@@ -105,12 +105,6 @@ describe("the Settings page shows every group of the library", () => {
     }
   });
 
-  test("an address with no view shows Settings, its hash given, and the rail marks it", async (t) => {
-    const { window, document } = await settingsPage(t, { url: `http://localhost:8090/${LIBRARY}/workbench/` });
-    assert.equal(window.location.hash, "#settings");
-    assert.ok(document.querySelector(".settings-page"));
-    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["settings"]);
-  });
 });
 
 describe("changing a setting", () => {
@@ -230,7 +224,7 @@ describe("leaving with a change not saved", () => {
     assert.equal(ctx.navigations(), 0);
   });
 
-  test("switching library asks once: Stay keeps the change, Discard goes to that library's Settings", async (t) => {
+  test("switching library asks once: Stay keeps the change, Discard goes to that library's Settings tab", async (t) => {
     const ctx = await settingsPage(t);
     const { window, field, type } = ctx;
     type("candidates.tags", "Barn, Orchard");
@@ -246,7 +240,7 @@ describe("leaving with a change not saved", () => {
     assert.equal(ctx.navigations(), 1);
     assert.deepEqual(ctx.posted(), []);
     const { libraryAddress } = pageExports(window, "web/common/library.js");
-    assert.equal(libraryAddress("cedar-yard"), "/cedar-yard/workbench/#settings");
+    assert.equal(libraryAddress("cedar-yard"), "/cedar-yard/workbench/#admin/settings/library");
   });
 
   test("Save saves, then goes; a save refused stays with the server's sentence", async (t) => {
@@ -283,17 +277,17 @@ describe("leaving with a change not saved", () => {
     const ctx = await settingsPage(t);
     const { window, type } = ctx;
     type("candidates.tags", "Barn");
-    click(window, ctx.document.querySelector('.rail [data-rail="status"]'));
+    click(window, ctx.document.querySelector('.rail [data-rail="faces"]'));
     await flush(window, 4);
-    assert.match(ctx.question().textContent, /going to Status/);
+    assert.match(ctx.question().textContent, /going to Faces/);
     await ctx.choose("stay");
     window.location.hash = "#elsewhere";
     await flush(window, 4);
     assert.ok(ctx.question(), "a change of the hash asked nothing");
     await ctx.choose("stay");
-    assert.equal(window.location.hash, "#settings");
+    assert.equal(window.location.hash, "#admin/settings/library");
     assert.equal(ctx.field("candidates.tags").value, "Barn");
-    assert.deepEqual([...ctx.document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["settings"]);
+    assert.deepEqual([...ctx.document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["admin"]);
     assert.equal(ctx.navigations(), 0);
   });
 
@@ -302,13 +296,13 @@ describe("leaving with a change not saved", () => {
       const ctx = await settingsPage(t);
       const { window } = ctx;
       ctx.type("candidates.tags", "Barn");
-      click(window, ctx.document.querySelector('.rail [data-rail="status"]'));
+      click(window, ctx.document.querySelector('.rail [data-rail="faces"]'));
       await flush(window, 4);
       window.location.hash = "#elsewhere";
       await flush(window, 4);
       assert.equal(ctx.document.querySelectorAll(".settings-leave-modal").length, 1, `${choice}: asked twice`);
       await ctx.choose(choice);
-      assert.equal(ctx.navigations(), 0, `${choice}: went to Status, not Back's view`);
+      assert.equal(ctx.navigations(), 0, `${choice}: went to Faces, not Back's view`);
       assert.match(ctx.document.getElementById("view").textContent, /nothing called/, choice);
       await fromThePill(ctx, "cedar-yard");
       assert.equal(ctx.navigations(), 1, `${choice}: the pill's choice was dropped after the question`);
@@ -320,39 +314,6 @@ describe("leaving with a change not saved", () => {
     await fromThePill(ctx, "cedar-yard");
     assert.equal(ctx.question(), null);
     assert.equal(ctx.navigations(), 1);
-  });
-});
-
-describe("from the other pages", () => {
-  for (const app of ["tagpup", "faces"]) {
-    test(`${app}: the rail's foot goes to this library's Settings page`, async (t) => {
-      const server = new FakeServer()
-        .on("/api/databases", { databases: [LIBRARY] }).on("/api/tags", []).on("/api/people", [])
-        .on("/api/taxonomy/tree", []).on("/api/photos", []).on("/api/people-with-counts", []);
-      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/`, server });
-      await flush(ctx.window, 6);
-      const entry = ctx.document.querySelector('.rail [data-rail="settings"]');
-      assert.equal(entry.getAttribute("href"), `/${LIBRARY}/workbench/#settings`);
-      assert.ok(entry.classList.contains("rail-foot"));
-      click(ctx.window, ctx.document.querySelector('.rail [data-rail="settings"]'));
-      await flush(ctx.window, 4);
-      assert.deepEqual([...ctx.document.querySelectorAll(".rail .going")].map((a) => a.dataset.rail), ["settings"]);
-      assert.equal(ctx.document.getElementById("settings-modal"), null, "a dialog opened");
-    });
-  }
-
-  test("Status goes to the Settings of the library this browser opened last, and with none to the page that asks for one", async (t) => {
-    const server = new FakeServer();
-    const before = (window) => window.localStorage.setItem("tagpup.library", LIBRARY);
-    const ctx = await loadApp("activity", { t, url: "http://localhost:8090/activity/", server, before });
-    await flush(ctx.window, 4);
-    assert.equal(ctx.document.querySelector('.rail [data-rail="settings"]').getAttribute("href"), `/${LIBRARY}/workbench/#settings`);
-    const none = await loadApp("activity", { t, url: "http://localhost:8090/activity/", server: new FakeServer() });
-    await flush(none.window, 4);
-    const entry = none.document.querySelector('.rail [data-rail="settings"]');
-    // The address naming no library, which the server sends to the page that chooses one (workbench_routes.py).
-    assert.equal(entry.getAttribute("href"), "/workbench/#settings");
-    assert.equal(entry.getAttribute("aria-disabled"), null);
   });
 });
 

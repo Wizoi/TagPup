@@ -631,19 +631,13 @@ def me():
     name = os.path.basename(library.path) if library is not None else None
     if security.door() == security.LOCAL_DOOR:
         return jsonify({"success": True, "this_pc": True, "login": None, "display_name": actor.THIS_PC_NAME, "admin": True,
-                        "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES),
-                        "asking": _asking()})
+                        "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES)})
     who = person()
     role = who.role_in(name) if name else (accounts.ADMIN if who.is_admin else None)
     can = may(role) + ([SHARE] if role is not None and who.shares_publicly else [])
     return jsonify({"success": True, "this_pc": False, "login": who.login, "display_name": who.display_name,
                     "admin": who.is_admin, "capped": who.capped, "roles": dict(who.roles), "library": name, "role": role,
-                    "can": can, "asking": _asking() if who.is_admin else None})
-
-
-def _asking():
-    """How many people ask to join (the rail's count on Users), or None when the accounts file cannot be read."""
-    return accounts.asking(accounts_file())
+                    "can": can})
 
 
 # ---- The remote door's own routes: signing in and out, an invite accepted ---------------------------------------------

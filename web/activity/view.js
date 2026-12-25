@@ -2,7 +2,7 @@
 // link to its lines is the logs' own: runLinks, logs.js). Elements are built from text (web/common/dom.js).
 import { buildElement, replaceContent } from './common/dom.js';
 import { jobsUnheard } from './common/job-line.js';
-import { askAgain } from './common/poll.js';
+import { askAgain, SHOWN } from './common/poll.js';
 import { state } from './state.js';
 
 /** Show `children` in `body`, a section's body (none when it is not there). */
@@ -37,16 +37,13 @@ function clock(ms) {
     return new Date(ms).toTimeString().slice(0, 8);
 }
 
-/** The interval of a section asked when its tab is shown and by Try again alone: the longest a timer takes (24 days). */
-export const SHOWN = 2 ** 31 - 1;
-
 /** Say in the heads of `parts` when they were read: they are not asked again until their tab is shown again. */
 export function readAt(...parts) {
     for (const part of parts) document.getElementById(`${part}-read`).textContent = `read ${clock(Date.now())}`;
 }
 
 /** The parts drawn from a poll's answer, when they are not one of its own name. */
-const PARTS = { jobs: ['jobs', 'needs', 'library-jobs'], home: ['doors', 'version'], server: ['server', 'models'] };
+const PARTS = { jobs: ['jobs', 'library-jobs'], home: ['doors', 'version'], server: ['server', 'models'] };
 
 /** A section's status line while its poll fails: since when it has not been read, why, when it is asked again, and Try
  *  again. The button stays the same one from ask to ask, so a press keeps its focus. */
@@ -66,7 +63,7 @@ function sayRead(line) {
 }
 
 /** What the poll `section` says after each ask (web/common/poll.js `said`): in the head of each part drawn from it (the jobs'
- *  answer is Needs you too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well.
+ *  answer is the libraries' too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well.
  *  A section of several answers (Libraries) has a line for each, named by its data-of. `ms` is the poll's interval. */
 export function pollSaid(section, ms) {
     return (nextAt) => {

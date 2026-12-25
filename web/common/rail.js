@@ -10,12 +10,12 @@
  * the library are browsed in Browse's navigator: DECISIONS 2026-12-11, THE FACE PAGE IS FACES), Gather (TagPup's page with
  * `?view=gathering`, the admin's: a new gathering's Name step and the gatherings not finished, web/tagpup/gathering-name.js;
  * docs/plans/gather-redesign.md, V4), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
- * Status (every library's, `/activity/`), Usage (the workbench page's `#usage`, the admin's: web/workbench/usage.js), History (the workbench page's `#history`, web/workbench/history.js) and
- * Settings (its `#settings`). The phone's page builds no header, so it has no rail.
+ * one entry of the two: Admin for an admin (the workbench page's `#admin`: what needs attention, how many on its icon,
+ * and the pages Status, People & access, Activity and Settings; web/workbench/admin.js), History for a contributor (its
+ * `#history`, their own changes: web/workbench/history.js). The phone's page builds no header, so it has no rail.
  *
  * Every page is the one server's (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP), so every entry is an address on it,
- * relative to no host or port: a page under this library's address (`page`, PAGE_PATHS), or a path of the site's
- * (`path`). From a page of no library (Status) a page's address is the library opened last's, else the one naming none,
+ * relative to no host or port: a page under this library's address (`page`, PAGE_PATHS). From a page of no library (Status) a page's address is the library opened last's, else the one naming none,
  * which the server sends to the page that chooses one. The entry of the page shown is marked current, and a click
  * on it does nothing. A move within the page (Home on TagPup's, and back to Browse) changes the address's hash
  * and leaves nothing (`showHash`); a move to another page goes through the page's `beforeLeaving(go, stay)` as the
@@ -26,18 +26,20 @@
  * this PC's own door shows neither. A click with Ctrl, Shift or the middle button opens the entry's address in a
  * new tab, and leaves this page as it is.
  */
-import { ACCOUNT_ADDRESS, openingAccountFrom, signOut, whoIsSignedIn } from './me.js';
+import { ACCOUNT_ADDRESS, can, openingAccountFrom, signOut, whoIsSignedIn } from './me.js';
+import { api } from './api.js';
 import { buildElement, isPlainClick } from './dom.js';
 import { albumsShown } from './features.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
+import { answerOf, poller, SHOWN } from './poll.js';
 
 /**
  * The rail's entries, in its order, one a line (the guard reads them): a page of this library (`page`, PAGE_PATHS,
- * with `hash` the view of it, or `view` the kind of view of the library its address opens: Gather's `?view=gathering`), or an
- * address of the site's (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
- * to be shown it (web/common/me.js: History a contributor's, the workbench's other views the admin's, the Status
- * page this PC's, Faces a contributor's at either door). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
+ * with `hash` the view of it, or `view` the kind of view of the library its address opens: Gather's `?view=gathering`);
+ * `foot` at the rail's foot; `needs` what the person must be able to do to be shown it (web/common/me.js), `unless` what
+ * they must not (History is in Admin for who has it). A view of the workbench is shown by its page only to whom its
+ * entry's `needs` is met (web/workbench/views.js); `unless` is the rail's alone.
  */
 export const RAIL_ENTRIES = Object.freeze([
     { id: 'home', page: 'tagpup', hash: '#today', label: 'Home', title: 'Home: this date in every past year' },
@@ -48,19 +50,14 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'faces', page: 'faces', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people' },
     { id: 'gather', page: 'tagpup', hash: '', view: 'gathering', needs: 'admin', label: 'Gather', title: "Gather: an event's photos from Google Photos, OneDrive and guests, into a folder" },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
-    { id: 'status', path: '/activity/', foot: true, needs: 'admin', label: 'Status', title: 'Status: what runs and what ran, in every library' },
-    { id: 'usage', page: 'workbench', hash: '#usage', foot: true, needs: 'admin', label: 'Usage', title: 'Usage: which photos and folders people look at' },
-    { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },
-    { id: 'users', page: 'workbench', hash: '#users', foot: true, needs: 'admin', label: 'Users', title: 'Users: who may sign in, and their role in each library' },
-    { id: 'links', page: 'workbench', hash: '#links', foot: true, needs: 'admin', label: 'Public links', title: 'Public links: every link to a collection, and Revoke' },
-    { id: 'settings', page: 'workbench', hash: '#settings', foot: true, needs: 'admin', label: 'Settings', title: "Settings: the library's, and this browser's look" },
+    { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', unless: 'admin', label: 'History', title: "History: the library's last changes, each undoable" },
+    { id: 'admin', page: 'workbench', hash: '#admin', foot: true, needs: 'admin', label: 'Admin', title: 'Admin: what needs attention, Status, people, activity and settings' },
 ]);
 
 /** Each entry's icon, by a name written out (tests/frontend/icons.test.mjs reads it). */
 const ICONS = Object.freeze({
     home: () => icon('home'), recent: () => icon('folder'), browse: () => icon('browse'), collections: () => icon('photo'), albums: () => icon('album'), faces: () => icon('people'), gather: () => icon('download'), tags: () => icon('tag'),
-    status: () => icon('status'), usage: () => icon('chart'), history: () => icon('clock'), users: () => icon('person'),
-    links: () => icon('link'), settings: () => icon('settings'),
+    history: () => icon('clock'), admin: () => icon('admin'),
 });
 
 /** Where each page of a library is under its address (tagpup.core.library: FACES_PAGE, WORKBENCH_PAGE). */
@@ -82,6 +79,68 @@ export function goByTheRail(id) {
 export function pageAddress(page, hash = '') {
     const library = libraryOfThePage() || rememberedLibrary();
     return (library ? '/' + encodeURIComponent(library) : '') + PAGE_PATHS[page] + hash;
+}
+
+/** What a view of a page is known by: its address's first part, before a `/` or a `?` (`#history?by=wren` is `#history`,
+ * `#admin/people` is `#admin`). */
+export function viewPart(hash) {
+    return hash.split(/[/?]/)[0];
+}
+
+/** The hash of the Admin page `page`, its tab `tab` (one named for the page is the page's own address) and `query`, a
+ * string without its `?`; of the overview for no page. */
+export function adminAddress(page = '', tab = '', query = '') {
+    return ['#admin', page, tab === page ? '' : tab].filter(Boolean).join('/') + (query ? `?${query}` : '');
+}
+
+/** Status's page, a page of Admin's that is no view of the workbench (its own: web/activity/), and its tabs, in order: the
+ * one place each is spelled (Admin's card for it, its own tab row, the job line and the account page's link read them). */
+export const STATUS_ADDRESS = '/activity/';
+export const STATUS_TABS = Object.freeze([['now', 'Now'], ['jobs', 'Jobs'], ['libraries', 'Libraries'],
+    ['resources', 'Resources'], ['logs', 'Logs']].map(([id, text]) => Object.freeze({ id, text })));
+
+/** Where in Admin `hash` is: `{ page, tab, query }`, each '' when it names none: adminAddress's inverse. */
+export function adminPlace(hash) {
+    const [, page, tab, query] = hash.match(/^[^/?]*\/?([^/?]*)\/?([^?]*)\??(.*)$/);
+    return { page, tab: tab || page, query };
+}
+
+/** What waits for the admin was read, or could not be: `{ count, old }` (`count` null when never read, `old` when not all
+ * of it was read just now). The rail asks it for the page; a page's own line hears it here (Status's Now). */
+export const ATTENTION_READ = 'tagpup:attention';
+
+/**
+ * How many things need attention, on the rail's Admin: asked (`attention`, web/common/poll.js) once /api/me said the
+ * person is an admin -- anyone else's ask is refused, which asks /api/me again -- and each time the page is looked at
+ * again. One that failed, or could not read a source, leaves the last count marked old, never 0.
+ */
+function wireAttention(link, label) {
+    const badge = buildElement('span', { className: 'rail-count', attrs: { 'aria-hidden': 'true' } });
+    badge.hidden = true;
+    link.append(badge);
+    let count = null;
+    const show = (old) => {
+        badge.hidden = !count && !old;
+        badge.textContent = count ? String(count) : old ? '?' : '';
+        badge.classList.toggle('old', old);
+        link.setAttribute('aria-label', `${label}${count ? `, ${count} to look at` : ''}${old ? ', not all read just now' : ''}`);
+        document.dispatchEvent(new CustomEvent(ATTENTION_READ, { detail: { count, old } }));
+    };
+    const poll = poller('attention', () => answerOf(api.site.json('/api/activity/attention')).then((said) => {
+        if (poll.stopped || !said || said.success === false) return said;
+        count = said.count;
+        show(said.stale.length > 0);
+        return said;
+    }), SHOWN, (nextAt) => { if (nextAt) show(true); });
+    document.addEventListener('tagpup:me', () => {
+        if (can('admin')) {
+            if (poll.stopped) poll.start();
+        } else if (!poll.stopped) {
+            poll.stop();
+            count = null;
+            show(false);
+        }
+    });
 }
 
 /** What a page's own move of its address (a step of history, or the address replaced: no hashchange, no popstate) is said
@@ -173,10 +232,9 @@ export function wireRail(page, leave) {
     });
 
     const withinThePage = (entry) => entry.page === page;
-    /** The hash of this page's own view shown, among the entries' (its words after a `?` not part of it: #history?by=wren
-     * is History's): '' for the page itself. */
+    /** The hash of this page's own view shown, among the entries' (viewPart): '' for the page itself. */
     const viewShown = () => {
-        const hash = window.location.hash.split('?')[0];
+        const hash = viewPart(window.location.hash);
         return RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === hash) ? hash : '';
     };
     /** The kind of view of the library the address opens (`?view=`), among the entries' (Gather's `gathering`): '' for
@@ -186,16 +244,14 @@ export function wireRail(page, leave) {
         return RAIL_ENTRIES.some(e => withinThePage(e) && e.view && e.view === kind) ? kind : '';
     };
     // A view of a page is current by its hash (the workbench's views.js gives a bare address the first view's); the page
-    // itself by the kind of view it shows (Browse any, Gather a gathering's); Status by its path.
-    const isCurrent = (entry) => (entry.page ? withinThePage(entry) && entry.hash === viewShown()
-        && Boolean(entry.hash || (entry.view || '') === kindShown())
-        : page === 'status' && entry.path === '/activity/');
+    // itself by the kind of view it shows (Browse any, Gather a gathering's). Status is a page of Admin's.
+    const isCurrent = (entry) => (page === 'status' ? entry.id === 'admin' : withinThePage(entry) && entry.hash === viewShown()
+        && Boolean(entry.hash || (entry.view || '') === kindShown()));
 
     /** The address of `entry`: within the page, a view's hash over what the page shows; Browse keeps the view shown, but
      * a gathering's (the page with no view named); Gather keeps only its Name step (a gathering with no value), else opens
      * it afresh. */
     function addressOf(entry) {
-        if (entry.path) return entry.path;
         const opens = entry.view ? `?view=${entry.view}` : '';
         if (!withinThePage(entry)) return pageAddress(entry.page, opens + entry.hash);
         const kind = kindShown();
@@ -215,7 +271,8 @@ export function wireRail(page, leave) {
     function choose(entry, link) {
         const { pathname, search } = window.location;
         const here = addressOf(entry) === pathname + search + (entry.hash || '');
-        if (isCurrent(entry) && (entry.path || here)) return;   // shown already; Gather on an open gathering goes to its Name step
+        const inside = entry.id === 'admin' && adminPlace(window.location.hash).page;   // a page of Admin's: the overview is elsewhere
+        if (isCurrent(entry) && here && !inside) return;   // shown already; Gather on an open gathering goes to its Name step
         if (withinThePage(entry) && here) {
             // Another view of the workbench may leave edits behind: asked as a move to another page is.
             if (entry.page === 'workbench') leave(() => showHash(entry.hash), { page: entry.label });
@@ -230,17 +287,11 @@ export function wireRail(page, leave) {
         }, { page: entry.label });
     }
 
-    // Users counts the people asking to join (the admin's, from /api/me): a small number on its icon.
-    const users = links.find(({ entry }) => entry.id === 'users').link;
-    const count = buildElement('span', { className: 'rail-count', attrs: { 'aria-hidden': 'true' } });
-    count.hidden = true;
-    users.append(count);
-    document.addEventListener('tagpup:me', (event) => {
-        const asking = (event.detail && event.detail.asking) || 0;
-        count.hidden = !asking;
-        count.textContent = asking ? String(asking) : '';
-        users.setAttribute('aria-label', asking ? `Users, ${asking} asking to join` : 'Users');
-    });
+    const admin = links.find(({ entry }) => entry.id === 'admin');
+    wireAttention(admin.link, admin.entry.label);
+    document.addEventListener('tagpup:me', () => links.forEach(({ entry, link }) => {
+        if (entry.unless) link.hidden = can(entry.unless);
+    }));
 
     nav.append(wireWho(leave));
     draw();

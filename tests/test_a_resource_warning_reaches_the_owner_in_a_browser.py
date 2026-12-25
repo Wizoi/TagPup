@@ -1,7 +1,7 @@
 """A resource warning reaches the owner in a real browser (I55; docs/plans/resource-health.md, RH7): when a test run
-leaks, Status's Needs you shows each warning with Dismiss, laid out within the window at either width, and a dismissed
-one is gone after a reload. The Status page is the one place a warning shows (owner, 2026-12-20). What jsdom cannot see: the stylesheets' layout (tests/frontend/resource-warnings.test.mjs holds the
-states between).
+leaks, Admin's overview shows each warning with Dismiss, laid out within the window at either width, and a dismissed one
+is gone after a reload. The overview is the one place a warning shows (docs/plans/admin-redesign.md). What jsdom cannot
+see: the stylesheets' layout (tests/frontend/resource-warnings.test.mjs holds the states between).
 
 Chromium (Playwright) loads this PC's pages, every request answered by the app through Flask's test client: no port, no
 thread. Records written as the writers write them (tagpup.resource_records.Writer), in a home of its own. With
@@ -20,7 +20,8 @@ from tagpup.core import resources  # noqa: E402
 from tagpup.resource_records import KILL, LEAK, SAMPLE, Writer  # noqa: E402
 
 LOCAL = "http://localhost:8090"
-WARNING = '#needs-body .need[data-kind="resources"]'
+OVERVIEW = "/library/workbench/#admin"
+WARNING = '.admin-item[data-key^="resource:"]'
 
 
 class AResourceWarningInABrowser(unittest.TestCase):
@@ -73,19 +74,19 @@ class AResourceWarningInABrowser(unittest.TestCase):
         self.assertTrue(box and box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= viewport["width"]
                         and box["y"] + box["height"] <= viewport["height"], (name, box))
 
-    def test_status_shows_each_warning_and_dismisses_one_for_good(self):
+    def test_the_overview_shows_each_warning_and_dismisses_one_for_good(self):
         for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
-            page = self.opened("/activity/", viewport)
+            page = self.opened(OVERVIEW, viewport)
             page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)
             self.assertEqual(2 if name == "desktop" else 1, page.locator(WARNING).count(), name)
             page.locator(WARNING).first.scroll_into_view_if_needed()
             self.within(page, WARNING + " button", viewport, name)
-            self.look(page, "resource-warnings-status-" + name)
+            self.look(page, "resource-warnings-overview-" + name)
             if name == "desktop":
                 page.locator(WARNING + " button").first.click()
                 page.wait_for_function("document.querySelectorAll('%s').length === 1" % WARNING.replace("'", "\\'"),
                                        timeout=SETTLED_MS)
-        page = self.opened("/activity/", DESKTOP)
+        page = self.opened(OVERVIEW, DESKTOP)
         page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)
         self.assertEqual(1, page.locator(WARNING).count(), "the dismissed one stays gone after a reload")
         self.assertEqual([], self.errors)

@@ -27,7 +27,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { connectedSection } from './connected.js';
 import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
-import { pageAddress } from './common/rail.js';
+import { adminAddress, pageAddress } from './common/rail.js';
 import { openRoots } from './common/roots-dialog.js';
 import { choicesOf, loadRules, ruleProblem } from './common/validate.js';
 import { state } from './state.js';
@@ -64,7 +64,8 @@ function changedValues() {
 
 /** Does the page hold a change of the library's settings not saved, which leaving it would lose? */
 export function unsaved() {
-    return state.view === 'settings' && !state.settings.left && Object.keys(changedValues()).length > 0;
+    const { parts, left } = state.settings;
+    return Boolean(parts) && parts.groups.isConnected && !left && Object.keys(changedValues()).length > 0;
 }
 
 /** Why Save cannot be pressed now, '' when nothing changed, or null when it can. */
@@ -408,7 +409,7 @@ function foldersSection() {
     ]);
 }
 
-/** The library's other views of this page: a link each, left as the rail's are (asked first with a change not saved). */
+/** The library's other places in Admin: a link each, left as the rail's are (asked first with a change not saved). */
 function elsewhereSection() {
     const row = (hash, text, info) => buildElement('li', {}, [
         buildElement('a', { className: 'settings-elsewhere-link', text, attrs: { href: hash } }),
@@ -417,7 +418,7 @@ function elsewhereSection() {
     return buildElement('section', { className: 'settings-elsewhere' }, [
         buildElement('h3', { text: 'Elsewhere' }),
         buildElement('ul', { className: 'settings-elsewhere-list' }, [
-            row('#history', 'History', "The library's last changes, each settings change among them, and Undo beside each."),
+            row(adminAddress('activity', 'changes'), 'History', "The library's last changes, each settings change among them, and Undo beside each."),
         ]),
     ]);
 }

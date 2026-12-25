@@ -1,17 +1,15 @@
 // Scheduled jobs: each recurring job, why it is scheduled, and for each library its last
 // run -- when, how long, how it ended, what it changed, why it failed -- and when it is due;
 // Run now, asked first; its last runs unfolded; a failed last run flagged until a later one
-// is done (/api/activity/jobs, POST /api/activity/jobs/run). Needs you is drawn from the same answer (needs.js), its
-// Run it now this one's, and a library row's Sync now: the confirmation and the answer shown where the button was clicked
-// (`where`: jobs, needs or libraries).
+// is done (/api/activity/jobs, POST /api/activity/jobs/run). A library row's Sync now is
+// this Run now: the confirmation and the answer shown where the button was clicked (`where`: jobs or libraries).
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { ago, counts, duration } from './format.js';
 import { badge, fill, none, outcomeKind } from './view.js';
 import { runLinks } from './logs.js';
-import { renderNeeds } from './needs.js';
-import { answerOf, askAgain } from './common/poll.js';
+import { answerOf, askAgain, askAgainIfAsked } from './common/poll.js';
 import { renderNow } from './now.js';
 import { renderLibraries } from './libraries.js';
 
@@ -57,7 +55,7 @@ export function runNow(job, library, where = 'jobs') {
         done();
         state.ranNow = { job, library, where, text, ok: !!(answer && answer.success) };
         renderJobs();
-        return askAgain('jobs', 'now').then(() => answer);
+        return Promise.all([askAgain('jobs', 'now'), askAgainIfAsked('attention')]).then(() => answer);
     }).catch(err => {
         done();
         state.ranNow = { job, library, where, text: `Could not start it: ${err.message || err}`, ok: false };
@@ -72,7 +70,7 @@ function here(said, job, library, where) {
 }
 
 /** What the button says, by the section it is in. */
-const RUN_WORDS = { jobs: 'Run now', needs: 'Run it now', libraries: 'Sync now' };
+const RUN_WORDS = { jobs: 'Run now', libraries: 'Sync now' };
 
 function runNowControls(job, library, where = 'jobs') {
     if (here(state.confirming, job.name, library, where)) {
@@ -103,9 +101,9 @@ function runNowControls(job, library, where = 'jobs') {
     return button;
 }
 
-/** Run now outside Scheduled jobs, for the job `name` of `library`: Needs you's, or a library row's (`where`), and what it
- *  answered there. */
-function controlsFor(name, library, where = 'needs') {
+/** Run now in the row of `library`, for its job `name`, and what it answered there. */
+function controlsFor(name, library) {
+    const where = 'libraries';
     const listed = (state.jobs.libraries || []).find(each => each.name === library);
     const job = ((listed && listed.jobs) || []).find(each => each.name === name) || { name, running: false };
     const ran = here(state.ranNow, name, library, where) ? state.ranNow : null;
@@ -195,6 +193,6 @@ export function renderJobs() {
         ]));
     }
     fill(document.getElementById('jobs-body'), ...(blocks.length ? blocks : [none('No recurring jobs.')]));
-    renderNeeds(data, controlsFor);
+    state.runControls = controlsFor;
     renderLibraries();
 }

@@ -276,46 +276,17 @@ describe("Now: a card a library, its runs as a tree, in the server's words", () 
   });
 });
 
-describe("Needs you: what happened, what it means, what to do, how often", () => {
-  test("the share dropped overnight and the stuck index ended, each as the server words it; an unreadable library on its card", async (t) => {
-    const { document, window } = await open(t);
+describe("Now says what waits, and whose library it cannot read", () => {
+  test("a library that is none says why on its card, the others drawn; what waits is counted, and led to", async (t) => {
+    const fake = server("morning", { first: [["/api/activity/attention", { success: true, items: [], count: 3, stale: [{ source: "sync", error: "locked" }] }]] });
+    const { document, window } = await open(t, fake);
     await flush(window, 8);
-    const needs = document.getElementById("needs-body");
-    assert.equal(needs.getAttribute("aria-live"), "polite");
-    const blocks = [...needs.querySelectorAll(".need")];
-    assert.deepEqual(blocks.map((each) => `${each.dataset.kind} ${each.dataset.library} ${each.dataset.job}`),
-                     ["share breakwater sync", "error lighthouse index"]);
-    const [share, error] = blocks;
-    const [group] = SERVED.morning.jobs.needs_you;
-    const item = group.items[0];
-    for (const said of [item.sentence, group.means, item.next_step, `once, at ${item.last}`]) {
-      assert.ok(share.textContent.includes(said), `${said} not in ${share.textContent}`);
-    }
-    assert.deepEqual([...share.querySelectorAll("dt")].map((dt) => dt.textContent),
-                     ["What happened", "What it means", "What to do", "How often"]);
-    assert.equal(share.querySelectorAll("button.run-now").length, 1);
-    assert.equal(share.querySelector("button.run-now").textContent, "Run it now");
-    assert.equal(error.querySelector("button.run-now"), null, "an index has no Run it now");
-    assert.match(error.textContent, /The indexer stopped answering; its process was ended\./);
-    // Now: the library that is no library says why on its card; the others are drawn, nothing running in them.
     assert.match(card(document, "pier").textContent, /Could not read this library: file is not a database/);
     assert.doesNotMatch(card(document, "pier").textContent, /Nothing is running/, "it cannot know");
     assert.match(card(document, "jetty").textContent, /Nothing is running\. The last, sync, finished 2 h ago\./);
-  });
-
-  test("drawn again only when what it shows changes; nothing left, it says so", async (t) => {
-    let jobs = SERVED.morning.jobs;
-    const fake = server("morning", { first: [["/api/activity/jobs/run", { success: true, started: true, run_id: 13 }],
-                                              ["/api/activity/jobs", () => jobs]] });
-    const { document, window } = await open(t, fake, 20);
-    await flush(window, 8);
-    const needs = document.getElementById("needs-body");
-    const drawn = needs.firstChild;
-    await polled(window, fake, "/api/activity/jobs");
-    assert.equal(needs.firstChild, drawn, "a poll that read the same drew it again");
-    jobs = { ...jobs, needs_you: [] };
-    await polled(window, fake, "/api/activity/jobs");
-    assert.equal(needs.textContent, "Nothing needs you.");
+    const waiting = document.getElementById("waiting");
+    assert.equal(waiting.textContent, "3 things need attention, not all read just now. See Admin");
+    assert.equal(waiting.querySelector("a").getAttribute("href"), "/workbench/#admin");
   });
 });
 
@@ -435,8 +406,8 @@ describe("the other sections", () => {
       await flush(window, 4);
     }
     assert.ok(fake.urls().length >= 7);
-    // /api/rules is every library's, asked under none.
-    for (const url of fake.urls().filter((each) => !each.includes("api/rules"))) {
+    // /api/rules is every library's and /api/me the person's, asked under none.
+    for (const url of fake.urls().filter((each) => !/api\/(rules|me)$/.test(each))) {
       assert.ok(url.startsWith("/api/activity/"), `asked under a library, or not the Activity routes: ${url}`);
     }
   });
@@ -608,11 +579,11 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     assert.equal(document.activeElement, document.getElementById("pane-libraries"), "the focus was lost with the button");
   });
 
-  test("the jobs unread from the start: said in Needs you, which is drawn from them, and in Scheduled jobs", async (t) => {
+  test("the jobs unread from the start: said in Scheduled jobs", async (t) => {
     const fake = server("morning", { first: [["/api/activity/jobs", { success: false, error: "database is locked" }]] });
     const { document, window } = await open(t, fake, 15000);
     await flush(window, 6);
-    for (const part of ["needs", "jobs"]) assert.match(said(document, part), /^Not read yet: database is locked\./, part);
+    assert.match(said(document, "jobs"), /^Not read yet: database is locked\./);
     assert.equal(said(document, "server"), "");
   });
 });
@@ -975,23 +946,6 @@ describe("Run now is asked first, and answered where it was clicked", () => {
     assert.equal(posted(fake)[0].url, "/api/activity/jobs/run");
     assert.deepEqual(posted(fake)[0].body, { job: "sync", library: "harbour" });
     assert.match(document.getElementById("jobs-body").textContent, /Started \(run 13\)/);
-    assert.doesNotMatch(document.getElementById("needs-body").textContent, /Started/);
-  });
-
-  test("Run it now in Needs you asks there and answers there, not in Scheduled jobs", async (t) => {
-    const fake = server();
-    const { document, window } = await open(t, fake);
-    await flush(window, 6);
-    const needs = document.getElementById("needs-body");
-    click(window, needs.querySelector('.need[data-library="breakwater"] button.run-now'));
-    await flush(window, 2);
-    assert.ok(needs.querySelector(".confirm"), "Run it now did not ask first");
-    assert.equal(document.querySelector("#jobs-body .confirm"), null, "asked in both places");
-    click(window, needs.querySelector(".confirm button.confirm-run"));
-    await flush(window, 6);
-    assert.deepEqual(posted(fake).map((call) => call.body), [{ job: "sync", library: "breakwater" }]);
-    assert.match(needs.textContent, /Started \(run 13\)/);
-    assert.doesNotMatch(document.getElementById("jobs-body").textContent, /Started/);
   });
 
   test("a second click while the first is on its way sends nothing, and the first answer stays", async (t) => {

@@ -13,6 +13,7 @@ import { api } from './common/api.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { buildElement } from './common/dom.js';
 import { jobsHeard } from './common/job-line.js';
+import { ATTENTION_READ, adminAddress, pageAddress } from './common/rail.js';
 import { state } from './state.js';
 import { answerOf, askAgain } from './common/poll.js';
 import { ago, duration, parseTime, secondsBetween } from './format.js';
@@ -224,7 +225,7 @@ function unreadable(name) {
 
 /**
  * A library with nothing running, waiting or unreadable: one line, its name and what finished last, in one card with
- * the others alike. Six idle libraries were six cards each saying "Nothing is running", and pushed Needs you off the screen.
+ * the others alike. Six idle libraries were six cards each saying "Nothing is running", and pushed the rest off the screen.
  */
 function idleLine(library) {
     return buildElement('p', { className: 'now-library now-idle', data: { library: library.name } }, [
@@ -297,6 +298,16 @@ function say(data) {
     const line = document.getElementById('now-summary');
     const text = summaryOf(data);
     if (line && line.textContent !== text) line.textContent = text;
+}
+
+/** Say above Now how many things need attention, as the rail counts them, and lead to them: Admin's overview. */
+export function wireWaiting() {
+    document.addEventListener(ATTENTION_READ, ({ detail: { count, old } }) => {
+        const words = count === null ? 'What needs attention was not read'
+            : `${count === 0 ? 'Nothing needs' : count === 1 ? '1 thing needs' : `${count} things need`} attention${old ? ', not all read just now' : ''}`;
+        const link = buildElement('a', { text: 'See Admin', attrs: { href: pageAddress('workbench', adminAddress()) } });
+        fill(document.getElementById('waiting'), `${words}. `, link);
+    });
 }
 
 /** Show what state.now holds: a card a library, the server's line first when it drains. */

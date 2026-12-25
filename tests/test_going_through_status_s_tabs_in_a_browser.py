@@ -121,7 +121,8 @@ class GoingThroughStatussTabs(StatusInABrowser):
                 self.asked.clear()
                 page.reload()
                 self.on(page, "libraries", viewport)
-                self.assertEqual({"now", "libraries", "sync", "snapshots", "jobs"}, set(self.asked), "asked for its own tab alone")
+                self.assertEqual({"now", "libraries", "sync", "snapshots", "jobs", "attention"}, set(self.asked),
+                                 "asked for its own tab, and what the rail counts, alone")
                 page.go_back()
                 self.assertEqual(LOCAL + "/account", page.url, "Back leaves the page, not its last tab")
         self.assertEqual([], self.errors)

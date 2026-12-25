@@ -691,6 +691,12 @@ SCENARIOS = {
             "and an installed version are four; a dismissed warning stays gone and leaves the four, and each settled "
             "leaves the others. An unread accounts file, a held library or unread records are said beside the count; "
             "every action is a page or a route there is; the overview's cards fail one at a time and write nothing."),
+    "I65": ("apps", "The admin opens the workbench on Admin's overview: what needs attention, counted on every page's rail, "
+            "and a card a page; goes into each page and tab and Back, a card a step and a tab none; every old bookmark "
+            "opens the tab its view became, its query kept, and a library just made Manage folders. A setting not saved "
+            "is asked of at a tab, and Stay puts the address back; another library chosen is the same place there. A "
+            "count that could not be read is the last one marked, never 0. A contributor and a viewer see no Admin and are "
+            "told it is not open to their role, nothing of it asked."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -729,11 +735,11 @@ SCENARIOS = {
             "ffmpeg at once, a pid since reused never; the server itself and a CLI run by hand are recorded, never "
             "stopped; the sweep ends an orphan shell older than its hour, never a "
             "repo-run server whose launcher is gone."),
-    "I55": ("apps", "The owner reads TagPup's use of this PC on the Status page, the one place it shows: after the "
+    "I55": ("apps", "The owner reads TagPup's use of this PC on the Status page, its warnings on Admin's overview: after the "
             "phone says \"no longer connected\", Resources graphs a week of every layer's records -- the server's "
             "down-sampled on the server, a peak kept, a failed look a gap, a hand-over's two servers two lines -- with "
             "the Tcpip mark beside TagPup's flat socket line, the limits in force and the file that changes them; "
-            "Needs you says each warning, one for "
+            "Needs attention says each warning, one for "
             "each kind, layer and subject, a kill repeating every minute one with its count rising; Dismiss, clicked "
             "twice or in two tabs, is one dismissal and stays gone across a reload until it happens again; near a "
             "ceiling resolves when the newest look no longer shows it; a record cut short is passed over and records "
@@ -916,6 +922,8 @@ _SCENARIO_FILES = {
     "I62": "test_a_gathering_fetches_a_shared_album_by_its_link",
     "I63": "test_the_admin_reads_what_the_home_is_now test_install_hands_over",
     "I64": "test_the_admin_sees_everything_that_waits_once",
+    "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
+            "scenario-opening-the-workbench-page"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
@@ -1295,7 +1303,7 @@ _SIZES = {
         "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
-        "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
+        "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "

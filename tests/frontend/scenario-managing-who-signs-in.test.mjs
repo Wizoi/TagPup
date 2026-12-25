@@ -100,6 +100,17 @@ describe("the Users view: asking to join", () => {
     assert.ok(ctx.button("Turn away"));
   });
 
+  test("letting someone in asks the rail's count again, so the badge does not keep the number from before", async (t) => {
+    const ctx = await usersPage(t, { people: [ADA, ROWAN, WREN] });
+    ctx.server.on("/api/activity/attention", { success: true, items: [], count: 0, stale: [] });
+    const asked = () => ctx.server.urlsStartingWith("/api/activity/attention").length;
+    const before = asked();
+    click(ctx.window, ctx.button("Let in"));
+    await flush(ctx.window, 8);
+    assert.equal(ctx.posted("/api/accounts/let-in").length, 1);
+    assert.equal(asked() - before, 1);
+  });
+
   test("one turned away is listed after, with Let in and Remove, and Remove is asked first", async (t) => {
     const away = { ...ROWAN, disabled: "2026-12-12T10:00:00Z" };
     const ctx = await usersPage(t, { people: [ADA, away, WREN] });

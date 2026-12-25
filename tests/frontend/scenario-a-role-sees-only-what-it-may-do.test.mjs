@@ -2,7 +2,7 @@
 // docs/plans/logins-roles-and-public-access.md, cut 4): a viewer is shown nothing to change, and the page asks nothing
 // the door would refuse them (#4318's remainder: On This Day's hidden list); nothing editable is shown while the
 // answer is not there or cannot be read; a 403 asks again, once however many arrive; this PC is shown everything. The
-// admin signed in at the private door is shown what this PC is but its desktop (DECISIONS 2026-12-20): Status, the job
+// admin signed in at the private door is shown what this PC is but its desktop (DECISIONS 2026-12-20): Admin, the job
 // line, New library and Roots, with no Browse... (a folder dialog on this PC's screen); a typed folder instead.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +37,8 @@ test("a viewer's desktop page shows no edit, keeps the photo's words read only, 
   const { window, document } = await loadApp("tagpup", { server, t });
   assert.equal(document.documentElement.dataset.may, "view");
   for (const id of EDITS) assert.equal(shown(window, id), false, id);
-  assert.equal(document.querySelector('[data-rail="settings"]').dataset.needs, "admin");
+  assert.equal(document.querySelector('[data-rail="admin"]').dataset.needs, "admin");
+  assert.deepEqual(server.urls().filter((url) => url.includes("/attention")), [], "what waits is the admin's");
   click(window, document.getElementById("today-hidden-open"));
   await flush(window);
   assert.deepEqual(server.urls().filter((url) => url.includes("/api/today/hidden")), []);
@@ -123,11 +124,17 @@ test("a contributor's workbench opens on their History, offers no other view, an
   assert.equal(window.location.hash, "#history", "an address with no view is the first the role may use");
   assert.equal(document.title, "TagPup - History");
   assert.equal(railShown(window, "history"), true);
-  for (const id of ["tags", "users", "settings", "status"]) assert.equal(railShown(window, id), false, id);
+  for (const id of ["tags", "admin"]) assert.equal(railShown(window, id), false, id);
   window.location.hash = "#settings";   // a bookmark, or the address typed
   await flush(window, 4);
   assert.match(document.getElementById("view").textContent, /^Settings is not open to your role in this library\.$/);
-  assert.deepEqual(server.urls().filter((url) => url.includes("/api/settings")), [], "the page asked what the door refuses");
+  for (const [address, title] of [["#users", "Users"], ["#links", "Public links"], ["#usage", "Usage"], ["#admin", "Admin"], ["#admin/people", "Admin"]]) {
+    window.location.hash = address;
+    await flush(window, 4);
+    assert.equal(document.getElementById("view").textContent, `${title} is not open to your role in this library.`, address);
+    assert.equal(window.location.hash, address, "the address is left as it was");
+  }
+  assert.deepEqual(server.urls().filter((url) => /api\/(settings|users|links|usage|activity\/(attention|overview))/.test(url)), [], "the page asked what the door refuses");
 });
 
 test("a contributor made admin while the workbench is open: the view they could not open is shown at the next refusal", async (t) => {
@@ -163,13 +170,13 @@ test("at the remote door the header's job line asks what runs for the admin and 
   assert.ok(now(server) >= 1, "this PC's line asks no more");
 });
 
-test("the admin at the private door opens Status and New library, and types the folder: no Browse...; a contributor sees neither", async (t) => {
+test("the admin at the private door opens Admin and New library, and types the folder: no Browse...; a contributor sees neither", async (t) => {
   for (const [who, me] of [["the admin at the private door", ADMIN], ["a contributor", CONTRIBUTOR]]) {
     const server = new FakeServer().on("/api/me", me).on("/api/databases", { databases: ["meadow"] });
     const ctx = await loadApp("tagpup", { server, t });
     ctx.server = server;
     await flush(ctx.window, 4);
-    assert.equal(railShown(ctx.window, "status"), me === ADMIN, who);
+    assert.equal(railShown(ctx.window, "admin"), me === ADMIN, who);
     if (me !== ADMIN) {
       await assert.rejects(fromThePill(ctx, "New library..."), /does not list New library/, who);
       continue;

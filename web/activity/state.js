@@ -32,7 +32,7 @@ export const state = {
     //: What ran, as far back as asked, and the libraries whose runs could not be read: [{ library, error }].
     runs: { limit: 50, entries: [], more: false, unreadable: [] },
     //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section
-    //: whose button was clicked ('jobs', 'needs' or 'libraries'), the only one that shows it.
+    //: whose button was clicked ('jobs' or 'libraries'), the only one that shows it.
     confirming: null,
     //: The last Run now's answer, shown beside the button clicked: { job, library, where, text, ok }.
     ranNow: null,
@@ -41,14 +41,8 @@ export const state = {
     asking: {},
     //: Which jobs have their last runs unfolded: "job|library" -> true.
     unfolded: {},
-    //: What Needs you last drew (its groups and the Run now state, as JSON): drawn again only when it changes.
-    needsDrawn: '',
-    //: What gives Run now to Needs you and to a library's row (jobs.js controlsFor), so each can draw itself again.
+    //: What gives Run now to a library's row (jobs.js controlsFor), so the table can draw itself again.
     runControls: null,
-    //: The resource warnings whose Dismiss is on its way: key -> true (its button disabled), and the one that failed:
-    //: { key, text } or null.
-    dismissing: {},
-    dismissFailed: null,
     //: What Resources last read (/api/activity/resources) or null; the layer it shows ('all', 'dev', 'test' or
     //: 'prod'); and what it last drew (the layer and the reply less its `now`, as JSON): drawn again only when either
     //: changes, so a mark's title under the pointer stays through a poll that brought nothing new.

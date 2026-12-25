@@ -42,15 +42,3 @@ describe("The Faces page opened from the Activity page", () => {
     assert.ok(!server.urls().includes(`/${LIBRARY}/api/sync/review`));
   });
 });
-
-describe("both pages' rail goes to the Activity page", () => {
-  for (const app of ["tagpup", "faces"]) {
-    test(`${app}'s Status is the Activity page, under no library`, async (t) => {
-      const server = facesServer().on("/api/tags", []);
-      const { document } = await loadApp(app, { t, server });
-      const link = document.querySelector('.rail [data-rail="status"]');
-      assert.ok(link, "no Status in the rail");
-      assert.equal(link.getAttribute("href"), "/activity/");
-    });
-  }
-});

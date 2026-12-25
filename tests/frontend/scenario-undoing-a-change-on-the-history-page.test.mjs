@@ -72,8 +72,8 @@ async function historyPage(t, { undo = () => REHEARSED, listed = () => CHANGES, 
 describe("the History page lists the library's changes", () => {
   test("newest first, with Undo beside each that can be undone and why not beside the others", async (t) => {
     const { document, undoButton } = await historyPage(t);
-    assert.equal(document.title, "TagPup - History");
-    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["history"]);
+    assert.equal(document.title, "TagPup - Activity");
+    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["admin"]);
     const rows = [...document.querySelectorAll(".history-change")];
     assert.deepEqual(rows.map((r) => r.querySelector(".history-operation").textContent),
                      ["add to all selected", "change settings", "stamp settings with the defaults"]);
@@ -261,10 +261,10 @@ describe("leaving the page", () => {
     await ctx.press(12);
     await ctx.press(12, 2);
     await fromThePill(ctx, "cedar-yard");
-    click(ctx.window, ctx.document.querySelector('.rail [data-rail="settings"]'));
+    click(ctx.window, ctx.document.querySelector('.rail [data-rail="faces"]'));
     await flush(ctx.window, 4);
     assert.equal(ctx.navigations(), 0);
-    assert.equal(ctx.window.location.hash, "#history");
+    assert.equal(ctx.window.location.hash, "#admin/activity/changes");
     assert.match(ctx.status(), /being made: wait for it/);
     held[0](UNDONE);
     await flush(ctx.window, 8);
@@ -380,8 +380,8 @@ describe("from the other pages", () => {
   test("Settings' Elsewhere row goes to History on the same page", async (t) => {
     const ctx = await historyPage(t, { url: `http://localhost:8090/${LIBRARY}/workbench/#settings` });
     const link = [...ctx.document.querySelectorAll(".settings-elsewhere a")].find((a) => a.textContent === "History");
-    assert.equal(link.getAttribute("href"), "#history");
-    ctx.window.location.hash = "#history";
+    assert.equal(link.getAttribute("href"), "#admin/activity/changes");
+    ctx.window.location.hash = "#admin/activity/changes";
     await flush(ctx.window, 6);
     assert.equal(ctx.document.querySelectorAll(".history-change").length, 3);
   });

@@ -27,6 +27,7 @@ import { buildElement } from './dom.js';
 import { icon } from './icons.js';
 import { baseName } from './paths.js';
 import { answerOf, poller } from './poll.js';
+import { STATUS_ADDRESS } from './rail.js';
 
 /** How often the line asks while the page is in view: Status's Now's pace. */
 const EVERY = 3000;
@@ -136,7 +137,7 @@ const sentence = (each) => (each.said ? `${each.words}: ${each.said}` : each.wor
 export function jobLine(here) {
     const root = buildElement('div', { className: 'chrome-job hidden' });
     const link = here
-        ? buildElement('a', { className: 'chrome-job-link', attrs: { href: '/activity/', target: '_blank', rel: 'noopener' } })
+        ? buildElement('a', { className: 'chrome-job-link', attrs: { href: STATUS_ADDRESS, target: '_blank', rel: 'noopener' } })
         : buildElement('span', { className: 'chrome-job-link' });
     const words = buildElement('span', { className: 'chrome-job-words' });
     const fill = buildElement('i');

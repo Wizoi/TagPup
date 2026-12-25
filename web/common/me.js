@@ -18,9 +18,8 @@
  * a 503), the person may do nothing: nothing editable is shown rather than everything. One that could not be read is
  * asked again after ASK_AGAIN_MS. The server refuses by the role at once; the page learns of a changed role at its
  * next 403 (web/common/api.js announces it as `tagpup:refused`), which asks again, once however many arrive while it
- * is asked. Each answer is announced as `tagpup:me` (`can`, `who` at the remote door, and `asking`: how many ask to
- * join, the admin's count on the rail's Users) for what paints from it (TagPup's
- * verbs.js, the rail's foot).
+ * is asked. Each answer is announced as `tagpup:me` (`can`, and `who` at the remote door) for what paints from it
+ * (TagPup's verbs.js, the rail).
  */
 import { api } from './api.js';
 
@@ -35,7 +34,7 @@ const HIDING = CAPABILITIES.map(capability => `:root:not([data-may~="${capabilit
     .join(',\n') + ' { display: none !important; }';
 
 /** What the server said, the ask under way, and the timer of the next ask after a failure. */
-const known = { can: [], who: null, waiting: 0, asking: null, again: null };
+const known = { can: [], who: null, asking: null, again: null };
 
 /** The address of the person's own account (web/signin/account.html; the rail's Account, the phone's account button). */
 export const ACCOUNT_ADDRESS = '/account';
@@ -81,7 +80,7 @@ export function can(capability) {
 
 function paint(doc) {
     doc.documentElement.dataset.may = known.can.join(' ');
-    doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can], who: known.who, asking: known.waiting } }));
+    doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can], who: known.who } }));
 }
 
 /** Ask the server what the person may do; one ask at a time. */
@@ -92,11 +91,9 @@ export function askMe(doc = document) {
         .then(said => ({
             can: Array.isArray(said.can) ? said.can.filter(c => CAPABILITIES.includes(c)) : [], read: true,
             who: said.this_pc === false && said.display_name ? { name: String(said.display_name) } : null,
-            waiting: Number.isInteger(said.asking) ? said.asking : 0,
-        }), () => ({ can: [], read: false, who: null, waiting: 0 }))
-        .then(({ can: may, read, who, waiting }) => {
+        }), () => ({ can: [], read: false, who: null }))
+        .then(({ can: may, read, who }) => {
             known.asking = null;
-            known.waiting = waiting;
             known.can = may;
             known.who = who;
             paint(doc);
