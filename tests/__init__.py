@@ -15,6 +15,11 @@ point (tagpup.core.math_threads, also by setdefault), so a server or a CLI a tes
 process that imported this package (tools/run_tests.py, `-m unittest tests.<file>`, the documented discover with
 `-t .`, and what they start). setdefault: a run told otherwise keeps it.
 
+A test run nobody gave a home (`-m unittest tests.<file>`, the documented discover) is given one here, before anything
+reads one, whatever TAGPUP_HOME it inherited: the installed launchers set it to the owner's (#5842). A run that never
+imports this package (a file run directly, a discover without `-t .`) is refused by tagpup.config.home, unless the test
+makes a home itself. A run already given one imports neither tagpup nor own_home here.
+
 A run that asks (TAGPUP_TEST_EXIFTOOL, set by tools/run_tests.py --replay-exiftool or --real-exiftool) is given
 ExifTool's kept answers here too (tests/exiftool_replay.py): this process only, never a server it starts.
 """
@@ -23,6 +28,13 @@ import os
 os.environ.setdefault("TAGPUP_NO_MODEL_WEIGHTS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
+if not os.environ.get("TAGPUP_TEST_HOME"):   # tagpup.config.TEST_HOME
+    from tagpup.core import main_program
+    if not main_program.is_a_tool():   # a test run, whoever started it: unittest, a file, an editor's script
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import own_home   # the module every test file imports, not tests.own_home: one reaper, one list
+        own_home.for_this_process()
 if os.environ.get("TAGPUP_TEST_EXIFTOOL") in ("replay", "record"):
     from tests import exiftool_replay
     exiftool_replay.install()

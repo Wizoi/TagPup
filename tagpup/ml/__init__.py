@@ -7,8 +7,8 @@ library is handed to it too. Only tagpup.runtime makes one.
 """
 
 import os
-import pathlib
-import sys
+
+from tagpup.core import main_program
 
 #: Set by the tests package: a model loaded here would be the real weights, a download
 #: and a GPU load, in a suite that runs in forty seconds. One test did it for a whole
@@ -23,12 +23,7 @@ def under_test():
     tests package, so a run by unittest, or of a file in tests/, says so too."""
     if os.environ.get(NO_WEIGHTS):
         return True
-    main = sys.modules.get("__main__")
-    spec = getattr(main, "__spec__", None)
-    if spec is not None and (spec.name or "").startswith("unittest"):
-        return True
-    path = sys.argv[0] if sys.argv else ""
-    return bool(path) and pathlib.Path(path).resolve().parent.name == "tests"
+    return main_program.is_a_test_run()
 
 
 def free_device_memory():
