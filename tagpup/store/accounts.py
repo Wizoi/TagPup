@@ -168,10 +168,16 @@ def _wrote():
         _written[0] += 1
 
 
+def is_there(path):
+    """Is there an accounts file at `path`? The one place it is asked: read and write refuse one that is not (Unavailable),
+    and a caller to whom that means nobody has an account yet asks first."""
+    return os.path.isfile(path)   # unbounded: the home's accounts file, not a photo
+
+
 def read(path, work, timeout=None):
     """`work(cursor)` on the accounts file, read-only, waiting `timeout` seconds for a lock (None: the busy timeout).
     Unavailable when it is not there or cannot be read."""
-    if not os.path.isfile(path):
+    if not is_there(path):
         raise Unavailable(UNAVAILABLE % "is not there")
 
     def checked(cursor):
@@ -189,7 +195,7 @@ def write(path, work, make=False):
     """`work(conn)` in one IMMEDIATE transaction on the accounts file, under its write lock, committed after.
     With `make`, a file that is not there, or holds no tables yet, is made whole first, in the same transaction: two
     processes making it at once make it once. Unavailable otherwise, as read."""
-    if not make and not os.path.isfile(path):
+    if not make and not is_there(path):
         raise Unavailable(UNAVAILABLE % "is not there")
     if make:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -227,7 +233,7 @@ def upgrade(path):
     crash part-way leaves it as it was, and of two processes at once one upgrades and the other finds it done. The
     version it was, or None when there was nothing to do (no file, or of this version). A file of a newer version is
     left alone, which read and write then refuse; Unavailable when it cannot be read."""
-    if not os.path.isfile(path):
+    if not is_there(path):
         return None
 
     def run(conn):
@@ -471,6 +477,11 @@ def touch_session(conn, token_hash, was_seen_at, seen_at, expires_at):
 
 def end_session(conn, token_hash):
     return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
+
+
+def sessions_by_door(conn, now):
+    """{door: how many sessions opened there have not expired at `now`}, for the doors that have any."""
+    return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
 
 
 def sessions_elsewhere(conn, person_id, but, now):

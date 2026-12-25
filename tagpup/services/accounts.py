@@ -42,7 +42,6 @@ import hmac
 import ipaddress
 import json
 import logging
-import os
 import re
 import secrets
 import threading
@@ -296,9 +295,22 @@ def _person(cursor, row):
                   store.grants_of(cursor, row["id"]), may_share=bool(row["may_share"]))
 
 
+def signed_in_by_door(path):
+    """{door: how many sessions opened there are signed in now}; {} only when the file is not there yet (nobody has an
+    account), Unavailable when it cannot be read within OWNER_READ_WAIT."""
+    if not store.is_there(path):
+        return {}
+    return store.read(path, lambda cur: store.sessions_by_door(cur, _text(_now())), timeout=OWNER_READ_WAIT)
+
+
 def file_in(data_folder):
     """Where the home's accounts file is, given its data folder (tagpup.config.data_dir)."""
     return store.file_in(data_folder)
+
+
+def is_there(path):
+    """Is there an accounts file at `path` (store.is_there)?"""
+    return store.is_there(path)
 
 
 def upgrade(path):
@@ -309,7 +321,7 @@ def upgrade(path):
 
 def has_people(path):
     """Has anyone an account? False only when the file is not there yet; Unavailable when it cannot be read."""
-    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+    if not store.is_there(path):
         return False
     return store.read(path, store.count_people) > 0
 
@@ -322,7 +334,7 @@ def people(path):
     may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
     in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
     when the file is not there yet; Unavailable when it cannot be read."""
-    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+    if not store.is_there(path):
         return []
 
     def look(cur):
@@ -381,7 +393,7 @@ def _owner_look(path):
     if kept is not None and kept[0] == writes and kept[1] > now:
         return kept[2]
     try:
-        found = (None, 0) if not os.path.exists(path) else store.read(   # unbounded: the home's accounts file
+        found = (None, 0) if not store.is_there(path) else store.read(
             path, lambda cur: (_person(cur, store.first_admin(cur)), store.asking(cur)), timeout=OWNER_READ_WAIT)
     except Unavailable as e:
         logger.warning("This PC acts as no one: %s", e)

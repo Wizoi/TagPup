@@ -767,6 +767,11 @@ def tag_lists(conn):
     return lists
 
 
+def count_all(conn):
+    """How many photos the library holds: the narrowest index's length, no row read."""
+    return conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+
+
 def count_under(conn, folder):
     """How many photos under `folder`, at any depth, the library holds."""
     where, params = store_roots.sql_under(conn, "path", folder)

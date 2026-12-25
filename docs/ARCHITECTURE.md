@@ -221,6 +221,7 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        roots*, settings, journal, file_changes, batches, bulk_edit, selection,
                        library_view, today, search, suggester, snapshots, thumbnails,
                        faces_from_tags, tags_from_faces, face_people, face_assignment + face_batch, inspect, activity,
+                       home_status (what the home is now, for the admin's Status: doors, versions, a row a library),
                        maintenance, libraries, photos, photo_writes, file_only, folder_marks, folder_scope, job_runs,
                        rotation, convert, baking + bake_after_index + bake_reading, photo_reembed,
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,

@@ -27,6 +27,9 @@ raw, downloaded) show background work. What it asks:
   what is loaded.
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
   watched folders, its snapshots, the server, and one timeline of what was done.
+- GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
+  who is signed in at each, the version running and installed, the last hand-over's time, the values fixed outside the
+  pages; and a row a library. Asked as a tab is shown, never by the page's poll.
 - GET /api/activity/logs and /api/activity/logs/<name>[/raw|/download]: the logs in
   data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
   (tagpup.logs.read).
@@ -45,17 +48,18 @@ import urllib.parse
 
 from flask import Response, abort, current_app, jsonify, request, send_file
 
-from tagpup import logs
+from tagpup import config as tagpup_config
+from tagpup import launcher, logs
 from tagpup import runtime as runtimes
 from tagpup.core import library as libraries
 from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
-from tagpup.services import activity, batches, resource_health
+from tagpup.services import activity, batches, home_status, resource_health
 from tagpup.services import indexing
 from tagpup.services import job_runs
 from tagpup.web import lifecycle as lifecycles
-from tagpup.web import responses
+from tagpup.web import responses, security
 from tagpup.web.libraries import NO_CACHE, page_blueprint
 
 logger = logging.getLogger(__name__)
@@ -376,6 +380,25 @@ def server():
                     "taking_work": status["taking_work"], "busy": status["busy"],
                     "running_since": _stamp(lifecycle.started), "pid": os.getpid(),
                     "background": background.names() if background is not None else []})
+
+
+@routes.get("/api/activity/home")
+def home():
+    lifecycle = _lifecycle()
+    status = lifecycle.status()
+    here = home_status.Here(
+        pid=os.getpid(), version=status["version"], started=_stamp(lifecycle.started),
+        busy=tuple(status["busy"]), installed=launcher.default_installed(), data=tagpup_config.data_dir(),
+        local_names=tuple(name for name in security.allowed_hosts() if name not in security.LOCAL_HOSTS),
+        private_names=tuple(security.private_hosts()),
+        public_name=security.public_host() if security.public_is_remote() else None,
+        private_door=security.REMOTE_DOOR, run_logs=logs.KEEP_RUN_LOGS)
+    return jsonify(home_status.home(here, _libraries()))
+
+
+@routes.get("/api/activity/libraries")
+def library_rows():
+    return jsonify({"libraries": home_status.libraries(_libraries())})
 
 
 # ---- What was done ---------------------------------------------------------------------------

@@ -254,6 +254,7 @@ NEEDS = {
                    "/api/activity/sync /api/activity/snapshots /api/activity/server /api/activity/timeline "
                    "/api/activity/logs /api/activity/logs/<name> /api/activity/logs/<name>/raw "
                    "/api/activity/logs/<name>/download"),
+    **_each(ADMIN, "/api/activity/home /api/activity/libraries"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
                    "/api/activity/models/unload", "POST"),
     **_each(ADMIN, "/api/roots"),
@@ -489,7 +490,7 @@ class Door:
         try:
             if token:
                 who = accounts.session(place, token)
-            elif not os.path.isfile(place):   # unbounded: the home's accounts file, not a photo
+            elif not accounts.is_there(place):
                 raise Unavailable("the accounts file is not there")
             else:
                 who = None
