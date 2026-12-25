@@ -101,6 +101,7 @@ function showStanding(field) {
     const usual = setting.type !== 'boolean' ? setting.default : shownValue(setting, setting.default) === 'true' ? 'on' : 'off';
     standing.textContent = changed ? 'not saved' : setting.at_default ? 'default' : `set; default ${usual || 'empty'}`;
     standing.classList.toggle('is-set', changed || !setting.at_default);
+    input.closest('.settings-row')?.classList.toggle('settings-row-changed', changed);
     back.classList.toggle('hidden', input.disabled || input.readOnly || shows(field, setting.default));
 }
 

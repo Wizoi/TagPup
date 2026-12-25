@@ -81,13 +81,13 @@ describe("finding a setting", () => {
     assert.match(ctx.row("ceilings").textContent, /9 limits, 1 changed in the file\..*D:\/Pictures\/ceilings.json/);
   });
 
-  test("a change typed in a row the search leaves out is kept, and still in the save bar", async (t) => {
+  test("a row holding a change not saved stays in sight whatever is searched, and in the save bar", async (t) => {
     const ctx = await settingsAt(t, "#admin/settings/library");
     const input = ctx.document.querySelector('[data-setting="audit.cap_gb"]');
     input.value = "75";
     input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
     await ctx.find("candidate");
-    assert.deepEqual(ctx.shown(), ["candidates.tags"]);
+    assert.deepEqual(ctx.shown(), ["candidates.tags", "audit.cap_gb"], "a row holding a change not saved is never hidden by the search");
     assert.match(ctx.document.querySelector(".settings-unsaved").textContent, /1 change not saved: Audit size/);
     await ctx.find("");
     assert.equal(ctx.document.querySelector('[data-setting="audit.cap_gb"]').value, "75");

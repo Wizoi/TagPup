@@ -5,7 +5,8 @@
  * A row is what a setting is at the left, its value at the right (`settingRow`). Each tab says the rows it has
  * (`rows()`: { key, label, hint, group }, null while they are not read), so a word typed in Find a setting is counted in
  * the tabs not shown too: each tab's button says how many it holds, and the tab shown keeps the rows that hold every
- * word typed. Rows are hidden, never taken away: what is typed in one is still there, and still in the save bar's
+ * word typed. Rows are hidden, never taken away; a row holding a change not saved, and a locked group opened, are never hidden,
+ * so what the save bar counts is in sight.
  * count. The word is kept from tab to tab. A view that draws its rows again asks for the search again (`showFound`).
  *
  * This library's rows are the server's: with another tab shown they are read once a word is typed (`read()`), and one
@@ -37,10 +38,10 @@ function keysFound(tab, words) {
 
 /** Keep the rows of `panel` in `keys` (all of them for null), and each group with a row left. */
 function keepRows(panel, keys) {
-    for (const row of panel.querySelectorAll('.settings-row')) row.classList.toggle('hidden', Boolean(keys) && !keys.has(row.dataset.key));
+    for (const row of panel.querySelectorAll('.settings-row')) row.classList.toggle('hidden', Boolean(keys) && !keys.has(row.dataset.key) && !row.classList.contains('settings-row-changed'));
     for (const group of panel.querySelectorAll('.settings-group, .settings-advanced')) {
         const rows = [...group.querySelectorAll('.settings-row')];
-        group.classList.toggle('hidden', rows.length > 0 && rows.every(row => row.classList.contains('hidden')));
+        group.classList.toggle('hidden', rows.length > 0 && !group.classList.contains('settings-group-open') && rows.every(row => row.classList.contains('hidden')));
     }
 }
 
