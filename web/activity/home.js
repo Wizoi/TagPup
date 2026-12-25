@@ -30,8 +30,8 @@ function signedIn(sessions) {
 
 function doorRow(door) {
     return buildElement('tr', { data: { door: door.door } }, [
-        cell('Door', buildElement('strong', { text: door.name })),
-        cell('Address', buildElement('span', { className: 'path', text: door.address || '-' }),
+        cell('Address', buildElement('strong', { text: door.name })),
+        cell('Answers at', buildElement('span', { className: 'path', text: door.address || '-' }),
              ...door.names.map(name => buildElement('div', { className: 'detail', text: `also ${name}` }))),
         cell('Who may come in', door.who),
         cell('State', badge(door.listening ? 'Listening' : 'Not listening', door.listening ? 'ok' : 'bad')),
@@ -87,8 +87,8 @@ function versionCards(version) {
 }
 
 function renderHome({ doors, version }) {
-    fill(document.getElementById('doors-body'), doors.error ? unread('the doors', doors.error)
-        : rowsTable(['Door', 'Address', 'Who may come in', 'State', 'Signed in now'], doors.map(doorRow)));
+    fill(document.getElementById('doors-body'), doors.error ? unread('the addresses', doors.error)
+        : rowsTable(['Address', 'Answers at', 'Who may come in', 'State', 'Signed in now'], doors.map(doorRow)));
     fill(document.getElementById('version-body'),
          ...(version.error ? [unread('the version', version.error)] : versionCards(version)));
 }

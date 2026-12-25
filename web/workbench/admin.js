@@ -49,7 +49,7 @@ const statusCard = {
     id: 'status', title: 'Status', question: 'Is it running?', mark: () => icon('status'),
     tabs: STATUS_TABS,
     facts: ({ doors, running, version, resources, next_sync: next }) => [
-        ['Doors', read(doors, ({ listening, set }) => `${listening} of ${set} listening`)],
+        ['Addresses', read(doors, ({ listening, set }) => `${listening} of ${set} listening`)],
         ['Running now', read(running, runs => runs.map(run => `${run.job} in ${run.library}`).join(', ') || 'Nothing')],
         ['Version', read(version, ({ running: now, installed }) => `${now || 'run from its code folder'}`
             + `${installed && installed !== now ? `; ${installed} is installed` : ''}`)],

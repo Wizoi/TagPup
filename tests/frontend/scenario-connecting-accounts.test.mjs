@@ -304,7 +304,7 @@ describe("a sign-in that does not connect, and what the dialog cannot offer", ()
     const ctx = await gatheringPage(t, [GOOGLE], { clients: { google: { client_id: "g-id", secret_set: true } } });
     await ctx.openGear();
     const missing = ctx.dialog().querySelector('.connected-client[data-client="microsoft"]');
-    assert.equal(missing.textContent, "Set the Microsoft client in Admin, Sign-in and doors first.");
+    assert.equal(missing.textContent, "Set the Microsoft client in Admin, Sign-in and addresses first.");
     assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#admin/people/signin`);
     const add = (service) => [...ctx.dialog().querySelectorAll(`.connected-service[data-service="${service}"] button`)]
       .find((b) => b.textContent === "Add account");
@@ -387,7 +387,7 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
     await ctx.settle(60);
     assert.equal(ctx.asked("/api/connected/clients").length, 1, "read once the server says this PC");
     assert.equal(ctx.dialog().querySelector('.connected-client[data-client="microsoft"]').textContent,
-                 "Set the Microsoft client in Admin, Sign-in and doors first.");
+                 "Set the Microsoft client in Admin, Sign-in and addresses first.");
   });
 
   test("Back from the service's sign-in shows the page as it was left: Your accounts takes a press again", async (t) => {

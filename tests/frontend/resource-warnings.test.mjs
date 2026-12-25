@@ -83,7 +83,7 @@ describe("Needs attention on Admin's overview", () => {
     const card = (page) => ctx.document.querySelector(`.admin-card[data-page="${page}"]`).textContent;
     assert.match(ctx.attention(), /could not be read: database is locked/);
     assert.match(card("people"), /Not read ?database is locked/);
-    assert.match(card("status"), /Doors ?Not read: database is locked/);
+    assert.match(card("status"), /Addresses ?Not read: database is locked/);
     assert.match(card("status"), /Running now ?Nothing/);
     assert.match(card("settings"), /11/);
     world.now = answer(503, { success: false, error: "TagPup is updating" });

@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 routes = Blueprint("account", __name__)
 
 #: What making a phone link answers with no public door's name the remote door answers (security.public_is_remote).
-NO_PUBLIC_ADDRESS = ("There is no public door on this PC to add a phone for: TAGPUP_PUBLIC_HOST must be set to one of "
+NO_PUBLIC_ADDRESS = ("There is no public address on this PC to add a phone for: TAGPUP_PUBLIC_HOST must be set to one of "
                      "the names in TAGPUP_REMOTE_HOSTS.")
 
 

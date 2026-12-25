@@ -109,7 +109,7 @@
    "address": null,
    "closes_at": "2026-12-16T09:30:00Z",
    "gathering": 2,
-   "note": "No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's address before it.",
+   "note": "No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public address before it.",
    "passcode": "K7mPq9RsTv2W",
    "path": "/s/t0k3n/drop",
    "success": true,

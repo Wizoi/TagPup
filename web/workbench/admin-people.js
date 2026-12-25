@@ -13,7 +13,7 @@ const signedIn = doors => Object.values(doors).reduce((all, each) => all + each,
 
 export const peoplePage = {
     id: 'people', title: 'People & access', question: 'Who can get in?', mark: () => icon('people'),
-    tabs: [{ id: 'people', text: 'People', view: usersView }, { id: 'signin', text: 'Sign-in and doors', view: signinView },
+    tabs: [{ id: 'people', text: 'People', view: usersView }, { id: 'signin', text: 'Sign-in and addresses', view: signinView },
         { id: 'sharing', text: 'Sharing', view: sharingView }],
     inside: [{ id: 'person', view: personView }],
     facts: ({ people, asking, signed_in: doors, last_failed: refused }) => {

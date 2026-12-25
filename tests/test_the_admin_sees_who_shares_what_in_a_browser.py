@@ -103,15 +103,15 @@ class TheAdminSeesWhoSharesWhat(TwoAdmins):
         press(".sharing-ended button")
         page.locator(harvest, has_text="Revoked").wait_for(timeout=SETTLED_MS)
 
-        press('[role="tab"]', has_text="Sign-in and doors")
+        press('[role="tab"]', has_text="Sign-in and addresses")
         before = page.locator(".signin-events tr", has_text="2026-01-05")
         before.wait_for(timeout=SETTLED_MS)
-        self.assertIn("public door", before.inner_text())
+        self.assertIn("public address", before.inner_text())
         page.locator(".activity-filter-door").select_option("public")
-        page.locator('[data-part="events"]', has_text="hold a door, since").wait_for(timeout=SETTLED_MS)
+        page.locator('[data-part="events"]', has_text="hold an address, since").wait_for(timeout=SETTLED_MS)
         rows = page.locator(".signin-events tr[data-event]")
         self.assertEqual(1, rows.count(), "the public door's alone, none of those from before")
-        for words in ("Wren Ashdown", "failed", "at the public door", "203.0.113.9"):
+        for words in ("Wren Ashdown", "failed", "at the public address", "203.0.113.9"):
             self.assertIn(words, rows.first.inner_text())
         page.locator(".signin-doors tr[data-door]").first.wait_for(timeout=SETTLED_MS)
         press(".connected-client summary")   # its return addresses, long and in one word
