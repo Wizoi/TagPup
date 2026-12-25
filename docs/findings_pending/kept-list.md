@@ -1,0 +1,12 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-25 tagpup-reviewer on kept-list | low: `tagpup/store/job_runs.py` `record_sync.store` calls `store_roots.to_row` for every folder to review, which raises `UnmappedRoot`/`RootsError`, so one bad review path leaves the run unrecorded. live: 0 (6 rooted libraries, every root mapped on this PC; the sync's own walk fails first on an unmapped root). confidence: possible | decided: no live instance, not built |
+| B-2 | 2026-12-25 tagpup-owner-files on kept-list | low: after the install every library answers "not counted yet" until its next whole sync, as its newest `sync-whole` record holds no `review` list. live: 8 (the newest whole record of every library, counted read-only 2026-12-25). | decided: the install's last step is the Sync now the plan names, and the nightly catch-up walks each library otherwise; a fallback to the record's bare number is the branch the plan removed |
+| B-3 | 2026-12-25 tagpup-owner-data on kept-list | low: `kept_review` catches `paths.UnknownRoot` alone; `from_row` also raises `UnmappedRoot` and `RootsError`, which would reach `sync.waiting_for_review` and its callers. live: 0 (counted 2026-12-25 read-only: the six rooted libraries' roots are all placed, `roots_for(conn).unmapped == []` on each). | decided: no live instance, not built |
+| B-4 | 2026-12-25 tagpup-owner-integration on kept-list | low: after this installs, every live library's whole-sync records hold no `review` key, so `waiting_for_review` answers None until a whole sync runs. live: 2 (photo_index's two folders to review) | decided: not a defect; the Sync now after the install is the main session's step, named in the plan and the merge report |
+| B-5 | 2026-12-25 tagpup-owner-integration on kept-list | low: `kept_review` answers None for the whole library when the kept list names a root removed since (UnknownRoot) and nothing asks a whole sync after Remove root, so the badge vanishes until the nightly sync or a Sync now. user action: Roots dialog, Remove root, with folders waiting under another root. | decided: correct (never 0, "not counted" is told); the next whole sync lists anew, and a sync after Remove root is a roots-dialog behaviour of its own, not this branch's |
