@@ -252,3 +252,12 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
         content: attr(data-label); display: inline-block; margin-right: 8px; color: var(--text-secondary); font-size: 12px;
     }
 }
+
+/* How many things need attention, above Now, and the way to them (now.js wireWaiting). */
+.waiting {
+    margin: 12px 0;
+}
+
+.waiting a {
+    color: var(--accent-text);
+}
