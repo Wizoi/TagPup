@@ -1,6 +1,6 @@
 # Admin redesign: the admin sees on one page whether anything is wrong, and reaches every admin job from it in one of four pages with tabs
 
-Status: planned 2026-12-24 (owner's go), AR1-AR14 and AR6b to build, Status first; reviewed as written by the
+Status: built 2026-12-25, AR1-AR14 and AR6b merged (what differs: "As built", at the end); reviewed as written by the
 Integration, Data and Views owners and the security reviewer (their changes are in the text).
 
 The look: [admin-mockups/admin.html](admin-mockups/admin.html), the approved second mockup (fictional names and
@@ -212,6 +212,10 @@ that is no living server's at the next start. Only an install's hand-over is rec
 server, and the words say "the last install's". One that did not finish writes nothing, and the record says when it was made. The record is
 the installing version's to write, so the first is from the install after this one.
 
+**`hand_over` as built** (#5731, accepted by the main session 2026-12-25): a version installed and not running here, with
+what this server is busy with. The other server's record is not it: a draining server refuses every request
+(`tagpup/web/lifecycle.py`, 503, `/api/activity/` too), so no page could have shown it.
+
 ### AR3: Now and Libraries
 The two replies drawn as the mockup shows them; Jobs' and snapshots' buttons keep their routes, and a library's row its
 folders to review with their list. Hand-over: in progress, or "The last install's, <when>, took 14 s", or "None recorded yet".
@@ -317,3 +321,18 @@ AR7's without `address`, and `door` is its word, never a host name. The id is ne
 last seen, "Public address" or "Private address", and Sign out. Sign out everywhere else stays, shown when there is another
 row; `elsewhere` goes from `/api/account` if the list is its last reader. At 390 px a row is a block, its button full
 width.
+
+## As built (2026-12-25)
+
+What differs from the text above and from the mockup:
+- `hand_over` is a version installed and not running here (#5731, #5733; AR2 above).
+- `listening` is one value for the three doors, which one server holds (#5736).
+- A share that does not answer is judged by a bounded look at its folder, not by a known stamp (#5766, #5785).
+- Only a resource warning has Dismiss (#5767). The overview does not count open links and invites (#5768).
+- A person's page does not say the door of their last visit, when an invite ends or who invited them (#5819).
+- Sign-in events open on Any time (the mockup: 7 days). Shared collections and albums have no Open.
+- My account says "at the public door" and "at the private door", not "Public address" and "Private address".
+- Session times are in UTC, on a person's page and on My account. Layout is a control on a phone only.
+
+Not built, by the owner's answers of 2026-12-24 (docs/DECISIONS.md): the nightly test results, whether the code folder is
+newer than the installed version, and "the same page at this PC".

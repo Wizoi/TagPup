@@ -66,7 +66,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [faces-strip-follows-the-reply.md](faces-strip-follows-the-reply.md) | built | nothing |
 | [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) | superseded by logins-roles-and-public-access.md (2026-12-11) | nothing |
 | [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
-| [admin-redesign.md](admin-redesign.md) | planned 2026-12-24 (owner's go; Integration-, Data-, Views- and security-reviewed) | AR1-AR14, AR6b |
+| [admin-redesign.md](admin-redesign.md) | built 2026-12-25 (AR1-AR14, AR6b) | nothing; #5796 (a Remove beside each folder in the dialogs) the owner's |
 | [tailnet-admin.md](tailnet-admin.md) | built (TA1 430d26b54) | nothing; #5576 (a Status link on the phone) the owner's |
 | [phone-account-tab.md](phone-account-tab.md) | planned 2026-12-20 (owner's decision) | P1 |
 | [add-a-phone-passkey.md](add-a-phone-passkey.md) | planned 2026-12-20 (owner's decision; security-reviewed) | PP1 |
