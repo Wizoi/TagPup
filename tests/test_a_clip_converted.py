@@ -1374,13 +1374,18 @@ class AClipNoLibraryHolds(AnOldClipInTheLibrary):
         self.assertTrue(said["success"], said)
 
     def queued(self, *folders):
-        """A real job of the library's index queue for `folders`, held running until the test lets it go: (the queue, the
-        Event that lets it go)."""
+        """A real job of the library's index queue for `folders`, running and held so until the test lets it go: (the queue,
+        the Event that lets it go)."""
         queue = self.client.application.config["RUNTIME"].index_queues.of(self.vl.library)
-        go = threading.Event()
+        go, running = threading.Event(), threading.Event()
         self.addCleanup(queue.wait)
         self.addCleanup(go.set)
-        queue.start(list(folders), lambda folder, report: go.wait(60) and Result(changed=0))
+
+        def index(folder, report):
+            running.set()
+            return go.wait(60) and Result(changed=0)
+        queue.start(list(folders), index)
+        self.assertTrue(running.wait(60), "the queue's thread took the job")   # until then the folder only waits
         return queue, go
 
     def asked(self, how, source, photo_id):

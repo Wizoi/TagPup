@@ -37,6 +37,7 @@ import page_fixtures  # noqa: E402
 import photo_rows  # noqa: E402
 from test_connecting_accounts import CLIENTS, FakeServices  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
+from waiting import wait_until  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
@@ -732,6 +733,8 @@ class TheReviewPageReadsTheseReplies(AGathering):
         with mock.patch.object(gather_import, "_place", cut_off), \
                 mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
             cut = held("import_cut_off", "import", id=self.gathering)
+            # the index it queued ended: a Save while one covers the folder is refused, rightly (#5560)
+            wait_until(lambda: not queue.busy(), 30, what="the index the import queued ended")
         self.assertEqual(([second], 1), (cut["not_imported"], len(cut["errors"])))
         with mock.patch.object(gather_import, "_place", cut_off):   # step 4's Save leaving one kept: not finished
             self.assertEqual([second], held("finish_not_saved", "finish", 409, id=self.gathering)["not_saved"])

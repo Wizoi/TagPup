@@ -101,7 +101,8 @@ class RestartManagerNamesTheHolder(Base):
         for _ in range(200):
             lock_owners.holders(self.path)
         lookups_ended()
-        self.assertLessEqual(handle_count() - before, 3)
+        # A leak is a handle a lookup, 200; the process's own come and go by a few on a loaded machine (#4185).
+        self.assertLess(handle_count() - before, 100)
 
     def test_a_held_file_leaks_no_handle_either(self):
         handle = hold_exclusively(self.path)
@@ -112,7 +113,7 @@ class RestartManagerNamesTheHolder(Base):
             for _ in range(50):
                 lock_owners.holders(self.path)
             lookups_ended()
-            self.assertLessEqual(handle_count() - before, 3)
+            self.assertLess(handle_count() - before, 25)
         finally:
             release(handle)
 
