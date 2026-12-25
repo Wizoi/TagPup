@@ -238,7 +238,7 @@ def _people_card(accounts_file):
     everyone = accounts.people(accounts_file)
     if not everyone:
         return {"people": [], "asking": 0, "signed_in": {}, "last_failed": None}
-    failed = next(({"at": at, "address": address} for at, _who, kind, address, _detail
+    failed = next(({"at": at, "address": address} for at, _who, kind, address, *_
                    in accounts.events(accounts_file, newest=EVENTS_LOOKED_AT) if kind == "failed"), None)
     return {"people": [{"id": person["id"], "name": person["display_name"], "disabled": person["disabled"] is not None}
                        for person in everyone if person["asked"] is None],
