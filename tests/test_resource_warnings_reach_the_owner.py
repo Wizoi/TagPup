@@ -1,8 +1,8 @@
 """A resource warning reaches the owner without reading a graph (I55; docs/plans/resource-health.md, RH7, "Warnings"
 and "Where it shows"): Needs attention on Admin's overview, the one place it shows (docs/plans/admin-redesign.md).
 
-Records written as every layer's writer writes them (tagpup.resource_records.Writer), in a home of its own: each kind
-gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
+Records written as every layer's writer writes them (tagpup.resource_records.Writer), in a home of its own: a test run's
+leak is not told (owner, 2026-12-25) while the Resources tab still marks it; each kind gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
 two tabs' Dismiss is one dismissal, and the same thing happening again shows it again; a state warning resolves when its
 writer's newest look comes without it, and an `end` resolves it too; a record cut short is passed over; a folder that
 cannot be read is said, never "no warnings". The replies the pages read are written to
@@ -31,6 +31,7 @@ from tagpup.services import resource_health  # noqa: E402
 FIXTURE = page_fixtures.path_of("resource_warnings.json")
 INDEX = {"pid": 4242, "what": "python", "started": 1000.0}
 SERVER = {"pid": 4100, "what": "server", "started": 900.0}
+ORPHAN = {"pid": 6100, "what": "sleep"}
 
 
 class Clock:
@@ -58,6 +59,7 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         self.enterContext(mock.patch.object(resource_records, "datetime", self.clock.module))
         self.server = Writer(resources.PROD, "8090")
         self.run = Writer(resources.TEST, "run")
+        self.sweep = Writer(resources.DEV, "sweep")
 
     def shown(self):
         told = resource_health.warnings()
@@ -65,7 +67,7 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         return told["warnings"]
 
     def by_kind(self):
-        return {each["kind"]: each for each in self.shown()}
+        return {each["kind"]: each for each in self.shown() if each["layer"] == resources.PROD}
 
     def every_kind(self):
         """One server and one test run, each kind of warning among their records, a kill repeated three times."""
@@ -89,8 +91,8 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
                                                                                  "1400 in six hours with no work.")
         self.server.write(GPU, tree={"pid": 4500, "what": "python"}, unexpected=True, why="no work",
                           said="Process 4500 of TagPup (python) is on the graphics card with no TagPup work under way.")
-        self.run.write(START, said="A test run began.")
-        self.leak("tests.test_ferry_pier")
+        self.sweep.write(KILL, tree=ORPHAN, limit="seconds", value=4000, ceiling=3600, ended=[6100],
+                         asked_to_stop_first=False, said="An orphan shell (sleep) under the checkout: ended with its tree.")
 
     def leak(self, test_file):
         """A test file's leak as the tier runner writes it (tools/run_tests.py, FileUse.tree): the file is the tree."""
@@ -101,16 +103,16 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
     def test_records_of_each_kind_give_one_warning_each_a_repeating_kill_one_with_its_count(self):
         self.every_kind()
         found = self.by_kind()
-        self.assertEqual({KILL, PORT, CHILD, EXHAUSTION, NEAR, GROWTH, GPU, LEAK}, set(found))
-        self.assertEqual(8, len(self.shown()), "the ffmpeg child and the turn taken are the tree's own: no warning")
+        self.assertEqual({KILL, PORT, CHILD, EXHAUSTION, NEAR, GROWTH, GPU}, set(found))
+        self.assertEqual(8, len(self.shown()), "the sweep's kill too; the ffmpeg child and the turn taken are the tree's own")
         kill = found[KILL]
         self.assertEqual((3, "python: handles", "prod", "This PC's server", "event"),
                          (kill["count"], kill["subject"], kill["layer"], kill["layer_said"], kill["stays"]))
         self.assertLess(kill["since"], kill["last"])
         self.assertEqual("The index child held 24000 handles, past 20000: stopped.", kill["sentence"])
-        self.assertEqual(("server: port 51515", "server: powershell", "python: tcp_held", "tests.test_ferry_pier"),
-                         (found[PORT]["subject"], found[CHILD]["subject"], found[NEAR]["subject"], found[LEAK]["subject"]))
-        self.assertEqual("test", found[LEAK]["layer"])
+        self.assertEqual(("server: port 51515", "server: powershell", "python: tcp_held"),
+                         (found[PORT]["subject"], found[CHILD]["subject"], found[NEAR]["subject"]))
+        self.assertIn(("dev", "sleep: seconds"), [(each["layer"], each["subject"]) for each in self.shown()])
         self.assertEqual("TCP ran out of ephemeral ports. TagPup held 24 of the 400 TCP sockets at that minute (6%).",
                          found[EXHAUSTION]["sentence"])
         self.assertEqual({"state"}, {found[kind]["stays"] for kind in (NEAR, GROWTH, GPU)})
@@ -150,7 +152,7 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         self.every_kind()
         items = self.warning_items()
         self.assertEqual(8, len(items))
-        key = [each["key"] for each in items if each["key"].startswith("resource:kill|")][0][len("resource:"):]
+        key = [each["key"] for each in items if each["key"].startswith("resource:kill|prod|")][0][len("resource:"):]
         first = self.client.post("/api/activity/resources/dismiss", json={"key": key})
         again = self.client.post("/api/activity/resources/dismiss", json={"key": key})   # the second tab, or a double click
         self.assertEqual([(200, 1), (200, 0)], [(each.status_code, each.get_json()["dismissed"]) for each in (first, again)])
@@ -184,11 +186,11 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         self.assertEqual(1, self.by_kind()[NEAR]["count"], "it resolved, then came back: shown again")
         self.server.write(END, tree=SERVER, said="The server stopped.")
         self.assertEqual([], self.shown(), "its tree ended: resolved")
-        self.run.write(GROWTH, tree={"pid": 5100, "what": "tests.test_ferry_pier"}, limit="threads", value=900,
-                       said="Grew.")
+        other = Writer(resources.PROD, "8091")   # a hand-over's other server
+        other.write(GROWTH, tree={"pid": 5100, "what": "server"}, limit="threads", value=900, said="Grew.")
         self.assertEqual([GROWTH], [each["kind"] for each in self.shown()], "another writer's looks resolve none of it")
-        Writer(resources.TEST, "run").write(SAMPLE, said=None)
-        self.assertEqual([], self.shown(), "a run killed with no `end` of its own: the next run's first look resolves it")
+        other.write(SAMPLE, said=None)
+        self.assertEqual([], self.shown(), "a server killed with no `end` of its own: its next look resolves it")
 
     def test_a_dismissal_lasts_while_its_records_are_read_and_goes_with_them(self):
         now = self.clock.at
@@ -209,18 +211,29 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
             self.assertEqual(["kill|prod|python: handles", "port|prod|server: port 51515"],
                              sorted(json.load(handle)["dismissed"]), "the pruned file's kill went with its records")
 
-    def test_two_test_files_that_leak_are_two_warnings_and_dismissing_one_keeps_the_other(self):
+    def test_a_test_run_that_leaves_a_process_and_a_server_near_a_ceiling_the_same_morning_tell_the_servers_alone(self):
+        """Needs attention and the count hold the server's near; the Resources tab still marks both leaks, one a
+        dismissal made before covers, and a dismiss of a test's key is 0."""
         self.run.write(START, said="A test run began.")
         self.leak("tests.test_ferry_pier")
-        self.run.write(START, said="The next day's run began.")
         self.leak("tests.test_harbour_lights")
-        self.run.write(LEAK, tree={"pid": 5000, "what": "run", "started": 1100.0}, left=[5201], listening=[],
-                       said="1 process(es) the files started still ran 10 s after the last file ended: 5201")
-        found = {each["subject"]: each for each in self.shown()}
-        self.assertEqual({"tests.test_ferry_pier", "tests.test_harbour_lights", "run"}, set(found))
-        self.assertIn("tests.test_ferry_pier ended", found["tests.test_ferry_pier"]["sentence"])
-        self.assertEqual(1, resource_health.dismiss(found["tests.test_harbour_lights"]["key"]))
-        self.assertEqual({"tests.test_ferry_pier", "run"}, {each["subject"] for each in self.shown()})
+        self.server.write(NEAR, tree=INDEX, limit="tcp_held", value=1200, ceiling=2000, past=False, stops=True,
+                          said="The index child holds 1200 TCP sockets, past half of 2000.")
+        self.assertEqual([(NEAR, "prod")], [(each["kind"], each["layer"]) for each in self.shown()])
+        self.assertEqual(1, len(self.warning_items()))
+        self.assertEqual(1, self.client.get("/api/activity/attention").get_json()["count"])
+        leaked = "leak|test|tests.test_ferry_pier"
+        self.assertEqual(0, resource_health.dismiss(leaked), "a test's warning is not shown: nothing to dismiss")
+        self.assertEqual(0, self.client.post("/api/activity/resources/dismiss", json={"key": leaked}).get_json()["dismissed"])
+        launcher.write_json(os.path.join(resource_records.folder(), resource_health.DISMISSED),
+                            {"dismissed": {leaked: self.clock.at.isoformat()}})   # made before the rule
+        marks = {each["subject"]: each for each in resource_health.graphs()["marks"] if each["kind"] == LEAK}
+        self.assertEqual({"tests.test_ferry_pier", "tests.test_harbour_lights"}, set(marks))
+        self.assertEqual({"test"}, {each["layer"] for each in marks.values()})
+        self.assertEqual((True, False), (marks["tests.test_ferry_pier"]["dismissed"], marks["tests.test_harbour_lights"]["dismissed"]))
+        self.assertEqual(1, resource_health.dismiss(self.shown()[0]["key"]))
+        with open(os.path.join(resource_records.folder(), resource_health.DISMISSED), encoding="utf-8") as handle:
+            self.assertIn(leaked, json.load(handle)["dismissed"], "its records are still read: its dismissal is kept")
 
     def test_a_record_cut_short_is_passed_over_and_a_folder_that_cannot_be_read_is_said(self):
         self.every_kind()
@@ -258,7 +271,7 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
     def test_the_replies_the_pages_read_are_the_page_tests_fixture(self):
         self.every_kind()
         found = {"overview": self.overview()}
-        key = [item["key"] for item in found["overview"]["attention"]["items"] if item["key"].startswith("resource:kill|")][0]
+        key = [item["key"] for item in found["overview"]["attention"]["items"] if item["key"].startswith("resource:kill|prod|")][0]
         key = key[len("resource:"):]
         found["dismissed"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
         found["dismissed_again"] = self.client.post("/api/activity/resources/dismiss", json={"key": key}).get_json()
