@@ -1223,7 +1223,6 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
-        "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
@@ -1281,6 +1280,7 @@ _SIZES = {
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
+        "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "
