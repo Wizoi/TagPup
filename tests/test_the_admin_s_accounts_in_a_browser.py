@@ -236,8 +236,8 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         events.first.wait_for(timeout=SETTLED_MS)
         said = [events.nth(n).inner_text() for n in range(events.count())]
         self.shot(page, label + "-users-door")
-        self.assertTrue(any("signed in" in s and "at the private door" in s for s in said), said)
-        self.assertTrue(any("failed" in s and "wrong password" in s and "at the private door" in s for s in said), said)
+        self.assertTrue(any("signed in" in s and "at the private address" in s for s in said), said)
+        self.assertTrue(any("failed" in s and "wrong password" in s and "at the private address" in s for s in said), said)
 
     def test_on_the_desktop_the_admin_reads_which_door_a_way_in_came_by(self):
         self.the_admin_reads_which_door_a_way_in_came_by(DESKTOP, False, "desktop")

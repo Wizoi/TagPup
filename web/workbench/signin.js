@@ -1,5 +1,5 @@
 /**
- * Sign-in and doors, a tab of Admin's People & access (`#admin/people/signin`; admin-people.js; docs/plans/
+ * Sign-in and addresses, a tab of Admin's People & access (`#admin/people/signin`; admin-people.js; docs/plans/
  * admin-redesign.md, AR9): how anyone gets in, for the whole home.
  *
  * Ways to sign in: passwords, passkeys (how many people hold one), and Continue with Google, its client's id and secret
@@ -91,7 +91,7 @@ function readWays(at, pressed = '') {
         return [
             way('Password', 'On', 'Set by each person from their invite.'),
             way('Passkeys', 'On', `${keys} ${keys === 1 ? 'passkey' : 'passkeys'}, ${holders.length} `
-                + `${holders.length === 1 ? 'person' : 'people'}. The only way in for an admin at the public door.`),
+                + `${holders.length === 1 ? 'person' : 'people'}. The only way in for an admin at the public address.`),
             way('Continue with Google', google ? 'Set' : 'Not set', google ? 'A person whose email is set signs in when it matches.'
                 : 'The sign-in page offers passwords and passkeys only.', googleForm(at, providers))];
     }, pressed);
@@ -100,11 +100,11 @@ function readWays(at, pressed = '') {
 // --- The doors ---
 
 function readDoors(at) {
-    return readPart(at, 'doors', 'The doors', () => api.site.fetch('/api/activity/home')
+    return readPart(at, 'doors', 'The addresses', () => api.site.fetch('/api/activity/home')
         .then(res => api.answered(res, 'The server did not answer.')).then(({ doors }) => {
         if (doors.error) throw new Error(doors.error);
         return doors;
-    }), doors => [table(['Door', 'Address', 'Who may come in', 'State', 'Signed in now'], doors.map(door => [
+    }), doors => [table(['Address', 'Answers at', 'Who may come in', 'State', 'Signed in now'], doors.map(door => [
         [buildElement('strong', { text: door.name }), [door.address || '-', ...door.names].join(', '), door.who,
             door.listening ? 'Listening' : 'Not listening', signedInWords(door.sessions)], { door: door.door }]), 'signin-doors'),
     muted('Set by the installer: changed by installing again.')]);
@@ -113,7 +113,7 @@ function readDoors(at) {
 // --- The events ---
 
 const WHEN = [['', 'Any time'], ['1', 'The last day'], ['7', 'The last 7 days'], ['30', 'The last 30 days'], ['90', 'The last 90 days']];
-const DOORS = [['', 'Any door'], ...['remote', 'public'].map(door => [door, `The ${doorName(door)}`])];
+const DOORS = [['', 'Any address'], ...['remote', 'public'].map(door => [door, `The ${doorName(door)}`])];
 
 function eventFilters(at, { people }, kinds) {
     const { events: filters } = state.adminPeople;
@@ -124,7 +124,7 @@ function eventFilters(at, { people }, kinds) {
     return buildElement('div', { className: 'people-filters' }, [
         select('person', 'Who', [['', 'Everyone'], ...people.map(person => [String(person.id), person.display_name])]),
         select('kind', 'What', [['', 'Everything'], ...kinds.map(kind => [kind, kind])]),
-        select('door', 'Door', DOORS), select('days', 'When', WHEN)]);
+        select('door', 'Address', DOORS), select('days', 'When', WHEN)]);
 }
 
 /** The events the filters ask for, or, `older`, those before the last one shown, beneath it. */
@@ -135,8 +135,8 @@ function readEvents(at, older = false) {
         at.events = older ? [...at.events, ...said.events] : said.events;
         const logins = new Map(data.people.map(person => [person.id, person.login]));
         const names = new Map(data.people.map(person => [person.id, person.display_name]));
-        const since = said.doors_since ? `Only sign-ins, failures and locks hold a door, since ${utc(said.doors_since)}: earlier ones, and invitations, grants and turning off, are under Any door.`
-            : 'No event holds its door yet.';
+        const since = said.doors_since ? `Only sign-ins, failures and locks hold an address, since ${utc(said.doors_since)}: earlier ones, and invitations, grants and turning off, are under Any address.`
+            : 'No event holds its address yet.';
         return [eventFilters(at, data, said.kinds),
             state.adminPeople.events.door ? muted(since) : null,
             at.events.length ? table(['Time', 'Who', 'Kind', 'What'], at.events.map(event => [[utc(event.at),
@@ -153,10 +153,10 @@ function showSignin(main) {
         ways: reading(), doors: reading(), events: reading() };
     const at = { parts, partReads: {}, accounts: null, events: [] };
     main.append(buildElement('div', { className: 'users-page person-page' }, [
-        buildElement('h2', { text: 'Sign-in and doors' }),
+        buildElement('h2', { text: 'Sign-in and addresses' }),
         section('Ways to sign in', 'ways', parts.ways),
         connectedSection(),
-        section('Doors', 'doors', parts.doors),
+        section('Addresses', 'doors', parts.doors),
         section('Sign-in events', 'events', muted('Sign-ins, invites, roles and passkeys, kept a year. Changes to a library are in ',
             buildElement('a', { text: 'Activity', attrs: { href: adminAddress('activity', 'changes') } }), '.'), parts.events),
         parts.status]));
@@ -165,4 +165,4 @@ function showSignin(main) {
     readEvents(at);
 }
 
-export const signinView = Object.freeze({ title: 'Sign-in and doors', show: showSignin });
+export const signinView = Object.freeze({ title: 'Sign-in and addresses', show: showSignin });

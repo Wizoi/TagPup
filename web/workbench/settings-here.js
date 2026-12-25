@@ -23,12 +23,12 @@ const KINDS = { 'before-restore': 'from before a restore' };
 /** The values of `fixed`, by its keys (tests/test_finding_a_setting_in_a_browser.py holds the two alike): `say` its words. */
 const FIXED = [
     { key: 'libraries_folder', label: 'Where the libraries are', hint: 'The data folder of this PC\'s TagPup.', say: value => value },
-    { key: 'local_names', label: 'Names of this PC\'s door', hint: 'Answered here beside this PC\'s own names.', say: names },
-    { key: 'private_names', label: 'Private door names', hint: 'The addresses the private door answers at.', say: names },
-    { key: 'public_name', label: 'Public door name', hint: 'The address the public door answers at.', say: value => value || 'None' },
+    { key: 'local_names', label: 'Names of this PC', hint: 'Also answered here, beside localhost and 127.0.0.1.', say: names },
+    { key: 'private_names', label: 'Private address names', hint: 'The names the private address answers at.', say: names },
+    { key: 'public_name', label: 'Public address name', hint: 'The name the public address answers at.', say: value => value || 'None' },
     { key: 'snapshots_kept', label: 'Snapshots kept', hint: 'Of each library; the oldest of its kind goes when another is taken.',
       say: value => Object.entries(value).map(([kind, count]) => `${count} ${KINDS[kind] || kind}`).join(', ') },
-    { key: 'sign_in_events_days', label: 'Sign-in events kept', hint: 'Sign-ins, invites, roles and passkeys, in Sign-in and doors.', say: days },
+    { key: 'sign_in_events_days', label: 'Sign-in events kept', hint: 'Sign-ins, invites, roles and passkeys, in Sign-in and addresses.', say: days },
     { key: 'looked_at_days', label: 'Looked at, kept day by day', hint: 'What people look at; then monthly totals.', say: days },
     { key: 'resource_records_days', label: 'Resource records kept', hint: 'What Status, Resources is drawn from.', say: days },
     { key: 'job_runs_kept', label: 'Job runs kept', hint: 'Of each job, for each library.', say: value => `The last ${value}` },

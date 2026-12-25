@@ -286,8 +286,8 @@ class ManagingYourOwnAccount(unittest.TestCase):
                 self.assertEqual((200, 0, reply["sessions"]), (status, again["changed"], again["sessions"]))
                 status, reply = self.ended(laptop, sessions[0])
                 self.assertEqual((200, 1, 401), (status, reply["changed"], self.listed(phone)[0]), "from the other door too")
-                self.assertEqual(["by themselves, another device, signed in at the private door",
-                                  "by themselves, another device, signed in at the public door"],
+                self.assertEqual(["by themselves, another device, signed in at the private address",
+                                  "by themselves, another device, signed in at the public address"],
                                  [detail for _person, detail in self.signed_out_events()[before:]], "each once")
                 said = repr(self.listed(laptop)) + repr(reply)
                 for secret in ("203.0.113", HOST, POND_NAME, laptop[1], accounts._token_hash(laptop[1])):
@@ -311,7 +311,7 @@ class ManagingYourOwnAccount(unittest.TestCase):
         self.assertEqual((403, 200), (forged.status_code, self.listed(wren)[0]), "another site's page sends no X-TagPup")
         before = len(self.signed_out_events())
         self.assertEqual(1, self.ended(wren, mine)[1]["changed"], "the device in use is ended as any other")
-        self.assertEqual(["by themselves, this device, signed in at the private door"],
+        self.assertEqual(["by themselves, this device, signed in at the private address"],
                          [detail for _person, detail in self.signed_out_events()[before:]], "and says it was the one asking")
         self.assertEqual((401, 401), (self.listed(wren)[0], self.ended(wren, mine)[0]), "and its next request signs in")
 

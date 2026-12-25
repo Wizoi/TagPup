@@ -168,7 +168,7 @@ function waysIn(person, passkeys, link, you) {
         link ? linkBox(link, person.display_name, say) : null,
         emailRow(person),
         buildElement('h4', { text: 'Passkeys' }),
-        ...(passkeys.length ? [table(['Passkey', 'Door', 'Added', 'Last used', ''], passkeys.map(each => passkeyRow(person, each)), 'person-passkeys'),
+        ...(passkeys.length ? [table(['Passkey', 'For', 'Added', 'Last used', ''], passkeys.map(each => passkeyRow(person, each)), 'person-passkeys'),
             muted('Devices already signed in stay signed in; sign them out below.')] : [muted('None.')])];
 }
 
@@ -187,7 +187,7 @@ function signedIn(person, sessions) {
     const everywhere = () => asked(`Sign ${person.display_name} out on every device?`, 'Sign out everywhere', key,
         () => ask('/api/accounts/sign-out-everywhere', { person_id: person.id }),
         answer => changed(answer, `${person.display_name}: ${answer.changed} session(s) ended.`, 'Already signed out.'));
-    return [table(['Device', 'Door', 'Address', 'Last active', ''], sessions.map(each => sessionRow(person, each)), 'person-sessions'),
+    return [table(['Device', 'Signed in at', 'From', 'Last active', ''], sessions.map(each => sessionRow(person, each)), 'person-sessions'),
         muted('Sign out ends that one session; the device asks for a sign-in next time.'),
         button('Sign out everywhere', 'End every session of theirs', everywhere, 'btn-secondary', key)];
 }

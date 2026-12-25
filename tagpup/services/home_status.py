@@ -63,7 +63,7 @@ def _part(name, work, *given):
 def home(here, libraries):
     """{"doors", "version", "fixed"} of the server `here` (Here) over `libraries`, each {"error"} alone when it fails."""
     servers = launcher.running()
-    return {"doors": _part("the doors", _doors, here, servers),
+    return {"doors": _part("the addresses", _doors, here, servers),
             "version": _part("the version", _version, here, servers, libraries),
             "fixed": _part("the values fixed outside the pages", _fixed, here)}
 
@@ -81,9 +81,9 @@ def _doors(here, servers):
                 "listening": port is not None, "sessions": sessions}
     doors = [row(THIS_PC, "This PC", "127.0.0.1:%d" % port if port else None, here.local_names)]
     if here.private_names:
-        doors.append(row(PRIVATE, "Private door", here.private_names[0], here.private_names[1:], here.private_door))
+        doors.append(row(PRIVATE, accounts.door_words(here.private_door).capitalize(), here.private_names[0], here.private_names[1:], here.private_door))
     if here.public_name:
-        doors.append(row(PUBLIC, "Public door", here.public_name, (), accounts.PUBLIC_DOOR))
+        doors.append(row(PUBLIC, accounts.door_words(accounts.PUBLIC_DOOR).capitalize(), here.public_name, (), accounts.PUBLIC_DOOR))
     return doors
 
 
@@ -226,7 +226,7 @@ def _status_card(here, running, next_sync):
                 "limits": [{"limit": limit["limit"], "words": limit["words"], "unit": limit["unit"], "now": limit["now"],
                             "stands": limit["stands"], "ceiling": limit["layers"][resources.PROD]["ceiling"]}
                            for limit in found["ceilings"]["limits"] if limit["tile"] and resources.PROD in limit["layers"]]}
-    return {"doors": _part("the doors", doors), "running": _part("what runs now", runs),
+    return {"doors": _part("the addresses", doors), "running": _part("what runs now", runs),
             "version": _part("the version", lambda: {"running": here.version, "started": here.started,
                                                      "installed": launcher.read_current(here.installed)}),
             "resources": _part("what TagPup uses", used), "next_sync": _part("the next sync", next_sync)}

@@ -7,6 +7,9 @@ opened from their row, their lost tablet signed out while the PC stays in, a pas
 and on again from their row in the list, the question naming their public link that opens again; last, the admin signs out the browser they ask from and is at sign-in. No
 page runs off the side of the screen. Each press is checked against the accounts file.
 
+And what a person reads says "address", never "door" (#5840): the admin signs their own old tablet out in My account, then
+opens Sign-in and addresses by its old link and by its tab, where that event and those written before the change read alike.
+
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, the page's requests answered through
 Flask's test client. Fictional names. With TAGPUP_SCREENSHOTS naming a folder, each width's pages are saved there.
 """
@@ -130,6 +133,61 @@ class TheAdminManagesAPerson(TwoAdmins):
         press('tr[data-person="%d"] a' % self.second)
         press(".person-sessions button", has_text="Sign out here")
         page.wait_for_url("**/signin?next=**", timeout=SETTLED_MS)
+
+    def reads_the_addresses(self, viewport, phone, label):
+        self.assertTrue(accounts.sign_in(self.accounts, "tamsin", PASSWORD, security.REMOTE_DOOR, user_agent=TABLET).ok)
+        for day, detail in (("2026-01-05", "door public"),
+                            ("2026-01-06", "by themselves, another device, signed in at the public address"),
+                            ("2026-01-04", "the admin, by password at door public")):
+            store.write(self.accounts, lambda conn: store.add_event(conn, day + "T08:00:00+00:00", self.wren, "signed out",
+                                                                    None, detail))
+        context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
+        self.addCleanup(context.close)
+        page, errors = context.new_page(), []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
+        page.route("**/*", self.answer)
+
+        page.goto(REMOTE + "/account")
+        tablet = page.locator(".account-device", has_text="Chrome on Android")
+        self.assertIn("at the private address", tablet.inner_text(timeout=SETTLED_MS))
+        self.assertNotIn("door", page.locator("body").inner_text().lower())
+        self.seen(page, label + "-account")
+        tablet.get_by_role("button").click()
+        page.locator("#account-devices-said", has_text="Chrome on Android is signed out.").wait_for(timeout=SETTLED_MS)
+
+        page.goto(REMOTE + "/harbour/workbench/#admin/people")
+        page.locator("#tab-people[aria-selected=true]").wait_for(timeout=SETTLED_MS)
+        for way in ("tab", "old link"):
+            if way == "old link":
+                page.goto("about:blank")
+                page.goto(REMOTE + "/harbour/workbench/#admin/people/signin")
+            else:
+                page.get_by_role("tab", name="Sign-in and addresses").click()
+            with self.subTest(way=way):
+                page.locator("#tab-signin[aria-selected=true]", has_text="Sign-in and addresses").wait_for(timeout=SETTLED_MS)
+                page.locator(".signin-doors tr[data-door]").first.wait_for(timeout=SETTLED_MS)
+                events = page.locator(".signin-events tbody tr", has_text="signed out")
+                events.first.wait_for(timeout=SETTLED_MS)
+                said = [events.nth(n).locator("td").last.inner_text().removeprefix("What").strip() for n in range(events.count())]
+                self.assertEqual(["by themselves, another device, signed in at the private address",
+                                  "the admin, by password at the public address",
+                                  "by themselves, another device, signed in at the public address", "public address"],
+                                 [each.partition(", from ")[0] for each in said])
+                self.assertNotIn("door", page.locator("body").inner_text().lower())
+        self.assertTrue(page.url.endswith("#admin/people/signin"), "its address is as it was")
+        self.seen(page, label + "-signin-and-addresses")
+
+        page.goto(REMOTE + "/activity/")
+        page.locator("#doors-body tr[data-door=private]", has_text="Private address").wait_for(timeout=SETTLED_MS)
+        self.assertNotIn("door", page.locator("body").inner_text().lower())
+        self.seen(page, label + "-status")
+
+    def test_on_the_desktop_every_place_says_address(self):
+        self.reads_the_addresses(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_every_place_says_address(self):
+        self.reads_the_addresses(PHONE, True, "phone")
 
     def test_on_the_desktop(self):
         self.manages(DESKTOP, False, "desktop")

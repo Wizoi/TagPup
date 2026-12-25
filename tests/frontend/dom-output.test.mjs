@@ -8,6 +8,9 @@
  * builds elements from text, and this fails a page module that writes anything but a
  * fixed string into innerHTML, outerHTML or insertAdjacentHTML. `innerHTML = ''` and a
  * string with nothing put into it are allowed: they carry no value.
+ *
+ * And no page says "door": a person reads "address" (DECISIONS 2026-12-25, #5840). The word stays a name in the code; the
+ * sentences the server gives a page are held to it by tests/test_rules_have_one_owner.py.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -105,6 +108,106 @@ describe("no page writes a value into markup", () => {
       }
     }
     assert.deepEqual(writes, [], "build the elements with web/common/dom.js");
+  });
+});
+
+/** The text of each string of a module, a template's fixed parts each one: [index, text]. No comment, no regular expression. */
+export function stringsOf(source) {
+  const found = [];
+  const open = [];   // the braces open inside each template's ${...}
+  let before = "";   // what stands before a slash: a value, and it divides; else it opens a regular expression
+  let i = 0;
+  const fixedPart = (start) => {
+    let end = start;
+    while (end < source.length && source[end] !== "`" && !source.startsWith("${", end)) end += source[end] === "\\" ? 2 : 1;
+    found.push([start, source.slice(start, end)]);
+    if (source[end] === "`") { before = "x"; return end + 1; }
+    open.push(0);
+    before = "(";
+    return end + 2;
+  };
+  while (i < source.length) {
+    const char = source[i];
+    if (source.startsWith("//", i)) {
+      while (i < source.length && source[i] !== "\n") i++;
+    } else if (source.startsWith("/*", i)) {
+      i = source.indexOf("*/", i) + 2;
+    } else if (char === "'" || char === '"') {
+      let end = i + 1;
+      while (source[end] !== char) end += source[end] === "\\" ? 2 : 1;
+      found.push([i, source.slice(i + 1, end)]);
+      before = "x";
+      i = end + 1;
+    } else if (char === "`") {
+      i = fixedPart(i + 1);
+    } else if (char === "}" && open.at(-1) === 0) {
+      open.pop();
+      i = fixedPart(i + 1);
+    } else if (char === "/" && !/[\w$)\]]$|^$/.test(before.replace(/^(return|typeof|case)$/, "("))) {
+      let end = i + 1;
+      for (let inClass = false; inClass || source[end] !== "/"; end++) {
+        if (source[end] === "\\") end++;
+        else if (source[end] === "[") inClass = true;
+        else if (source[end] === "]") inClass = false;
+      }
+      before = "x";
+      i = end + 1;
+    } else if (/[\w$]/.test(char)) {
+      [before] = source.slice(i).match(/^[\w$]+/);
+      i += before.length;
+    } else {
+      if (open.length && "{}".includes(char)) open[open.length - 1] += char === "{" ? 1 : -1;
+      if (!/\s/.test(char)) before = char;
+      i++;
+    }
+  }
+  return found;
+}
+
+/** What a page's HTML shows or reads out: its text, and the attributes that are words. */
+function textsOf(html) {
+  const bare = html.replace(/<!--.*?-->/gs, "").replace(/<(script|style)\b.*?<\/\1>/gs, "");
+  return [...bare.replace(/<[^>]*>/g, "\n").split("\n"),
+    ...[...bare.matchAll(/\s(?:title|alt|aria-label|placeholder|content)="([^"]*)"/g)].map((match) => match[1])];
+}
+
+/** The names that hold the word and are no words of a page: keys, parts, ids, classes, hashes, a file, a route, a header. */
+const DOOR_NAMES = new Set(["door", "doors", "doors-body", "signin-doors", "share-door", "./common/doors.js", "../common/doors.js",
+  "/door", "X-Share-Door"]);
+const DOOR_CLASS = /(^|\s)(door-(band|button|other|field|said|hint)|albums-band|phone-albums-band)(?=\s|$)/g;
+
+/** What of `texts` says "door" to a person. */
+const sayingDoor = (texts) => texts.filter((text) => !DOOR_NAMES.has(text) && /\bdoors?\b/i.test(text.replace(DOOR_CLASS, "")));
+
+describe('a person reads "address", never "door"', () => {
+  test("the guard reads the strings and the text a page draws, and nothing else", () => {
+    const source = "// at the door\nconst a = 'door'; /* 'a door' */ const b = `the ${at ? `inner ${x}` : \"Any door\"} door`;\n"
+      + "const c = n / 2 / m; said.replace(/a 'door' [/]/, 'Door');\ncall({ className: 'door-button wide' }, () => { go('Doors'); });";
+    assert.deepEqual(sayingDoor(stringsOf(source).map(([, text]) => text)), ["Any door", " door", "Door", "Doors"]);
+    assert.deepEqual(sayingDoor(textsOf('<!-- a door --><h2 class="door-band" id="doors">Doors <b title="this door">x</b></h2>')),
+                     ["Doors ", "this door"]);
+  });
+
+  test("in any module and any page the server serves", () => {
+    const said = [];
+    for (const file of pageModules()) {
+      said.push(...sayingDoor(stringsOf(fs.readFileSync(file, "utf8")).map(([, text]) => text))
+        .map((text) => `${path.relative(REPO_ROOT, file)}: ${text}`));
+    }
+    const pages = fs.readdirSync(path.join(REPO_ROOT, "web"), { recursive: true }).filter((name) => name.endsWith(".html"));
+    assert.ok(pages.length > 10, "the pages were not found");
+    for (const name of pages) {
+      said.push(...sayingDoor(textsOf(fs.readFileSync(path.join(REPO_ROOT, "web", name), "utf8"))).map((text) => `${name}: ${text}`));
+    }
+    assert.deepEqual(said, [], "a door's name is doorName's, web/common/doors.js");
+  });
+
+  test("an event kept as it was written reads in today's words, a name someone chose untouched", async () => {
+    const { inTodaysWords } = await import("../../web/common/doors.js");
+    assert.equal(inTodaysWords("door public"), "public address");
+    assert.equal(inTodaysWords("the admin, at door public"), "the admin, at the public address");
+    assert.equal(inTodaysWords("the admin, by password at door remote"), "the admin, by password at the private address");
+    assert.equal(inTodaysWords("signed in at the public address"), "signed in at the public address");
   });
 });
 

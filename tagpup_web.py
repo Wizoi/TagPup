@@ -182,7 +182,8 @@ def main(argv=None):
     # making way, so a server already running stays.
     both = security.both_doors()
     if both:
-        tell("Not started: %s is named for both doors, in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS; name it in one."
+        tell("Not started: %s is named for both this PC and a private or public address, in TAGPUP_ALLOWED_HOSTS and "
+             "TAGPUP_REMOTE_HOSTS; name it in one."
              % ", ".join(both))
         logger.error("Not started: %s named for both doors.", ", ".join(both))
         return 2

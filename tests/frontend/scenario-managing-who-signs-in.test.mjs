@@ -236,8 +236,8 @@ describe("People: people", () => {
     const ctx = await usersPage(t);
     const details = await ctx.open(2);
     assert.match(details.textContent, /old-barn\.db: viewer, a library not listed/);
-    assert.match(details.querySelector(".person-events").textContent, /signed in \(private door\)/);
-    assert.match(details.querySelector(".person-events").textContent, /signed in \(by password\), at the public door/);
+    assert.match(details.querySelector(".person-events").textContent, /signed in \(private address\)/);
+    assert.match(details.querySelector(".person-events").textContent, /signed in \(by password\), at the public address/);
     assert.match(details.querySelector(".person-events").textContent, /invited \(by warden, 0 sessions ended\)/);
     assert.match(details.querySelector('[data-part="sharing"]').textContent, /Harvest: 12 photos, no end/);
     assert.doesNotMatch(details.textContent, /Not theirs/);
@@ -319,7 +319,7 @@ describe("People: people", () => {
     const part = (name) => page.querySelector(`[data-part="${name}"]`);
     assert.deepEqual([...part("sessions").querySelectorAll("tbody td:first-child")].map((cell) => cell.textContent),
                      ["Chrome on Android", "Edge on Windows", "Safari on iPhone"]);
-    assert.match(part("sessions").textContent, /public door.*private door/);
+    assert.match(part("sessions").textContent, /public address.*private address/);
     assert.match(part("ways").textContent, /Devices already signed in stay signed in; sign them out below\./);
     ctx.server.first("/api/accounts/sessions/end", ctx.about({ changed: 0, sessions: [SESSIONS[1]] }));
     click(ctx.window, part("sessions").querySelector('[data-session="7"] button'));
@@ -524,7 +524,7 @@ describe("New person", () => {
 describe("Sign-in and doors", () => {
   const DOORS = [
     { door: "this-pc", name: "This PC", address: "127.0.0.1:8090", names: [], who: "Everything", listening: true, sessions: null },
-    { door: "public", name: "Public door", address: "photos.example.org", names: ["www.example.org"], who: "Family", listening: false, sessions: { error: "busy" } }];
+    { door: "public", name: "Public address", address: "photos.example.org", names: ["www.example.org"], who: "Family", listening: false, sessions: { error: "busy" } }];
   const EVENTS = [
     { id: 9, at: "2026-12-11T08:00:00Z", person_id: null, kind: "failed", address: "203.0.113.5", detail: "no such login", door: "public" },
     { id: 8, at: "2026-12-10T08:00:00Z", person_id: 2, kind: "invited", address: null, detail: "by person 1", door: null },
@@ -563,19 +563,19 @@ describe("Sign-in and doors", () => {
     assert.doesNotMatch(ctx.document.body.innerHTML, /do-not-show-this/);
     assert.ok(ctx.document.querySelector(".settings-connected .connected-client"), "the apps' clients, as Settings shows them");
     assert.match(ctx.part("doors").textContent, /This PC127\.0\.0\.1:8090Everything.*Listening-.*www\.example\.org.*Not listeningnot read: busy/);
-    assert.match(ctx.part("events").textContent, /Someone unknownfailedno such login, at the public door, from 203\.0\.113\.5/);
+    assert.match(ctx.part("events").textContent, /Someone unknownfailedno such login, at the public address, from 203\.0\.113\.5/);
     assert.match(ctx.part("events").textContent, /Wren Hollowayinvitedby warden/);
     ctx.press("Show older");
     await flush(ctx.window, 8);
     assert.deepEqual(ctx.lines(), ["9", "8", "7"], "beneath those shown");
-    assert.match(ctx.part("events").textContent, /signed indoor private door|signed inprivate door/, "one from before names the door in its text");
+    assert.match(ctx.part("events").textContent, /signed inprivate address/, "one from before names the door in its text");
     secret.value = "half ty";
     const door = ctx.document.querySelector(".activity-filter-door");
     door.value = "public";
     door.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
     await flush(ctx.window, 8);
     assert.deepEqual(ctx.lines(), ["9"]);
-    assert.match(ctx.part("events").textContent, /Only sign-ins, failures and locks hold a door, since 2026-12-11 08:00 UTC.*invitations/);
+    assert.match(ctx.part("events").textContent, /Only sign-ins, failures and locks hold an address, since 2026-12-11 08:00 UTC.*invitations/);
     assert.ok(secret.isConnected && secret.value === "half ty", "the form was not drawn again");
     assert.ok(ctx.server.urls().at(-1).endsWith("/api/accounts/events?door=public"));
   });
@@ -604,7 +604,7 @@ describe("Sign-in and doors", () => {
     const ctx = await signin(t, (server) => server.on("/api/activity/home", () => (held ? { success: true, doors: { error: "locked" } }
       : { success: true, doors: DOORS })).on(/\/api\/accounts$/, () => (held ? answer(503, { success: false, error: "The accounts are busy." })
       : { success: true, people: [ADA], libraries: LIBRARIES, you: null, first_admin: false })));
-    assert.match(ctx.part("doors").querySelector("[role=alert]").textContent, /The doors could not be read: locked/);
+    assert.match(ctx.part("doors").querySelector("[role=alert]").textContent, /The addresses could not be read: locked/);
     for (const part of ["ways", "events"]) assert.match(ctx.part(part).textContent, /could not be read: The accounts are busy\./, part);
     held = false;
     for (const part of ["doors", "ways", "events"]) click(ctx.window, ctx.part(part).querySelector("[role=alert] button"));

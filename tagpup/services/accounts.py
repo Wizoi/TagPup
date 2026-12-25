@@ -101,6 +101,14 @@ SIGN_IN_AGAIN = ("Confirm it's you first, or sign out and sign in again: a passk
 #: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
 #: comes in there by a passkey alone (`_passkey_only`; owner, 2026-12-12 and 2026-12-18).
 PUBLIC_DOOR = "public"
+
+
+def door_words(door):
+    """A door as a person reads it, in an event or a page (DECISIONS 2026-12-25: "address", never "door"). The pages' own
+    are web/common/doors.js, which also turns the events written before."""
+    return "public address" if door == PUBLIC_DOOR else "private address"
+
+
 #: What the admin's password or Google sign-in answers at the public door (`_passkey_only`).
 ADMIN_BY_PASSKEY = "At this address an admin signs in with a passkey."
 #: Why the admin signed in at the public door adds no passkey: a passkey signs in as whoever it belongs to, so one
@@ -1070,9 +1078,8 @@ def end_your_session(path, token, session_id, created_at, address=None):
             door = named and named["door"]
             ended = store.end_session_named(conn, found["id"], session_id, created_at) if door else 0
             if ended:
-                _event(conn, now, found["id"], "signed out", address, "by themselves, %s, signed in at the %s door"
-                       % ("this device" if named["yours"] else "another device",
-                          "public" if door == PUBLIC_DOOR else "private"))
+                _event(conn, now, found["id"], "signed out", address, "by themselves, %s, signed in at the %s"
+                       % ("this device" if named["yours"] else "another device", door_words(door)))
             left["sessions"] = _shown_to_them(_sessions(conn, found["id"], token_hash, now))
             return ended
         result = _written(path, run)

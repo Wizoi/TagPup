@@ -28,7 +28,7 @@ import { api } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { utc } from './common/devices.js';
-import { doorName } from './common/doors.js';
+import { doorName, inTodaysWords } from './common/doors.js';
 import { askAgainIfAsked } from './common/poll.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
@@ -268,7 +268,7 @@ function askingList(asked, libraries) {
 /** An event's words, who did it by `names` (logins by id): its `detail`, and `where`, its door and address. An event from before the door
  * was kept apart holds the door's word in its detail. */
 export function eventWords(event, names) {
-    const detail = (event.detail || '').replace(/door (remote|public)/, (_said, door) => doorName(door))
+    const detail = inTodaysWords(event.detail || '')
         .replace(/by person (\d+)/, (said, id) => (names.has(Number(id)) ? `by ${names.get(Number(id))}` : said));
     return { detail, where: [event.door && !detail.includes(doorName(event.door)) && `at the ${doorName(event.door)}`,
         event.address && `from ${event.address}`].filter(Boolean).join(', ') };
@@ -468,7 +468,7 @@ function doneStep(f) {
         f.admin ? buildElement('p', { className: 'users-note', text: `${f.name} is an admin: at the public address they sign in with a passkey, added at the private address.` }) : null,
         f.google ? buildElement('p', { className: 'users-done-google', text: `${f.name} can now Continue with Google at ${f.email}.` }) : null,
         f.google && google && !google.google
-            ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: its client is set in Sign-in and doors.' }) : null,
+            ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: its client is set in Sign-in and addresses.' }) : null,
         buildElement('div', { className: 'users-actions' }, [button('Done', '', closeFlow, 'btn-primary'),
             button('Add another', '', startAdding),
             buildElement('a', { text: 'Open their page', attrs: { href: adminAddress('people', 'person', `id=${f.result.person_id}`) } })]),

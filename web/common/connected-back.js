@@ -2,7 +2,7 @@
  * The connected accounts' services, and the words a connection's callback leaves in the address of the page that began
  * its sign-in (`connected=<code>&service=<service>`: tagpup/web/connected_routes.py callback): a gathering's Select step
  * (web/tagpup/gathering-accounts.js, the gear's Your accounts, and a OneDrive card's Connect or Sign in again), or, for a
- * callback with no ceremony to name a page, Admin's Sign-in and doors (web/workbench/connected.js). The page takes them out of its
+ * callback with no ceremony to name a page, Admin's Sign-in and addresses (web/workbench/connected.js). The page takes them out of its
  * address at once, so a reload says nothing, and asks their sentence of its first read of the connected accounts (GET
  * /api/connected?said=<code>&service=<service>), said once. A page that began the sign-in from somewhere of its own
  * names it in its way back (`begun`: the gear's dialog, `accounts`), so the sentence is said where it began.
@@ -10,8 +10,8 @@
 
 import { adminAddress } from './rail.js';
 
-/** Where this PC's client of each service is set: Sign-in and doors, in Admin. */
-export const CLIENTS_SET_IN = Object.freeze({ hash: adminAddress('people', 'signin'), where: 'Admin, Sign-in and doors' });
+/** Where this PC's client of each service is set: Sign-in and addresses, in Admin. */
+export const CLIENTS_SET_IN = Object.freeze({ hash: adminAddress('people', 'signin'), where: 'Admin, Sign-in and addresses' });
 
 /** The services, by their name in the routes (connected_accounts.SERVICES, held alike by tests/test_connecting_accounts.py):
  * `at` the service's own name, `ownClient` whether its client has a form of its own (web/workbench/connected.js); Google's

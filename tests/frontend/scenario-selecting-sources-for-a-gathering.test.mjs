@@ -288,7 +288,7 @@ describe("selecting a gathering's sources", () => {
     ctx.server.first("/api/drop/make", (url, body) => {
       links[0] = link(3, { closes_at: body.closes_at });
       return { success: true, gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
-        passcode: "K7mPq9RsTv2W", address: null, note: "No public address is set: put the public door's address before it." };
+        passcode: "K7mPq9RsTv2W", address: null, note: "No public address is set: put the public address before it." };
     });
     click(ctx.window, ctx.button("drop", "Make a guest link"));
     await ctx.settle(100);
@@ -296,7 +296,7 @@ describe("selecting a gathering's sources", () => {
     const open14 = Date.parse(asked.closes_at) - ctx.window.Date.now();
     assert.ok(Math.abs(open14 - (14 * 24 * 3600 * 1000 - 60000)) < 5000, "open the 14 days chosen, a minute inside");
     assert.match(ctx.card("drop").textContent, /\/s\/t0k3n\/drop · passcode K7mPq9RsTv2W/);
-    assert.match(ctx.card("drop").textContent, /No public address is set: put the public door's address before it\./);
+    assert.match(ctx.card("drop").textContent, /No public address is set: put the public address before it\./);
     assert.ok(!ctx.button("drop", "Show QR"), "no QR of a bare path");
     links[0] = link(3, { closes_at: "2026-06-30T10:00:00Z" });   // made again on the workbench's Gather view
     click(ctx.window, ctx.document.getElementById("btn-gather-step-approve"));
