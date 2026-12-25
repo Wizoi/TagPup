@@ -32,8 +32,7 @@ those kinds are the tree's own children and turns, kept for the graphs).
   each figure, mark and limit is called, its unit and when it warns are said here (FIGURES, WARNED, LIMITS): the page
   holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
-  (2026-12-20); it is asked often: Status's jobs poll every half minute in its tabs Now, Jobs and Libraries (GET
-/api/activity/jobs reads needs_you, which takes warnings()), and Needs attention and the rail's count when shown, when
+  (2026-12-20); it is asked often: Needs attention and the rail's count when shown, when
 the page is looked at again and after an action. The answer is kept by the folder's names, sizes
 and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
 """
@@ -118,11 +117,6 @@ LOOKS = (records.SAMPLE, records.END)
 
 #: The layers in the words the page shows.
 LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources.PROD: "This PC's server"}
-
-#: What a warning means in needs_you's resources group (tagpup.services.activity.RESOURCES), the group's line beside the
-#: jobs' kinds (job_runs.FAILURES); no page draws that group, Needs attention words its own item (activity._warning_item).
-MEANS = ("TagPup's own use of this PC -- its sockets, processes, handles or the graphics card -- went past what is "
-         "healthy, or Windows ran out of ports.")
 
 #: The most days the graphs reach back: as long as the records are kept.
 DAYS = records.KEEP_DAYS
