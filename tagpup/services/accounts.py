@@ -2057,3 +2057,8 @@ def doors_since(path):
     """When the oldest event kept that holds its door was, or None: one from before doors were kept holds none, and no
     choice of a door finds it."""
     return store.read(path, store.first_door)
+
+
+def event_kinds(path):
+    """The kinds of the events kept, each once: what a list of them may be narrowed to."""
+    return store.read(path, store.event_kinds)
