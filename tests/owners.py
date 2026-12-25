@@ -66,6 +66,10 @@ SCENARIOS = {
             "never offers; a look before then answers nothing gathered yet, one at a file unreadable or newer is "
             "refused; a first write cut off leaves no schema and no row; two makers at once make it once and both land; "
             "an older file brought up keeping its rows."),
+    "D17": ("data", "The admin asks who came in by which door: every sign-in, failure and lock holds the door the server "
+            "knows it came by, whatever the request says, and an accounts file from before is brought up once with "
+            "everyone still signed in, its old events with no door. An admin signs a tablet left elsewhere out, two "
+            "admins press the same row and one ends it, and one removes a person's passkey but never their last way in."),
     "D20": ("data", "The admin changes a library's settings: each says default, or set and its default; a value typed "
             "and one put back to default are named in the save bar, asked of at a tab, and saved alone; its folders are "
             "shown, changed by their dialogs with what was typed kept, never sent by Save; another library chosen gets "
@@ -815,6 +819,7 @@ _SCENARIO_FILES = {
     "D14": "test_inviting_a_person",
     "D15": "test_family_see_a_published_album",
     "D16": "test_an_event_gathering_is_kept_in_its_own_file",
+    "D17": "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey",
     "D20": "test_changing_a_librarys_settings_in_a_browser scenario-changing-a-librarys-settings",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
@@ -1317,6 +1322,7 @@ _SIZES = {
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
+        "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
         "test_the_phone_s_bar_in_a_browser "

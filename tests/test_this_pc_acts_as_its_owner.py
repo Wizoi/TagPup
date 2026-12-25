@@ -126,7 +126,7 @@ class AtTheThreeDoors(ThisPCActsAsItsOwner):
         before = len(accounts.events(self.accounts))
         reply = self.local.post("/library/api/usage/recording", base_url=LOCAL, json={"on": False})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
-        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail, *_ in accounts.events(self.accounts)[before:]]
         self.assertEqual([(self.admin, accounts.RECORDING_OFF, None)], made, "the admin's, not 'by this PC'")
 
 

@@ -98,7 +98,7 @@ class ManagingYourOwnAccount(unittest.TestCase):
         cleared = self.post(phone, "/api/account/details", {"display_name": "Wren H.", "email": "", "password": PASSWORD})
         self.assertEqual(200, cleared.status_code)
         self.assertIsNone(self.mine(phone)[1]["email"])
-        kinds = [(kind, detail) for _at, _id, kind, _address, detail in accounts.events(self.accounts)
+        kinds = [(kind, detail) for _at, _id, kind, _address, detail, *_ in accounts.events(self.accounts)
                  if kind in ("details changed", "email changed")]
         self.assertEqual([("details changed", "name by themselves"),
                           ("email changed", "by themselves, from wren@example.org to wren.h@example.org, 1 other "
@@ -216,7 +216,7 @@ class ManagingYourOwnAccount(unittest.TestCase):
         self.assertEqual(400, locked.status_code, "the right one is refused while the login is locked")
         self.assertEqual(400, self.post(phone, "/api/account/details", {"display_name": "Wren", "email": "w@example.org",
                                                                         "password": PASSWORD}).status_code)
-        failed = [detail for _at, _id, kind, _address, detail in accounts.events(self.accounts) if kind == "failed"]
+        failed = [detail for _at, _id, kind, _address, detail, *_ in accounts.events(self.accounts) if kind == "failed"]
         self.assertEqual(accounts.ACCOUNT_LIMIT.failures, len(failed))
         self.assertTrue(all("asked again while signed in" in detail for detail in failed))
         accounts.forget_limits()

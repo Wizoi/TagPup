@@ -278,7 +278,7 @@ class ManagingWhoSignsIn(unittest.TestCase):
         refused = local(tern)
         self.assertEqual((400, accounts.DISABLED), (refused.status_code, refused.get_json()["error"]))
         accounts._ask_to_join(self.accounts, "google", "Google", {}, "rowan.pike@example.org", "Rowan Pike",
-                              "google 1078", "203.0.113.9", False)
+                              "google 1078", "203.0.113.9", security.REMOTE_DOOR, False)
         [rowan] = [p["id"] for p in self.listed()["people"] if p["asked"]]
         refused = local(rowan)
         self.assertEqual((400, accounts.LET_IN_FIRST), (refused.status_code, refused.get_json()["error"]))

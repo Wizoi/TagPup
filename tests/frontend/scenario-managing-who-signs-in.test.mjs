@@ -38,7 +38,9 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, m
     .on("/api/databases", { databases: ["hollow-farm", "cedar-yard"] })
     .on("/api/server", { version: "20261211-101500-abc1234" })
     .on("/api/accounts/events", { success: true, events: [{ at: "2026-12-10T08:00:00Z", person_id: 2, kind: "signed in",
-                                                            address: null, detail: "door remote" }] })
+                                                            address: null, detail: "door remote" },
+                                                           { at: "2026-12-11T08:00:00Z", person_id: 2, kind: "signed in",
+                                                            address: null, detail: "by password", door: "public" }] })
     .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
                                         link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
     .on("/api/accounts/disable", { success: true, changed: 1 })
@@ -162,6 +164,7 @@ describe("the Users view: people", () => {
     const details = await ctx.open(2);
     assert.match(details.textContent, /old-barn\.db: viewer, a library not listed/);
     assert.match(details.querySelector(".users-person-events").textContent, /signed in \(door remote\)/);
+    assert.match(details.querySelector(".users-person-events").textContent, /signed in \(by password\), at the public door/);
     const selects = [...details.querySelectorAll("select")];
     assert.deepEqual(selects.map((s) => s.value), ["viewer", ""]);
     selects[1].value = "contributor";

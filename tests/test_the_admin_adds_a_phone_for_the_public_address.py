@@ -143,9 +143,9 @@ class TheOwnersPath(PhoneLink):
         self.assertEqual(["public"], [key["door"] for key in
                                       self.desk.get("/api/passkeys", base_url=REMOTE).get_json()["passkeys"]])
         self.signed_in("warden")
-        said = [(kind, detail) for _at, _who, kind, _where, detail in accounts.events(self.accounts, self.admin)]
+        said = [(kind, detail) for _at, _who, kind, _where, detail, *_ in accounts.events(self.accounts, self.admin)]
         self.assertIn(("passkey added", "iPhone, from a phone link"), said)
-        self.assertIn(("signed in", "door %s, by passkey" % accounts.PUBLIC_DOOR), said)
+        self.assertIn(("signed in", "by passkey"), said)
         self.assertEqual(["phone link made"], [kind for kind, _d in said if kind.startswith("phone link")])
         self.assertFalse([detail for _k, detail in said if detail and token in detail], "no event holds the token")
         # Days later, a fresh browser on the phone: in with the passkey, capped as before.
@@ -370,7 +370,7 @@ class AVersionFourAccountsFile(AnOlderAccountsFile):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 4):   # the version-4 code's own making
+        with self.of_version(4):   # the version-4 code's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             made = accounts.add_person(path, "tamsin", "Tamsin Holloway",
                                        grants={"library.db": "viewer"}).details["person_id"]

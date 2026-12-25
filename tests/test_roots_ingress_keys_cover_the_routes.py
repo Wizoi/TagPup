@@ -44,6 +44,8 @@ NOT_A_PATH = frozenset({
     # sign-in provider's client
     "current", "new", "display_name", "email", "role", "grants", "may_share", "admin", "provider", "client_id",
     "client_secret",
+    # when a session to end was opened, and the door an event came by (tagpup.web.accounts_routes)
+    "created_at", "door",
     # an invite's token handed to Continue with Google from its welcome page
     "invite",
     # a connected account's service (tagpup.web.connected_routes): google or microsoft, and its callback's state, code and error

@@ -23,7 +23,7 @@ admin sets the email a person's Google account is matched by (`/api/accounts/ema
 import logging
 import os
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, abort, jsonify, make_response, request
 
 from tagpup.core import library as libraries
 from tagpup.core.result import Unavailable
@@ -41,11 +41,21 @@ EVENTS_SHOWN = 200
 NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only the link's path: put the address family "
                   "reach TagPup by in front of it.")
 NAME_A_PERSON = "Say which person: {\"person_id\": number}."
+NAME_A_SESSION = "Say which session: its \"id\" and \"created_at\", as the list gave them."
 
 
 def _body():
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
+
+
+def _asked_number(name, text):
+    """The number `text`, the query's `name`, or None when it has none; anything else ends the request with a 400."""
+    if not text:
+        return None
+    if text.isascii() and text.isdigit() and len(text) <= 19 and responses.is_row_id(int(text)):
+        return int(text)
+    abort(make_response(responses.error(400, "\"%s\" is a number." % name)))
 
 
 def _text(value):
@@ -87,20 +97,38 @@ def _invite_link(result):
             "note": None if hosts else NO_REMOTE_HOST}
 
 
+def _people(offered):
+    """Everyone with an account, each grant naming its library: `name` the picker's, or null when `offered` holds none
+    of that file."""
+    found = accounts.people(auth.accounts_file())
+    names = {library["file"].casefold(): library["name"] for library in offered}
+    for person in found:
+        person["grants"] = [{"library": library, "role": role, "name": names.get(library)}
+                            for library, role in sorted(person["grants"].items())]
+    return found
+
+
+def _person_now(person_id):
+    """The person as they are now, as /api/accounts gives them (None: removed since)."""
+    return next((person for person in _people(_offered()) if person["id"] == person_id), None)
+
+
+def _sessions(person_id):
+    """The person's sessions, the asker's own marked: the cookie counts only where it signed the asker in."""
+    token = request.cookies.get(auth.COOKIE) if auth.person() is not None else None
+    return accounts.sessions_of(auth.accounts_file(), person_id, token)
+
+
 @routes.get("/api/accounts")
 def people():
     """Everyone with an account, each grant naming its library (`name`: the picker's, or null when the picker lists
     none of that file: a library renamed or gone); the libraries the picker lists; `first_admin`: whether this request
     may make the first admin (the local door, nobody yet)."""
+    offered = _offered()
     try:
-        found = accounts.people(auth.accounts_file())
+        found = _people(offered)
     except Unavailable as e:
         return _unavailable(e)
-    offered = _offered()
-    names = {library["file"].casefold(): library["name"] for library in offered}
-    for person in found:
-        person["grants"] = [{"library": library, "role": role, "name": names.get(library)}
-                            for library, role in sorted(person["grants"].items())]
     return jsonify({"success": True, "people": found, "libraries": offered, "you": _by(),
                     "first_admin": not found and security.door() == security.LOCAL_DOOR})
 
@@ -153,15 +181,15 @@ def add():
 def _about_a_person(person_id, work, reply=None):
     """A write about the person `person_id` (as the body sent it): `work(path, person_id, by, address)` -> Result,
     answered with what it changed, or its refusal."""
-    if not isinstance(person_id, int) or isinstance(person_id, bool):
+    if not responses.is_row_id(person_id):
         return responses.error(400, NAME_A_PERSON)
     try:
         result = work(auth.accounts_file(), person_id, _by(), _address())
+        if result.refused:
+            return responses.refused(result)
+        return jsonify({"success": True, "changed": result.changed, **(reply(result) if reply else {})})
     except Unavailable as e:
         return _unavailable(e)
-    if result.refused:
-        return responses.refused(result)
-    return jsonify({"success": True, "changed": result.changed, **(reply(result) if reply else {})})
 
 
 def _connections_removed(result):
@@ -307,14 +335,61 @@ def sign_out_everywhere():
     return _about_a_person(body.get("person_id"), accounts.sign_out_everywhere)
 
 
-@routes.get("/api/accounts/events")
-def events():
-    """The newest EVENTS_SHOWN events, newest first: at, person_id, kind, address, detail. None yet when nobody has an
-    account."""
-    path = auth.accounts_file()
+@routes.get("/api/accounts/sessions")
+def sessions():
+    """?person=<id>: where they are signed in now, the last seen first (accounts.sessions_of), and the passkeys they
+    may sign in with (accounts.passkeys_of)."""
+    person_id = _asked_number("person", request.args.get("person"))
+    if person_id is None:
+        return responses.error(400, "Say whose: ?person=<id>.")
     try:
-        found = accounts.events(path, newest=EVENTS_SHOWN) if accounts.has_people(path) else []
+        return jsonify({"success": True, "sessions": _sessions(person_id),
+                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
     except Unavailable as e:
         return _unavailable(e)
-    return jsonify({"success": True, "events": [{"at": at, "person_id": person_id, "kind": kind, "address": address,
-                                                 "detail": detail} for at, person_id, kind, address, detail in found]})
+
+
+@routes.post("/api/accounts/sessions/end")
+def end_session():
+    """{"person_id", "id", "created_at"}: that one session ended, the asker's own included. Changed: 0 when it had ended
+    already; with it, the person and their sessions as they are now."""
+    body = _body()
+    person_id, session_id, created_at = body.get("person_id"), body.get("id"), body.get("created_at")
+    if not responses.is_row_id(session_id) or not isinstance(created_at, str):
+        return responses.error(400, NAME_A_SESSION)
+    return _about_a_person(
+        person_id, lambda path, person_id, by, address: accounts.end_session(
+            path, person_id, session_id, created_at, by, address),
+        lambda result: {"person": _person_now(person_id), "sessions": _sessions(person_id)})
+
+
+@routes.post("/api/accounts/passkeys/remove")
+def remove_passkey():
+    """{"person_id", "id"}: that one passkey removed, no session ended; their last way in is refused. Changed: 0 when it
+    is gone already; with it, the person and their passkeys as they are now."""
+    body = _body()
+    person_id, passkey_id = body.get("person_id"), body.get("id")
+    if not responses.is_row_id(passkey_id):
+        return responses.error(400, responses.NAME_A_PASSKEY)
+    return _about_a_person(
+        person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address),
+        lambda result: {"person": _person_now(person_id),
+                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
+
+
+@routes.get("/api/accounts/events")
+def events():
+    """The newest EVENTS_SHOWN events, newest first: id, at, person_id, kind, address, detail, door; narrowed by
+    ?person=, ?kind=, ?door= and ?days=, and by ?before=<id> the next ones older. None yet when nobody has an
+    account."""
+    path = auth.accounts_file()
+    narrowed = {"person_id": _asked_number("person", request.args.get("person")), "kind": request.args.get("kind") or None,
+                "door": request.args.get("door") or None, "days": _asked_number("days", request.args.get("days")),
+                "before": _asked_number("before", request.args.get("before"))}
+    try:
+        found = accounts.events(path, newest=EVENTS_SHOWN, **narrowed) if accounts.has_people(path) else []
+    except Unavailable as e:
+        return _unavailable(e)
+    return jsonify({"success": True, "events": [
+        {"id": event_id, "at": at, "person_id": person_id, "kind": kind, "address": address, "detail": detail,
+         "door": door} for at, person_id, kind, address, detail, door, event_id in found]})

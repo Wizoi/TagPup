@@ -599,7 +599,7 @@ class ThePublicDoor(RemoteDoor):
         client, _ = self.signed_in("wren", app=self.public())
         self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
         last = accounts.events(self.accounts, self.viewer)[-1]
-        self.assertEqual(("signed in", "door %s, by password" % accounts.PUBLIC_DOOR), (last[2], last[4]))
+        self.assertEqual(("signed in", "by password", accounts.PUBLIC_DOOR), (last[2], last[4], last[5]))
 
     def test_a_stranger_at_the_internet_door_sees_each_page_whole_and_no_photo(self):
         """The door's pages load every file they name (style, fonts, the pup, the mark) before anyone signs in, and none of
@@ -743,7 +743,7 @@ class ThePublicDoor(RemoteDoor):
                 self.assertNotIn("Set-Cookie", reply.headers)
         self.assertEqual(401, self.get(public, "/library/api/me").status_code)
         last = accounts.events(self.accounts, self.admin)[-1]
-        self.assertEqual(("failed", "the admin, by password at door %s" % accounts.PUBLIC_DOOR), (last[2], last[4]))
+        self.assertEqual(("failed", "the admin, by password", accounts.PUBLIC_DOOR), (last[2], last[4], last[5]))
         self.signed_in("wren", app=self.public())
         self.signed_in("warden")   # at the private address, as ever
 

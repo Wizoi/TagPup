@@ -28,7 +28,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -118,6 +118,9 @@ _UPGRADES = {
     # When a session was last proven by its person in it (docs/plans/confirm-in-place.md): NULL, never since it was
     # opened (every session before). A confirm marks it; it never moves created_at, which the 90 days count from.
     6: ("ALTER TABLE sessions ADD COLUMN confirmed_at TEXT",),
+    # The door a sign-in, a failed one or a lock came by, as the server says it (docs/plans/admin-redesign.md, decision
+    # 4): NULL for every other kind, and for every event before.
+    7: ("ALTER TABLE events ADD COLUMN door TEXT",),
 }
 
 #: What a one-time link (an invites row) is for: an invite of a person, or the admin's link adding a phone's passkey at
@@ -479,6 +482,22 @@ def end_session(conn, token_hash):
     return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
 
 
+def sessions_of(conn, person_id, token_hash, now):
+    """(rowid, created_at, last_seen_at, expires_at, keep, door, user_agent, address, whether it is the session
+    `token_hash`) of each of the person's sessions not expired at `now`, the last seen first. A session is named by its
+    rowid, its moment and its person: its key is its token's hash, which no caller is given."""
+    return conn.execute("SELECT rowid, created_at, last_seen_at, expires_at, keep, door, user_agent, address, "
+                        "token_hash = ? FROM sessions WHERE person_id = ? AND expires_at > ? "
+                        "ORDER BY last_seen_at DESC, rowid DESC", (token_hash, person_id, now)).fetchall()
+
+
+def end_session_named(conn, person_id, rowid, created_at):
+    """The person's session of that row, made at that moment, ended; a row number used again since matches nothing.
+    Rows changed."""
+    return conn.execute("DELETE FROM sessions WHERE rowid = ? AND person_id = ? AND created_at = ?",
+                        (rowid, person_id, created_at)).rowcount
+
+
 def sessions_by_door(conn, now):
     """{door: how many sessions opened there have not expired at `now`}, for the doors that have any."""
     return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
@@ -587,21 +606,23 @@ def use_ceremony(conn, id_hash, purpose, at):
 
 # --- events ---
 
-def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None):
-    """An event recorded; with `keep_after`, those before it removed (the audit trail is kept a year)."""
+def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None, door=None):
+    """An event recorded, with the `door` it came by when it is a way in's; with `keep_after`, those before it removed
+    (the audit trail is kept a year)."""
     if keep_after is not None:
         conn.execute("DELETE FROM events WHERE at < ?", (keep_after,))
-    conn.execute("INSERT INTO events (at, person_id, kind, address, detail) VALUES (?, ?, ?, ?, ?)",
-                 (at, person_id, kind, address, detail))
+    conn.execute("INSERT INTO events (at, person_id, kind, address, detail, door) VALUES (?, ?, ?, ?, ?, ?)",
+                 (at, person_id, kind, address, detail, door))
 
 
-def events(conn, person_id=None, newest=None):
-    """(at, person_id, kind, address, detail), oldest first: everyone's, or one person's. With `newest`, only that many
-    of everyone's, the newest first."""
-    if person_id is None and newest is not None:
-        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id DESC LIMIT ?",
-                            (newest,)).fetchall()
-    if person_id is None:
-        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id").fetchall()
-    return conn.execute("SELECT at, person_id, kind, address, detail FROM events WHERE person_id = ? ORDER BY id",
-                        (person_id,)).fetchall()
+def events(conn, person_id=None, newest=None, kind=None, door=None, since=None, before=None):
+    """(at, person_id, kind, address, detail, door, id), oldest first: everyone's, or those of that person, that kind and
+    that door, exactly, at `since` or later, and older than the event of id `before`. With `newest`, only that many, the
+    newest first."""
+    asked = [(term, value) for term, value in (
+        ("person_id = ?", person_id), ("kind = ?", kind), ("door = ?", door), ("at >= ?", since), ("id < ?", before))
+        if value is not None]
+    where = " WHERE " + " AND ".join(term for term, _ in asked) if asked else ""
+    order, most = (" ORDER BY id", []) if newest is None else (" ORDER BY id DESC LIMIT ?", [newest])
+    return conn.execute("SELECT at, person_id, kind, address, detail, door, id FROM events" + where + order,
+                        [value for _, value in asked] + most).fetchall()

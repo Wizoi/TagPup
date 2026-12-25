@@ -428,7 +428,7 @@ class WhoMakesALink(PublicLinks):
         self.assertEqual(200, self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED,
                                              json={"id": made["id"]}).status_code)
         self.assertEqual(403, self.wren.get("/api/shares", base_url=REMOTE).status_code, "every link is the admin's list")
-        kinds = [kind for _at, _who, kind, _address, _detail in accounts.events(self.accounts)]
+        kinds = [kind for _at, _who, kind, _address, _detail, *_ in accounts.events(self.accounts)]
         self.assertIn("public links allowed", kinds)
 
         self.assertEqual(200, self.allow("wren", False)[0])
@@ -439,7 +439,7 @@ class WhoMakesALink(PublicLinks):
         self.assertEqual(410, self.open(made["path"] + "/i/1").status_code, "and its pictures")
         listed = {s["id"]: s for s in self.warden.get("/api/shares", base_url=REMOTE).get_json()["shares"]}[made["id"]]
         self.assertEqual((False, True), (listed["live"], listed["paused"]), "the admin's list says it is paused")
-        self.assertIn("public links taken away", [kind for _at, _who, kind, _a, _d in accounts.events(self.accounts)])
+        self.assertIn("public links taken away", [kind for _at, _who, kind, _a, _d, *_ in accounts.events(self.accounts)])
         self.assertEqual(200, self.allow("wren", True)[0])
         self.assertEqual(200, self.open(made["path"] + "/data").status_code, "given back, the same address answers")
 
