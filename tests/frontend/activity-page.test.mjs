@@ -1127,7 +1127,7 @@ describe("A library's folders to review, in its row", () => {
   const SCANS = "D:\\Photos\\<b>Scans</b>";
   const SLIDES = "D:\\Photos\\Slides & negatives";
   const folder = (path, ignore_refused = null) => ({ path, photos: 1204, ignore_refused });
-  const found = (name, folders) => ({ ...SYNC.libraries[0], name, review_folders: folders && folders.length,
+  const found = (name, folders) => ({ ...SYNC.libraries[0], name, roots: [], review_folders: folders && folders.length,
                                       review: folders && { looked_for: "2026-09-26 08:59:00", folders } });
   const reviewed = (document, library = "harbour") => opened(document, library).querySelector('[data-part="Folders to review"]');
   const line = (document, path, library) => [...reviewed(document, library).querySelectorAll("li")].find((li) => li.dataset.folder === path);
@@ -1218,6 +1218,8 @@ describe("A library's folders to review, in its row", () => {
   test("the library's sync runs while the row is open: the list and the focus stay, then the new list, the focus on its folder", async (t) => {
     const ctx = await reviewing(t, { harbour: [folder(SCANS), folder(SLIDES)] });
     const { document } = ctx;
+    assert.match(opened(document, "harbour").querySelector('[data-part="Sync"]').textContent,
+                 /No root folders: .* offers a new folder inside one of them to review\./, "said none is offered, above two");
     button(line(document, SLIDES), "ignore").focus();
     await ctx.asks("sync", "now");
     assert.equal(document.activeElement, button(line(document, SLIDES), "ignore"));
