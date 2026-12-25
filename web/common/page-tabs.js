@@ -2,7 +2,7 @@
 // the arrow keys, Home and End go along it, the tab they reach is shown, and each tab names the panel it shows
 // (role=tabpanel), the others hidden. Where the tab is kept is the page's: Status keeps it in its hash (hashTabs
 // below), the workbench in its own address. The look is page-tabs.css's.
-import { buildElement } from './dom.js';
+import { buildElement, replaceContent } from './dom.js';
 
 /** The trail: `steps` ([{ text, href }]) from the first page to this one, the last the page itself; a step without an
  *  address is words alone. */
@@ -17,8 +17,8 @@ export function pageTrail(steps) {
 
 /**
  * The row of `tabs` ([{ id, text, panel }], `panel` the element it shows), named `label` for a screen reader:
- * { element, select(id, { focus }) }. A click or a key calls `onChoose(id)`; the page answers with select(), which
- * alone changes what is shown.
+ * { element, select(id, { focus }), count(id, words) }. A click or a key calls `onChoose(id)`; the page answers with
+ * select(), which alone changes what is shown. `count` puts a number after a tab's name, '' none.
  */
 export function tabRow({ label, tabs, onChoose }) {
     const buttons = tabs.map(({ id, text, panel }) => {
@@ -47,7 +47,11 @@ export function tabRow({ label, tabs, onChoose }) {
         panel.hidden = !shown;
         if (shown && focus) buttons[at].focus();
     });
-    return { element, select };
+    const count = (id, words) => {
+        const at = tabs.findIndex(tab => tab.id === id);
+        replaceContent(buttons[at], tabs[at].text, words ? buildElement('span', { className: 'page-tab-count', text: words }) : '');
+    };
+    return { element, select, count };
 }
 
 /**

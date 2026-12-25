@@ -19,5 +19,6 @@
 .page-tab:hover { color: var(--text-primary); }
 .page-tab[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); }
 .page-tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.page-tab-count { margin-left: 6px; color: var(--accent-text); }
 [role="tabpanel"][hidden] { display: none; }
 [role="tabpanel"]:focus-visible { outline: 1px solid var(--accent-text); outline-offset: 4px; }

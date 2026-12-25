@@ -1,7 +1,7 @@
 /**
  * Scenario I17: a theme chosen on one page holds on every page of this browser (docs/plans/workbench-first-slice.md, S1).
  *
- * The owner ticks Light on the library's Settings page, under "This browser": it turns light at once, and nothing of the
+ * The owner ticks Light in Admin's Settings, under "This browser": it turns light at once, and nothing of the
  * library is written. The Faces page on the other port and the Activity page then open light, and so does TagPup loaded again:
  * the choice is one cookie of this host (web/common/theme-early.js), and a cookie ignores the port. The phone, through
  * Tailscale Serve a host of its own, opens dark; opened on this PC's own host it opens light, as every page of the host
@@ -21,7 +21,7 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "ridge-track";
 const TAGPUP = `http://localhost:8090/${LIBRARY}/`;
-const SETTINGS_PAGE = `http://localhost:8090/${LIBRARY}/workbench/#settings`;
+const SETTINGS_PAGE = `http://localhost:8090/${LIBRARY}/workbench/#admin/settings/pc`;
 const FACES = `http://localhost:8090/${LIBRARY}/faces/`;
 const ACTIVITY = "http://localhost:8090/activity/?every=5000";
 const PHONE = `http://desktop-pc.example-tailnet.ts.net/${LIBRARY}/mobile.html`;
@@ -69,7 +69,6 @@ describe("a theme chosen on one page holds on every page of this browser", () =>
     await tick(tagpup, light, true);
     assert.equal(worn(tagpup), "light", "the page turns light at once");
     assert.equal(tagpup.server.calls.filter((c) => c.method === "POST").length, 0, "nothing of the library is written");
-    assert.equal(tagpup.document.getElementById("btn-settings-save").disabled, true, "nothing to save");
 
     const [cookie] = jar.getCookiesSync("http://localhost/");
     assert.equal(cookie.value, "light");

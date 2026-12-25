@@ -141,7 +141,7 @@ def callback(service):
         code, next_path = result.details["said"], result.details["next"]
     except Unavailable as e:
         logger.warning("Connected accounts are unavailable: %s", e)
-        code, next_path = "failed", connected_accounts.SETTINGS_PAGE
+        code, next_path = "failed", connected_accounts.CLIENTS_PAGE
     # The one place `next` is held to a path of this site: what the page sent is kept as it came.
     target, hash_mark, fragment = auth.same_site_path(next_path).partition("#")
     query = urllib.parse.urlencode({"connected": code, "service": service

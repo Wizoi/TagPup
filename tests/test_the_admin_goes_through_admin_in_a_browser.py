@@ -32,7 +32,7 @@ from tagpup.web import auth  # noqa: E402
 WORKBENCH = LOCAL + "/library/workbench/"
 
 #: Each page of Admin and its tabs, as the overview's cards give them.
-PLACES = {"people": ["people", "sharing"], "activity": ["changes", "looked"], "settings": ["library"]}
+PLACES = {"people": ["people", "sharing"], "activity": ["changes", "looked"], "settings": ["library", "home", "pc"]}
 
 #: Each address a view had before it was a tab, and the tab's.
 BOOKMARKS = {"#settings": "#admin/settings/library", "#users": "#admin/people",

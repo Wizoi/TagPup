@@ -238,7 +238,7 @@ class ThePhoneWearsTheThemeThisBrowserChose(unittest.TestCase):
         page = context.new_page()
         page.route("**/*", self.answer)
         if light:
-            page.goto(LOCAL + "/library/workbench/#settings")
+            page.goto(LOCAL + "/library/workbench/#admin/settings/pc")
             box = page.locator("#setting-theme-light")
             box.wait_for(state="attached", timeout=SETTLED_MS)
             box.check()

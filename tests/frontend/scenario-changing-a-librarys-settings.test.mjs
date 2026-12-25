@@ -88,7 +88,7 @@ describe("the Settings page shows every group of the library", () => {
     assert.equal(DECLARED.length, 10, "the 15 settings but Hidden from Today's 3 and the 2 of folders");
     assert.equal(page().querySelector("h2").textContent, `This library: ${LIBRARY}`);
     assert.deepEqual([...page().querySelectorAll("h3")].map((h) => h.textContent),
-                     ["Folders", "Suggest", "Smart Rename", "Away from this PC", "Advanced", "This browser", "Connected accounts"]);
+                     ["Folders", "Suggest", "Smart Rename", "Away from this PC", "Advanced"]);
     assert.deepEqual([...page().querySelectorAll(".settings-advanced h4")].map((h) => h.textContent),
                      ["The photo model", "The face model", "Write audit"]);
     assert.equal(field("model.name").value, "ViT-SO400M-14-SigLIP2");

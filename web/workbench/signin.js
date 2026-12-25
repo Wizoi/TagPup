@@ -5,7 +5,7 @@
  * Ways to sign in: passwords, passkeys (how many people hold one), and Continue with Google, its client's id and secret
  * set here (the secret write-only: the server says only whether one is set), with the redirect addresses. Saved or
  * removed at the remote door more than 10 minutes after the admin signed in, it asks them to confirm it's them first
- * (web/common/confirm.js). Then the apps photos are gathered from (connected.js, the section Settings shows too), the
+ * (web/common/confirm.js). Then the apps photos are gathered from (connected.js), the
  * doors as the installer set them, read only, and the sign-in events: narrowed by person, kind, door and time, the older
  * ones asked for a page at a time. A door chosen lists only the events that hold it, and says since when they do.
  *

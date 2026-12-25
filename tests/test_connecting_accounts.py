@@ -389,10 +389,10 @@ class TheOwnerConnectsAccounts(Connecting):
         again = self.services.grant(asked, "google", "g-3003", "another@example.org")
         self.assertEqual("expired", self.back(self.local, "google", asked, again)[1])
         self.assertEqual(["g-1001"], [row["service_account_id"] for row in self.listed()])
-        # With no ceremony to name its page, the browser goes to Settings, whose section says it; not to "/".
+        # With no ceremony to name its page, the browser goes to Sign-in and doors, which says it; not to "/".
         location = urllib.parse.urlsplit(self.local.get("/api/connected/google/callback", base_url=LOCAL, query_string={
             "state": asked["state"], "code": again}).headers["Location"])
-        self.assertEqual(("/workbench/", "admin/settings/library", ["expired"]),
+        self.assertEqual(("/workbench/", "admin/people/signin", ["expired"]),
                          (location.path, location.fragment, urllib.parse.parse_qs(location.query)["connected"]))
         # One past its time goes back to the page that began it.
         _url, asked = self.start(self.local, service="google")

@@ -27,7 +27,7 @@
  */
 import { failureSaid } from './common/api.js';
 import { askYes, holdFocus, releaseFocus } from './common/dialog.js';
-import { SERVICES, connectedRead, signInNext, takeCallbackWords } from './common/connected-back.js';
+import { CLIENTS_SET_IN, SERVICES, connectedRead, signInNext, takeCallbackWords } from './common/connected-back.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { withIcon } from './common/icons.js';
 import { can, whoIsSignedIn } from './common/me.js';
@@ -249,7 +249,7 @@ function clientMissing(service) {
     if (!clients || clients[service.id]) return null;
     return buildElement('p', { className: 'gather-problem connected-client', data: { client: service.id } }, [
         `Set the ${service.at} client in `,
-        buildElement('a', { text: service.setIn.where, attrs: { href: pageAddress('workbench', service.setIn.hash) } }), ' first.']);
+        buildElement('a', { text: CLIENTS_SET_IN.where, attrs: { href: pageAddress('workbench', CLIENTS_SET_IN.hash) } }), ' first.']);
 }
 
 /** Add account: whose it is (mine, or a family member's typed name), then the service's sign-in. */

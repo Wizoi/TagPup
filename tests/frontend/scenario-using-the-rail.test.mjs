@@ -339,7 +339,7 @@ describe("the server's anchors into Admin are the page's addresses (#5787)", () 
       assert.ok(found, `${name} in ${file}`);
       return found[1];
     };
-    assert.equal(spelled("tagpup/services/connected_accounts.py", "SETTINGS_PAGE"), `/workbench/${adminAddress("settings", "library")}`);
+    assert.equal(spelled("tagpup/services/connected_accounts.py", "CLIENTS_PAGE"), `/workbench/${adminAddress("people", "signin")}`);
     assert.equal(spelled("tagpup/services/activity.py", "AT_PEOPLE"), `/workbench/${adminAddress("people")}`);
   });
 });

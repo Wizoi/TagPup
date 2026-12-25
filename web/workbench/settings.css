@@ -1,5 +1,6 @@
-/* Settings, This library (settings.js, settings-folders.js): the library's folders, its groups and Save, This browser
-   and Connected accounts, each a section of the page; the question before leaving with a change not saved. */
+/* Settings, This library (settings.js, settings-folders.js): the library's folders, its groups and Save, and the
+   rows its other tabs share; Connected accounts (connected.js, in Sign-in and doors); the question before leaving with a
+   change not saved. */
 
 .settings-page {
     display: flex;
@@ -21,8 +22,6 @@
 }
 
 .settings-group,
-.settings-browser,
-.settings-folders,
 .settings-connected {
     display: flex;
     flex-direction: column;
@@ -43,10 +42,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-}
-
-.settings-elsewhere-link {
-    color: var(--text-primary);
 }
 
 .settings-check {

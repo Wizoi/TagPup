@@ -2,8 +2,7 @@
  * Settings, This library, a tab of Admin (/<library>/workbench/#admin/settings/library; docs/plans/admin-redesign.md,
  * AR12; DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the library's folders, shown and changed by their
  * dialogs alone (settings-folders.js), then every group of its settings, the models and the write audit under Advanced.
- * Below them, until they have tabs of their own: This browser (the Light theme) and the home's Connected accounts
- * (connected.js: this PC's clients of the services; the accounts themselves are a gathering's, its gear).
+ * What a word typed in Find a setting leaves out is hidden, not let go (settings-rows.js).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default,
  * whether it is at that default, info text, whether it is locked and what changing it does --
@@ -16,9 +15,7 @@
  * A setting whose change has consequences is locked: shown, not editable. Its group opens only through Change...,
  * which lists each consequence with a box to tick; Save is enabled only once every box of every group opened is
  * ticked. The save bar names what is not saved, and only that is sent, as one change of the library's journal, which
- * History can undo; after a locked one is saved the page loads again. "This browser" is the screen's, not the
- * library's: it applies at once, outside Save, is never journaled, and is kept for every page of this PC by
- * web/common/theme-early.js.
+ * History can undo; after a locked one is saved the page loads again.
  *
  * Leaving with a change not saved -- another library from the pill, another tab, page or view, Back -- asks once: Save,
  * Discard or Stay (`leaving`); closing the tab or loading it again is the browser's own question. A library made a
@@ -27,13 +24,13 @@
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { connectedSection } from './connected.js';
 import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, libraryOfThePage, takeNewLibraryWelcome } from './common/library.js';
 import { pageAddress } from './common/rail.js';
 import { openRoots } from './common/roots-dialog.js';
 import { choicesOf, loadRules, ruleProblem } from './common/validate.js';
-import { foldersSection, ofFolders, readFoldersAgain, sayOfFolders, showFolders } from './settings-folders.js';
+import { folderRows, foldersSection, ofFolders, readFoldersAgain, sayOfFolders, showFolders } from './settings-folders.js';
+import { settingRow, showFound } from './settings-rows.js';
 import { state } from './state.js';
 
 const TRUE_WORDS = ['true', 'yes', 'on', '1'];
@@ -104,6 +101,7 @@ function showStanding(field) {
     const usual = setting.type !== 'boolean' ? setting.default : shownValue(setting, setting.default) === 'true' ? 'on' : 'off';
     standing.textContent = changed ? 'not saved' : setting.at_default ? 'default' : `set; default ${usual || 'empty'}`;
     standing.classList.toggle('is-set', changed || !setting.at_default);
+    input.closest('.settings-row')?.classList.toggle('settings-row-changed', changed);
     back.classList.toggle('hidden', input.disabled || input.readOnly || shows(field, setting.default));
 }
 
@@ -164,7 +162,7 @@ function openLockedGroup(group, section, button) {
     refreshSave();
 }
 
-function settingRow(setting) {
+function fieldRow(setting) {
     const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
     // A setting whose rule names its choices (`one_of`: the face model) is chosen from them, the rules' own list.
     const choices = choicesOf(setting.kind);
@@ -210,24 +208,15 @@ function settingRow(setting) {
         input.focus();   // the button is hidden now
     });
     state.settings.fields.set(setting.key, { setting, input, problem, standing, back });
-    return buildElement('div', { className: 'settings-row', data: { key: setting.key } }, [
-        buildElement('div', {}, [
-            buildElement('div', { className: 'settings-label' }, [
-                buildElement('label', { text: setting.label, attrs: { for: id } }),
-                infoButton,
-            ]),
-            info,
-        ]),
-        buildElement('div', { className: 'settings-control' }, [
-            input, problem, buildElement('div', { className: 'settings-buttons' }, [standing, back])]),
-    ]);
+    return settingRow({ key: setting.key }, [buildElement('label', { text: setting.label, attrs: { for: id } }), infoButton], info,
+        input, problem, buildElement('div', { className: 'settings-buttons' }, [standing, back]));
 }
 
 function groupSection(group, heading) {
     const section = buildElement('section', { className: 'settings-group', data: { group: group.name } }, [
         buildElement(heading, { text: group.title }),
     ]);
-    for (const setting of group.settings) section.append(settingRow(setting));
+    for (const setting of group.settings) section.append(fieldRow(setting));
     if (group.locked) {
         section.classList.add('settings-group-locked');
         lockGroup(group, true);
@@ -244,9 +233,23 @@ function groupSection(group, heading) {
     return section;
 }
 
-/** The groups of `data` as sections, Advanced last; the library's folders are not among them (settings-folders.js). */
+/** The groups of `data` shown with a field for each setting: the library's folders are not among them (settings-folders.js). */
+const groupsOf = data => data.groups.filter(group => !group.settings.some(ofFolders));
+
+/** The page's rows, for the search (settings-rows.js); null until the settings are read. */
+export function libraryRows() {
+    const { data } = state.settings;
+    return data && [...folderRows(), ...groupsOf(data).flatMap(({ title, settings }) =>
+        settings.map(({ key, label, info }) => ({ key, label, hint: info, group: title })))];
+}
+
+/** Read the settings for the search alone, another tab shown. */
+export const readForSearch = () => api.fetch('/api/settings').then(res => api.answered(res, 'Could not read the settings.'))
+    .then((data) => { state.settings.data ||= data; });
+
+/** The groups of `data` as sections, Advanced last. */
 function groupSections(data) {
-    const groups = data.groups.filter(group => !group.settings.some(ofFolders));
+    const groups = groupsOf(data);
     const advanced = groups.filter(group => ADVANCED.includes(group.name));
     return [
         ...groups.filter(group => !advanced.includes(group)).map(group => groupSection(group, 'h3')),
@@ -265,6 +268,7 @@ function renderSettings(data) {
     state.settings.opened = new Map();
     replaceContent(state.settings.parts.groups, ...groupSections(data));
     refreshSave();
+    showFound();
 }
 
 /** What could not be read, and Try again. */
@@ -438,19 +442,7 @@ function manageFolders(welcome, parent) {
     openFolderManager({ welcome, parent, open: openOnBrowse, queued: foldersChanged, removed: foldersChanged });
 }
 
-function browserSection() {
-    const light = buildElement('input', { id: 'setting-theme-light', attrs: { type: 'checkbox' } });
-    light.checked = window.tagpupTheme.current() === 'light';
-    light.addEventListener('change', () => window.tagpupTheme.choose(light.checked ? 'light' : 'dark'));
-    return buildElement('section', { className: 'settings-browser' }, [
-        buildElement('h3', { text: 'This browser' }),
-        buildElement('label', { className: 'settings-check', attrs: { for: light.id } }, [light, 'Light theme']),
-        buildElement('p', { className: 'settings-info',
-            text: 'Every TagPup page in this browser, in every library. It applies now; nothing to save.' }),
-    ]);
-}
-
-/** The view: the library's folders, its settings and Save; then This browser and Connected accounts. */
+/** The view: the library's folders, its settings and Save. */
 function show(main) {
     const save = buildElement('button', { id: 'btn-settings-save', className: 'btn btn-primary', text: 'Save',
         attrs: { type: 'button', disabled: true } });
@@ -475,8 +467,6 @@ function show(main) {
             buildElement('div', { className: 'settings-footer' }, [
                 buildElement('div', { className: 'settings-said' }, [unsavedNow, status]), discard, save]),
         ]),
-        browserSection(),
-        connectedSection(),
     ]));
     readSettings();
     const welcome = takeNewLibraryWelcome();

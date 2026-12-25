@@ -9,12 +9,12 @@
  * account names the one folder it scans; a callback with an error, and a sign-in back after the connection was removed in
  * another tab, each say the server's sentence once; a Remove of one removed already in another tab says so and draws no
  * stale row; a door no service returns to says the server's NO_ADDRESS up front and offers no sign-in; at this PC a
- * service whose client is not set says "Set the Microsoft client in Admin, Settings first" and offers no Add account; a read
+ * service whose client is not set says "Set the Microsoft client in Admin, Sign-in and doors first" and offers no Add account; a read
  * that fails is said, never "no account"; the page given the focus back reads the list again, the name being typed kept;
  * a read asked while one is out is made after it; the dialog closed mid-change and opened again still waits the change
  * out; Escape puts it away, and put away before the callback's read answers, its sentence is said on the step; /api/me
  * answering after the dialog opened still has this PC's clients read; Back from the service's page takes presses again.
- * Settings keeps each service's client, points at the gear, lists no account, and says what a callback with no page of
+ * Sign-in and doors keeps each service's client, points at the gear, lists no account, and says what a callback with no page of
  * its own did. Fictional names only.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
@@ -304,8 +304,8 @@ describe("a sign-in that does not connect, and what the dialog cannot offer", ()
     const ctx = await gatheringPage(t, [GOOGLE], { clients: { google: { client_id: "g-id", secret_set: true } } });
     await ctx.openGear();
     const missing = ctx.dialog().querySelector('.connected-client[data-client="microsoft"]');
-    assert.equal(missing.textContent, "Set the Microsoft client in Admin, Settings first.");
-    assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#admin/settings/library`);
+    assert.equal(missing.textContent, "Set the Microsoft client in Admin, Sign-in and doors first.");
+    assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#admin/people/signin`);
     const add = (service) => [...ctx.dialog().querySelectorAll(`.connected-service[data-service="${service}"] button`)]
       .find((b) => b.textContent === "Add account");
     assert.ok(add("microsoft").disabled);
@@ -387,7 +387,7 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
     await ctx.settle(60);
     assert.equal(ctx.asked("/api/connected/clients").length, 1, "read once the server says this PC");
     assert.equal(ctx.dialog().querySelector('.connected-client[data-client="microsoft"]').textContent,
-                 "Set the Microsoft client in Admin, Settings first.");
+                 "Set the Microsoft client in Admin, Sign-in and doors first.");
   });
 
   test("Back from the service's sign-in shows the page as it was left: Your accounts takes a press again", async (t) => {
@@ -461,20 +461,23 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
   });
 });
 
-// ---- Settings keeps the services' clients (web/workbench/connected.js) ------------------------------------------------
+// ---- Sign-in and doors keeps the services' clients (web/workbench/connected.js) ------------------------------------------------
 
 const PAGE = "/ridge-track/workbench/";
-const AT = `http://localhost:8090${PAGE}#settings`;
-const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#settings`;
+const AT = `http://localhost:8090${PAGE}#admin/people/signin`;
+const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#admin/people/signin`;
 
-function settingsServer(clients = { google: { client_id: "g-id", secret_set: true } }, me = null) {
-  const server = new FakeServer().on("/api/databases", { databases: ["ridge-track"] }).on("/api/settings", { library: "ridge-track", groups: [] })
-    .on("/api/server", { version: "test" });
+function doorsServer(clients = { google: { client_id: "g-id", secret_set: true } }, me = null) {
+  const server = new FakeServer().on("/api/databases", { databases: ["ridge-track"] })
+    .on("/api/server", { version: "test" })
+    .on("/api/accounts/events", { success: true, events: [], kinds: [] })
+    .on("/api/accounts/sign-in-providers", { success: true, providers: {}, redirect_uris: [] })
+    .on("/api/accounts", { success: true, people: [], libraries: [] }).on("/api/activity/home", { success: true, doors: [] });
   if (me) server.on("/api/me", me);
   return connectedRoutes(server, [account(11, "google", "wren.holloway@example.com")], { clients });
 }
 
-async function settingsPage(t, server, url = AT) {
+async function doorsPage(t, server, url = AT) {
   const ctx = await loadApp("workbench", { t, url, server });
   await flush(ctx.window, 10);
   const { document, window } = ctx;
@@ -493,18 +496,17 @@ async function settingsPage(t, server, url = AT) {
   return ctx;
 }
 
-describe("Settings keeps each service's client, and points at the gear", () => {
+describe("Sign-in and doors keeps each service's client, and points at the gear", () => {
   test("this PC: no account listed, the gear named; Microsoft's client not set says so, open, and takes one", async (t) => {
-    const server = settingsServer();
-    const ctx = await settingsPage(t, server);
+    const server = doorsServer();
+    const ctx = await doorsPage(t, server);
     assert.match(ctx.section().textContent, /added, signed in again and removed with the gear, Your accounts, on a gathering's Select step/);
     assert.equal(ctx.section().querySelector(".connected-account"), null, "no account listed here");
     assert.ok(!server.urls().some((u) => /\/api\/connected(\?|$)/.test(u.replace(/^https?:\/\/[^/]+/, ""))), "nor read");
     assert.ok(ctx.box("microsoft").open);
     assert.match(ctx.box("microsoft").textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
     assert.match(ctx.box("microsoft").textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
-    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Admin, Sign-in and doors (Sign in with Google uses it too).");
-    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#admin/people/signin");
+    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, above (Sign in with Google uses it too).");
     const [id, secret] = ctx.box("microsoft").querySelectorAll("input");
     ctx.type(id, "ms-client");
     ctx.type(secret, "ms-secret");
@@ -516,10 +518,10 @@ describe("Settings keeps each service's client, and points at the gear", () => {
   });
 
   test("a client save refused keeps what was typed, and a read again keeps a half-typed client", async (t) => {
-    const server = settingsServer();
+    const server = doorsServer();
     server.first((url, body) => url.endsWith("/api/connected/clients") && Boolean(body),
                  answer(400, { success: false, error: "Paste the Microsoft client ID and secret as they are given." }));
-    const ctx = await settingsPage(t, server);
+    const ctx = await doorsPage(t, server);
     ctx.type(ctx.box("microsoft").querySelectorAll("input")[0], "ms client");
     ctx.type(ctx.box("microsoft").querySelectorAll("input")[1], "ms-secret");
     await ctx.save();
@@ -532,7 +534,7 @@ describe("Settings keeps each service's client, and points at the gear", () => {
 
   test("a client changed in another tab reaches this one, and Save pairs the new ID with the new secret", async (t) => {
     const clients = { google: { client_id: "g-id", secret_set: true }, microsoft: { client_id: "old-id", secret_set: true } };
-    const ctx = await settingsPage(t, settingsServer(clients));
+    const ctx = await doorsPage(t, doorsServer(clients));
     clients.microsoft = { client_id: "new-id", secret_set: true };
     await pageExports(ctx.window, "web/workbench/connected.js").readClients();
     await flush(ctx.window, 6);
@@ -544,34 +546,34 @@ describe("Settings keeps each service's client, and points at the gear", () => {
   });
 
   test("a clients' read that fails says so where the clients are", async (t) => {
-    const server = settingsServer();
+    const server = doorsServer();
     server.first("/api/connected/clients", answer(503, { success: false, error: "The clients file cannot be read." }));
-    const ctx = await settingsPage(t, server);
+    const ctx = await doorsPage(t, server);
     assert.match(ctx.section().textContent, /The clients file cannot be read\./);
   });
 
   test("the private remote door: the admin signed in reads and sets the clients as at this PC", async (t) => {
     // DECISIONS 2026-12-20: the admin signed in at the private door has this PC's powers, but its desktop.
-    const server = settingsServer(undefined, REMOTE_ME);
-    const ctx = await settingsPage(t, server, REMOTE);
+    const server = doorsServer(undefined, REMOTE_ME);
+    const ctx = await doorsPage(t, server, REMOTE);
     assert.ok(server.urls().some((u) => u.includes("/api/connected/clients")));
     assert.ok(ctx.box("microsoft"));
     assert.doesNotMatch(ctx.section().textContent, /set by an admin/);
   });
 });
 
-describe("a callback with no page of its own lands on Settings", () => {
-  test("the library chosen at / opens Settings, which says what happened once, and takes the words out", async (t) => {
-    // The server sent /workbench/?connected=expired&service=google#settings on to / with page=workbench (workbench_routes).
-    const root = await loadApp("tagpup", { t, server: settingsServer(),
-      url: "http://localhost:8090/?connected=expired&service=google&page=workbench#settings" });
+describe("a callback with no page of its own lands on Sign-in and doors", () => {
+  test("the library chosen at / opens Sign-in and doors, which says what happened once, and takes the words out", async (t) => {
+    // The server sent /workbench/?connected=expired&service=google#admin/people/signin on to / with page=workbench (workbench_routes).
+    const root = await loadApp("tagpup", { t, server: doorsServer(),
+      url: "http://localhost:8090/?connected=expired&service=google&page=workbench#admin/people/signin" });
     const { libraryAddress } = pageExports(root.window, "web/common/library.js");
     const address = libraryAddress("ridge-track");
-    assert.equal(address, `${PAGE}?connected=expired&service=google#settings`);
-    const landed = await settingsPage(t, settingsServer(), `http://localhost:8090${address}`);
+    assert.equal(address, `${PAGE}?connected=expired&service=google#admin/people/signin`);
+    const landed = await doorsPage(t, doorsServer(), `http://localhost:8090${address}`);
     assert.equal(landed.status(), SAID.expired);
     assert.equal(landed.window.location.search, "");
-    assert.equal(landed.window.location.hash, "#admin/settings/library");
+    assert.equal(landed.window.location.hash, "#admin/people/signin");
   });
 
   test("a phone sent back from a service's sign-in to the workbench stays on it, with the callback's words", async (t) => {

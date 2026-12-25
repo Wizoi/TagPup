@@ -1,4 +1,4 @@
-/* Admin's Looked at (looked.js) and Recording (recording.js): the two lists over every library; one library's Popular,
+/* Admin's Looked at (looked.js): the two lists over every library; one library's Popular,
    its photos and folders, and People, its table and bars. */
 
 .usage-page {
@@ -19,8 +19,7 @@
     font-weight: 600;
 }
 
-.usage-tabs,
-.usage-clear {
+.usage-tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;

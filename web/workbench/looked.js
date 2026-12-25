@@ -11,17 +11,17 @@
  * subfolders), for a period and a Rank by. People: each person's last day, days, counts and edits; one chosen (`who`)
  * has their folders and recently opened below, with a link to their changes in that library.
  *
- * The filters live in the address (activity-parts.js): library, who, days, show ('people', or 'recording', which is
- * recording.js's view), rank. Every read is numbered: a reply to one asked before the last is dropped, so rapid clicks
- * draw the last ask's reply only. A read that fails says the server's sentence, with Try again.
+ * The filters live in the address (activity-parts.js): library, who, days, show ('people'), rank. `show=recording` was
+ * the switch and Clear, now in Settings, Everyone (recording.js): that address goes there. Every read is numbered: a
+ * reply to one asked before the last is dropped, so rapid clicks draw the last ask's reply only. A read that fails says
+ * the server's sentence, with Try again.
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { viewAddress } from './common/library.js';
-import { adminAddress } from './common/rail.js';
+import { adminAddress, showHash } from './common/rail.js';
 import { addressWith, filterSelect, filtersOf, librarySelect, personWords, readLibraries, showWith, unreadLines } from './activity-parts.js';
-import { recordingView } from './recording.js';
 import { state } from './state.js';
 
 const FILTERS = ['library', 'who', 'days', 'show', 'rank'];
@@ -293,8 +293,7 @@ function libraryTabs({ show }) {
 function showLooked(main) {
     const filters = filtersNow();
     if (filters.show === 'recording') {
-        main.append(buildElement('a', { text: 'Back to Looked at', attrs: { href: addressWith({ ...filters, show: '' }) } }));
-        recordingView.show(main);
+        showHash(adminAddress('settings', 'home'));   // whose hashchange shows it
         return;
     }
     const parts = { filters: buildElement('div', { className: 'activity-filters', attrs: { role: 'group', 'aria-label': 'Filters' } }),
@@ -304,7 +303,7 @@ function showLooked(main) {
     main.append(buildElement('div', { className: 'usage-page' }, [buildElement('h2', { text: 'Looked at' }), parts.filters,
         filters.library ? libraryTabs(filters) : null, parts.status, parts.body,
         buildElement('p', { className: 'activity-foot' }, ['Whether it is recorded, and clearing it: ',
-            buildElement('a', { className: 'usage-recording', text: 'Recording', attrs: { href: addressWith({ ...filters, show: 'recording' }) } }), '.'])]));
+            buildElement('a', { className: 'usage-recording', text: 'Settings, Everyone', attrs: { href: adminAddress('settings', 'home') } }), '.'])]));
     drawFilters();
     readLibraries(drawFilters);
     if (!filters.library) read(everyLibrary);
@@ -313,7 +312,7 @@ function showLooked(main) {
 
 function lookedLeaving(go) {
     state.looked.parts = null;
-    recordingView.leaving(go);
+    go();
 }
 
 export const lookedView = Object.freeze({ show: showLooked, leaving: lookedLeaving });

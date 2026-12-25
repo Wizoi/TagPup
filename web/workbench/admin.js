@@ -234,7 +234,7 @@ function showPage(main, page, tab) {
     row.select(tab.id, { focus: state.admin.tabChosen });   // the keyboard stays on the tab it chose
     state.admin.tabChosen = false;
     state.admin.mounted = tab.view;
-    tab.view.show(panels.find(({ id }) => id === tab.id).panel);
+    tab.view.show(panels.find(({ id }) => id === tab.id).panel, { count: row.count });
 }
 
 /** A place inside a page, no tab of it (a person's page): the trail leads back to the page, and the view names its last
