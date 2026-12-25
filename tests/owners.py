@@ -72,7 +72,8 @@ SCENARIOS = {
             "admins press the same row and one ends it, and one removes a person's passkey but never their last way in."),
     "D18": ("data", "The admin lets someone asking to join in, invites a person whose link is shown once, and opens a "
             "person's page: signs a lost device out, removes a passkey, turns them off and on; what another admin did "
-            "first is said and drawn; signing out the browser they ask from takes them to sign-in; on a phone too."),
+            "first is said and drawn; signing out the browser they ask from takes them to sign-in; every place says 'address', "
+            "an event from before too; on a phone too."),
     "D19": ("data", "The admin finds who shares what: every public and drop link, shared collection and album, never a "
             "private one; a link stopped leaves its collection, one its maker stopped first is said; a refused sign-in "
             "is read at the door it came by, which says since when events hold one; on a phone too."),

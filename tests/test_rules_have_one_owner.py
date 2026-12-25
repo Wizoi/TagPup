@@ -703,6 +703,39 @@ def sources_under(*places):
     return found
 
 
+#: The strings of the server that hold the word "door" and are read by no person on a page: names (keys, a setting's, a
+#: header's, routes), the login key as it is stored, and what a mistake in the code raises.
+DOOR_NAMES = {"door", "doors", "DOOR", "X-Share-Door", "/s/<token>/door", "%s at door %s", "no such door: %r",
+              "the public door is a remote door", "door is %s, not %r"}
+
+
+def saying_door(source):
+    """The strings of `source` that say "door" to a person: no docstring, no log line, none of DOOR_NAMES, and no list of
+    routes (each word of it one)."""
+    tree = ast.parse(source)
+    unread = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and getattr(call.func.value, "id", "") == "logger":
+            unread.update(id(node) for node in ast.walk(call))
+    return [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and id(node) not in unread and node.value not in DOOR_NAMES and re.search(r"\bdoors?\b", node.value, re.I)
+            and not all(word.startswith("/") for word in node.value.split())]
+
+
+class APersonReadsAddressNeverDoor(unittest.TestCase):
+    """DECISIONS 2026-12-25 (#5840): the server's sentences; the pages' are held to it by tests/frontend/dom-output.test.mjs."""
+
+    def test_the_guard_sees_a_sentence_and_no_name_docstring_or_log_line(self):
+        source = ('def f():\n    """A door."""\n    logger.info("door %s", "a door")\n    row["door"] = "/s/a/door /t"\n'
+                  '    return "Private door", f"at the {x} door"')
+        self.assertEqual(["Private door", " door"], saying_door(source))
+
+    def test_no_sentence_of_the_server_says_door(self):
+        found = {name: said for name in sources_under(os.path.join("tagpup", "services"), os.path.join("tagpup", "web"), "tagpup_web.py")
+                 if (said := saying_door(read(name)))}
+        self.assertEqual({}, found, "a door's words are accounts.door_words")
+
+
 class NothingOfTheProductReachesExifTool(unittest.TestCase):
     """ExifTool is the tests' oracle alone (docs/plans/metadata-step-x.md, X5): the library reads and writes its files
     itself, and an import of pyexiftool or of tests/oracle.py by anything installed would start ExifTool on the owner's
