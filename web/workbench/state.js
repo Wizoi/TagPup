@@ -70,21 +70,24 @@ export const state = {
         /** What the last reply offered the filter bar, { kinds, people }, kept while the view is shown again, or null. */
         offered: null,
     },
-    /** Usage (usage.js), while its view is shown. */
-    usage: {
-        /** The tab shown: 'popular', 'people' or 'recording'. */
-        tab: 'popular',
-        /** The period asked: '7', '30', '365' or 'all'. */
-        period: '30',
-        /** What Popular ranks by: 'opened', 'seen' or 'ms'. */
-        rank: 'opened',
+    /** Admin's Looked at (looked.js), while its view is shown. */
+    looked: {
+        /** The filters the hash names: library, who, days, show ('people' or 'recording'), rank, each '' when not. */
+        filters: {},
+        /** The people the last reply over every library named, whom Who offers. */
+        people: [],
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** The view's parts: { filters, status, body, detail }, or null. */
+        parts: null,
+    },
+    /** Recording (recording.js), while its view is shown. */
+    recording: {
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
         /** A write being sent: one at a time. */
         busy: false,
-        /** The person whose detail was asked last. */
-        person: '',
-        /** The view's parts: { tabs, controls, status, body, detail }. */
+        /** The view's parts: { status, body }, or null. */
         parts: null,
     },
     /** Users (users.js), while its view is shown. */

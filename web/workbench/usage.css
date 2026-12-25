@@ -1,4 +1,5 @@
-/* Usage, a view of the workbench page (usage.js): the tabs, Popular's photos and folders, People's table and bars. */
+/* Admin's Looked at (looked.js) and Recording (recording.js): the two lists over every library; one library's Popular,
+   its photos and folders, and People, its table and bars. */
 
 .usage-page {
     display: flex;
@@ -19,9 +20,9 @@
 }
 
 .usage-tabs,
-.usage-controls,
 .usage-clear {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
 }
@@ -35,7 +36,7 @@
     cursor: pointer;
 }
 
-.usage-tab[aria-selected="true"] {
+.usage-tab[aria-pressed="true"] {
     background: var(--accent);
     color: var(--on-accent);
 }
@@ -103,6 +104,21 @@
     text-align: left;
 }
 
+.usage-table td { overflow-wrap: anywhere; }
+
+.usage-table a[aria-current="true"] { font-weight: 600; }
+
+/* The two lists over every library, side by side where there is room. */
+.usage-lists {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    gap: 0 24px;
+}
+
+/* One library's People has eight columns: on a phone the table scrolls, never the page. */
+.usage-scroll { overflow-x: auto; }
+.usage-scroll td { overflow-wrap: normal; }
+
 .usage-person {
     cursor: pointer;
 }
@@ -119,3 +135,6 @@
     min-height: 1px;
     background: var(--accent);
 }
+
+/* Nothing said takes no room. */
+.usage-status:empty { display: none; }
