@@ -30,6 +30,8 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
   who is signed in at each, the version running and installed, the last hand-over's time, the values fixed outside the
   pages; and a row a library. Asked as a tab is shown, never by the page's poll.
+- GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
+  Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
 - GET /api/activity/logs and /api/activity/logs/<name>[/raw|/download]: the logs in
   data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
   (tagpup.logs.read).
@@ -57,7 +59,7 @@ from tagpup.core import library as libraries
 from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
-from tagpup.services import activity, batches, home_status, resource_health
+from tagpup.services import accounts, activity, batches, home_status, resource_health
 from tagpup.services import indexing
 from tagpup.services import job_runs
 from tagpup.web import lifecycle as lifecycles
@@ -151,6 +153,20 @@ def _row(run):
     return {key: value for key, value in run.items() if key != "here"}
 
 
+def _running(every, watching):
+    """What runs now in the libraries `every` (activity.runs_now), with what this process's index queues hold, by library,
+    and its watcher (`watching`, its status or None)."""
+    queues = current_app.config["RUNTIME"].index_queues.values()     # this process's runtime's
+    here = activity.Here(queues={queue.library.lower(): queue.now() for queue in queues if queue.library},
+                         syncing=watching["syncing"] if watching else None, sync_job=recurring.SYNC, logs_of=_logs_for)
+    return activity.runs_now(every, here)["runs"], here.queues
+
+
+def _watching():
+    watcher = _lifecycle().watcher()
+    return watcher.status() if watcher is not None else None
+
+
 @routes.get("/api/activity/now")
 def now():
     """What runs now, in this process and any (activity.runs_now), by library: its rows (`jobs`, but this process's own
@@ -161,18 +177,14 @@ def now():
     whose runs could not be read is said by /api/activity/jobs' `error`, which its card reads: Now does not say it a
     second time."""
     every = _libraries()
-    watcher = _lifecycle().watcher()
-    watching = watcher.status() if watcher is not None else None
-    queues = current_app.config["RUNTIME"].index_queues.values()     # this process's runtime's
-    here = activity.Here(queues={queue.library.lower(): queue.now() for queue in queues if queue.library},
-                         syncing=watching["syncing"] if watching else None, sync_job=recurring.SYNC, logs_of=_logs_for)
-    told = activity.runs_now(every, here)
+    watching = _watching()
+    running, queues = _running(every, watching)
     suggesting = suggestion_jobs.under_way()
     found = []
     for library in every:
-        mine = [run for run in told["runs"] if run["library"] == library.name]
+        mine = [run for run in running if run["library"] == library.name]
         own = [run for run in mine if run["source"] == activity.QUEUE]
-        queue = here.queues.get(library.name.lower()) or {}   # none: no index asked of it since this server started
+        queue = queues.get(library.name.lower()) or {}   # none: no index asked of it since this server started
         found.append({"name": library.name,
                       "indexing": {"running": next((run["here"] for run in own if run["state"] != activity.QUEUED), None),
                                    "queued": [run["here"] for run in own if run["state"] == activity.QUEUED],
@@ -183,7 +195,7 @@ def now():
                       "batches": batches.listing(library)})
     status = _lifecycle().status()
     return jsonify({"at": _stamp(time.time()), "libraries": found,
-                    "syncing": next((run["here"] for run in told["runs"] if run["source"] == activity.WATCHER), None),
+                    "syncing": next((run["here"] for run in running if run["source"] == activity.WATCHER), None),
                     "watching": bool(watching and watching["running"]),
                     "server": {"version": status["version"], "taking_work": status["taking_work"],
                                "requests": status["requests"], "busy": status["busy"]}})
@@ -213,15 +225,18 @@ def cancel_batch():
 
 # ---- The recurring jobs ------------------------------------------------------------------
 
+def _run_now():
+    """The jobs Run now starts, the recurring runner's (POST /api/activity/jobs/run): an index, say, is not one."""
+    runner = recurring_runner()
+    return tuple(runner.registry.names()) if runner is not None else ()
+
+
 @routes.get("/api/activity/jobs")
 def jobs():
     limit = _int_arg("runs", RUNS, MOST_RUNS)
-    runner = recurring_runner()
     listed = []
     libraries = _libraries()
-    # Run now is the recurring runner's (POST /api/activity/jobs/run): an index, say, is not one of its jobs.
-    needs_you = activity.needs_you(libraries, runner.registry.names() if runner is not None else (),
-                                   resource_health.warnings())
+    needs_you = activity.needs_you(libraries, _run_now(), resource_health.warnings())
     for library in libraries:
         try:
             done, children = activity.timeline_and_children(library, TIMELINE)
@@ -233,7 +248,7 @@ def jobs():
         except Exception as e:
             logger.warning("Could not read the jobs of %s: %s", library.name, e)
             listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": str(e)})
-    return jsonify({"runs_jobs": runner is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
+    return jsonify({"runs_jobs": recurring_runner() is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
                     "needs_you": needs_you})
 
 
@@ -288,8 +303,7 @@ def run_job():
 
 @routes.get("/api/activity/sync")
 def sync_state():
-    watcher = _lifecycle().watcher()
-    watching = watcher.status() if watcher is not None else None
+    watching = _watching()
     listed = []
     for library in _libraries():
         entry = {"name": library.name, "review_url": _review_url(library.name)}
@@ -384,23 +398,57 @@ def server():
                     "background": background.names() if background is not None else []})
 
 
-@routes.get("/api/activity/home")
-def home():
+def _here():
+    """What home_status is told of this server (home_status.Here)."""
     lifecycle = _lifecycle()
     status = lifecycle.status()
-    here = home_status.Here(
+    return home_status.Here(
         pid=os.getpid(), version=status["version"], started=_stamp(lifecycle.started),
         busy=tuple(status["busy"]), installed=launcher.default_installed(), data=tagpup_config.data_dir(),
         local_names=tuple(name for name in security.allowed_hosts() if name not in security.LOCAL_HOSTS),
         private_names=tuple(security.private_hosts()),
         public_name=security.public_host() if security.public_is_remote() else None,
         private_door=security.REMOTE_DOOR, run_logs=logs.KEEP_RUN_LOGS)
-    return jsonify(home_status.home(here, _libraries()))
+
+
+@routes.get("/api/activity/home")
+def home():
+    return jsonify(home_status.home(_here(), _libraries()))
 
 
 @routes.get("/api/activity/libraries")
 def library_rows():
     return jsonify({"libraries": home_status.libraries(_libraries())})
+
+
+# ---- The Admin overview ---------------------------------------------------------------------
+
+def _attention(here, looked, unread):
+    return activity.attention(looked, unread, activity.Asked(
+        run_now=_run_now(), resources=resource_health.warnings(), asking=accounts.asking(accounts.file_in(here.data)),
+        running=here.version, installed=launcher.read_current(here.installed), review_url=_review_url))
+
+
+@routes.get("/api/activity/attention")
+def attention():
+    """What waits for the admin and how many, one item per cause, read now and kept nowhere (activity.attention)."""
+    return jsonify(_attention(_here(), *activity.answering(_libraries())))
+
+
+def _next_sync(every):
+    """When the daily sync is due next, of the library due first; None when this process runs no jobs."""
+    if recurring_runner() is None:
+        return None
+    return min((job["next_due"] for library in every for job in recurring.status(library) if job["name"] == recurring.SYNC),
+               default=None)
+
+
+@routes.get("/api/activity/overview")
+def overview():
+    here, every = _here(), _libraries()
+    return jsonify(home_status.overview(here, every, attention=lambda looked, unread: _attention(here, looked, unread),
+                                        running=lambda answers: _running(answers, _watching())[0],
+                                        next_sync=_next_sync))
 
 
 # ---- What was done ---------------------------------------------------------------------------

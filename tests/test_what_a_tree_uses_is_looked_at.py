@@ -11,6 +11,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -272,7 +273,7 @@ class TheCardsUse(unittest.TestCase):
         self.assertIn("no memory", found["said"])
 
     def test_who_holds_the_turn_comes_with_the_card_so_a_cli_run_is_not_a_leak(self):
-        holder = {"what": "an index", "since": 1.0, "pid": 4242}
+        holder = {"what": "an index", "since": time.time(), "pid": os.getppid()}     # a process that runs
         with mock.patch.object(processes, "output", return_value=""), \
                 mock.patch.object(gpu, "read_holder", return_value=holder):
             found = gpu.card_use()
@@ -288,9 +289,9 @@ class TheCardsUse(unittest.TestCase):
             there = tempfile.mkdtemp(prefix="tagpup_a_holder_")
             self.addCleanup(shutil.rmtree, there, True)
             with open(os.path.join(there, gpu.HOLDER), "w", encoding="utf-8") as f:
-                json.dump({"what": "an index", "since": 1.0, "pid": 4242}, f)
+                json.dump({"what": "an index", "since": time.time(), "pid": os.getppid()}, f)
             os.environ[gpu.ENV] = there
-            self.assertEqual(4242, gpu.card_use()["holder"]["pid"])
+            self.assertEqual(os.getppid(), gpu.card_use()["holder"]["pid"])
 
     def test_nvidia_smi_missing_or_hung_gives_no_figures_never_zeros(self):
         missing = processes.NoAnswer("nvidia-smi could not be started (The system cannot find the file specified).")

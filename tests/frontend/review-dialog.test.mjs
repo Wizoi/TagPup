@@ -31,8 +31,7 @@ async function faces(t, { reviewFolders = 2 } = {}) {
     .on("/api/sync/review/ignore", { success: true, changed: 1, change: 31 })
     .on("/api/sync/review", { library: LIBRARY, count: 2, photos: 5,
                               folders: [{ path: LIGHTS, photos: 3 }, { path: SCANS, photos: 2 }] })
-    .on("/api/sync", { library: LIBRARY, last_in_step: null,
-                       last_run: reviewFolders === null ? null : { found: { review_folders: reviewFolders } } });
+    .on("/api/sync", { library: LIBRARY, last_in_step: null, last_run: null, review_folders: reviewFolders });
   const ctx = await loadApp("faces", { t, url: `http://localhost:8090/${LIBRARY}/faces/`, server });
   await flush(ctx.window, 6);
   ctx.server = server;

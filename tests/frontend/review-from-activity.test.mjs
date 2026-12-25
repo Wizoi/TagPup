@@ -20,7 +20,7 @@ function facesServer() {
     .on("/api/people", [])
     .on("/api/photos", [])
     .on("/api/sync/review", { library: LIBRARY, count: 1, photos: 3, folders: [{ path: "D:/Pictures/Scans", photos: 3 }] })
-    .on("/api/sync", { library: LIBRARY, last_in_step: null, last_run: { found: { review_folders: 1 } } });
+    .on("/api/sync", { library: LIBRARY, last_in_step: null, last_run: null, review_folders: 1 });
 }
 
 describe("The Faces page opened from the Activity page", () => {

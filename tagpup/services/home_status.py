@@ -1,7 +1,7 @@
 """What the home is now, as Status shows it to the admin (docs/plans/admin-redesign.md, AR2): `home`, its doors and who is
 signed in at each, the version running and the one installed, and the values fixed outside the pages; `libraries`, a row
-a library. Each fact is asked of its owner and none is decided here. What this module owns is the join: which door is
-which address, and which server's record is this one's.
+a library; and `overview`, the facts of the Admin overview's four cards (AR5). Each fact is asked of its owner and none
+is decided here. What this module owns is the join: which door is which address, and which server's record is this one's.
 
 Reads only: no library is brought up to date, given a setting or written in its journal by being looked at. A part whose
 source fails is `{"error": sentence}` alone, and a library that cannot be read is a row saying so, never one missing nor
@@ -15,13 +15,13 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import resources
-from tagpup.services import accounts, activity, settings, usage
+from tagpup.services import accounts, activity, journal, resource_health, settings, usage
 from tagpup.store import db, job_runs, photos, schema, snapshots
 
 logger = logging.getLogger(__name__)
 
 #: How long one library that another process holds is waited for, in seconds.
-LOOK_WAIT = 1.0
+LOOK_WAIT = activity.LOOK_WAIT
 
 #: Where a value no page changes is set.
 INSTALLER, CODE, CEILINGS = "installer", "code", "ceilings file"
@@ -185,3 +185,86 @@ def libraries(every):
     alone for one that cannot be read, with "photos" and "schema" when those could be (a root with no location here), and
     with "schema" for one this version will not open."""
     return [_row(library) for library in every]
+
+
+# ---- The overview -----------------------------------------------------------------------------
+
+#: How many of the newest changes the Activity card lists, and how many of the newest events are read for the last failed
+#: sign-in: past them it is said as none lately.
+CHANGES_LISTED, EVENTS_LOOKED_AT = 4, 200
+
+
+def overview(here, every, attention, running, next_sync):
+    """{"attention", "status", "people", "changes", "settings", "unread"}: what the Admin overview shows, a part a card
+    and each {"error"} alone when it fails, of the server `here` (Here) over the libraries `every`; `unread`, [{"name",
+    "error"}], the libraries no card could read. `attention`, `running` and `next_sync` are called for what another layer
+    reads: activity.attention's answer, given the libraries that answer and those that do not, and, of those that answer,
+    the runs under way (activity.runs_now) and when the next daily sync is due."""
+    accounts_file = accounts.file_in(here.data)
+    answers, unread = activity.answering(every)
+    return {"attention": _part("what needs attention", attention, answers, unread),
+            "status": _status_card(here, lambda: running(answers), lambda: next_sync(answers)),
+            "people": _part("the people", _people_card, accounts_file),
+            "changes": _part("the newest changes", _changes_card, answers, accounts_file),
+            "settings": _part("the settings", _settings_card, here, every), "unread": unread}
+
+
+def _status_card(here, running, next_sync):
+    """Each fact its own part: a share or a record unread takes none of the others."""
+    def doors():
+        rows = _doors(here, launcher.running())
+        return {"listening": sum(row["listening"] for row in rows), "set": len(rows)}
+
+    def runs():
+        return [{key: run[key] for key in ("library", "job", "state", "progress")} for run in running()]
+
+    def used():
+        found = resource_health.graphs(1)
+        if found["failed"]:
+            return {"error": found["failed"]}
+        return {"card": found["card"], "turn": found["turn"], "looked_said": found["looked_said"],
+                "limits": [{"limit": limit["limit"], "words": limit["words"], "unit": limit["unit"], "now": limit["now"],
+                            "stands": limit["stands"], "ceiling": limit["layers"][resources.PROD]["ceiling"]}
+                           for limit in found["ceilings"]["limits"] if limit["tile"] and resources.PROD in limit["layers"]]}
+    return {"doors": _part("the doors", doors), "running": _part("what runs now", runs),
+            "version": _part("the version", lambda: {"running": here.version, "started": here.started,
+                                                     "installed": launcher.read_current(here.installed)}),
+            "resources": _part("what TagPup uses", used), "next_sync": _part("the next sync", next_sync)}
+
+
+def _people_card(accounts_file):
+    """{"people": [{"id", "name", "disabled"}] (those let in), "asking", "signed_in": {door: sessions}, "last_failed": {"at",
+    "address"} of the newest failed sign-in, or None}."""
+    everyone = accounts.people(accounts_file)
+    if not everyone:
+        return {"people": [], "asking": 0, "signed_in": {}, "last_failed": None}
+    failed = next(({"at": at, "address": address} for at, _who, kind, address, _detail
+                   in accounts.events(accounts_file, newest=EVENTS_LOOKED_AT) if kind == "failed"), None)
+    return {"people": [{"id": person["id"], "name": person["display_name"], "disabled": person["disabled"] is not None}
+                       for person in everyone if person["asked"] is None],
+            "asking": sum(person["asked"] is not None for person in everyone),
+            "signed_in": accounts.signed_in_by_door(accounts_file), "last_failed": failed}
+
+
+def _changes_card(answers, accounts_file):
+    """{"newest": [{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}], "unread": [{"name",
+    "error"}]}: the newest changes of every library that answers, as its History lists them (journal.lines); `unread`, those
+    whose History cannot be read (a root this PC has no place for), which take none of the others' changes."""
+    changes, unread = [], []
+    for library in answers:
+        try:
+            lines = journal.lines(library, CHANGES_LISTED, accounts_file)["changes"]
+        except Exception as e:
+            logger.warning("Could not read the newest changes of %s: %s", library.name, e)
+            unread.append({"name": library.name, "error": str(e)})
+            continue
+        changes += [{"library": library.name, "photos": sum(change["files"].values()),
+                     **{key: change[key] for key in ("id", "created", "operation", "status", "actor")}} for change in lines]
+    return {"newest": sorted(changes, key=lambda change: change["created"], reverse=True)[:CHANGES_LISTED],
+            "unread": unread}
+
+
+def _settings_card(here, every):
+    """{"libraries": how many, "recording": is what the family look at kept, "fixed": how many values no page changes}."""
+    return {"libraries": len(every), "recording": usage.recording(usage.file_of(every[0])) if every else None,
+            "fixed": len(_fixed(here))}
