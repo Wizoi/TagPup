@@ -37,11 +37,11 @@ const SESSIONS = [
     user_agent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Safari/537.36 Edg/143.0.0.0` },
   { id: 9, created_at: "2026-12-08T08:00:00Z", last_seen_at: "2026-12-09T09:30:00Z", door: "remote", address: null, yours: false,
     user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1" }];
-const PASSKEYS = [{ id: 3, name: "Wren's phone", created: "2026-12-09T08:00:00Z", last_used: null, door: null }];
+const PASSKEYS = [{ id: 3, name: "Wren's phone", created: "2026-12-09T08:00:00Z", last_used: null, door: "remote" }];
 
 const bodyOf = (call) => (typeof call.body === "string" ? JSON.parse(call.body) : call.body);
 
-async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, mayShare, admin } = {}) {
+async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, mayShare, admin, libraries = LIBRARIES } = {}) {
   /** What a write about a person answers: the person as `now` makes them, their sessions and passkeys. */
   const about = (more = {}, now = {}) => (_url, body) => ({ success: true, changed: 1, sessions: SESSIONS, passkeys: PASSKEYS,
     person: { ...people.find((each) => each.id === body.person_id), ...now }, ...more });
@@ -70,7 +70,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, m
     .on("/api/accounts/invite", about({ link: "https://photos.example.org/welcome#again", note: null }))
     .on("/api/accounts/sign-in-providers", PROVIDERS)
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
-    .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
+    .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries, you: null,
                                   first_admin: firstAdmin }));
   const ctx = await loadApp("workbench", { t, url: AT, server });
   await flush(ctx.window, 8);
@@ -189,10 +189,45 @@ describe("People: people", () => {
     assert.deepEqual(rows(), ["3"], "the filter is kept while a person is looked at");
     choose("state", "");
     choose("role", "viewer");
-    choose("library", "hollow-farm.db");
+    choose("library", "hollow-farm");
     assert.deepEqual(rows(), ["2", "3", "5"]);
     choose("find", "noor");
     assert.deepEqual(rows(), ["5"]);
+  });
+
+  test("the library filter goes by the name the server gives each grant, however the file is spelled", async (t) => {
+    const ctx = await usersPage(t, { people: [ADA, { ...WREN, grants: [{ library: "strasse.db", role: "viewer", name: "Straße" }] }],
+                                     libraries: [{ name: "Straße", file: "Straße.db" }, ...LIBRARIES] });
+    const box = ctx.document.querySelector('.people-filters [name="library"]');
+    box.selectedIndex = 1;
+    box.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    assert.ok(ctx.person(2), "the server's folding is not the page's");
+  });
+
+  test("Turn on says the role and the paused public links that come back, asked once by a double press", async (t) => {
+    const off = { disabled: "2026-12-11T10:00:00Z" };
+    const ctx = await usersPage(t, { people: [{ ...ADA, id: 6, login: "odile", display_name: "Odile Fenwick", ...off }, ADA, { ...WREN, ...off }] });
+    const link = { id: 1, collection: "Harvest", title: null, count: 0, made_by: "wren", expires_at: null, live: false, paused: true };
+    ctx.server.first("/api/shares", { success: true, shares: [link, { ...link, id: 2, collection: "Not theirs", made_by: "warden" },
+      { ...link, id: 3, collection: "Ended long ago", paused: false }] });
+    const dialogs = answerDialogs(ctx, false);
+    const turnOn = async (id) => {
+      const pressed = ctx.person(id).querySelector("button");
+      click(ctx.window, pressed);
+      click(ctx.window, pressed);
+      await flush(ctx.window, 8);
+      return dialogs.asked.at(-1).message;
+    };
+    const wren = await turnOn(2);
+    assert.match(wren, /what they had: Viewer in 1, 1 not listed\..*open again for anyone who holds them.*: "Harvest"\./);
+    assert.doesNotMatch(wren, /Not theirs|Ended long ago/);
+    assert.equal(dialogs.asked.length, 1);
+    const odile = await turnOn(6);
+    assert.match(odile, /what they had: Admin, every library\./);
+    assert.doesNotMatch(odile, /public links/, "none to come back");
+    ctx.server.first("/api/shares", answer(503, { success: false, error: "The links could not be read." }));
+    assert.match(await turnOn(2), /Their public links could not be read: any they made may open again/);
+    assert.equal(ctx.posted("/api/accounts/enable").length, 0, "a Cancel sends nothing");
   });
 
   test("the admin opens a person, and a role pressed twice is sent once and drawn from the answer", async (t) => {
@@ -236,6 +271,17 @@ describe("People: people", () => {
     details = await ctx.open(2);
     assert.equal(details.querySelector(".users-link"), null, "a link is shown once");
     assert.doesNotMatch(ctx.window.location.href, /welcome/);
+  });
+
+  test("once turned off, their public links are read again and shown paused", async (t) => {
+    const ctx = await usersPage(t);
+    const page = await ctx.open(2);
+    const link = { id: 1, collection: "Harvest", title: null, count: 0, made_by: "wren", expires_at: null, live: false, paused: true };
+    ctx.server.first("/api/shares", { success: true, shares: [link] });
+    answerDialogs(ctx, true);
+    click(ctx.window, ctx.button("Turn off"));
+    await flush(ctx.window, 8);
+    assert.match(page.querySelector('[data-part="sharing"]').textContent, /Harvest: paused/);
   });
 
   test("Turn off is asked first, and Cancel sends nothing", async (t) => {

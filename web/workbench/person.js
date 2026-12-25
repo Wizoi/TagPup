@@ -6,7 +6,7 @@
  * A write holds its own control only (sendFor), and its answer is the person, sessions and passkeys as they now are: the
  * page is drawn from it. Two writes out at once may be answered in either order, so then the page is read again once
  * the last has landed, as it is after a refusal. A reply to a read asked before a write, or before the last read, is
- * dropped. The events are read again after every write: where the admin ended their own session, that read's 401 takes
+ * dropped. The events and the links are read again after every write: where the admin ended their own session, that read's 401 takes
  * them to sign-in (common/api.js). The events and the links each fail in their own place.
  *
  * An invite's link is kept only while this page is shown, and goes when the person is turned off. An id nobody has says
@@ -19,7 +19,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { doorName } from './common/doors.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
-import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, oldNotice, redrawn, sendFor, table, turnOnButton,
+import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, linksOf, oldNotice, redrawn, sendFor, table, turnOnButton,
     utc } from './users.js';
 
 const LAST_ADMIN_WHY = 'The last admin who can sign in stays one: make another admin first.';
@@ -58,7 +58,7 @@ function write(key, send, said, press = key) {
         if (again) {
             draw(press);   // a switch refused goes back
             read();
-        } else readEvents(at);
+        } else readBeside(at);
     });
 }
 
@@ -151,7 +151,7 @@ function passkeyRow(person, { id, name, door, created, last_used: used }) {
     const remove = () => asked(`Remove ${person.display_name}'s passkey "${name}"? It no longer signs them in.`, 'Remove', key,
         () => ask('/api/accounts/passkeys/remove', { person_id: person.id, id }),
         answer => changed(answer, `The passkey "${name}" is removed.`, 'Already removed.'));
-    return [[name, doorName(door || 'remote'), utc(created), used ? utc(used) : 'Never',
+    return [[name, doorName(door), utc(created), used ? utc(used) : 'Never',
         button('Remove', `Remove the passkey ${name}`, remove, 'btn-secondary', key)], { passkey: id }];
 }
 
@@ -253,27 +253,28 @@ function drawPerson() {
         person.disabled ? null : section('Turn off', 'turn-off', ...turnOff(person)));
 }
 
-function readEvents(at) {
-    const asking = ++at.eventReads;
-    const put = (...drawn) => { if (asking === at.eventReads) replaceContent(at.parts.events, ...drawn); };
-    return ask(`/api/accounts/events?person=${at.id}`).then(({ events }) => put(muted('The latest 200, newest first.'),
+/** One of the page's parts read by `asks()` and drawn as `drawn(answer)`; a reply to a read before its last is dropped. */
+function readPart(at, part, what, asks, drawn) {
+    const asking = at.partReads[part] = (at.partReads[part] || 0) + 1;
+    const put = (...children) => { if (asking === at.partReads[part]) replaceContent(at.parts[part], ...children); };
+    return asks().then(answer => put(...drawn(answer)),
+        err => put(oldNotice(what, err.message, () => readPart(at, part, what, asks, drawn))));
+}
+
+function shareLine({ collection, title, count, expires_at: ends, paused }) {
+    return buildElement('li', { text: `${collection}${title ? ` "${title}"` : ''}: `
+        + (paused ? 'paused, it opens for no one while they may not share' : `${count.toLocaleString()} photos`)
+        + (ends ? `, until ${ends.slice(0, 10)}` : ', no end') });
+}
+
+/** Their events and their public links, each read on its own. */
+function readBeside(at) {
+    readPart(at, 'events', 'The events', () => ask(`/api/accounts/events?person=${at.id}`), ({ events }) => [
+        muted('The latest, newest first.'),
         events.length ? buildElement('ul', { className: 'users-events person-events', attrs: { tabindex: '0', 'aria-label': 'Their events' } },
-            events.map(event => eventLine(event, at.names))) : muted('Nothing yet.')),
-    err => put(oldNotice('The events', err.message, () => readEvents(at))));
-}
-
-function shareLine({ collection, title, count, expires_at: ends }) {
-    return buildElement('li', { text: `${collection}${title ? ` "${title}"` : ''}: ${count.toLocaleString()} photos, `
-        + (ends ? `until ${ends.slice(0, 10)}` : 'no end') });
-}
-
-/** The live links they made, by their login: /api/shares names the maker so. */
-function readShares(at, login) {
-    return ask('/api/shares').then(({ shares }) => {
-        const live = shares.filter(share => share.live && share.made_by === login);
-        replaceContent(at.parts.shares, live.length ? buildElement('ul', { className: 'users-events' }, live.map(shareLine))
-            : muted('No live public link.'));
-    }, err => replaceContent(at.parts.shares, oldNotice('Their links', err.message, () => readShares(at, login))));
+            events.map(event => eventLine(event, at.names))) : muted('Nothing yet.')]);
+    readPart(at, 'shares', 'Their links', () => linksOf(at.said.person.login), links => [
+        links.length ? buildElement('ul', { className: 'users-events' }, links.map(shareLine)) : muted('No public link.')]);
 }
 
 function read() {
@@ -287,9 +288,7 @@ function read() {
         at.said = { person, sessions, passkeys, libraries: all.libraries, you: all.you };
         replaceContent(at.parts.notice);
         draw();
-        if (!person) return;
-        readEvents(at);
-        readShares(at, person.login);
+        if (person) readBeside(at);
     }).catch((err) => {
         if (!current()) return;
         if (!at.said) replaceContent(at.parts.body);
@@ -302,7 +301,7 @@ function showPerson(main, { query, named }) {
     const parts = { status: buildElement('p', { className: 'users-status', attrs: { role: 'status', tabindex: '-1' } }),
         notice: buildElement('div'), body: part(), events: part(), shares: part() };
     const id = Number(new URLSearchParams(query).get('id'));
-    state.adminPeople.person = { id, parts, named, said: null, link: null, reads: 0, eventReads: 0, out: 0, crossed: false };
+    state.adminPeople.person = { id, parts, named, said: null, link: null, reads: 0, partReads: {}, out: 0, crossed: false };
     main.append(buildElement('div', { className: 'users-page person-page' }, [parts.notice, parts.body, parts.status]));
     if (Number.isSafeInteger(id) && id > 0) read();
     else {

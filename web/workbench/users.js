@@ -186,13 +186,36 @@ export function chipsOf(person) {
         person.may_share && !person.admin ? chip('may share', 'wait') : null]);
 }
 
-/** Turn on: asked first, since the ways in they had work again at once. `write` is the page's own. */
+/** The public links the person of `login` made that have not ended: /api/shares names the maker so. One is live, or
+ * `paused` while its maker may not share. */
+export function linksOf(login) {
+    return ask('/api/shares').then(({ shares }) => shares.filter(share => share.made_by === login && (share.live || share.paused)));
+}
+
+/** What a turned-off person's public links do once they are on, for the question. */
+function linksBack(links) {
+    const paused = links.filter(link => link.paused).map(link => `"${link.collection}"`);
+    return paused.length ? ` Their public links, paused now, open again for anyone who holds them, if they may still share: ${paused.join(', ')}.` : '';
+}
+
+/** Turn on: asked first, since what they had works again at once: the question says their role, their ways in and the
+ * public links that open again, read as it is pressed. `write_` is the page's own. */
 export function turnOnButton(person, write_) {
     const key = `enable|${person.id}`;
-    return button('Turn on', 'They may sign in again', () => askYes(
-        `Turn ${person.display_name} on? The password, passkeys and email they had sign them in again.`, { yes: 'Turn on' })
-        .then(yes => yes && write_(key, () => ask('/api/accounts/enable', { person_id: person.id }),
-            answer => (answer.changed ? `${person.display_name} is turned on.` : 'Already on.'))), 'btn-secondary', key);
+    const made = button('Turn on', 'They may sign in again', () => {
+        const at = window.location.hash;
+        const read = sendFor(key, () => linksOf(person.login).then(linksBack,
+            () => ' Their public links could not be read: any they made may open again.'));
+        if (!read) return;
+        read.then(links => {
+            if (window.location.hash !== at) return false;   // the page was left meanwhile
+            made.focus();   // held while the links were read: where a Cancel goes back to
+            return askYes(`Turn ${person.display_name} on? They come back with what they had: ${accessOf(person)}. `
+                + `The password, passkeys and email they had sign them in again.${links}`, { yes: 'Turn on' });
+        }).then(yes => yes && write_(key, () => ask('/api/accounts/enable', { person_id: person.id }),
+            answer => (answer.changed ? `${person.display_name} is turned on.` : 'Already on.')));
+    }, 'btn-secondary', key);
+    return made;
 }
 
 function turnAway(person) {
@@ -285,7 +308,7 @@ function filterRow(libraries) {
                                                   value: filters.find } });
     find.addEventListener('input', () => { filters.find = find.value; drawRows(); });
     return buildElement('div', { className: 'people-filters' }, [find,
-        chosen('library', 'Library', [['', 'Any library'], ...libraries.map(({ name, file }) => [file, name])]),
+        chosen('library', 'Library', [['', 'Any library'], ...libraries.map(({ name }) => [name, name])]),
         chosen('role', 'Role', [['', 'Any role'], ['admin', 'Admin'], ['contributor', 'Contributor'], ['viewer', 'Viewer']]),
         chosen('state', 'State', [['', 'Any state'], ['active', 'Active'], ['invited', 'Invited'], ['off', 'Turned off']])]);
 }
@@ -293,7 +316,7 @@ function filterRow(libraries) {
 function passes(person) {
     const { find, library, role, state: wanted } = state.adminPeople.filters;
     const words = `${person.display_name} ${person.login} ${person.email || ''}`.toLowerCase();
-    const held = person.grants.filter(grant => !library || grant.library === library.toLowerCase());
+    const held = person.grants.filter(grant => !library || grant.name === library);
     return words.includes(find.trim().toLowerCase()) && (!wanted || stateOf(person) === wanted)
         && (person.admin ? !role || role === 'admin' : (!library && !role) || held.some(grant => !role || grant.role === role));
 }

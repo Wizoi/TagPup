@@ -75,7 +75,8 @@ def _address():
 
 
 def _offered():
-    """The libraries the picker lists, [{name, file}]: `file` is the name a grant is kept by (case-folded)."""
+    """The libraries the picker lists, [{name, file}]: `file` is the name a grant is
+    asked by (kept case-folded)."""
     test = web_libraries.test_mode()
     return [{"name": name, "file": libraries.for_mode(name + ".db", test)} for name in web_libraries.offered()]
 
@@ -121,8 +122,11 @@ def _sessions(person_id):
 
 def _ways_and_sessions(person_id):
     """Where the person is signed in now, the last seen first (accounts.sessions_of), and the passkeys they may sign in
-    with (accounts.passkeys_of)."""
-    return {"sessions": _sessions(person_id), "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)}
+    with (accounts.passkeys_of), each saying its door by its word, as a session does: the private address's is kept as
+    none."""
+    passkeys = accounts.passkeys_of(auth.accounts_file(), person_id)
+    return {"sessions": _sessions(person_id),
+            "passkeys": [{**passkey, "door": passkey["door"] or security.REMOTE_DOOR} for passkey in passkeys]}
 
 
 @routes.get("/api/accounts")

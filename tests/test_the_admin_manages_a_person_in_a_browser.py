@@ -4,7 +4,7 @@ docs/plans/admin-redesign.md, AR8): what jsdom cannot see, because it lays nothi
 On a desktop (1440 x 900) and a phone (390 x 844), at the private door: Rowan, asking to join, is let in as a viewer
 from the head of People; a new person is invited, the link shown, and it is gone from the page once left; Wren is
 opened from their row, their lost tablet signed out while the PC stays in, a passkey removed; they are turned off,
-and on again from their row in the list; last, the admin signs out the browser they ask from and is at sign-in. No
+and on again from their row in the list, the question naming their public link that opens again; last, the admin signs out the browser they ask from and is at sign-in. No
 page runs off the side of the screen. Each press is checked against the accounts file.
 
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, the page's requests answered through
@@ -15,11 +15,12 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
 import test_the_admin_s_accounts_in_a_browser as doors  # noqa: E402
 from test_a_connection_is_its_admins_own import PASSWORD, REMOTE, TwoAdmins  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 
-from tagpup.services import accounts  # noqa: E402
+from tagpup.services import accounts, collections, share_links  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
@@ -41,6 +42,13 @@ class TheAdminManagesAPerson(TwoAdmins):
                                                                   accounts._text(accounts._now())))
         accounts._ask_to_join(self.accounts, "google", "Google", {}, "rowan.pike@example.org", "Rowan Pike", "google 1078",
                               "203.0.113.9", security.REMOTE_DOOR, False)
+        self.assertEqual(1, accounts.set_may_share(self.accounts, self.wren, True).changed)
+        photo = photo_rows.add_read(self.vl.conn, os.path.join(self.folder, "boats.jpg"),
+                                    {"XMP-xmpMM:DocumentID": "xmp.did:boats"})
+        self.vl.conn.commit()
+        harvest = collections.create(self.vl.library, "wren", "Harvest")["id"]
+        collections.add(self.vl.library, "wren", harvest, photo_ids=[photo])
+        share_links.make(self.vl.library, "wren", harvest, days=None)
         try:
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
@@ -107,9 +115,13 @@ class TheAdminManagesAPerson(TwoAdmins):
         press(".page-question .btn-primary")
         self.said(page, "Wren Ashdown is turned off.")
         self.assertTrue(self.person("wren")["disabled"])
+        page.locator('[data-part="sharing"] li', has_text="Harvest: paused").wait_for(timeout=SETTLED_MS)
         self.seen(page, label + "-turned-off")
         press(".page-trail a", has_text="People & access")
         press('tr[data-person="%d"] button' % self.wren, has_text="Turn on")
+        page.locator(".page-question", has_text='if they may still share: "Harvest".').wait_for(timeout=SETTLED_MS)
+        self.assertIn("what they had: Viewer in 1.", page.locator(".page-question").inner_text())
+        self.seen(page, label + "-turn-on")
         press(".page-question .btn-primary")
         self.said(page, "Wren Ashdown is turned on.")
         self.assertIsNone(self.person("wren")["disabled"])

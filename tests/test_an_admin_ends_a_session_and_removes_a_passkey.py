@@ -171,7 +171,8 @@ class APasskeyIsRemoved(TheAdminsDesk):
     def test_a_lost_phones_goes_nobody_signed_out_and_the_last_one_stays(self):
         tamsin, browser = self.with_passkeys("Old phone", "Laptop")
         old, laptop = self.passkeys(tamsin)
-        self.assertEqual(["Old phone", "Laptop"], [old["name"], laptop["name"]])
+        self.assertEqual([("Old phone", "remote"), ("Laptop", "remote")], [(k["name"], k["door"]) for k in (old, laptop)],
+                         "the door by its word, as a session's")
         self.assertEqual(0, self.remove(self.wren, old)[1]["changed"], "not this person's")
         status, said = self.remove(tamsin, old)
         self.assertEqual((200, 1, [laptop], 1), (status, said["changed"], said["passkeys"], said["person"]["passkeys"]))
