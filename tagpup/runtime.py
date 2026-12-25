@@ -803,14 +803,11 @@ class Runtime:
         return library_actions.add(library, folders, queue)
 
     def include(self, library, folder):
-        """Index a folder to review, with its subfolders, on this runtime's index queue
-        (tagpup.services.sync.include), as new work: a folder to review holds photos and no indexed photo
-        (tagpup.services.sync.review), so its job waits ahead of any that only re-checks (IndexQueue.start's `new`)."""
+        """Add a folder to review to `library` (tagpup.services.sync.include): its own checks, then `add` as any folder is
+        added, so the library holds it before its index starts."""
         settings = library_settings(library)
-
-        def queue(folders):
-            return self.index_queues.of(library).start(folders, index_folder(library), new=True)
-        return sync_service.include(library, folder, settings.roots, queue, settings.ignored)
+        return sync_service.include(library, folder, settings.roots, lambda folders: self.add(library, folders),
+                                    settings.ignored)
 
     def settings_changed(self, library):
         """The library's settings have changed (tagpup.web.settings_routes, after a save):

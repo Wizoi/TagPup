@@ -782,11 +782,12 @@ def waiting_for_review(library, conn):
                for folder in kept[1])
 
 
-def include(library, folder, roots, queue, ignored=()):
-    """Index a folder to review, with its subfolders: `queue([folder])` (the index queue's
-    start). Refused for a folder the rules do not take as one, one not on disk, and one
-    under none of the library's `roots` -- or, a library with no roots yet, under none of the
-    folders it holds (never an ignored one: `ignored`, the library's, as look has it). A Result: `changed` 1 when it was queued."""
+def include(library, folder, roots, add, ignored=()):
+    """Add a folder to review to the library, with its subfolders: `add([folder])` (tagpup.services.libraries.add, which
+    records it as added, so it waits no more, and then queues it for the index). Refused, nothing recorded, for a folder
+    the rules do not take as one, one not on disk, and one under none of the library's `roots` -- or, a library with no
+    roots yet, under none of the folders it holds (never an ignored one: `ignored`, the library's, as look has it). The
+    Result is the Add's."""
     result = Result(attempted=1)
     problem = validation.problem("folder", folder)
     if problem:
@@ -812,9 +813,9 @@ def include(library, folder, roots, queue, ignored=()):
         if not _under_any(folder, {paths.key(f): f for f in walked}):
             result.refuse("That folder is under none of the folders the library holds.")
             return result
-    # The queue's Result whole, as libraries.add hands it up: its refusal's kind (a share that stopped answering:
-    # SHARE_AWAY, so the route answers 503) is the queue's to say.
-    return queue([folder])
+    # The Add's Result whole: its refusal's kind (a share that stopped answering: SHARE_AWAY, so the route answers 503) is
+    # the queue's to say.
+    return add([folder])
 
 
 def in_step(counts, result=None):

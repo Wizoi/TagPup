@@ -98,7 +98,8 @@ def sync_review_include():
     result = state.runtime().include(library, body.get("folder"))
     if result.refused:
         return responses.refused(result)
-    return jsonify({"success": True, "queued": result.changed})
+    # What the queue took, not `changed`, the folders recorded as added: none for one the library was given before.
+    return jsonify({"success": True, "queued": len(result.details["queued"])})
 
 
 @routes.post("/api/sync/review/ignore")
