@@ -7,7 +7,9 @@
  * setting and then switches library in the pill, or presses the rail, or Back: the page asks once (Save, Discard,
  * Stay), and a save still being sent is waited for. Rapid saves post once; a read that fails says so with Try again,
  * and a reply to an earlier read is dropped; another tab's save shows after this one's. The rail's Settings
- * goes here. Lifted from settings-dialog.test.mjs (the dialog, deleted). Fictional names only.
+ * goes here. Lifted from settings-dialog.test.mjs (the dialog, deleted). The folders are shown and
+ * changed by their dialogs, never by Save (D20; settings-folders.js; the whole of it in a browser:
+ * tests/test_changing_a_librarys_settings_in_a_browser.py). Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +21,7 @@ afterEach(() => closeAllApps());
 const LIBRARY = "hollow-farm";
 const AT = `http://localhost:8090/${LIBRARY}/workbench/#settings`;
 const GROUP_TITLES = { clip: "The photo model", "face-model": "The face model", library: "Library folders",
-                       suggest: "Suggest", renaming: "Smart Rename", audit: "Write audit" };
+                       suggest: "Suggest", renaming: "Smart Rename", audit: "Write audit", access: "Away from this PC" };
 /** A setting the page lists: Hidden from Today's are changed from Today's own sheet (services.settings.described). */
 const onThePage = (kind) => kind.startsWith("setting ") && PUBLISHED_RULES.kinds[kind].group in GROUP_TITLES;
 
@@ -37,12 +39,15 @@ function settingsAnswer(values = {}) {
     }
     group.settings.push({ key, kind, label: declared.label, type: declared.type, default: declared.default,
                           info: declared.info, locked: declared.locked, consequences: declared.consequences,
-                          value: key in values ? values[key] : declared.default });
+                          value: key in values ? values[key] : declared.default,
+                          at_default: !(key in values) || values[key] === declared.default });
   }
   return { library: LIBRARY, stamped: true, groups };
 }
 
-const DECLARED = Object.keys(PUBLISHED_RULES.kinds).filter(onThePage).map((k) => k.slice(8));
+const FOLDERS = ["library.roots", "library.ignored"];
+/** The settings with a field on the page: all but the folders, which their dialogs change. */
+const DECLARED = Object.keys(PUBLISHED_RULES.kinds).filter(onThePage).map((k) => k.slice(8)).filter((key) => !FOLDERS.includes(key));
 const SAVED = { success: true, changed: 1, settings: ["candidates.tags"], locked: false, change: 7 };
 
 /** The Settings page of LIBRARY; `saved` answers a POST, `read` a GET (a function of the reads so far). */
@@ -76,17 +81,18 @@ async function settingsPage(t, { saved = SAVED, read = () => settingsAnswer(), u
 }
 
 describe("the Settings page shows every group of the library", () => {
-  test("made from the declarations, in their groups, with the library's values; This browser on top; About", async (t) => {
+  test("made from the declarations, in their groups, with the library's values; its folders first, Advanced last", async (t) => {
     const { document, field, page } = await settingsPage(t);
     assert.equal(document.title, "TagPup - Settings");
-    assert.deepEqual([...page().querySelectorAll("[data-setting]")].map((i) => i.dataset.setting), DECLARED);
-    assert.equal(DECLARED.length, 11, "the 14 settings but Hidden from Today's 3");
+    assert.deepEqual([...page().querySelectorAll("[data-setting]")].map((i) => i.dataset.setting).sort(), [...DECLARED].sort());
+    assert.equal(DECLARED.length, 10, "the 15 settings but Hidden from Today's 3 and the 2 of folders");
+    assert.equal(page().querySelector("h2").textContent, `This library: ${LIBRARY}`);
     assert.deepEqual([...page().querySelectorAll("h3")].map((h) => h.textContent),
-                     ["This browser", "The photo model", "The face model", "Library folders", "Suggest", "Smart Rename",
-                      "Write audit", "Folders", "Connected accounts", "Elsewhere", "About"]);
+                     ["Folders", "Suggest", "Smart Rename", "Away from this PC", "Advanced", "This browser", "Connected accounts"]);
+    assert.deepEqual([...page().querySelectorAll(".settings-advanced h4")].map((h) => h.textContent),
+                     ["The photo model", "The face model", "Write audit"]);
     assert.equal(field("model.name").value, "ViT-SO400M-14-SigLIP2");
     assert.equal(field("model.preserve_full_frame").checked, true);
-    assert.equal(document.querySelector(".settings-version").textContent, "TagPup 20261208-101500-abc1234");
     assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["admin"]);
   });
 
@@ -133,18 +139,13 @@ describe("changing a setting", () => {
     assert.equal(ctx.navigations(), 1, "the page did not load again after a locked setting was saved");
   });
 
-  test("the face model is the rules' one choice; the folders are one a line and a whole drive is refused", async (t) => {
+  test("the face model is the rules' one choice; Save waits for its consequences and for every value to be right", async (t) => {
     const { window, document, field, save, changeButton, type } = await settingsPage(t);
     const declared = PUBLISHED_RULES.kinds["setting faces.model"];
     assert.deepEqual([...field("faces.model").options].map((o) => o.value), declared.rules.find((r) => r.choices).choices);
     click(window, changeButton("face-model"));
     assert.ok(!field("faces.model").disabled);
-    type("library.roots", "D:/Photos\nE:/");
-    assert.equal(field("library.roots").tagName, "TEXTAREA");
-    assert.ok(save().disabled);
-    const problem = document.querySelector('.settings-row[data-key="library.roots"] .validation-error');
-    assert.equal(problem.textContent, "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos.");
-    type("library.roots", "D:/Photos\nE:/Pictures");
+    type("candidates.tags", "Kayak");
     assert.ok(save().disabled, "saved with the face model's consequences not ticked");
     type("renaming.format", "{grouping}");
     assert.match(document.querySelector('.settings-row[data-key="renaming.format"] .validation-error').textContent, /\{index\}/);
@@ -317,13 +318,93 @@ describe("leaving with a change not saved", () => {
   });
 });
 
+describe("default, or set; and Back to default", () => {
+  const row = (ctx, key) => ctx.document.querySelector(`.settings-row[data-key="${key}"]`);
+  const standing = (ctx, key) => row(ctx, key).querySelector(".settings-standing").textContent;
+  const back = (ctx, key) => row(ctx, key).querySelector(".settings-back");
+  const unsaved = (ctx) => ctx.document.querySelector(".settings-unsaved").textContent;
+
+  test("a row set says so and its default; Back to default is a change like any other, named in the save bar", async (t) => {
+    const ctx = await settingsPage(t, { read: () => settingsAnswer({ "renaming.format": "{index}", "model.preserve_full_frame": "false" }) });
+    const usual = PUBLISHED_RULES.kinds["setting renaming.format"].default;
+    assert.equal(standing(ctx, "renaming.format"), `set; default ${usual}`);
+    assert.equal(standing(ctx, "candidates.tags"), "default");
+    assert.ok(back(ctx, "candidates.tags").classList.contains("hidden"), "there is nothing to go back to");
+    assert.equal(standing(ctx, "model.preserve_full_frame"), "set; default on");
+    assert.ok(back(ctx, "model.preserve_full_frame").classList.contains("hidden"), "a locked setting goes back only through Change...");
+    click(ctx.window, ctx.changeButton("clip"));
+    assert.ok(!back(ctx, "model.preserve_full_frame").classList.contains("hidden"));
+
+    click(ctx.window, back(ctx, "renaming.format"));
+    assert.equal(ctx.field("renaming.format").value, usual);
+    assert.equal(standing(ctx, "renaming.format"), "not saved");
+    assert.equal(ctx.posted().length, 0, "it was written before Save");
+    ctx.type("candidates.tags", "Kayak");
+    assert.match(unsaved(ctx), /^2 changes not saved: /);
+    assert.match(unsaved(ctx), /Rename format/);
+    assert.match(unsaved(ctx), /Candidate words/);
+    for (const box of ctx.boxes("clip")) click(ctx.window, box);
+    click(ctx.window, ctx.save());
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.posted().map((c) => c.body.values), [{ "candidates.tags": "Kayak", "renaming.format": usual }]);
+    assert.equal(unsaved(ctx), "");
+  });
+});
+
 describe("the library's folders", () => {
-  test("Manage folders... opens its dialog over the page", async (t) => {
-    const ctx = await settingsPage(t);
-    ctx.server.on("/api/roots", { roots: [] }).on("/api/folder/indexed", { folders: [] });
-    const button = (text) => [...ctx.document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === text);
-    click(ctx.window, button("Manage folders..."));
-    await flush(ctx.window, 4);
-    assert.ok(!ctx.document.getElementById("folder-manager-modal").classList.contains("hidden"));
+  const HELD = { "library.roots": "pictures/\nscans/", "library.ignored": "pictures/Drafts" };
+  const button = (ctx, text) => [...ctx.document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === text);
+  const shownIn = (ctx, key) => [...ctx.document.querySelectorAll(`.settings-row[data-folders="${key}"] li`)].map((li) => li.textContent);
+  const ROOTS = { library: LIBRARY, map: "", problem: null, busy: [], sees_only_its_own: "", roots: [] };
+
+  /** A root set in the dialog the page opens. */
+  async function setARoot(ctx) {
+    ctx.server.on("/api/roots/add", (u, body) => ({ success: true, dry_run: body.dry_run, message: "Set.", rows: 0 })).on("/api/roots", ROOTS);
+    click(ctx.window, button(ctx, "Change folders..."));
+    await flush(ctx.window, 6);
+    const dialog = ctx.document.getElementById("roots-modal");
+    for (const [box, value] of [[".roots-add-name", "scans"], [".roots-add-folder", "E:/Scans"]]) {
+      dialog.querySelector(box).value = value;
+      dialog.querySelector(box).dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    }
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 6);
+    click(ctx.window, dialog.querySelector(".roots-add-confirm"));
+    await flush(ctx.window, 8);
+  }
+
+  test("are shown, with no field, no Back to default and no place in what Save sends", async (t) => {
+    const ctx = await settingsPage(t, { read: () => settingsAnswer(HELD) });
+    assert.deepEqual(shownIn(ctx, "library.roots"), ["pictures/", "scans/"]);
+    assert.deepEqual(shownIn(ctx, "library.ignored"), ["pictures/Drafts"]);
+    assert.equal(ctx.document.querySelector(".settings-folders summary").textContent, "1 folder");
+    assert.equal(ctx.document.querySelector(".settings-folders").querySelectorAll("input, textarea, .settings-back").length, 0);
+    ctx.type("candidates.tags", "Kayak");
+    click(ctx.window, ctx.save());
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.posted().map((c) => Object.keys(c.body.values)), [["candidates.tags"]]);
+  });
+
+  test("changed by the dialog, they are read again and a value typed stays; a read that fails says so", async (t) => {
+    const ctx = await settingsPage(t, { read: (n) => (n === 1 ? answer(500, { error: "The library is busy." })
+      : settingsAnswer(n ? HELD : { "library.roots": "pictures/" })) });
+    ctx.type("audit.cap_gb", "75");
+    await setARoot(ctx);
+    const section = ctx.document.querySelector(".settings-folders");
+    assert.match(section.textContent, /not read again yet\. The library is busy\./);
+    click(ctx.window, button(ctx, "Try again"));
+    await flush(ctx.window, 6);
+    assert.deepEqual(shownIn(ctx, "library.roots"), ["pictures/", "scans/"]);
+    assert.equal(ctx.field("audit.cap_gb").value, "75", "the value typed was lost to the folders' read");
+    assert.match(ctx.document.querySelector(".settings-unsaved").textContent, /^1 change not saved/);
+    assert.equal(ctx.posted().length, 0);
+  });
+
+  test("a library whose settings are refused still opens Change folders..., and is read whole once its root is set", async (t) => {
+    const ctx = await settingsPage(t, { read: (n) => (n ? settingsAnswer(HELD) : answer(409, { error: "This computer does not place pictures." })) });
+    assert.equal(ctx.field("candidates.tags"), null);
+    await setARoot(ctx);
+    assert.ok(ctx.field("candidates.tags"), "the settings were not read once the root was placed");
+    assert.deepEqual(shownIn(ctx, "library.roots"), ["pictures/", "scans/"]);
   });
 });

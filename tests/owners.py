@@ -66,6 +66,10 @@ SCENARIOS = {
             "never offers; a look before then answers nothing gathered yet, one at a file unreadable or newer is "
             "refused; a first write cut off leaves no schema and no row; two makers at once make it once and both land; "
             "an older file brought up keeping its rows."),
+    "D20": ("data", "The admin changes a library's settings: each says default, or set and its default; a value typed "
+            "and one put back to default are named in the save bar, asked of at a tab, and saved alone; its folders are "
+            "shown, changed by their dialogs with what was typed kept, never sent by Save; another library chosen gets "
+            "none of it."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -811,6 +815,7 @@ _SCENARIO_FILES = {
     "D14": "test_inviting_a_person",
     "D15": "test_family_see_a_published_album",
     "D16": "test_an_event_gathering_is_kept_in_its_own_file",
+    "D20": "test_changing_a_librarys_settings_in_a_browser scenario-changing-a-librarys-settings",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1334,6 +1339,7 @@ _SIZES = {
         "test_a_library_checked_on_copies_against_exiftool test_a_library_from_a_newer_tagpup "
         "test_a_library_indexes_and_suggests_with_its_face_model test_a_library_read_by_grouped_names "
         "test_a_library_that_cannot_be_migrated_is_still_served test_a_librarys_settings_are_its_own "
+        "test_changing_a_librarys_settings_in_a_browser "
         "test_a_long_change_cut_off_is_settled_in_chunks test_a_merge_keeps_who_today_hides "
         "test_a_new_clip_is_given_an_identity test_a_photo_made_once_is_copied_for_each_test "
         "test_a_photo_patched_in_place test_a_photo_written_by_its_own_editors "

@@ -82,7 +82,7 @@ function onSettings(server) {
 
 async function openOver(ctx) {
   const { window, document } = ctx;
-  click(window, [...document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === "Roots..."));
+  click(window, [...document.querySelectorAll(".settings-folders button")].find((b) => b.textContent === "Change folders..."));
   await flush(window, 6);
   return document.getElementById("roots-modal");
 }

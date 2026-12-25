@@ -1,11 +1,11 @@
-/* Settings, a view of the workbench page (settings.js): This browser, the library's groups and Save, its folders and
-   About, each a section of the page; the question before leaving with a change not saved. */
+/* Settings, This library (settings.js, settings-folders.js): the library's folders, its groups and Save, This browser
+   and Connected accounts, each a section of the page; the question before leaving with a change not saved. */
 
 .settings-page {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-width: 760px;
+    max-width: 960px;
 }
 
 .settings-page h2 {
@@ -23,9 +23,7 @@
 .settings-group,
 .settings-browser,
 .settings-folders,
-.settings-connected,
-.settings-elsewhere,
-.settings-about {
+.settings-connected {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -41,10 +39,10 @@
     color: var(--text-primary);
 }
 
-.settings-elsewhere-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+.settings-advanced {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
 }
 
 .settings-elsewhere-link {
@@ -58,16 +56,46 @@
     cursor: pointer;
 }
 
+/* What a setting is at the left, its value at the right; one above the other on a phone. */
 .settings-row {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 6px 24px;
+    align-items: start;
 }
 
-/* A checkbox keeps its own size at the row's start: the column stretched it to the card's middle. */
-.settings-row > input[type="checkbox"] {
-    align-self: flex-start;
-    margin: 4px 0;
+.settings-control {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+}
+
+.settings-control > .settings-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.settings-standing {
+    font-size: 12px;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.settings-standing.is-set {
+    color: var(--accent-text);
+}
+
+.settings-held {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.settings-paths {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
 .settings-row label {
@@ -115,8 +143,7 @@ textarea.settings-input {
     border-color: var(--accent);
 }
 
-.settings-info,
-.settings-version {
+.settings-info {
     margin: 2px 0 0;
     font-size: 12px;
     color: var(--text-secondary);
@@ -178,15 +205,32 @@ textarea.settings-input {
     border-top: 1px solid var(--border-color);
 }
 
-.settings-status {
+.settings-said {
     flex: 1;
+    min-width: 0;
     font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.settings-said > span {
+    display: block;
+}
+
+.settings-status {
     color: var(--text-secondary);
 }
 
 .settings-buttons {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .settings-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* Connected accounts (connected.js): each service's client on this PC; the accounts are a gathering's gear's. */
@@ -211,6 +255,11 @@ textarea.settings-input {
     flex-direction: column;
     gap: 2px;
     max-width: 420px;
+}
+
+/* A return address to register is one long word. */
+.connected-client {
+    overflow-wrap: anywhere;
 }
 
 .connected-client summary {
