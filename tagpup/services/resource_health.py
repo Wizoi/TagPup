@@ -1,6 +1,8 @@
 """A resource record made a warning: the one place it happens (docs/plans/resource-health.md, "Warnings"). What it
-gives is told to the owner on the Status page alone (owner, 2026-12-20): its Needs you
-(tagpup.services.activity.needs_you), and the marks of its Resources section (graphs); nothing else shows it.
+gives is told to the owner (2026-12-20) on Admin's overview, in Needs attention (web/workbench/admin.js, over GET
+/api/activity/overview), counted on the rail's Admin entry (GET /api/activity/attention); both are
+tagpup.services.activity.attention, handed warnings(); and marked in the Status page's Resources tab (graphs). Nothing
+else shows it.
 
 The records are tagpup.resource_records' (every layer's writers: the tier runner, the sweep, the server's watcher). A
 record warns by its kind (WARNED); a `child` or a `gpu` record only when it says `"unexpected": true` (the others of
@@ -30,8 +32,10 @@ those kinds are the tree's own children and turns, kept for the graphs).
   each figure, mark and limit is called, its unit and when it warns are said here (FIGURES, WARNED, LIMITS): the page
   holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
-  (2026-12-20); Needs you asks every half minute in each Status tab open. The answer is kept by the folder's names, sizes
-  and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
+  (2026-12-20); it is asked often: Status's jobs poll every half minute in its tabs Now, Jobs and Libraries (GET
+/api/activity/jobs reads needs_you, which takes warnings()), and Needs attention and the rail's count when shown, when
+the page is looked at again and after an action. The answer is kept by the folder's names, sizes
+and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
 """
 import datetime
 import json
@@ -115,7 +119,8 @@ LOOKS = (records.SAMPLE, records.END)
 #: The layers in the words the page shows.
 LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources.PROD: "This PC's server"}
 
-#: What a warning in Needs you means: the group's line, beside the jobs' kinds (job_runs.FAILURES).
+#: What a warning means in needs_you's resources group (tagpup.services.activity.RESOURCES), the group's line beside the
+#: jobs' kinds (job_runs.FAILURES); no page draws that group, Needs attention words its own item (activity._warning_item).
 MEANS = ("TagPup's own use of this PC -- its sockets, processes, handles or the graphics card -- went past what is "
          "healthy, or Windows ran out of ports.")
 
@@ -201,7 +206,7 @@ def graphs(days=DAYS, where=None):
     "days", "now", "cut", "failed"}. A limit's `now` is what that look found, None when it was not read.
     A series is one writer's samples by its layer, source and process, oldest first, `every` samples a point (1 when it
     holds no more than POINTS); a mark is a record of an event that warns (WARNED's events: a kill, a leak, a Tcpip
-    exhaustion, an unexpected port or child), `dismissed` when Needs you's Dismiss covers it. `t` is seconds since the
+    exhaustion, an unexpected port or child), `dismissed` when a dismissal covers it. `t` is seconds since the
     epoch, `at` the time as TagPup records one. A folder that cannot be read is `failed`, never no records."""
     where = where or records.folder()
     days = max(1, min(int(days), DAYS))
@@ -375,7 +380,7 @@ def dismiss(key, where=None):
 
 def _covered(when, covered):
     """Whether a dismissal (`covered`, the time of the newest record it covered, or None) covers a record made at `when`:
-    Needs you and the Resources marks both ask here."""
+    Needs attention and the Resources marks both ask here."""
     return covered is not None and when <= covered
 
 

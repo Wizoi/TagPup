@@ -488,6 +488,9 @@ SCENARIOS = {
             "suggestion holds the models: the card's tile says whose turn it is, connections stand near their ceiling, a "
             "figure not read says so; Unload models now is refused with who uses them, then lets them go once it ends; on "
             "Logs each log says how many errors it holds, and one followed while it is rolled over says so."),
+    "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, the "
+            "Show Matched switch and the review button overlap none another and each lies inside the window, the page "
+            "does not scroll sideways and the panes fill the rest of the window; at 1440x900 the header stays one row."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -1092,6 +1095,7 @@ _SCENARIO_FILES = {
     "V80": "test_going_through_status_s_tabs_in_a_browser",
     "V81": "test_the_admin_syncs_a_library_from_its_row_in_a_browser",
     "V82": "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser",
+    "V83": "test_the_faces_header_fits_a_phone_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1351,6 +1355,7 @@ _SIZES = {
         "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_the_admin_undoes_a_change_of_another_library_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
+        "test_the_faces_header_fits_a_phone_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "

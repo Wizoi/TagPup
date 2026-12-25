@@ -2143,3 +2143,34 @@ body {
     border-radius: var(--radius);
 }
 .decision-left { font-weight: var(--weight-strong); color: var(--text-primary); }
+
+/* The header on a phone (#5780; chrome.css's 900 px is the size the shell calls one): the mark, the name and the library
+   picker keep the first line, and the page's own controls -- the tabs, the switch, the review button -- wrap onto their
+   own lines under it, none over another and none past the window's edge. The header grows taller by those lines; the
+   panes (`.app-content`, flex: 1) take the rest. */
+@media (max-width: 900px) {
+    .chrome.chrome {   /* doubled: chrome.css, read after this sheet, sets `gap` on `.chrome` alone */
+        flex-wrap: wrap;
+        row-gap: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+
+    .chrome .chrome-page {   /* two classes: chrome.css, read after this sheet, sets the same */
+        flex: 1 1 100%;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+        padding: 0 0 6px 12px;
+    }
+
+    .controls-container,
+    .task-tabs {
+        flex-wrap: wrap;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .controls-container {
+        gap: 4px 16px;
+    }
+}
