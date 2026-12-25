@@ -217,7 +217,7 @@ NEEDS = {
     # service holds a sharer to the links they made, share_links); every link of the home listed: the admin's.
     **_each(SHARE, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
     **_each(SHARE, "/api/shares/address"),
-    **_each(ADMIN, "/api/shares"),
+    **_each(ADMIN, "/api/shares /api/collections/shared"),
     # The accounts (Admin, People): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events /api/accounts/sessions"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
@@ -307,6 +307,7 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/account/confirm/passkey",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
+                                                "/api/collections/shared",
                                                 "/api/shares/address", "/api/shares/revoke", "/api/connected",
                                                 "/api/connected/<service>/callback", "/api/connected/start",
                                                 "/api/connected/sign-in-again", "/api/connected/remove",

@@ -245,6 +245,8 @@ class TheEventsSayWhatWasDone(TheAdminsDesk):
             narrowed = [event for event in everything if holds(event)]
             self.assertTrue(0 < len(narrowed) < len(everything), query)
             self.assertEqual(narrowed, self.asked(query), query)
+        since = self.get(self.desk, "/library/api/accounts/events?door=public")[1]["doors_since"]
+        self.assertEqual(min(e["at"] for e in everything if e["door"]), since, "when doors were first kept, whatever is asked")
         self.assertEqual(everything, self.asked("?person=&kind=&door=&days=&before="), "nothing chosen is everything")
         for query in ("?door=PUBLIC", "?door=publi_", "?door=%25", "?kind=signed", "?door=public'%20OR%20'1'='1"):
             self.assertEqual([], self.asked(query), "matched exactly: " + query)

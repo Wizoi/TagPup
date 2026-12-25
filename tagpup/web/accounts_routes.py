@@ -395,16 +395,18 @@ def remove_passkey():
 @routes.get("/api/accounts/events")
 def events():
     """The newest EVENTS_SHOWN events, newest first: id, at, person_id, kind, address, detail, door; narrowed by
-    ?person=, ?kind=, ?door= and ?days=, and by ?before=<id> the next ones older. None yet when nobody has an
-    account."""
+    ?person=, ?kind=, ?door= and ?days=, and by ?before=<id> the next ones older. `doors_since`:
+    when the oldest that holds a door was. None yet when nobody has an account."""
     path = auth.accounts_file()
     narrowed = {"person_id": _asked_number("person", request.args.get("person")), "kind": request.args.get("kind") or None,
                 "door": request.args.get("door") or None, "days": _asked_number("days", request.args.get("days")),
                 "before": _asked_number("before", request.args.get("before"))}
     try:
-        found = accounts.events(path, newest=EVENTS_SHOWN, **narrowed) if accounts.has_people(path) else []
+        known = accounts.has_people(path)
+        found = accounts.events(path, newest=EVENTS_SHOWN, **narrowed) if known else []
+        since = accounts.doors_since(path) if known else None
     except Unavailable as e:
         return _unavailable(e)
-    return jsonify({"success": True, "events": [
+    return jsonify({"success": True, "doors_since": since, "events": [
         {"id": event_id, "at": at, "person_id": person_id, "kind": kind, "address": address, "detail": detail,
          "door": door} for at, person_id, kind, address, detail, door, event_id in found]})

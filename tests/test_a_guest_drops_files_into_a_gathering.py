@@ -351,6 +351,7 @@ class AGuestDrops(RemoteDoor):
         status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
             self.local.get("/api/drop", base_url=LOCAL).get_json()
         self.assertEqual((200, False, 1), (status, listed["links"][0]["live"], listed["links"][0]["guests"]))
+        self.assertEqual(self.admin, listed["links"][0]["made_by"], "the account that made the gathering")
         self.assertEqual(200, self.admin_post("/api/drop/reopen", {"gathering": self.gathering})[0])
         self.assertEqual(200, self.ask("GET", token, "data")[0], "reopened under the same address")
         self.unlock(token)

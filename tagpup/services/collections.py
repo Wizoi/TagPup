@@ -5,7 +5,8 @@ call names its asker, a login (tagpup.core.actor.login, the routes'), and the li
 ONE place, `_may` (docs/plans/shared-collections.md): the owner may do everything; a member the owner picked looks at it
 ('view') or adds to it too ('add'), and takes out only what they added; a collection of anyone else, of another library or
 not there is NotFound alike, so an id in a URL tells nothing of someone else's. Renaming, deleting, picking members and
-public links are the owner's alone. Each member sees what their own role lets them see (`withheld`, the asker's), and a
+public links are the owner's alone. Beside it stands one read that names no asker, `shared_by_everyone`: the admin's list
+of what people share, names and counts. Each member sees what their own role lets them see (`withheld`, the asker's), and a
 folder item that holds nothing they may see is not shown to anyone but its owner.
 
 `photo_ids` is the ONE place a collection becomes photos: the photo items the library still has, and each folder item's
@@ -28,7 +29,9 @@ deleted, everything is un-hearted. Which photos are hearted is `holding` on it, 
 hearted too.
 """
 import datetime
+import logging
 
+from tagpup.core import library as core_library
 from tagpup.core import paths, validation
 from tagpup.core.result import NotFound, Refused
 from tagpup.services import accounts, library_view, today
@@ -36,6 +39,8 @@ from tagpup.store import collections as store
 from tagpup.store import db
 from tagpup.store import library_view as view_store
 from tagpup.store import roots as store_roots
+
+logger = logging.getLogger(__name__)
 
 #: The most photos one add or remove may name (as a bulk edit: tagpup.services.batches.MAX_BATCH).
 MOST_AT_ONCE = 5000
@@ -358,7 +363,7 @@ def opened(library, owner, collection_id, withheld=None, order=None, among=None,
     ids, folders, held, matching, counted = _reading(
         library, withheld, lambda conn: _shown(conn, items, newest, among, cloud, withheld))
     # The accounts are read only when a name is shown: whose it is, to a member, or an item someone else added.
-    names = _names(library) if role != OWN or any(login != keeper for login in adders.values()) else {}
+    names = _names(_people(library)) if role != OWN or any(login != keeper for login in adders.values()) else {}
 
     def by(kind, photo_id, folder):
         """The name of who added the item, or None when its owner did."""
@@ -389,10 +394,9 @@ def _people(library):
 NAMELESS = "A former member"
 
 
-def _names(library, people=None):
-    """{login: display name} of the home's accounts (`people`, or read now)."""
-    return {person["login"]: person["display_name"] for person in (people if people is not None else _people(library))
-            if person["display_name"]}
+def _names(people):
+    """{login: display name} of the home's accounts, `people`."""
+    return {person["login"]: person["display_name"] for person in people if person["display_name"]}
 
 
 def _name_of(names, login):
@@ -437,7 +441,7 @@ def listed(library, owner, holding=None, withheld=None):
     if not rows and not shared:
         return {"collections": [], "shared": []}
     rows.sort(key=lambda row: row[0] != favorites)   # Favorites first, the rest by name as read
-    names = _names(library) if shared else {}
+    names = _names(_people(library)) if shared else {}
     every = [row[0] for row in rows] + [row[0] for row in shared]
 
     if holding is not None:
@@ -465,6 +469,47 @@ def listed(library, owner, holding=None, withheld=None):
                        for collection_id, name, keeper, role in shared]}
 
 
+def shared_by_everyone(data_folder):
+    """{collections: [{id, name, library: its file key, made_by: a login, members: [{name, role}], count}], people:
+    [{id, login, name}], the home's accounts}: every collection of the home, any library's, that someone other than its owner can open now: a member
+    whose account holds the library (`in_library`). The admin's read (Admin, Sharing), beside `_may` and not through it: it
+    names no asker, so its route is the admin's alone, and it opens nothing: names and how many photos (None: the library
+    cannot be read now), never a photo, an id of one or a cover. One nobody else can open is not in it."""
+    people = accounts.people(accounts.file_in(data_folder))
+    account, names = {person["login"]: person for person in people}, _names(people)
+
+    def read(cursor):
+        shared = {}
+        for collection_id, name, owner, key, login, role in store.every_member(cursor):
+            if login in account and in_library(account[login], key):
+                each = shared.setdefault(collection_id, {"id": collection_id, "name": name, "library": key,
+                                                         "made_by": owner, "members": []})
+                each["members"].append({"name": _name_of(names, login), "role": role})
+        return list(shared.values()), store.items(cursor, list(shared))
+    found, items = store.read(store.file_in(data_folder), read, nothing=([], {}))
+    counts = counted(data_folder, {each["id"]: each["library"] for each in found}, items)
+    return {"collections": [dict(each, count=counts[each["id"]]) for each in found],
+            "people": [{"id": person["id"], "login": person["login"], "name": person["display_name"]} for person in people]}
+
+
+def counted(data_folder, keys, items):
+    """{collection id: how many photos it holds} of the collections `keys` ({id: its library's file key}), each library
+    read once (`summaries` of `items`), nothing withheld: the admin's. None for each of a library that is gone or cannot be
+    read, which costs the others nothing."""
+    counts = dict.fromkeys(keys)
+    for key in sorted(set(keys.values())):
+        library = core_library.in_home(data_folder, key)
+        if library is None:
+            continue
+        try:
+            held = summaries(library, {each: items[each] for each in keys if keys[each] == key})
+        except Exception as e:
+            logger.warning("Could not count what is shared of %s: %s", key, e)
+            continue
+        counts.update((each, summary[0]) for each, summary in held.items())
+    return counts
+
+
 def members(library, owner, collection_id):
     """{members: [{person: account id or null (gone), name, role}], family: [{person, name}] the accounts it may be
     shared with, by name}: who the owner's collection is shared with, for its Share list, each named by account id and
@@ -478,7 +523,7 @@ def members(library, owner, collection_id):
     if rows is None:
         raise NotFound(NO_SUCH)
     people = _people(library)
-    family, names, ids = _family(library, owner, people), _names(library, people), {p["login"]: p["id"] for p in people}
+    family, names, ids = _family(library, owner, people), _names(people), {p["login"]: p["id"] for p in people}
     return {"members": [{"person": ids.get(login), "name": _name_of(names, login), "role": role} for login, role in rows],
             "family": sorted(({"person": person, "name": name} for person, name in family.values()),
                              key=lambda person: (person["name"].casefold(), person["person"]))}

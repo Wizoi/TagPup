@@ -266,16 +266,17 @@ def make(data_folder, gathering_id, closes_at):
 
 def listed(data_folder):
     """{links: [{gathering, library, folder, passcode, closes_at, opened_at, closed_at, live, late, guests, files,
-    uploading}]}: every gathering's drop link, the newest gathering first; `live` until it is closed (the owner's Close,
+    uploading, made_by}]}: every gathering's drop link, the newest gathering first; `live` until it is closed (the owner's Close,
     or the gathering's end), `late` for a live one past its closing instant (it takes files, each marked late);
-    `uploading`, its unfinished uploads. Never a token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
+    `uploading`, its unfinished uploads; `made_by`, the account id of who made the gathering. Never a token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
     sweep(data_folder)
     rows = gather.read(_gather_path(data_folder), gather_drop.links, [])
     now = _now()
     return {"links": [{"gathering": row[0], "library": row[1], "folder": row[2], "passcode": bool(row[3]),
                        "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": _open(row[6]),
                        "late": _open(row[6]) and _late(row[4], now),
-                       "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0]))}
+                       "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0])),
+                       "made_by": row[9]}
                       for row in rows]}
 
 

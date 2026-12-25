@@ -2051,3 +2051,9 @@ def events(path, person_id=None, newest=None, kind=None, door=None, days=None, b
     the last so many (EVENTS_KEPT at most: no older one is held). With `newest`, that many, the newest first."""
     since = None if days is None else _text(_now() - datetime.timedelta(days=min(days, EVENTS_KEPT.days)))
     return store.read(path, lambda cur: store.events(cur, person_id, newest, kind, door, since, before))
+
+
+def doors_since(path):
+    """When the oldest event kept that holds its door was, or None: one from before doors were kept holds none, and no
+    choice of a door finds it."""
+    return store.read(path, store.first_door)
