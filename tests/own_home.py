@@ -50,19 +50,39 @@ from tagpup import config as tagpup_config  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 
 
+def environment(root):
+    """The environment that makes `root` a test's home: a home of its own (tagpup.config.own_home_environment, which the
+    measurements' sandboxes use as well), and the mark that says it is a test's, without which tagpup.config.home
+    refuses a test run (#5842). What each maker of a test's home sets: OwnHome, for_this_process, and
+    tools/run_tests.py's file_env."""
+    return {**tagpup_config.own_home_environment(root), tagpup_config.TEST_HOME: "1"}
+
+
+def _make(prefix):
+    """A new folder for a test's home, with its data/, listed for the reaper."""
+    root = tempfile.mkdtemp(prefix=prefix)
+    _reap_after_exit(root)
+    os.makedirs(os.path.join(root, "data"))
+    return root
+
+
+def for_this_process():
+    """A home for this whole process, whatever TAGPUP_HOME it inherited, deleted once it has ended: a test run started
+    by plain unittest (tests/__init__.py). Set for good, not patched: no test's stopall takes it away."""
+    os.environ.update(environment(_make("tagpup_home_")))
+
+
 class OwnHome:
     """A temporary TagPup home, TAGPUP_HOME while it is open."""
 
     def __init__(self, prefix="tagpup_home_"):
-        self.root = tempfile.mkdtemp(prefix=prefix)
-        _reap_after_exit(self.root)
+        self.root = _make(prefix)
         self.data = os.path.join(self.root, "data")
-        os.makedirs(self.data)
-        # The folders of the user's own beside the home are the home's too (tagpup.config.own_home_environment, which
-        # the measurements' sandboxes use as well): the Downloads folder a delete from a share is copied through (#694),
-        # the Recycle Bin's size and settings, a large empty Bin's (#703: asking Windows took 11.8 s here), the records
-        # a server writes of where it answers (tagpup.launcher), and the turns on the graphics card (tagpup.ml.gpu).
-        self._environ = mock.patch.dict(os.environ, tagpup_config.own_home_environment(self.root))
+        # The folders of the user's own beside the home are the home's too (environment): the Downloads folder a delete
+        # from a share is copied through (#694), the Recycle Bin's size and settings, a large empty Bin's (#703: asking
+        # Windows took 11.8 s here), the records a server writes of where it answers (tagpup.launcher), and the turns on
+        # the graphics card (tagpup.ml.gpu).
+        self._environ = mock.patch.dict(os.environ, environment(self.root))
         self._environ.start()
         self._open = True
 

@@ -13,6 +13,9 @@ into the owner's %LOCALAPPDATA%\\TagPup\\servers and took the owner's turn on th
 lacks it, no sandbox server runs the recurring jobs (#324), and a server started as the sandboxes start theirs,
 under an owner's profile of the test's own, writes nothing in it.
 
+A test run started any way has a home of its own or is refused (#5842): one file run by plain unittest in the owner's
+checkout upgraded the live accounts file, and the running server refused it for 55 minutes.
+
 A test that starts servers ends every process it started, and every one they started, however it ends
 (own_home.end_processes, #727): a hand-over test once left four running for hours. The reaper that removes the
 homes after the run outlives the test process on purpose and says nothing of it (#743).
@@ -27,6 +30,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +43,7 @@ TESTS = os.path.join(WORKSPACE_DIR, "tests")
 for folder in (WORKSPACE_DIR, os.path.join(WORKSPACE_DIR, "scripts"), os.path.join(WORKSPACE_DIR, "tools"), TESTS):
     sys.path.insert(0, folder)
 
+import code_snapshot  # noqa: E402
 import own_home  # noqa: E402
 from waiting import wait_until  # noqa: E402
 import run_tests  # noqa: E402
@@ -47,6 +52,7 @@ from free_port import free_port  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup.core import processes  # noqa: E402
+from tagpup.store import accounts, db  # noqa: E402
 
 Q = '"'   # so that the spellings below are not themselves what they describe
 
@@ -76,6 +82,23 @@ import own_home
 own_home._reap_after_exit(tempfile.mkdtemp(prefix="tagpup_reaper_quiet_"))
 gc.collect()
 print("collected")
+"""
+
+#: A test file that builds the web app and makes no home: what upgraded the owner's accounts file (#5842).
+BUILDS_THE_APP = """
+import os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tagpup.runtime import Runtime
+from tagpup.web import app
+
+
+class BuildsTheApp(unittest.TestCase):
+    def test_it_is_built(self):
+        self.assertTrue(app.create_app(runtime=Runtime()))
+
+
+if __name__ == "__main__":
+    unittest.main()
 """
 
 
@@ -178,6 +201,80 @@ class NoTestNamesTheCheckoutsDataOrSettings(unittest.TestCase):
         self.assertTrue(os.path.isdir(home.data))
         test.doCleanups()
         self.assertFalse(os.path.exists(home.root))
+
+
+class SomebodyRunsOneTestFileInTheOwnersCheckout(unittest.TestCase):
+    """In a copy of the code whose own data/ holds an accounts file the running server's version made."""
+
+    def setUp(self):
+        home = own_home.for_test(self, prefix="checkout_")
+        self.checkout = os.path.join(home.root, "checkout")
+        code_snapshot.copy_code(self.checkout)
+        os.makedirs(os.path.join(self.checkout, "tests"))
+        for name in ("__init__.py", "own_home.py"):
+            shutil.copy2(os.path.join(TESTS, name), os.path.join(self.checkout, "tests", name))
+        with open(os.path.join(self.checkout, "tests", "test_fictional_app.py"), "w", encoding="utf-8") as handle:
+            handle.write(BUILDS_THE_APP)
+        self.data = os.path.join(self.checkout, "data")
+        path = accounts.file_in(self.data)
+        os.makedirs(os.path.dirname(path))
+        older = accounts.SCHEMA_VERSION - 1
+
+        def as_the_version_before(conn):
+            for statements in [accounts._TABLES] + [accounts._UPGRADES[step] for step in range(2, older + 1)]:
+                for statement in statements:
+                    conn.execute(statement)
+            conn.execute("PRAGMA user_version = %d" % older)
+        db.write_with_connection(path, as_the_version_before)
+        # The owner's shell: their doors named, no test's home given.
+        given = own_home.environment(home.root)
+        self.shell = {name: value for name, value in os.environ.items() if name not in given}
+        self.shell.pop("TAGPUP_TEST_EXIFTOOL", None)
+        self.shell.update(TAGPUP_REMOTE_HOSTS="photoserver.example-tailnet.ts.net",
+                          LOCALAPPDATA=os.path.join(home.root, "owner_profile"))
+
+    def held(self):
+        """{path: bytes} of every file in the checkout's data/."""
+        found = {}
+        for folder, _folders, names in os.walk(self.data):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    found[os.path.join(folder, name)] = handle.read()
+        return found
+
+    def test_however_it_is_started_it_has_a_home_or_is_refused_and_the_owners_data_is_untouched(self):
+        ways = {"by its module": (["-m", "unittest", "tests.test_fictional_app"], True),
+                "by the documented discover": (["-m", "unittest", "discover", "-s", "tests", "-t", "."], True),
+                "by a discover without -t": (["-m", "unittest", "discover", "-s", "tests"], False),
+                "as a program": ([os.path.join("tests", "test_fictional_app.py")], False)}
+        before = self.held()
+        self.assertIn(accounts.file_in(self.data), before)
+        for inherited in ({}, {"TAGPUP_HOME": self.checkout}):   # an installed launcher's shell names the checkout
+            for way, (words, has_a_home) in ways.items():
+                with self.subTest(way, **inherited):
+                    done = processes.run([sys.executable] + words, cwd=self.checkout, env={**self.shell, **inherited},
+                                         capture_output=True, text=True, timeout=120)
+                    self.assertEqual(before, self.held(), "it reached the owner's data")
+                    self.assertIn("Ran 1 test", done.stderr)
+                    self.assertEqual(has_a_home, done.returncode == 0, done.stderr)
+                    self.assertEqual(not has_a_home, tagpup_config.NO_TEST_HOME in done.stderr, done.stderr)
+
+    def test_the_runner_gives_each_file_its_own_home_and_nothing_of_the_shells(self):
+        given = os.path.join(self.checkout, "given")
+        with mock.patch.dict(os.environ, {**self.shell, "TAGPUP_HOME": self.checkout,
+                                          "TAGPUP_SERVERS": self.checkout, "TAGPUP_RESOURCES": self.checkout}, clear=True):
+            env = run_tests.file_env("test_fictional_app", given, {})
+        self.assertEqual(own_home.environment(given), {name: env.get(name) for name in own_home.environment(given)})
+        # ...and the home it gave is the one the file has: the tests package gives no second.
+        said = processes.run([sys.executable, "-m", "unittest", "tests.test_says_its_home"], cwd=self.said_home(), env=env,
+                             capture_output=True, text=True, timeout=120)
+        self.assertIn("home=%s;" % os.path.normcase(given), said.stdout, said.stderr)
+
+    def said_home(self):
+        """The checkout, with a test file that says the home it has."""
+        with open(os.path.join(self.checkout, "tests", "test_says_its_home.py"), "w", encoding="utf-8") as handle:
+            handle.write("import os\nfrom tagpup import config\nprint('home=%s;' % os.path.normcase(config.home()))\n")
+        return self.checkout
 
 
 class NoSandboxIsMadeByHand(unittest.TestCase):

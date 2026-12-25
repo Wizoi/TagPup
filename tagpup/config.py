@@ -9,7 +9,8 @@ format. What is left here is the machine's:
 - TAGPUP_HOME, the folder whose data/ holds the libraries, their backups, locks and
   logs. Unset, it is the folder the code is in, where data/ has always been. Tests set
   it to a folder of their own, so nothing they do reaches the app somebody is using.
-  Where the libraries are is not a setting: data/ in the home.
+  Where the libraries are is not a setting: data/ in the home. A test run nobody gave a home is
+  refused one (`home`, #5842).
 - Which ffmpeg the machine has (`locate_ffmpeg`): the one on PATH, else the one winget installed.
 - Which folder on this machine holds each root of the libraries (machine_roots.json in the
   home; docs/ARCHITECTURE.md, "Roots and machines"). Absent means nothing is mapped.
@@ -29,7 +30,7 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
-from tagpup.core import machine, paths, processes
+from tagpup.core import machine, main_program, paths, processes
 
 CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,8 +41,19 @@ DATA = "data"
 VERSION_FILE = "VERSION.txt"
 
 
+#: Set by whoever makes a test's home (tests/own_home.environment): the TAGPUP_HOME beside it is a test's. TAGPUP_HOME
+#: alone does not say so: a shell an installed launcher started has the owner's.
+TEST_HOME = "TAGPUP_TEST_HOME"
+
+NO_TEST_HOME = ("This test run has no home of its own, and would use the owner's libraries and accounts: run it with "
+                "`python tools/run_tests.py <file>` or `python -m unittest tests.<file>`, from the checkout's folder.")
+
+
 def home():
-    """The TagPup home: TAGPUP_HOME, else the code folder."""
+    """The TagPup home: TAGPUP_HOME, else the code folder. In a test run nobody gave a home (TEST_HOME), RuntimeError:
+    a test file run alone in the owner's checkout upgraded their live accounts file (#5842)."""
+    if not os.environ.get(TEST_HOME) and main_program.is_a_test_run():
+        raise RuntimeError(NO_TEST_HOME)
     return os.path.abspath(os.environ.get("TAGPUP_HOME") or CODE_ROOT)
 
 

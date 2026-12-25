@@ -1279,7 +1279,7 @@ _SIZES = {
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
-        "test_clip_sees_photos_upright test_cluster_candidates test_code_tool test_config "
+        "test_clip_sees_photos_upright test_cluster_candidates test_code_tool "
         "test_config_single_owner test_container_layout test_derived_writers "
         "test_every_change_kind_has_an_undo_check test_every_test_file_has_its_size "
         "test_exif_block_edits_what_it_owns test_face_values_have_one_owner "
@@ -1333,6 +1333,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_config "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

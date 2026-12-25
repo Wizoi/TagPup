@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(WORKSPACE_DIR, "tests"))
 
 import own_home  # noqa: E402
 from tagpup import config  # noqa: E402
+from tagpup.core import processes  # noqa: E402
 
 
 class WithAHome(unittest.TestCase):
@@ -37,8 +38,13 @@ class WhereThingsAre(WithAHome):
         self.assertEqual(os.path.normcase(config.home()), os.path.normcase(self.home.root))
 
     def test_without_tagpup_home_it_is_the_code_folder(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(os.path.normcase(config.home()), os.path.normcase(WORKSPACE_DIR))
+        """In a program that is no test, as the apps are; a test run is refused one there (#5842)."""
+        said = processes.run([sys.executable, "-c", "from tagpup import config; print(config.home())"], cwd=WORKSPACE_DIR,
+                             env={name: value for name, value in os.environ.items() if not name.startswith("TAGPUP_")},
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(os.path.normcase(WORKSPACE_DIR), os.path.normcase(said.stdout.strip()), said.stderr)
+        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "no home of its own"):
+            config.home()
 
     def test_the_libraries_are_in_data_in_the_home(self):
         self.assertEqual(config.data_dir(), os.path.join(self.home.root, "data"))

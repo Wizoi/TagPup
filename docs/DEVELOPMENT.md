@@ -20,7 +20,9 @@ interpreter by path:
 .venv/Scripts/python.exe -u tagpup_cli.py --db ridge-track.db index "D:\path\to\folder"
 ```
 
-The suite is `unittest`; **pytest is not installed**.
+The suite is `unittest`; **pytest is not installed**. A plain `-m unittest tests.<file>`, or the discover above, runs in
+a temporary home of its own whatever `TAGPUP_HOME` says (`tests/__init__.py`); a test file run directly, or a discover
+without `-t .`, is refused by `tagpup.config.home()` unless the test makes its own home (#5842).
 
 **ffmpeg is a prerequisite** of the server and of the CLI's `index`, `thumbs warm` and `sync --apply` (owner,
 2026-11-06): `winget install Gyan.FFmpeg`. Without it they start nothing and say so (`tagpup.config.ffmpeg_problem`);
