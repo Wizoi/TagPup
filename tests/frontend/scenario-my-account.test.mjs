@@ -157,6 +157,15 @@ const WARDEN = { ...WREN, login: "warden", display_name: "Ada Warden", admin: tr
   public_address: "https://pond.example.org" };
 const LINK = "https://pond.example.org/add-phone#Qm9ndXNUb2tlbk9mRm9ydHlUaHJlZUNoYXJhY3RlcnNYWQ";
 
+test("the Admin card opens the overview, and is shown to an admin who is not capped, no one else (I68)", async () => {
+  for (const [who, shown] of [[WREN, false], [{ ...WARDEN, capped: true }, false], [WARDEN, true]]) {
+    const { $ } = await open(server(who));
+    assert.equal($("account-admin").hidden, !shown, JSON.stringify(who));
+  }
+  const { $ } = await open(server(WARDEN));
+  assert.equal($("account-admin").querySelector("a").getAttribute("href"), "/workbench/#admin");
+});
+
 test("Add a phone for the public address is offered only to an admin, at the private address, with a public address", async () => {
   for (const [who, shown] of [[WREN, false], [{ ...WARDEN, capped: true }, false], [{ ...WARDEN, public_address: null }, false],
     [WARDEN, true]]) {

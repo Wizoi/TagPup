@@ -392,7 +392,7 @@ class TheOwnerConnectsAccounts(Connecting):
         # With no ceremony to name its page, the browser goes to Settings, whose section says it; not to "/".
         location = urllib.parse.urlsplit(self.local.get("/api/connected/google/callback", base_url=LOCAL, query_string={
             "state": asked["state"], "code": again}).headers["Location"])
-        self.assertEqual(("/workbench/", "settings", ["expired"]),
+        self.assertEqual(("/workbench/", "admin/settings/library", ["expired"]),
                          (location.path, location.fragment, urllib.parse.parse_qs(location.query)["connected"]))
         # One past its time goes back to the page that began it.
         _url, asked = self.start(self.local, service="google")
@@ -411,6 +411,16 @@ class TheOwnerConnectsAccounts(Connecting):
                                query_string={"state": asked["state"], "error": "access_denied"})
         self.assertIn("connected=cancelled", reply.headers["Location"])
         self.assertEqual(1, len(self.listed()))
+
+    def test_a_connection_begun_before_the_update_comes_back_to_the_old_address(self):
+        """I68: Settings was `#settings` when the owner pressed Add account; the page the service returns to is the one
+        that began it, whatever its address was then (the workbench's table sends it on to Admin's tab)."""
+        _url, asked = self.start(self.local, service="google", next="/library/workbench/#settings")
+        code = self.services.grant(asked, "google", "g-7007", "old.address@example.org")
+        reply = self.local.get("/api/connected/google/callback", base_url=LOCAL,
+                               query_string={"state": asked["state"], "code": code})
+        location = urllib.parse.urlsplit(reply.headers["Location"])
+        self.assertEqual(("/library/workbench/", "settings"), (location.path, location.fragment))
 
     def test_a_hostile_next_comes_back_as_a_path_of_this_site(self):
         for hostile in ("//elsewhere.example.org/", "https://elsewhere.example.org/", "/\\elsewhere.example.org"):

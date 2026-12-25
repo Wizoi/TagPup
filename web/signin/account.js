@@ -18,7 +18,7 @@ import { isPlainClick } from '../common/dom.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom, signOut } from '../common/me.js';
 import { qrSvg } from '../common/qr.js';
-import { STATUS_ADDRESS } from '../common/rail.js';
+import { adminAddress, pageAddress } from '../common/rail.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -97,8 +97,8 @@ async function show() {
     saved.email = reply.email || '';
     byId('account-who').textContent = `You sign in as ${reply.login}.`;
     byId('account-capped').hidden = !reply.capped;
-    byId('account-status').hidden = !(reply.admin && !reply.capped);
-    byId('account-status').querySelector('a').href = STATUS_ADDRESS;
+    byId('account-admin').hidden = !(reply.admin && !reply.capped);
+    byId('account-admin').querySelector('a').href = pageAddress('workbench', adminAddress());
     byId('account-phone').hidden = !(reply.admin && !reply.capped && reply.public_address);
     byId('account-login').value = reply.login;
     byId('account-name').value = saved.name;

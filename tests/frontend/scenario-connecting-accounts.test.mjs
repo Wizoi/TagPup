@@ -9,7 +9,7 @@
  * account names the one folder it scans; a callback with an error, and a sign-in back after the connection was removed in
  * another tab, each say the server's sentence once; a Remove of one removed already in another tab says so and draws no
  * stale row; a door no service returns to says the server's NO_ADDRESS up front and offers no sign-in; at this PC a
- * service whose client is not set says "Set the Microsoft client in Settings first" and offers no Add account; a read
+ * service whose client is not set says "Set the Microsoft client in Admin, Settings first" and offers no Add account; a read
  * that fails is said, never "no account"; the page given the focus back reads the list again, the name being typed kept;
  * a read asked while one is out is made after it; the dialog closed mid-change and opened again still waits the change
  * out; Escape puts it away, and put away before the callback's read answers, its sentence is said on the step; /api/me
@@ -304,8 +304,8 @@ describe("a sign-in that does not connect, and what the dialog cannot offer", ()
     const ctx = await gatheringPage(t, [GOOGLE], { clients: { google: { client_id: "g-id", secret_set: true } } });
     await ctx.openGear();
     const missing = ctx.dialog().querySelector('.connected-client[data-client="microsoft"]');
-    assert.equal(missing.textContent, "Set the Microsoft client in Settings first.");
-    assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#settings`);
+    assert.equal(missing.textContent, "Set the Microsoft client in Admin, Settings first.");
+    assert.equal(missing.querySelector("a").getAttribute("href"), `/${LIBRARY}/workbench/#admin/settings/library`);
     const add = (service) => [...ctx.dialog().querySelectorAll(`.connected-service[data-service="${service}"] button`)]
       .find((b) => b.textContent === "Add account");
     assert.ok(add("microsoft").disabled);
@@ -387,7 +387,7 @@ describe("rapid clicks, a read that fails, a read asked while one is out, and pu
     await ctx.settle(60);
     assert.equal(ctx.asked("/api/connected/clients").length, 1, "read once the server says this PC");
     assert.equal(ctx.dialog().querySelector('.connected-client[data-client="microsoft"]').textContent,
-                 "Set the Microsoft client in Settings first.");
+                 "Set the Microsoft client in Admin, Settings first.");
   });
 
   test("Back from the service's sign-in shows the page as it was left: Your accounts takes a press again", async (t) => {
@@ -503,8 +503,8 @@ describe("Settings keeps each service's client, and points at the gear", () => {
     assert.ok(ctx.box("microsoft").open);
     assert.match(ctx.box("microsoft").textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
     assert.match(ctx.box("microsoft").textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
-    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Users, Sign-in settings (Sign in with Google uses it too).");
-    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#users");
+    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Admin, Sign-in and doors (Sign in with Google uses it too).");
+    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#admin/people/signin");
     const [id, secret] = ctx.box("microsoft").querySelectorAll("input");
     ctx.type(id, "ms-client");
     ctx.type(secret, "ms-secret");

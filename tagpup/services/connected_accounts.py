@@ -85,8 +85,8 @@ CEREMONY_SECONDS = 600
 #: A token this close to its expiry is refreshed before it is given, in seconds.
 EARLY = 120
 #: Where a callback with no ceremony to name its page sends the browser (none begun, used already, or lost to a
-#: restart): the workbench page's Settings, whose Connected accounts says what happened (web/workbench/connected.js).
-SETTINGS_PAGE = "/workbench/#settings"
+#: restart): Admin's Settings, This library, whose Connected accounts says what happened (web/workbench/connected.js).
+SETTINGS_PAGE = "/workbench/#admin/settings/library"
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
 #: The services whose connection scans one folder of the account, chosen once (`choose_folder`).
