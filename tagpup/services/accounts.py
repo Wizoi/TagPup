@@ -296,6 +296,14 @@ def _person(cursor, row):
                   store.grants_of(cursor, row["id"]), may_share=bool(row["may_share"]))
 
 
+def signed_in_by_door(path):
+    """{door: how many sessions opened there are signed in now}; {} only when the file is not there yet (nobody has an
+    account), Unavailable when it cannot be read within OWNER_READ_WAIT."""
+    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+        return {}
+    return store.read(path, lambda cur: store.sessions_by_door(cur, _text(_now())), timeout=OWNER_READ_WAIT)
+
+
 def file_in(data_folder):
     """Where the home's accounts file is, given its data folder (tagpup.config.data_dir)."""
     return store.file_in(data_folder)

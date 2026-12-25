@@ -473,6 +473,11 @@ def end_session(conn, token_hash):
     return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
 
 
+def sessions_by_door(conn, now):
+    """{door: how many sessions opened there have not expired at `now`}, for the doors that have any."""
+    return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
+
+
 def sessions_elsewhere(conn, person_id, but, now):
     """How many of the person's sessions but `but` (a token hash) have not expired at `now`."""
     return conn.execute("SELECT COUNT(*) FROM sessions WHERE person_id = ? AND token_hash != ? AND expires_at > ?",
