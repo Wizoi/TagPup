@@ -490,7 +490,7 @@ class Door:
         try:
             if token:
                 who = accounts.session(place, token)
-            elif not os.path.isfile(place):   # unbounded: the home's accounts file, not a photo
+            elif not accounts.is_there(place):
                 raise Unavailable("the accounts file is not there")
             else:
                 who = None
