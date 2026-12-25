@@ -468,13 +468,14 @@ def _group_line(members):
     files, not the photos a chunk planned: a photo skipped is not counted), rows and files summed, `writes` how many
     changes, and `members` those not undone, {"id", "why_not"} newest first, which the dialog's Undo posts one at a time
     through the one per-change undo (a newer write of a file is undone before an older one: journal.refusal). Undoable
-    while one of them is; else why not, as its newest says."""
+    while one of them is; else why not, as its newest says. `created` is the oldest's shown; `latest` when the newest of
+    all of them was made, undone or not, which is where lines places the line (activity.changes, over the libraries)."""
     left = [entry for entry in members if entry["status"] != "undone"]
     shown = left or members
     newest = shown[0]
     token = newest["summary"][journal.GROUP]
     files = _summed(entry["files"] for entry in shown)
-    return {**newest, "created": shown[-1]["created"],
+    return {**newest, "created": shown[-1]["created"], "latest": members[0]["created"],
             "summary": {journal.GROUP: token, "photos": sum(files.values())},
             "rows": _summed(entry["rows"] for entry in shown), "files": files,
             "why_not": None if any(entry["why_not"] is None for entry in left) else newest["why_not"],

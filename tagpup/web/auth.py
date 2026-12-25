@@ -257,6 +257,7 @@ NEEDS = {
                    "/api/activity/logs/<name>/download"),
     **_each(ADMIN, "/api/activity/home /api/activity/libraries"),
     **_each(ADMIN, "/api/activity/attention /api/activity/overview"),
+    **_each(ADMIN, "/api/activity/changes /api/activity/looked"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
                    "/api/activity/models/unload", "POST"),
     **_each(ADMIN, "/api/roots"),

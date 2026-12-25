@@ -32,6 +32,10 @@ raw, downloaded) show background work. What it asks:
   pages; and a row a library. Asked as a tab is shown, never by the page's poll.
 - GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
   Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
+- GET /api/activity/changes?by=&what=&days=&limit=: every library's History as one list (activity.changes), each line
+  naming its library; an undo is that library's own route, /<library>/api/history/<id>/undo. GET
+  /api/activity/looked?who=&days=: what people looked at, over every library (usage.looked). Nothing is withheld from
+  the admin in either, as in each library's own.
 - GET /api/activity/logs and /api/activity/logs/<name>[/raw|/download]: the logs in
   data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
   (tagpup.logs.read).
@@ -61,7 +65,8 @@ from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import accounts, activity, batches, home_status, resource_health
 from tagpup.services import indexing
-from tagpup.services import job_runs
+from tagpup.services import job_runs, usage
+from tagpup.web import history_routes
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import responses, security
 from tagpup.web.libraries import NO_CACHE, page_blueprint
@@ -472,6 +477,24 @@ def timeline():
         entry["logs"] = _logs_for(entry["run"], children.get(entry["library"]))
     return jsonify({"limit": limit, "entries": entries[:limit], "more": len(entries) > limit,
                     "unreadable": unreadable})
+
+
+@routes.get("/api/activity/changes")
+def changes():
+    """History's filters and bounds (tagpup.web.history_routes), over every library."""
+    return jsonify(activity.changes(
+        _libraries(), by=request.args.get("by") or None, kind=request.args.get("what") or None,
+        days=_int_arg("days", 1, history_routes.MOST_DAYS) if request.args.get("days") else None,
+        limit=_int_arg("limit", history_routes.LIMIT, history_routes.MOST), accounts=accounts.file_in(tagpup_config.data_dir())))
+
+
+@routes.get("/api/activity/looked")
+def looked():
+    try:
+        return jsonify(usage.looked(_libraries(), accounts.people(accounts.file_in(tagpup_config.data_dir())),
+                                    who=request.args.get("who") or None, days=_int_arg("days", 30, usage.DETAIL_DAYS)))
+    except responses.ANSWERED as why:
+        return responses.of(why)
 
 
 # ---- The logs --------------------------------------------------------------------------------

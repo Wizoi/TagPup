@@ -25,7 +25,11 @@ in place of a library.
 Needs attention (attention) is that and what no run says, for the Admin overview and the count on its entry
 (docs/plans/admin-redesign.md, AR5): one item per cause, under a key that stays the same while the cause does, and what
 could not be read named beside them, so that the count is never taken for the whole when it is not.
+
+Changes (changes) is every library's History as one list, for the Admin's Activity (AR10): each library's lines are its
+own (tagpup.services.journal.lines); what is owned here is their merge, newest first, and which library did not answer.
 """
+import datetime
 import logging
 import os
 import time
@@ -36,6 +40,7 @@ from tagpup.core import runs
 from tagpup.files import shares
 from tagpup.services import indexing
 from tagpup.services import job_runs as runs_service
+from tagpup.services import journal as history
 from tagpup.services import resource_health, settings, sync
 from tagpup.store import db, job_runs, journal, photos, snapshots
 
@@ -518,6 +523,34 @@ def answering(libraries):
             logger.warning("Could not read %s: %s", library.name, e)
             unread.append({"name": library.name, "error": str(e)})
     return answers, unread
+
+
+def changes(libraries, by=None, kind=None, days=None, limit=20, accounts=None):
+    """The newest `limit` changes of `libraries` together, as each one's History lists them (tagpup.services.journal.lines:
+    made by the login `by`, of the kind `kind`, in the last `days` days, today the last; `accounts` the home's accounts
+    file): {"changes": [the line, with its "library" and "latest"], "more": are there older ones, "by", "kinds", "people":
+    lines' own, of every library that answered, "unread": [{"name", "error"}]}. A line is placed by its newest change,
+    `latest`: a write in chunks is made over minutes, and its `created` is the first of them. No cursor: a change's id is
+    one library's, so older lines are a larger `limit`. A library that does not answer, or whose History cannot be read,
+    is named in `unread` and takes none of the others' lines."""
+    since = None if days is None else (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat()
+    answers, unread = answering(libraries)
+    lines, asked, kinds, people = [], None, {}, {}
+    for library in answers:
+        try:
+            found = history.lines(library, limit + 1, accounts, by=by, kind=kind, since=since)
+        except Exception as e:
+            logger.warning("Could not read the changes of %s: %s", library.name, e)
+            unread.append({"name": library.name, "error": str(e)})
+            continue
+        lines += [{"library": library.name, "latest": line["created"], **line} for line in found["changes"]]
+        asked = found["by"]
+        kinds.update((each["kind"], each) for each in found["kinds"])
+        people.update((each["login"], each) for each in found["people"])
+    lines.sort(key=lambda line: line["latest"], reverse=True)
+    return {"changes": lines[:limit], "more": len(lines) > limit, "by": asked,
+            "kinds": [kinds[each] for each in sorted(kinds)],
+            "people": sorted(people.values(), key=lambda person: person["name"].casefold()), "unread": unread}
 
 
 def _roots(library):

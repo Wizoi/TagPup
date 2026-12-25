@@ -20,7 +20,8 @@ Retention: the first flush of a new UTC day folds the detail older than DETAIL_D
 photos the library no longer has (ids are AUTOINCREMENT, never reused), event-driven: no schedule. A library whose file
 is not in the data folder keeps its rows (it may be back; clearing them is the admin's).
 
-The admin's reads (cut 2, "See"; the routes are ADMIN, tagpup.web.auth.NEEDS): one library in a period (PERIODS), each
+The admin's reads (cut 2, "See"; the routes are ADMIN, tagpup.web.auth.NEEDS): every library at once, by the days
+someone looked (looked: the Admin's Activity, docs/plans/admin-redesign.md, AR10); else one library in a period (PERIODS), each
 answered from one read of the usage file and one of the library (its folders, read-only, at read time): a photo the
 library no longer has, or has in no folder, is skipped. Nothing is withheld: the admin sees everything. A period is
 grained by the day where the detail is kept and by the month before it, once the detail has folded: Last year (365 days,
@@ -44,6 +45,7 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
 from tagpup.services import accounts as accounts_service
+from tagpup.services import activity
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
@@ -170,11 +172,15 @@ def recorded(place, accounts):
     GONE when they no longer hold it, DISABLED when disabled}. Unavailable when the usage file cannot be read."""
     logins, setting = store.read(place, lambda cursor: (store.logins(cursor), store.setting(cursor, RECORDING)),
                                  nothing=([], None))
+    return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": _named(sorted(logins), accounts)}
+
+
+def _named(logins, accounts):
+    """[{login, name, status}] of `logins`, by the home's `accounts` (tagpup.services.accounts.people): status GONE, and no
+    name, when they no longer hold it, DISABLED when disabled."""
     known = {person["login"]: person for person in accounts}
-    people = [{"login": login, "name": known[login]["display_name"] if login in known else None,
-               "status": GONE if login not in known else DISABLED if known[login]["disabled"] else ""}
-              for login in sorted(logins)]
-    return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": people}
+    return [{"login": login, "name": known[login]["display_name"] if login in known else None,
+             "status": GONE if login not in known else DISABLED if known[login]["disabled"] else ""} for login in logins]
 
 
 def _traced(accounts_file, kind, detail, by, address):
@@ -409,7 +415,12 @@ def _since(period):
     if period not in PERIODS:
         raise Refused(BAD_PERIOD)
     days = PERIODS[period]
-    return "" if days is None else (_now() - datetime.timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    return "" if days is None else _first_day(days)
+
+
+def _first_day(days):
+    """The first of the last `days` UTC days, today the last."""
+    return (_now() - datetime.timedelta(days=days - 1)).strftime("%Y-%m-%d")
 
 
 def _recorded_from(since):
@@ -571,11 +582,7 @@ def people(library, period, accounts):
                                        "role": "admin" if person["admin"] else person["grants"][key],
                                        "status": DISABLED if person["disabled"] else ""}
     named = {row[0] for row in by_day} | {row[0] for row in by_photo} | set(months) | set(edits)
-    known = {person["login"]: person for person in accounts}
-    for login in named - set(listed):
-        person = known.get(login)
-        listed[login] = {"login": login, "name": person["display_name"] if person else None, "role": None,
-                         "status": GONE if person is None else DISABLED if person["disabled"] else ""}
+    listed.update((person["login"], dict(person, role=None)) for person in _named(named - set(listed), accounts))
     theirs, daily = {}, {}
     for row in by_photo:
         if row[1] in folder_of:
@@ -600,6 +607,49 @@ def people(library, period, accounts):
 
 def _descending(text):
     return [-ord(each) for each in text]
+
+
+def looked(libraries, accounts, who=None, days=30):
+    """What people looked at in `libraries` in the last `days` days (DETAIL_DAYS at most: a month's totals keep no days),
+    counted by days, not views: {days, detail_days, recording, people: each person who looked, {login, name, status}
+    (_named, by the home's `accounts`) with `days`, how many days they looked at anything, one day in two libraries being
+    one, and `last`, the newest; folders: the AREAS folders looked at on most days (by `who` alone, a login, when given;
+    `people` is everyone all the same: whom `who` may name), {library, id, path, name, photos (in it alone), days, people:
+    how many}, by its own photos and always with its library, since two may hold one folder; unread: [{name, error}]}. Only
+    photos a library still holds count, so one that cannot be read counts for nothing here and is named in `unread`; one
+    where nothing was looked at is not opened. Unavailable when the usage file cannot be read."""
+    since, rows, setting = _first_day(days), {}, None
+    if libraries:   # a new home has none
+        rows, setting = store.read(file_of(libraries[0]), lambda cursor: (
+            {library.file_key: store.days_looked(cursor, library.file_key, since) for library in libraries},
+            store.setting(cursor, RECORDING)), nothing=({}, None))
+    answers, unread = activity.answering([library for library in libraries if rows.get(library.file_key)])
+    theirs, found = {}, []
+    for library in answers:
+        try:
+            folders, folder_of = _of_library(library, _folders)
+        except Exception as e:
+            logger.warning("Could not read what was looked at in %s: %s", library.name, e)
+            unread.append({"name": library.name, "error": str(e)})
+            continue
+        on = {}
+        for photo_id, login, day in rows[library.file_key]:
+            folder = folder_of.get(photo_id)
+            if folder is not None:
+                theirs.setdefault(login, set()).add(day)
+                if who in (None, login):
+                    on.setdefault(folder, set()).add((day, login))
+        for folder, looks in on.items():
+            each = folders[folder]
+            found.append({"library": library.name, "id": each["id"], "path": each["path"], "name": each["name"],
+                          "photos": each["direct"], "days": len({day for day, _login in looks}),
+                          "people": len({login for _day, login in looks})})
+    found.sort(key=lambda folder: (-folder["days"], -folder["people"], folder["path"], folder["library"]))
+    people = [dict(person, days=len(theirs[person["login"]]), last=max(theirs[person["login"]]))
+              for person in _named(theirs, accounts)]
+    people.sort(key=lambda person: (-person["days"], _descending(person["last"]), person["login"]))
+    return {"days": days, "detail_days": DETAIL_DAYS, "recording": setting != OFF, "people": people,
+            "folders": found[:AREAS], "unread": unread}
 
 
 def person(library, period, login):

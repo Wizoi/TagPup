@@ -191,6 +191,13 @@ def opened_days(conn, library, who, since):
                         "AND who = ? AND opened > 0", (library, since, who)).fetchall()
 
 
+def days_looked(conn, library, since):
+    """(photo_id, who, day) of each photo of `library` someone was shown on a day from `since` on, of the detail kept: by
+    the day index, which holds all three."""
+    return conn.execute("SELECT photo_id, who, day FROM seen_days WHERE library = ? AND day >= ?",
+                        (library, since)).fetchall()
+
+
 def clear(conn, who=None):
     """Every row of `who` deleted, in every library, days and months; every row when `who` is None. Rows deleted."""
     where, params = ("", ()) if who is None else (" WHERE who = ?", (who,))
