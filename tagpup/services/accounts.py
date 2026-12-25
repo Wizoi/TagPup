@@ -832,6 +832,27 @@ def sign_out_everywhere(path, person_id, by=None, address=None):
     return _change(path, person_id, change, by, address)
 
 
+def sessions_of(path, person_id, token=None):
+    """The person's sessions that have not expired, the last seen first: dicts of id, created_at, last_seen_at,
+    expires_at, keep, door, user_agent, address, and yours (the session of `token`, who asks)."""
+    token_hash, now = _token_hash(token or ""), _text(_now())
+    rows = store.read(path, lambda cur: store.sessions_of(cur, person_id, token_hash, now))
+    return [{"id": row[0], "created_at": row[1], "last_seen_at": row[2], "expires_at": row[3], "keep": bool(row[4]),
+             "door": row[5], "user_agent": row[6], "address": row[7], "yours": bool(row[8])} for row in rows]
+
+
+def end_session(path, person_id, session_id, created_at, by=None, address=None):
+    """The one session of the person that sessions_of named (its id and created_at) ended, refused at its next request;
+    nothing else of theirs ends (a phone link stays). Changed: 0, and no event, when it is gone already (a second press,
+    another admin, a row number used again)."""
+    def change(conn, now):
+        ended = store.end_session_named(conn, person_id, session_id, created_at)
+        if ended:
+            _event(conn, now, person_id, "signed out", address, "the session opened %s, %s" % (created_at, _by(by)))
+        return ended
+    return _change(path, person_id, change, by, address)
+
+
 # --- one's own account: the signed-in person's, by their session (the My account page) ---
 
 def _yours(cur, token_hash, now):

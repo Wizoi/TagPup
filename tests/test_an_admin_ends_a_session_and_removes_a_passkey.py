@@ -1,0 +1,196 @@
+"""An admin looks at where a person is signed in and ends one of those sessions (Data, D17;
+docs/plans/admin-redesign.md, "An admin ends a session").
+
+What the admin lives through: a tablet left at a friend's house is signed out from the desk, and its next request is
+refused while the person's own phone stays signed in. Two admins look at the same list and both press Sign out on the
+same row: one ends it, the other is told nothing changed. An admin signs out the very browser they ask from. A row
+number used again by a later sign-in is not the session the list named.
+
+Whole flows through Flask's test client, on the two doors of tests/test_the_admin_adds_a_phone_for_the_public_address.py
+and this PC's own. Fictional names only.
+"""
+import datetime
+import io
+import json
+import logging
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_signing_in_with_a_passkey import Phone  # noqa: E402
+from test_the_admin_adds_a_phone_for_the_public_address import PASSWORD, POND, REMOTE, PhoneLink  # noqa: E402
+
+from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
+from tagpup.store import accounts as store  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
+from tagpup.web import auth, security  # noqa: E402
+
+SESSIONS, END = "/library/api/accounts/sessions", "/library/api/accounts/sessions/end"
+#: All a page is told of a session.
+KEYS = {"id", "created_at", "last_seen_at", "expires_at", "keep", "door", "user_agent", "address", "yours"}
+
+
+class TheAdminsDesk(PhoneLink):
+    def setUp(self):
+        super().setUp()
+        self.wren = accounts.add_person(self.accounts, "wren", "Wren Ashdown",
+                                        grants={"library.db": "viewer"}).details["person_id"]
+        token = accounts.invite(self.accounts, self.wren).details["token"]
+        self.assertTrue(accounts.accept_invite(self.accounts, token, PASSWORD, security.REMOTE_DOOR).ok)
+        accounts.sign_out_everywhere(self.accounts, self.wren)
+
+    def get(self, client, route, base=REMOTE):
+        reply = client.get(route, base_url=base)
+        return reply.status_code, reply.get_json()
+
+    def sessions(self, person_id, client=None):
+        status, said = self.get(client or self.desk, "%s?person=%d" % (SESSIONS, person_id))
+        self.assertEqual(200, status, said)
+        return said["sessions"]
+
+    def end(self, person_id, session, client=None):
+        return self.post(client or self.desk, END,
+                         {"person_id": person_id, "id": session["id"], "created_at": session["created_at"]})
+
+    def is_in(self, client):
+        return client.get("/api/me", base_url=REMOTE).status_code == 200
+
+    def events_of(self, kind, person_id=None):
+        return [e[4] for e in accounts.events(self.accounts, person_id) if e[2] == kind]
+
+    def this_pc(self):
+        return web.create_app(runtime=Runtime(), door=security.LOCAL_DOOR).test_client()
+
+
+class ASessionIsEnded(TheAdminsDesk):
+    def test_the_one_left_elsewhere_is_refused_at_its_next_request_and_the_others_stay(self):
+        tablet, phone = self.signed_in("wren"), self.signed_in("wren")
+        listed = self.sessions(self.wren)
+        self.assertEqual([KEYS, KEYS], [set(session) for session in listed])
+        self.assertEqual([("remote", False)] * 2, [(s["door"], s["yours"]) for s in listed])
+        tablets = min(listed, key=lambda session: session["id"])
+        status, said = self.end(self.wren, tablets)
+        self.assertEqual((200, True, 1), (status, said["success"], said["changed"]))
+        self.assertEqual((False, True), (self.is_in(tablet), self.is_in(phone)))
+        self.assertEqual([s["id"] for s in listed if s != tablets], [s["id"] for s in said["sessions"]])
+        [as_listed] = [p for p in self.get(self.desk, "/library/api/accounts")[1]["people"] if p["id"] == self.wren]
+        self.assertEqual(as_listed, said["person"], "the person as the list gives them")
+        self.assertEqual(["the session opened %s, by person %d" % (tablets["created_at"], self.admin)],
+                         self.events_of("signed out", self.wren))
+
+    def test_two_admins_press_the_same_row_and_only_one_ends_it(self):
+        _bram, other_desk = self.second_admin("bram")
+        self.signed_in("wren")
+        [seen_by_ada], [seen_by_bram] = self.sessions(self.wren), self.sessions(self.wren, other_desk)
+        self.assertEqual(seen_by_ada, seen_by_bram)
+        first, second = self.end(self.wren, seen_by_ada), self.end(self.wren, seen_by_bram, other_desk)
+        self.assertEqual([(200, 1, []), (200, 0, [])],
+                         [(status, said["changed"], said["sessions"]) for status, said in (first, second)])
+        self.assertEqual(1, len(self.events_of("signed out", self.wren)), "the second press writes no event")
+
+    def test_the_asker_ends_the_browser_they_ask_from(self):
+        other = self.signed_in("warden")
+        [mine] = [session for session in self.sessions(self.admin) if session["yours"]]
+        status, said = self.end(self.admin, mine)
+        self.assertEqual((200, 1), (status, said["changed"]))
+        self.assertEqual((False, True), (self.is_in(self.desk), self.is_in(other)))
+        self.assertEqual(401, self.end(self.admin, mine)[0], "signed out: asked to sign in")
+
+    def test_a_row_number_used_again_and_another_persons_row_match_nothing(self):
+        self.signed_in("wren")
+        [gone] = self.sessions(self.wren)
+        self.assertEqual(1, self.end(self.wren, gone)[1]["changed"])
+        later = accounts._now() + datetime.timedelta(seconds=5)
+        with mock.patch.object(accounts, "_now", lambda: later):
+            again = self.signed_in("wren")
+            [new] = self.sessions(self.wren)
+            self.assertEqual(gone["id"], new["id"], "SQLite gave the number again")
+            self.assertEqual(0, self.end(self.wren, gone)[1]["changed"])
+            self.assertEqual(0, self.end(self.admin, new)[1]["changed"], "the row is not this person's")
+            self.assertTrue(self.is_in(again))
+
+    def test_an_expired_session_is_not_listed_and_a_phones_is_the_public_doors(self):
+        _link, token = self.link()
+        self.assertEqual(200, self.take(token)[0])
+        self.assertEqual({"remote", "public"}, {session["door"] for session in self.sessions(self.admin)})
+        long_after = accounts._now() + datetime.timedelta(days=400)
+        with mock.patch.object(accounts, "_now", lambda: long_after):
+            self.assertEqual([], accounts.sessions_of(self.accounts, self.admin))
+
+    def test_no_token_nor_hash_of_one_is_in_a_reply_an_event_or_a_log(self):
+        log = io.StringIO()
+        handler, root = logging.StreamHandler(log), logging.getLogger()
+        was = root.level
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        self.addCleanup(lambda: (root.removeHandler(handler), root.setLevel(was)))
+        browser = self.signed_in("wren")
+        secrets = [row[0] for row in store.read(self.accounts, lambda cur: cur.execute(
+            "SELECT token_hash FROM sessions").fetchall())]
+        secrets += [client.get_cookie(auth.COOKIE, domain="photos.example.org").value for client in (self.desk, browser)]
+        self.assertEqual(4, len(secrets))
+        [session] = self.sessions(self.wren)
+        said = [self.desk.get("%s?person=%d" % (SESSIONS, person), base_url=REMOTE).get_data(as_text=True)
+                for person in (self.wren, self.admin)]
+        said.append(json.dumps(self.end(self.wren, session)))
+        said.append(self.desk.get("/library/api/accounts/events", base_url=REMOTE).get_data(as_text=True))
+        said += [repr(accounts.events(self.accounts)), log.getvalue()]
+        for secret in secrets:
+            self.assertFalse([text for text in said if secret in text], "a token, or its hash, was told")
+
+
+class WhoMayAsk(TheAdminsDesk):
+    #: The writes this file is about: each refused, whoever asks but an admin, with nothing written.
+    WRITES = {END: {"id": 1, "created_at": "2026-01-01T00:00:00Z"}}
+    READS = (SESSIONS + "?person=1",)
+
+    def test_the_admin_and_this_pc_alone_and_no_other_sites_page(self):
+        phone = Phone(origin=POND)
+        self.assertEqual(200, self.take(self.link()[1], phone)[0])
+        capped = self.passkey_sign_in(phone, self.public, POND)
+        wren = self.signed_in("wren")
+        before = self.rows()
+        for who, client, base, code in (("a viewer", wren, REMOTE, 403), ("the public door's admin", capped, POND, 403),
+                                        ("a stranger", self.private.test_client(), REMOTE, 401)):
+            for route in self.READS:
+                self.assertEqual(code, self.get(client, route, base)[0], (who, route))
+            for route, body in self.WRITES.items():
+                self.assertEqual(code, self.post(client, route, dict(body, person_id=self.wren), base)[0], (who, route))
+        for route, body in self.WRITES.items():
+            reply = self.desk.post(route, base_url=REMOTE, json=dict(body, person_id=self.wren))
+            self.assertEqual(403, reply.status_code, "another site's page cannot send X-TagPup: " + route)
+        self.assertEqual(before[0], self.rows()[0])
+        self.assertEqual(before[2], self.rows()[2])
+        self.assertEqual(before[5], self.rows()[5], "no event")
+        [session] = self.sessions(self.wren)
+        pc = self.this_pc()
+        listed = pc.get(SESSIONS.replace("/library", "") + "?person=%d" % self.wren, base_url="http://localhost")
+        self.assertEqual([session], listed.get_json()["sessions"])
+        ended = pc.post(END.replace("/library", ""), base_url="http://localhost", json={
+            "person_id": self.wren, "id": session["id"], "created_at": session["created_at"]})
+        self.assertEqual((200, 1), (ended.status_code, ended.get_json()["changed"]), ended.get_json())
+
+    def test_what_names_nothing_is_refused_with_a_sentence(self):
+        for query in ("", "?person=", "?person=wren", "?person=-1", "?person=%d" % 2 ** 63, "?person=" + "9" * 5000):
+            status, said = self.get(self.desk, SESSIONS + query)
+            self.assertEqual((400, False), (status, said["success"]), query[:40])
+        good = {"person_id": self.wren, "id": 1, "created_at": "2026-01-01T00:00:00Z"}
+        for wrong in ({"person_id": None}, {"id": True}, {"id": "1"}, {"id": 2 ** 63}, {"created_at": None},
+                      {"person_id": 999}):
+            status, said = self.post(self.desk, END, {**good, **wrong})
+            self.assertEqual((400, False), (status, said["success"]), wrong)
+
+    def test_an_accounts_file_that_cannot_be_read_is_503_never_no_sessions(self):
+        pc = self.this_pc()
+        with open(self.accounts, "wb") as handle:
+            handle.write(b"this is not a database, only words" * 100)
+        for route in self.READS:
+            reply = pc.get(route.replace("/library", ""), base_url="http://localhost")
+            self.assertEqual((503, False), (reply.status_code, reply.get_json()["success"]), route)
+
+
+if __name__ == "__main__":
+    unittest.main()

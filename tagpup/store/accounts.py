@@ -482,6 +482,22 @@ def end_session(conn, token_hash):
     return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
 
 
+def sessions_of(conn, person_id, token_hash, now):
+    """(rowid, created_at, last_seen_at, expires_at, keep, door, user_agent, address, whether it is the session
+    `token_hash`) of each of the person's sessions not expired at `now`, the last seen first. A session is named by its
+    rowid, its moment and its person: its key is its token's hash, which no caller is given."""
+    return conn.execute("SELECT rowid, created_at, last_seen_at, expires_at, keep, door, user_agent, address, "
+                        "token_hash = ? FROM sessions WHERE person_id = ? AND expires_at > ? "
+                        "ORDER BY last_seen_at DESC, rowid DESC", (token_hash, person_id, now)).fetchall()
+
+
+def end_session_named(conn, person_id, rowid, created_at):
+    """The person's session of that row, made at that moment, ended; a row number used again since matches nothing.
+    Rows changed."""
+    return conn.execute("DELETE FROM sessions WHERE rowid = ? AND person_id = ? AND created_at = ?",
+                        (rowid, person_id, created_at)).rowcount
+
+
 def sessions_by_door(conn, now):
     """{door: how many sessions opened there have not expired at `now`}, for the doors that have any."""
     return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
