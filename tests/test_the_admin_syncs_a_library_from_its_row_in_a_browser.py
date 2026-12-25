@@ -155,7 +155,7 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
         item.get_by_role("link", name="Review folders").click()
 
         self.on(page, "libraries", viewport)
-        review = page.locator('tr.library-detail[data-library="%s"] [data-part="Folders to review"]' % name)
+        review = page.locator('tr.library-detail[data-library="%s"] [data-part="review"]' % name)
         review.get_by_text("Slides and negatives").wait_for(timeout=SETTLED_MS)
         lines = review.locator("li")
         self.assertEqual(2, lines.count())
@@ -164,7 +164,7 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
         self.assertIn("Sync now looks again", review.inner_text())
         self.assertEqual("/activity/#libraries", page.evaluate("location.pathname + location.search + location.hash"))
         self.assertEqual(1, len(page.context.pages), "Review folders left Admin's tab")
-        self.assertEqual("Folders to review", page.evaluate("document.activeElement.dataset.part"))
+        self.assertEqual("review", page.evaluate("document.activeElement.dataset.part"))
         for line in lines.all():
             box = line.bounding_box()
             self.assertTrue(0 <= box["y"] and box["y"] + box["height"] <= viewport["height"], ("out of view", box))

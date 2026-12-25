@@ -330,10 +330,10 @@ describe("the other sections", () => {
     // A sync that could not look at a folder on a share asleep says so, and is not in step.
     assert.match(sync.textContent, /1 folder not looked at \(share not answering or not listable\)/);
     assert.match(sync.textContent, /not in step/);
-    assert.match(sync.querySelector('[data-part="Folders to review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
+    assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
     assert.match(document.getElementById("libraries-body").textContent, /Snapshots, all together: 3\.0 GB/);
-    assert.match(sync.querySelector('[data-part="Snapshots"]').textContent, /1 h/);
+    assert.match(sync.querySelector('[data-part="snapshots"]').textContent, /1 h/);
   });
 
   test("Recent runs the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
@@ -1103,7 +1103,7 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     const { document, window } = await open(t, server("quiet"), 5000, "libraries");
     await flush(window, 8);
     openRow(window, "harbour");
-    const sync = () => opened(document, "harbour").querySelector('[data-part="Sync"]');
+    const sync = () => opened(document, "harbour").querySelector('[data-part="sync"]');
     sync().querySelector("button.run-now").focus();
     click(window, sync().querySelector("button.run-now"));
     await flush(window, 2);
@@ -1119,7 +1119,7 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     openRow(window, "pier");
     assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
     openRow(window, "breakwater");
-    assert.match(opened(document, "breakwater").querySelector('[data-part="Needs you"]').textContent, /sync: The network share C: is not answering/);
+    assert.match(opened(document, "breakwater").querySelector('[data-part="needs"]').textContent, /sync: The network share C: is not answering/);
   });
 });
 
@@ -1129,18 +1129,19 @@ describe("A library's folders to review, in its row", () => {
   const folder = (path, ignore_refused = null) => ({ path, photos: 1204, ignore_refused });
   const found = (name, folders) => ({ ...SYNC.libraries[0], name, roots: [], review_folders: folders && folders.length,
                                       review: folders && { looked_for: "2026-09-26 08:59:00", folders } });
-  const reviewed = (document, library = "harbour") => opened(document, library).querySelector('[data-part="Folders to review"]');
+  const reviewed = (document, library = "harbour") => opened(document, library).querySelector('[data-part="review"]');
   const line = (document, path, library) => [...reviewed(document, library).querySelectorAll("li")].find((li) => li.dataset.folder === path);
   const presses = (li) => [...li.querySelectorAll("button")].map((button) => button.textContent);
   const button = (li, does) => li.querySelector(`button[data-does="${does}"]`);
 
   /** The Libraries tab, `waiting` ({library: its folders}) as each answer of the sync has it, a press answered by hand:
    *  `ctx.held` the answers waiting, by route. */
-  async function reviewing(t, waiting, { query = "", shown = ["harbour"] } = {}) {
+  async function reviewing(t, waiting, { query = "", shown = ["harbour"], first = [] } = {}) {
     const held = {};
     const ctx = { waiting, held };
     const by_hand = (url) => new Promise((resolve, reject) => { held[url] = { resolve, reject }; });
     const fake = server("quiet", { first: [
+      ...first,
       ["/api/sync/review/", by_hand],
       ["/api/activity/sync", () => ({ watching: true, libraries: Object.entries(ctx.waiting).map(([name, folders]) => found(name, folders)) })],
     ] });
@@ -1218,7 +1219,7 @@ describe("A library's folders to review, in its row", () => {
   test("the library's sync runs while the row is open: the list and the focus stay, then the new list, the focus on its folder", async (t) => {
     const ctx = await reviewing(t, { harbour: [folder(SCANS), folder(SLIDES)] });
     const { document } = ctx;
-    assert.match(opened(document, "harbour").querySelector('[data-part="Sync"]').textContent,
+    assert.match(opened(document, "harbour").querySelector('[data-part="sync"]').textContent,
                  /No root folders: .* offers a new folder inside one of them to review\./, "said none is offered, above two");
     button(line(document, SLIDES), "ignore").focus();
     await ctx.asks("sync", "now");
@@ -1250,6 +1251,27 @@ describe("A library's folders to review, in its row", () => {
     assert.equal(opened(document, "harbour"), null, "opened again after it was closed");
     assert.equal(document.activeElement, document.getElementById("tab-libraries"), "a poll took the focus");
   });
+
+  for (const scrolled of [false, true]) {
+    test(`Review folders' list is brought back into view as the jobs answer late${scrolled ? ", but not once the admin has scrolled" : ", and by no poll after"}`, async (t) => {
+      let jobs;
+      const late = new Promise((resolve) => { jobs = () => resolve(SERVED.quiet.jobs); });
+      const ctx = await reviewing(t, { harbour: [folder(SCANS)] },
+                                  { query: "&review=harbour", shown: [], first: [["/api/activity/jobs", () => late]] });
+      const { document, window } = ctx;
+      const brought = [];
+      window.Element.prototype.scrollIntoView = function () { brought.push(this); };
+      if (scrolled) window.dispatchEvent(new window.Event("wheel"));
+      jobs();
+      await flush(window, 6);
+      assert.ok(opened(document, "harbour").querySelector('[data-part="sync"] button.run-now'), "the row did not grow");
+      assert.deepEqual(brought.map((part) => part === reviewed(document)), scrolled ? [] : [true]);
+      ctx.waiting = { harbour: [folder(SCANS), folder(SLIDES)] };
+      await ctx.asks("sync", "jobs");
+      assert.equal(reviewed(document).querySelectorAll("li").length, 2);
+      assert.equal(brought.length, scrolled ? 0 : 1, "a poll scrolled the page");
+    });
+  }
 
   test("the address of a library since taken away opens nothing, and is forgotten", async (t) => {
     const ctx = await reviewing(t, { harbour: [folder(SCANS)] }, { query: "&review=old%20pier%20%26%20quay", shown: [] });

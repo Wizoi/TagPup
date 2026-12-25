@@ -252,7 +252,7 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .rows-table .open-library { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .rows-table .open-library::before { content: '\25B8'; display: inline-block; margin-right: 6px; color: var(--text-secondary); }
 .rows-table .open-library[aria-expanded="true"]::before { content: '\25BE'; }
-.library-part { margin: 6px 0 14px; }
+.library-part { margin: 6px 0 14px; scroll-margin: 120px 0 14px; }   /* clear of the header, which stays at the top */
 .library-part:focus-visible { outline-offset: 5px; }
 .library-part h3 { margin: 0; font-size: 14px; }
 .library-part p { margin: 4px 0; overflow-wrap: anywhere; }
