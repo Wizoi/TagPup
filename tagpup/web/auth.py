@@ -164,9 +164,10 @@ NEEDS = {
     # Picked for you (the editor's Change and Pick again): the album's photos best first, the admin's as every change.
     **_each(ADMIN, "/api/albums/suggest"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
-    # and their other devices signed out; always the session's own, never a person the body names.
-    **_each(VIEW, "/account /api/account"),
-    **_each(VIEW, "/api/account/details /api/account/password /api/account/sign-out-elsewhere", "POST"),
+    # and their other devices, listed and signed out; always the session's own, never a person the body names.
+    **_each(VIEW, "/account /api/account /api/account/sessions"),
+    **_each(VIEW, "/api/account/details /api/account/password /api/account/sign-out-elsewhere "
+                  "/api/account/sessions/end", "POST"),
     # The session confirmed in place, by password or a passkey's ceremony (accounts.confirm_by_password, _by_passkey).
     **_each(VIEW, "/api/account/confirm /api/account/confirm/passkey/options /api/account/confirm/passkey", "POST"),
     # The admin's one-time link to add a phone's passkey at the public door (docs/plans/add-a-phone-passkey.md): an
@@ -302,6 +303,7 @@ LOOKS = frozenset({"/api/library/folder-children"})
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
+                                                "/api/account/sessions", "/api/account/sessions/end",
                                                 "/api/account/phone-link", "/api/account/confirm",
                                                 "/api/account/confirm/passkey/options",
                                                 "/api/account/confirm/passkey",

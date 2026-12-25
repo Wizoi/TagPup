@@ -1,5 +1,5 @@
 """The signed-in person's own account, for the My account page (web/signin/account.js, at /account): their name and
-email, their password, and their other devices signed out. The remote door's only (tagpup.web.app registers it with
+email, their password, where they are signed in, and those devices signed out. The remote door's only (tagpup.web.app registers it with
 tagpup.web.auth.routes); this PC's own door has no person. The admin makes a one-time link here to add a phone's
 passkey at the public door (`make_phone_link`; docs/plans/add-a-phone-passkey.md). A session past its 10 minutes
 confirms it is them here, by password or passkey (`confirm_by_password`, `confirm_by_passkey`;
@@ -8,7 +8,7 @@ docs/plans/confirm-in-place.md), when making a way in answered 409 `confirm`.
 Every route works on the session the request's cookie is, never on a person id the body names, so nobody can change
 anyone's account but their own; Admin, People (tagpup/web/accounts_routes.py) is where anyone else's is
 changed. Each write goes through tagpup.services.accounts (`your_account`, `change_your_details`,
-`change_your_password`, `sign_out_elsewhere`): a new email or password asks for the current password, under the sign-in
+`change_your_password`, `end_your_session`, `sign_out_elsewhere`): a new email or password asks for the current password, under the sign-in
 limits. A file that cannot be read is 503 with auth.UNAVAILABLE.
 """
 import logging
@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request
 
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
-from tagpup.web import auth, responses, security
+from tagpup.web import accounts_routes, auth, responses, security
 
 logger = logging.getLogger(__name__)
 routes = Blueprint("account", __name__)
@@ -154,3 +154,27 @@ def password():
 def sign_out_elsewhere():
     """Every session of theirs but this browser's ended. Changed: how many."""
     return _answered(lambda: accounts.sign_out_elsewhere(auth.accounts_file(), _token(), address=_address()))
+
+
+@routes.get("/api/account/sessions")
+def sessions():
+    """{"success", "sessions"}: where they are signed in now, this browser first, then the last seen; no address."""
+    try:
+        found = accounts.your_sessions(auth.accounts_file(), _token())
+    except Unavailable as e:
+        return _unavailable(e)
+    if found is None:
+        return responses.error(401, auth.SIGN_IN_FIRST)
+    return jsonify({"success": True, "sessions": found})
+
+
+@routes.post("/api/account/sessions/end")
+def end_session():
+    """{"id", "created_at"}, as the list gave them: that one session of theirs ended. Changed: 0 when it is no session of
+    theirs, or no more. The reply has the list as it now is: {"sessions"}."""
+    body = _body()
+    session_id, created_at = body.get("id"), body.get("created_at")
+    if not responses.is_row_id(session_id) or not isinstance(created_at, str):
+        return responses.error(400, accounts_routes.NAME_A_SESSION)
+    return _answered(lambda: accounts.end_your_session(
+        auth.accounts_file(), _token(), session_id, created_at, address=_address()))
