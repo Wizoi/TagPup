@@ -632,6 +632,8 @@ class TheMachineThatDoesNotPlaceTheRoot(RootsDialogCase):
         self.assertEqual(409, tagpup.get("/%s/api/taxonomy/tree" % LIBRARY).status_code)
         self.assertEqual(200, self.client.get("/api/databases").status_code)
         self.assertEqual(200, self.get("/api/history").status_code)
+        self.assertNotIn("X-TagPup-Roots-Problem", self.get("/api/usage/summary").headers,
+                         "the admin reads a library the PC does not place without a banner on the page it is on")
         listed = self.get("/api/roots").get_json()["roots"][0]
         self.assertEqual((False, None), (listed["mapped"], listed["active"]))
         with mock.patch("tagpup.web.tagpup_routes.desktop.ask_for_folder", return_value=self.copy):

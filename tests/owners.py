@@ -927,7 +927,7 @@ _SCENARIO_FILES = {
            "test_the_admin_at_the_private_door_opens_status_in_a_browser",
     "I26": "test_managing_who_signs_in test_the_admin_makes_an_admin_in_a_browser scenario-managing-who-signs-in",
     "I30": "test_recording_what_family_look_at usage-recording",
-    "I31": "test_the_admin_sees_what_family_look_at scenario-the-usage-view",
+    "I31": "test_the_admin_sees_what_family_look_at scenario-the-admin-sees-what-family-looked-at",
     "I27": "test_signing_in_with_a_passkey",
     "I28": "test_managing_your_own_account scenario-my-account",
     "I29": "test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser",
@@ -949,7 +949,7 @@ _SCENARIO_FILES = {
     "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
             "scenario-opening-the-workbench-page"),
     "I66": "test_the_admin_sees_every_librarys_changes_and_looking",
-    "I67": ("test_the_admin_undoes_a_change_of_another_library_in_a_browser scenario-the-usage-view "
+    "I67": ("test_the_admin_undoes_a_change_of_another_library_in_a_browser scenario-the-admin-sees-what-family-looked-at "
             "scenario-undoing-a-change-on-the-history-page"),
     "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),

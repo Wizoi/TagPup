@@ -26,13 +26,13 @@
 .admin-severity { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .admin-urgent .admin-severity { color: var(--danger); }
 .admin-warning .admin-severity { color: var(--warn); }
-.admin-why, .admin-none, .admin-unread, .admin-question, .admin-said { color: var(--text-secondary); }
-.admin-unread { margin-top: 8px; overflow-wrap: anywhere; }
+.admin-why, .admin-none, .admin-question, .admin-said { color: var(--text-secondary); }
+.admin-page .activity-unread { margin-top: 8px; overflow-wrap: anywhere; color: var(--text-secondary); }
 .admin-item-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; max-width: 45%; }
 .admin-page .admin-item-actions a { color: var(--text-secondary); text-decoration: none; }
 
 .admin-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.admin-cards > .admin-unread { grid-column: 1 / -1; margin: 0; }
+.admin-page .admin-cards > .activity-unread { grid-column: 1 / -1; margin: 0; }
 .admin-card { border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); padding: 12px 14px; }
 .admin-card h3 { display: flex; gap: 8px; align-items: center; margin: 0; }
 .admin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 10px; }

@@ -20,6 +20,7 @@ import { icon } from './common/icons.js';
 import { pageTrail, tabRow } from './common/page-tabs.js';
 import { answerOf, askAgain, poller, pollers, SHOWN } from './common/poll.js';
 import { STATUS_ADDRESS, STATUS_TABS, adminAddress, adminPlace, showHash } from './common/rail.js';
+import { unreadLines } from './activity-parts.js';
 import { activityPage } from './admin-activity.js';
 import { peoplePage } from './admin-people.js';
 import { settingsPage } from './admin-settings.js';
@@ -132,15 +133,14 @@ function itemRow(item) {
     ]);
 }
 
-const unreadLine = (source, error) => buildElement('p', { className: 'admin-unread', text: `${source} could not be read: ${error}` });
 
 function attentionBlocks(attention) {
-    if (attention.error) return [unreadLine('What needs attention', attention.error)];
+    if (attention.error) return unreadLines([{ name: 'What needs attention', error: attention.error }]);
     const { items, stale } = attention;
     return [
         items.length ? buildElement('ul', { className: 'admin-items' }, items.map(itemRow))
             : buildElement('p', { className: 'admin-none', text: stale.length ? 'Nothing needs you in what could be read.' : 'Nothing needs you.' }),
-        ...stale.map(({ source, error }) => unreadLine(source, error)),
+        ...unreadLines(stale.map(({ source, error }) => ({ name: source, error }))),
     ];
 }
 
@@ -168,7 +168,7 @@ function drawOverview(focus = '') {
     const held = focus || (parts.attention.contains(document.activeElement) && document.activeElement.dataset.press);
     replaceContent(parts.attention, ...attentionBlocks(said.attention));
     replaceContent(parts.cards, ...[statusCard, ...PAGES].map(page => card(page, said[page.part || page.id])),
-        ...said.unread.map(({ name, error }) => unreadLine(name, error)));
+        ...unreadLines(said.unread));
     const again = held && [...parts.attention.querySelectorAll('[data-press]')].find(each => each.dataset.press === held);
     if (again) again.focus();
 }

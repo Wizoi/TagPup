@@ -5,7 +5,7 @@ waits on it and a page never handles its failure. At the local door nothing is r
 at the remote door any signed-in role reports (tagpup.web.auth.NEEDS), the photos it is not shown dropped
 (tagpup.web.state.withheld). 400 only for a body that is not a report.
 
-The admin's Usage view (web/workbench/usage.js) reads the library's: GET /api/usage/summary, /popular, /people and
+Admin's Looked at (web/workbench/looked.js) and Recording (web/workbench/recording.js) read the library's: GET /api/usage/summary, /popular, /people and
 /person, each for a `period` (7, 30, 365 or all); reads whether recording is on and whose viewing is recorded (GET
 /api/usage/recording), turns recording on or off (POST /api/usage/recording) and clears what was recorded of one person
 or everyone (POST /api/usage/clear). All ADMIN at the remote door; nothing is withheld.
