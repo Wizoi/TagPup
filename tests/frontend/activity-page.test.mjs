@@ -782,7 +782,8 @@ describe("a section a module changed is asked again by its own poll, at once, ne
 
   test("no module asks a polled section itself: its load is called by its poller alone (main.js hands it over uncalled)", () => {
     const folder = new URL("../../web/activity/", import.meta.url);
-    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadRuns", "loadSnapshots", "loadResources", "loadLogs"];
+    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadRuns", "loadSnapshots", "loadResources", "loadLogs",
+                   "loadHome", "loadLibraries"];
     const called = [];
     for (const file of fs.readdirSync(folder).filter((name) => name.endsWith(".js"))) {
       const text = fs.readFileSync(new URL(file, folder), "utf8");
