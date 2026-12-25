@@ -19,11 +19,11 @@ const SETTINGS = { library: "hollow-farm", stamped: true, groups: [
   { name: "audit", title: "Write audit", locked: false, settings: [field("audit.cap_gb", "Audit size", "How much of the disk it may use.")] }] };
 const code = (value) => ({ value, set_in: "code" });
 const by = (value, name) => ({ value, set_in: "installer", by: name });
-const FIXED = { libraries_folder: by("D:/Example/data", "TAGPUP_HOME"), local_names: by([], "TAGPUP_ALLOWED_HOSTS"),
+const FIXED = { libraries_folder: by("D:/Pictures/data", "TAGPUP_HOME"), local_names: by([], "TAGPUP_ALLOWED_HOSTS"),
   private_names: by(["desk.example"], "TAGPUP_REMOTE_HOSTS"), public_name: by(null, "TAGPUP_PUBLIC_HOST"),
   snapshots_kept: code({ daily: 3, weekly: 1, monthly: 1, "before-restore": 2 }), sign_in_events_days: code(365),
   looked_at_days: code(90), resource_records_days: code(7), job_runs_kept: code(50), run_logs_kept: code(5),
-  ceilings: { value: { limits: 9, changed: 1, ignored: [] }, set_in: "ceilings file", by: "D:/Example/ceilings.json" } };
+  ceilings: { value: { limits: 9, changed: 1, ignored: [] }, set_in: "ceilings file", by: "D:/Pictures/ceilings.json" } };
 
 async function settle(window) {
   await new Promise((done) => setTimeout(done, 0));
@@ -77,8 +77,8 @@ describe("finding a setting", () => {
     assert.ok(ctx.document.querySelector('[data-group="browser"]').classList.contains("hidden"), "a group with no row left");
     await ctx.find("");
     assert.equal(ctx.shown().length, 14);
-    assert.match(ctx.row("libraries_folder").textContent, /D:\/Example\/data.*Set by the installer \(TAGPUP_HOME\)/);
-    assert.match(ctx.row("ceilings").textContent, /9 limits, 1 changed in the file\..*D:\/Example\/ceilings.json/);
+    assert.match(ctx.row("libraries_folder").textContent, /D:\/Pictures\/data.*Set by the installer \(TAGPUP_HOME\)/);
+    assert.match(ctx.row("ceilings").textContent, /9 limits, 1 changed in the file\..*D:\/Pictures\/ceilings.json/);
   });
 
   test("a change typed in a row the search leaves out is kept, and still in the save bar", async (t) => {
