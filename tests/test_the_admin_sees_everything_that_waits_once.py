@@ -241,11 +241,12 @@ class TheFoldersToReview(WhatWaits):
                 handle.write(b"jpeg")
 
     def titles(self):
-        """The folders waiting as the badge says them, the libraries' row, Status's sync, the Faces page's notice
-        (/api/sync) and its list saying the same number."""
-        titles = [item["title"] for item in self.attention()["items"] if item["key"] == "review:meadow"]
-        counts = {"/meadow/api/sync": self.asked(self.here(), "/meadow/api/sync")["review_folders"],
-                  "/meadow/api/sync/review": self.asked(self.here(), "/meadow/api/sync/review")["count"]}
+        """The folders waiting as the badge says them, leading to the library's row; the row and Status's sync say the same
+        number."""
+        items = [item for item in self.attention()["items"] if item["key"] == "review:meadow"]
+        for item in items:
+            self.assertEqual([{"label": "Review folders", "address": "/activity/?review=meadow#libraries"}], item["actions"])
+        titles, counts = [item["title"] for item in items], {}
         for path in ("/api/activity/libraries", "/api/activity/sync"):
             (row,) = [row for row in self.asked(self.here(), path)["libraries"] if row["name"] == "meadow"]
             counts[path] = row["review_folders"]

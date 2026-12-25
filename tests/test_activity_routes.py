@@ -538,8 +538,7 @@ class SyncSnapshotsAndTheTimeline(Base):
         self.assertEqual([{"path": root, "there": True, "answering": True, "watched": True},
                           {"path": gone, "there": False, "answering": True, "watched": False}], harbour["roots"])
         self.assertEqual("2026-09-26 09:59:00", harbour["watcher"]["last_event"])
-        # The Faces page of the library, opened on its folders to review: an address on this server, whatever its port.
-        self.assertEqual("/harbour/faces/?review=1", harbour["review_url"])
+        self.assertNotIn("review_url", harbour)
         regatta = [each for each in found["libraries"] if each["name"] == "regatta"][0]
         self.assertIsNone(regatta["last_whole"])
         self.assertEqual((None, None), (regatta["review_folders"], regatta["review"]))

@@ -33,7 +33,8 @@ function jobKey(job, library) {
  * Run now, once confirmed: the server answers once the run has started or been refused.
  * Once per click: while its POST is on its way, another for the same job and library sends
  * nothing, and the first answer is what is shown. The jobs and Now are read again by their
- * polls (askAgain): at once, or once the read in flight is answered, never a second beside it.
+ * polls (askAgain): at once, or once the read in flight is answered, never a second beside it; then the syncs, one that
+ * ended before Now was asked having been seen running by nobody.
  */
 export function runNow(job, library, where = 'jobs') {
     const key = jobKey(job, library);
@@ -55,7 +56,8 @@ export function runNow(job, library, where = 'jobs') {
         done();
         state.ranNow = { job, library, where, text, ok: !!(answer && answer.success) };
         renderJobs();
-        return Promise.all([askAgain('jobs', 'now'), askAgainIfAsked('attention')]).then(() => answer);
+        return Promise.all([askAgain('jobs', 'now').then(() => askAgain('sync')), askAgainIfAsked('attention')])
+            .then(() => answer);
     }).catch(err => {
         done();
         state.ranNow = { job, library, where, text: `Could not start it: ${err.message || err}`, ok: false };

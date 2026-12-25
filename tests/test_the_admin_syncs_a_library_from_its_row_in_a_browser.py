@@ -1,44 +1,49 @@
 """The admin reads Now and works on the libraries in a real browser (V81; docs/plans/admin-redesign.md, AR3): Now says the
 doors and the version; on Libraries a row opened is synced, asked first; while its sync walks another library's row is
 opened and the first's Sync now pressed again, which sends nothing; the sync over, the row says what it found with no
-reload, lists the folder to review, and the Faces page opens on it in a tab of its own, its notice saying the one folder;
-the folder ignored there and the page opened again, the notice is gone (the count is of what waits now, not the sync's
-record).
+reload. Then the folders to review, all in Admin (docs/plans/review-folders.md): Needs attention says two wait, its Review
+folders leads to that library's row, open, both folders in view with no walk made; one is included (a double click, sent
+once, the next folder untouched) and the other ignored, the count going with each; a reload opens nothing again; and a
+folder made since is listed after a Sync now.
 At 1440x900 a table; at 390x844 a row is a block, each cell under its column's name; nothing scrolls sideways.
 
-The recurring runner and the sync are the real ones, the walk held on an event while the admin presses; every request is
-answered as test_going_through_status_s_tabs_in_a_browser answers them. Fictional names only.
+The recurring runner and the sync are the real ones, the walk held on an event while the admin presses; the index an
+Include queues reads no photo; every request is answered as test_going_through_status_s_tabs_in_a_browser answers them.
+Fictional names only.
 """
 import os
 import sys
 import threading
 import unittest
 from unittest import mock
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 from test_a_folders_refresh_syncs_it import THEN, WAIT, HeldRuntime  # noqa: E402
-from test_going_through_status_s_tabs_in_a_browser import SETTLED_MS, STATUS, WIDTHS, StatusInABrowser  # noqa: E402
+from test_going_through_status_s_tabs_in_a_browser import LOCAL, SETTLED_MS, STATUS, WIDTHS, StatusInABrowser  # noqa: E402
 
 from tagpup import launcher  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
-from tagpup.store import db, job_runs  # noqa: E402
+from tagpup.store import added_folders, db, job_runs  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 VERSION = "20261220-120000-aaaaaaaa"
+NAMES = ("harbour", "lighthouse")
 
 
 class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
 
     def library(self, name):
-        """A library of one indexed folder under its root, and a folder of two photos put beside it since the root was
-        set (a folder there before is ignored as the root is set)."""
+        """A library of one indexed folder under its root, and two folders put beside it since the root was set
+        (a folder there before is ignored as the root is set)."""
         root = os.path.join(self.home.root, "Pictures", name)
         db_path = self.home.library(name + ".db")
         library_actions.create(db_path)
@@ -52,6 +57,7 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
             conn.close()
         settings.change(library, {settings.ROOTS: root})
         self.photos(root, "Scans of the pier", 2)
+        self.photos(root, "Slides and negatives", 3)
         return library
 
     def photos(self, root, folder, count):
@@ -73,7 +79,10 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
             handle.write(VERSION)
         launcher.write_json(os.path.join(self.installed, launcher.LAST_HAND_OVER), {
             "at": "2026-12-20 12:01:02", "seconds": 14.2, "old": "20261218-080000-cccccccc", "new": VERSION})
-        self.libraries = {name: self.library(name) for name in ("harbour", "lighthouse")}
+        self.libraries = {name: self.library(name) for name in NAMES}
+        index = mock.patch.object(runtimes, "index_folder", lambda *_, **__: lambda folder, report: Result())
+        index.start()
+        self.addCleanup(index.stop)
         runtime = runtimes.Runtime()
         self.held = HeldRuntime(runtime, hold=True)
         self.addCleanup(self.ended)
@@ -93,8 +102,8 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
     def syncs(self, name):
         return len(job_runs.runs(self.libraries[name].path, recurring.SYNC))
 
-    def test_now_read_a_row_synced_another_opened_and_its_folder_opened_to_review(self):
-        for (width, viewport), name, other in zip(WIDTHS, ("harbour", "lighthouse"), ("lighthouse", "harbour")):
+    def test_now_read_a_row_synced_another_opened_and_its_folders_reviewed(self):
+        for (width, viewport), name, other in zip(WIDTHS, NAMES, NAMES[::-1]):
             with self.subTest(width=width):
                 self.held.entered.clear()
                 self.held.release.clear()
@@ -108,11 +117,11 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
 
                 page.locator("#tab-libraries").click()
                 self.on(page, "libraries", viewport)
-                row = page.locator("tr.library-row[data-library=%s]" % name)
+                row = page.locator('tr.library-row[data-library="%s"]' % name)
                 self.assertEqual("block" if width == "phone" else "table-row", row.evaluate("e => getComputedStyle(e).display"))
                 self.look(page, "ar3-rows-" + width)
                 row.get_by_role("button", name=name).click()
-                detail = page.locator("tr.library-detail[data-library=%s]" % name)
+                detail = page.locator('tr.library-detail[data-library="%s"]' % name)
                 sync_now = detail.locator("button.run-now")
                 sync_now.click()
                 self.assertEqual(0, self.syncs(name), "synced before it was confirmed")
@@ -121,39 +130,87 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
                 self.assertTrue(self.held.entered.wait(WAIT), "the sync never began")
                 page.get_by_role("button", name=other).click()
                 row.get_by_text("sync", exact=False).first.wait_for(timeout=SETTLED_MS)
-                page.wait_for_function("name => document.querySelector(`tr.library-detail[data-library=${name}] button.run-now`)"
+                page.wait_for_function("name => document.querySelector(`tr.library-detail[data-library='${name}'] button.run-now`)"
                                        ".disabled", arg=name, timeout=SETTLED_MS)
                 sync_now.dispatch_event("click")
                 self.assertEqual(0, detail.locator(".confirm").count(), "asked again while it runs")
-                self.assertTrue(page.locator("tr.library-detail[data-library=%s]" % other).is_visible())
+                self.assertTrue(page.locator('tr.library-detail[data-library="%s"]' % other).is_visible())
                 self.assertEqual(1, self.syncs(name))
                 self.on(page, "libraries", viewport)
                 self.look(page, "ar3-syncing-" + width)
 
                 self.held.release.set()
-                row.get_by_text("1 folder to review").wait_for(timeout=SETTLED_MS)
+                row.get_by_text("2 folders to review").wait_for(timeout=SETTLED_MS)
                 self.assertTrue(detail.is_visible(), "the row opened was closed as the sync ended")
-                detail.get_by_role("button", name="List them").click()
-                detail.locator(".review-list").get_by_text("Scans of the pier").wait_for(timeout=SETTLED_MS)
-                self.assertIn("2 photos", detail.locator(".review-list").inner_text())
-                self.on(page, "libraries", viewport)
-                self.look(page, "ar3-reviewed-" + width)
-                with page.context.expect_page() as opening:
-                    detail.get_by_role("link", name="Review on the Faces page").click()
-                faces = opening.value
-                faces.locator("#review-modal").get_by_text("Scans of the pier").wait_for(timeout=SETTLED_MS)
-                self.assertIn("/%s/faces/?review=1" % name, faces.url)
-                faces.wait_for_load_state("networkidle")
-                self.assertEqual("1 folder to review", faces.locator("#review-notice").inner_text())
-                faces.locator("#review-modal .review-folder").get_by_role("button", name="Ignore").click()
-                faces.locator("#review-modal").get_by_text("No folders to review").wait_for(timeout=SETTLED_MS)
-                faces.goto(faces.url.split("?")[0])      # plain: ?review=1 would open the dialog, whose walk sets the notice
-                faces.wait_for_load_state("networkidle")
-                self.assertTrue(faces.locator("#review-notice").evaluate("e => e.classList.contains('hidden')"),
-                                "the notice says the sync's count after the folder was ignored")
-                self.look(faces, "ar5-faces-notice-gone-" + width)
+                self.reviewed_from_needs_attention(page, name, width, viewport)
                 page.context.close()
         self.assertEqual([], self.errors)
+
+    def reviewed_from_needs_attention(self, page, name, width, viewport):
+        sent = []
+        page.on("request", lambda request: sent.append((request.method, urlsplit(request.url).path)))
+        page.goto(LOCAL + "/%s/workbench/#admin" % name)
+        item = page.locator('.admin-item[data-key="review:%s"]' % name)
+        item.get_by_text("%s has 2 folders waiting for review" % name).wait_for(timeout=SETTLED_MS)
+        item.get_by_role("link", name="Review folders").click()
+
+        self.on(page, "libraries", viewport)
+        review = page.locator('tr.library-detail[data-library="%s"] [data-part="Folders to review"]' % name)
+        review.get_by_text("Slides and negatives").wait_for(timeout=SETTLED_MS)
+        lines = review.locator("li")
+        self.assertEqual(2, lines.count())
+        self.assertIn("2 photos", lines.nth(0).inner_text())
+        self.assertIn("3 photos", lines.nth(1).inner_text())
+        self.assertIn("Sync now looks again", review.inner_text())
+        self.assertEqual("/activity/#libraries", page.evaluate("location.pathname + location.search + location.hash"))
+        self.assertEqual(1, len(page.context.pages), "Review folders left Admin's tab")
+        self.assertEqual("Folders to review", page.evaluate("document.activeElement.dataset.part"))
+        for line in lines.all():
+            box = line.bounding_box()
+            self.assertTrue(0 <= box["y"] and box["y"] + box["height"] <= viewport["height"], ("out of view", box))
+            self.assertLessEqual(box["x"] + box["width"], viewport["width"])
+        self.looked_at_in_both_themes(page, "review-" + width)
+
+        row = page.locator('tr.library-row[data-library="%s"]' % name)
+        lines.nth(0).get_by_role("button", name="Include").dblclick()
+        row.get_by_text("1 folder to review").wait_for(timeout=SETTLED_MS)
+        self.assertEqual(1, lines.count())
+        self.assertIn("Slides and negatives", lines.inner_text())
+        lines.get_by_role("button", name="Ignore").click()
+        review.get_by_text("None: every folder found").wait_for(timeout=SETTLED_MS)
+        self.assertNotIn("to review", row.inner_text())
+        at = "/%s/api/sync/review" % name
+        self.assertEqual([("POST", at + "/include"), ("POST", at + "/ignore")], [each for each in sent if "/sync/review" in each[1]])
+        self.assertEqual((1, 1), self.settled(name))
+        self.look(page, "review-none-" + width)
+
+        page.reload()
+        row.wait_for(timeout=SETTLED_MS)
+        page.wait_for_load_state("networkidle")
+        self.assertEqual((0, "BODY"), (review.count(), page.evaluate("document.activeElement.tagName")), "asked for once")
+
+        self.photos(os.path.join(self.home.root, "Pictures", name), "Box from the attic", 1)
+        row.get_by_role("button", name=name).click()
+        detail = page.locator('tr.library-detail[data-library="%s"]' % name)
+        detail.locator("button.run-now").click()
+        detail.get_by_role("button", name="Run", exact=True).click()
+        review.get_by_text("Box from the attic").wait_for(timeout=SETTLED_MS)
+        self.assertEqual(1, lines.count())
+
+    def looked_at_in_both_themes(self, page, name):
+        for theme in ("light", "dark"):
+            page.evaluate("theme => window.tagpupTheme.choose(theme)", theme)
+            self.look(page, "%s-%s" % (name, theme))
+
+    def settled(self, name):
+        """How many folders the library `name` was given beside the first, and how many it ignores."""
+        library = self.libraries[name]
+        conn = db.connect(library.path)
+        try:
+            added = [each for each, _under in added_folders.every(conn) if "Scans of the pier" in each]
+        finally:
+            conn.close()
+        return len(added), len(settings.read(library).ignored)
 
 
 if __name__ == "__main__":

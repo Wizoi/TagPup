@@ -487,8 +487,9 @@ SCENARIOS = {
             "opens the tab that holds its section now, an unknown one Now; flipped between Jobs and Resources while an update "
             "is installed, the tab says since when it was not read, keeps its last answer and reads again."),
     "V81": ("views", "The admin reads the doors and the version on Now, opens a library's row and syncs it, asked first; "
-            "opens another's while it runs and presses the first again, which sends nothing; the sync over, the row lists "
-            "the folder to review and the Faces page opens on it. On a phone a row is a block."),
+            "opens another's while it runs and presses the first again, which sends nothing; the sync over, the row says "
+            "how many folders wait. Needs attention's Review folders leads to them in that row: one included, one ignored, "
+            "each sent once, and one made since listed after a Sync now. On a phone a row is a block."),
     "V82": ("views", "The admin watches Resources, on the desktop and on a phone, while an index has the graphics card and a "
             "suggestion holds the models: the card's tile says whose turn it is, connections stand near their ceiling, a "
             "figure not read says so; Unload models now is refused with who uses them, then lets them go once it ends; on "
