@@ -615,13 +615,14 @@ def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=N
                  (at, person_id, kind, address, detail, door))
 
 
-def events(conn, person_id=None, newest=None):
-    """(at, person_id, kind, address, detail, door), oldest first: everyone's, or one person's. With `newest`, only that many
-    of everyone's, the newest first."""
-    if person_id is None and newest is not None:
-        return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events ORDER BY id DESC LIMIT ?",
-                            (newest,)).fetchall()
-    if person_id is None:
-        return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events ORDER BY id").fetchall()
-    return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events WHERE person_id = ? ORDER BY id",
-                        (person_id,)).fetchall()
+def events(conn, person_id=None, newest=None, kind=None, door=None, since=None, before=None):
+    """(at, person_id, kind, address, detail, door, id), oldest first: everyone's, or those of that person, that kind and
+    that door, exactly, at `since` or later, and older than the event of id `before`. With `newest`, only that many, the
+    newest first."""
+    asked = [(term, value) for term, value in (
+        ("person_id = ?", person_id), ("kind = ?", kind), ("door = ?", door), ("at >= ?", since), ("id < ?", before))
+        if value is not None]
+    where = " WHERE " + " AND ".join(term for term, _ in asked) if asked else ""
+    order, most = (" ORDER BY id", []) if newest is None else (" ORDER BY id DESC LIMIT ?", [newest])
+    return conn.execute("SELECT at, person_id, kind, address, detail, door, id FROM events" + where + order,
+                        [value for _, value in asked] + most).fetchall()

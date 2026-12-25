@@ -214,6 +214,42 @@ class APasskeyIsRemoved(TheAdminsDesk):
         self.assertEqual([laptop], self.passkeys(tamsin))
 
 
+class TheEventsSayWhatWasDone(TheAdminsDesk):
+    def asked(self, query=""):
+        status, said = self.get(self.desk, "/library/api/accounts/events" + query)
+        self.assertEqual(200, status, said)
+        return said["events"]
+
+    def test_narrowed_to_a_person_a_kind_a_door_some_days_and_the_older_ones(self):
+        self.signed_in("wren")
+        self.end(self.wren, self.sessions(self.wren)[0])
+        wrong = {"login": "wren", "password": "not the password at all"}
+        self.assertEqual(400, self.post(self.public.test_client(), "/api/signin", wrong, POND)[0])
+        everything = self.asked()
+        self.assertEqual({"id", "at", "person_id", "kind", "address", "detail", "door"}, set(everything[0]))
+        self.assertEqual(sorted((e["id"] for e in everything), reverse=True), [e["id"] for e in everything])
+        for query, holds in (("?person=%d" % self.wren, lambda e: e["person_id"] == self.wren),
+                             ("?kind=signed%20in", lambda e: e["kind"] == "signed in"),
+                             ("?door=public", lambda e: e["door"] == "public"),
+                             ("?before=%d" % everything[2]["id"], lambda e: e["id"] < everything[2]["id"]),
+                             ("?person=%d&kind=failed&door=public&days=7" % self.wren, lambda e: e == everything[0])):
+            narrowed = [event for event in everything if holds(event)]
+            self.assertTrue(0 < len(narrowed) < len(everything), query)
+            self.assertEqual(narrowed, self.asked(query), query)
+        self.assertEqual(everything, self.asked("?person=&kind=&door=&days=&before="), "nothing chosen is everything")
+        for query in ("?door=PUBLIC", "?door=publi_", "?door=%25", "?kind=signed", "?door=public'%20OR%20'1'='1"):
+            self.assertEqual([], self.asked(query), "matched exactly: " + query)
+        [ended] = [e for e in everything if e["kind"] == "signed out"]
+        self.assertTrue(ended["detail"].endswith(", by person %d" % self.admin), ended)
+        later = accounts._now() + datetime.timedelta(days=8)
+        with mock.patch.object(accounts, "_now", lambda: later):
+            self.desk = self.signed_in("warden")
+            self.assertEqual(1, len(self.asked("?days=7")))
+            self.assertEqual(len(everything) + 1, len(self.asked("?days=" + "9" * 18)), "a year at most is held")
+        for query in ("?person=wren", "?days=-1", "?before=1.5", "?before=%d" % 2 ** 63):
+            self.assertEqual(400, self.get(self.desk, "/library/api/accounts/events" + query)[0], query)
+
+
 class WhoMayAsk(TheAdminsDesk):
     #: The writes this file is about: each refused, whoever asks but an admin, with nothing written.
     WRITES = {END: {"id": 1, "created_at": "2026-01-01T00:00:00Z"}, REMOVE: {"id": 1}}

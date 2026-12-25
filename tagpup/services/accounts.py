@@ -2032,7 +2032,8 @@ def _accept_with_provider(conn, now, invite_hash, email, subject, door, user_age
     return _open_session(conn, now, person, False, door, user_agent, address, provider), person.id
 
 
-def events(path, person_id=None, newest=None):
-    """The audit trail, oldest first: (at, person_id, kind, address, detail, door). With `newest`, that many of everyone's,
-    the newest first."""
-    return store.read(path, lambda cur: store.events(cur, person_id, newest))
+def events(path, person_id=None, newest=None, kind=None, door=None, days=None, before=None):
+    """The audit trail, oldest first: (at, person_id, kind, address, detail, door, id), as store.events narrows it, `days`
+    the last so many (EVENTS_KEPT at most: no older one is held). With `newest`, that many, the newest first."""
+    since = None if days is None else _text(_now() - datetime.timedelta(days=min(days, EVENTS_KEPT.days)))
+    return store.read(path, lambda cur: store.events(cur, person_id, newest, kind, door, since, before))
