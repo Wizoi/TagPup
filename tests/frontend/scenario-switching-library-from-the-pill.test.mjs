@@ -260,7 +260,7 @@ describe("Status", () => {
     const ctx = await loadApp("activity", { t, url: "http://localhost:8090/activity/" });
     assert.equal(ctx.document.querySelector("#chrome .chrome-name").textContent, "Status");
     assert.equal(ctx.document.querySelector("#chrome .chrome-pill"), null);
-    assert.ok(ctx.document.querySelector("#chrome .chrome-page nav"), "the page's own sections left the header");
+    assert.equal(ctx.document.querySelector(".page-trail").textContent, "Admin/Status");
     assert.equal(ctx.document.title, "TagPup - Status");
   });
 
