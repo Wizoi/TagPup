@@ -406,10 +406,13 @@ def library_rows():
 @routes.get("/api/activity/timeline")
 def timeline():
     limit = _int_arg("limit", TIMELINE, MOST_TIMELINE)
+    kinds = request.args.get("kinds", "")
+    if kinds not in ("", "runs"):
+        abort(400, description="kinds is runs, or left out for the changes too")
     entries, children, unreadable = [], {}, []
     for library in _libraries():
         try:
-            found, children[library.name] = activity.timeline_and_children(library, limit)
+            found, children[library.name] = activity.timeline_and_children(library, limit, changes=kinds != "runs")
             entries += found
         except Exception as e:
             logger.warning("Could not read what was done in %s: %s", library.name, e)

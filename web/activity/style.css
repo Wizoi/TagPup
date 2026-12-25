@@ -13,28 +13,16 @@ body {
     font-size: 14px;
 }
 
-.top .chrome-page { justify-content: flex-start; gap: 6px 24px; }
-.top nav { display: flex; gap: 14px; flex-wrap: wrap; }
-.top nav a { color: var(--text-secondary); text-decoration: none; }
-.top nav a:hover { color: var(--text-primary); }
-.updated { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+.updated { margin-left: 8px; color: var(--text-secondary); font-size: 12px; font-weight: normal; }
 
 main { padding: 12px 20px 40px; max-width: 1400px; }
-section { margin: 18px 0 28px; scroll-margin-top: 60px; }
+section { margin: 18px 0 28px; }
 section h2 { font-size: 16px; margin: 0 0 10px; border-bottom: 1px solid var(--border-color); padding-bottom: 6px; }
-/* A folded section: its heading and, just after it, one line in sight; the line hidden once it is open. */
-details.fold > summary { cursor: pointer; display: flex; list-style: none; align-items: baseline; gap: 8px;
-                         border-bottom: 1px solid var(--border-color); padding-bottom: 6px; margin-bottom: 10px; }
-details.fold:not([open]) > summary { margin-bottom: 4px; }
-details.fold > summary::before { content: '\25B8'; color: var(--text-secondary); }
-details.fold[open] > summary::before { content: '\25BE'; }
-details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary h2 { display: inline; border: none; margin: 0; padding: 0; }
-details.fold + .folded { margin: 0; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
-details.fold[open] + .folded { display: none; }
-/* A section whose poll could not refresh it says so (view.js pollSaid), until its next answer. */
-.poll-status { margin: 4px 0 0; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+/* A section whose poll could not read it says so in its head (view.js pollSaid), its last answer marked old, until
+   its next. */
+.poll-status { margin: 0 0 8px; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 .poll-status:empty { display: none; }
+.old .body, .old #log-list { border-left: 2px dashed var(--warn); padding-left: 10px; }
 
 .card {
     background: var(--bg-secondary);
@@ -55,7 +43,7 @@ details.fold[open] + .folded { display: none; }
 .activity .percent { font-variant-numeric: tabular-nums; }
 #now-summary { margin: 4px 0 8px; }
 .activity.at .detail { overflow-wrap: anywhere; }
-.path, .detail { overflow-wrap: anywhere; min-width: 0; }
+.path, .detail, .none { overflow-wrap: anywhere; min-width: 0; }
 .what { font-weight: 600; }
 .path { font-family: var(--font-mono); font-size: 12px; }
 .phase { color: var(--text-primary); }
@@ -64,14 +52,14 @@ details.fold[open] + .folded { display: none; }
 .run-tree .activity.at { margin-top: 0; }
 .run-line.stuck .what { color: var(--danger); }
 .activity.unreadable { margin: 4px 0 8px; }
-/* What happened: an entry a line, a rule between them, so a line wrapped at 360 px reads as one. */
-#timeline-body .run-tree > li.entry + li.entry { border-top: 1px solid var(--border-color); }
-#timeline-body .run-line, #timeline-body .activity.unreadable { margin: 0; padding: 4px 0; gap: 2px 10px; }
+/* Recent runs: an entry a line, a rule between them, so a line wrapped at 360 px reads as one. */
+#runs-body .run-tree > li.entry + li.entry { border-top: 1px solid var(--border-color); }
+#runs-body .run-line, #runs-body .activity.unreadable { margin: 0; padding: 4px 0; gap: 2px 10px; }
 .need h3 { flex-wrap: wrap; }
 .need-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
 .need-facts dt { color: var(--text-secondary); }
 .need-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; min-width: 0; }
-.table-wrap, #timeline-body { overflow-x: auto; }
+.table-wrap, #runs-body { overflow-x: auto; }
 .roots { list-style: none; padding: 0; margin: 0 0 6px; }
 .roots li { display: flex; gap: 8px; align-items: center; margin: 2px 0; }
 
@@ -202,13 +190,8 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
    time, level and logger on one row with its message the whole width under them (in four columns the message had
    three characters a row at 360 px). */
 @media (max-width: 600px) {
-    /* The sections and the time wrap, rows close together, and the header grows to hold them (#3949). */
-    .top .chrome-page { flex-wrap: wrap; gap: 4px 14px; padding: 6px 0; }
-    .top nav { gap: 4px 14px; }
-    section { scroll-margin-top: 110px; }   /* a section's link puts its heading under that taller header, not behind it */
     main { padding: 8px 10px 30px; }
     .card { padding: 8px 10px; }
-    .updated { margin-left: 0; }
     .need-facts { grid-template-columns: 1fr; }
     .need-facts dd { margin-bottom: 6px; }
     .activity progress { width: 100px; }

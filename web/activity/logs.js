@@ -9,15 +9,15 @@
 // by level (INFO and worse unless asked), by text and by run; Follow asks for what was written since, every few seconds;
 // Older reads further back; Raw and Download are the file itself. Nothing is read while the list is shown. The server
 // reads each log from its end and never whole (/api/activity/logs/<name>): the page says where it read from and to, by
-// offset. A log that is not there (removed with the older runs', or not written yet), found so by a read, Older or
+// offset. The list is read as the tab is opened (tabs.js), by the logs' poll. A log that is not there (removed with the older runs', or not written yet), found so by a read, Older or
 // Follow, is said in the server's sentence where its lines would be, nothing more read of it and Raw and Download not
 // offered.
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
-import { answerOf } from './common/poll.js';
+import { answerOf, askAgain } from './common/poll.js';
 import { bytes, clock } from './format.js';
-import { foldLine, unfold, unfolded } from './fold.js';
+import { showTab } from './tabs.js';
 import { badge, outcomeKind } from './view.js';
 
 /** How many records a read asks for. */
@@ -48,20 +48,25 @@ function logQuery(extra = {}) {
     return `?${params.toString()}`;
 }
 
+/** The logs' poll: the list, once each time the tab is opened, then what the log followed was written since. */
+export function loadLogs() {
+    return state.logs.listed ? followLog() : loadLogFiles();
+}
+
 /** Read the list of logs, and draw it (and the chosen log's head: its size and last write are the listing's). */
-export function loadLogFiles() {
-    return api.site.json('/api/activity/logs').then(data => {
-        state.logs.files = (data && data.logs) || [];
-        state.logs.server = (data && data.server) || null;
-        state.logs.keepRuns = (data && data.keep_runs) || null;
-        state.logs.sections = (data && data.sections) || [];
+function loadLogFiles() {
+    return answerOf(api.site.json('/api/activity/logs')).then(data => {
+        if (!data || data.success === false) return data;
+        state.logs.files = data.logs || [];
+        state.logs.server = data.server || null;
+        state.logs.keepRuns = data.keep_runs || null;
+        state.logs.sections = data.sections || [];
+        state.logs.listed = true;
         renderLogFiles();
         renderLogHead();
         return data;
     });
 }
-
-const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 const fileOf = name => state.logs.files.find(file => file.name === name) || null;
 
@@ -132,10 +137,6 @@ function renderLogFiles() {
     const kept = document.getElementById('log-kept');
     if (kept) kept.textContent = state.logs.keepRuns
         ? `The last ${state.logs.keepRuns} runs' logs of each library and kind are kept.` : '';
-    const ran = files.filter(file => file.group === RUN).length;
-    foldLine('logs', files.length
-        ? `${plural(files.length - ran, 'system log', 'system logs')}; ${plural(ran, "run's log", "runs' logs")} kept`
-        : 'No logs yet.');
     renderFileLinks();
     const button = focused && logButtonOf(focused);
     if (button) button.focus();
@@ -295,10 +296,10 @@ export function readOlder() {
     });
 }
 
-/** Follow: what was written since the last read, newest first above what is shown; nothing read while Logs is folded
- *  or the list is shown. The head is drawn again at each tick: how the run stands is Now's, read meanwhile. */
-export function followLog() {
-    if (!state.logs.viewing || !unfolded('logs') || !state.logs.name) return Promise.resolve(null);
+/** Follow: what was written since the last read, newest first above what is shown; nothing read while
+ *  the list is shown. The head is drawn again at each tick: how the run stands is Now's, read meanwhile. */
+function followLog() {
+    if (!state.logs.viewing || !state.logs.name) return Promise.resolve(null);
     renderLogHead();
     if (!state.logs.follow || state.logs.end === null) return Promise.resolve(null);
     const reading = state.logs.asked;
@@ -326,19 +327,17 @@ export function followLog() {
 }
 
 /** "Logs for this run": the log `name` (as the server named it), only the lines of the run `run`, INFO and worse,
- *  under the run's title and how it ended as the button that asked said them (`about`: { title, outcome }); Logs
- *  unfolded. */
+ *  under the run's title and how it ended as the button that asked said them (`about`: { title, outcome }), on
+ *  the Logs tab. */
 export function showRunLogs(run, name, about = null) {
     state.logs.level = 'INFO';
     const level = document.getElementById('log-level');
     if (level) level.value = 'INFO';
-    unfold('logs');
-    const section = document.getElementById('logs');
-    if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView();
     // The listing again first: a run newer than the page has a log the first listing did not hold. A click (or any
     // read) asked meanwhile is newer than this one, and is the one shown.
     const asking = ++state.logs.asked;
-    return loadLogFiles().then(() => (asking === state.logs.asked
+    showTab('logs');
+    return askAgain('logs').then(() => (asking === state.logs.asked
         ? chooseLog(name || state.logs.server, { run, about }) : null));
 }
 
@@ -427,4 +426,5 @@ export function wireLogs() {
         renderLogHead();
         readLog();
     });
+    renderLogRecords();
 }

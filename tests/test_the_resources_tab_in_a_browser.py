@@ -1,4 +1,4 @@
-"""The Status page's Resources section in a real browser (I55; docs/plans/resource-health.md, RH8): after the phone says
+"""The Status page's Resources tab in a real browser (I55; docs/plans/resource-health.md, RH8): after the phone says
 "no longer connected", the owner opens Status and sees the Tcpip mark beside TagPup's flat socket line, the graphs, the
 marks and the limits in force laid out within the window at 1440x900 and at 390x844, in the dark set and the light one.
 What jsdom cannot see: the stylesheets' layout and the SVG drawn (tests/frontend/resources-tab.test.mjs holds the
@@ -80,15 +80,14 @@ class TheResourcesTabInABrowser(unittest.TestCase):
         page = context.new_page()
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         page.route("**/*", self.answer)
-        page.goto(LOCAL + "/activity/")
-        page.locator("#resources summary").click()   # folded until opened, as the owner finds it
+        page.goto(LOCAL + "/activity/#resources")
         page.locator(TCP + " line.rs-mark-exhaustion").wait_for(state="attached", timeout=SETTLED_MS)
         return page
 
     def look(self, page, name):
         folder = os.environ.get("TAGPUP_SCREENSHOTS")
         if folder:   # the section on the whole page, so the header kept at the top covers none of it
-            box = page.evaluate("(() => { const r = document.getElementById('resources').getBoundingClientRect(); "
+            box = page.evaluate("(() => { const r = document.getElementById('pane-resources').getBoundingClientRect(); "
                                 "return {x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height}; })()")
             page.screenshot(path=os.path.join(folder, name + ".png"), full_page=True, clip=box)
 

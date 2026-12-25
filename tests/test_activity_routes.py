@@ -596,6 +596,19 @@ class SyncSnapshotsAndTheTimeline(Base):
         self.assertEqual(2, sync["counts"]["found_missing"])
         self.assertEqual(1, len(self.client().get("/api/activity/timeline?limit=1").get_json()["entries"]))
 
+    def test_the_runs_alone_are_asked_for_so_changes_do_not_use_up_the_limit(self):
+        """After more single-photo saves than the limit between two runs, the newest `limit` things done are all
+        changes: Recent runs asks for kinds=runs and still gets its runs."""
+        claim = job_runs.claim(self.harbour.path, "snapshots", "harbour", seconds("2026-09-20 12:00:00"))
+        job_runs.finish(self.harbour.path, claim.run_id, "done", seconds("2026-09-20 12:00:05"), {}, None)
+        for n in range(3):
+            settings.change(self.harbour, {"candidates.tags": "tag%d" % n})
+        both = self.get("/api/activity/timeline?limit=2")["entries"]
+        self.assertEqual({"change"}, {entry["kind"] for entry in both}, "the newest things done are changes")
+        runs = self.get("/api/activity/timeline?limit=2&kinds=runs")["entries"]
+        self.assertEqual(["job"], [entry["kind"] for entry in runs])
+        self.assertEqual(400, self.client().get("/api/activity/timeline?kinds=else").status_code)
+
     def test_a_syncs_logs_include_the_indexing_it_queued(self):
         """A sync queues its new files' folders; the run of the indexer that indexes them
         is the sync's too: it carries the sync's tag, its indexer is told both, and the

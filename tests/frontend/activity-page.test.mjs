@@ -1,13 +1,13 @@
 /**
  * The Activity page (web/activity/; docs/ARCHITECTURE.md, phase 8.5): each section drawn from what the server answers,
  * Now asked again while the page is in view and not while it is hidden, Run now asked first, "Logs for this run" reading
- * that run's lines (Logs unfolded), every request sent under no library, through api.js's form for what covers every
- * library; Scheduled jobs, Snapshots, Server and Logs folded, each with one line, the open ones remembered where the
- * browser may; a server that stops answering asked less and less often, Now's silence said in the top line and each
- * other section's in that section, a drawing's error never taken for the server's, one section's failing poll backing off
+ * that run's lines (on the Logs tab), every request sent under no library, through api.js's form for what covers every
+ * library; each tab asking for what it shows and nothing else, kept in the address, a tab left and come back to reading at
+ * once; a server that stops answering asked less and less often, each section's silence said in its own head with Try
+ * again, its last answer marked old, a drawing's error never taken for the server's, one section's failing poll backing off
  * alone; a section a module changed (Run now, a run ending in Now, More, Cancel, Unload) asked again by its own poll.
  *
- * Now, Needs you, Scheduled jobs, Recent activity and the list of Logs answer from fixtures/activity.json: the real
+ * Now, Needs you, Scheduled jobs, Recent runs and the list of Logs answer from fixtures/activity.json: the real
  * routes' replies on libraries seeded through the real writers (tests/test_activity_page_replies.py), one morning the
  * owner opens the page on a scenario -- quiet, long_sync, stuck, morning; a log's lines are answered here.
  */
@@ -76,9 +76,15 @@ function server(scenario = "morning", overrides = {}) {
     .on("/api/activity/logs", served.logs);
 }
 
-function open(t, fake = server(), every = 5000) {
-  return loadApp("activity", { t, server: fake, url: `http://localhost:8090/activity/?every=${every}` });
+const TABS = ["now", "jobs", "libraries", "resources", "logs"];
+
+/** The page opened at the address of `tab` ('' its plain address, which shows Now). */
+function open(t, fake = server(), every = 5000, tab = "") {
+  return loadApp("activity", { t, server: fake, url: `http://localhost:8090/activity/?every=${every}${tab && `#${tab}`}` });
 }
+
+const openTab = (window, id) => click(window, window.document.getElementById(`tab-${id}`));
+const said = (document, section) => document.getElementById(`${section}-status`).textContent;
 
 const card = (document, library) => document.querySelector(`#now-body .now-library[data-library="${library}"]`);
 const asked = (fake, route) => fake.urls().filter((url) => url === route).length;
@@ -120,7 +126,7 @@ describe("Now: a card a library, its runs as a tree, in the server's words", () 
     assert.match(card(document, "lighthouse").textContent, /^lighthouseNothing is running\. The last, .+, finished .+ ago\.$/);
     assert.ok(card(document, "lighthouse").closest(".now-idle-list"), "an idle library is a line in one card, not a card of its own");
     assert.equal(harbour.closest(".now-idle-list"), null, "a library with a run keeps its own card");
-    assert.equal(document.getElementById("updated").textContent, "Updated 15:27:20");
+    assert.equal(document.getElementById("updated").textContent, "read 15:27:20");
   });
 
   test("the watcher's line joins the row the server says is its, not any sync row", async (t) => {
@@ -288,7 +294,7 @@ describe("Needs you: what happened, what it means, what to do, how often", () =>
 
 describe("the other sections", () => {
   test("Scheduled jobs: each run with its counts and error, a failure flagged, its runs unfolded", async (t) => {
-    const { document, window } = await open(t);
+    const { document, window } = await open(t, server(), 5000, "jobs");
     await flush(window, 6);
     const jobs = document.getElementById("jobs-body");
     const sync = jobs.querySelector('.job-card[data-job="sync"]');
@@ -310,6 +316,8 @@ describe("the other sections", () => {
 
   test("Sync & watcher, Snapshots and the server", async (t) => {
     const { document, window } = await open(t);
+    await flush(window, 6);
+    openTab(window, "libraries");
     await flush(window, 6);
     const sync = document.getElementById("sync-body");
     assert.match(sync.textContent, /D:\\Photos/);
@@ -333,17 +341,21 @@ describe("the other sections", () => {
     assert.match(always.textContent, /20260926-090000-abc1234/);
   });
 
-  test("What happened the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
-    const timeline = { ...SERVED.morning.timeline, more: true };
+  test("Recent runs the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
+    // The server leaves the journal's changes out (`kinds=runs`), as the fake does here.
+    const morning = SERVED.morning.timeline;
+    const timeline = { ...morning, more: true, entries: morning.entries.filter((entry) => entry.kind !== "change") };
     const fake = server("morning", { first: [["/api/activity/timeline", timeline]] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 6);
-    const body = document.getElementById("timeline-body");
-    assert.equal(body.querySelectorAll("li.entry").length, timeline.entries.length + 1, "every entry, and the unreadable library");
+    const body = document.getElementById("runs-body");
+    const runs = timeline.entries;
+    assert.ok(runs.length < morning.entries.length, "the morning holds a change of the journal, which is no run");
+    assert.equal(body.querySelectorAll("li.entry").length, runs.length + 1, "every run, and the unreadable library");
     const top = [...body.querySelectorAll(":scope > ul.run-tree > li.entry")];
     // The library that is no library says so first; it was only logged before.
     assert.ok(top[0].classList.contains("unreadable"));
-    assert.match(top[0].textContent, /pier.*Could not read what was done in this library: file is not a database/);
+    assert.match(top[0].textContent, /pier.*Could not read what ran in this library: file is not a database/);
     // The daily sync is one line, never its job's row and its record's both; the index its job queued is beneath it.
     assert.deepEqual(top.slice(1, 8).map((li) => `${li.dataset.kind} ${li.dataset.library}`),
                      ["job jetty", "sync breakwater", "sync jetty", "index harbour", "sync harbour", "index lighthouse", "sync harbour"]);
@@ -363,14 +375,14 @@ describe("the other sections", () => {
     assert.match(top[5].querySelector(":scope > .run-line").textContent, /sync of the whole library/);
     assert.match(top[5].querySelector(":scope > .run-line .took").textContent, /^took \d+ (s|min)$/);
     assert.doesNotMatch(body.textContent, /record \d/, "a record's id is no count");
-    const more = document.getElementById("timeline-more");
+    const more = document.getElementById("runs-more");
     assert.equal(more.disabled, false);
     click(window, more);
     await flush(window, 4);
-    assert.ok(fake.urls().some((url) => url === "/api/activity/timeline?limit=100"), fake.urls().join("\n"));
+    assert.ok(fake.urls().some((url) => url === "/api/activity/timeline?kinds=runs&limit=100"), fake.urls().join("\n"));
   });
 
-  test("What happened nests a folder sync's index by its syncs, never under a journal change of the same id; an older server's reply is drawn", async (t) => {
+  test("Recent runs nests a folder sync's index by its syncs, an older server's reply is drawn", async (t) => {
     // A page left open across an update: the reply of a server before `unreadable` and before a sync was paired.
     const entry = (fields) => ({ library: "harbour", time: "2026-09-26 09:10:00", finished: "2026-09-26 09:10:05", seconds: 5,
                                  outcome: "completed", counts: {}, error: null, logs: [], ...fields });
@@ -379,22 +391,23 @@ describe("the other sections", () => {
               run: "index:harbour:20260926T091001-4242-1" }),
       entry({ kind: "index", what: "index of 2 folder(s)", id: 8, parent: 4, syncs: [], run: "index:harbour:20260926T090500-4242-2" }),
       entry({ kind: "sync", what: "sync of one folder", outcome: "in step", id: 6, run: "sync:harbour:20260926T091000" }),
-      entry({ kind: "change", what: "bulk tags", outcome: "applied", id: 4, run: null, seconds: null }),
     ] };
     const fake = server("quiet", { first: [["/api/activity/timeline", timeline]] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 6);
-    const top = [...document.querySelectorAll("#timeline-body > ul.run-tree > li.entry")];
-    assert.deepEqual(top.map((li) => li.dataset.kind), ["index", "sync", "change"]);
+    const top = [...document.querySelectorAll("#runs-body > ul.run-tree > li.entry")];
+    assert.deepEqual(top.map((li) => li.dataset.kind), ["index", "sync"]);
     assert.deepEqual([...top[1].querySelectorAll("li.entry")].map((li) => li.dataset.kind), ["index"]);
-    assert.equal(top[2].querySelector("li.entry"), null, "an index nested under a journal change that shares its id");
-    assert.equal(top[2].querySelector(".took"), null, "a change says no time it took");
   });
 
   test("every request goes under no library, through api.js", async (t) => {
     const fake = server();
     const { window } = await open(t, fake);
     await flush(window, 6);
+    for (const id of TABS) {
+      openTab(window, id);
+      await flush(window, 4);
+    }
     assert.ok(fake.urls().length >= 7);
     // /api/rules is every library's, asked under none.
     for (const url of fake.urls().filter((each) => !each.includes("api/rules"))) {
@@ -412,87 +425,169 @@ describe("the other sections", () => {
   });
 });
 
-describe("Scheduled jobs, Snapshots, Server and Logs fold, and a folded one says what needs the owner", () => {
-  const FOLDS = ["jobs", "snapshots", "server", "logs"];
-  const opened = (document) => FOLDS.filter((name) => document.querySelector(`details.fold[data-fold="${name}"]`).open);
-  const line = (document, name) => document.getElementById(`${name}-folded`).textContent;
-  const summary = (document, name) => document.querySelector(`details.fold[data-fold="${name}"] > summary`);
+describe("Status in tabs: each asks for what it shows, and the address keeps it", () => {
+  const ROUTES = { jobs: "/api/activity/jobs", server: "/api/activity/server", sync: "/api/activity/sync",
+                   snapshots: "/api/activity/snapshots", logs: "/api/activity/logs", resources: "/api/activity/resources?days=7",
+                   runs: "/api/activity/timeline?kinds=runs&limit=50" };
+  const counts = (fake) => Object.fromEntries(Object.entries(ROUTES).map(([name, route]) => [name, asked(fake, route)]));
+  const shownTab = (document) => document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab;
+  const panes = (document) => TABS.filter((id) => !document.getElementById(`pane-${id}`).hidden);
+  const address = (window) => window.location.pathname + window.location.search + window.location.hash;
 
-  test("the first visit opens them folded, each with its one line from what the page already read", async (t) => {
-    const { document, window } = await open(t);
-    await flush(window, 8);
-    assert.deepEqual(opened(document), []);
-    assert.match(line(document, "jobs"), /^next due .+ \(2026-09-22 01:13:20\); 1 failed last time$/);
-    assert.match(line(document, "server"), /^Version 20260926-090000-abc1234; up \d/);
-    assert.match(line(document, "snapshots"), /^Last taken 2026-09-26 09:00:00 \(.+\); 3\.0 GB all together$/);
-    assert.equal(line(document, "logs"), "2 system logs; 4 runs' logs kept");
-    // Now, Needs you, Sync and Recent activity never fold.
-    for (const id of ["now", "needs", "sync", "timeline"]) assert.equal(document.querySelector(`#${id} details`), null, id);
-  });
-
-  test("a section opened stays open on the next visit; one folded again stays folded", async (t) => {
-    const first = await open(t);
-    await flush(first.window, 6);
-    click(first.window, summary(first.document, "server"));
-    click(first.window, summary(first.document, "jobs"));
-    await flush(first.window, 2);
-    assert.deepEqual(opened(first.document), ["jobs", "server"]);
-    click(first.window, summary(first.document, "jobs"));
-    await flush(first.window, 2);
-    const kept = first.window.localStorage.getItem("tagpup_activity_open");
-    assert.equal(kept, JSON.stringify(["server"]));
-
-    const again = await loadApp("activity", { t, server: server(), url: "http://localhost:8090/activity/?every=5000",
-                                              before: (window) => window.localStorage.setItem("tagpup_activity_open", kept) });
-    await flush(again.window, 6);
-    assert.deepEqual(opened(again.document), ["server"]);
-  });
-
-  test("a browser that will not remember: every section folded, each opens and folds all the same", async (t) => {
-    const refuse = (window) => Object.defineProperty(window, "localStorage", { configurable: true,
-      get: () => { throw new window.DOMException("The operation is insecure.", "SecurityError"); } });
-    const { document, window, consoleErrors } = await loadApp("activity", { t, server: server(),
-      url: "http://localhost:8090/activity/?every=5000", before: refuse });
-    await flush(window, 8);
-    assert.deepEqual(opened(document), []);
-    assert.equal(line(document, "logs"), "2 system logs; 4 runs' logs kept");
-    click(window, summary(document, "snapshots"));
-    await flush(window, 2);
-    assert.deepEqual(opened(document), ["snapshots"]);
-    assert.equal(document.querySelectorAll("#snapshots-body tr.snapshot").length, 2);
-    assert.deepEqual(consoleErrors, []);
-  });
-
-  test("an open section's status line sits under its heading, above its body; a folded one's stays in sight", async (t) => {
-    // #2266: the line sat after the whole </details>, below a long log table, while Sync and Recent activity put
-    // theirs under the heading.
-    const { document, window } = await open(t);
+  test("quick flips between tabs while the server is slow: each tab's answer in its own, one ask of a section at a time, nothing asked for a tab left", async (t) => {
+    const held = [];
+    let slow = false;
+    const inFlight = {};
+    let most = 0;
+    const gated = (name, body) => () => {
+      inFlight[name] = (inFlight[name] || 0) + 1;
+      most = Math.max(most, inFlight[name]);
+      const gate = slow ? new Promise((resolve) => { held.push(resolve); }) : Promise.resolve();
+      return gate.then(() => { inFlight[name] -= 1; return body; });
+    };
+    const refused = { success: false, error: "the server is moving onto a new version" };
+    const fake = server("morning", { first: [["/api/activity/timeline", gated("runs", SERVED.morning.timeline)],
+      ["/api/activity/sync", gated("sync", SYNC)], ["/api/activity/resources", gated("resources", refused)]] });
+    const { document, window } = await open(t, fake, 15000);
     await flush(window, 6);
-    const status = (name) => document.getElementById(`${name}-status`);
-    for (const name of FOLDS) {
-      assert.equal(status(name).previousElementSibling, document.getElementById(`${name}-folded`), `${name} folded`);
+    assert.deepEqual(counts(fake), { jobs: 1, server: 1, sync: 0, snapshots: 0, logs: 0, resources: 0, runs: 0 },
+                     "Now asked for another tab's");
+    slow = true;
+    for (const id of ["jobs", "resources", "jobs", "libraries", "jobs", "resources"]) {
+      openTab(window, id);
+      await flush(window, 1);
     }
-    click(window, summary(document, "logs"));
-    await flush(window, 2);
-    assert.equal(status("logs").previousElementSibling, summary(document, "logs"), "under the heading while open");
-    assert.ok(document.getElementById("log-records").compareDocumentPosition(status("logs"))
-              & window.Node.DOCUMENT_POSITION_PRECEDING, "above the log table");
-    click(window, summary(document, "logs"));
-    await flush(window, 2);
-    assert.equal(status("logs").previousElementSibling, document.getElementById("logs-folded"), "folded again");
+    assert.equal(counts(fake).runs, 1, "a tab come back to asked beside its answer on the way");
+    slow = false;
+    held.splice(0).forEach((resolve) => resolve());
+    await flush(window, 8);
+    assert.equal(most, 1, "two reads of one section at once");
+    assert.equal(shownTab(document), "resources");
+    assert.deepEqual(panes(document), ["resources"]);
+    assert.equal(counts(fake).runs, 1, "the runs were asked again after their tab was left");
+    assert.match(said(document, "resources"), /moving onto a new version/);
+    assert.equal(said(document, "runs"), "");
+
+    const before = counts(fake);
+    openTab(window, "jobs");
+    await flush(window, 6);
+    assert.equal(counts(fake).runs, before.runs + 1, "a tab come back to did not read at once");
+    assert.equal(counts(fake).jobs, before.jobs + 1);
+    assert.equal(counts(fake).resources, before.resources, "the tab left was asked");
   });
 
-  test("a nav link to a folded section, and Logs for this run, unfold it", async (t) => {
-    const { document, window } = await open(t);
+  test("a tab chosen replaces the address, and a reload opens it; the arrow keys, Home and End go along the row", async (t) => {
+    const { document, window } = await open(t, server(), 15000);
+    await flush(window, 4);
+    const steps = window.history.length;
+    assert.equal(address(window), "/activity/?every=15000", "the page opened plain wrote an address");
+    openTab(window, "libraries");
+    assert.equal(address(window), "/activity/?every=15000#libraries");
+    const key = async (name, reached) => {
+      document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+      await flush(window, 1);
+      assert.equal(shownTab(document), reached, name);
+      assert.equal(document.activeElement.id, `tab-${reached}`, name);
+      assert.deepEqual([...document.querySelectorAll('[role="tab"]')].filter((tab) => tab.tabIndex === 0).map((tab) => tab.dataset.tab),
+                       [reached], "the row is one stop of the Tab key");
+      assert.equal(window.location.hash, `#${reached}`);
+    };
+    document.getElementById("tab-libraries").focus();
+    await key("ArrowRight", "resources");
+    await key("End", "logs");
+    await key("ArrowRight", "now");
+    await key("ArrowLeft", "logs");
+    await key("Home", "now");
+    assert.equal(window.history.length, steps, "a tab made a step of the history");
+    const again = await open(t, server(), 15000, "libraries");
+    await flush(again.window, 4);
+    assert.equal(shownTab(again.document), "libraries");
+    assert.deepEqual(panes(again.document), ["libraries"]);
+  });
+
+  test("an old bookmark opens the tab that holds its section now; a hash it does not know, Now", async (t) => {
+    for (const [hash, id] of [["needs", "now"], ["server", "now"], ["sync", "libraries"], ["snapshots", "libraries"],
+                              ["timeline", "jobs"], ["nothing-here", "now"], ["constructor", "now"]]) {
+      const { document, window } = await open(t, server(), 15000, hash);
+      await flush(window, 2);
+      assert.equal(shownTab(document), id, hash);
+      assert.equal(window.location.hash, `#${id}`, hash);
+    }
+    const { document, window } = await open(t, server(), 15000, "resources");
+    const go = async (hash) => {
+      window.location.hash = hash;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    await go("#limits-of-nothing");
+    assert.equal(shownTab(document), "now");
+    await go("#sync");   // an old link followed while the page is open
+    assert.equal(shownTab(document), "libraries");
+  });
+
+  test("Logs for this run opens the Logs tab with the run's lines, though its log is newer than the list", async (t) => {
+    const { document, window } = await open(t, server(), 5000, "jobs");
     await flush(window, 8);
-    click(window, document.querySelector('nav a[href="#jobs"]'));
-    click(window, document.querySelector('nav a[href="#now"]'));   // a section that never folds: nothing to unfold
-    await flush(window, 2);
-    assert.deepEqual(opened(document), ["jobs"]);
-    click(window, document.querySelector("#timeline-body button.run-logs"));
-    await flush(window, 6);
-    assert.deepEqual(opened(document), ["jobs", "logs"]);
+    click(window, document.querySelector("#runs-body button.run-logs"));
+    await flush(window, 8);
+    assert.equal(shownTab(document), "logs");
+    assert.equal(window.location.hash, "#logs");
+    assert.equal(document.activeElement, document.getElementById("tab-logs"), "the focus was left on a hidden button");
     assert.match(document.getElementById("log-records").textContent, /the run's line/);
+  });
+
+  test("Logs' head says when the list was read, not when a poll asked it nothing", async (t) => {
+    const { document, window } = await open(t, server(), 15000, "logs");
+    await flush(window, 8);
+    const { state } = pageExports(window, "web/activity/state.js");
+    const { askAgain: touched } = pageExports(window, "web/common/poll.js");
+    const readAt = state.read.logs;
+    assert.ok(readAt, "the list was read when the tab opened");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await touched("logs");   // the list is shown and no log followed: the poll asks the server nothing
+    await flush(window, 4);
+    assert.equal(state.read.logs, readAt, "a poll that asked nothing was taken for a read");
+  });
+
+  test("a section that cannot be read says since when and why, its last answer marked old; Try again asks at once, and only it", async (t) => {
+    let refuse = false;
+    const fake = server("morning", { first: [["/api/activity/snapshots",
+      () => (refuse ? { success: false, error: "the folder of the snapshots is not there" } : SNAPSHOTS)]] });
+    const { document, window } = await open(t, fake, 15000, "libraries");
+    await flush(window, 6);
+    refuse = true;
+    const { askAgain: touched } = pageExports(window, "web/common/poll.js");
+    await touched("snapshots");
+    await flush(window, 2);
+    assert.match(said(document, "snapshots"),
+                 /^Not read since \d\d:\d\d: the folder of the snapshots is not there\. Asking again at \d\d:\d\d:\d\d\. Try again$/);
+    const section = (name) => document.getElementById(`${name}-body`).closest("section");
+    assert.ok(section("snapshots").classList.contains("old"));
+    assert.equal(document.querySelectorAll("#snapshots-body tr.snapshot").length, 2, "its last answer went");
+    assert.equal(said(document, "sync"), "");
+    assert.ok(!section("sync").classList.contains("old"));
+
+    const before = counts(fake);
+    const again = document.querySelector("#snapshots-status button");
+    again.focus();
+    click(window, again);
+    await flush(window, 4);
+    assert.equal(counts(fake).snapshots, before.snapshots + 1);
+    assert.equal(counts(fake).sync, before.sync);
+    assert.equal(document.activeElement, again, "a press that failed again lost the focus");
+    refuse = false;
+    click(window, again);
+    await flush(window, 4);
+    assert.equal(said(document, "snapshots"), "");
+    assert.ok(!section("snapshots").classList.contains("old"));
+    assert.equal(document.activeElement, document.getElementById("pane-libraries"), "the focus was lost with the button");
+  });
+
+  test("the jobs unread from the start: said in Needs you, which is drawn from them, and in Scheduled jobs", async (t) => {
+    const fake = server("morning", { first: [["/api/activity/jobs", { success: false, error: "database is locked" }]] });
+    const { document, window } = await open(t, fake, 15000);
+    await flush(window, 6);
+    for (const part of ["needs", "jobs"]) assert.match(said(document, part), /^Not read yet: database is locked\./, part);
+    assert.equal(said(document, "server"), "");
   });
 });
 
@@ -530,14 +625,14 @@ describe("Now is asked while the page is in view, and not while it is hidden", (
 describe("a server that stops answering: the page asks less and less often, says so, and comes back at once", () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  test("answers saying success: false: each wait twice the last, the top line saying when it asks again; one answer puts it back", async (t) => {
+  test("answers saying success: false: each wait twice the last, Now's head saying when it asks again; one answer puts it back", async (t) => {
     let refuse = false;
     const fake = server("morning", { first: [["/api/activity/now",
       () => (refuse ? { success: false, error: "database is locked" } : SERVED.morning.now)]] });
     const { document, window } = await open(t, fake, 20);
     await wait(100);
     const updated = document.getElementById("updated");
-    assert.match(updated.textContent, /^Updated /);
+    assert.match(updated.textContent, /^read /);
 
     refuse = true;
     const from = asked(fake, "/api/activity/now");
@@ -547,35 +642,33 @@ describe("a server that stops answering: the page asks less and less often, says
     await settled(() => asked(fake, "/api/activity/now") - from >= 4, "the fourth ask while the server refuses");
     assert.ok(Date.now() - began >= 150, `four asks in ${Date.now() - began} ms of no answer: it did not back off`);
     assert.ok(asked(fake, "/api/activity/now") - from <= 6, `asked ${asked(fake, "/api/activity/now") - from} times while it refused`);
-    assert.match(updated.textContent, /^The server did not answer; asking again at \d\d:\d\d:\d\d\.$/);
+    assert.match(said(document, "now"), /^Not read since \d\d:\d\d: database is locked\. Asking again at \d\d:\d\d:\d\d\./);
 
     refuse = false;
     await polled(window, fake, "/api/activity/now", 1);
-    assert.match(updated.textContent, /^Updated /, "the line still says the server is not answering");
+    assert.equal(said(document, "now"), "", "the head still says the server is not answering");
     const back = asked(fake, "/api/activity/now");
     await settled(() => asked(fake, "/api/activity/now") - back >= 4, "one answer to put it back to every 20 ms", 2000);
   });
 
-  test("no answer at all (api.js asks once more after 1.5 s): the top line says so, and the next answer puts it back", async (t) => {
+  test("no answer at all (api.js asks once more after 1.5 s): Now's head says so, and the next answer puts it back", async (t) => {
     let down = false;
     const fake = server("morning", { first: [["/api/activity/now",
       () => (down ? Promise.reject(new TypeError("Failed to fetch")) : SERVED.morning.now)]] });
     const { document, window } = await open(t, fake, 20);
     await wait(60);
     down = true;
-    const updated = document.getElementById("updated");
-    await settled(() => /did not answer/.test(updated.textContent), "the top line to say the server did not answer");
+    await settled(() => /the server did not answer/.test(said(document, "now")), "Now's head to say the server did not answer");
     down = false;
     await polled(window, fake, "/api/activity/now", 1);
-    assert.match(updated.textContent, /^Updated /);
+    assert.equal(said(document, "now"), "");
   });
 });
 
 describe("an update hands the server over: each poll says its own silence, and only its own", () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const status = (document, section) => document.getElementById(`${section}-status`).textContent;
 
-  test("every route away, then back: Now's answer puts the top line back while a slower poll, still waiting, says so in its section", async (t) => {
+  test("every route away, then back, on Libraries: the page stays there, Now's answer clears its head while a slower poll, still waiting, says so in its own", async (t) => {
     let down = false;
     const gated = (body) => () => (down ? { success: false, error: "the server is moving onto a new version" } : body);
     const fake = new FakeServer()
@@ -587,41 +680,40 @@ describe("an update hands the server over: each poll says its own silence, and o
       .on("/api/activity/timeline", gated(SERVED.morning.timeline))
       .on("/api/activity/logs", SERVED.morning.logs);
     // Every 25 ms: the snapshots every second, a failed ask of them waiting two.
-    const { document, window } = await open(t, fake, 25);
+    const { document, window } = await open(t, fake, 25, "sync");
     await wait(150);
-    const updated = document.getElementById("updated");
-    assert.match(updated.textContent, /^Updated /);
 
     down = true;
-    await settled(() => asked(fake, "/api/activity/snapshots") >= 2 && /did not answer/.test(updated.textContent),
+    await settled(() => asked(fake, "/api/activity/snapshots") >= 2 && /moving onto a new version/.test(said(document, "now")),
                   "the snapshots asked while the server is away", 6000);
     down = false;
     await polled(window, fake, "/api/activity/now", 2);
-    assert.match(updated.textContent, /^Updated /, "Now answers again, and the top line still says the server did not answer");
-    assert.match(status(document, "snapshots"), /^Snapshots could not be refreshed; asking again at \d\d:\d\d:\d\d\.$/,
+    assert.equal(said(document, "now"), "", "Now answers again, and its head still says the server did not answer");
+    assert.match(said(document, "snapshots"), /^Not read since .* Asking again at \d\d:\d\d:\d\d\./,
                  "the snapshots wait to be asked again, and their section does not say so");
-    await settled(() => status(document, "snapshots") === "", "the snapshots' next answer to clear their line", 8000);
-    assert.match(updated.textContent, /^Updated /);
+    await settled(() => said(document, "snapshots") === "", "the snapshots' next answer to clear their line", 8000);
+    assert.equal(said(document, "now"), "");
+    assert.equal(window.location.hash, "#libraries");
   });
 
-  test("one route failing is said in its own section, by name, and nowhere else", async (t) => {
+  test("one route failing is said in its own section and nowhere else", async (t) => {
     let refuse = true;
     const fake = server("morning", { first: [["/api/activity/timeline",
       () => (refuse ? { success: false, error: "database is locked" } : SERVED.morning.timeline)]] });
-    const { document, window } = await open(t, fake, 20);
-    await settled(() => /could not be refreshed/.test(status(document, "timeline")), "the timeline's section to say it failed");
-    assert.match(status(document, "timeline"), /^Recent activity could not be refreshed; asking again at /);
-    assert.match(document.getElementById("updated").textContent, /^Updated /, "one route failing said the whole server did not answer");
-    for (const section of ["jobs", "sync", "snapshots", "server", "logs"]) assert.equal(status(document, section), "", section);
-    // The timeline backs off alone: every 200 ms the sync is asked about five times a second, the timeline (400, 800 ms) twice at most.
+    const { document, window } = await open(t, fake, 20, "jobs");
+    await settled(() => said(document, "runs") !== "", "Recent runs to say it failed");
+    assert.match(said(document, "runs"), /^Not read yet: database is locked\. Asking again at /);
+    assert.match(document.getElementById("updated").textContent, /^read /, "one route failing said the whole server did not answer");
+    for (const section of ["jobs", "sync", "snapshots", "server", "logs"]) assert.equal(said(document, section), "", section);
+    // The runs back off alone: every 200 ms the jobs are asked about five times a second, the runs (400, 800 ms) twice at most.
     const timelineAsks = () => fake.urls().filter((url) => url.startsWith("/api/activity/timeline")).length;
-    const syncFrom = asked(fake, "/api/activity/sync");
+    const jobsFrom = asked(fake, "/api/activity/jobs");
     const timelineFrom = timelineAsks();
-    // Six asks of the sync at every 200 ms take about a second; the timeline, backing off, has asked twice at most by then.
-    await settled(() => asked(fake, "/api/activity/sync") - syncFrom >= 6, "six asks of the sync", 6000);
-    assert.ok(timelineAsks() - timelineFrom <= 4, `the failing timeline asked ${timelineAsks() - timelineFrom} times while the sync asked six`);
+    // Six asks of the jobs at every 200 ms take about a second; the runs, backing off, have asked twice at most by then.
+    await settled(() => asked(fake, "/api/activity/jobs") - jobsFrom >= 6, "six asks of the jobs", 6000);
+    assert.ok(timelineAsks() - timelineFrom <= 4, `the failing timeline asked ${timelineAsks() - timelineFrom} times while the jobs asked six`);
     refuse = false;
-    await settled(() => status(document, "timeline") === "", "the timeline's next answer to clear its line");
+    await settled(() => said(document, "runs") === "", "the runs' next answer to clear its line");
     await flush(window, 2);
   });
 
@@ -633,8 +725,8 @@ describe("an update hands the server over: each poll says its own silence, and o
     // Every 200 ms six asks take about a second; backing off (400, 800, 1600 ms) the sixth would be seconds later.
     await settled(() => asked(fake, "/api/activity/server") - from >= 6, "six asks of the server's section, not backing off", 4000);
     await flush(window, 2);
-    assert.equal(status(document, "server"), "");
-    assert.match(document.getElementById("updated").textContent, /^Updated /);
+    assert.equal(said(document, "server"), "");
+    assert.match(document.getElementById("updated").textContent, /^read /);
     assert.ok(consoleErrors.some((line) => /Could not draw/.test(String(line))), consoleErrors.join("\n"));
   });
 
@@ -656,7 +748,7 @@ describe("an update hands the server over: each poll says its own silence, and o
       waits.push(Math.round((now.nextAt - Date.now()) / 1000));
     }
     assert.deepEqual(waits, [30, 60, 60, 60]);
-    assert.match(document.getElementById("updated").textContent, /^The server did not answer; asking again at /);
+    assert.match(said(document, "now"), /^Not read since /);
   });
 });
 
@@ -665,7 +757,7 @@ describe("a section a module changed is asked again by its own poll, at once, ne
 
   test("no module asks a polled section itself: its load is called by its poller alone (main.js hands it over uncalled)", () => {
     const folder = new URL("../../web/activity/", import.meta.url);
-    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadTimeline", "loadSnapshots", "followLog"];
+    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadRuns", "loadSnapshots", "loadResources", "loadLogs"];
     const called = [];
     for (const file of fs.readdirSync(folder).filter((name) => name.endsWith(".js"))) {
       const text = fs.readFileSync(new URL(file, folder), "utf8");
@@ -677,11 +769,11 @@ describe("a section a module changed is asked again by its own poll, at once, ne
     assert.deepEqual(called, [], "a section asked beside its poll: touched() asks it through the poll");
   });
 
-  test("a run ends in Now: Scheduled jobs and What happened are read at once; the same runs, or a restarting server's refusal, read neither", async (t) => {
+  test("a run ends in Now: Scheduled jobs and Recent runs are read at once; the same runs, or a restarting server's refusal, read neither", async (t) => {
     let now = SERVED.long_sync.now;
     const fake = server("long_sync", { first: [["/api/activity/now", () => now]] });
     // Every 15 s: no poll of the jobs or the timeline comes by itself while the test runs.
-    const { document, window } = await open(t, fake, 15000);
+    const { document, window } = await open(t, fake, 15000, "jobs");
     await flush(window, 6);
     const { askAgain: touched } = pageExports(window, "web/common/poll.js");
     const reads = () => [asked(fake, "/api/activity/jobs"), timelineReads(fake).length];
@@ -707,7 +799,7 @@ describe("a section a module changed is asked again by its own poll, at once, ne
     const whole = SERVED.long_sync.now.syncing;
     let now = quiet;
     const fake = server("quiet", { first: [["/api/activity/now", () => now]] });
-    const { window } = await open(t, fake, 15000);
+    const { window } = await open(t, fake, 15000, "jobs");
     await flush(window, 6);
     const { askAgain: touched } = pageExports(window, "web/common/poll.js");
     const reads = () => [asked(fake, "/api/activity/jobs"), timelineReads(fake).length];
@@ -751,17 +843,17 @@ describe("a section a module changed is asked again by its own poll, at once, ne
       });
     };
     const fake = server("morning", { first: [["/api/activity/timeline", timelineRead]] });
-    const { document, window } = await open(t, fake, 15000);
+    const { document, window } = await open(t, fake, 15000, "jobs");
     await flush(window, 6);
-    const drawn = () => document.querySelectorAll("#timeline-body li.entry").length;
+    const drawn = () => document.querySelectorAll("#runs-body li.entry").length;
     const short = drawn();
 
     // The timeline's poll asks, and the server is slow to answer it; More is clicked meanwhile.
     release = true;
     const { askAgain: touched } = pageExports(window, "web/common/poll.js");
-    touched("timeline");
+    touched("runs");
     await flush(window, 2);
-    click(window, document.getElementById("timeline-more"));
+    click(window, document.getElementById("runs-more"));
     await flush(window, 2);
     assert.equal(timelineReads(fake).length, 2, "More read the timeline beside the read in flight");
 
@@ -791,7 +883,7 @@ describe("a section a module changed is asked again by its own poll, at once, ne
     const fake = server("morning", { first: [["/api/activity/jobs/run", { success: true, started: true, run_id: 13 }],
                                               ["/api/activity/jobs", jobsRead]] });
     // Every 10 ms: the jobs are asked every 100.
-    const { document, window } = await open(t, fake, 10);
+    const { document, window } = await open(t, fake, 10, "jobs");
     await flush(window, 6);
     const reads = () => asked(fake, "/api/activity/jobs");
 
@@ -974,7 +1066,6 @@ describe("Logs", () => {
     select.value = value;
     select.dispatchEvent(new window.Event("change"));
   };
-  const unfoldLogs = (window) => click(window, window.document.querySelector('details.fold[data-fold="logs"] > summary'));
   const followOn = (window) => {
     const follow = window.document.getElementById("log-follow");
     follow.checked = true;
@@ -1005,9 +1096,8 @@ describe("Logs", () => {
     // #3629: forty runs' logs in one row of buttons, each "last written <date>, <size>", a one-off script's by its
     // file's name, and the web server's 4 MB log read as the page opened, under them.
     const fake = server();
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     await flush(window, 2);
     const sections = [...document.querySelectorAll("#log-sections details.log-shelf")];
     assert.deepEqual(sections.map((each) => [each.dataset.section, each.querySelector("summary").textContent, each.open]), [
@@ -1034,9 +1124,8 @@ describe("Logs", () => {
 
   test("a section of many runs lists its newest five and the rest behind Show N older, kept as the list is drawn again", async (t) => {
     const fake = server().first(/\/api\/activity\/logs$/, many(6, 11));
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     assert.equal(logsIn(document, "indexer").length, 5);
     assert.deepEqual(logsIn(document, "indexer").slice(0, 2), [LIGHTHOUSE_LOG, INDEX_LOG], "the newest first");
     const older = () => shelf(document, "indexer").querySelector("button.log-older-toggle");
@@ -1063,9 +1152,8 @@ describe("Logs", () => {
 
   test("a log chosen is shown in place of the list under its title, and Back returns with the focus on its button", async (t) => {
     const fake = server();
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     followOn(window);
     const web = listed(document, "tagpup_web.log");
     web.focus();
@@ -1098,7 +1186,7 @@ describe("Logs", () => {
     // The owner's #3629: a stuck run's Logs for this run showed a pill among the filters and two lines, nothing saying
     // which run they were or how it stood.
     const fake = server("stuck").first(/\/api\/activity\/logs$/, SERVED.morning.logs);
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "logs");
     await flush(window, 8);
     click(window, document.querySelector(`#now-body button.run-logs[data-log="${LIGHTHOUSE_LOG}"]`));
     await flush(window, 8);
@@ -1119,7 +1207,7 @@ describe("Logs", () => {
   test("a run opened while stuck, and gone from Now, is ended, never still stuck", async (t) => {
     let answer = SERVED.stuck.now;
     const fake = server("stuck", { first: [["/api/activity/now", () => answer], [/\/api\/activity\/logs$/, SERVED.morning.logs]] });
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
     click(window, document.querySelector(`#now-body button.run-logs[data-log="${LIGHTHOUSE_LOG}"]`));
     await flush(window, 8);
@@ -1132,9 +1220,8 @@ describe("Logs", () => {
   test("the chosen log's size is the one the last read found, not the listing's from the page's opening", async (t) => {
     const grown = (url) => ({ ...records(["a line"]), bytes: 5000000 });
     const fake = server("morning", { first: [[/tagpup_web\.log\?.*after=/, grown]] });
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     followOn(window);
     click(window, listed(document, "tagpup_web.log"));
     await settled(() => /5\.0 MB/.test(document.getElementById("log-about").textContent), "the head to show the grown size");
@@ -1143,9 +1230,8 @@ describe("Logs", () => {
 
   test("Back to a log behind Show older opens that section's older logs and focuses its button", async (t) => {
     const fake = server().first(/\/api\/activity\/logs$/, many(6, 11));
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     const name = "indexer-harbour-20260915T080000-4242-1.log";
     assert.equal(listed(document, name), null, "the log is behind Show older");
     const { chooseLog } = pageExports(window, "web/activity/logs.js");
@@ -1158,9 +1244,8 @@ describe("Logs", () => {
   });
 
   test("a mouse click on a log leaves the focus alone; a keyboard activation puts it on Back", async (t) => {
-    const { document, window } = await open(t, server(), 5000);
+    const { document, window } = await open(t, server(), 5000, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     const web = listed(document, "tagpup_web.log");
     web.focus();
     web.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
@@ -1175,9 +1260,9 @@ describe("Logs", () => {
 
   test("Logs for this run of a run that ended says how it ended, as its line did", async (t) => {
     const fake = server();
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
-    click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
+    click(window, document.querySelector(`#runs-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
     await flush(window, 6);
     assert.equal(document.getElementById("log-title").textContent, "index of 1 folder(s), harbour");
     assert.equal(document.getElementById("log-state").textContent, "completed");
@@ -1191,9 +1276,8 @@ describe("Logs", () => {
 
   test("a run's log removed between the listing and the read says why where its lines would be", async (t) => {
     const fake = server().first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, REMOVED, { status: 404 });
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     followOn(window);
     click(window, listed(document, LIGHTHOUSE_LOG));
     await flush(window, 6);
@@ -1218,9 +1302,8 @@ describe("Logs", () => {
   test("a log removed by a server's start while the page follows it says why, and the poll is not failing", async (t) => {
     const fake = server().first(/tagpup_web\.log\?.*after=/, REMOVED, { status: 404 });
     // A poll slower than the test looks: the next tick would clear a failure line, so it is read as the removal is said.
-    const { document, window } = await open(t, fake, 200);
+    const { document, window } = await open(t, fake, 200, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     click(window, listed(document, "tagpup_web.log"));
     await flush(window, 6);
     followOn(window);
@@ -1244,9 +1327,8 @@ describe("Logs", () => {
       return first === 1 ? new Promise((resolve) => setTimeout(() => resolve(reply), 150)) : reply;
     };
     const fake = server().first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, slowNewLog);
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     click(window, listed(document, "tagpup_web.log"));
     followOn(window);
     await flush(window, 6);
@@ -1270,12 +1352,16 @@ describe("Logs", () => {
     };
     const fake = server().first(/\/api\/activity\/logs$/, withoutIt)
       .first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, REMOVED, { status: 404 });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
+    openTab(window, "logs");
+    await flush(window, 4);
     click(window, listed(document, LIGHTHOUSE_LOG));
     await flush(window, 6);
     assert.equal(document.getElementById("log-records").textContent, REMOVED.error);
-    click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
+    openTab(window, "jobs");
+    await flush(window, 4);
+    click(window, document.querySelector(`#runs-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
     choose(window, "log-level", "ERROR");
     await new Promise((resolve) => setTimeout(resolve, 200));
     await flush(window, 6);
@@ -1286,7 +1372,7 @@ describe("Logs", () => {
 
   test("Older on a log removed meanwhile says why where its lines would be", async (t) => {
     const fake = server().first(/tagpup_web\.log\?.*before=/, REMOVED, { status: 404 });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "logs");
     await flush(window, 8);
     click(window, listed(document, "tagpup_web.log"));
     await flush(window, 6);
@@ -1301,12 +1387,12 @@ describe("Logs", () => {
     const slowFirstClick = () => {
       listings += 1;
       const reply = SERVED.morning.logs;
-      return listings === 2 ? new Promise((resolve) => setTimeout(() => resolve(reply), 80)) : reply;
+      return listings === 1 ? new Promise((resolve) => setTimeout(() => resolve(reply), 80)) : reply;
     };
     const fake = server().first(/\/api\/activity\/logs$/, slowFirstClick);
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
-    const link = (run) => document.querySelector(`#timeline-body button.run-logs[data-run="${run}"][data-log^="indexer-"]`);
+    const link = (run) => document.querySelector(`#runs-body button.run-logs[data-run="${run}"][data-log^="indexer-"]`);
     click(window, link(INDEX_RUN));
     click(window, link("index:lighthouse:20260921T151320-4242-2"));
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -1319,19 +1405,18 @@ describe("Logs", () => {
   test("Logs for this run of a run that wrote no log says so, in the server's words", async (t) => {
     const waited = "indexer-harbour-20260921T154720-4242-3.log";
     const fake = server().first(`/api/activity/logs/${waited}?`, SERVED.morning.missing_log, { status: 404 });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
-    click(window, document.querySelector(`#timeline-body button.run-logs[data-log="${waited}"]`));
+    click(window, document.querySelector(`#runs-body button.run-logs[data-log="${waited}"]`));
     await flush(window, 8);
     assert.equal(document.getElementById("log-records").textContent, "This run has written no log of its own (yet).");
     assert.equal(document.getElementById("log-run").classList.contains("hidden"), false);
     assert.equal(document.getElementById("log-about").textContent, waited, "a log the listing does not hold: its name");
   });
 
-  test("a data folder with no logs yet says so, in the list and in the folded line", async (t) => {
-    const { document, window } = await open(t, server("quiet"));
+  test("a data folder with no logs yet says so", async (t) => {
+    const { document, window } = await open(t, server("quiet"), 5000, "logs");
     await flush(window, 8);
-    assert.equal(document.getElementById("logs-folded").textContent, "No logs yet.");
     assert.equal(document.getElementById("log-sections").textContent, "No program or run has written a log yet.");
     assert.equal(document.getElementById("log-records").textContent, "Choose a log.");
   });
@@ -1341,13 +1426,15 @@ describe("Logs", () => {
     // matches."; a log the filters leave empty with "No lines match.". Each in its own situation, back again when the
     // run is let go.
     const fake = server("morning", { first: [["/api/activity/logs/", records([])]] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
+    openTab(window, "logs");
+    await flush(window, 4);
     const said = () => document.getElementById("log-records").textContent;
     click(window, listed(document, "tagpup_web.log"));
     await flush(window, 6);
     assert.equal(said(), "No lines match.");
-    click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
+    click(window, document.querySelector(`#runs-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
     await flush(window, 6);
     assert.ok(fake.urls().some((url) => url.startsWith(`/api/activity/logs/${INDEX_LOG}?`) && url.includes("run=")));
     assert.equal(said(), "No line of this run's matches.");
@@ -1367,9 +1454,9 @@ describe("Logs", () => {
         run: "index:Harbour_Photos:20260926T091000-4242-1", error: null, logs: [named, "tagpup_web.log"] },
     ] };
     const fake = server("quiet", { first: [["/api/activity/timeline", timeline]] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 8);
-    const links = [...document.querySelectorAll("#timeline-body button.run-logs")];
+    const links = [...document.querySelectorAll("#runs-body button.run-logs")];
     assert.equal(links.length, 2, "a link for each log the run wrote in");
     click(window, links[0]);
     await flush(window, 6);
@@ -1383,9 +1470,8 @@ describe("Logs", () => {
 
   test("Follow asks only for what was written since, and Older for what came before", async (t) => {
     const fake = server();
-    const { document, window } = await open(t, fake, 30);
+    const { document, window } = await open(t, fake, 30, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     click(window, listed(document, "tagpup_web.log"));
     followOn(window);
     await new Promise((resolve) => setTimeout(resolve, 120));
@@ -1399,31 +1485,30 @@ describe("Logs", () => {
     const fake = server("morning", { first: [["/api/activity/logs/", (url) => (url.includes("after=")
       ? { ...records(["a line written since"]), start: 20480, end: 20600 }
       : records(["the first line"]))]] });
-    const { document, window, consoleErrors } = await open(t, fake, 30);
+    const { document, window, consoleErrors } = await open(t, fake, 30, "logs");
     await flush(window, 8);
-    unfoldLogs(window);
     click(window, listed(document, "tagpup_web.log"));
     followOn(window);
     await settled(() => /a line written since/.test(document.body.textContent), "the followed line to be drawn");
     assert.deepEqual(consoleErrors, [], "Follow's answer was thrown away");
   });
 
-  test("Follow reads nothing while Logs is folded, and follows again once it is opened", async (t) => {
+  test("Follow reads nothing while another tab is shown, and follows again once Logs is back", async (t) => {
     const fake = server();
-    const { document, window } = await open(t, fake, 20);
+    const { document, window } = await open(t, fake, 20, "logs");
     await flush(window, 8);
     click(window, listed(document, "tagpup_web.log"));
     await flush(window, 6);
     const followed = () => fake.urls().filter((url) => /\/api\/activity\/logs\/tagpup_web\.log\?.*after=/.test(url)).length;
     followOn(window);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.equal(followed(), 0, "a folded Logs was read every few seconds");
-    unfoldLogs(window);
-    await settled(() => followed() > 0, "Follow to read once Logs is opened");
-    unfoldLogs(window);
+    await settled(() => followed() > 0, "Follow to read");
+    openTab(window, "resources");
     await flush(window, 4);
-    const folded = followed();
+    const left = followed();
     await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.equal(followed(), folded, "folded again, Logs was still read");
+    assert.equal(followed(), left, "Logs was still followed under another tab");
+    openTab(window, "logs");
+    await settled(() => followed() > left, "Follow to read once Logs is back");
+    assert.ok(shown(document, "log-view"), "the log followed was not left open");
   });
 });

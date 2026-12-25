@@ -44,7 +44,7 @@ The door on a sign-in event (AR7, AR9), the last hand-over's time (AR2, AR3) and
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
 |---|---|---|---|
-| The trail and the row of tabs (roles, arrow keys, wrapping at phone width) | `web/common/page-tabs.js` + `.css` | Views | new (AR1); Status and the workbench both use it |
+| The trail and the row of tabs (roles, arrow keys, wrapping at phone width) | `web/common/page-tabs.js` + `.css` | Integration (the page shell) | new (AR1); Status and the workbench both use it |
 | What the home is now: doors and who may come in, sessions per door, versions, hand-over, migrations, each library's row, the values fixed outside the pages | `tagpup/services/home_status.py` | Integration | new (AR2); it asks each fact's owner and decides none |
 | Which doors listen, under which names | `launcher.running()` records and `security.remote_hosts/private_hosts/public_host` | Integration | existing |
 | What needs attention, and how many | `services/activity.needs_you` | Integration | existing, extended (AR5); the overview and the rail's count are its two readers |

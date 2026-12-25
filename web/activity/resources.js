@@ -2,15 +2,14 @@
 // tagpup.services.resource_health.graphs): a line a writer for each figure -- TCP held, TIME_WAIT, UDP, the ports
 // listened on, children, handles, the card's memory -- with the events that warn marked on the time axis (a ceiling's
 // kill, a port the server did not bind, a Tcpip port exhaustion), a filter by layer, and the limits in force with the
-// path of the file that changes them. Folded until opened, and asked only while open, on the slow poll (main.js): the
+// path of the file that changes them. Asked while its tab is shown, on the slow poll (main.js): the
 // server down-samples a series (at most 2,000 points), the page draws what it is given. Inline SVG through
 // common/dom.js, no chart library; colours are the theme's, by class (style.css).
 import { api } from './common/api.js';
 import { buildElement, buildSvg } from './common/dom.js';
-import { answerOf, askAgain } from './common/poll.js';
+import { answerOf } from './common/poll.js';
 import { state } from './state.js';
 import { clock } from './format.js';
-import { foldLine, unfolded } from './fold.js';
 import { badge, fill, none } from './view.js';
 
 /** How many days the section reads (the most the records are kept). */
@@ -49,9 +48,8 @@ const MARKS_LISTED = 20;
 const WIDE = 600;
 const HIGH = 120;
 
-/** Read the records, while the section is open. */
+/** Read the records, and show them. */
 export function loadResources() {
-    if (!unfolded('resources')) return Promise.resolve(null);
     return answerOf(api.site.json(`/api/activity/resources?days=${DAYS}`)).then(data => {
         if (!data || data.success === false) return data;
         state.resources = data;
@@ -60,22 +58,14 @@ export function loadResources() {
     });
 }
 
-/** Opening the section asks at once -- not when it opens with the page, which its poll's first ask answers; a layer
- *  chosen draws again from what was read. */
+/** A layer chosen draws again from what was read. */
 export function wireResources() {
-    const fold = document.querySelector('details.fold[data-fold="resources"]');
-    let shut = !fold.open;
-    fold.addEventListener('toggle', () => {
-        if (fold.open && shut) askAgain('resources');
-        shut = !fold.open;
-    });
     for (const button of document.querySelectorAll('#resources-layers button')) {
         button.addEventListener('click', () => {
             state.resourcesLayer = button.dataset.layer;
             renderResources();
         });
     }
-    foldLine('resources', `Opened, it graphs the last ${DAYS} days of what TagPup used of this PC.`);
 }
 
 /** The layer buttons (index.html's, kept as the graphs redraw, so a click keeps its focus): each layer in the reply's
@@ -259,8 +249,4 @@ export function renderResources() {
     }
     parts.push(limits(data.ceilings, data.layers));
     fill(document.getElementById('resources-body'), ...parts);
-    const unseen = data.marks.filter(mark => !mark.dismissed).length;
-    foldLine('resources', data.failed ? data.failed
-        : `${data.series.length} ${data.series.length === 1 ? 'writer' : 'writers'} over ${data.days} days; `
-          + `${data.marks.length} marked${unseen ? `, ${unseen} not dismissed` : ''}.`);
 }

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="common/chrome.css">
     <link rel="stylesheet" href="common/icons.css">
+    <link rel="stylesheet" href="common/page-tabs.css">
     <link rel="stylesheet" href="common/dark-select.css">
     <link rel="stylesheet" href="common/roots-banner.css">
     <link rel="stylesheet" href="common/dialog.css">
@@ -21,63 +22,59 @@
     </div>
     <!-- The header (web/common/chrome.js): every library's page, so no library pill. -->
     <header id="chrome" class="chrome top">
-        <div class="chrome-page">
-        <nav aria-label="Sections">
-            <a href="#now">Now</a>
-            <a href="#needs">Needs you</a>
-            <a href="#jobs">Scheduled jobs</a>
-            <a href="#sync">Sync &amp; watcher</a>
-            <a href="#snapshots">Snapshots</a>
-            <a href="#server">Server</a>
-            <a href="#resources">Resources</a>
-            <a href="#timeline">Recent activity</a>
-            <a href="#logs">Logs</a>
-        </nav>
-        <span id="updated" class="updated"></span>
-        </div>
+        <div class="chrome-page"></div>
     </header>
     <main>
-        <section id="now" aria-labelledby="now-title">
-            <h2 id="now-title">Now</h2>
-            <p id="now-summary" class="summary" aria-live="polite"></p>
-            <div id="now-body" class="body"><p class="none">Asking...</p></div>
-        </section>
-        <section id="needs" aria-labelledby="needs-title">
-            <h2 id="needs-title">Needs you</h2>
-            <div id="needs-body" class="body" aria-live="polite"><p class="none">Asking...</p></div>
-        </section>
-        <section id="jobs" aria-labelledby="jobs-title">
-            <details class="fold" data-fold="jobs">
-                <summary aria-describedby="jobs-folded jobs-status"><h2 id="jobs-title">Scheduled jobs</h2></summary>
-                <div id="jobs-body" class="body"><p class="none">Asking...</p></div>
-            </details>
-            <p id="jobs-folded" class="folded">Asking...</p>
-            <p id="jobs-status" class="poll-status" role="status"></p>
-        </section>
-        <section id="sync" aria-labelledby="sync-title">
-            <h2 id="sync-title">Sync &amp; watcher</h2>
-            <p id="sync-status" class="poll-status" role="status"></p>
-            <div id="sync-body" class="body"><p class="none">Asking...</p></div>
-        </section>
-        <section id="snapshots" aria-labelledby="snapshots-title">
-            <details class="fold" data-fold="snapshots">
-                <summary aria-describedby="snapshots-folded snapshots-status"><h2 id="snapshots-title">Snapshots</h2></summary>
-                <div id="snapshots-body" class="body"><p class="none">Asking...</p></div>
-            </details>
-            <p id="snapshots-folded" class="folded">Asking...</p>
-            <p id="snapshots-status" class="poll-status" role="status"></p>
-        </section>
-        <section id="server" aria-labelledby="server-title">
-            <details class="fold" data-fold="server">
-                <summary aria-describedby="server-folded server-status"><h2 id="server-title">Server</h2></summary>
+        <div id="trail"></div>
+        <div id="tabs"></div>
+        <!-- A panel a tab (tabs.js), its id pane-<tab>: no element is named as a hash is, so an address scrolls nothing. -->
+        <div id="pane-now">
+            <section aria-labelledby="needs-title">
+                <h2 id="needs-title">Needs you</h2>
+                <p id="needs-status" class="poll-status" role="status"></p>
+                <div id="needs-body" class="body" aria-live="polite"><p class="none">Asking...</p></div>
+            </section>
+            <section aria-labelledby="now-title">
+                <h2 id="now-title">Running now <span id="updated" class="updated"></span></h2>
+                <p id="now-status" class="poll-status" role="status"></p>
+                <p id="now-summary" class="summary" aria-live="polite"></p>
+                <div id="now-body" class="body"><p class="none">Asking...</p></div>
+            </section>
+            <section aria-labelledby="server-title">
+                <h2 id="server-title">Server</h2>
+                <p id="server-status" class="poll-status" role="status"></p>
                 <div id="server-body" class="body"><p class="none">Asking...</p></div>
-            </details>
-            <p id="server-folded" class="folded">Asking...</p>
-            <p id="server-status" class="poll-status" role="status"></p>
-        </section>
-        <section id="resources" aria-labelledby="resources-title">
-            <details class="fold" data-fold="resources">
-                <summary aria-describedby="resources-folded resources-status"><h2 id="resources-title">Resources</h2></summary>
+            </section>
+        </div>
+        <div id="pane-jobs" hidden>
+            <section aria-labelledby="jobs-title">
+                <h2 id="jobs-title">Scheduled jobs</h2>
+                <p id="jobs-status" class="poll-status" role="status"></p>
+                <div id="jobs-body" class="body"><p class="none">Asking...</p></div>
+            </section>
+            <section aria-labelledby="runs-title">
+                <h2 id="runs-title">Recent runs</h2>
+                <p id="runs-status" class="poll-status" role="status"></p>
+                <div id="runs-body" class="body"><p class="none">Asking...</p></div>
+                <button id="runs-more" type="button" class="btn" disabled>More</button>
+            </section>
+        </div>
+        <div id="pane-libraries" hidden>
+            <section aria-labelledby="sync-title">
+                <h2 id="sync-title">Sync &amp; watcher</h2>
+                <p id="sync-status" class="poll-status" role="status"></p>
+                <div id="sync-body" class="body"><p class="none">Asking...</p></div>
+            </section>
+            <section aria-labelledby="snapshots-title">
+                <h2 id="snapshots-title">Snapshots</h2>
+                <p id="snapshots-status" class="poll-status" role="status"></p>
+                <div id="snapshots-body" class="body"><p class="none">Asking...</p></div>
+            </section>
+        </div>
+        <div id="pane-resources" hidden>
+            <section aria-labelledby="resources-title">
+                <h2 id="resources-title">Resources</h2>
+                <p id="resources-status" class="poll-status" role="status"></p>
                 <div id="resources-layers" class="rs-layers" role="group" aria-label="Which layer" hidden>
                     <button type="button" class="btn" data-layer="all" aria-pressed="true">Every layer</button>
                     <button type="button" class="btn" data-layer="prod" aria-pressed="false">prod</button>
@@ -85,19 +82,12 @@
                     <button type="button" class="btn" data-layer="dev" aria-pressed="false">dev</button>
                 </div>
                 <div id="resources-body" class="body"><p class="none">Asking...</p></div>
-            </details>
-            <p id="resources-folded" class="folded">Asking...</p>
-            <p id="resources-status" class="poll-status" role="status"></p>
-        </section>
-        <section id="timeline" aria-labelledby="timeline-title">
-            <h2 id="timeline-title">Recent activity</h2>
-            <p id="timeline-status" class="poll-status" role="status"></p>
-            <div id="timeline-body" class="body"><p class="none">Asking...</p></div>
-            <button id="timeline-more" type="button" class="btn" disabled>More</button>
-        </section>
-        <section id="logs" aria-labelledby="logs-title">
-            <details class="fold" data-fold="logs">
-                <summary aria-describedby="logs-folded logs-status"><h2 id="logs-title">Logs</h2></summary>
+            </section>
+        </div>
+        <div id="pane-logs" hidden>
+            <section aria-labelledby="logs-title">
+                <h2 id="logs-title">Logs</h2>
+                <p id="logs-status" class="poll-status" role="status"></p>
                 <div id="log-list">
                     <p id="log-kept" class="about"></p>
                     <div id="log-sections"></div>
@@ -116,8 +106,8 @@
                             <button id="log-run-clear" type="button" class="link" aria-label="Show every run's lines">x</button></span>
                         <label><input id="log-follow" type="checkbox"> Follow</label>
                         <button id="log-older" type="button" class="btn" disabled>Older</button>
-                        <a id="log-raw" class="btn" href="#" target="_blank" rel="noopener">Raw</a>
-                        <a id="log-download" class="btn" href="#" download>Download</a>
+                        <a id="log-raw" class="btn" target="_blank" rel="noopener">Raw</a>
+                        <a id="log-download" class="btn" download>Download</a>
                     </div>
                     <div class="table-wrap">
                         <table class="log-table">
@@ -125,10 +115,8 @@
                         </table>
                     </div>
                 </div>
-            </details>
-            <p id="logs-folded" class="folded">Asking...</p>
-            <p id="logs-status" class="poll-status" role="status"></p>
-        </section>
+            </section>
+        </div>
     </main>
     <script type="module" src="main.js"></script>
 </body>

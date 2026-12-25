@@ -1,6 +1,6 @@
 /**
- * The Status page's Resources section (I55; docs/plans/resource-health.md, RH8): after the phone says "no longer
- * connected", the owner opens Status and sees the Tcpip mark beside TagPup's flat socket line. Folded, it asks nothing;
+ * The Status page's Resources tab (I55; docs/plans/resource-health.md, RH8): after the phone says "no longer
+ * connected", the owner opens Status and sees the Tcpip mark beside TagPup's flat socket line. Unopened, it asks nothing;
  * opened, it asks at once and draws a graph a figure, a line a writer (a hand-over's two servers two lines, the second
  * dashed), the events that warn marked on the time axis and listed, a dismissed one said so; a layer chosen redraws
  * from what was read, its button keeping the focus; the limits in force say which come from this PC's ceilings.json and
@@ -17,7 +17,6 @@ afterEach(() => closeAllApps());
 
 const SERVED = JSON.parse(fs.readFileSync(new URL("./fixtures/resources.json", import.meta.url), "utf8"));
 const ACTIVITY = JSON.parse(fs.readFileSync(new URL("./fixtures/activity.json", import.meta.url), "utf8")).quiet;
-const OPEN = "tagpup_activity_open";
 
 /** The Status page's server on a quiet morning, its Resources answer what `world.resources` names. */
 function statusServer(world) {
@@ -41,14 +40,14 @@ async function settled(done, what, ms = 5000) {
   }
 }
 
-/** The page with Resources opened (as the browser remembers it), or folded. */
-function open(t, world, { opened = true } = {}) {
+/** The page on its Resources tab, or as it opens. */
+function open(t, world, tab = "#resources") {
   const server = statusServer(world);
-  const before = (window) => window.localStorage.setItem(OPEN, JSON.stringify(opened ? ["resources"] : []));
-  return loadApp("activity", { t, server, before, url: "http://localhost:8090/activity/?every=5000" })
+  return loadApp("activity", { t, server, url: `http://localhost:8090/activity/?every=5000${tab}` })
     .then((ctx) => ({ ...ctx, server }));
 }
 
+const tabOf = (document, id) => document.getElementById(`tab-${id}`);
 const asked = (server) => server.calls.filter((call) => call.url.includes("/api/activity/resources")).length;
 const graphs = (document) => [...document.querySelectorAll("#resources-body .rs-graph")];
 const graphOf = (document, figure) => document.querySelector(`#resources-body .rs-graph[data-figure="${figure}"]`);
@@ -59,14 +58,13 @@ function ysOf(d) {
   return [...d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((match) => Number(match[2]));
 }
 
-describe("the Resources section", () => {
-  test("folded it asks nothing; opened it asks at once and draws each figure's graph, a line a writer", async (t) => {
-    const ctx = await open(t, { resources: "week" }, { opened: false });
+describe("the Resources tab", () => {
+  test("unopened it asks nothing; opened it asks at once and draws each figure's graph, a line a writer", async (t) => {
+    const ctx = await open(t, { resources: "week" }, "");
     const { document, window, server } = ctx;
-    await settled(() => document.getElementById("jobs-folded").textContent !== "Asking...", "the page drawn");
-    assert.equal(asked(server), 0, "folded: not asked");
-    assert.match(document.getElementById("resources-folded").textContent, /graphs the last 7 days/);
-    click(window, document.querySelector('#resources summary'));
+    await settled(() => !/Asking/.test(document.getElementById("server-body").textContent), "the page drawn");
+    assert.equal(asked(server), 0, "not its tab: not asked");
+    click(window, tabOf(document, "resources"));
     await settled(() => graphs(document).length === 7, "seven graphs drawn");
     assert.equal(asked(server), 1);
     assert.deepEqual(graphs(document).map((each) => each.dataset.figure), SERVED.week.figures);
@@ -76,7 +74,6 @@ describe("the Resources section", () => {
     assert.deepEqual([...document.querySelectorAll("#resources-body .rs-legend li")].map((li) => li.dataset.layer),
                      ["prod", "prod", "test", "dev"], "the two servers, the six test runs in one line, the sweep");
     assert.match(document.querySelector('#resources-body .rs-legend li[data-layer="test"]').textContent, /Testing: 6 writers/);
-    assert.match(document.getElementById("resources-folded").textContent, /9 writers over 7 days; 3 marked, 3 not dismissed/);
   });
 
   test("the Tcpip mark sits on the time axis beside TagPup's flat socket line, and is listed", async (t) => {
@@ -129,7 +126,6 @@ describe("the Resources section", () => {
     assert.match(port.textContent, /dismissed/);
     assert.ok(graphOf(document, "tcp").querySelector("line.rs-mark-port.rs-dismissed"));
     assert.equal(graphOf(document, "tcp").querySelectorAll("line.rs-dismissed").length, 1);
-    assert.match(document.getElementById("resources-folded").textContent, /3 marked, 2 not dismissed/);
   });
 
   test("the limits in force say which come from this PC's file, what of it was ignored, and where it is", async (t) => {
@@ -186,11 +182,11 @@ describe("the Resources section", () => {
     const world = { resources: answer(503, { success: false, error: "TagPup is updating" }) };
     const { document, window } = await open(t, world);
     await settled(() => document.getElementById("resources-status").textContent, "the failure said");
-    assert.match(document.getElementById("resources-status").textContent, /^Resources could not be refreshed; asking again at/);
+    assert.match(document.getElementById("resources-status").textContent, /^Not read yet: TagPup is updating\. Asking again at/);
     world.resources = "week";
-    click(window, document.querySelector('#resources summary'));   // folded
+    click(window, tabOf(document, "now"));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    click(window, document.querySelector('#resources summary'));   // opened again: asked at once
+    click(window, tabOf(document, "resources"));   // come back to: asked at once
     await settled(() => graphs(document).length === 7, "graphs drawn");
     assert.equal(document.getElementById("resources-status").textContent, "");
   });

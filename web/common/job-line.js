@@ -9,7 +9,7 @@
  *
  * A read that fails leaves the last line as it was, marked old with the time it was true: never blank, never an error,
  * since the work it said is likely still running. Work that ended is gone at the next answer; work that starts and ends
- * between two asks is never on the line (Status's What happened has it). Cancel queue is on the line while the page's
+ * between two asks is never on the line (Status's Jobs tab, Recent runs, has it). Cancel queue is on the line while the page's
  * library has folders waiting in this server's index queue: it forgets them, and the one being indexed carries on.
  *
  * It is the page's one reader of what runs (#3960): each answer it draws is told to the page's listeners (onJobsHeard), and

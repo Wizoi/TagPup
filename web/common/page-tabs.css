@@ -1,0 +1,23 @@
+/* An admin page's trail and row of tabs (page-tabs.js). The tabs wrap onto a second line where the window is narrow;
+   the one shown is underlined and brighter, and says so by aria-selected, not by its colour alone. */
+.page-trail { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.page-trail a { color: var(--text-secondary); }
+.page-trail a:hover, .page-trail [aria-current="page"] { color: var(--text-primary); }
+
+.page-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0 0; border-bottom: 1px solid var(--border-color); }
+.page-tab {
+    padding: 8px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    scroll-margin-top: 120px;   /* the page's header stays at the top: a tab given the focus is not behind it */
+}
+.page-tab:hover { color: var(--text-primary); }
+.page-tab[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); }
+.page-tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+[role="tabpanel"][hidden] { display: none; }
+[role="tabpanel"]:focus-visible { outline: 1px solid var(--accent-text); outline-offset: 4px; }

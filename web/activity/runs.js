@@ -1,11 +1,9 @@
-// Recent activity (What happened): one timeline of what was done -- each library's changes of the journal, recurring
-// job runs and syncs, its runs of the indexer, and the server's updates -- newest first, as trees in Now's look (a
-// `ul.run-tree`): a run under the entry whose `id` is its row's `parent` (any entry of its library but a journal
-// change, whose ids are the journal's), or whose `run` is among its `syncs` (a folder sync's index); a sync the `sync`
-// job ran is one entry already (the server pairs them, tagpup.services.activity). Each line says what ran, where, how
-// it ended in a word and why it failed, how long it took, its counts and its logs; a library whose timeline could not
-// be read says so. More reads further back (/api/activity/timeline). A reply without `unreadable` (a server before it)
-// says none.
+// Recent runs: what ran in every library -- recurring jobs, syncs, the indexer, the server's updates -- newest first, as
+// trees in Now's look (a `ul.run-tree`): a run under the entry whose `id` is its row's `parent`, or whose `run` is among
+// its `syncs` (a folder sync's index); a sync the `sync` job ran is one entry already (the server pairs them,
+// tagpup.services.activity). The server leaves the journal's changes, which are History's, out of the reply (`kinds=runs`), so the
+// limit counts runs. Each line says what ran, where, how it ended in a word and why it failed, how long it took, its counts and its
+// logs; a library whose runs could not be read says so. More reads further back.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
@@ -14,25 +12,25 @@ import { ago, counts, duration } from './format.js';
 import { badge, fill, none, outcomeKind, runTree } from './view.js';
 import { runLinks } from './logs.js';
 
-/** How many more entries More asks for. */
+/** How many more runs More asks for. */
 const MORE = 50;
 
-/** Read the timeline, as far back as it has been asked, and show it. */
-export function loadTimeline() {
-    return answerOf(api.site.json(`/api/activity/timeline?limit=${state.timeline.limit}`)).then(data => {
+/** Read what was done, as far back as it has been asked, and show its runs. */
+export function loadRuns() {
+    return answerOf(api.site.json(`/api/activity/timeline?kinds=runs&limit=${state.runs.limit}`)).then(data => {
         if (!data || data.success === false) return data;
-        state.timeline.entries = data.entries || [];
-        state.timeline.more = !!data.more;
-        state.timeline.unreadable = data.unreadable || [];
-        renderTimeline();
+        state.runs.entries = data.entries || [];
+        state.runs.more = !!data.more;
+        state.runs.unreadable = data.unreadable || [];
+        renderRuns();
         return data;
     });
 }
 
-/** More: read further back, by the timeline's poll (a read in flight of fewer entries is not drawn over More's). */
-export function readMore() {
-    state.timeline.limit += MORE;
-    return askAgain('timeline');
+/** More: read further back, by the runs' own poll (a read in flight of fewer is not drawn over More's). */
+function readMore() {
+    state.runs.limit += MORE;
+    return askAgain('runs');
 }
 
 const known = value => value !== null && value !== undefined;
@@ -44,7 +42,7 @@ function treeOf(entries) {
     const byRun = new Map();
     for (const node of nodes) {
         const { entry } = node;
-        if (entry.kind !== 'change' && known(entry.id)) byId.set(`${entry.library}|${entry.id}`, node);
+        if (known(entry.id)) byId.set(`${entry.library}|${entry.id}`, node);
         if (entry.run) byRun.set(entry.run, node);
     }
     const roots = [];
@@ -73,29 +71,28 @@ function entryLine({ entry }) {
     ])];
 }
 
-/** A library whose timeline could not be read: a line saying so, first. */
+/** A library whose runs could not be read: a line saying so, first. */
 function unreadableLine({ library, error }) {
     return buildElement('li', { className: 'entry unreadable', data: { library } }, [
         buildElement('div', { className: 'activity unreadable' }, [
             badge('unreadable', 'bad'),
             buildElement('span', { className: 'what', text: library }),
-            buildElement('span', { className: 'error', text: `Could not read what was done in this library: ${error}` }),
+            buildElement('span', { className: 'error', text: `Could not read what ran in this library: ${error}` }),
         ])]);
 }
 
-/** Show what state.timeline holds. */
-export function renderTimeline() {
-    const { entries, unreadable } = state.timeline;
+/** Show what state.runs holds. */
+function renderRuns() {
+    const { entries, unreadable, more, limit } = state.runs;
     const tree = runTree(treeOf(entries), entryLine,
                          ({ entry }) => ({ className: `entry kind-${entry.kind}`, data: { kind: entry.kind, library: entry.library } }));
-    tree.prepend(...(unreadable || []).map(unreadableLine));
-    fill(document.getElementById('timeline-body'), entries.length || (unreadable || []).length ? tree : none('Nothing done yet.'));
-    const more = document.getElementById('timeline-more');
-    if (more) more.disabled = !state.timeline.more;
+    tree.prepend(...unreadable.map(unreadableLine));
+    const nothing = more ? `No run among the last ${limit}.` : 'Nothing has run yet.';
+    fill(document.getElementById('runs-body'), entries.length || unreadable.length ? tree : none(nothing));
+    document.getElementById('runs-more').disabled = !more;
 }
 
 /** More's listener. */
-export function wireTimeline() {
-    const more = document.getElementById('timeline-more');
-    if (more) more.addEventListener('click', () => readMore());
+export function wireRuns() {
+    document.getElementById('runs-more').addEventListener('click', () => readMore());
 }
