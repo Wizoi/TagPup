@@ -219,6 +219,8 @@ def remove(path):
 
 def folder():
     """The folder the records are in: the user's own (TAGPUP_SERVERS overrides it)."""
+    if not os.environ.get(ENV):
+        config.refuse_a_test_run_with_no_home()
     return os.environ.get(ENV) or os.path.join(default_installed(), "servers")
 
 
