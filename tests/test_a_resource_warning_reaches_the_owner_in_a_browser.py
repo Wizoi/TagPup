@@ -38,7 +38,10 @@ class AResourceWarningInABrowser(unittest.TestCase):
         server.write(SAMPLE, tree={"pid": 4100, "what": "server"}, said=None)
         server.write(KILL, tree={"pid": 4242, "what": "python"}, limit="handles", value=24000, ceiling=20000,
                      ended=[4242], asked_to_stop_first=True, said="The index child held 24000 handles, past 20000: stopped.")
-        Writer(resources.TEST, "run").write(  # as the tier runner writes a test file's leak (tools/run_tests.py)
+        Writer(resources.DEV, "sweep").write(  # as the session sweep ends an orphan shell (resource_watch.sweep)
+            KILL, tree={"pid": 6100, "what": "sleep"}, limit="seconds", value=4000, ceiling=3600, ended=[6100],
+            asked_to_stop_first=False, said="An orphan shell (sleep) under the checkout: ended with its tree.")
+        Writer(resources.TEST, "run").write(  # a test file's leak (tools/run_tests.py): not told, owner 2026-12-25
             LEAK, tree={"pid": 5100, "what": "tests.test_ferry_pier", "started": 1200.0}, left=[5101], listening=[8123],
             said="tests.test_ferry_pier ended (code 1) leaving 1 process(es) of its own running: 5101, listening on 8123")
 
@@ -89,6 +92,10 @@ class AResourceWarningInABrowser(unittest.TestCase):
         page = self.opened(OVERVIEW, DESKTOP)
         page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)
         self.assertEqual(1, page.locator(WARNING).count(), "the dismissed one stays gone after a reload")
+        page.goto(LOCAL + "/activity/#resources")
+        page.locator("#resources-layers button[data-layer=\"test\"]").click(timeout=SETTLED_MS)
+        page.get_by_text("Marked on the time line").wait_for(timeout=SETTLED_MS)
+        self.assertIn("tests.test_ferry_pier", page.locator(".rs-marks").inner_text(), "the leak is still marked there")
         self.assertEqual([], self.errors)
 
 

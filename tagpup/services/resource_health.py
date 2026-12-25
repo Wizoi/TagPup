@@ -21,6 +21,11 @@ those kinds are the tree's own children and turns, kept for the graphs).
   resolved. Dismissing a warning not shown changes nothing: two tabs or a double click are one dismissal. A dismissal
   is kept while a record of its warning is still read (resource_records.read keeps a file by its last write, so a
   record's own time can be past KEEP_DAYS while it is read), and goes with the last of them.
+- **A test run's warnings are not told** (owner, 2026-12-25; reopens #5770, "every layer"): a record whose layer is
+  in NOT_TOLD (`test`) is passed over by the one rule in `_shown`, so Needs attention, the rail's count and a dismissal
+  agree (a dismiss of a test's key answers 0, as for any warning gone); on 2026-12-24 8 of the 11 things Needs attention
+  held were tests that left a process. The graphs keep them: the leak is still marked on the Resources tab's time line,
+  and a dismissal made before stays drawn "dismissed".
 - **A record that is not whole** (cut short, or with no time, layer or source it can be read by) is passed over; a
   folder that cannot be read is said (`failed`), never read as "no warnings".
 - **The graphs** (graphs(): the Status page's Resources section, GET /api/activity/resources): each writer's samples of
@@ -95,8 +100,7 @@ MARKED = {
 WARNED = {
     records.KILL: (EVENT, "limit", "Nothing is left running: TagPup stopped it. If it comes back, the job or test that "
                                    "keeps going past its ceiling needs fixing: report it with when it happened."),
-    records.LEAK: (EVENT, None, "End the process the test left running, and fix the test so it ends what it "
-                                "starts."),
+    records.LEAK: (EVENT, None, ""),  # a test layer's record: a mark of the graphs only (NOT_TOLD), no step to tell
     records.EXHAUSTION: (EVENT, "event", "Windows ran out of ports. If TagPup's share is small another program held "
                                          "them (Port Watch names it); if it is large, restart TagPup and report it."),
     records.PORT: (EVENT, "port", "TagPup did not open this port on purpose: restart TagPup and report it."),
@@ -114,6 +118,9 @@ UNEXPECTED_ONLY = (records.CHILD, records.GPU)
 
 #: A writer's looks: what a state warning's resolution is judged by.
 LOOKS = (records.SAMPLE, records.END)
+
+#: The layers whose warnings are not told in Needs attention or counted (owner, 2026-12-25); the graphs hold them.
+NOT_TOLD = (resources.TEST,)
 
 #: The layers in the words the page shows.
 LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources.PROD: "This PC's server"}
@@ -428,6 +435,8 @@ def _shown(listed, dismissed):
     groups, spells = {}, {}
     seen_since, looked, closed, writers_keys = {}, set(), set(), {}
     for when, record in timed:   # newest first; one writer's records of one second keep its file's order
+        if record["layer"] in NOT_TOLD:
+            continue
         writer = (record["layer"], record["source"])
         if record["kind"] in LOOKS:
             for key in writers_keys.get(writer, ()):
