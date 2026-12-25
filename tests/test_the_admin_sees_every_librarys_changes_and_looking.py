@@ -19,7 +19,6 @@ import test_the_remote_door as doors  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.services import accounts, activity, usage  # noqa: E402
 from tagpup.store import db, file_journal  # noqa: E402
-from tagpup.store import usage as store_usage  # noqa: E402
 from tagpup.web import activity_routes, history_routes  # noqa: E402
 
 CHANGES, LOOKED = "/api/activity/changes", "/api/activity/looked"
@@ -66,9 +65,14 @@ class TwoLibraries(status.AHomeBeingUpdated):
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
 
     def looks(self, *rows):
-        """Rows as the usage file's writer writes them: (library, photo id, who, day), each seen once."""
-        store_usage.write(usage.file_of(self.library), lambda conn: store_usage.add_seen(conn, [
-            (name + ".db", photo_id, who, day, 1, 0, 0) for name, photo_id, who, day in rows]))
+        """Rows as the usage file's writer writes them (usage.report, then its flush, which keys them by the library's
+        file_key): (library, photo id, who, day), each seen once."""
+        place = usage.file_of(self.library)
+        for name, photo_id, who, day in rows:
+            moment = datetime.datetime.fromisoformat(day + "T10:00:00+00:00")
+            with mock.patch.object(usage, "_now", lambda: moment):
+                usage.report(who, Library(self.home.library(name + ".db")), {"seen": [photo_id]})
+                usage.flush(place)
 
     def said(self, path, unread=()):
         """The reply, having named the libraries `unread` alone as not read, each with why."""
@@ -99,10 +103,13 @@ class WhoChangedThat(TwoLibraries):
         self.assertEqual([wardens, robins, terns, earlier], self.lines())
         self.assertEqual([wardens, robins, terns], self.lines("&days=1"), "today's")
         self.assertEqual([robins], self.lines("&by=robin"))
+        for days in ("0", "36501", "x"):
+            self.assertEqual(400, self.here().get(CHANGES + "?days=" + days).status_code, "as History refuses it")
         self.assertEqual([terns, earlier], self.lines("&by=tern"))
 
         found = self.said(CHANGES + "?by=robin")
         (chunked,) = found["changes"]
+        self.assertEqual(TODAY + " 00:00:03", chunked["latest"])
         self.assertEqual((2, TODAY + " 00:00:01"), (chunked["writes"], chunked["created"]))
         self.assertEqual({"login": "robin", "name": "Robin Holloway"}, found["by"])
         self.assertEqual(["Ada Warden", "Robin Holloway", "Tern Holloway"], [each["name"] for each in found["people"]],

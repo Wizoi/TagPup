@@ -110,6 +110,10 @@ class AChunkedTagWrite(unittest.TestCase):
                           coast_line["summary"], coast_line["undoable"]))
         self.assertEqual("add to all selected", coast_line["operation"])
         # A token on one change alone, and no token, are ordinary lines.
+        self.assertTrue(all("latest" not in line for line in listed), "the route says what History always said")
+        every = journal_service.lines(self.library, limit=4)["changes"]
+        self.assertEqual([True] * 4, [bool(line.get("latest")) for line in every], "every line is placed, by its own")
+        self.assertEqual([True, True], [line["latest"] == line["created"] for line in every if "members" not in line])
         self.assertNotIn("members", one)
         self.assertNotIn("members", old)
         self.assertEqual(({"done": 1}, 1, False), (old["files"], old["summary"]["photos"], "group" in old["summary"]))

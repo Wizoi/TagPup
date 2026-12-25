@@ -46,7 +46,6 @@ routes = Blueprint("history", __name__)
 #: Changes listed when the page asks for no number, and the most it may ask for.
 LIMIT = 20
 #: The most days History's `days` reaches back: a hundred years, past any library's first change.
-MOST_DAYS = 36500
 #: The largest id SQLite holds: a photo named past it is no photo, said as a 400, not a 500 from the binding.
 MOST_ID = 2 ** 63 - 1
 MOST = 100
@@ -97,10 +96,7 @@ def _when(days, first, last):
     and the six days before, by this PC's clock, as the journal records its times, at most MOST_DAYS. ValueError for a
     text that is not a number or a date, or a number of days or a last date past what a date holds."""
     if days:
-        days = int(days)
-        if not 1 <= days <= MOST_DAYS:
-            raise ValueError(days)
-        return (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat(), None
+        return journal_service.since_days(days), None
     first, last = first or None, last or None
     if first is not None:
         datetime.date.fromisoformat(first)

@@ -66,6 +66,7 @@ from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import accounts, activity, batches, home_status, resource_health
 from tagpup.services import indexing
 from tagpup.services import job_runs, usage
+from tagpup.services import journal
 from tagpup.web import history_routes
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import responses, security
@@ -482,9 +483,12 @@ def timeline():
 @routes.get("/api/activity/changes")
 def changes():
     """History's filters and bounds (tagpup.web.history_routes), over every library."""
+    try:
+        since = journal.since_days(request.args["days"]) if request.args.get("days") else None
+    except ValueError:
+        return responses.error(400, "Say the days as a number (?days=7).")
     return jsonify(activity.changes(
-        _libraries(), by=request.args.get("by") or None, kind=request.args.get("what") or None,
-        days=_int_arg("days", 1, history_routes.MOST_DAYS) if request.args.get("days") else None,
+        _libraries(), by=request.args.get("by") or None, kind=request.args.get("what") or None, since=since,
         limit=_int_arg("limit", history_routes.LIMIT, history_routes.MOST), accounts=accounts.file_in(tagpup_config.data_dir())))
 
 

@@ -388,12 +388,27 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
         entry["summary"] = _without_folder(entry["summary"])
         entry["actor"] = names.get(entry["actor"], entry["actor"])
     kinds = sorted(set(kinds_made.values()))
-    return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()],
+    return {"changes": [_group_line(line) if len(line) > 1 else {**line[0], "latest": line[0]["created"]}
+                        for line in kept.values()],
             "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)},
             "kinds": [{"kind": each, "label": re.sub(r"%[sd]", "...", each)} for each in kinds],
             "people": sorted(({"login": login, "name": names.get(login, login)} for login in makers),
                              key=lambda person: person["name"].casefold()),
             "folders": None if named is None else len(named)}
+
+
+#: The most days `days` may name (a date past it is no date).
+MOST_DAYS = 36500
+
+
+def since_days(days):
+    """The date ("2026-12-12") `days=n` starts at: today and the n-1 days before, by this PC's clock, as the journal records
+    its times, 1 to MOST_DAYS: the one rule of History's `days` (the library's, and the admin's over every library).
+    ValueError for a text that is not a number, or a number outside that."""
+    days = int(days)
+    if not 1 <= days <= MOST_DAYS:
+        raise ValueError(days)
+    return (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat()
 
 
 def folders_named(library, typed):
@@ -469,7 +484,7 @@ def _group_line(members):
     changes, and `members` those not undone, {"id", "why_not"} newest first, which the dialog's Undo posts one at a time
     through the one per-change undo (a newer write of a file is undone before an older one: journal.refusal). Undoable
     while one of them is; else why not, as its newest says. `created` is the oldest's shown; `latest` when the newest of
-    all of them was made, undone or not, which is where lines places the line (activity.changes, over the libraries)."""
+    all of them was made, undone or not, which is where the admin's list places the line (activity.changes, over the libraries); lines gives every line its own."""
     left = [entry for entry in members if entry["status"] != "undone"]
     shown = left or members
     newest = shown[0]
