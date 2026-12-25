@@ -168,6 +168,9 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(ThePrivateDoorInABrowser):
         self.who = admin_by_passkey(self.admin, public.test_client(), REMOTE)
         page = self.on_my_account(PHONE, True)
         page.locator("#account-capped").wait_for(state="visible", timeout=SETTLED_MS)
+        shown = page.locator("#account-capped").inner_text()
+        self.assertIn("public address", shown)
+        self.assertNotIn("family address", shown)
         self.assertTrue(page.locator("#account-admin").is_hidden())
 
     def test_at_a_phones_width_the_status_page_fits(self):
