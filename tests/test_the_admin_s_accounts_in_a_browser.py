@@ -6,7 +6,7 @@ The owner at this PC opens a gathering, on the desktop (1440 x 900) and on a pho
 Google and OneDrive accounts, each row and its buttons within the dialog; a family member's name typed before and after
 the page is given the focus back (the list read again, the dialog drawn again) keeps every keystroke; Escape puts it
 away. A second admin, signed
-in at the private door, opens the same gathering: each of its sources on the owner's connections is a card of its own
+in at the remote door, opens the same gathering: each of its sources on the owner's connections is a card of its own
 with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
 page), and their own gear lists none of the owner's accounts. An hour after signing in, the second admin sets the owner's
 email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61). A photo
@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_connection_is_its_admins_own import ADDRESS, NAME, PASSWORD, REMOTE, TwoAdmins  # noqa: E402
-from test_a_gathering_fetched_reviewed_and_imported import LOCAL, jpeg  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, SIGNED, jpeg  # noqa: E402
 from test_a_gathering_fetches_a_shared_album_by_its_link import LINK, REAL_ASK, REAL_DOWNLOAD, TOKEN, FakeApple  # noqa: E402
 from test_a_gathering_s_cards_in_a_browser import inside  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
@@ -222,6 +222,34 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         page.locator(".users-status", has_text="Ada Warden's email is set.").wait_for(timeout=SETTLED_MS)
         self.assertEqual(0, page.locator(".confirm-box").count())
         self.assertEqual("ada.warden@example.org", next(p["email"] for p in accounts.people(self.accounts) if p["id"] == self.admin))
+
+    def the_admin_reads_which_door_a_way_in_came_by(self, viewport, phone, label):
+        """Tamsin signed in at the remote door (setUp, the real sign-in) and was then refused there: her events say which door."""
+        refused = self.remote.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "tamsin", "password": "not it"})
+        self.assertEqual(400, refused.status_code)
+        context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
+        page.route("**/*", self.answer)
+        page.goto(REMOTE + "/harbour/workbench/#users")
+        line = page.locator('li[data-person="%d"] .users-person-head' % self.second)
+        line.wait_for(timeout=SETTLED_MS)
+        self.press(line, phone)
+        events = page.locator('li[data-person="%d"] .users-person-events li' % self.second)
+        events.first.wait_for(timeout=SETTLED_MS)
+        said = [events.nth(n).inner_text() for n in range(events.count())]
+        self.shot(page, label + "-users-door")
+        self.assertTrue(any("signed in" in s and "at the remote door" in s for s in said), said)
+        self.assertTrue(any("failed" in s and "wrong password" in s and "at the remote door" in s for s in said), said)
+
+    def test_on_the_desktop_the_admin_reads_which_door_a_way_in_came_by(self):
+        self.the_admin_reads_which_door_a_way_in_came_by(DESKTOP, False, "desktop")
+
+    def test_on_a_phone_the_admin_reads_which_door_a_way_in_came_by(self):
+        self.the_admin_reads_which_door_a_way_in_came_by(PHONE, True, "phone")
 
     def test_on_the_desktop_the_gear_opens_the_owners_accounts_whole_on_screen(self):
         self.the_owner_opens_their_accounts(DESKTOP, False, "desktop")
