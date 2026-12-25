@@ -27,7 +27,7 @@ from tagpup.services import accounts, activity, job_runs, journal, sync  # noqa:
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
-from tagpup.store import db  # noqa: E402
+from tagpup.store import db, file_journal  # noqa: E402
 from tagpup.store import job_runs as stored_runs  # noqa: E402
 from tagpup.web import activity_routes, auth, security  # noqa: E402
 
@@ -337,11 +337,38 @@ class TheOverview(WhatWaits):
         self.assertTrue(people["last_failed"]["at"])
         newest = said["changes"]["newest"]
         self.assertEqual(4, len(newest), "a library has more")
-        self.assertEqual(sorted((change["created"] for change in newest), reverse=True), [change["created"] for change in newest])
+        self.assertEqual(sorted((change["latest"] for change in newest), reverse=True), [change["latest"] for change in newest])
         self.assertIn(("harbour", 2, "applied", None),
                       [(change["library"], change["id"], change["status"], change["actor"]) for change in newest])
         self.assertEqual((4, True), (said["settings"]["libraries"], said["settings"]["recording"]))
         self.assertEqual(before, [self.written(self.home.library(name)) for name in ("library.db", "harbour.db")])
+
+    def test_a_write_still_being_made_in_chunks_is_placed_by_its_newest_chunk_as_the_activity_list_has_it(self):
+        """Its first chunk is older than another library's change, its latest newer: the card and
+        /api/activity/changes put it first (it was under that change, placed by its first)."""
+        clock = {"now": "2099-01-01 00:00:01"}
+        paths = {}
+        for name in ("harbour", "tarn"):
+            folder = os.path.join(self.home.root, name + " pictures")
+            os.makedirs(folder)
+            self.a_photo_in(name + ".db", folder)
+            paths[name] = os.path.join(folder, "IMG_0400.jpg")
+        with mock.patch.object(file_journal, "_now", lambda: clock["now"]):
+            for name, at, group in (("harbour", "2099-01-01 00:00:01", "drain-1"), ("tarn", "2099-01-01 00:00:02", None),
+                                    ("harbour", "2099-01-01 00:00:03", "drain-1")):
+                clock["now"] = at
+                photo_id = db.read_with_connection(self.home.library(name + ".db"), lambda cur: cur.execute(
+                    "SELECT id FROM photos ORDER BY id DESC LIMIT 1").fetchone()[0])
+                reply = self.here().post("/%s/api/photos/write" % name, json={
+                    "op": "tags", "changes": {paths[name]: {"id": photo_id, "add": ["Kites/" + at[-2:]]}},
+                    **({"group": group} if group else {})})
+                self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
+        newest = self.asked(self.here(), OVERVIEW)["changes"]["newest"]
+        listed = self.asked(self.here(), "/api/activity/changes?what=add to all selected")["changes"]
+        self.assertEqual(["harbour", "tarn"], [change["library"] for change in newest[:2]])
+        self.assertEqual("2099-01-01 00:00:03", newest[0]["latest"])
+        self.assertEqual([(each["library"], each["id"]) for each in listed[:2]],
+                         [(each["library"], each["id"]) for each in newest[:2]])
 
     def test_neither_is_anyone_elses_nor_at_the_public_door(self):
         contributor, _ = self.signed_in("wren")

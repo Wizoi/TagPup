@@ -533,6 +533,12 @@ def changes(libraries, by=None, kind=None, since=None, limit=20, accounts=None):
     one library's, so older lines are a larger `limit`. A library that does not answer, or whose History cannot be read,
     is named in `unread` and takes none of the others' lines."""
     answers, unread = answering(libraries)
+    return changes_among(answers, unread, by, kind, since, limit, accounts)
+
+
+def changes_among(answers, unread, by=None, kind=None, since=None, limit=20, accounts=None):
+    """`changes` of `answers`, libraries already known to answer (answering): a page that has asked once does not wait
+    again for a held one. A library whose History cannot be read is appended to `unread`, the list given."""
     lines, asked, kinds, people = [], None, {}, {}
     for library in answers:
         try:

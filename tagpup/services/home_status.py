@@ -15,7 +15,7 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import resources
-from tagpup.services import accounts, activity, journal, resource_health, settings, usage
+from tagpup.services import accounts, activity, resource_health, settings, usage
 from tagpup.store import db, job_runs, photos, schema, snapshots
 
 logger = logging.getLogger(__name__)
@@ -247,20 +247,15 @@ def _people_card(accounts_file):
 
 
 def _changes_card(answers, accounts_file):
-    """{"newest": [{"library", "id", "created", "operation", "status", "photos", "actor" (None: this PC)}], "unread": [{"name",
-    "error"}]}: the newest changes of every library that answers, as its History lists them (journal.lines); `unread`, those
-    whose History cannot be read (a root this PC has no place for), which take none of the others' changes."""
-    changes, unread = [], []
-    for library in answers:
-        try:
-            lines = journal.lines(library, CHANGES_LISTED, accounts_file)["changes"]
-        except Exception as e:
-            logger.warning("Could not read the newest changes of %s: %s", library.name, e)
-            unread.append({"name": library.name, "error": str(e)})
-            continue
-        changes += [{"library": library.name, "photos": sum(change["files"].values()),
-                     **{key: change[key] for key in ("id", "created", "operation", "status", "actor")}} for change in lines]
-    return {"newest": sorted(changes, key=lambda change: change["created"], reverse=True)[:CHANGES_LISTED],
+    """{"newest": [{"library", "id", "created", "latest", "operation", "status", "photos", "actor" (None: this PC)}],
+    "unread": [{"name", "error"}]}: the newest changes of every library that answers, as /api/activity/changes lists them
+    (activity.changes_among: a write in chunks placed by `latest`, its newest chunk); `unread`, those whose History cannot
+    be read (a root this PC has no place for), which take none of the others' changes."""
+    unread = []
+    found = activity.changes_among(answers, unread, limit=CHANGES_LISTED, accounts=accounts_file)["changes"]
+    return {"newest": [{"photos": sum(change["files"].values()),
+                        **{key: change[key] for key in ("library", "id", "created", "latest", "operation", "status", "actor")}}
+                       for change in found],
             "unread": unread}
 
 
