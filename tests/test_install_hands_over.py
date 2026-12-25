@@ -127,6 +127,40 @@ class Choices(unittest.TestCase):
         self.assertIn("TagPup %s answers on port 5 " % NEW, said)
         self.assertIn("a page left open says TagPup was updated", said)
 
+    def test_how_long_it_took_is_kept_from_the_asking_to_the_answer_and_outlives_the_next_start(self):
+        """Beside current.txt, not among the servers' records, which the next server's start clears (say_where)."""
+        def checked(*_a):
+            self.clock.sleep(40)      # the old one serves meanwhile: no part of the hand-over
+        launcher.starts.side_effect = checked
+        self.drains = [{"drained": False, "waiting_for": ["an index"]}, {"drained": True}]
+        self.assertIsNone(launcher.last_hand_over(self.installed), "none recorded yet")
+        before = self.clock()
+        self.assertTrue(self.hand_over())
+        kept = launcher.last_hand_over(self.installed)
+        self.assertEqual({"seconds": round(self.clock() - before - 40, 1), "old": OLD, "new": NEW},
+                         {key: kept[key] for key in ("seconds", "old", "new")})
+        self.assertGreater(kept["seconds"], 0, "the wait for the index")
+        self.assertRegex(kept["at"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
+        launcher.say_where({"tagpup": 5}, NEW, "t")
+        self.addCleanup(launcher.forget, {"tagpup": 5})
+        self.assertEqual(kept, launcher.last_hand_over(self.installed))
+
+    def test_a_record_that_cannot_be_written_does_not_fail_it(self):
+        self.drains = [{"drained": True}]
+        with mock.patch.object(launcher, "write_json", side_effect=PermissionError(13, "held")), \
+                self.assertLogs("tagpup.launcher", "WARNING"):
+            self.assertTrue(self.hand_over())
+        self.assertIsNone(launcher.last_hand_over(self.installed))
+
+    def test_one_that_did_not_finish_keeps_nothing(self):
+        launcher.starts.side_effect = lambda *_a: "it stopped"
+        self.assertFalse(self.hand_over())
+        launcher.starts.side_effect = lambda *_a: None
+        self.drains = [{"drained": True}]
+        with mock.patch.object(launcher, "wait_for", return_value="it stopped"):
+            self.assertFalse(self.hand_over())
+        self.assertIsNone(launcher.last_hand_over(self.installed))
+
     def test_a_long_job_is_waited_out_saying_what_for_and_never_ended_under(self):
         self.drains = [{"drained": False, "waiting_for": ["a bulk edit"]}] * 3 + [{"drained": True}]
         self.assertTrue(self.hand_over())

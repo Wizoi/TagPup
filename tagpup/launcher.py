@@ -55,6 +55,7 @@ import urllib.request
 from tagpup import config
 from tagpup import logs
 from tagpup.core import byte_lock
+from tagpup.core import dates
 from tagpup.core import library as libraries
 from tagpup.core import processes
 
@@ -126,6 +127,26 @@ CONSOLE_LOG_MAX = 5 * 1024 * 1024
 def default_installed():
     """Where scripts/install_app.py installs the app: %LOCALAPPDATA%\\TagPup."""
     return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TagPup")
+
+
+#: How long the last install's hand-over took: beside current.txt, never in folder(), whose clear_stale removes every
+#: file that is no living server's.
+LAST_HAND_OVER = "last_hand_over.json"
+
+
+def last_hand_over(installed):
+    """The last hand-over an install finished into `installed` (_hand_over): {"at", "seconds", "old", "new"}, `seconds`
+    from asking the old server to finish until the new one answered. None before one, or when it cannot be read."""
+    return read_json(os.path.join(installed, LAST_HAND_OVER))
+
+
+def _handed_over(installed, old, new, seconds):
+    """Keep how long the hand-over took. A record that cannot be written is logged: the hand-over is done."""
+    try:
+        write_json(os.path.join(installed, LAST_HAND_OVER),
+                   {"at": dates.recorded(), "seconds": round(seconds, 1), "old": old, "new": new})
+    except OSError as e:
+        logger.warning("Could not keep how long the hand-over took: %s", e)
 
 
 def read_current(installed):
@@ -634,7 +655,7 @@ def _hand_over(found, installed, python, home, say, sleep, clock):
         say("TagPup %s does not start (%s), so TagPup %s was left running. The launchers start %s now: run "
             "TagPup.cmd to see why, or write %s in %s to go back." % (new, why, old, new, old, back))
         return False
-    started = None
+    started, asked = None, clock()
     try:
         way, _shown = make_way(port, new, say=say, open_page=lambda: None, answering=answering, sleep=sleep,
                                clock=clock, page=False)
@@ -649,6 +670,7 @@ def _hand_over(found, installed, python, home, say, sleep, clock):
             % (new, checked, wait))
         why = wait_for(port, new, started, wait=wait, sleep=sleep, clock=clock, say=say)
         if why is None:
+            _handed_over(installed, old, new, clock() - asked)
             now = record(port) or {}
             if started.poll() is not None:
                 say("TagPup %s answers on port %s (process %s): a launch of it took the ports first, and the server "
