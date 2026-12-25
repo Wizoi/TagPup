@@ -1,6 +1,6 @@
 # Folders to review are answered in Admin, at once; and the Resources graphs say what is high
 
-Status: planned 2026-12-25. Three units; no migration. Built on the trunk after the stage of
+Status: built 2026-12-25 (kept-list d2a4c1496, resource-graphs 8e5229cd7, in-admin c5260f7b3). Three units; no migration. Built on the trunk after the stage of
 [after-admin.md](after-admin.md) closes (its address-wording edits the same pages' tests and docs).
 
 The owner, 2026-12-25, of "2 folders waiting for review" in Needs attention: "saw a note about new folders. clicked on it
