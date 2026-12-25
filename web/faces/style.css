@@ -2149,9 +2149,11 @@ body {
    own lines under it, none over another and none past the window's edge. The header grows taller by those lines; the
    panes (`.app-content`, flex: 1) take the rest. */
 @media (max-width: 900px) {
-    .chrome {
+    .chrome.chrome {   /* doubled: chrome.css, read after this sheet, sets `gap` on `.chrome` alone */
         flex-wrap: wrap;
-        row-gap: 0;
+        row-gap: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
     }
 
     .chrome .chrome-page {   /* two classes: chrome.css, read after this sheet, sets the same */
