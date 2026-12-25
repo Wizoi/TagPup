@@ -34,6 +34,9 @@ from tagpup.core import processes
 #: hangs on a busy machine is ended with its tree, and the look says so.
 LOOK_DEADLINE = 20
 
+#: How often the server's watch takes a whole look (seconds): the watch's interval and the page's sentence read it here.
+LOOK_SECONDS = 60
+
 #: Windows' ephemeral ports on the owner's PC, TCP and UDP alike (`netsh int ipv4 show dynamicport`, 2026-12-20):
 #: 49152 and the 16,384 above it, the range a port-exhaustion event is about.
 EPHEMERAL_FIRST = 49152
@@ -272,7 +275,7 @@ def over(snapshot, layer, earlier=None, at=1.0, changed=None):
     a failed look is not a healthy one either, and its record says so."""
     found = []
     for ceiling in in_force(layer, changed):
-        value = _value(ceiling["limit"], snapshot, earlier)
+        value = value_of(ceiling["limit"], snapshot, earlier)
         if value is not None and value >= ceiling["ceiling"] * at:
             found.append(dict(ceiling, value=value))
     return found
@@ -295,7 +298,8 @@ def past_said(past, word="past"):
         "this PC's ceilings.json" if one["from"] == "file" else "the default") for one in past)
 
 
-def _value(limit, snapshot, earlier):
+def value_of(limit, snapshot, earlier):
+    """What `snapshot` used of `limit`, as over() judges it; None when it was not looked at."""
     if limit == "tcp_held":
         return tcp_held(snapshot)
     if limit == "time_wait_churn":
@@ -329,9 +333,6 @@ CHECKOUT, WORKTREE, SCRATCH = "checkout", "worktree", "scratch"
 
 #: The most orphans one sweep names, the oldest first; a sweep that found more says it was cut.
 ORPHANS_AT_MOST = 200
-
-#: 1970-01-01 as a Windows FILETIME (100 ns since 1601): processes.started() made an age.
-_EPOCH_AS_FILETIME = 116444736000000000
 
 
 def folders(checkout):
@@ -440,7 +441,7 @@ def _orphan(pid, began, under, table, kept):
     image = table[pid][1]
     kind, because = _class(pid, table)
     what = os.path.splitext(image)[0].lower()
-    seconds = max(0, round(time.time() - (began - _EPOCH_AS_FILETIME) / 1e7))
+    seconds = max(0, round(time.time() - processes.began(began)))
     why = next((kept[one] for one in tree_of(pid, table) if one in kept), None)
     age = "%d min" % (seconds // 60) if seconds < 7200 else "%d h" % (seconds // 3600)
     return {"tree": {"pid": pid, "what": what, "started": began}, "class": kind, "under": under, "seconds": seconds,

@@ -46,7 +46,7 @@ export function readAt(...parts) {
 }
 
 /** The parts drawn from a poll's answer, when they are not one of its own name. */
-const PARTS = { jobs: ['jobs', 'needs', 'library-jobs'], home: ['doors', 'version'] };
+const PARTS = { jobs: ['jobs', 'needs', 'library-jobs'], home: ['doors', 'version'], server: ['server', 'models'] };
 
 /** A section's status line while its poll fails: since when it has not been read, why, when it is asked again, and Try
  *  again. The button stays the same one from ask to ask, so a press keeps its focus. */

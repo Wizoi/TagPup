@@ -657,6 +657,15 @@ def recorded_alive(record):
     return now is not None and now == record.get("started")
 
 
+#: 1970-01-01 as a Windows FILETIME (100 ns since 1601).
+_EPOCH_AS_FILETIME = 116444736000000000
+
+
+def began(started_at):
+    """A started() of Windows as seconds since the epoch, as time.time() counts."""
+    return (started_at - _EPOCH_AS_FILETIME) / 1e7
+
+
 #: Windows: OpenProcess's right to read a process's times, and the exit code of one
 #: still running.
 _QUERY_LIMITED_INFORMATION = 0x1000

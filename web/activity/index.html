@@ -87,6 +87,17 @@
             <section aria-labelledby="resources-title">
                 <h2 id="resources-title">Resources</h2>
                 <p id="resources-status" class="poll-status" role="status"></p>
+                <p id="models-status" class="poll-status" role="status" data-of="The models"></p>
+                <p id="resources-looked" class="about"></p>
+                <div class="tiles">
+                    <div class="tile">
+                        <span class="tile-name">Graphics card</span>
+                        <div id="resources-card"></div>
+                        <div id="resources-models"></div>
+                    </div>
+                    <div id="resources-tiles"></div>
+                </div>
+                <div id="resources-limits" class="rs-limits"></div>
                 <div id="resources-layers" class="rs-layers" role="group" aria-label="Which layer" hidden>
                     <button type="button" class="btn" data-layer="all" aria-pressed="true">Every layer</button>
                     <button type="button" class="btn" data-layer="prod" aria-pressed="false">prod</button>
@@ -102,6 +113,7 @@
                 <p id="logs-status" class="poll-status" role="status"></p>
                 <div id="log-list">
                     <p id="log-kept" class="about"></p>
+                    <p id="log-errors-said" class="about"></p>
                     <div id="log-sections"></div>
                 </div>
                 <div id="log-view" class="hidden">
@@ -121,6 +133,7 @@
                         <a id="log-raw" class="btn" target="_blank" rel="noopener">Raw</a>
                         <a id="log-download" class="btn" download>Download</a>
                     </div>
+                    <p id="log-rolled" class="warn" role="status"></p>
                     <div class="table-wrap">
                         <table class="log-table">
                             <tbody id="log-records"></tbody>

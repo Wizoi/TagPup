@@ -1,39 +1,20 @@
 // Resources: what TagPup used of this PC over the last days, every layer's records (GET /api/activity/resources,
-// tagpup.services.resource_health.graphs): a line a writer for each figure -- TCP held, TIME_WAIT, UDP, the ports
-// listened on, children, handles, the card's memory -- with the events that warn marked on the time axis (a ceiling's
-// kill, a port the server did not bind, a Tcpip port exhaustion), a filter by layer, and the limits in force with the
-// path of the file that changes them. Asked while its tab is shown, on the slow poll (main.js): the
-// server down-samples a series (at most 2,000 points), the page draws what it is given. Inline SVG through
-// common/dom.js, no chart library; colours are the theme's, by class (style.css).
+// tagpup.services.resource_health.graphs): tiles -- the graphics card, with who has its turn and Unload models now
+// (server.js), and the resources the reply marks as tiles -- as the server's newest look found them; every limit in
+// force, what is used of it now and when it warns, with the path of the file that changes them; then, for the layer
+// chosen, a line a writer for each figure and the events that warn, marked on the time axis and listed. What each is
+// called, its unit and when it warns are the reply's: no copy here. Asked while its tab is shown, on the slow poll
+// (main.js): the server down-samples a series (at most 2,000 points), the page draws what it is given. Inline SVG
+// through common/dom.js, no chart library; colours are the theme's, by class (style.css).
 import { api } from './common/api.js';
 import { buildElement, buildSvg } from './common/dom.js';
 import { answerOf } from './common/poll.js';
 import { state } from './state.js';
 import { clock } from './format.js';
-import { badge, fill, none } from './view.js';
+import { badge, cell, fill, none, rowsTable } from './view.js';
 
 /** How many days the section reads (the most the records are kept). */
 const DAYS = 7;
-
-/** Each figure of a point (the reply's `figures`, in its order) as the section titles its graph. */
-const TITLES = {
-    tcp: 'TCP sockets held (every state but TIME_WAIT)',
-    time_wait: 'TIME_WAIT on its ports',
-    udp: 'UDP endpoints',
-    listening: 'Ports listened on',
-    children: 'Child processes',
-    handles: 'Handles (its busiest process)',
-    card_mb: 'Graphics card memory in use (MiB, the whole card)',
-};
-
-/** What a mark is, in words: the kinds the reply marks (resource_health.WARNED's events). */
-const MARKED = {
-    exhaustion: 'Windows ran out of ports',
-    kill: 'Stopped at a ceiling',
-    port: 'A port it did not bind',
-    leak: 'A test left a process',
-    child: 'A child not started by TagPup',
-};
 
 /** The layers in the order the section shows them, the server's first (the reply's `layers` words them). */
 const LAYERS = ['prod', 'test', 'dev'];
@@ -116,14 +97,14 @@ function pathOf(points, at, x, y) {
 }
 
 function markWords(mark) {
-    return `${mark.at} ${MARKED[mark.kind] || mark.kind}${mark.dismissed ? ' (dismissed)' : ''}: ${mark.said || mark.subject}`;
+    return `${mark.at} ${mark.words}${mark.dismissed ? ' (dismissed)' : ''}: ${mark.said || mark.subject}`;
 }
 
-function graph(name, at, series, dash, marks, x, words) {
+function graph({ figure, words: title }, at, series, dash, marks, x, words) {
     const highest = top(series.flatMap(each => each.points.map(point => point[at]).filter(value => value !== null)));
     const y = value => HIGH - 2 - (value / highest) * (HIGH - 6);
     const svg = buildSvg('svg', { viewBox: `0 0 ${WIDE} ${HIGH}`, preserveAspectRatio: 'none', role: 'img',
-                                  'aria-label': `${TITLES[name] || name}, the last ${DAYS} days: at most ${highest}` }, [
+                                  'aria-label': `${title}, the last ${DAYS} days: at most ${highest}` }, [
         buildSvg('path', { class: 'rs-grid', d: `M0 ${y(highest)}H${WIDE}M0 ${y(highest / 2)}H${WIDE}M0 ${y(0)}H${WIDE}` }),
         ...marks.map(mark => buildSvg('line', {
             class: `rs-mark rs-mark-${mark.kind}${mark.dismissed ? ' rs-dismissed' : ''}`,
@@ -133,8 +114,8 @@ function graph(name, at, series, dash, marks, x, words) {
             class: `rs-line rs-layer-${each.layer} rs-dash-${dash[i]}`, d: pathOf(each.points, at, x, y),
         })),
     ]);
-    return buildElement('figure', { className: 'rs-graph', data: { figure: name } }, [
-        buildElement('figcaption', {}, [buildElement('span', { text: TITLES[name] || name }),
+    return buildElement('figure', { className: 'rs-graph', data: { figure } }, [
+        buildElement('figcaption', {}, [buildElement('span', { text: title }),
                                         buildElement('span', { className: 'rs-top', text: `top ${highest.toLocaleString()}` })]),
         svg,
         buildElement('div', { className: 'rs-axis', attrs: { 'aria-hidden': 'true' } }, words.map(word => buildElement('span', { text: word }))),
@@ -172,7 +153,7 @@ function markList(marks, layers) {
         ...newest.slice(0, MARKS_LISTED).map(mark => buildElement('li', {
             className: `rs-marked rs-marked-${mark.kind}`, data: { kind: mark.kind, key: mark.key },
         }, [
-            badge(MARKED[mark.kind] || mark.kind, mark.dismissed ? 'quiet' : 'bad'),
+            badge(mark.words, mark.dismissed ? 'quiet' : 'bad'),
             buildElement('span', { className: 'detail', text: `${mark.at}, ${layers[mark.layer] || mark.layer}` }),
             buildElement('span', { text: mark.said || mark.subject }),
             mark.dismissed ? buildElement('span', { className: 'detail', text: 'dismissed' }) : null,
@@ -181,31 +162,66 @@ function markList(marks, layers) {
     ]);
 }
 
-/** The limits in force, each layer's, the default or this PC's file's, and where that file is. */
-function limits(ceilings, layers) {
-    const order = LAYERS;
+/** A number of a resource with its unit, or that no look read it (never 0). */
+function amount(value, unit) {
+    if (value === null || value === undefined) return 'not read';
+    return `${Math.round(value).toLocaleString()}${unit ? ` ${unit}` : ''}`;
+}
+
+/** How much of `most` is used, as a bar; none for a resource not read. */
+function meter(value, most, stands = '') {
+    if (value === null || !most) return null;
+    return buildElement('meter', { className: `meter${stands ? ' near' : ''}`,
+                                   attrs: { min: 0, max: most, value: Math.min(value, most), 'aria-hidden': 'true' } });
+}
+
+const stood = limit => (limit.stands ? badge(limit.stands, 'bad') : null);
+
+/** A tile a resource the reply marks as one: what is used of it now, and its ceiling. */
+function tile(limit) {
+    const { ceiling } = limit.layers.prod;
+    return buildElement('div', { className: 'tile', data: { limit: limit.limit } }, [
+        buildElement('span', { className: 'tile-name', text: limit.words }),
+        buildElement('span', { className: 'tile-value' }, [amount(limit.now, limit.unit),
+            buildElement('small', { text: ` ceiling ${amount(ceiling, limit.unit)}` })]),
+        meter(limit.now, ceiling, limit.stands), stood(limit)]);
+}
+
+/** The card's memory as the server's newest look found it, and who has its turn as this answer was asked. */
+function cardFacts({ used_mb: used, total_mb: total }, turn) {
+    const gb = mb => (mb / 1024).toFixed(1);
+    return [
+        buildElement('span', { className: 'tile-value' }, used === null ? ['not read'] : [gb(used),
+            buildElement('small', { text: total === null ? ' GB' : ` of ${gb(total)} GB` })]),
+        meter(used, total), buildElement('span', { className: 'detail', id: 'card-turn', text: turn })];
+}
+
+/** A limit's ceiling: one number where every layer has the same, else each layer's. */
+function ceilingOf(limit, layers) {
+    const held = LAYERS.filter(layer => limit.layers[layer]).map(layer => ({ layer, ...limit.layers[layer] }));
+    const said = ({ ceiling, from }) => buildElement('span', { className: from === 'file' ? 'rs-from-file' : '' },
+        [amount(ceiling, limit.unit), from === 'file' ? ' from the file' : '']);
+    const same = held.length === LAYERS.length && new Set(held.map(each => `${each.ceiling} ${each.from}`)).size === 1;
+    return same ? [said(held[0])] : held.map(each => buildElement('div', {}, [`${layers[each.layer]}: `, said(each)]));
+}
+
+/** The limits in force: what is watched, what the server uses of it now, its ceiling and when it warns; and where the
+ *  file that changes them is. */
+function limits({ ceilings, layers }) {
     const rows = ceilings.limits.map(each => buildElement('tr', { data: { limit: each.limit } }, [
-        buildElement('td', {}, [buildElement('code', { text: each.limit }),
-                                each.acts ? null : buildElement('span', { className: 'detail', text: ' warns only' })]),
-        ...order.map(layer => {
-            const held = each.layers[layer];
-            if (!held) return buildElement('td', { className: 'detail', text: '-' });
-            return buildElement('td', { className: held.from === 'file' ? 'rs-from-file' : '' }, [
-                held.ceiling.toLocaleString(), held.from === 'file' ? buildElement('span', { className: 'detail', text: ' from the file' }) : null]);
-        }),
+        cell('What is watched', `${each.words} `, buildElement('code', { className: 'detail', text: each.limit })),
+        cell('Now', each.layers.prod ? amount(each.now, each.unit) : '-', ' ', stood(each)),
+        cell('Ceiling', ...ceilingOf(each, layers)),
+        cell('When it warns', each.warns),
     ]));
-    return buildElement('div', { className: 'rs-limits' }, [
+    return [
         buildElement('h3', { text: 'Limits in force' }),
         buildElement('p', { className: 'about' }, [
             'Change any of them by its name in ', buildElement('code', { className: 'path', text: ceilings.file }),
             ', as {"tcp_held": 3000, "seconds": {"test": 900}}: it holds from the next check, with no restart.']),
         ...ceilings.ignored.map(sentence => buildElement('p', { className: 'error', text: sentence })),
-        buildElement('div', { className: 'table-wrap' }, [buildElement('table', {}, [
-            buildElement('thead', {}, [buildElement('tr', {}, [buildElement('th', { text: 'Limit' }),
-                                                               ...order.map(layer => buildElement('th', { text: layers[layer] }))])]),
-            buildElement('tbody', {}, rows),
-        ])]),
-    ]);
+        rowsTable(['What is watched', 'Now', 'Ceiling', 'When it warns'], rows),
+    ];
 }
 
 /** The axis's words: each day from the first to now. */
@@ -217,11 +233,20 @@ function axisWords(from, days) {
     return [...words, 'now'];
 }
 
-/** Show what state.resources holds, for the layer chosen. */
+/** Show what state.resources holds: the tiles and the limits, then the graphs of the layer chosen. */
 export function renderResources() {
     const data = state.resources;
     if (!data) return;
-    const drawn = JSON.stringify([state.resourcesLayer, { ...data, now: 0 }]);   // the moment alone is no change
+    document.getElementById('resources-looked').textContent = data.looked_said;
+    fill(document.getElementById('resources-card'), ...cardFacts(data.card, data.turn));
+    fill(document.getElementById('resources-tiles'), ...data.ceilings.limits.filter(each => each.tile).map(tile));
+    fill(document.getElementById('resources-limits'), ...limits(data));
+    renderGraphs(data);
+}
+
+/** The graphs and the marks, for the layer chosen: drawn again only when they change. */
+function renderGraphs(data) {
+    const drawn = JSON.stringify([state.resourcesLayer, { ...data, now: 0, turn: '' }]);   // the moment alone is no change
     if (drawn === state.resourcesDrawn) return;
     state.resourcesDrawn = drawn;
     const shown = (each) => state.resourcesLayer === 'all' || each.layer === state.resourcesLayer;
@@ -243,10 +268,9 @@ export function renderResources() {
             : none(`No ${data.layers[state.resourcesLayer]} records in the last ${data.days} days.`));
         if (series.length) {
             parts.push(buildElement('div', { className: 'rs-graphs' },
-                data.figures.map((name, i) => graph(name, i + 1, series, dash, marks, x, words))));
+                data.figures.map((figure, i) => graph(figure, i + 1, series, dash, marks, x, words))));
         }
         parts.push(buildElement('h3', { text: 'Marked on the time line' }), markList(marks, data.layers));
     }
-    parts.push(limits(data.ceilings, data.layers));
     fill(document.getElementById('resources-body'), ...parts);
 }

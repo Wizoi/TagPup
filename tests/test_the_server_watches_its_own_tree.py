@@ -199,7 +199,7 @@ class WhatItJudges(unittest.TestCase):
 
         def card_holder():
             asked.append(1)
-            return {"pid": os.getpid()}   # this server, its models kept: it holds the turn
+            return {"pid": os.getpid(), "since": time.time()}   # this server, its models kept: it holds the turn
         with mock.patch.object(processes, "run", side_effect=run):
             watch = resource_watch.Watch(resource_records.Writer(resources.DEV, "8090"), ports=[], work=list,
                                          card_use=stand_in_card(), card_holder=card_holder, card_turns=gpu.listen,

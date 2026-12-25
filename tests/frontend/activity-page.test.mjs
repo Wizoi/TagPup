@@ -14,11 +14,12 @@
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { loadApp, FakeServer, flush, closeAllApps, click, pageExports } from "./harness.mjs";
+import { answer, loadApp, FakeServer, flush, closeAllApps, click, pageExports } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
 const SERVED = JSON.parse(fs.readFileSync(new URL("./fixtures/activity.json", import.meta.url), "utf8"));
+const RESOURCES = JSON.parse(fs.readFileSync(new URL("./fixtures/resources.json", import.meta.url), "utf8")).empty;
 
 const SYNC = {
   watching: true,
@@ -90,6 +91,8 @@ function server(scenario = "morning", overrides = {}) {
     .on("/api/activity/home", HOME)
     .on("/api/activity/libraries", served.libraries)
     .on("/api/activity/timeline", served.timeline)
+    .on("/api/activity/resources", RESOURCES)
+    .on("/api/activity/logs/errors", { "tagpup_web.log": 2, "tagpup_mcp.log": 0 })
     .on("/api/activity/logs/", (url) => records(url.includes("run=") ? ["the run's line"] : ["slow: GET /api/tags took 1.20s"]))
     .on("/api/activity/logs", served.logs);
 }
@@ -1215,11 +1218,14 @@ describe("Unload models now", () => {
       ["/api/activity/models/unload", () => { models = NONE; return { success: true, unloaded: ["CLIP", "faces"],
                                                                       message: "Unloaded CLIP and faces; the graphics card is free.", models: NONE }; }],
     ] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "resources");
     await flush(window, 6);
-    const always = document.getElementById("server-body");
+    const always = document.getElementById("resources-models");
     assert.match(always.textContent, /Loaded: CLIP and faces\. Last used 2 minutes ago/);
     assert.equal(button(document).disabled, false);
+    assert.doesNotMatch(document.getElementById("server-body").textContent, /Loaded/, "on Now too");
+    const asked = () => fake.calls.filter((call) => call.url.includes("/api/activity/resources")).length;
+    const before = asked();
     click(window, button(document));
     click(window, button(document));
     await flush(window, 8);
@@ -1227,6 +1233,7 @@ describe("Unload models now", () => {
     assert.match(always.textContent, /Unloaded CLIP and faces; the graphics card is free/);
     assert.match(always.textContent, /Not loaded; loads when Suggest or indexing needs it/);
     assert.equal(button(document).disabled, true, "offered with nothing loaded");
+    assert.ok(asked() > before, "whose turn the card is was not asked again");
   });
 
   test("a refusal under a running Suggest is shown as the server said it", async (t) => {
@@ -1234,12 +1241,14 @@ describe("Unload models now", () => {
       ["/api/activity/server", { ...SERVER, models: { ...LOADED, in_use: true } }],
       ["/api/activity/models/unload", { success: false, error: "In use by Suggest Regatta (harbour): they are let go when it ends.", unloaded: [] }],
     ] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "resources");
     await flush(window, 6);
+    button(document).focus();
     click(window, button(document));
     await flush(window, 8);
-    assert.match(document.getElementById("server-body").textContent, /In use by Suggest Regatta \(harbour\): they are let go when it ends\./);
+    assert.match(document.getElementById("resources-models").textContent, /In use by Suggest Regatta \(harbour\): they are let go when it ends\./);
     assert.equal(button(document).disabled, false);
+    assert.equal(document.activeElement, button(document), "the keyboard lost its place as the tile was drawn again");
   });
 });
 
@@ -1267,7 +1276,7 @@ describe("Logs", () => {
     follow.checked = true;
     follow.dispatchEvent(new window.Event("change"));
   };
-  const reads = (fake) => fake.urls().filter((url) => url.startsWith("/api/activity/logs/"));
+  const reads = (fake) => fake.urls().filter((url) => url.startsWith("/api/activity/logs/") && !url.endsWith("/errors"));
 
   /** The morning's listing with `indexers` more runs of the indexer and `tests` more failed test runs, each older than
    *  the last, made from the listing's own entries as the server sends them. */
@@ -1687,6 +1696,50 @@ describe("Logs", () => {
     followOn(window);
     await settled(() => /a line written since/.test(document.body.textContent), "the followed line to be drawn");
     assert.deepEqual(consoleErrors, [], "Follow's answer was thrown away");
+  });
+
+  test("a log rolled over while it is followed says so, until it is read again", async (t) => {
+    const fake = server("morning", { first: [["/api/activity/logs/errors", {}], ["/api/activity/logs/", (url) => (url.includes("after=")
+      ? { ...records(["<b>the new file's line</b>"]), start: 0, end: 60, rotated: url.includes("after=20480") }
+      : records(["the first line"]))]] });
+    const { document, window } = await open(t, fake, 30, "logs");
+    await flush(window, 8);
+    const rolled = document.getElementById("log-rolled");
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
+    assert.equal(rolled.textContent, "");
+    followOn(window);
+    await settled(() => /rolled over while it was followed/.test(rolled.textContent), "the roll over said");
+    const view = document.getElementById("log-view");
+    assert.doesNotMatch(view.textContent, /the first line/, "the old file's lines under the new one's");
+    assert.match(view.textContent, /<b>the new file's line<\/b>/, "a line drawn as markup");
+    click(window, listed(document, "tagpup_web.log"));
+    assert.equal(rolled.textContent, "");
+    await flush(window, 6);   // its read drawn before the page closes
+  });
+
+  test("each log says how many errors it holds once counted; the list never waits for it, one not counted says none", async (t) => {
+    let count;
+    const counting = new Promise((resolve) => { count = resolve; });
+    const world = { errors: () => counting };
+    const fake = server("morning", { first: [["/api/activity/logs/errors", () => world.errors()]] });
+    const { document, window } = await open(t, fake, 5000, "logs");
+    await flush(window, 8);
+    const errors = (name) => listed(document, name).querySelector(".log-errors").textContent;
+    const button = listed(document, "tagpup_web.log");
+    assert.equal(errors("tagpup_web.log"), "", "listed before the count came");
+    count({ "tagpup_web.log": 2, "tagpup_mcp.log": 0, [INDEX_LOG]: 1 });
+    await settled(() => errors("tagpup_web.log"), "the counts drawn");
+    assert.deepEqual(["tagpup_web.log", "tagpup_mcp.log", INDEX_LOG, LIGHTHOUSE_LOG].map(errors),
+                     ["2 errors in this file", "no errors in this file", "1 error in this file", ""]);
+    assert.ok(button.isConnected, "the list was drawn again under the pointer");
+    assert.equal(document.getElementById("log-errors-said").textContent, "");
+    world.errors = () => answer(500, { success: false, error: "the disk is not answering" });
+    openTab(window, "jobs");
+    await flush(window, 4);
+    openTab(window, "logs");   // come back to: listed and counted again
+    await settled(() => document.getElementById("log-errors-said").textContent, "a count that failed said");
+    assert.equal(errors("tagpup_web.log"), "", "a count of before the failure kept as if it were now's");
   });
 
   test("Follow reads nothing while another tab is shown, and follows again once Logs is back", async (t) => {

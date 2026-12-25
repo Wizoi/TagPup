@@ -62,12 +62,13 @@ describe("the Resources tab", () => {
   test("unopened it asks nothing; opened it asks at once and draws each figure's graph, a line a writer", async (t) => {
     const ctx = await open(t, { resources: "week" }, "");
     const { document, window, server } = ctx;
-    await settled(() => !/Asking/.test(document.getElementById("server-body").textContent), "the page drawn");
+    await settled(() => !/Asking/.test(document.getElementById("now-body").textContent), "the page drawn");
     assert.equal(asked(server), 0, "not its tab: not asked");
     click(window, tabOf(document, "resources"));
     await settled(() => graphs(document).length === 7, "seven graphs drawn");
     assert.equal(asked(server), 1);
-    assert.deepEqual(graphs(document).map((each) => each.dataset.figure), SERVED.week.figures);
+    assert.deepEqual(graphs(document).map((each) => each.dataset.figure), SERVED.week.figures.map((each) => each.figure));
+    assert.match(graphs(document)[0].textContent, /TCP sockets held/, "titled in the reply's words");
     const tcp = graphOf(document, "tcp");
     assert.equal(tcp.querySelectorAll("path.rs-line").length, 9, "two servers, six test runs, the sweep");
     assert.equal(tcp.querySelector("svg").getAttribute("role"), "img");
@@ -130,17 +131,41 @@ describe("the Resources tab", () => {
 
   test("the limits in force say which come from this PC's file, what of it was ignored, and where it is", async (t) => {
     const { document } = await open(t, { resources: "week" });
-    await settled(() => document.querySelector("#resources-body .rs-limits tbody tr"), "limits drawn");
-    const limits = document.querySelector("#resources-body .rs-limits");
+    await settled(() => document.querySelector("#resources-limits tbody tr"), "limits drawn");
+    const limits = document.getElementById("resources-limits");
     assert.ok(limits.textContent.includes("C:\\Users\\Wren\\AppData\\Local\\TagPup\\resources\\ceilings.json"));
     assert.match(limits.textContent, /No limit 'handels': ignored\./);
     assert.deepEqual([...limits.querySelectorAll("th")].map((th) => th.textContent),
-                     ["Limit", "This PC's server", "Testing", "Development"]);
-    const row = (name) => limits.querySelector(`tr[data-limit="${name}"]`);
-    assert.deepEqual([...row("tcp_held").querySelectorAll("td")].slice(1).map((td) => td.textContent),
-                     ["3,000 from the file", "3,000 from the file", "3,000 from the file"]);
-    assert.deepEqual([...row("seconds").querySelectorAll("td")].map((td) => td.textContent), ["seconds", "-", "600", "3,600"]);
-    assert.match(row("system_udp_ephemeral").textContent, /warns only/);
+                     ["What is watched", "Now", "Ceiling", "When it warns"]);
+    const cells = (name) => [...limits.querySelectorAll(`tr[data-limit="${name}"] td`)].map((td) => td.textContent.trim());
+    assert.deepEqual(cells("tcp_held").slice(0, 3), ["Network connections held open tcp_held", "8", "3,000 from the file"]);
+    assert.match(cells("tcp_held")[3], /^At half its ceiling\./);
+    assert.deepEqual(cells("private_mb").slice(1, 3), ["58 MB", "This PC's server: 24,576 MBTesting: 8,192 MB"]);
+    assert.deepEqual(cells("seconds").slice(1, 3), ["-", "Testing: 600 sDevelopment: 3,600 s"], "no limit of the server's");
+    assert.equal(cells("system_udp_ephemeral")[1], "not read", "never 0");
+    assert.match(cells("system_udp_ephemeral")[3], /^Never by itself/);
+  });
+
+  test("the tiles say what is used now beside its ceiling, one near it said so, one not read never 0", async (t) => {
+    const limits = SERVED.week.ceilings.limits.map((each) => ({ tcp_held: { ...each, now: 2400, stands: "Near its ceiling" },
+                                                                 udp: { ...each, now: null } }[each.limit] || each));
+    const world = { resources: { ...SERVED.week, ceilings: { ...SERVED.week.ceilings, limits },
+                                 turn: "Its turn: indexing Regatta (harbour), since 2026-12-20 08:58." } };
+    const { document, window } = await open(t, world);
+    const tile = (name) => document.querySelector(`#resources-tiles .tile[data-limit="${name}"]`);
+    await settled(() => tile("tcp_held"), "the tiles drawn");
+    assert.match(tile("tcp_held").textContent, /^Network connections held open2,400 ceiling 3,000Near its ceiling$/);
+    assert.match(tile("udp").textContent, /not read/);
+    assert.equal(tile("udp").querySelector("meter"), null, "no bar for what was not read");
+    assert.match(document.getElementById("resources-card").textContent, /^2\.8 of 10\.0 GBIts turn: indexing Regatta \(harbour\), since/);
+    const mark = document.querySelector("#resources-body line.rs-mark");
+    world.resources = { ...world.resources, turn: "Its turn: no one." };
+    await pageExports(window, "web/common/poll.js").askAgain("resources");
+    await settled(() => /no one/.test(document.getElementById("resources-card").textContent), "the turn let go");
+    assert.ok(mark.isConnected, "the graphs drawn again for whose turn it is");
+    world.resources = { ...world.resources, card: { used_mb: null, total_mb: null } };
+    await pageExports(window, "web/common/poll.js").askAgain("resources");
+    await settled(() => /^not read/.test(document.getElementById("resources-card").textContent), "a card not read, never 0");
   });
 
   test("no records yet says why and where they are written, the limits still shown", async (t) => {
@@ -151,7 +176,8 @@ describe("the Resources tab", () => {
     assert.ok(document.getElementById("resources-body").textContent.includes("C:\\Users\\Wren\\AppData\\Local\\TagPup\\resources."));
     assert.equal(document.getElementById("resources-layers").hidden, true);
     assert.equal(graphs(document).length, 0);
-    assert.ok(document.querySelector("#resources-body .rs-limits tbody tr"));
+    assert.ok(document.querySelector("#resources-limits tbody tr"));
+    assert.match(document.getElementById("resources-looked").textContent, /has written no look/);
   });
 
   test("records that could not be read, or a read cut at its bound, are said", async (t) => {

@@ -1,4 +1,5 @@
-// The server's background tasks and its models (/api/activity/server); its version is home.js's.
+// The server (/api/activity/server): its background tasks, on Now, and its models, on Resources' tile of the graphics
+// card, with Unload models now; its version is home.js's.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
@@ -33,28 +34,29 @@ export function unloadModels() {
         state.unloaded = { text: `Could not unload them: ${err.message || err}`, ok: false };
     }).then(() => {
         state.unloading = false;
-        return askAgain('server');
+        return Promise.all([askAgain('server'), askAgain('resources')]);   // what is loaded, and whose the card is
     }).then(() => { renderServer(); });
 }
 
-function modelsFact(models) {
+/** What is loaded, and Unload models now, which keeps the keyboard's focus as it is drawn again. */
+function renderModels(models) {
+    const focused = document.activeElement && document.activeElement.id === 'unload-models';
     const button = buildElement('button', { className: 'btn', attrs: { type: 'button' }, id: 'unload-models',
                                             text: 'Unload models now' });
-    button.disabled = state.unloading || !models.loaded.length;
+    button.disabled = !models.loaded.length;   // not while it unloads (unloadModels sends one): disabled, it would lose the focus
     button.addEventListener('click', unloadModels);
     const said = state.unloaded;
-    return fact('Models', buildElement('span', { text: models.text }), button,
-                said ? buildElement('span', { className: said.ok ? 'detail' : 'error', id: 'unload-models-said',
-                                              text: said.text }) : null);
+    fill(document.getElementById('resources-models'), buildElement('p', { className: 'detail', text: models.text }), button,
+         said ? buildElement('p', { className: said.ok ? 'detail' : 'error', id: 'unload-models-said', attrs: { role: 'status' },
+                                    text: said.text }) : null);
+    if (focused) button.focus();
 }
 
 /** Show what state.server holds. */
 export function renderServer() {
     const data = state.server;
     if (!data) return;
-    const facts = [
-        fact('Background', buildElement('span', { text: (data.background || []).join(', ') || 'none' })),
-    ];
-    if (data.models) facts.push(modelsFact(data.models));
-    fill(document.getElementById('server-body'), buildElement('div', { className: 'card' }, facts));
+    fill(document.getElementById('server-body'), buildElement('div', { className: 'card' }, [
+        fact('Background', buildElement('span', { text: (data.background || []).join(', ') || 'none' }))]));
+    if (data.models) renderModels(data.models);
 }
