@@ -26,7 +26,7 @@ from tagpup import launcher, resource_records  # noqa: E402
 from tagpup.core import resources  # noqa: E402
 from tagpup.resource_records import (CHILD, END, EXHAUSTION, GPU, GROWTH, KILL, LEAK, NEAR, PORT,  # noqa: E402
                                      SAMPLE, START, Writer)
-from tagpup.services import activity, resource_health  # noqa: E402
+from tagpup.services import resource_health  # noqa: E402
 
 FIXTURE = page_fixtures.path_of("resource_warnings.json")
 INDEX = {"pid": 4242, "what": "python", "started": 1000.0}
@@ -148,13 +148,13 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
 
     def test_a_dismissed_warning_stays_gone_across_a_reload_and_two_tabs_are_one_dismissal(self):
         self.every_kind()
-        group = self.resources_group()
-        self.assertEqual(8, len(group["items"]))
-        key = [each["key"] for each in group["items"] if each["kind"] == KILL][0]
+        items = self.warning_items()
+        self.assertEqual(8, len(items))
+        key = [each["key"] for each in items if each["key"].startswith("resource:kill|")][0][len("resource:"):]
         first = self.client.post("/api/activity/resources/dismiss", json={"key": key})
         again = self.client.post("/api/activity/resources/dismiss", json={"key": key})   # the second tab, or a double click
         self.assertEqual([(200, 1), (200, 0)], [(each.status_code, each.get_json()["dismissed"]) for each in (first, again)])
-        self.assertNotIn(KILL, {each["kind"] for each in self.resources_group()["items"]}, "gone on the next read")
+        self.assertNotIn("resource:" + key, {each["key"] for each in self.warning_items()}, "gone on the next read")
         with open(os.path.join(resource_records.folder(), resource_health.DISMISSED), encoding="utf-8") as handle:
             self.assertEqual([key], list(json.load(handle)["dismissed"]))
         self.server.write(KILL, tree=INDEX, limit="handles", value=25000, ceiling=20000, said="Stopped once more.")
@@ -231,13 +231,17 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
             told = resource_health.warnings()
             self.assertEqual([], told["warnings"])
             self.assertTrue(told["failed"].startswith("TagPup could not read its resource records"), told["failed"])
-            group = self.resources_group()
-            self.assertEqual(([], told["failed"]), (group["items"], group["failed"]))
+            said = self.client.get("/api/activity/attention").get_json()
+            self.assertEqual([], [each for each in said["items"] if each["key"].startswith("resource:")])
+            self.assertEqual([told["failed"]], [each["error"] for each in said["stale"] if each["source"] == "resource warnings"])
             self.assertEqual(503, self.client.post("/api/activity/resources/dismiss", json={"key": "kill|prod|x"}).status_code)
 
-    def test_no_warning_is_no_group_and_needs_you_keeps_its_jobs(self):
+    def test_no_warning_is_no_item_and_a_warning_that_stands_is_not_in_the_jobs_needs_you(self):
         self.server.write(SAMPLE, tree=SERVER, said=None)
-        self.assertEqual([], activity.needs_you([], resources=resource_health.warnings()))
+        self.assertEqual([], self.warning_items())
+        self.every_kind()
+        self.assertEqual(8, len(self.warning_items()), "told in Needs attention")
+        self.assertEqual([], self.client.get("/api/activity/jobs").get_json()["needs_you"], "Status's jobs poll holds only the jobs'")
 
     def not_a_folder(self):
         """A file where the records' folder should be: a folder that cannot be read (one not made yet is no records)."""
@@ -246,11 +250,10 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
             handle.write("a file")
         return path
 
-    def resources_group(self):
-        groups = self.client.get("/api/activity/jobs").get_json()["needs_you"]
-        found = [group for group in groups if group["kind"] == activity.RESOURCES]
-        self.assertEqual(1, len(found), groups)
-        return found[0]
+    def warning_items(self):
+        """The resource warnings among /api/activity/attention's items, as the rail's count and Admin's overview tell them."""
+        said = self.client.get("/api/activity/attention").get_json()
+        return [each for each in said["items"] if each["key"].startswith("resource:")]
 
     def test_the_replies_the_pages_read_are_the_page_tests_fixture(self):
         self.every_kind()

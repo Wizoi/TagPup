@@ -18,8 +18,9 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/jobs: each recurring job, why it is scheduled, and for each library
   its last runs, what each changed as counts and why a failed one failed, and when it is
   due; and Needs you (activity.needs_you): each job whose failures ask the owner to act, with
-  what happened and the next step, and this PC's resource warnings; POST /api/activity/jobs/run runs one now, on
-  the recurring jobs' runner; POST /api/activity/resources/dismiss dismisses a resource warning.
+  what happened and the next step (a resource warning is not one: it is in /attention); POST /api/activity/jobs/run runs one now, on
+  the recurring jobs' runner; POST /api/activity/resources/dismiss dismisses a resource warning
+  (the `body` of the Dismiss action of its item of attention).
 - GET /api/activity/resources?days=7: this PC's resource records as the Resources section draws them
   (resource_health.graphs): every layer's samples as series down-sampled on the server, the events whole with their
   dismissed state, and the ceilings in force with the path of this PC's ceilings file.
@@ -242,7 +243,7 @@ def jobs():
     limit = _int_arg("runs", RUNS, MOST_RUNS)
     listed = []
     libraries = _libraries()
-    needs_you = activity.needs_you(libraries, _run_now(), resource_health.warnings())
+    needs_you = activity.needs_you(libraries, _run_now())
     for library in libraries:
         try:
             done, children = activity.timeline_and_children(library, TIMELINE)
