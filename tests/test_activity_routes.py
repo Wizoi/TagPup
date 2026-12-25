@@ -512,11 +512,12 @@ class RunNow(Base):
 
 class SyncSnapshotsAndTheTimeline(Base):
     def test_the_last_syncs_the_review_count_and_the_roots(self):
+        root = os.path.join(self.home.root, "Photos")
+        waiting = [{"path": os.path.join(root, name), "photos": 2} for name in ("Heats", "Quayside", "Scans")]
         job_runs.record_sync(self.harbour.path, "2026-09-25 08:00:00", whole=True, in_step=True,
-                         found={"review_folders": 3, "missing": 0}, changed={"rows": 0})
+                         found={"review_folders": 3, "missing": 0}, changed={"rows": 0}, review=waiting)
         job_runs.record_sync(self.harbour.path, "2026-09-26 09:00:00", whole=False, in_step=False,
                          found={"new": 4}, changed={"rows": 2, "queued_folders": 1})
-        root = os.path.join(self.home.root, "Photos")
         os.makedirs(root)
         gone = os.path.join(self.home.root, "Unplugged")
         settings.change(self.harbour, {"library.roots": "\n".join([root, gone])})
@@ -528,6 +529,8 @@ class SyncSnapshotsAndTheTimeline(Base):
         found = self.get("/api/activity/sync", tasks=[("folder watcher", watcher)])
         harbour = [each for each in found["libraries"] if each["name"] == "harbour"][0]
         self.assertEqual(3, harbour["review_folders"])
+        self.assertEqual({"looked_for": "2026-09-25 08:00:00",
+                          "folders": [dict(each, ignore_refused=None) for each in waiting]}, harbour["review"])
         self.assertEqual("2026-09-25 08:00:00", harbour["last_whole"]["started"])
         self.assertEqual("sync:harbour:20260925T080000", harbour["last_whole"]["run"])
         self.assertEqual({"rows": 2, "queued_folders": 1}, harbour["last_folder"]["changed"])
@@ -539,7 +542,7 @@ class SyncSnapshotsAndTheTimeline(Base):
         self.assertEqual("/harbour/faces/?review=1", harbour["review_url"])
         regatta = [each for each in found["libraries"] if each["name"] == "regatta"][0]
         self.assertIsNone(regatta["last_whole"])
-        self.assertIsNone(regatta["review_folders"])
+        self.assertEqual((None, None), (regatta["review_folders"], regatta["review"]))
 
     def test_a_root_spelled_another_way_is_the_watched_folder(self):
         """The settings keep a root as it was typed -- forward slashes, a trailing

@@ -83,9 +83,11 @@ class WhatWaits(status.AHomeBeingUpdated):
         finally:
             conn.close()
 
-    def review(self, name, folders):
+    def review(self, name, count, under=None):
+        """A whole sync of the library `name` in the night that listed `count` folders to review `under` its root."""
+        listed = [{"path": os.path.join(under or self.home.root, "Heat %d" % (n + 1)), "photos": 1} for n in range(count)]
         stored_runs.record_sync(self.home.library(name + ".db"), stored_runs.stamp(NIGHT), True, True,
-                                found={"review_folders": folders, "missing": 0}, changed={"rows": 0})
+                                found={"review_folders": count, "missing": 0}, changed={"rows": 0}, review=listed)
 
     def attention(self):
         said = self.asked(self.here(), ATTENTION)
@@ -239,10 +241,11 @@ class TheFoldersToReview(WhatWaits):
                 handle.write(b"jpeg")
 
     def titles(self):
-        """The folders waiting as the badge says them, the libraries' row, Status's sync and the Faces page's notice
-        (/api/sync) saying the same number."""
+        """The folders waiting as the badge says them, the libraries' row, Status's sync, the Faces page's notice
+        (/api/sync) and its list saying the same number."""
         titles = [item["title"] for item in self.attention()["items"] if item["key"] == "review:meadow"]
-        counts = {"/meadow/api/sync": self.asked(self.here(), "/meadow/api/sync")["review_folders"]}
+        counts = {"/meadow/api/sync": self.asked(self.here(), "/meadow/api/sync")["review_folders"],
+                  "/meadow/api/sync/review": self.asked(self.here(), "/meadow/api/sync/review")["count"]}
         for path in ("/api/activity/libraries", "/api/activity/sync"):
             (row,) = [row for row in self.asked(self.here(), path)["libraries"] if row["name"] == "meadow"]
             counts[path] = row["review_folders"]
@@ -252,8 +255,7 @@ class TheFoldersToReview(WhatWaits):
         return titles
 
     def share_asleep(self):
-        self.a_share_asleep("meadow.db")
-        self.review("meadow", 2)
+        self.review("meadow", 2, under=self.a_share_asleep("meadow.db"))
         quick = mock.patch.object(sync, "FOLDER_WAIT", 0.05)
         quick.start()
         self.addCleanup(quick.stop)
@@ -269,32 +271,20 @@ class TheFoldersToReview(WhatWaits):
         self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
         self.settle("ignore", "Scans")                            # as the Settings do: no walk since the sync
         self.assertEqual(["meadow has 1 folder waiting for review"], self.titles())
-        self.appears("Heats")                                     # since the sync: the page's own walk finds it
-        self.assertEqual(2, self.asked(self.here(), "/meadow/api/sync/review")["count"])
+        self.appears("Heats")                                     # since the sync: the next one finds it
+        self.assertTrue(self.runtime.sync(self.meadow, apply=True).ok)
         self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
         for name in ("Quayside", "Heats"):
             self.settle("include", name)
         self.runtime.index_queues.of(self.meadow).wait()
         self.assertEqual([], self.titles())
-        self.assertEqual(0, self.asked(self.here(), "/meadow/api/sync/review")["count"], "the page agrees")
         self.appears("Regatta Day")
-        self.assertEqual(1, self.asked(self.here(), "/meadow/api/sync/review")["count"])
+        self.assertTrue(self.runtime.sync(self.meadow, apply=True).ok)
+        self.assertEqual(["meadow has 1 folder waiting for review"], self.titles())
         ignoring = self.settle("ignore", "Regatta Day")["change"]
         self.assertEqual([], self.titles())
         self.assertTrue(journal.undo(self.meadow, ignoring, apply=True).ok)
         self.assertEqual(["meadow has 1 folder waiting for review"], self.titles())
-
-    def test_a_newer_sync_of_another_process_is_believed_over_this_servers_last_walk(self):
-        self.appears("Quayside")
-        self.assertEqual(1, self.asked(self.here(), "/meadow/api/sync/review")["count"])
-        stored_runs.record_sync(self.meadow.path, stored_runs.stamp(time.time() + 60), True, True,
-                                found={"review_folders": 3}, changed={"rows": 0})
-        self.assertEqual(["meadow has 3 folders waiting for review"], self.titles())
-
-    def test_opening_the_list_while_its_share_is_away_does_not_say_nothing_waits(self):
-        self.share_asleep()
-        self.assertEqual(0, self.asked(self.here(), "/meadow/api/sync/review")["count"], "nothing could be looked at")
-        self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
 
     def test_the_nightly_sync_running_while_its_share_is_asleep_does_not_say_nothing_waits(self):
         self.share_asleep()

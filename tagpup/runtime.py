@@ -66,7 +66,6 @@ from tagpup.services import suggester
 from tagpup.services import sync as sync_service
 from tagpup.store import embeddings as store_embeddings
 from tagpup.store import gather
-from tagpup.store import job_runs as stored_runs
 
 logger = logging.getLogger(__name__)
 
@@ -478,19 +477,11 @@ NAMING_SAYS = "Names are being given from tags; a sync waits until it finishes."
 
 
 def review(library):
-    """The folders under the library's roots to review (tagpup.services.sync.review), from
-    its settings, read without stamping them; each with `ignore_refused`, why its Ignore would be refused
-    (settings.ignore_refusal: it would hide a folder the library holds), or None. What it lists is what the counts go by
-    from now (sync.remember_review), unless a folder could not be looked at (a share away): folders not looked at are not
-    folders settled."""
-    settings, began, unseen = peek_settings(library), stored_runs.stamp(time.time()), []
-    found = sync_service.review(library, settings.roots, settings.ignored, not_looked_at=unseen)
-    sync_service.remember_review(library, began, [entry["path"] for entry in found["folders"]],
-                                 not_looked_at=len(unseen))
-    held = library_settings_service.held_folders(library)
-    for entry in found["folders"]:
-        entry["ignore_refused"] = library_settings_service.ignore_refusal(entry["path"], held)
-    return found
+    """{"folders", "photos"}: the folders to review as the Activity page has them (activity.sync_state's `review`), with no
+    walk; none before a sync of the whole library has listed them."""
+    found = activity.sync_state(library)["review"]
+    folders = found["folders"] if found else []
+    return {"folders": folders, "photos": sum(each["photos"] for each in folders)}
 
 
 def _frozen(settings):

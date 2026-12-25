@@ -127,6 +127,11 @@ class TheRoutes(Drifted, unittest.TestCase):
             os.makedirs(folder)
             with open(os.path.join(folder, "IMG_0500.jpg"), "wb") as handle:
                 handle.write(b"jpeg")
+        self.assertEqual(0, client.get("/library/api/sync/review").get_json()["count"], "none listed before a sync")
+        self.assertEqual(200, client.post("/library/api/sync", json={"apply": True}).status_code)
+        runtime.index_queues.of(library).wait()
+        self.indexed.clear()
+        self.with_subfolders.clear()
         listed = client.get("/library/api/sync/review")
         self.assertEqual(200, listed.status_code, listed.data)
         self.assertEqual({"library": "library", "count": 2, "photos": 2,
