@@ -68,7 +68,7 @@ class WhatWaits(status.AHomeBeingUpdated):
 
     def an_asker(self):
         accounts._ask_to_join(self.accounts, "google", "Google", {}, "rowan.pike@example.org", "Rowan Pike",
-                              "google 118", None, ())
+                              "google 118", None, security.REMOTE_DOOR, False)
         (asker,) = [person for person in accounts.people(self.accounts) if person["asked"]]
         return asker["id"]
 
