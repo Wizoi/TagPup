@@ -1,4 +1,4 @@
-"""The accounts, for the workbench's Users view (web/workbench/users.js; docs/plans/logins-roles-and-public-access.md,
+"""The accounts, for the workbench's Admin, People (web/workbench/users.js, person.js; docs/plans/logins-roles-and-public-access.md,
 "Accounts and sign-in" and the Users page's row of "Where each piece is wired").
 
 The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS; capped at the public
@@ -119,6 +119,12 @@ def _sessions(person_id):
     return accounts.sessions_of(auth.accounts_file(), person_id, token)
 
 
+def _ways_and_sessions(person_id):
+    """Where the person is signed in now, the last seen first (accounts.sessions_of), and the passkeys they may sign in
+    with (accounts.passkeys_of)."""
+    return {"sessions": _sessions(person_id), "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)}
+
+
 @routes.get("/api/accounts")
 def people():
     """Everyone with an account, each grant naming its library (`name`: the picker's, or null when the picker lists
@@ -180,14 +186,16 @@ def add():
 
 def _about_a_person(person_id, work, reply=None):
     """A write about the person `person_id` (as the body sent it): `work(path, person_id, by, address)` -> Result,
-    answered with what it changed, or its refusal."""
+    answered with what it changed and, whatever it changed, the person, their sessions and their passkeys as they are
+    now (the page draws them from this); or its refusal."""
     if not responses.is_row_id(person_id):
         return responses.error(400, NAME_A_PERSON)
     try:
         result = work(auth.accounts_file(), person_id, _by(), _address())
         if result.refused:
             return responses.refused(result)
-        return jsonify({"success": True, "changed": result.changed, **(reply(result) if reply else {})})
+        return jsonify({"success": True, "changed": result.changed, "person": _person_now(person_id),
+                        **_ways_and_sessions(person_id), **(reply(result) if reply else {})})
     except Unavailable as e:
         return _unavailable(e)
 
@@ -328,6 +336,14 @@ def disable():
     return _about_a_person(body.get("person_id"), accounts.disable, _connections_removed)
 
 
+@routes.post("/api/accounts/enable")
+def enable():
+    """{"person_id"}: one turned off may sign in again, by the ways in they had (accounts.enable). Changed: 0 when they
+    are on already; refused for one asking to join, or turned away."""
+    body = _body()
+    return _about_a_person(body.get("person_id"), accounts.enable)
+
+
 @routes.post("/api/accounts/sign-out-everywhere")
 def sign_out_everywhere():
     """{"person_id"}: every session of theirs ended. Changed: how many."""
@@ -337,14 +353,12 @@ def sign_out_everywhere():
 
 @routes.get("/api/accounts/sessions")
 def sessions():
-    """?person=<id>: where they are signed in now, the last seen first (accounts.sessions_of), and the passkeys they
-    may sign in with (accounts.passkeys_of)."""
+    """?person=<id>: _ways_and_sessions."""
     person_id = _asked_number("person", request.args.get("person"))
     if person_id is None:
         return responses.error(400, "Say whose: ?person=<id>.")
     try:
-        return jsonify({"success": True, "sessions": _sessions(person_id),
-                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
+        return jsonify({"success": True, **_ways_and_sessions(person_id)})
     except Unavailable as e:
         return _unavailable(e)
 
@@ -352,29 +366,26 @@ def sessions():
 @routes.post("/api/accounts/sessions/end")
 def end_session():
     """{"person_id", "id", "created_at"}: that one session ended, the asker's own included. Changed: 0 when it had ended
-    already; with it, the person and their sessions as they are now."""
+    already."""
     body = _body()
     person_id, session_id, created_at = body.get("person_id"), body.get("id"), body.get("created_at")
     if not responses.is_row_id(session_id) or not isinstance(created_at, str):
         return responses.error(400, NAME_A_SESSION)
     return _about_a_person(
         person_id, lambda path, person_id, by, address: accounts.end_session(
-            path, person_id, session_id, created_at, by, address),
-        lambda result: {"person": _person_now(person_id), "sessions": _sessions(person_id)})
+            path, person_id, session_id, created_at, by, address))
 
 
 @routes.post("/api/accounts/passkeys/remove")
 def remove_passkey():
     """{"person_id", "id"}: that one passkey removed, no session ended; their last way in is refused. Changed: 0 when it
-    is gone already; with it, the person and their passkeys as they are now."""
+    is gone already."""
     body = _body()
     person_id, passkey_id = body.get("person_id"), body.get("id")
     if not responses.is_row_id(passkey_id):
         return responses.error(400, responses.NAME_A_PASSKEY)
     return _about_a_person(
-        person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address),
-        lambda result: {"person": _person_now(person_id),
-                        "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)})
+        person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address))
 
 
 @routes.get("/api/accounts/events")

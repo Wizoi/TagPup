@@ -160,6 +160,41 @@ class ManagingWhoSignsIn(unittest.TestCase):
         self.assertEqual((200, 1), (done.status_code, done.get_json()["changed"]))
         self.assertEqual(401, client.get("/library/api/accounts", base_url=REMOTE).status_code, "their session ended")
 
+    def test_a_person_turned_off_and_on_again_signs_in_with_the_password_they_had(self):
+        """D18: each write answers the person as they are after it, which is what their page is drawn from."""
+        warden = self.first_admin()
+        wren = self.family("wren", {"library.db": "viewer"})
+        client, theirs = self.signed_in(), self.signed_in("wren")
+
+        def ask(what, **body):
+            reply = client.post("/library/api/accounts/" + what, base_url=REMOTE, headers=AWAY, json={"person_id": wren, **body})
+            return reply.status_code, reply.get_json()
+        _status, granted = ask("grant", library="meadow.db", role="contributor")
+        self.assertEqual({"library": "viewer", "meadow": "contributor"},
+                         {g["name"]: g["role"] for g in granted["person"]["grants"]})
+        self.assertTrue(granted["sessions"], "where they are signed in, beside them")
+        _status, off = ask("disable")
+        self.assertEqual((1, True, []), (off["changed"], bool(off["person"]["disabled"]), off["sessions"]))
+        self.assertEqual(401, theirs.get("/library/api/me", base_url=REMOTE).status_code)
+        for changed in (1, 0):   # the second press, or another admin's
+            status, on = ask("enable")
+            self.assertEqual((200, changed, None, []), (status, on["changed"], on["person"]["disabled"], on["sessions"]))
+        self.assertEqual(401, theirs.get("/library/api/me", base_url=REMOTE).status_code, "the ended session stays ended")
+        self.assertEqual(200, self.signed_in("wren").get("/library/api/me", base_url=REMOTE).status_code)
+        self.assertEqual(["by person %d" % warden],
+                         [e[4] for e in accounts.events(self.accounts, wren) if e[2] == "turned on"])
+
+    def test_one_turned_away_while_asking_is_let_in_not_turned_on(self):
+        self.first_admin()
+        asked = store.write(self.accounts, lambda conn: store.add_person(
+            conn, "rowan", "rowan@example.org", "Rowan Pike", False, "2026-12-12T09:00:00Z", subject="google 7"))
+        here = self.local()
+        here.post("/api/accounts/disable", base_url=LOCAL, json={"person_id": asked})
+        refused = here.post("/api/accounts/enable", base_url=LOCAL, json={"person_id": asked})
+        self.assertEqual((400, accounts.LET_IN_FIRST), (refused.status_code, refused.get_json()["error"]))
+        gone = here.post("/api/accounts/remove-request", base_url=LOCAL, json={"person_id": asked}).get_json()
+        self.assertEqual((1, None, []), (gone["changed"], gone["person"], gone["sessions"]), "removed: no one to draw")
+
     def test_a_role_changed_taken_away_and_signed_out_everywhere(self):
         self.first_admin()
         wren = accounts.add_person(self.accounts, "wren", "Wren Holloway",
