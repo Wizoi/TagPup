@@ -43,7 +43,7 @@ const CAPPED = "The admin adds a passkey at the private address, not this one: h
 const ADMINS_ONLY = "Only an admin makes a link to add a phone.";
 const PASSWORD = "a long meadow walk";
 const ADA = { success: true, login: "warden", display_name: "Ada Warden", email: "", admin: true, capped: false,
-  public_address: "https://pond.example.org", elsewhere: 0 };
+  public_address: "https://pond.example.org" };
 const LINK = { success: true, changed: 1, link: "https://pond.example.org/add-phone#t0ken", expires_at: "2026-12-20T21:00:00Z" };
 
 /** The refusal that asks to confirm (tagpup/web/responses.py `refused`, a CONFIRM), with `ways`. */

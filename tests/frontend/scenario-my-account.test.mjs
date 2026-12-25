@@ -2,7 +2,7 @@
  * Owner scenario (I27): a family member signed in away from this PC opens My account (/account, web/signin/account.js)
  * from the rail's Account or the phone's account button: their name and email are there to change; a new email asks
  * for their password first, a name alone does not; a new password is typed twice, and the server's sentence is shown
- * when it refuses; their other devices are counted and signed out; Sign out goes to sign in. A press while one is sent
+ * when it refuses; the devices they are signed in on are listed, one signed out alone or all but this one (I69); Sign out goes to sign in. A press while one is sent
  * sends nothing more. The admin signed in at the private address, with a public address set, is offered "Add a phone
  * for the public address" (I60): pressed, one link is made and shown with its QR code; an old sign-in is told the
  * server's sentence. Nobody else is offered it. Fictional names only.
@@ -25,7 +25,14 @@ fs.copyFileSync(path.join(SIGNIN, "account.js"), path.join(PAGE, "account.js"));
 const SCRIPT = pageScript(PAGE, COMMON_DIR, "account.html");
 fs.rmSync(PAGE, { recursive: true, force: true });
 
-const WREN = { success: true, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false, elsewhere: 2 };
+const WREN = { success: true, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false };
+const AGENT = "Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const session = (id, system, more = {}) => ({ id, created_at: `2026-12-0${id}T09:30:00Z`, last_seen_at: "2026-12-20T18:40:00Z",
+  expires_at: "2027-01-20T18:40:00Z", keep: true, door: "remote", user_agent: AGENT.replace("%s", system), yours: false, ...more });
+const PHONE = session(3, "Linux; Android 10; K", { door: "public", yours: true });
+const TABLET = session(1, "iPad; CPU OS 18_0 like Mac OS X");
+const LAPTOP = session(2, "Windows NT 10.0; Win64; x64");
+const listOf = (...sessions) => ({ success: true, sessions });
 
 const opened = [];
 afterEach(() => { while (opened.length) opened.pop().close(); });
@@ -50,7 +57,18 @@ async function open(server, before = () => {}) {
 }
 
 function server(me = WREN) {
-  return new FakeServer().on(/\/api\/account$/, me);
+  return new FakeServer().on(/\/api\/account$/, me).on(/\/api\/account\/sessions$/, listOf(PHONE, TABLET, LAPTOP));
+}
+
+/** From now on the list is of this phone alone, as after a change that ends the others. */
+const aloneNow = (fake) => fake.first(/\/api\/account\/sessions$/, listOf(PHONE));
+const rows = ($) => [...$("account-devices").children].map((row) => row.textContent);
+const sent = (fake, route) => fake.urls().filter((u) => u.endsWith(route)).length;
+
+function onlyHere($) {
+  assert.equal($("account-devices").children.length, 1);
+  assert.equal($("account-devices").querySelectorAll("button").length, 0);
+  assert.equal($("account-sign-out-elsewhere").hidden, true);
 }
 
 test("their name, email and other devices are shown; a name changed alone asks no password", async () => {
@@ -59,7 +77,7 @@ test("their name, email and other devices are shown; a name changed alone asks n
   assert.equal($("account-name").value, "Wren Holloway");
   assert.equal($("account-email").value, "wren@example.org");
   assert.match($("account-who").textContent, /wren/);
-  assert.match($("account-elsewhere").textContent, /2 other devices/);
+  assert.equal($("account-devices").children.length, 3);
   assert.equal($("account-sign-out-elsewhere").hidden, false);
   assert.equal($("account-email-check").hidden, true, "no password asked while the email is as saved");
   $("account-name").value = "Wren H.";
@@ -74,9 +92,10 @@ test("a new email saved signs out the other devices, and says so", async () => {
   $("account-email").value = "wren.h@example.org";
   $("account-email").dispatchEvent(new window.Event("input"));
   $("account-email-password").value = "a long meadow walk";
+  aloneNow(fake);
   await submit($("account-details"));
   assert.equal($("account-details-said").textContent, "Saved, and your other devices are signed out.");
-  assert.match($("account-elsewhere").textContent, /only here/);
+  onlyHere($);
   assert.equal($("account-email-check").hidden, true, "saved, the email is as saved again");
 });
 
@@ -104,29 +123,79 @@ test("a new password typed twice differently is not sent; typed alike it is, and
   assert.equal(fake.urls().filter((u) => u.endsWith("/api/account/password")).length, 0);
   assert.match($("account-password-said").textContent, /not the same/);
   $("account-again").value = "a longer river path";
+  aloneNow(fake);
   await submit($("account-password"));
   assert.deepEqual(fake.lastBody("/api/account/password"), { current: "a long meadow walk", new: "a longer river path" });
   assert.match($("account-password-said").textContent, /other devices are signed out/);
   assert.equal($("account-current").value, "", "the form is emptied");
-  assert.equal($("account-sign-out-elsewhere").hidden, true);
+  onlyHere($);
 });
 
 test("Sign out everywhere else, pressed twice quickly, is sent once and says so", async () => {
   const fake = server().on(/\/api\/account\/sign-out-elsewhere$/, { success: true, changed: 2 });
   const { window, $ } = await open(fake);
+  aloneNow(fake);
   click(window, $("account-sign-out-elsewhere"));
   click(window, $("account-sign-out-elsewhere"));
   await flush(window, 4);
   assert.equal(fake.urls().filter((u) => u.endsWith("/api/account/sign-out-elsewhere")).length, 1);
   assert.equal($("account-devices-said").textContent, "Signed out everywhere else.");
-  assert.match($("account-elsewhere").textContent, /only here/);
-  assert.equal($("account-sign-out-elsewhere").hidden, true);
+  onlyHere($);
 });
 
-test("signed in nowhere else, there is nothing to sign out elsewhere", async () => {
-  const { $ } = await open(server({ ...WREN, elsewhere: 0 }));
-  assert.match($("account-elsewhere").textContent, /only here/);
-  assert.equal($("account-sign-out-elsewhere").hidden, true);
+test("this device is first with no button; a lost tablet signed out alone, pressed twice, is one request, drawn from its answer (I69)", async () => {
+  const fake = server().on(/\/api\/account\/sessions\/end$/, { success: true, changed: 1, sessions: [PHONE, LAPTOP] });
+  const { window, $ } = await open(fake);
+  const [here, tablet, laptop] = rows($);
+  assert.match(here, /^Chrome on AndroidThis deviceSigned in .*2026.*, at the public doorLast seen .*2026/);
+  assert.match(tablet, /^Chrome on iPadSigned in .*, at the private door.*Sign out$/);
+  assert.match(laptop, /^Chrome on Windows/);
+  const [out, other] = $("account-devices").querySelectorAll("button");
+  assert.equal(out.getAttribute("aria-label"), "Sign out Chrome on iPad");
+  click(window, out);
+  click(window, out);
+  click(window, other);
+  assert.equal($("account-sign-out-elsewhere").disabled, true, "held while it is sent");
+  await flush(window, 4);
+  assert.equal($("account-sign-out-elsewhere").disabled, false);
+  assert.equal(sent(fake, "/api/account/sessions/end"), 1);
+  assert.deepEqual(fake.lastBody("/api/account/sessions/end"), { id: TABLET.id, created_at: TABLET.created_at });
+  assert.deepEqual(rows($), [here, laptop]);
+  assert.equal(sent(fake, "/api/account/sessions"), 1, "drawn from the answer, not read again");
+  assert.equal($("account-devices-said").textContent, "Chrome on iPad is signed out.");
+});
+
+test("a device gone already is said so and leaves the list; a refusal keeps it, to press again (I69)", async () => {
+  const fake = server().on(/\/api\/account\/sessions\/end$/, answer(503, { success: false, error: "Sign-in is unavailable." }));
+  const { window, $ } = await open(fake);
+  const press = async () => { click(window, $("account-devices").querySelector("button")); await flush(window, 4); };
+  await press();
+  assert.equal($("account-devices-said").textContent, "Sign-in is unavailable.");
+  assert.equal($("account-devices").children.length, 3);
+  fake.first(/\/api\/account\/sessions\/end$/, { success: true, changed: 0, sessions: [PHONE] });
+  await press();
+  assert.equal($("account-devices-said").textContent, "Already signed out.");
+  onlyHere($);
+});
+
+test("a list that cannot be read says so in its card, and the rest of the page goes on working (I69)", async () => {
+  const fake = server().first(/\/api\/account\/sessions$/, answer(503, { success: false, error: "Sign-in is unavailable." }))
+    .on(/\/api\/account\/sign-out-elsewhere$/, { success: true, changed: 2 });
+  const { window, $ } = await open(fake);
+  assert.deepEqual(rows($), ["Your signed-in devices could not be read. Sign-in is unavailable."]);
+  assert.equal($("account-name").value, "Wren Holloway");
+  assert.equal($("account-said").textContent, "");
+  aloneNow(fake);
+  click(window, $("account-sign-out-elsewhere"));
+  await flush(window, 4);
+  assert.equal($("account-devices-said").textContent, "Signed out everywhere else.");
+  onlyHere($);
+});
+
+test("what a browser said of itself is drawn as text (I69)", async () => {
+  const { $ } = await open(server().first(/\/api\/account\/sessions$/, listOf(PHONE, { ...TABLET, user_agent: "<img src=x>" })));
+  assert.match(rows($)[1], /^Unknown device/);
+  assert.equal($("account-devices").querySelector("img"), null);
 });
 
 test("Back to the photos goes straight to where My account was opened, by the browser's Back: no stop at the site's root", async () => {

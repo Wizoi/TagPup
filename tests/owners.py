@@ -962,7 +962,8 @@ _SCENARIO_FILES = {
             "scenario-undoing-a-change-on-the-history-page"),
     "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
-    "I69": "test_managing_your_own_account scenario-my-account",
+    "I69": ("test_a_lost_device_is_signed_out_from_my_account_in_a_browser test_managing_your_own_account "
+            "scenario-my-account"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
@@ -1344,6 +1345,7 @@ _SIZES = {
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
+        "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "

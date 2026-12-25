@@ -79,8 +79,8 @@ class ManagingYourOwnAccount(unittest.TestCase):
         self.assertEqual((302, "/signin?next=%2Faccount"), (stranger.status_code, stranger.headers["Location"]))
         self.assertEqual(401, self.client().get("/api/account", base_url=REMOTE).status_code)
         status, me = self.mine(phone)
-        self.assertEqual((200, "wren", "Wren Holloway", "wren@example.org", False, 1),
-                         (status, me["login"], me["display_name"], me["email"], me["admin"], me["elsewhere"]))
+        self.assertEqual((200, "wren", "Wren Holloway", "wren@example.org", False),
+                         (status, me["login"], me["display_name"], me["email"], me["admin"]))
         self.assertNotIn("password_hash", me)
         self.assertEqual(200, self.mine(laptop)[0])
 
@@ -208,7 +208,8 @@ class ManagingYourOwnAccount(unittest.TestCase):
         reply = self.post(phone, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD})
         self.assertEqual((200, 1, 1), (reply.status_code, reply.get_json()["changed"], reply.get_json()["elsewhere_ended"]))
         self.assertEqual(401, self.mine(laptop)[0], "the laptop is signed out")
-        self.assertEqual((200, 0), (self.mine(phone)[0], self.mine(phone)[1]["elsewhere"]), "this phone stays")
+        [left] = phone.get("/api/account/sessions", base_url=REMOTE).get_json()["sessions"]
+        self.assertTrue(left["yours"], "this phone stays")
         old = self.client().post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "wren", "password": PASSWORD})
         self.assertEqual(400, old.status_code)
         self.signed_in(password=NEW_PASSWORD)

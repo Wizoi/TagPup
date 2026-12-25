@@ -886,8 +886,8 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email, admin, and elsewhere
-    (how many other sessions of theirs are open). None when the token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email and admin. None when the
+    token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -895,8 +895,7 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"]),
-                "elsewhere": store.sessions_elsewhere(cur, found["id"], token_hash, _text(now))}
+                "admin": bool(found["is_admin"])}
     return store.read(path, look)
 
 

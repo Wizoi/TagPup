@@ -1,11 +1,16 @@
 /**
  * My account (/account; tagpup/web/account_routes.py): the signed-in person's own name and email, their password, and
- * their other devices signed out, reached from the rail's Account and the phone's account button. Everything here is
- * the session's own account; anyone else's is in Admin, People.
+ * the devices they are signed in on, each signed out alone or all at once, reached from the rail's Account and the
+ * phone's account button. Everything here is the session's own account; anyone else's is in Admin, People.
  *
  * A new email asks for the password (it is how an identity add-on finds them), shown only once the email typed differs
  * from the one saved. Each form says what happened under its own button; a press while its form is sent does nothing.
  * Sign out ends this browser's session and goes to /signin, as the rail's does.
+ *
+ * Where you're signed in lists the session of this browser first, with no button of its own (Sign out below is its way),
+ * then the others, each with Sign out (GET /api/account/sessions, POST /api/account/sessions/end; docs/plans/admin-redesign.md,
+ * AR14): one is ended at a time, and the list drawn from the answer. A list that cannot be read says so in its place, and
+ * everything else on the page goes on working.
  *
  * The admin signed in at the private address, with a public address set, is offered "Add a phone for the public
  * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
@@ -14,7 +19,9 @@
  */
 import { api, failureSaid } from '../common/api.js';
 import { confirmedIfAsked, posted } from '../common/confirm.js';
-import { isPlainClick } from '../common/dom.js';
+import { deviceOf } from '../common/devices.js';
+import { buildElement, isPlainClick, replaceContent } from '../common/dom.js';
+import { doorName } from '../common/doors.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom, signOut } from '../common/me.js';
 import { qrSvg } from '../common/qr.js';
@@ -31,26 +38,77 @@ function say(said, text, tone = 'ok') {
 /** What is saved, as the server last said. */
 const saved = { name: '', email: '' };
 
-/** POST `body` to `route`; its reply, or one saying the server did not answer. */
-export async function post(route, body = {}) {
+/** The reply of `route`, or one saying the server did not answer. */
+async function answerOf(route, options) {
     try {
-        return await api.site.json(route, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-        });
+        return await api.site.json(route, options);
     } catch (err) {
         return { success: false, error: 'TagPup did not answer. Try again in a moment.' };
     }
 }
 
-/** How many other devices, in words. */
-export function elsewhereWords(count) {
-    if (!count) return 'You are signed in only here.';
-    return `You are also signed in on ${count} other ${count === 1 ? 'device or browser' : 'devices or browsers'}.`;
+/** POST `body` to `route`; its reply, as answerOf gives it. */
+export function post(route, body = {}) {
+    return answerOf(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
-function showElsewhere(count) {
-    byId('account-elsewhere').textContent = elsewhereWords(count);
-    byId('account-sign-out-elsewhere').hidden = !count;
+const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+let listsAsked = 0;
+let ending = false;
+
+function deviceRow(session) {
+    const device = deviceOf(session.user_agent);
+    const out = session.yours ? null : buildElement('button', {
+        className: 'door-other', text: 'Sign out', attrs: { type: 'button', 'aria-label': `Sign out ${device}` } });
+    if (out) out.addEventListener('click', () => endDevice(session, device));
+    return buildElement('li', { className: 'account-device' }, [
+        buildElement('div', {}, [
+            buildElement('strong', { text: device }),
+            session.yours ? buildElement('span', { className: 'account-this-device', text: 'This device' }) : null,
+            buildElement('p', { className: 'account-hint', text: `Signed in ${when(session.created_at)}, at the ${doorName(session.door)}` }),
+            buildElement('p', { className: 'account-hint', text: `Last seen ${when(session.last_seen_at)}` })]),
+        out]);
+}
+
+function drawDevices(sessions) {
+    listsAsked += 1;   // a list asked for before this one is of before it
+    replaceContent(byId('account-devices'), ...sessions.map(deviceRow));
+    byId('account-sign-out-elsewhere').hidden = sessions.every(session => session.yours);
+}
+
+async function readDevices() {
+    listsAsked += 1;
+    const asked = listsAsked;
+    const reply = await answerOf('/api/account/sessions');
+    if (asked !== listsAsked) return;
+    if (reply.success) {
+        drawDevices(reply.sessions);
+        return;
+    }
+    replaceContent(byId('account-devices'), buildElement('li', {
+        className: 'account-unread', text: `Your signed-in devices could not be read. ${reply.error || ''}` }));
+    byId('account-sign-out-elsewhere').hidden = false;   // it needs no list
+}
+
+/** One of their other devices signed out; a press while one is sent does nothing. */
+async function endDevice(session, device) {
+    if (ending) return;
+    ending = true;
+    const said = byId('account-devices-said');
+    const held = [...byId('account-devices').querySelectorAll('button'), byId('account-sign-out-elsewhere')];
+    held.forEach(button => { button.disabled = true; });
+    said.textContent = '';
+    const reply = await post('/api/account/sessions/end', { id: session.id, created_at: session.created_at });
+    ending = false;
+    held.forEach(button => { button.disabled = false; });
+    if (!reply.success) {
+        say(said, reply.error || 'That did not work.', 'error');
+        return;
+    }
+    drawDevices(reply.sessions);
+    say(said, reply.changed ? `${device} is signed out.` : 'Already signed out.');
+    said.focus();   // the button pressed is gone with its row
 }
 
 function emailChanged() {
@@ -83,14 +141,9 @@ function wireOnce(form, button, work) {
 }
 
 async function show() {
-    let reply;
-    try {
-        reply = await api.site.json('/api/account');
-    } catch (err) {
-        reply = { success: false, error: 'TagPup did not answer. Try again in a moment.' };
-    }
-    if (!reply || !reply.success) {
-        byId('account-said').textContent = (reply && reply.error) || 'Your account could not be read.';
+    const reply = await answerOf('/api/account');
+    if (!reply.success) {
+        byId('account-said').textContent = reply.error || 'Your account could not be read.';
         return;
     }
     saved.name = reply.display_name || '';
@@ -104,7 +157,6 @@ async function show() {
     byId('account-name').value = saved.name;
     byId('account-email').value = saved.email;
     askForPasswordIfEmailChanged();
-    showElsewhere(reply.elsewhere);
 }
 
 /**
@@ -146,7 +198,7 @@ function wire() {
         byId('account-email').value = saved.email;
         byId('account-email-password').value = '';
         askForPasswordIfEmailChanged();
-        if (reply.elsewhere_ended) showElsewhere(0);
+        if (reply.elsewhere_ended) readDevices();
         say(said, !reply.changed ? 'Nothing to change.'
             : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.');
     });
@@ -167,7 +219,7 @@ function wire() {
         password.reset();
         say(said, reply.elsewhere_ended
             ? 'Your password is changed, and your other devices are signed out.' : 'Your password is changed.');
-        showElsewhere(0);
+        readDevices();
     });
 
     const elsewhere = byId('account-sign-out-elsewhere');
@@ -179,7 +231,7 @@ function wire() {
             say(said, reply.error || 'That did not work.', 'error');
             return;
         }
-        showElsewhere(0);
+        readDevices();
         say(said, 'Signed out everywhere else.');
     });
 
@@ -221,4 +273,5 @@ function wire() {
 if (typeof document !== 'undefined' && document.getElementById('account-details')) {
     wire();
     show();
+    readDevices();
 }

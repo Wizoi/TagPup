@@ -509,12 +509,6 @@ def sessions_by_door(conn, now):
     return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
 
 
-def sessions_elsewhere(conn, person_id, but, now):
-    """How many of the person's sessions but `but` (a token hash) have not expired at `now`."""
-    return conn.execute("SELECT COUNT(*) FROM sessions WHERE person_id = ? AND token_hash != ? AND expires_at > ?",
-                        (person_id, but, now)).fetchone()[0]
-
-
 def end_sessions_of(conn, person_id, expired_before=None, but=None):
     """The person's sessions ended: every one, every one but the session `but` (a token hash), or with `expired_before`
     only those expired by then. Rows changed."""
