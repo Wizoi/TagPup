@@ -744,6 +744,38 @@ def review(library, roots=(), ignored=(), adding=(), not_looked_at=None, within=
     return {"folders": listed, "photos": sum(found.values())}
 
 
+#: {library key: (when it began, the folders to review it listed)} of the newest walk of a library's folders this process
+#: made (remember_review). In memory: a list of paths, and only for the counting, never written.
+_reviewed = {}
+_reviewed_lock = threading.Lock()
+
+
+def remember_review(library, began, folders):
+    """Keep what a walk of all of `library`'s folders, begun at `began` (job_runs.stamp), listed to review, for
+    waiting_for_review; a walk that began before the one kept is not kept."""
+    with _reviewed_lock:
+        kept = _reviewed.get(library.key)
+        if kept is None or began >= kept[0]:
+            _reviewed[library.key] = (began, list(folders))
+
+
+def waiting_for_review(library, conn, whole, newest):
+    """How many folders of `library` wait to be reviewed now, with no walk: THE count every page shows beside the list
+    itself (review). Of the newest walk's list, what is still neither ignored nor held, so an Include, an Ignore and its
+    undo each count at once. The newest walk is this process's (remember_review) or, when a sync of the whole library
+    began after it (`whole`: another process's), or none was made since the server started, the one its record counted:
+    a number alone. `newest` is the newest sync of either kind, for a library with no whole one; None before any. The
+    caller's connection; two point queries a folder listed."""
+    with _reviewed_lock:
+        kept = _reviewed.get(library.key)
+    if kept is None or (whole is not None and kept[0] < whole["started"]):
+        counted = whole or newest
+        return counted["found"].get("review_folders", 0) if counted else None
+    ignored = store_folders.ignored(conn)
+    return sum(not store_folders.is_ignored(folder, ignored) and not store_folders.holds(conn, folder, ignored)
+               for folder in kept[1])
+
+
 def include(library, folder, roots, queue, ignored=()):
     """Index a folder to review, with its subfolders: `queue([folder])` (the index queue's
     start). Refused for a folder the rules do not take as one, one not on disk, and one
@@ -958,6 +990,8 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
         # and nothing is recorded.
         result.details["in_step"] = False
         return result
+    if folder is None and planned is not None:
+        remember_review(library, started, [each["path"] for each in planned.reveal["review"]])
     new_folders = list(planned.work["new_folders"]) if planned is not None and planned.work else []
     queued = 0
     if new_folders and queue is not None:

@@ -276,17 +276,16 @@ def _sync_entry(library, record):
 def sync_state(library):
     """{"last_in_step", "last_whole", "last_folder", "review_folders"}: when the library was
     last in step with its folders, its newest sync of the whole library and of one folder,
-    and how many folders under its roots wait to be reviewed, as its newest sync of the
-    whole library counted them (None before any)."""
+    and how many folders under its roots wait to be reviewed now (sync.waiting_for_review;
+    None before any sync)."""
     conn = _look(library)
     try:
         last = job_runs.last_sync(conn)
         whole = job_runs.newest_sync(conn, whole=True)
         folder = job_runs.newest_sync(conn, whole=False)
+        review = sync.waiting_for_review(library, conn, whole, last["last_run"])
     finally:
         conn.close()
-    counted = whole or last["last_run"]
-    review = counted["found"].get("review_folders", 0) if counted else None
     return {"last_in_step": last["last_in_step"], "last_whole": _sync_entry(library, whole),
             "last_folder": _sync_entry(library, folder), "review_folders": review}
 
@@ -592,7 +591,7 @@ def _failed_item(cause, runs_failed):
 
 
 def _to_review(library, review_url):
-    """[the item] of the library's folders to review as its newest sync counted them, or []."""
+    """[the item] of the library's folders to review, as many as wait now (sync_state), or []."""
     count = sync_state(library)["review_folders"]
     if not count:
         return []

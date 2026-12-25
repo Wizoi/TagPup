@@ -5,21 +5,29 @@ whole. /api/activity/attention and /api/activity/overview through Flask's test c
 """
 import json
 import os
+import shutil
 import sys
 import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
 import test_the_admin_reads_what_the_home_is_now as status  # noqa: E402
 import test_the_remote_door as doors  # noqa: E402
 
-from tagpup import launcher, resource_records  # noqa: E402
+from tagpup import config, launcher, resource_records  # noqa: E402
+from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import resources  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
-from tagpup.services import accounts, activity, job_runs  # noqa: E402
+from tagpup.services import accounts, activity, job_runs, journal, sync  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.store import db  # noqa: E402
 from tagpup.store import job_runs as stored_runs  # noqa: E402
 from tagpup.web import activity_routes, auth, security  # noqa: E402
 
@@ -63,6 +71,17 @@ class WhatWaits(status.AHomeBeingUpdated):
                               "google 118", None, ())
         (asker,) = [person for person in accounts.people(self.accounts) if person["asked"]]
         return asker["id"]
+
+    def a_photo_in(self, name, folder):
+        """The library `name` holding one photo of `folder`."""
+        photo = os.path.join(folder, "IMG_0400.jpg")
+        shutil.copyfile(self.photo, photo)
+        conn = db.connect(self.home.library(name))
+        try:
+            photo_rows.add_read(conn, photo, {})
+            conn.commit()
+        finally:
+            conn.close()
 
     def review(self, name, folders):
         stored_runs.record_sync(self.home.library(name + ".db"), stored_runs.stamp(NIGHT), True, True,
@@ -190,6 +209,86 @@ class TheMorningAfter(WhatWaits):
         self.assertEqual({"meadow", "people asking to join", "resource warnings", "the version installed"},
                          {mark["source"] for mark in said["stale"]})
         self.assertTrue(all(mark["error"] for mark in said["stale"]))
+
+
+class TheFoldersToReview(WhatWaits):
+    """The item's count is what the page its action opens lists, not what the last daily sync counted."""
+
+    def setUp(self):
+        super().setUp()
+        self.meadow = Library(self.home.library("meadow.db"))
+        self.root = os.path.join(self.home.root, "Regattas")
+        os.makedirs(self.root)
+        self.a_photo_in("meadow.db", self.root)
+        self.assertTrue(library_settings.change(self.meadow, {library_settings.ROOTS: self.root}).ok)
+
+        def index_folder(library, subfolders=True):
+            """The indexer's first act: the folder recorded as added."""
+            def index(folders, report):
+                library_actions.record_added(library, [folders] if isinstance(folders, str) else folders, subfolders)
+                return Result()
+            return index
+        indexer = mock.patch("tagpup.runtime.index_folder", side_effect=index_folder)
+        indexer.start()
+        self.addCleanup(indexer.stop)
+
+    def appears(self, *names):
+        for name in names:
+            os.makedirs(os.path.join(self.root, name))
+            with open(os.path.join(self.root, name, "IMG_0500.jpg"), "wb") as handle:
+                handle.write(b"jpeg")
+
+    def titles(self):
+        """The folders waiting as the badge says them, the libraries' row and Status's sync saying the same number."""
+        titles = [item["title"] for item in self.attention()["items"] if item["key"] == "review:meadow"]
+        for path in ("/api/activity/libraries", "/api/activity/sync"):
+            (row,) = [row for row in self.asked(self.here(), path)["libraries"] if row["name"] == "meadow"]
+            count = row["review_folders"]
+            self.assertEqual(titles, ["meadow has %d folder%s waiting for review" % (count, "" if count == 1 else "s")]
+                             if count else [], path)
+        return titles
+
+    def settle(self, what, name):
+        reply = self.here().post("/meadow/api/sync/review/" + what, json={"folder": os.path.join(self.root, name)})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
+        return reply.get_json()
+
+    def test_each_folder_included_or_ignored_leaves_the_count_at_once_and_an_undo_brings_it_back(self):
+        self.appears("Quayside", "Scans")
+        self.assertTrue(self.runtime.sync(self.meadow, apply=True).ok)
+        self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
+        self.settle("ignore", "Scans")                            # as the Settings do: no walk since the sync
+        self.assertEqual(["meadow has 1 folder waiting for review"], self.titles())
+        self.appears("Heats")                                     # since the sync: the page's own walk finds it
+        self.assertEqual(2, self.asked(self.here(), "/meadow/api/sync/review")["count"])
+        self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
+        for name in ("Quayside", "Heats"):
+            self.settle("include", name)
+        self.runtime.index_queues.of(self.meadow).wait()
+        self.assertEqual([], self.titles())
+        self.assertEqual(0, self.asked(self.here(), "/meadow/api/sync/review")["count"], "the page agrees")
+        self.appears("Regatta Day")
+        self.assertEqual(1, self.asked(self.here(), "/meadow/api/sync/review")["count"])
+        ignoring = self.settle("ignore", "Regatta Day")["change"]
+        self.assertEqual([], self.titles())
+        self.assertTrue(journal.undo(self.meadow, ignoring, apply=True).ok)
+        self.assertEqual(["meadow has 1 folder waiting for review"], self.titles())
+
+    def test_a_newer_sync_of_another_process_is_believed_over_this_servers_last_walk(self):
+        self.appears("Quayside")
+        self.assertEqual(1, self.asked(self.here(), "/meadow/api/sync/review")["count"])
+        stored_runs.record_sync(self.meadow.path, stored_runs.stamp(time.time() + 60), True, True,
+                                found={"review_folders": 3}, changed={"rows": 0})
+        self.assertEqual(["meadow has 3 folders waiting for review"], self.titles())
+
+    def test_opening_the_list_while_its_share_is_away_does_not_say_nothing_waits(self):
+        self.a_share_asleep("meadow.db")
+        self.review("meadow", 2)
+        quick = mock.patch.object(sync, "FOLDER_WAIT", 0.05)
+        quick.start()
+        self.addCleanup(quick.stop)
+        self.assertEqual(0, self.asked(self.here(), "/meadow/api/sync/review")["count"], "nothing could be looked at")
+        self.assertEqual(["meadow has 2 folders waiting for review"], self.titles())
 
 
 class TheOverview(WhatWaits):
