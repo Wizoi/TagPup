@@ -309,7 +309,10 @@ class ManagingYourOwnAccount(unittest.TestCase):
             self.assertEqual(400, self.post(wren[0], "/api/account/sessions/end", body).status_code, body)
         forged = self.post(wren[0], "/api/account/sessions/end", mine, headers={})
         self.assertEqual((403, 200), (forged.status_code, self.listed(wren)[0]), "another site's page sends no X-TagPup")
+        before = len(self.signed_out_events())
         self.assertEqual(1, self.ended(wren, mine)[1]["changed"], "the device in use is ended as any other")
+        self.assertEqual(["by themselves, this device, signed in at the private door"],
+                         [detail for _person, detail in self.signed_out_events()[before:]], "and says it was the one asking")
         self.assertEqual((401, 401), (self.listed(wren)[0], self.ended(wren, mine)[0]), "and its next request signs in")
 
     def test_a_change_is_sent_by_tagpups_own_pages_only_and_never_at_this_pcs_door(self):

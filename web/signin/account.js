@@ -19,7 +19,7 @@
  */
 import { api, failureSaid } from '../common/api.js';
 import { confirmedIfAsked, posted } from '../common/confirm.js';
-import { deviceOf } from '../common/devices.js';
+import { deviceOf, utc } from '../common/devices.js';
 import { buildElement, isPlainClick, replaceContent } from '../common/dom.js';
 import { doorName } from '../common/doors.js';
 import { rememberedLibrary } from '../common/library.js';
@@ -52,7 +52,6 @@ export function post(route, body = {}) {
     return answerOf(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
-const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 let listsAsked = 0;
 let ending = false;
@@ -66,8 +65,8 @@ function deviceRow(session) {
         buildElement('div', {}, [
             buildElement('strong', { text: device }),
             session.yours ? buildElement('span', { className: 'account-this-device', text: 'This device' }) : null,
-            buildElement('p', { className: 'account-hint', text: `Signed in ${when(session.created_at)}, at the ${doorName(session.door)}` }),
-            buildElement('p', { className: 'account-hint', text: `Last seen ${when(session.last_seen_at)}` })]),
+            buildElement('p', { className: 'account-hint', text: `Signed in ${utc(session.created_at)}, at the ${doorName(session.door)}` }),
+            buildElement('p', { className: 'account-hint', text: `Last seen ${utc(session.last_seen_at)}` })]),
         out]);
 }
 

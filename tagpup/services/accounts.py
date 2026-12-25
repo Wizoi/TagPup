@@ -1065,12 +1065,14 @@ def end_your_session(path, token, session_id, created_at, address=None):
         def run(conn, now):
             if _yours(conn, token_hash, now) is None:
                 return SIGNED_OUT
-            door = {(each["id"], each["created_at"]): each["door"]
-                    for each in _sessions(conn, found["id"], token_hash, now)}.get((session_id, created_at))
+            named = {(each["id"], each["created_at"]): each
+                     for each in _sessions(conn, found["id"], token_hash, now)}.get((session_id, created_at))
+            door = named and named["door"]
             ended = store.end_session_named(conn, found["id"], session_id, created_at) if door else 0
             if ended:
-                _event(conn, now, found["id"], "signed out", address, "by themselves, another device, signed in at the "
-                       "%s door" % ("public" if door == PUBLIC_DOOR else "private"))
+                _event(conn, now, found["id"], "signed out", address, "by themselves, %s, signed in at the %s door"
+                       % ("this device" if named["yours"] else "another device",
+                          "public" if door == PUBLIC_DOOR else "private"))
             left["sessions"] = _shown_to_them(_sessions(conn, found["id"], token_hash, now))
             return ended
         result = _written(path, run)

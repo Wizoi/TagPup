@@ -147,7 +147,7 @@ test("this device is first with no button; a lost tablet signed out alone, press
   const fake = server().on(/\/api\/account\/sessions\/end$/, { success: true, changed: 1, sessions: [PHONE, LAPTOP] });
   const { window, $ } = await open(fake);
   const [here, tablet, laptop] = rows($);
-  assert.match(here, /^Chrome on AndroidThis deviceSigned in .*2026.*, at the public doorLast seen .*2026/);
+  assert.match(here, /^Chrome on AndroidThis deviceSigned in 2026-\d\d-\d\d \d\d:\d\d UTC, at the public doorLast seen 2026-\d\d-\d\d \d\d:\d\d UTC/);
   assert.match(tablet, /^Chrome on iPadSigned in .*, at the private door.*Sign out$/);
   assert.match(laptop, /^Chrome on Windows/);
   const [out, other] = $("account-devices").querySelectorAll("button");
