@@ -12,11 +12,11 @@ names only.
 """
 import os
 import sys
-import time
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_gathering_fetched_reviewed_and_imported import AGathering  # noqa: E402
+from waiting import wait_until  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
@@ -49,10 +49,7 @@ class AGatheringAtItsStep4(AGathering):
         """The press, then the index it queued ended: a press while one covers the folder is refused, rightly (#5849)."""
         reply = self.post("finish", expect, id=self.gathering)
         queue = self.runtime.index_queues.of(self.vl.library)
-        deadline = time.monotonic() + 30
-        while queue.busy() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        self.assertFalse(queue.busy(), "the index the press queued did not end")
+        wait_until(lambda: not queue.busy(), 30, what="the index the press queued ended")
         return reply
 
     def saved_files(self):

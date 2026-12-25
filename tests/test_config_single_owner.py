@@ -44,6 +44,8 @@ PUBLIC = {"home", "data_dir", "library_path",
           "code_version",
           # What makes a folder a home of its own (a test's, a sandbox's): where things are, not a setting.
           "own_home_environment",
+          # A test run with no home of its own refused, at the home and at the records folders (#5855).
+          "refuse_a_test_run_with_no_home",
           # Which ffmpeg the machine has (PATH, else winget's folders), and whether it runs (the prerequisite the
           # server and the CLI's index runs check): the machine's, not a setting.
           "locate_ffmpeg", "Ffmpeg", "ffmpeg_problem",
