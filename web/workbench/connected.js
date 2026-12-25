@@ -5,9 +5,9 @@
  * saying so, this PC's client of each service, and what a sign-in's callback with no page of its own said.
  *
  * For an admin (this PC's, or signed in at the private door) each service's client is read (GET /api/connected/clients): Google's is Sign in
- * with Google's, set in Users' Sign-in settings (one form a client), said here with a link there; Microsoft's is set here
+ * with Google's, set in Admin, People's Sign-in settings (one form a client), said here with a link there; Microsoft's is set here
  * (POST /api/connected/clients), one not set said so, open, with the addresses to register. A read that fails says so
- * where the clients are. Anyone else is told an admin sets them.
+ * where the clients are.
  *
  * A callback with no ceremony to name a page (one expired, or the gather file unreadable) sends the browser here
  * (connected_accounts.SETTINGS_PAGE) with `connected=<code>&service=<service>`: their sentence is asked of GET
@@ -111,10 +111,7 @@ function render() {
     const c = state.connected;
     if (!c.parts) return;
     let shown;
-    if (!can('admin')) {
-        shown = buildElement('p', { className: 'settings-info', text: 'Each service\'s client is set by an admin: '
-            + 'Google\'s in Users, Sign-in settings; Microsoft\'s here in Settings.' });
-    } else if (!c.clients) {
+    if (!c.clients) {
         shown = buildElement('p', { className: 'settings-info', text: 'Reading the services\' clients...' });
     } else if (c.clients.problem) {
         shown = buildElement('p', { className: 'connected-problem', attrs: { role: 'alert' }, text: c.clients.problem });

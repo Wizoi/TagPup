@@ -14,7 +14,7 @@ import { adminAddress } from './rail.js';
  * `at` the service's own name, `setIn` where this PC's client of it is set (Google's is Sign in with Google's, in Users),
  * `clientInSettings` whether that is Settings' own form (web/workbench/connected.js), else a link to `setIn`. */
 export const SERVICES = Object.freeze([
-    { id: 'google', title: 'Google Photos', at: 'Google', setIn: { hash: adminAddress('people', 'signin'), where: 'Admin, Sign-in and doors' } },
+    { id: 'google', title: 'Google Photos', at: 'Google', setIn: { hash: adminAddress('people'), where: 'Admin, People' } },
     { id: 'microsoft', title: 'OneDrive', at: 'Microsoft', scansFolder: true, clientInSettings: true,
         setIn: { hash: adminAddress('settings', 'library'), where: 'Admin, Settings' } },
 ]);

@@ -330,3 +330,16 @@ describe("the rail is the one way to every page (cut 3f, DECISIONS 2026-12-08, T
     assert.deepEqual(named, []);
   });
 });
+
+describe("the server's anchors into Admin are the page's addresses (#5787)", () => {
+  test("each address the server sends the browser to is one adminAddress spells", async () => {
+    const { adminAddress } = await import(new URL("../../web/common/rail.js", import.meta.url).href);
+    const spelled = (file, name) => {
+      const found = fs.readFileSync(path.join(REPO_ROOT, file), "utf8").match(new RegExp(`^${name} = "([^"]+)"`, "m"));
+      assert.ok(found, `${name} in ${file}`);
+      return found[1];
+    };
+    assert.equal(spelled("tagpup/services/connected_accounts.py", "SETTINGS_PAGE"), `/workbench/${adminAddress("settings", "library")}`);
+    assert.equal(spelled("tagpup/services/activity.py", "AT_PEOPLE"), `/workbench/${adminAddress("people")}`);
+  });
+});
