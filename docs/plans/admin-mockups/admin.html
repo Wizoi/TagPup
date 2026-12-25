@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Admin mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Workbench look (DECISIONS 2026-12-07; docs/plans/workbench-mockups/option-1.html): graphite, one amber accent,
+   IBM Plex Sans + Mono, 2 px corners. Layout: icon rail at the left, a top bar, then the admin page; dark first. */
+:root {
+    --bg: #121212; --panel: #1A1A1A; --raised: #232323; --s3: #2C2C2C; --line: #333333; --line-soft: #272727;
+    --text: #E7E7E4; --muted: #A2A29D; --faint: #6E6E6A;
+    --accent: #F2B134; --accent-fill: #F2B134; --accent-soft: rgba(242,177,52,.12); --on-accent: #18181A;
+    --ok: #7DC274; --warn: #F2B134; --danger: #FF6B5E; --scrim: rgba(0,0,0,.6);
+    --r: 2px;
+    --sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', Consolas, monospace;
+    color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+        --bg: #E8E8E5; --panel: #F3F3F1; --raised: #FFFFFF; --s3: #EDEDEA; --line: #CBCBC6; --line-soft: #DDDDD9;
+        --text: #18181A; --muted: #5B5B57; --faint: #85857F;
+        --accent: #8F5A08; --accent-fill: #F2B134; --accent-soft: rgba(242,177,52,.22); --on-accent: #18181A;
+        --ok: #3E7D3A; --warn: #8F5A08; --danger: #B3261E; --scrim: rgba(0,0,0,.4); color-scheme: light;
+    }
+}
+:root[data-theme="light"] {
+    --bg: #E8E8E5; --panel: #F3F3F1; --raised: #FFFFFF; --s3: #EDEDEA; --line: #CBCBC6; --line-soft: #DDDDD9;
+    --text: #18181A; --muted: #5B5B57; --faint: #85857F;
+    --accent: #8F5A08; --accent-fill: #F2B134; --accent-soft: rgba(242,177,52,.22); --on-accent: #18181A;
+    --ok: #3E7D3A; --warn: #8F5A08; --danger: #B3261E; --scrim: rgba(0,0,0,.4); color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; padding: 0; }
+a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 1px; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; flex: none; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); } .faint { color: var(--faint); }
+h1, h2, h3 { text-wrap: balance; margin: 0; font-weight: 600; }
+h1 { font-size: 20px; } h2 { font-size: 14px; } h3 { font-size: 13px; }
+.eyebrow { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+
+/* The note above the app: which option this is, a way back, the theme switch. Not part of the design. */
+.mock { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--s3);
+        border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.mock b { color: var(--text); }
+.mock .sp { flex: 1; }
+.mock .screens { display: flex; gap: 4px; flex-wrap: wrap; }
+.mock .screens button { padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--r); }
+.mock .screens button[aria-current="true"] { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
+
+/* The app */
+.app { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-height: calc(100vh - 38px); }
+.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding-right: 12px; background: var(--panel);
+       border-bottom: 1px solid var(--line); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; min-width: 0; }
+.mark { width: 56px; height: 44px; display: grid; place-items: center; border-right: 1px solid var(--line); flex: none; }
+.pagename { font-weight: 600; white-space: nowrap; }
+.lib { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
+       border-radius: var(--r); background: var(--raised); white-space: nowrap; }
+.lib .mono { color: var(--muted); font-size: 11px; }
+.job { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 0; overflow: hidden; }
+.job .bar { width: 64px; height: 3px; background: var(--line); flex: none; } .job .bar i { display: block; height: 100%; width: 62%; background: var(--accent-fill); }
+.kbd { font: 11px var(--mono); border: 1px solid var(--line); padding: 0 4px; border-radius: var(--r); color: var(--faint); }
+.find { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; width: 260px; border: 1px solid var(--line);
+        border-radius: var(--r); background: var(--bg); color: var(--faint); }
+.find input { border: 0; background: none; outline: none; flex: 1; min-width: 0; color: var(--text); }
+
+.rail { display: flex; flex-direction: column; align-items: stretch; padding: 6px 0; gap: 2px; background: var(--panel);
+        border-right: 1px solid var(--line); position: sticky; top: 44px; height: calc(100vh - 44px); }
+.rail .ent { height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+             color: var(--muted); position: relative; font-size: 9.5px; letter-spacing: .02em; }
+.rail .ent:hover { color: var(--text); }
+.rail .ent[aria-current="true"] { color: var(--text); box-shadow: inset 2px 0 0 var(--accent-fill); }
+.rail .sp { flex: 1; }
+.rail .badge { position: absolute; top: 6px; right: 10px; min-width: 15px; height: 15px; padding: 0 3px; font: 600 9.5px/15px var(--mono);
+               background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r); text-align: center; }
+.rail .new { position: absolute; top: 4px; left: 4px; font: 600 8px var(--mono); color: var(--accent); }
+
+.body { min-width: 0; display: flex; }
+.screen { display: none; flex: 1; min-width: 0; }
+.screen.on { display: flex; }
+
+/* A second column of the sections of a page */
+.sub { width: 232px; flex: none; border-right: 1px solid var(--line); background: var(--panel); padding: 12px 8px; display: flex;
+       flex-direction: column; gap: 2px; position: sticky; top: 44px; align-self: flex-start; height: calc(100vh - 82px); overflow: auto; }
+.sub .eyebrow { padding: 12px 8px 4px; }
+.sub .eyebrow:first-child { padding-top: 0; }
+.sub button, .sub a.it { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; border-radius: var(--r); color: var(--muted); }
+.sub button:hover { color: var(--text); background: var(--raised); }
+.sub button[aria-current="true"] { color: var(--text); background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-fill); }
+.sub .count { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
+.sub .count.warn { color: var(--warn); }
+.sub .find { width: auto; margin-bottom: 6px; }
+
+.page { flex: 1; min-width: 0; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1180px; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.head .lede { color: var(--muted); max-width: 72ch; }
+.head .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+/* Controls */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
+       border-radius: var(--r); background: var(--raised); white-space: nowrap; }
+.btn:hover { border-color: var(--faint); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); font-weight: 600; }
+.btn.ghost { background: none; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { color: var(--text); border-color: var(--line); }
+.btn.danger { color: var(--danger); }
+.btn.sm { height: 24px; padding: 0 8px; font-size: 12px; }
+.input, .select { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.seg button { padding: 3px 10px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-fill); }
+.switch { width: 30px; height: 16px; border: 1px solid var(--line); background: var(--bg); position: relative; border-radius: var(--r); flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--faint); }
+.switch.on { background: var(--accent-soft); border-color: var(--accent-fill); } .switch.on::after { left: 16px; background: var(--accent-fill); }
+
+/* Chips say a state beside its words */
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; height: 19px; border: 1px solid var(--line);
+        border-radius: var(--r); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.chip::before { content: ""; width: 6px; height: 6px; background: var(--faint); }
+.chip.ok::before { background: var(--ok); } .chip.warn::before { background: var(--warn); } .chip.bad::before { background: var(--danger); }
+.chip.plain::before { display: none; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--danger); }
+.tagnew { font: 600 10px var(--mono); color: var(--accent); border: 1px dashed var(--accent); padding: 0 4px; border-radius: var(--r); white-space: nowrap; }
+.tagq { font: 600 10px var(--mono); color: var(--danger); border: 1px dashed var(--danger); padding: 0 4px; border-radius: var(--r); white-space: nowrap; }
+
+/* Sections, cards, tables */
+.sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sec > .sh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.sec > .sh .muted { font-size: 12px; }
+.sec > .sh .acts { margin-left: auto; display: flex; gap: 6px; }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.card.pad { padding: 12px 14px; }
+.scroll { overflow-x: auto; min-width: 0; }
+table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.t th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint);
+             padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.t td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+table.t tr:last-child td { border-bottom: 0; }
+table.t tr.sel td { background: var(--accent-soft); }
+table.t tr.click { cursor: pointer; } table.t tr.click:hover td { background: var(--s3); }
+table.t td.r, table.t th.r { text-align: right; }
+.who { display: flex; align-items: center; gap: 8px; }
+.av { width: 24px; height: 24px; display: grid; place-items: center; font: 600 10.5px var(--mono); background: var(--s3);
+      border: 1px solid var(--line); border-radius: var(--r); flex: none; color: var(--muted); }
+.av.lg { width: 44px; height: 44px; font-size: 15px; }
+.sub2 { font-size: 11.5px; color: var(--muted); }
+
+/* A setting: label and hint at the left, the control at the right */
+.field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 6px 24px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); align-items: start; }
+.field:last-child { border-bottom: 0; }
+.field .lab { font-weight: 500; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.field .ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field .ctl .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field .ctl .input { width: 100%; }
+.dflt { font: 10.5px var(--mono); color: var(--faint); }
+.dflt.set { color: var(--accent); }
+.lock { display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--faint); }
+.from { font: 11px var(--mono); color: var(--faint); }
+.hit { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent-fill); }
+.wordlist { display: flex; flex-wrap: wrap; gap: 4px; }
+.wordlist span { font-size: 11.5px; padding: 1px 6px; background: var(--s3); border-radius: var(--r); }
+.pathlist { display: flex; flex-direction: column; gap: 4px; }
+.pathlist div { display: flex; gap: 8px; align-items: center; font: 12px var(--mono); }
+
+/* Attention: a warning, what it means, its one next step */
+.attn { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 0 12px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); }
+.attn::before { content: ""; background: var(--faint); }
+.attn.warn::before { background: var(--warn); } .attn.bad::before { background: var(--danger); } .attn.info::before { background: var(--line); }
+.attn .tx { padding: 10px 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.attn .tx b { font-weight: 600; }
+.attn .tx .next { color: var(--muted); font-size: 12px; }
+.attn .tx .next strong { color: var(--text); font-weight: 500; }
+.attn .ac { padding: 10px 12px 10px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Tiles and meters */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.tile { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tile .v { font: 500 20px var(--mono); font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 12px; color: var(--muted); }
+.meter { height: 4px; background: var(--line-soft); position: relative; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--muted); }
+.meter i.ok { background: var(--ok); } .meter i.warn { background: var(--warn); }
+.meter .lim { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--danger); }
+.spark { width: 100%; height: 34px; display: block; }
+.spark .area { fill: var(--accent-soft); stroke: none; } .spark .ln { fill: none; stroke: var(--accent-fill); stroke-width: 1.4; }
+.spark .lim { stroke: var(--danger); stroke-dasharray: 3 3; stroke-width: 1; fill: none; } .spark .dot { fill: var(--accent-fill); stroke: none; }
+
+/* Tabs across a page */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { padding: 8px 12px; color: var(--muted); white-space: nowrap; }
+.tabs button[aria-current="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-fill); }
+.tabs .count { font: 11px var(--mono); color: var(--faint); margin-left: 4px; }
+
+/* Filters over a log */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filters .chipf { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--line);
+                  border-radius: var(--r); background: var(--raised); font-size: 12px; }
+.filters .chipf b { font-weight: 500; }
+.filters .chipf.on { border-color: var(--accent-fill); background: var(--accent-soft); }
+.kind { font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+
+/* Notes on the mockup: what moves, what is new */
+.note { border: 1px dashed var(--line); border-radius: var(--r); padding: 10px 12px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.note b { color: var(--text); }
+
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 12px; font-size: 12.5px; margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) {
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px auto minmax(0, 1fr); }
+    .rail { flex-direction: row; position: static; height: auto; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 4px; }
+    .rail .ent { min-width: 58px; } .rail .sp { flex: 0 0 12px; }
+    .rail .ent[aria-current="true"] { box-shadow: inset 0 -2px 0 var(--accent-fill); }
+    .body { flex-direction: column; }
+    .screen.on { flex-direction: column; }
+    .sub { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 16px; }
+    .sub .eyebrow { width: 100%; padding: 6px 0 2px; }
+    .page { padding: 16px 16px 40px; }
+    .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); }
+    .field { grid-template-columns: minmax(0, 1fr); }
+    .find.top-find, .job .bar, .job .mono { display: none; }
+    .pagename { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* The owner's choice (DECISIONS 2026-12-24): C's one Admin entry and its overview, each card opening one of B's four
+   pages, a page's subpages as tabs across its top. Tokens only from the base above. */
+[hidden] { display: none !important; }
+.page.wide { max-width: none; }
+.pane { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.page .sec[id] { scroll-margin-top: 60px; }
+.head .acts .find { width: 240px; }
+.attn > div:first-child:empty { display: none; }
+.savebar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px;
+           background: var(--panel); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent-fill); border-radius: var(--r); }
+.savebar .sp { flex: 1; }
+@media (min-width: 861px) { .rail .sp { flex: 0 0 14px; border-bottom: 1px solid var(--line); margin: 0 10px 6px; } }
+
+/* The way back: Admin / page */
+.crumb { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--faint); margin-bottom: -8px; }
+.crumb a { color: var(--muted); }
+.crumb a:hover { color: var(--accent); }
+.crumb .here { color: var(--text); }
+.quiet { display: flex; gap: 6px; align-items: center; font: 11.5px var(--mono); color: var(--faint); }
+.quiet svg.i { width: 14px; height: 14px; }
+
+/* The overview: one card a page */
+.d-pages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.d-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.d-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); }
+.d-h svg.i { color: var(--accent); }
+.d-h h2 { font-size: 16px; }
+.d-h .q { color: var(--muted); font-size: 12px; }
+.d-h .chips { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+.d-stat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.d-stat > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--r); min-width: 0; }
+.d-stat b { font: 500 18px var(--mono); font-variant-numeric: tabular-nums; }
+.d-stat span { font-size: 11.5px; color: var(--muted); }
+.d-tabs { display: flex; gap: 4px 6px; flex-wrap: wrap; align-items: center; }
+.d-tabs .eyebrow { margin-right: 2px; }
+.d-tabs button { font-size: 12px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--line-soft); border-radius: var(--r); }
+.d-tabs button:hover { color: var(--text); border-color: var(--faint); }
+.d-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.c-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.c-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; min-width: 0; }
+.c-list li:last-child { border-bottom: 0; }
+.c-list li > span:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.c-list li svg.i { width: 15px; height: 15px; color: var(--faint); }
+.c-log li > span:first-child { flex: none; width: 44px; color: var(--faint); }
+.c-log li > span:nth-child(2) { flex: 1; min-width: 0; }
+.c-avs { display: flex; gap: 6px; flex-wrap: wrap; }
+.c-avs .av { width: 32px; height: 32px; }
+.c-inv { border-style: dashed; border-color: var(--accent); }
+/* a call-out */
+.tagcall { font: 600 10px var(--mono); color: var(--warn); border: 1px dashed var(--warn); padding: 0 4px; border-radius: var(--r); white-space: nowrap; }
+.callout { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px dashed var(--warn); border-radius: var(--r); font-size: 12px; color: var(--muted); }
+.callout b { color: var(--text); font-weight: 600; }
+/* A note of which answer a screen shows */
+.note.ans { border-style: solid; box-shadow: inset 3px 0 0 var(--accent-fill); }
+tr.gone td { color: var(--faint); }
+.pathlist div.gone { color: var(--faint); }
+.attn-empty { padding: 10px 12px; color: var(--muted); font-size: 12.5px; }
+
+@media (max-width: 860px) { .d-pages { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+    .attn { grid-template-columns: 4px minmax(0, 1fr); }
+    .attn .ac { grid-column: 2; justify-content: flex-start; padding: 0 12px 10px 0; }
+    .head .acts { margin-left: 0; width: 100%; }
+    .head .acts .find { width: 100%; }
+    .d-stat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .d-h .chips { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></symbol><symbol id="i-recent" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol><symbol id="i-browse" viewBox="0 0 24 24"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z"/></symbol><symbol id="i-collections" viewBox="0 0 24 24"><path d="M4 6h16v13H4zM7 3h10"/><path d="M4 15l5-4 4 3 3-2 4 3"/></symbol><symbol id="i-faces" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="11" r="3"/><path d="M7.5 18c.8-2 2.4-3 4.5-3s3.7 1 4.5 3"/></symbol><symbol id="i-gather" viewBox="0 0 24 24"><path d="M12 3v11M7 10l5 5 5-5M4 19h16"/></symbol><symbol id="i-tags" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol><symbol id="i-status" viewBox="0 0 24 24"><path d="M2 12h4l3-7 6 14 3-7h4"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><path d="M14 4v4M8 10v4M16 16v4"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.8 3.2-6 6.5-6s5.9 2.2 6.5 6M16 4.8a3.4 3.4 0 010 6.4M18 14.4c2 .8 3.2 2.7 3.5 5.6"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M4 5h16M4 10h10M4 15h16M4 20h8"/></symbol><symbol id="i-manage" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4-7 8-7s7 2.5 8 7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9M17 5l2 2M15 7l2 2"/></symbol><symbol id="i-door" viewBox="0 0 24 24"><path d="M5 3h11v18H5zM16 5h3v16"/><circle cx="13" cy="12" r=".8"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol><symbol id="i-disk" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 14h16"/><circle cx="16.5" cy="16.5" r=".8"/></symbol><symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-.8 2 15.6-3.5.8z"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-2"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.01"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol><symbol id="i-version" viewBox="0 0 24 24"><path d="M6 3v12M6 15a3 3 0 100 6 3 3 0 000-6zM18 9a3 3 0 100-6 3 3 0 000 6zM18 9c0 6-12 3-12 6"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-4M8.3 13l7.4 4"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol></svg>
+<div class="mock">
+  <b>The Admin side, as approved 2026-12-24 (docs/plans/admin-redesign.md)</b>
+  <span>One Admin entry opens on an overview; each card opens one of four pages by job, each with tabs.</span>
+  <div class="screens">
+    <button data-go="overview">Overview</button>
+    <button data-go="status">Status</button>
+    <button data-go="people">People</button>
+    <button data-go="person">A person</button>
+    <button data-go="activity">Activity</button>
+    <button data-go="settings">Settings</button>
+    <button data-go="account">My account</button>
+  </div>
+  <span class="sp"></span>
+  <button class="btn sm" data-theme-toggle><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg> Theme</button>
+</div>
+<div class="app">
+  <header class="top"><div class="mark" title="TagPup"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path d="M7 9l5 5h8l5-5v14H7z" fill="var(--accent-fill)"/></svg></div><span class="pagename" id="pagename">Admin</span>
+    <span class="lib">Family <span class="mono">48,210</span></span>
+    <div class="job" title="The running job, always in the header (owner, 2026-12-06 Q9)"><span>Indexing Harbour</span><span class="bar"><i></i></span><span class="mono">62%</span></div>
+  </header>
+  <nav class="rail"><a class="ent" href="#" title="Home"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a><a class="ent" href="#" title="Recent"><svg class="i" aria-hidden="true"><use href="#i-recent"/></svg><span>Recent</span></a><a class="ent" href="#" title="Browse"><svg class="i" aria-hidden="true"><use href="#i-browse"/></svg><span>Browse</span></a><a class="ent" href="#" title="Collections"><svg class="i" aria-hidden="true"><use href="#i-collections"/></svg><span>Collections</span></a><a class="ent" href="#" title="Faces"><svg class="i" aria-hidden="true"><use href="#i-faces"/></svg><span>Faces</span></a><a class="ent" href="#" title="Gather"><svg class="i" aria-hidden="true"><use href="#i-gather"/></svg><span>Gather</span></a><a class="ent" href="#" title="Tags"><svg class="i" aria-hidden="true"><use href="#i-tags"/></svg><span>Tags</span></a><div class="sp"></div>
+    <button class="ent" data-go="overview" data-rail="admin" title="Admin: the overview, then Status, People, Activity, Settings"><svg class="i" aria-hidden="true"><use href="#i-manage"/></svg><span>Admin</span><span class="badge" data-attn-count>4</span></button>
+    <button class="ent" data-go="account"><svg class="i" aria-hidden="true"><use href="#i-account"/></svg><span>Account</span></button>
+  </nav>
+  <main class="body">
+
+<!-- OVERVIEW -->
+<section class="screen" data-screen="overview">
+  <div class="page wide">
+    <div class="head"><div class="stack"><h1>Admin</h1><p class="lede">Is anything wrong, and the four pages by job. Each card opens its page; its tabs open a page at one of them.</p>
+        <span class="quiet"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> Admin is shown at this PC and the private address only; the public door's admin sees none of it.</span></div>
+      <div class="acts"><span class="muted">Read 14:06</span></div></div>
+
+    <div class="sec" id="attention"><div class="sh"><h2>Needs attention</h2><span class="chip bad">1 urgent</span><span class="chip warn">2</span><span class="chip plain">1 to know</span><span class="muted">one item per cause; the count is the badge on Admin</span></div>
+      <div class="stack" data-attn-list>
+        <div class="attn bad">
+          <div></div>
+          <div class="tx"><b>Harbour cannot be synced: its share is not answering</b>
+            <span class="muted">2 of Harbour's folders are on <span class="mono">\\nas\Pictures</span>, which has not answered since 09:12. Photos there show, but changes on disk are not seen.</span>
+            <span class="next"><strong>Next:</strong> check that the share is on, then sync again. Found by the folder watcher, 3 times today.</span></div>
+          <div class="ac"><button class="btn sm primary">Sync Harbour now</button><button class="btn sm" data-go="status" data-tab="st:libraries">Open Libraries</button></div>
+        </div>
+        <div class="attn warn">
+          <div></div>
+          <div class="tx"><b>This PC's server held more TCP ports than its ceiling for 20 minutes</b>
+            <span class="muted">612 held at 13:40 against a ceiling of 500, back under at 14:00. Nothing failed.</span>
+            <span class="next"><strong>Next:</strong> see which part of the server held them in Resources. Dismiss if it was a one-off.</span></div>
+          <div class="ac"><button class="btn sm" data-go="status" data-tab="st:resources">Open Resources</button><button class="btn sm ghost" data-dismiss>Dismiss</button></div>
+        </div>
+        <div class="attn warn">
+          <div></div>
+          <div class="tx"><b>Family has 41 folders waiting for review</b>
+            <span class="muted">Folders found on disk that are neither in the library nor ignored.</span>
+            <span class="next"><strong>Next:</strong> add them to the library or ignore them.</span></div>
+          <div class="ac"><button class="btn sm" data-go="settings" data-tab="se:library" data-scroll="s-folders">Review folders</button></div>
+        </div>
+        <div class="attn info">
+          <div></div>
+          <div class="tx"><b>A newer TagPup is on this PC than the one running</b>
+            <span class="muted">Running <span class="mono">1a2b3c4d</span>, installed 2026-12-19 22:10. The code folder holds <span class="mono">5e6f7a8b</span> (4 commits newer).</span>
+            <span class="next"><strong>Next:</strong> run <span class="mono">Install TagPup.cmd</span> on this PC; the running server hands over without a window.</span></div>
+          <div class="ac"><button class="btn sm ghost" data-go="status" data-tab="st:now" data-scroll="st-version">Version and install</button><button class="btn sm ghost" data-dismiss>Dismiss</button></div>
+        </div>
+        <div class="attn-empty card" hidden data-attn-empty>Nothing needs you.</div>
+      </div>
+    </div>
+
+    <div class="d-pages">
+
+      <div class="card d-card">
+        <div class="d-h"><svg class="i" aria-hidden="true"><use href="#i-status"/></svg><h2>Status</h2><span class="q">Is it running?</span>
+          <span class="chips"><span class="chip bad">share away</span><span class="chip warn">4 newer</span></span></div>
+        <div class="d-stat">
+          <div><b>4</b><span>doors listening</span></div>
+          <div><b>62%</b><span>Index, Harbour</span></div>
+          <div><b>7</b><span>libraries, 1 share away</span></div>
+        </div>
+        <ul class="c-list">
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-version"/></svg> Running <span class="mono">1a2b3c4d</span></span><span class="chip warn">4 newer in the code folder</span></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-chip"/></svg> Graphics card</span><span class="mono">3.1 of 8 GB</span></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg> TCP ports held</span><span class="mono">140 of 500</span></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg> Next sync and snapshots</span><span class="mono">03:00</span></li>
+        </ul>
+        <div class="d-tabs"><span class="eyebrow">Tabs</span>
+          <button data-go="status" data-tab="st:now">Now</button><button data-go="status" data-tab="st:jobs">Jobs</button><button data-go="status" data-tab="st:libraries">Libraries</button><button data-go="status" data-tab="st:resources">Resources</button><button data-go="status" data-tab="st:logs">Logs</button></div>
+        <div class="d-foot"><button class="btn primary" data-go="status">Open Status <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+      </div>
+
+      <div class="card d-card">
+        <div class="d-h"><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2>People</h2><span class="q">Who can get in?</span>
+          <span class="chips"><span class="chip plain">4 + 1 invite</span></span></div>
+        <div class="c-avs"><span class="av" title="Rowan Thackeray">RT</span><span class="av" title="Mara Ellison">ME</span><span class="av" title="Tobias Wren">TW</span><span class="av" title="Odile Fenwick, turned off">OF</span><span class="av c-inv" title="Ines Calloway, invited">IC</span></div>
+        <ul class="c-list">
+          <li><span>Asking to join</span><span class="muted">no one</span></li>
+          <li><span>Signed in now</span><span>1, private door</span></li>
+          <li><span>Invites open</span><span class="chip warn">1, ends in 5 days</span></li>
+          <li><span>Last failed sign-in</span><a href="#" data-go="people" data-tab="pp:signin" data-scroll="signin-events" class="mono">11:58, public door</a></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-share"/></svg> Sharing</span><span class="chip warn">a drop link ends 2026-12-27</span></li>
+        </ul>
+        <div class="d-tabs"><span class="eyebrow">Tabs</span>
+          <button data-go="people" data-tab="pp:list">People</button><button data-go="people" data-tab="pp:signin">Sign-in and doors</button><button data-go="people" data-tab="pp:links">Sharing</button></div>
+        <div class="d-foot"><button class="btn primary" data-go="people">Open People <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+      </div>
+
+      <div class="card d-card">
+        <div class="d-h"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><h2>Activity</h2><span class="q">What changed in the libraries?</span>
+          <span class="chips"><span class="chip plain">6 changes today</span></span></div>
+        <ul class="c-list c-log">
+          <li><span class="mono">14:02</span><span>Rowan Thackeray tagged 300 photos in Family</span><span class="kind">tags</span></li>
+          <li><span class="mono">13:15</span><span>Tobias Wren renamed 48 photos in Track club</span><span class="kind">rename</span></li>
+          <li><span class="mono">11:40</span><span>Mara Ellison named 12 faces in Family</span><span class="kind">faces</span></li>
+          <li><span class="mono">09:31</span><span>Rowan Thackeray changed the Smart Rename pattern</span><span class="kind">setting</span></li>
+        </ul>
+        <ul class="c-list">
+          <li><span>Looked at, last 30 days</span><span>3 people; most: 2026/Spring recital</span></li>
+        </ul>
+        <span class="sub2">Each change can be undone from its page. Sign-ins, invites and role changes are on People.</span>
+        <div class="d-tabs"><span class="eyebrow">Tabs</span>
+          <button data-go="activity" data-tab="ac:changes">Changes</button><button data-go="activity" data-tab="ac:looked">Looked at</button></div>
+        <div class="d-foot"><button class="btn primary" data-go="activity">Open Activity <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+      </div>
+
+      <div class="card d-card">
+        <div class="d-h"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><h2>Settings</h2><span class="q">How is it set?</span>
+          <span class="chips"><span class="chip plain">by scope</span></span></div>
+        <ul class="c-list">
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-library"/></svg> This library: Family</span><span class="muted">2 set, 6 at their default</span></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-people"/></svg> Everyone</span><span class="muted">recording on; albums hidden</span></li>
+          <li><span><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> This PC and this browser</span><span class="muted">5 values set elsewhere, shown locked</span></li>
+        </ul>
+        <span class="sub2">values set elsewhere are shown locked with where they are set.</span>
+        <div class="d-tabs"><span class="eyebrow">Tabs</span>
+          <button data-go="settings" data-tab="se:library">This library</button><button data-go="settings" data-tab="se:home">Everyone</button><button data-go="settings" data-tab="se:pc">This PC and this browser</button></div>
+        <div class="d-foot"><button class="btn primary" data-go="settings">Open Settings <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- STATUS -->
+<section class="screen" data-screen="status">
+  <div class="page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#" data-go="overview">Admin</a><span>/</span><span class="here">Status</span></nav>
+    <div class="head"><div class="stack"><h1>Status</h1><p class="lede">Is everything running, on this PC and at its doors.</p></div>
+      <div class="acts"><span class="muted">Read 14:06</span></div></div>
+    <div class="tabs" role="tablist">
+      <button data-pane-go="st:now" aria-current="true">Now</button>
+      <button data-pane-go="st:jobs">Jobs <span class="count">1 running</span></button>
+      <button data-pane-go="st:libraries">Libraries <span class="count">7</span></button>
+      <button data-pane-go="st:resources">Resources</button>
+      <button data-pane-go="st:logs">Logs</button>
+    </div>
+
+    <div class="pane" data-pane="st:now">
+      <div class="attn warn"><div></div>
+        <div class="tx"><b>4 things need attention</b><span class="next">They are listed once, with their next steps, at the top of the Admin overview.</span></div>
+        <div class="ac"><button class="btn sm" data-go="overview" data-scroll="attention">Open Needs attention</button></div></div>
+      <div class="sec"><div class="sh"><h2>Doors</h2><span class="muted">which are listening, and who may come in</span></div><div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Door</th><th>Address</th><th>Who may come in</th><th>State</th><th class="r">Signed in now</th></tr></thead>
+    <tbody>
+      <tr><td><div class="who"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><div><b>This PC</b><div class="sub2">the desktop, no sign-in</div></div></div></td>
+          <td class="mono">127.0.0.1:8090</td><td>Everything; the owner at this PC</td><td><span class="chip ok">Listening</span></td><td class="r num">-</td></tr>
+      <tr><td><div class="who"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><div><b>Private door</b><div class="sub2">the tailnet, sign-in</div></div></div></td>
+          <td class="mono">tagpup-pc.tailnet:8091</td><td>Every role; an admin gets this PC's powers, Admin included</td><td><span class="chip ok">Listening</span></td><td class="r num">1</td></tr>
+      <tr><td><div class="who"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><div><b>Public door</b><div class="sub2">Funnel, sign-in</div></div></div></td>
+          <td class="mono">photos.example.ts.net</td><td>An admin is held to contributor, passkey only; no Admin</td><td><span class="chip ok">Listening</span></td><td class="r num">0</td></tr>
+      <tr><td><div class="who"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><div><b>Faces</b><div class="sub2">its own server</div></div></div></td>
+          <td class="mono">127.0.0.1:8080</td><td>This PC</td><td><span class="chip ok">Listening</span></td><td class="r num">-</td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="from"><svg class="i" aria-hidden="true" style="width:12px;height:12px;vertical-align:-2px"><use href="#i-lock"/></svg> Doors are set by the installer (TAGPUP_REMOTE_HOSTS, TAGPUP_PUBLIC_HOST): shown here, changed by installing again.</p>
+</div>
+      <div class="sec"><div class="sh"><h2>Running now</h2><div class="acts"><button class="btn sm ghost" data-pane-go="st:jobs">All jobs <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div></div>
+        <div class="card pad"><div class="stack"><span><b>Index</b> Harbour <span class="mono muted">1,637 of 2,640</span></span><div class="meter"><i class="ok" style="width:62%"></i></div>
+          <span class="sub2">Holds the graphics card's turn. Suggest waits behind it: 3 photos in Track club.</span></div></div></div>
+      <div class="sec" id="st-version"><div class="sh"><h2>Version and install</h2><span class="muted">shown here only</span></div><div class="grid2">
+  <div class="card pad"><dl class="kv">
+    <dt>Running</dt><dd class="mono">1a2b3c4d</dd>
+    <dt>Installed</dt><dd>2026-12-19 22:10, from the code folder</dd>
+    <dt>Code folder</dt><dd class="mono">5e6f7a8b <span class="chip warn">4 newer</span></dd>
+    <dt>Started</dt><dd>today 06:58, process 4321</dd>
+  </dl></div>
+  <div class="card pad"><dl class="kv">
+    <dt>Hand-over</dt><dd>none in progress; the last one at 06:58 drained in 2 s</dd>
+    <dt>Servers alive</dt><dd>1 TagPup, 1 Faces</dd>
+    <dt>Migrations</dt><dd>none waiting in any library</dd>
+    <dt>Nightly tests</dt><dd class="faint">on GitHub; not read by the app</dd>
+  </dl></div>
+</div>
+</div>
+      <div class="sec"><div class="sh"><h2>Libraries in brief</h2><div class="acts"><button class="btn sm ghost" data-pane-go="st:libraries">All 7 <svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div></div>
+        <div class="tiles">
+          <div class="tile"><span class="eyebrow">Family</span><span class="v">48,210</span><span class="chip warn">41 folders to review</span></div>
+          <div class="tile"><span class="eyebrow">Harbour</span><span class="v">2,640</span><span class="chip bad">share away, indexing</span></div>
+          <div class="tile"><span class="eyebrow">5 more</span><span class="v">5,663</span><span class="chip ok">in step 12 min ago</span></div>
+        </div></div>
+    </div>
+
+    <div class="pane" data-pane="st:jobs" hidden>
+      <div class="sec"><div class="sh"><h2>Jobs</h2><span class="muted">one row per job, with its graphics-card turn</span></div><div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Job</th><th>Library</th><th>State</th><th>Graphics card</th><th>Last run</th><th>Next</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><b>Index</b><div class="sub2">reads new and changed photos</div></td><td>Harbour</td>
+          <td><div class="stack"><span>1,637 of 2,640</span><div class="meter"><i class="ok" style="width:62%"></i></div></div></td>
+          <td><span class="chip warn">holds its turn</span></td><td class="muted">-</td><td class="muted">on a change</td><td class="r"><button class="btn sm">Cancel</button></td></tr>
+      <tr><td><b>Suggest</b><div class="sub2">tags to offer for a photo</div></td><td>Track club</td><td>3 waiting</td>
+          <td><span class="chip plain">waits for the indexer</span></td><td>14:02, 2 s</td><td class="muted">on a request</td><td></td></tr>
+      <tr><td><b>Sync</b><div class="sub2">every folder against the disk</div></td><td>all 7</td><td class="muted">idle</td>
+          <td class="faint">-</td><td>03:00, 6 changed, 4 min</td><td>tomorrow 03:00</td><td class="r"><button class="btn sm">Run now</button></td></tr>
+      <tr><td><b>Snapshots</b><div class="sub2">a copy of each library file</div></td><td>all 7</td><td class="muted">idle</td>
+          <td class="faint">-</td><td>03:00, 7 taken, 38 s</td><td>tomorrow 03:00</td><td class="r"><button class="btn sm">Run now</button></td></tr>
+      <tr><td><b>Folder watcher</b><div class="sub2">sees changes as they happen</div></td><td>all 7</td><td><span class="chip warn">2 folders unwatched</span></td>
+          <td class="faint">-</td><td>change 12 min ago</td><td class="muted">always on</td><td></td></tr>
+    </tbody>
+  </table>
+</div>
+</div>
+      <div class="sec"><div class="sh"><h2>Recent runs</h2><span class="muted">all libraries, newest first</span></div>
+        <div class="card scroll"><table class="t">
+          <thead><tr><th>Time</th><th>Job</th><th>Library</th><th>Outcome</th><th class="r">Took</th></tr></thead>
+          <tbody>
+            <tr><td class="mono num">14:02</td><td>Suggest</td><td>Track club</td><td><span class="chip ok">3 photos offered tags</span></td><td class="r num">2 s</td></tr>
+            <tr><td class="mono num">13:40</td><td>Sync</td><td>Harbour</td><td><span class="chip bad">could not reach its share</span> <a href="#" data-go="overview" data-scroll="attention">See Needs attention</a></td><td class="r num">31 s</td></tr>
+            <tr><td class="mono num">03:00</td><td>Sync</td><td>all 7</td><td><span class="chip ok">6 changed</span></td><td class="r num">4 min</td></tr>
+            <tr><td class="mono num">03:00</td><td>Snapshots</td><td>all 7</td><td><span class="chip ok">7 taken</span></td><td class="r num">38 s</td></tr>
+            <tr><td class="mono num">12-19 03:00</td><td>Sync</td><td>all 7</td><td><span class="chip ok">nothing changed</span></td><td class="r num">3 min</td></tr>
+          </tbody></table></div></div>
+    </div>
+
+    <div class="pane" data-pane="st:libraries" hidden>
+      <div class="sec"><div class="sh"><h2>Libraries</h2><span class="muted">photos, in step, now, last snapshot, schema, what needs you</span></div><div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Library</th><th class="r">Photos</th><th>In step with its folders</th><th>Now</th><th>Last snapshot</th><th>Schema</th><th>Needs you</th></tr></thead>
+    <tbody>
+      <tr><td><b>Family</b></td><td class="r num">48,210</td><td>12 min ago</td><td class="muted">idle</td><td>today 03:00 <span class="sub2">(5 kept)</span></td><td class="mono">41</td><td><span class="chip warn">41 folders to review</span></td></tr>
+      <tr><td><b>Harbour</b></td><td class="r num">2,640</td><td><span class="chip bad">share away</span></td><td>Indexing, 62%</td><td>today 03:00</td><td class="mono">41</td><td><span class="chip bad">cannot sync</span></td></tr>
+      <tr><td><b>School band</b></td><td class="r num">1,720</td><td>12 min ago</td><td class="muted">idle</td><td>today 03:00</td><td class="mono">41</td><td class="faint">-</td></tr>
+      <tr><td><b>Dance</b></td><td class="r num">1,518</td><td>12 min ago</td><td class="muted">idle</td><td>today 03:00</td><td class="mono">41</td><td class="faint">-</td></tr>
+      <tr><td><b>Track club</b></td><td class="r num">1,266</td><td>12 min ago</td><td>Suggest, 3 waiting</td><td>today 03:00</td><td class="mono">41</td><td class="faint">-</td></tr>
+      <tr><td><b>Choir</b></td><td class="r num">1,140</td><td>12 min ago</td><td class="muted">idle</td><td>today 03:00</td><td class="mono">41</td><td class="faint">-</td></tr>
+      <tr><td><b>Scratch</b></td><td class="r num">19</td><td>12 min ago</td><td class="muted">idle</td><td>today 03:00</td><td class="mono">41</td><td class="faint">-</td></tr>
+    </tbody>
+  </table>
+</div>
+        <p class="from">Snapshots are listed; restoring one stays the command line.</p></div>
+    </div>
+
+    <div class="pane" data-pane="st:resources" hidden>
+      <div class="sec"><div class="sh"><h2>Resources</h2><span class="muted">this PC's server, last 7 days</span></div><div class="tiles">
+  <div class="tile"><span class="eyebrow">Graphics card</span><span class="v">3.1 <small>of 8 GB</small></span>
+    <div class="meter"><i class="ok" style="width:39%"></i></div><span class="sub2">Turn: the indexer (Harbour). Photo model loaded, face model not.</span>
+    <button class="btn sm" style="align-self:flex-start">Unload models now</button></div>
+  <div class="tile"><span class="eyebrow">TCP ports held</span><span class="v">140 <small>ceiling 500</small></span>
+    <svg class="spark" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0 30 L20 29 L40 28 L60 27 L80 12 L100 6 L120 20 L140 28 L160 28 L180 27 L200 27 L200 34 L0 34Z"/><path class="ln" d="M0 30 L20 29 L40 28 L60 27 L80 12 L100 6 L120 20 L140 28 L160 28 L180 27 L200 27"/><path class="lim" d="M0 10 H200"/><circle class="dot" cx="200" cy="27" r="2.2"/></svg>
+    <span class="sub2">Last 7 days; above its ceiling once (13:40 today).</span></div>
+  <div class="tile"><span class="eyebrow">UDP ports</span><span class="v">12 <small>ceiling 200</small></span>
+    <div class="meter"><i class="ok" style="width:6%"></i></div><span class="sub2">Steady.</span></div>
+  <div class="tile"><span class="eyebrow">Requests in flight</span><span class="v">2</span>
+    <span class="sub2">Taking work. No old server draining.</span></div>
+  <div class="tile"><span class="eyebrow">Library files</span><span class="v">4.6 <small>GB, 7 files</small></span>
+    <span class="sub2">Snapshots 35 files, 9.8 GB. Kept: 3 daily, 1 weekly, 1 monthly.</span></div>
+</div>
+</div>
+      <div class="sec"><div class="sh"><h2>Limits in force</h2><span class="muted">9 limits; set in this PC's resource ceilings file</span></div>
+        <div class="card scroll"><table class="t">
+          <thead><tr><th>What is watched</th><th class="r">Now</th><th class="r">Ceiling</th><th>When it warns</th></tr></thead>
+          <tbody>
+            <tr><td>Network connections the server holds open</td><td class="r num">140</td><td class="r num">500</td><td>above the ceiling for 10 minutes</td></tr>
+            <tr><td>Connections opened and closed each minute</td><td class="r num">38</td><td class="r num">2,000</td><td>above the ceiling for 10 minutes</td></tr>
+            <tr><td>UDP ports in use (short messages)</td><td class="r num">12</td><td class="r num">200</td><td>above the ceiling</td></tr>
+            <tr><td>Requests being answered at once</td><td class="r num">2</td><td class="r num">64</td><td>above the ceiling for 1 minute</td></tr>
+            <tr><td>Graphics card memory TagPup holds</td><td class="r num">3.1 GB</td><td class="r num">7 GB</td><td>above the ceiling while a job holds the card</td></tr>
+            <tr><td class="muted">4 more</td><td></td><td></td><td class="muted">threads, open files, child processes, log space</td></tr>
+          </tbody></table></div>
+        <p class="from">The seven graphs per writer and layer stay below the tiles, with the layer filter and the newest marks. Plain words only.</p></div>
+    </div>
+
+    <div class="pane" data-pane="st:logs" hidden>
+      <div class="sec"><div class="sh"><h2>Logs</h2><span class="muted">condensed first; a run opens to its lines</span></div>
+        <div class="card scroll"><table class="t">
+          <thead><tr><th>Time</th><th>Run</th><th>Lines</th><th>Outcome</th></tr></thead>
+          <tbody>
+            <tr><td class="mono num">13:40</td><td>Sync of Harbour</td><td class="num">84</td><td><span class="chip bad">2 errors</span></td></tr>
+            <tr><td class="mono num">06:58</td><td>Server start, hand-over</td><td class="num">31</td><td><span class="chip ok">drained in 2 s</span></td></tr>
+            <tr><td class="mono num">03:00</td><td>Nightly sync and snapshots</td><td class="num">412</td><td><span class="chip ok">ok</span></td></tr>
+          </tbody></table></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">Follow</button><button class="btn sm ghost">Raw</button><button class="btn sm ghost">Older</button><button class="btn sm ghost">Download</button></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- PEOPLE -->
+<section class="screen" data-screen="people">
+  <div class="page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#" data-go="overview">Admin</a><span>/</span><span class="here">People</span></nav>
+    <div class="head"><div class="stack"><h1>People</h1><p class="lede">Who can get in, to which libraries, and how; and every sign-in, invite and role change. Home-wide: not one library's.</p></div>
+      <div class="acts"><button class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg> Invite someone</button></div></div>
+    <div class="tabs" role="tablist">
+      <button data-pane-go="pp:list" aria-current="true">People <span class="count">4 + 1</span></button>
+      <button data-pane-go="pp:signin">Sign-in and doors</button>
+      <button data-pane-go="pp:links">Sharing <span class="count">4</span></button>
+    </div>
+
+    <div class="pane" data-pane="pp:list">
+      <div class="filters">
+  <div class="find" style="width:220px;max-width:100%"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="people-find" placeholder="Find a person" aria-label="Find a person"></div>
+  <span class="chipf"><b>Library</b> any <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf"><b>Role</b> any <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf"><b>State</b> active, invited <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  <span class="muted" style="margin-left:auto">No one is asking to join.</span>
+</div>
+<div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Person</th><th>Access</th><th>Ways in</th><th>Last seen</th><th>State</th><th></th></tr></thead>
+    <tbody>
+      <tr class="click sel" data-go="person"><td><div class="who"><span class="av">ME</span><div><b>Mara Ellison</b><div class="sub2">mara</div></div></div></td>
+          <td>Contributor in 2, viewer in 1</td><td>Password, 2 passkeys, Google</td><td>2 days ago <span class="sub2">private door</span></td><td><span class="chip ok">Active</span> <span class="chip plain">may share</span></td><td class="r"><button class="btn sm ghost" aria-label="More"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></td></tr>
+      <tr class="click" title="In this mockup only Mara Ellison's page is drawn"><td><div class="who"><span class="av">RT</span><div><b>Rowan Thackeray</b> <span class="sub2">(you)</span><div class="sub2">rowan</div></div></div></td>
+          <td>Admin, every library</td><td>1 passkey, password</td><td>now <span class="sub2">this PC</span></td><td><span class="chip ok">Active</span></td><td class="r"><button class="btn sm ghost" aria-label="More"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></td></tr>
+      <tr class="click" title="In this mockup only Mara Ellison's page is drawn"><td><div class="who"><span class="av">TW</span><div><b>Tobias Wren</b><div class="sub2">tobias</div></div></div></td>
+          <td>Contributor in 6</td><td>Password</td><td>9 days ago <span class="sub2">private door</span></td><td><span class="chip ok">Active</span></td><td class="r"><button class="btn sm ghost" aria-label="More"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></td></tr>
+      <tr><td><div class="who"><span class="av">IC</span><div><b>Ines Calloway</b><div class="sub2">invited by Rowan, 2026-12-18</div></div></div></td>
+          <td>Viewer in 1</td><td class="faint">not yet</td><td class="faint">never</td><td><span class="chip warn">Invited, ends in 5 days</span></td><td class="r"><button class="btn sm">Copy link</button> <button class="btn sm ghost">Cancel</button></td></tr>
+      <tr><td><div class="who"><span class="av">OF</span><div><b>Odile Fenwick</b><div class="sub2">odile</div></div></div></td>
+          <td class="faint">no library</td><td>Password</td><td>2026-11-30</td><td><span class="chip bad">Turned off 2026-12-02</span></td><td class="r"><button class="btn sm">Turn on</button></td></tr>
+    </tbody>
+  </table>
+</div>
+      <p class="from">Pick a row to open the person's page; the highlighted row opens Mara Ellison's. Every sign-in, invite and role change: <a href="#" data-pane-go="pp:signin" data-scroll="signin-events">Sign-in and doors, Sign-in events</a>.</p>
+    </div>
+
+    <div class="pane" data-pane="pp:signin" hidden>
+      <div class="sec">
+  <div class="sh"><h2>Ways to sign in</h2><span class="muted">for every door that asks</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Password</div><div class="hint">Set by each person from their invite.</div></div><div class="ctl"><span class="chip ok">On</span></div></div>
+    <div class="field"><div><div class="lab">Passkeys</div><div class="hint">The only way in for an admin at the public door.</div></div><div class="ctl"><span class="chip ok">On</span><span class="sub2">3 passkeys, 2 people</span></div></div>
+    <div class="field"><div><div class="lab">Continue with Google</div><div class="hint">Google's client for this PC. A person signs in when their email matches.</div></div>
+      <div class="ctl"><div class="row"><span class="chip ok">Set up</span><button class="btn sm">Change client...</button></div></div></div>
+  </div>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Apps that gather photos</h2><span class="muted">this PC's clients; each admin connects their own accounts from Gather</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Google Photos</div><div class="hint">Uses the Google client above.</div></div><div class="ctl"><span class="chip ok">Set up</span></div></div>
+    <div class="field"><div><div class="lab">Microsoft (OneDrive)</div><div class="hint">Beside Google: one file holds both clients.</div></div>
+      <div class="ctl"><div class="row"><span class="chip ok">Set up</span><button class="btn sm">Change client...</button></div></div></div>
+  </div>
+  <p class="from">Connected accounts live on Gather's Select step.</p>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Doors</h2><span class="muted">read only</span></div>
+  <div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Door</th><th>Address</th><th>Who may come in</th><th class="r">Signed in now</th></tr></thead>
+    <tbody>
+      <tr><td><b>This PC</b></td><td class="mono">127.0.0.1:8090</td><td>Everything; the owner at this PC</td><td class="r num">-</td></tr>
+      <tr><td><b>Private door</b></td><td class="mono">tagpup-pc.tailnet:8091</td><td>Every role; an admin sees Admin</td><td class="r num">1</td></tr>
+      <tr><td><b>Public door</b></td><td class="mono">photos.example.ts.net</td><td>An admin is held to contributor, passkey only; no Admin</td><td class="r num">0</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="from"><svg class="i" aria-hidden="true" style="width:12px;height:12px;vertical-align:-2px"><use href="#i-lock"/></svg> Set by the installer: changed by installing again.</p>
+</div>
+<div class="sec" id="signin-events">
+  <div class="sh"><h2>Sign-in events</h2><span class="muted">sign-ins, invites, role changes, passkeys; kept a year</span></div>
+  <div class="filters">
+    <span class="chipf"><b>Who</b> everyone <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+    <span class="chipf"><b>What</b> sign-ins, invites, roles, passkeys, turned off <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+    <span class="chipf"><b>Door</b> any <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+    <span class="chipf"><b>When</b> last 7 days <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  </div>
+  <div class="card scroll"><table class="t">
+    <thead><tr><th>Time</th><th>Who</th><th>Kind</th><th>What</th></tr></thead>
+    <tbody>
+      <tr><td class="mono num">12:15</td><td><div class="who"><span class="av">ME</span>Mara Ellison</div></td><td><span class="kind">sign-in</span></td><td><b>Signed in</b> <span class="muted">private door, passkey, Chrome on Android</span></td></tr>
+      <tr><td class="mono num">11:58</td><td><div class="who"><span class="av">--</span>unknown</div></td><td><span class="kind">sign-in</span></td><td><b>Failed sign-in as "admin"</b> <span class="muted">public door, from 203.0.113.5</span></td></tr>
+      <tr><td class="mono num">10:20</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">invite</span></td><td><b>Invited Ines Calloway</b> <span class="muted">viewer in Harbour; ends in 7 days</span></td></tr>
+      <tr><td class="mono num">12-19 19:05</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">role</span></td><td><b>Made Tobias Wren a contributor in Choir</b> <span class="muted">was viewer</span></td></tr>
+      <tr><td class="mono num">12-15 18:30</td><td><div class="who"><span class="av">ME</span>Mara Ellison</div></td><td><span class="kind">passkey</span></td><td><b>Added a passkey</b> <span class="muted">Laptop</span></td></tr>
+      <tr><td class="mono num">12-02 08:14</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">turned off</span></td><td><b>Turned off Odile Fenwick</b> <span class="muted">signed out everywhere</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="from">Each line names the person. Library changes are not here: they are in <a href="#" data-go="activity">Activity</a>.</p>
+</div>
+    </div>
+
+    <div class="pane" data-pane="pp:links" hidden>
+      <div class="filters"><span class="chipf"><b>Kind</b> any <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf"><b>Made by</b> anyone <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf"><b>Ends</b> any time <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+      <div class="card scroll">
+  <table class="t">
+    <thead><tr><th>What</th><th>Kind</th><th>Made by</th><th>Who sees it</th><th>Ends</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><b>Spring recital</b><div class="sub2">Family, 84 photos</div></td><td>Public link</td><td>Mara Ellison</td><td>anyone with the link and passcode</td><td>2027-01-10</td><td class="r"><button class="btn sm">Revoke</button></td></tr>
+      <tr><td><b>Grandparents' visit</b><div class="sub2">Family, 37 photos</div></td><td>Shared collection</td><td>Mara Ellison</td><td>Rowan Thackeray</td><td class="faint">-</td><td class="r"><button class="btn sm ghost">Open</button></td></tr>
+      <tr><td><b>Family album</b><div class="sub2">Family, published</div></td><td>Album</td><td>Rowan Thackeray</td><td>every contributor</td><td class="faint">-</td><td class="r"><button class="btn sm ghost">Open</button></td></tr>
+      <tr><td><b>Track meet upload</b><div class="sub2">Gathering, drop link</div></td><td>Guest drop link</td><td>Rowan Thackeray</td><td>anyone with the link</td><td><span class="chip warn">2026-12-27</span></td><td class="r"><button class="btn sm">Close</button></td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="from">2 revoked links hidden. Show revoked.</p>
+    </div>
+  </div>
+</section>
+
+<!-- A PERSON -->
+<section class="screen" data-screen="person">
+  <div class="page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#" data-go="overview">Admin</a><span>/</span><a href="#" data-go="people">People</a><span>/</span><span class="here">Mara Ellison</span></nav>
+    <div class="who" style="gap:12px"><span class="av lg">ME</span>
+      <div class="stack" style="gap:2px"><h1>Mara Ellison</h1><span class="sub2">mara, mara@example.org; invited by Rowan Thackeray 2026-12-11</span>
+        <div style="display:flex;gap:4px;flex-wrap:wrap"><span class="chip ok">Active</span><span class="chip plain">may share</span><span class="chip plain">signed in 2 days ago</span></div></div></div>
+    <div class="sec">
+  <div class="sh"><h2>Libraries and role</h2><span class="muted">a role in each library; none means they do not see it</span></div>
+  <div class="card scroll">
+    <table class="t">
+      <thead><tr><th>Library</th><th>Role</th></tr></thead>
+      <tbody>
+        <tr><td>Family</td><td><div class="seg"><button>None</button><button>Viewer</button><button aria-pressed="true">Contributor</button></div></td></tr>
+        <tr><td>Harbour</td><td><div class="seg"><button>None</button><button aria-pressed="true">Viewer</button><button>Contributor</button></div></td></tr>
+        <tr><td>School band</td><td><div class="seg"><button>None</button><button>Viewer</button><button aria-pressed="true">Contributor</button></div></td></tr>
+        <tr><td class="muted">4 more</td><td><div class="seg"><button aria-pressed="true">None</button><button>Viewer</button><button>Contributor</button></div> <span class="sub2">in each</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="field card"><div><div class="lab">Admin</div><div class="hint">Every library, and who signs in. At the public door an admin is held to contributor and sees no Admin.</div></div>
+    <div class="ctl"><div class="row"><span class="switch"></span><span class="muted">Off</span></div></div></div>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Ways in</h2></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Password</div><div class="hint">Set from their invite, 2026-12-11.</div></div>
+      <div class="ctl"><div class="row"><button class="btn sm">New invite link</button><span class="sub2">ends their passkeys and sessions</span></div></div></div>
+    <div class="field"><div><div class="lab">Passkeys <span class="tagnew">new: remove one</span></div><div class="hint">Each device they added. Removing one only takes a way in away; their other ways in stay.</div></div>
+      <div class="ctl"><div class="pathlist">
+        <div><svg class="i" aria-hidden="true"><use href="#i-key"/></svg> <span>Phone, added 2026-12-12, used 2 days ago</span> <button class="btn sm ghost danger" data-remove-key>Remove</button></div>
+        <div><svg class="i" aria-hidden="true"><use href="#i-key"/></svg> <span>Laptop, added 2026-12-15, used 5 days ago</span> <button class="btn sm ghost danger" data-remove-key>Remove</button></div>
+      </div></div></div>
+    <div class="field"><div><div class="lab">Email, for Continue with Google</div><div class="hint">Google is set up on this PC, so this email can sign in.</div></div>
+      <div class="ctl"><div class="row"><span class="mono">mara@example.org</span><button class="btn sm">Change</button><button class="btn sm ghost">Clear</button></div></div></div>
+  </div>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Signed in</h2><span class="muted" data-session-count>2 sessions</span><div class="acts"><button class="btn sm" data-end-all>Sign out everywhere</button></div></div>
+  <div class="card scroll"><table class="t">
+    <thead><tr><th>Device</th><th>Door</th><th>Address</th><th>Last active</th><th class="r">Sign out <span class="tagnew">new</span></th></tr></thead>
+    <tbody>
+      <tr><td>Chrome on Android</td><td>Private door</td><td class="mono">100.88.4.12</td><td>2 days ago</td><td class="r"><button class="btn sm" data-end-session>Sign out</button></td></tr>
+      <tr><td>Firefox on Windows</td><td>Public door</td><td class="mono">198.51.100.23</td><td>5 days ago</td><td class="r"><button class="btn sm" data-end-session>Sign out</button></td></tr>
+    </tbody>
+  </table></div>
+  <p class="from">Sign out ends that one session; the device asks for a sign-in next time. Sign out everywhere ends them all.</p>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Sharing</h2></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">May share publicly</div><div class="hint">They may make public links to photos they can see.</div></div>
+      <div class="ctl"><div class="row"><span class="switch on"></span><span class="muted">On</span></div></div></div>
+    <div class="field"><div><div class="lab">What they share</div></div>
+      <div class="ctl"><span>2 collections, 1 shared with Rowan; 1 public link, ends 2027-01-10</span><a href="#" data-go="people" data-tab="pp:links">Open in Sharing</a></div></div>
+  </div>
+</div>
+<div class="sec">
+  <div class="sh"><h2>Sign-ins and account events</h2><span class="muted">Mara's own; kept a year</span><div class="acts"><a href="#" data-go="people" data-tab="pp:signin" data-scroll="signin-events">All sign-in events</a></div></div>
+  <div class="card scroll"><table class="t"><tbody>
+    <tr><td class="mono num">12-18 20:02</td><td><span class="kind">sign-in</span></td><td>Signed in at the private door with a passkey</td></tr>
+    <tr><td class="mono num">12-15 18:30</td><td><span class="kind">passkey</span></td><td>Added a passkey: Laptop</td></tr>
+    <tr><td class="mono num">12-15 18:29</td><td><span class="kind">sign-in</span></td><td>Signed in at the public door with her password</td></tr>
+    <tr><td class="mono num">12-12 09:40</td><td><span class="kind">access</span></td><td>Rowan Thackeray allowed public links</td></tr>
+    <tr><td class="mono num">12-12 09:12</td><td><span class="kind">passkey</span></td><td>Added a passkey: Phone</td></tr>
+    <tr><td class="mono num">12-11 20:50</td><td><span class="kind">invite</span></td><td>Invited by Rowan Thackeray: contributor in Family</td></tr>
+  </tbody></table></div>
+  <p class="from">What she changed in the libraries is in <a href="#" data-go="activity">Activity</a>, filtered to her.</p>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">Turn off</button><span class="sub2" style="align-self:center">Turned off: signed out everywhere; what they changed stays, undoable. Deleting a person is not offered.</span></div>
+  </div>
+</section>
+
+<!-- ACTIVITY -->
+<section class="screen" data-screen="activity">
+  <div class="page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#" data-go="overview">Admin</a><span>/</span><span class="here">Activity</span></nav>
+    <div class="head"><div class="stack"><h1>Activity</h1><p class="lede">What changed in the libraries, each change undoable; and what people looked at.</p></div></div>
+    <div class="tabs" role="tablist">
+      <button data-pane-go="ac:changes" aria-current="true">Changes</button>
+      <button data-pane-go="ac:looked">Looked at</button>
+    </div>
+    <div class="pane" data-pane="ac:changes">
+      <div class="filters">
+  <span class="chipf"><b>Who</b> everyone <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  <span class="chipf"><b>What</b> every change <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  <span class="chipf"><b>Library</b> all 7 <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  <span class="chipf on"><b>When</b> today <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+  <div class="find" style="width:200px;max-width:100%"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="activity-find" placeholder="Photo, folder, tag" aria-label="Find in activity"></div>
+</div>
+<div class="card scroll">
+  <table class="t">
+    <thead><tr><th>Time</th><th>Who</th><th>Kind</th><th>What</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="mono num">14:02</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">tags</span></td>
+          <td><b>Tagged 300 photos</b> <span class="muted">People/Odette Marsh</span><div class="sub2">Family, 300 photos in 1 change</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+      <tr><td class="mono num">13:15</td><td><div class="who"><span class="av">TW</span>Tobias Wren</div></td><td><span class="kind">rename</span></td>
+          <td><b>Renamed 48 photos with Smart Rename</b><div class="sub2">Track club, 2026/Track meet</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+      <tr><td class="mono num">11:40</td><td><div class="who"><span class="av">ME</span>Mara Ellison</div></td><td><span class="kind">faces</span></td>
+          <td><b>Named 12 faces</b> <span class="muted">People/Juniper Ashby</span><div class="sub2">Family, 9 photos</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+      <tr><td class="mono num">09:31</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">setting</span></td>
+          <td><b>Changed the Smart Rename pattern</b><div class="sub2">Family</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+      <tr><td class="mono num">08:47</td><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td><span class="kind">move</span></td>
+          <td><b>Moved 19 photos</b> <span class="muted">to 2026/Spring recital</span><div class="sub2">Family</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+      <tr><td class="mono num">08:05</td><td><div class="who"><span class="av">ME</span>Mara Ellison</div></td><td><span class="kind">date</span></td>
+          <td><b>Shifted the time of 37 photos by +1 h</b><div class="sub2">Family, 2026/Spring recital</div></td><td class="r"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg> Undo</button></td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="from">Library changes are kept for good, each undoable from here; Undo shows what it will put back before it does it. Sign-ins, invites and role changes are not here: they are on <a href="#" data-go="people" data-tab="pp:signin" data-scroll="signin-events">People, Sign-in events</a> and on each person's page.</p>
+    </div>
+    <div class="pane" data-pane="ac:looked" hidden>
+      <div class="filters"><span class="chipf"><b>Who</b> everyone <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf"><b>Library</b> all 7 <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="chipf on"><b>When</b> last 30 days <svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+      <div class="grid2">
+        <div class="sec"><div class="sh"><h2>Popular folders</h2></div>
+          <div class="card scroll"><table class="t"><thead><tr><th>Folder</th><th>Library</th><th class="r">Days looked at</th></tr></thead><tbody>
+            <tr><td>2026/Spring recital</td><td>Family</td><td class="r num">14</td></tr>
+            <tr><td>2026/Track meet</td><td>Track club</td><td class="r num">9</td></tr>
+            <tr><td>2025/Winter concert</td><td>School band</td><td class="r num">6</td></tr>
+          </tbody></table></div></div>
+        <div class="sec"><div class="sh"><h2>Who looked</h2></div>
+          <div class="card scroll"><table class="t"><thead><tr><th>Person</th><th class="r">Days</th><th>Last</th></tr></thead><tbody>
+            <tr><td><div class="who"><span class="av">ME</span>Mara Ellison</div></td><td class="r num">21</td><td>2 days ago</td></tr>
+            <tr><td><div class="who"><span class="av">RT</span>Rowan Thackeray</div></td><td class="r num">30</td><td>today</td></tr>
+            <tr><td><div class="who"><span class="av">TW</span>Tobias Wren</div></td><td class="r num">5</td><td>9 days ago</td></tr>
+          </tbody></table></div></div>
+      </div>
+      <p class="from">What people looked at is kept 90 days. Recording is switched in <a href="#" data-go="settings" data-tab="se:home">Settings, Everyone</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="screen" data-screen="settings">
+  <div class="page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#" data-go="overview">Admin</a><span>/</span><span class="here">Settings</span></nav>
+    <div class="head"><div class="stack"><h1>Settings</h1><p class="lede">How each thing is set, by scope. Each field says set or default.</p></div>
+      <div class="acts"><div class="find"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="set-find" placeholder="Find a setting" aria-label="Find a setting"></div></div></div>
+    <div class="tabs" role="tablist">
+      <button data-pane-go="se:library" aria-current="true">This library: Family <span class="count" data-hits="se:library"></span></button>
+      <button data-pane-go="se:home">Everyone <span class="count" data-hits="se:home"></span></button>
+      <button data-pane-go="se:pc">This PC and this browser <span class="count" data-hits="se:pc"></span></button>
+    </div>
+    <div class="pane" data-pane="se:library">
+      <div class="sec" id="s-folders">
+  <div class="sh"><h2>Folders</h2><span class="muted">where Family keeps its photos</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Library folders</div><div class="hint">Changed through Change folders..., which shows what a change does before it is made.</div></div>
+      <div class="ctl"><div class="pathlist"><div><svg class="i" aria-hidden="true"><use href="#i-library"/></svg> D:\Photos\Family</div><div><svg class="i" aria-hidden="true"><use href="#i-library"/></svg> \\nas\Pictures\Family <span class="chip bad">not answering</span></div></div>
+        <div class="row"><button class="btn sm">Change folders...</button><span class="dflt set">set</span></div></div></div>
+    <div class="field"><div><div class="lab">Ignored folders</div><div class="hint">Never indexed, never synced.</div></div>
+      <div class="ctl"><span>3 folders</span><div class="row"><button class="btn sm">Manage folders...</button><span class="chip warn">41 to review</span></div></div></div>
+  </div>
+</div>
+<div class="sec" id="s-suggest">
+  <div class="sh"><h2>Suggest</h2></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Words Suggest may offer</div><div class="hint">Besides the tags already in the tag tree.</div></div>
+      <div class="ctl"><div class="wordlist"><span>beach</span><span>birthday</span><span>concert</span><span>graduation</span><span>hiking</span><span>snow</span><span>+18</span></div>
+        <div class="row"><button class="btn sm">Edit words</button><span class="dflt">default</span></div></div></div>
+  </div>
+</div>
+<div class="sec" id="s-names">
+  <div class="sh"><h2>File names</h2></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Smart Rename pattern</div><div class="hint">Preview: <span class="mono">2026-06-14_recital_003.jpg</span></div></div>
+      <div class="ctl"><input class="input mono" id="rename-format" value="{date}_{event}_{seq}"><span class="dflt set">set; default {date}_{seq}</span></div></div>
+  </div>
+</div>
+<div class="sec" id="s-away">
+  <div class="sh"><h2>Privacy</h2></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Kept off the doors</div><div class="hint">Photos with this tag show only at this PC, never at the private or public door.</div></div>
+      <div class="ctl"><input class="input" id="hidden-tag" value="Private"><span class="dflt">default</span></div></div>
+    <div class="field"><div><div class="lab">Hidden from Today</div><div class="hint">Changed on Today's own sheet.</div></div>
+      <div class="ctl"><span>3 photos, 1 person, no days</span><a href="#">Open Today's hidden list</a></div></div>
+  </div>
+</div>
+<div class="sec" id="s-advanced">
+  <div class="sh"><h2>Advanced</h2><span class="muted">models and the write audit; rarely changed</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Photo model</div><div class="hint">Changing it reads every photo again (about 4 hours for Family) and drops its search vectors.</div></div>
+      <div class="ctl"><span class="mono">ViT-SO400M-14-SigLIP2, webli</span><div class="row"><button class="btn sm">Change...</button><span class="dflt">default</span></div></div></div>
+    <div class="field"><div><div class="lab">Face model</div><div class="hint">One model is offered, so there is nothing to choose.</div></div>
+      <div class="ctl"><span class="mono">scrfd + adaface</span></div></div>
+    <div class="field"><div><div class="lab">Write audit space</div><div class="hint">How much disk the record of each file write may use before the oldest go.</div></div>
+      <div class="ctl"><div class="row"><input class="input num" id="audit-cap" value="50" style="width:80px"> GB <span class="dflt">default</span></div></div></div>
+  </div>
+</div>
+      <div class="savebar"><span><b>1 change not saved</b> <span class="muted">Smart Rename pattern</span></span><span class="sp"></span><button class="btn">Discard</button><button class="btn primary">Save</button></div>
+    </div>
+    <div class="pane" data-pane="se:home" hidden>
+      <div class="sec" id="s-home">
+  <div class="sh"><h2>Everyone, in every library</h2><span class="muted">kept on this PC, not in a library</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Record what people look at</div><div class="hint">Feeds Activity, Looked at. Each day's record is kept 90 days.</div></div>
+      <div class="ctl"><div class="row"><span class="switch on"></span><span class="muted">On</span></div></div></div>
+    <div class="field"><div><div class="lab">Albums</div><div class="hint">Hidden from every page until you show them (2026-12-15).</div></div>
+      <div class="ctl"><div class="row"><span class="switch"></span><span class="muted">Hidden</span></div></div></div>
+    <div class="field"><div><div class="lab">Ways to sign in</div><div class="hint">Password, passkeys, Google.</div></div>
+      <div class="ctl"><a href="#" data-go="people" data-tab="pp:signin">Open People, Sign-in and doors</a></div></div>
+  </div>
+</div>
+    </div>
+    <div class="pane" data-pane="se:pc" hidden>
+      <div class="sec" id="s-pc">
+  <div class="sh"><h2>This PC</h2><span class="muted">set by the installer or fixed in the code; shown so nothing is hidden</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Doors <span class="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> installer</span></div><div class="hint">Private and public door names.</div></div>
+      <div class="ctl"><span class="mono">tagpup-pc.tailnet, photos.example.ts.net</span><span class="from">Set by the installer (TAGPUP_REMOTE_HOSTS, TAGPUP_PUBLIC_HOST); changed by installing again.</span></div></div>
+    <div class="field"><div><div class="lab">Where the libraries are <span class="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> installer</span></div><div class="hint">The data folder.</div></div>
+      <div class="ctl"><span class="mono">D:\TagPup\data</span><span class="from">Set by the installer (TAGPUP_HOME).</span></div></div>
+    <div class="field"><div><div class="lab">Snapshots kept <span class="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> code</span></div><div class="hint">Per library.</div></div>
+      <div class="ctl"><span>3 daily, 1 weekly, 1 monthly</span><span class="from">Fixed in the code.</span></div></div>
+    <div class="field"><div><div class="lab">How long each record is kept <span class="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> code</span></div></div>
+      <div class="ctl"><span>Library changes: for good. Sign-in events: 1 year. Looked at: 90 days.</span><span class="from">Fixed in the code.</span></div></div>
+    <div class="field"><div><div class="lab">Resource ceilings <span class="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg> file</span></div></div>
+      <div class="ctl"><span>9 limits in force</span><a href="#" data-go="status" data-tab="st:resources">Open in Status, Resources</a></div></div>
+  </div>
+</div>
+<div class="sec" id="s-browser">
+  <div class="sh"><h2>This browser</h2><span class="muted">this browser only</span></div>
+  <div class="card">
+    <div class="field"><div><div class="lab">Look</div></div><div class="ctl"><div class="seg"><button aria-pressed="true">Dark</button><button>Light</button></div></div></div>
+    <div class="field"><div><div class="lab">Layout</div></div><div class="ctl"><div class="seg"><button aria-pressed="true">Desktop</button><button>Phone</button></div></div></div>
+  </div>
+</div>
+    </div>
+  </div>
+</section>
+
+<!-- MY ACCOUNT -->
+<section class="screen" data-screen="account">
+  <div class="page">
+    <div class="head"><div class="stack"><h1>My account</h1><p class="lede">Rowan Thackeray, admin. The same page at every door, this PC included; not part of Admin.</p></div></div>
+    <div class="sec"><div class="sh"><h2>You</h2></div>
+      <div class="card">
+        <div class="field"><div><div class="lab">Name</div><div class="hint">Shown on Activity and to the people you share with.</div></div><div class="ctl"><input class="input" id="b-name" value="Rowan Thackeray"></div></div>
+        <div class="field"><div><div class="lab">Email</div><div class="hint">Used for Continue with Google.</div></div><div class="ctl"><div class="row"><span class="mono">rowan@example.org</span><button class="btn sm">Change</button></div></div></div>
+        <div class="field"><div><div class="lab">Password</div><div class="hint">Changed 2026-12-11.</div></div><div class="ctl"><div class="row"><button class="btn sm">Change password...</button></div></div></div>
+      </div></div>
+    <div class="sec"><div class="sh"><h2>Passkeys</h2><span class="muted">1</span><div class="acts"><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg> Add a passkey</button></div></div>
+      <div class="card pad"><div class="pathlist"><div><svg class="i" aria-hidden="true"><use href="#i-key"/></svg> <span>Laptop, added 2026-12-12, used today</span> <button class="btn sm ghost danger" data-remove-key>Remove</button></div></div></div></div>
+    <div class="sec"><div class="sh"><h2>Signed in</h2><span class="muted">2 sessions</span><div class="acts"><button class="btn sm">Sign out everywhere else</button></div></div>
+      <div class="card scroll"><table class="t"><thead><tr><th>Device</th><th>Door</th><th>Last active</th><th></th></tr></thead><tbody>
+        <tr><td>This browser</td><td>This PC</td><td>now</td><td class="r faint">this one</td></tr>
+        <tr><td>Safari on iPhone</td><td>Private door</td><td>yesterday 21:40</td><td class="r"><button class="btn sm" data-end-session>Sign out</button></td></tr>
+      </tbody></table></div>
+      <p class="from">Connected accounts (Google Photos, OneDrive) are on Gather's Select step.</p></div>
+  </div>
+</section>
+
+  </main>
+</div>
+
+<script>
+// A mockup's own wiring, no framework. data-go="<screen>" shows that screen (data-tab="<group>:<name>" opens it at that
+// tab, else its first; data-scroll="<id>" scrolls to a section). data-pane-go switches a tab inside a page.
+(function () {
+    const screens = [...document.querySelectorAll('[data-screen]')];
+    const ADMIN = ['overview', 'status', 'people', 'person', 'activity', 'settings'];
+    function pane(id) {
+        const group = id.split(':')[0];
+        document.querySelectorAll(`[data-pane^="${group}:"]`).forEach(p => { p.hidden = p.dataset.pane !== id; });
+        document.querySelectorAll(`.tabs [data-pane-go^="${group}:"]`).forEach(b => b.setAttribute('aria-current', String(b.dataset.paneGo === id)));
+    }
+    function land(scroll) {
+        const el = scroll && document.getElementById(scroll);
+        if (el) el.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
+    }
+    function show(name, tab, scroll) {
+        const screen = screens.find(s => s.dataset.screen === name) || screens[0];
+        name = screen.dataset.screen;
+        screens.forEach(s => s.classList.toggle('on', s === screen));
+        document.querySelectorAll('.rail [data-go], .mock [data-go]').forEach(b => {
+            const cur = b.dataset.rail === 'admin' ? ADMIN.includes(name) : b.dataset.go === name;
+            b.setAttribute('aria-current', String(cur));
+        });
+        const first = screen.querySelector('.tabs [data-pane-go]');
+        if (first) pane(tab || first.dataset.paneGo);
+        document.getElementById('pagename').textContent = name === 'account' ? 'My account' : 'Admin';
+        try { history.replaceState(null, '', '#' + name + (tab ? '/' + tab : '')); } catch (e) { /* a frame that refuses it */ }
+        land(scroll);
+    }
+    function attnCount() {
+        const left = [...document.querySelectorAll('[data-attn-list] .attn')].filter(a => !a.hidden).length;
+        document.querySelectorAll('[data-attn-count]').forEach(b => { b.textContent = left; b.hidden = left === 0; });
+        document.querySelector('[data-attn-empty]').hidden = left !== 0;
+    }
+    document.addEventListener('click', e => {
+        const go = e.target.closest('[data-go]');
+        if (go) { e.preventDefault(); show(go.dataset.go, go.dataset.tab, go.dataset.scroll); return; }
+        const tab = e.target.closest('[data-pane-go]');
+        if (tab) { e.preventDefault(); pane(tab.dataset.paneGo); if (tab.dataset.scroll) land(tab.dataset.scroll); return; }
+        const dismiss = e.target.closest('[data-dismiss]');
+        if (dismiss) { dismiss.closest('.attn').hidden = true; attnCount(); return; }
+        const end = e.target.closest('[data-end-session]');
+        if (end) { end.closest('tr').classList.add('gone'); end.outerHTML = '<span class="chip plain">Signed out just now</span>'; return; }
+        const endAll = e.target.closest('[data-end-all]');
+        if (endAll) {
+            endAll.closest('.sec').querySelectorAll('[data-end-session]').forEach(b => { b.closest('tr').classList.add('gone'); b.outerHTML = '<span class="chip plain">Signed out just now</span>'; });
+            return;
+        }
+        const key = e.target.closest('[data-remove-key]');
+        if (key) { key.parentElement.classList.add('gone'); key.outerHTML = '<span class="chip plain">Removed just now</span>'; return; }
+        const seg = e.target.closest('.seg button');
+        if (seg) { seg.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === seg))); return; }
+        const sw = e.target.closest('.switch');
+        if (sw) { sw.classList.toggle('on'); return; }
+        const theme = e.target.closest('[data-theme-toggle]');
+        if (theme) {
+            const root = document.documentElement;
+            const dark = root.dataset.theme ? root.dataset.theme === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
+            root.dataset.theme = dark ? 'light' : 'dark';
+        }
+    });
+    // Find a setting: mark matching fields in all three tabs and count the matches on each tab.
+    const find = document.getElementById('set-find');
+    find.addEventListener('input', () => {
+        const q = find.value.trim().toLowerCase();
+        const counts = {};
+        document.querySelectorAll('[data-screen="settings"] [data-pane]').forEach(p => {
+            let n = 0;
+            p.querySelectorAll('.field').forEach(f => {
+                const words = (f.querySelector('.lab')?.textContent || '') + ' ' + (f.querySelector('.hint')?.textContent || '');
+                const hit = q.length > 1 && words.toLowerCase().includes(q);
+                f.classList.toggle('hit', hit);
+                if (hit) n++;
+            });
+            counts[p.dataset.pane] = n;
+        });
+        document.querySelectorAll('[data-hits]').forEach(c => { c.textContent = q.length > 1 ? String(counts[c.dataset.hits] || 0) : ''; });
+    });
+    const [name, tab] = location.hash.replace('#', '').split('/');
+    show(name || 'overview', tab);
+})();
+</script>
+</body>
+</html>
