@@ -84,6 +84,9 @@ gc.collect()
 print("collected")
 """
 
+#: What an editor's test adapter does: unittest.main from a script that is not in tests/ (the main program is no unittest).
+RUNS_IT_BY_MAIN = "import unittest; unittest.main(module='tests.test_fictional_app', argv=['x'])"
+
 #: A test file that builds the web app and makes no home: what upgraded the owner's accounts file (#5842).
 BUILDS_THE_APP = """
 import os, sys, unittest
@@ -246,6 +249,7 @@ class SomebodyRunsOneTestFileInTheOwnersCheckout(unittest.TestCase):
         ways = {"by its module": (["-m", "unittest", "tests.test_fictional_app"], True),
                 "by the documented discover": (["-m", "unittest", "discover", "-s", "tests", "-t", "."], True),
                 "by a discover without -t": (["-m", "unittest", "discover", "-s", "tests"], False),
+                "by unittest.main from a script outside tests/": (["-c", RUNS_IT_BY_MAIN], True),
                 "as a program": ([os.path.join("tests", "test_fictional_app.py")], False)}
         before = self.held()
         self.assertIn(accounts.file_in(self.data), before)
@@ -258,6 +262,15 @@ class SomebodyRunsOneTestFileInTheOwnersCheckout(unittest.TestCase):
                     self.assertIn("Ran 1 test", done.stderr)
                     self.assertEqual(has_a_home, done.returncode == 0, done.stderr)
                     self.assertEqual(not has_a_home, tagpup_config.NO_TEST_HOME in done.stderr, done.stderr)
+
+    def test_the_package_and_the_files_share_one_own_home_module_so_one_reaper_runs(self):
+        code = "import tests, own_home, sys; print('tests.own_home' in sys.modules, own_home._reap_list)"
+        done = processes.run([sys.executable, "-c", code], cwd=self.checkout, env=self.shell, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual("False", done.stdout.split()[0], done.stdout + done.stderr)
+
+    def test_the_mark_is_spelled_the_same_where_the_package_reads_it_and_where_the_product_does(self):
+        self.assertIn('os.environ.get("%s")' % tagpup_config.TEST_HOME, source("__init__.py"))
 
     def test_the_runner_gives_each_file_its_own_home_and_nothing_of_the_shells(self):
         given = os.path.join(self.checkout, "given")

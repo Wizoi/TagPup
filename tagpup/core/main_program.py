@@ -11,6 +11,12 @@ import sys
 _STARTED = pathlib.PurePath(os.path.abspath(sys.argv[0]))
 
 
+def is_a_tool():
+    """Is this process's own main program a file in a tools/ folder: the programs that import the tests' helpers and are no
+    test (tools/run_tests.py, tools/metadata_check.py)."""
+    return bool(_STARTED.match("tools/*.py"))
+
+
 def is_a_test_run():
     """Is this process's own main program a test run: unittest, or a file in a tests/ folder? True in the test's process
     alone: never in a server or a CLI a test starts, nor in a tool that runs the tests (tools/run_tests.py)."""

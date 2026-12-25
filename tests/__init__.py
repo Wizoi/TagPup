@@ -30,8 +30,10 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 if not os.environ.get("TAGPUP_TEST_HOME"):   # tagpup.config.TEST_HOME
     from tagpup.core import main_program
-    if main_program.is_a_test_run():
-        from tests import own_home
+    if not main_program.is_a_tool():   # a test run, whoever started it: unittest, a file, an editor's script
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import own_home   # the module every test file imports, not tests.own_home: one reaper, one list
         own_home.for_this_process()
 if os.environ.get("TAGPUP_TEST_EXIFTOOL") in ("replay", "record"):
     from tests import exiftool_replay
