@@ -28,7 +28,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
-from tagpup.web import auth, security  # noqa: E402
+from tagpup.web import accounts_routes, auth, security  # noqa: E402
 
 SESSIONS, END = "/library/api/accounts/sessions", "/library/api/accounts/sessions/end"
 REMOVE = "/library/api/accounts/passkeys/remove"
@@ -245,6 +245,14 @@ class TheEventsSayWhatWasDone(TheAdminsDesk):
             narrowed = [event for event in everything if holds(event)]
             self.assertTrue(0 < len(narrowed) < len(everything), query)
             self.assertEqual(narrowed, self.asked(query), query)
+        said = self.get(self.desk, "/library/api/accounts/events?door=public")[1]
+        self.assertEqual((min(e["at"] for e in everything if e["door"]), sorted({e["kind"] for e in everything}), False),
+                         (said["doors_since"], said["kinds"], said["more"]), "of every event kept, whatever is asked")
+        with mock.patch.object(accounts_routes, "EVENTS_SHOWN", 2):
+            newest = self.get(self.desk, "/library/api/accounts/events")[1]
+            older = self.get(self.desk, "/library/api/accounts/events?before=%d" % everything[-3]["id"])[1]
+        self.assertEqual((everything[:2], True), (newest["events"], newest["more"]))
+        self.assertEqual((everything[-2:], False), (older["events"], older["more"]), "the oldest two: none is left")
         self.assertEqual(everything, self.asked("?person=&kind=&door=&days=&before="), "nothing chosen is everything")
         for query in ("?door=PUBLIC", "?door=publi_", "?door=%25", "?kind=signed", "?door=public'%20OR%20'1'='1"):
             self.assertEqual([], self.asked(query), "matched exactly: " + query)

@@ -27,7 +27,8 @@ from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: 
 
 from tagpup import config  # noqa: E402
 from tagpup.core import paths, validation  # noqa: E402
-from tagpup.services import accounts, collections  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.services import accounts, albums, collections  # noqa: E402
 from tagpup.services import faces as faces_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
@@ -513,6 +514,61 @@ class FamilyShareACollection(Collections):
         share_links.make(self.library, "tern", trip)
         self.assertIsNone(self.opened(self.warden, trip)["link"], "the owner's live link is not told to a member")
         self.assertIsNotNone(share_links.of_collection(self.library, "tern", trip, self.opened(self.tern, trip)["ids"]))
+
+    def everyones(self, client=None, base_url=LOCAL):
+        """What the admin's Sharing is told: ({collection name: it}, {album title: it}, the reply's text)."""
+        reply = (client or self.local).get("/api/collections/shared", base_url=base_url)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        said = reply.get_json()
+        return ({each["name"]: each for each in said["collections"]}, {each["title"]: each for each in said["albums"]},
+                reply.get_data(as_text=True))
+
+    def test_the_admin_is_told_what_everyone_shares_by_name_and_count_and_never_of_a_private_one(self):
+        trip, diary = self.made(self.tern, "Lake trip"), self.made(self.tern, "Tern's diary")
+        for kept in (trip, diary):
+            self.post(self.tern, "/add", {"id": kept, "folder": self.shore})
+        self.assertEqual({}, self.everyones()[0], "nothing shared yet, both private")
+        self.share(self.tern, trip, "wren", "view")
+        self.share(self.tern, trip, "warden", "add")
+        walk = self.made(self.warden, "Shore walk")
+        self.post(self.warden, "/add", {"id": walk, "photos": [self.ids["Shore/dune.jpg"], self.ids["Shore/pier.jpg"]]})
+        albums.publish(self.library, "warden", walk, {"title": "Shore days"}, admin=True)
+        draft = self.made(self.warden, "Draft of mine")
+        albums.edit(self.library, "warden", draft, {"title": "Not yet"}, admin=True)
+        shared, published, text = self.everyones()
+        self.assertEqual({"Lake trip"}, set(shared))
+        self.assertEqual(("tern", "library.db", 4, [("Ada Warden", "add"), ("Wren Holloway", "view")]),
+                         (shared["Lake trip"]["made_by"], shared["Lake trip"]["library"], shared["Lake trip"]["count"],
+                          sorted((m["name"], m["role"]) for m in shared["Lake trip"]["members"])),
+                         "every photo counted, the hidden ones too: the admin's")
+        self.assertEqual({"Shore days": ("warden", 2, "family")},
+                         {title: (a["made_by"], a["count"], a["visibility"]) for title, a in published.items()}, "no draft")
+        for never in ("diary", "Draft of mine", "Not yet", ".jpg", "cover", "photo", "token", self.home.root):
+            self.assertNotIn(never, text)
+        self.assertEqual(text, self.everyones(self.warden, REMOTE)[2], "the admin signed in at the private door")
+        for client in (self.wren, self.tern, self.capped_admin()):
+            self.assertEqual(403, client.get("/api/collections/shared", base_url=REMOTE).status_code)
+            self.assertEqual(403, client.get("/library/api/collections/shared", base_url=REMOTE).status_code)
+
+    def test_the_admin_is_not_told_of_one_whose_only_member_was_turned_off_and_a_library_gone_costs_no_other(self):
+        trip, orchard = self.made(self.tern, "Lake trip"), Library(os.path.join(self.home.data, "orchard.db"))
+        self.post(self.tern, "/add", {"id": trip, "photos": [self.ids["Shore/dune.jpg"]]})
+        self.share(self.tern, trip, "wren", "view")
+        old = collections.create(orchard, "tern", "Old orchard")["id"]
+        collections.set_member(orchard, "tern", old, self.account("warden"), "view")
+        store_collections.write(collections.file_of(orchard),
+                                lambda conn: store_collections.add_photos(conn, old, [7], collections._now(), "tern"))
+
+        def counts():
+            return {name: each["count"] for name, each in self.everyones()[0].items()}
+        self.assertEqual({"Lake trip": 1, "Old orchard": None}, counts(), "its library's file is gone: not counted, still said")
+        with open(orchard.path, "w", encoding="utf-8") as handle:
+            handle.write("not a library any more " * 50)
+        with self.assertLogs(collections.logger, "WARNING"):
+            self.assertEqual({"Lake trip": 1, "Old orchard": None}, counts(), "nor one that cannot be read")
+        accounts.disable(self.accounts, self.account("wren"))
+        with self.assertLogs(collections.logger, "WARNING"):
+            self.assertEqual({"Old orchard": None}, counts(), "nobody else can open it now")
 
     def test_a_file_of_version_2_is_upgraded_with_each_item_the_owners(self):
         path = collections.file_of(self.library)

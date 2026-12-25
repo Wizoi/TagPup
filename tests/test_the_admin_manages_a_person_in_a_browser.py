@@ -61,8 +61,9 @@ class TheAdminManagesAPerson(TwoAdmins):
         page.locator(".users-status", has_text=words).wait_for(timeout=SETTLED_MS)
 
     def seen(self, page, name):
-        wide = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
-        self.assertLessEqual(wide[0], wide[1], "nothing off the side of the screen: %s" % name)
+        # The viewport asked for, never window.innerWidth: a phone's grows with a page too wide for it.
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), page.viewport_size["width"],
+                             "nothing off the side of the screen: %s" % name)
         folder = os.environ.get("TAGPUP_SCREENSHOTS")
         if folder:
             page.screenshot(path=os.path.join(folder, name + ".png"), full_page=True)

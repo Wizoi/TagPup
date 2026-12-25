@@ -503,8 +503,8 @@ describe("Settings keeps each service's client, and points at the gear", () => {
     assert.ok(ctx.box("microsoft").open);
     assert.match(ctx.box("microsoft").textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
     assert.match(ctx.box("microsoft").textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
-    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Admin, People (Sign in with Google uses it too).");
-    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#admin/people");
+    assert.equal(ctx.box("google").textContent, "The Google client is set on this PC, in Admin, Sign-in and doors (Sign in with Google uses it too).");
+    assert.equal(ctx.box("google").querySelector("a").getAttribute("href"), "#admin/people/signin");
     const [id, secret] = ctx.box("microsoft").querySelectorAll("input");
     ctx.type(id, "ms-client");
     ctx.type(secret, "ms-secret");

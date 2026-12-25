@@ -75,12 +75,12 @@ def held_bytes(cursor, gathering_id):
 
 
 def links(cursor):
-    """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files)] of every
-    gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files
+    """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files, the account id
+    of who made the gathering)] of every gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files
     they sent (candidates of the drop source), counted per gathering (contributors_by_gathering, candidates_queue)."""
     return cursor.execute(
         "SELECT g.id, g.library, " + gather.EVENT_FOLDER + ", g.drop_passcode_hash IS NOT NULL, g.drop_closes_at, g.drop_opened_at,"
         " g.drop_closed_at,"
         " (SELECT COUNT(*) FROM contributors k WHERE k.gathering_id = g.id AND k.source = ?),"
-        " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?)"
+        " (SELECT COUNT(*) FROM candidates c WHERE c.gathering_id = g.id AND c.source = ?), g.created_by"
         " FROM gatherings g WHERE g.drop_token_hash IS NOT NULL ORDER BY g.id DESC", (SOURCE, SOURCE)).fetchall()

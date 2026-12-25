@@ -1,5 +1,5 @@
-/* People, a tab of Admin (users.js): asking to join, New person in steps, and the sign-in settings collapsed at the
-   bottom; and what a person's page (person.js) shares with it. The list and that page alone: admin-people.css. */
+/* People, a tab of Admin (users.js): asking to join, New person in steps; and what the page's other tabs
+   and a person's page share with it. Those alone, and the list: admin-people.css. */
 
 .users-page {
     display: flex;
@@ -136,17 +136,6 @@
 
 /* The people asking to join, first. */
 .users-asker { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color); }
-
-/* Sign-in settings: collapsed, out of the way at the bottom. */
-.users-settings {
-    padding-top: 8px;
-    border-top: 1px solid var(--border-color);
-}
-
-.users-settings > summary {
-    cursor: pointer;
-    color: var(--text-secondary);
-}
 
 @media (max-width: 600px) {
     .users-grant > span { min-width: 0; flex-basis: 100%; }

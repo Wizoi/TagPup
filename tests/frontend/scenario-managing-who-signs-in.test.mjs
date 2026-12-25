@@ -1,12 +1,14 @@
 /**
- * Owner scenarios (I26, D18): managing who may sign in, on Admin's People & access (web/workbench/users.js, person.js).
+ * Owner scenarios (I26, D18, D19): managing who may sign in, on Admin's People & access (web/workbench/users.js, person.js,
+ * signin.js).
  * With nobody yet People offers only Make the admin account. Then someone asking to join is headed by their email, with
  * Let in (no library chosen until the admin picks one, kept through a read again; rapid clicks posting once), Turn away
  * and Remove. People is a row each, narrowed by filters; a row opens the person's own page: roles, the Admin switch
  * asked first, email, May share publicly, an invite and its link (gone once the page is left), passkeys, the devices
  * signed in, Turn off and on, their events. The page is drawn from each write's answer, a write holding its own button
  * only; what another admin did first is said and drawn. New person is a step flow: rapid presses make one person, a
- * refusal stays on its step with the server's sentence. Fictional names only.
+ * refusal stays on its step with the server's sentence. Sign-in and doors shows the ways in, never Google's secret, the
+ * doors, and the sign-in events, narrowed and older ones asked for, each part failing in its own place. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -519,22 +521,95 @@ describe("New person", () => {
   });
 });
 
-describe("People: sign-in settings", () => {
-  test("stay collapsed at the bottom, through a read, and never show the secret", async (t) => {
-    const ctx = await usersPage(t);
-    const settings = () => ctx.document.querySelector(".users-settings");
-    assert.equal(settings().tagName, "DETAILS");
-    assert.equal(settings().open, false);
-    assert.equal(ctx.document.querySelector(".users-body").lastElementChild, settings(), "the last section");
-    const secret = settings().querySelector('input[name="client_secret"]');
-    assert.equal(secret.type, "password");
-    assert.equal(secret.value, "");
-    assert.equal(settings().querySelector('input[name="client_id"]').value, "family.apps.example");
-    assert.doesNotMatch(ctx.document.body.innerHTML, /do-not-show-this/);
-    answerDialogs(ctx, true);
-    click(ctx.window, settings().querySelectorAll("button")[1]);
+describe("Sign-in and doors", () => {
+  const DOORS = [
+    { door: "this-pc", name: "This PC", address: "127.0.0.1:8090", names: [], who: "Everything", listening: true, sessions: null },
+    { door: "public", name: "Public door", address: "photos.example.org", names: ["www.example.org"], who: "Family", listening: false, sessions: { error: "busy" } }];
+  const EVENTS = [
+    { id: 9, at: "2026-12-11T08:00:00Z", person_id: null, kind: "failed", address: "203.0.113.5", detail: "no such login", door: "public" },
+    { id: 8, at: "2026-12-10T08:00:00Z", person_id: 2, kind: "invited", address: null, detail: "by person 1", door: null },
+    { id: 7, at: "2026-12-01T08:00:00Z", person_id: 2, kind: "signed in", address: null, detail: "door remote", door: null }];
+
+  async function signin(t, set = () => {}) {
+    const server = new FakeServer();
+    set(server);
+    server.on("/api/databases", { databases: ["hollow-farm"] })
+      .on("/api/server", { version: "20261211-101500-abc1234" })
+      .on("/api/activity/home", { success: true, doors: DOORS })
+      .on("/api/connected/clients", { success: true, clients: {}, redirect_uris: {} })
+      .on("/api/accounts/sign-in-providers", PROVIDERS)
+      .on("/api/accounts/events", (url) => {
+        const asked = new URL(url, AT).searchParams;
+        const said = { success: true, doors_since: "2026-12-11T08:00:00Z", kinds: ["failed", "invited", "signed in"] };
+        if (asked.get("before")) return { ...said, more: false, events: EVENTS.slice(2) };
+        return { ...said, more: !asked.get("door"), events: asked.get("door") ? EVENTS.slice(0, 1) : EVENTS.slice(0, 2) };
+      })
+      .on("/api/accounts", { success: true, people: [ADA, { ...WREN, passkeys: 2 }], libraries: LIBRARIES, you: null, first_admin: false });
+    const ctx = await loadApp("workbench", { t, url: `${AT}/signin`, server });
     await flush(ctx.window, 8);
-    assert.equal(settings().open, false, "still collapsed after the read");
-    assert.match(settings().querySelector(".users-events").textContent, /wren: signed in/);
+    ctx.server = server;
+    ctx.part = (id) => ctx.document.querySelector(`[data-part="${id}"]`);
+    ctx.lines = () => [...ctx.document.querySelectorAll("tr[data-event]")].map((row) => row.dataset.event);
+    ctx.press = (text) => click(ctx.window, [...ctx.document.querySelectorAll(".users-page button")].find((b) => b.textContent === text));
+    return ctx;
+  }
+
+  test("the ways in never show the secret; a door chosen says since when events hold one, a secret half typed kept; older on asking", async (t) => {
+    const ctx = await signin(t);
+    assert.match(ctx.part("ways").textContent, /2 passkeys, 1 person/);
+    const secret = ctx.part("ways").querySelector('input[name="client_secret"]');
+    assert.deepEqual([secret.type, secret.value], ["password", ""]);
+    assert.equal(ctx.part("ways").querySelector('input[name="client_id"]').value, "family.apps.example");
+    assert.doesNotMatch(ctx.document.body.innerHTML, /do-not-show-this/);
+    assert.ok(ctx.document.querySelector(".settings-connected .connected-client"), "the apps' clients, as Settings shows them");
+    assert.match(ctx.part("doors").textContent, /This PC127\.0\.0\.1:8090Everything.*Listening-.*www\.example\.org.*Not listeningnot read: busy/);
+    assert.match(ctx.part("events").textContent, /Someone unknownfailedno such login, at the public door, from 203\.0\.113\.5/);
+    assert.match(ctx.part("events").textContent, /Wren Hollowayinvitedby warden/);
+    ctx.press("Show older");
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.lines(), ["9", "8", "7"], "beneath those shown");
+    assert.match(ctx.part("events").textContent, /signed indoor private door|signed inprivate door/, "one from before names the door in its text");
+    secret.value = "half ty";
+    const door = ctx.document.querySelector(".activity-filter-door");
+    door.value = "public";
+    door.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.lines(), ["9"]);
+    assert.match(ctx.part("events").textContent, /Only sign-ins, failures and locks hold a door, since 2026-12-11 08:00 UTC.*invitations/);
+    assert.ok(secret.isConnected && secret.value === "half ty", "the form was not drawn again");
+    assert.ok(ctx.server.urls().at(-1).endsWith("/api/accounts/events?door=public"));
+  });
+
+  test("Google's client: a refusal keeps what was typed; Remove is asked first and the ways are read again", async (t) => {
+    let set = PROVIDERS;
+    const ctx = await signin(t, (server) => server
+      .on("/api/accounts/sign-in-providers/remove", () => { set = { ...PROVIDERS, providers: {} }; return { success: true, changed: 1 }; })
+      .on((url, body) => url.endsWith("/sign-in-providers") && Boolean(body), answer(400, { success: false, error: "Paste the ID as given." }))
+      .on("/api/accounts/sign-in-providers", () => set));
+    const id = ctx.part("ways").querySelector('input[name="client_id"]');
+    id.value = "not one";
+    ctx.press("Save");
+    await flush(ctx.window, 8);
+    assert.equal(ctx.document.querySelector(".users-status").textContent, "Paste the ID as given.");
+    assert.ok(id.isConnected && id.value === "not one");
+    const answers = answerDialogs(ctx, true);
+    ctx.press("Remove");
+    await flush(ctx.window, 8);
+    assert.equal(answers.asked.length, 1);
+    assert.match(ctx.part("ways").textContent, /Continue with Google Not set/);
+  });
+
+  test("the doors not read, then the accounts: each says so in its own place and Try again reads it", async (t) => {
+    let held = true;
+    const ctx = await signin(t, (server) => server.on("/api/activity/home", () => (held ? { success: true, doors: { error: "locked" } }
+      : { success: true, doors: DOORS })).on(/\/api\/accounts$/, () => (held ? answer(503, { success: false, error: "The accounts are busy." })
+      : { success: true, people: [ADA], libraries: LIBRARIES, you: null, first_admin: false })));
+    assert.match(ctx.part("doors").querySelector("[role=alert]").textContent, /The doors could not be read: locked/);
+    for (const part of ["ways", "events"]) assert.match(ctx.part(part).textContent, /could not be read: The accounts are busy\./, part);
+    held = false;
+    for (const part of ["doors", "ways", "events"]) click(ctx.window, ctx.part(part).querySelector("[role=alert] button"));
+    await flush(ctx.window, 8);
+    assert.equal(ctx.document.querySelector(".users-page [role=alert]"), null);
+    assert.equal(ctx.document.querySelectorAll("tr[data-door]").length, 2);
   });
 });

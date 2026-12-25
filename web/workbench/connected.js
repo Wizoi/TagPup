@@ -1,11 +1,11 @@
 /**
- * Connected accounts, a section of Settings (web/workbench/settings.js; docs/plans/connections-per-admin.md, C2; owner
+ * Connected accounts, a section of Settings (web/workbench/settings.js) and of Admin's Sign-in and doors (signin.js; docs/plans/connections-per-admin.md, C2; owner
  * 2026-12-20, Q4: the services' clients stay in Settings). Each admin's own accounts are added, signed in again and
  * removed from the gear on a gathering's Select step (web/tagpup/gathering-accounts.js, Your accounts); here, one line
  * saying so, this PC's client of each service, and what a sign-in's callback with no page of its own said.
  *
  * For an admin (this PC's, or signed in at the private door) each service's client is read (GET /api/connected/clients): Google's is Sign in
- * with Google's, set in Admin, People's Sign-in settings (one form a client), said here with a link there; Microsoft's is set here
+ * with Google's, set in Admin's Sign-in and doors (one form a client), said here with a link there; Microsoft's is set here
  * (POST /api/connected/clients), one not set said so, open, with the addresses to register. A read that fails says so
  * where the clients are.
  *
@@ -68,11 +68,12 @@ function keptField(drafts, id, key, set, attrs) {
     return input;
 }
 
-/** A client set in another view (Google's, Sign in with Google's): whether it is set, and a link there. */
+/** A client set in another view (Google's, Sign in with Google's): whether it is set, and a link there; or, there, above. */
 function clientElsewhere(service, set) {
+    const here = window.location.hash.startsWith(service.setIn.hash);
     return buildElement('p', { className: 'connected-client settings-info', data: { client: service.id } }, [
-        set ? `The ${service.at} client is set on this PC, in ` : `No ${service.at} client is set on this PC: set it in `,
-        buildElement('a', { className: 'settings-elsewhere-link', text: service.setIn.where, attrs: { href: service.setIn.hash } }),
+        set ? `The ${service.at} client is set on this PC, ` : `No ${service.at} client is set on this PC: set it `,
+        here ? 'above' : 'in ', here ? null : buildElement('a', { className: 'settings-elsewhere-link', text: service.setIn.where, attrs: { href: service.setIn.hash } }),
         ' (Sign in with Google uses it too).',
     ]);
 }

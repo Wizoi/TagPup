@@ -626,3 +626,13 @@ def events(conn, person_id=None, newest=None, kind=None, door=None, since=None, 
     order, most = (" ORDER BY id", []) if newest is None else (" ORDER BY id DESC LIMIT ?", [newest])
     return conn.execute("SELECT at, person_id, kind, address, detail, door, id FROM events" + where + order,
                         [value for _, value in asked] + most).fetchall()
+
+
+def first_door(conn):
+    """When the oldest event that holds a door was, or None."""
+    return conn.execute("SELECT MIN(at) FROM events WHERE door IS NOT NULL").fetchone()[0]
+
+
+def event_kinds(conn):
+    """The kinds of the events kept, each once, by name."""
+    return [kind for kind, in conn.execute("SELECT DISTINCT kind FROM events ORDER BY kind")]

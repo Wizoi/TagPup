@@ -121,6 +121,14 @@ def file_key(file_name):
     return file_name.casefold()
 
 
+def in_home(data_folder, key):
+    """The Library whose file key (file_key) is `key` among the files of the home's data folder, or None: gone."""
+    for name in os.listdir(data_folder):   # unbounded: the home's own folder, not a photo
+        if file_key(name) == key:
+            return Library(os.path.join(data_folder, name))
+    return None
+
+
 def is_test_library(db_path):
     """Is the library at `db_path` (or of that file name) a test library?"""
     return os.path.basename(db_path).startswith(TEST_PREFIX)

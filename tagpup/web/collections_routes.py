@@ -22,12 +22,16 @@ no `link`: public links are the owner's.
 A person's Favorites (docs/plans/favorites.md): GET /api/collections/favorites?ids= (which of those photos are hearted,
 up to /api/library/cards' cap) and POST /api/collections/favorite {ids, on} (hearted or not, their Favorites made by the
 first heart), each the asker's own as every collection is.
+
+GET /api/collections/shared is no asker's: what everyone shares, for Admin's Sharing, the admin's alone and the home's,
+whatever library the URL names: names and counts, never a photo.
 """
 from flask import Blueprint, jsonify, request
 
+from tagpup import config
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import collections, library_view, share_links
+from tagpup.services import albums, collections, library_view, share_links
 from tagpup.web import auth, responses, state
 
 routes = Blueprint("collections", __name__)
@@ -97,6 +101,13 @@ def collection_favorite():
 def collection_members():
     """Who the asker's own collection is shared with, and who it may be shared with."""
     return _answered(lambda: collections.members(state.require(), actor.login(), _id(request.args.get("id"))))
+
+
+@routes.get("/api/collections/shared")
+def collections_shared():
+    """Every collection shared with someone, and every published album, of the whole home."""
+    return _answered(lambda: dict(collections.shared_by_everyone(config.data_dir()),
+                                  albums=albums.published_by_everyone(config.data_dir())))
 
 
 @routes.post("/api/collections/members")

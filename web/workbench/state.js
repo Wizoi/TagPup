@@ -34,6 +34,11 @@ export const state = {
         filters: { find: '', library: '', role: '', state: '' },
         /** The person's page shown (person.js): { id, parts, named, said, old, link, reads }, or null. */
         person: null,
+        /** The filters of Sign-in and doors' events (signin.js), as the server is asked, each '' for any. */
+        events: { person: '', kind: '', door: '', days: '' },
+        /** Sharing (sharing.js): its filters; and while it is shown its parts { status, body }, each source's last answer or
+         * why it has none, the read last asked of it, and whether the ended links are shown. */
+        sharing: { filters: { kind: '', by: '', ends: '' }, parts: null, said: {}, failed: {}, reads: {}, ended: false },
     },
     adminActivity: {},
     adminSettings: {},
@@ -103,14 +108,12 @@ export const state = {
         reads: 0,
         /** The view's parts: { status, notice, flow, filters, rows, body }. */
         parts: null,
-        /** The last read: { data, events, providers }; the sections are drawn from it. */
+        /** The last read: { data, providers }; the sections are drawn from it. */
         all: null,
         /** The roles chosen for those asking to join, not yet sent: { person id: { library file: role } }. */
         choices: {},
         /** New person, while it is open: { step, name, login, google, email, invite, grants, sending, problem }. */
         flow: null,
-        /** The collapsed sections opened, by key. */
-        open: {},
     },
     /** Connected accounts (connected.js), a section of Settings while its view is shown: this PC's clients of the services. */
     connected: {
@@ -124,14 +127,5 @@ export const state = {
         clients: null,
         /** A client typed and not yet saved, by service: `{ client_id, client_secret }`, kept over a redraw. */
         drafts: {},
-    },
-    /** Public links (links.js), while its view is shown. */
-    links: {
-        /** The read last asked: a reply to an earlier one is dropped. */
-        reads: 0,
-        /** A revoke being sent: one at a time. */
-        busy: false,
-        /** The view's parts: { status, body }. */
-        parts: null,
     },
 };

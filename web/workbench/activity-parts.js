@@ -27,7 +27,7 @@ export function showWith(filters) {
 /** A select of `options` ([value, words]) holding `value`, offered too when they do not hold it; `chosen(value)` at a change. */
 export function filterSelect(name, label, value, options, chosen) {
     const offered = options.some(([each]) => each === value) ? options : [...options, [value, value]];
-    const select = buildElement('select', { className: `activity-filter-${name}`, attrs: { 'aria-label': label } },
+    const select = buildElement('select', { className: `activity-filter-${name}`, attrs: { 'aria-label': label }, data: { press: `filter|${name}` } },
         offered.map(([each, words]) => buildElement('option', { text: words, attrs: { value: each } })));
     select.value = value;
     select.addEventListener('change', () => chosen(select.value));

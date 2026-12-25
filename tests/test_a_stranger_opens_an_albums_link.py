@@ -7,7 +7,7 @@ album asks one (its door's cover a few pixels), a new passcode keeps the address
 pictures named by number, one at a time from one address and a few at once for the home, 404 when the album's Download
 is off; each picture asked again before it is put in, what is skipped named in the ZIP's note. A link shows only what
 the album's owner added, never a member's addition: the editor says how many of the album's it shows, and the owner
-adding a member's item again puts it on the link. Revoked from Public links, the album is family's again. A request
+adding a member's item again puts it on the link. Revoked from Admin's Sharing, the album is family's again. A request
 in flight when the album goes back to family answers ended; a picture asked with the page's old version answers 409.
 Each in a home of its own through Flask's test client; fictional names only.
 """
@@ -265,7 +265,7 @@ class AStrangerOpensAnAlbumsLink(Collections):
         listed = {s["id"]: s for s in self.warden.get("/library/api/shares", base_url=REMOTE).get_json()["shares"]}
         self.assertEqual((True, 3, None), (listed[self.link()["id"]]["album"], listed[self.link()["id"]]["count"],
                                            listed[self.link()["id"]]["expires_at"]),
-                         "Public links marks it, counts what it shows now, and it never expires")
+                         "Admin's Sharing marks it, counts what it shows now, and it never expires")
         self.hide("dune.jpg")
         listed = {s["id"]: s for s in self.warden.get("/library/api/shares", base_url=REMOTE).get_json()["shares"]}
         self.assertEqual(2, listed[self.link()["id"]]["count"], "a photo hidden since: the count is the link's now")

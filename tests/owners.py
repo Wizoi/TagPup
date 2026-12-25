@@ -73,6 +73,9 @@ SCENARIOS = {
     "D18": ("data", "The admin lets someone asking to join in, invites a person whose link is shown once, and opens a "
             "person's page: signs a lost device out, removes a passkey, turns them off and on; what another admin did "
             "first is said and drawn; signing out the browser they ask from takes them to sign-in; on a phone too."),
+    "D19": ("data", "The admin finds who shares what: every public and drop link, shared collection and album, never a "
+            "private one; a link stopped leaves its collection, one its maker stopped first is said; a refused sign-in "
+            "is read at the door it came by, which says since when events hold one; on a phone too."),
     "D20": ("data", "The admin changes a library's settings: each says default, or set and its default; a value typed "
             "and one put back to default are named in the save bar, asked of at a tab, and saved alone; its folders are "
             "shown, changed by their dialogs with what was typed kept, never sent by Save; another library chosen gets "
@@ -607,7 +610,7 @@ SCENARIOS = {
             "among them; photos dropped into a shared folder wait for Update link, which keeps the address, and the "
             "stranger then sees them; two Update presses at once are one after the other; a link revoked from the list "
             "or whose collection was deleted while its sheet is open is told ended; a viewer is told to ask the admin; "
-            "the Public links list revokes a link and greys the ended."),
+            "Admin's Sharing revokes a link and shows the ended on asking."),
     "I38": ("apps", "The owner sets the Google and Microsoft clients on this PC and connects their own two Google "
             "accounts and a relative's OneDrive, picked at the service; signing one in again as another account is "
             "refused and keeps it; a token revoked at the service makes it 'needs sign in'; removing one revokes it at "
@@ -839,6 +842,7 @@ _SCENARIO_FILES = {
     "D16": "test_an_event_gathering_is_kept_in_its_own_file",
     "D17": "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey",
     "D18": "test_the_admin_manages_a_person_in_a_browser scenario-managing-who-signs-in",
+    "D19": "test_the_admin_sees_who_shares_what_in_a_browser",
     "D20": "test_changing_a_librarys_settings_in_a_browser scenario-changing-a-librarys-settings",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
@@ -1346,6 +1350,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
+        "test_the_admin_sees_who_shares_what_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "

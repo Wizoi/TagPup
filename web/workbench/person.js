@@ -19,7 +19,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { doorName } from './common/doors.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
-import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, linksOf, oldNotice, redrawn, sendFor, table, turnOnButton } from './users.js';
+import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, linksOf, oldNotice, readPart, redrawn, sendFor, table, turnOnButton } from './users.js';
 
 const LAST_ADMIN_WHY = 'The last admin who can sign in stays one: make another admin first.';
 
@@ -250,14 +250,6 @@ function drawPerson() {
             buildElement('a', { text: 'Open in Sharing', attrs: { href: adminAddress('people', 'sharing') } })),
         section('Sign-ins and account events', 'events', events),
         person.disabled ? null : section('Turn off', 'turn-off', ...turnOff(person)));
-}
-
-/** One of the page's parts read by `asks()` and drawn as `drawn(answer)`; a reply to a read before its last is dropped. */
-function readPart(at, part, what, asks, drawn) {
-    const asking = at.partReads[part] = (at.partReads[part] || 0) + 1;
-    const put = (...children) => { if (asking === at.partReads[part]) replaceContent(at.parts[part], ...children); };
-    return asks().then(answer => put(...drawn(answer)),
-        err => put(oldNotice(what, err.message, () => readPart(at, part, what, asks, drawn))));
 }
 
 function shareLine({ collection, title, count, expires_at: ends, paused }) {

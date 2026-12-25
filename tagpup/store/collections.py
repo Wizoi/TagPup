@@ -186,6 +186,14 @@ def members(conn, collection_id):
                         (collection_id,)).fetchall()
 
 
+def every_member(conn):
+    """[(collection id, name, owner, library, login, role)] of every member of every collection of the home, a collection's
+    together, by its name: what the admin's Sharing lists (services.collections.shared_by_everyone)."""
+    return conn.execute("SELECT c.id, c.name, c.owner, c.library, m.login, m.role FROM collection_members m "
+                        "JOIN collections c ON c.id = m.collection_id "
+                        "ORDER BY c.name COLLATE NOCASE, c.id, m.login").fetchall()
+
+
 def member_counts(conn, collection_ids):
     """{collection id: how many members} of those of `collection_ids` that have any."""
     found, ids = {}, list(collection_ids)
@@ -355,6 +363,14 @@ def albums_of(conn, library):
     """[{column: value}] of every album in `library`, drafts too, by collection id."""
     return [dict(zip(ALBUM_COLUMNS, row)) for row in conn.execute(
         _ALBUM_SELECT + " WHERE c.library = ? ORDER BY a.collection_id", (library,))]
+
+
+def every_album(conn):
+    """[{collection_id, owner, library, title, visibility, published_at}] of every library's albums, by title."""
+    columns = ("collection_id", "owner", "library", "title", "visibility", "published_at")
+    return [dict(zip(columns, row)) for row in conn.execute(
+        "SELECT c.id, c.owner, c.library, a.title, a.visibility, a.published_at FROM albums a "
+        "JOIN collections c ON c.id = a.collection_id ORDER BY a.title COLLATE NOCASE, c.id")]
 
 
 def save_album(conn, collection_id, settings, now):

@@ -71,7 +71,6 @@ from typing import NamedTuple
 
 from tagpup.core import paths
 from tagpup.core import library as core_library
-from tagpup.core.library import Library
 from tagpup.core.result import Conflict, NotFound, Refused
 from tagpup.files import thumbs
 from tagpup.services import accounts, albums, collections, link_tokens, photos
@@ -463,10 +462,10 @@ def about(data_folder, link):
 def library_of(data_folder, key):
     """The Library a link's collection is in, by its file key (Link.library): the data folder's file of that name.
     NotFound when it is gone."""
-    for name in os.listdir(data_folder):   # unbounded: the home's own folder, not a photo
-        if core_library.file_key(name) == key:
-            return Library(os.path.join(data_folder, name))
-    raise NotFound(NO_PICTURE)
+    library = core_library.in_home(data_folder, key)
+    if library is None:
+        raise NotFound(NO_PICTURE)
+    return library
 
 
 def _album(data_folder, link):

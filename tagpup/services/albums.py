@@ -614,6 +614,20 @@ def listed(library, asker, withheld=None, admin=False):
             "drafts": [card(album) for album in drafts]}
 
 
+def published_by_everyone(data_folder):
+    """[{id, title, library: its file key, made_by: a login, visibility, count}] of every published album of the home, any
+    library's: the admin's (Admin, Sharing), beside collections.shared_by_everyone and as it: names and counts alone, no
+    draft among them (`_seen_by_family`)."""
+    def read(cursor):
+        seen = [album for album in store.every_album(cursor) if _seen_by_family(album)]
+        return seen, store.items(cursor, [album["collection_id"] for album in seen])
+    seen, items = store.read(store.file_in(data_folder), read, nothing=([], {}))
+    counts = collections.counted(data_folder, {album["collection_id"]: album["library"] for album in seen}, items)
+    return [{"id": album["collection_id"], "title": album["title"], "library": album["library"],
+             "made_by": album["owner"], "visibility": album["visibility"], "count": counts[album["collection_id"]]}
+            for album in seen]
+
+
 def _unsaved(cursor, asker, key, collection_id):
     """The album the asker's own collection would be made as, not yet saved (store.album_defaults, titled as the
     collection): what Publish as album opens the editor on, writing nothing until Save draft or Publish. NotFound, the

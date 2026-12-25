@@ -1,5 +1,5 @@
-/* People & access, a page of Admin (admin-people.js): the list of people (users.js) and a person's own page (person.js),
-   beside what users.css gives both; Sharing's stylesheet is its own. */
+/* People & access, a page of Admin (admin-people.js): the list of people (users.js), a person's own page (person.js),
+   Sign-in and doors (signin.js) and Sharing (sharing.js), beside what users.css gives them. */
 
 .people-filters {
     display: flex;
@@ -45,6 +45,15 @@
 .person-roles { display: flex; }
 .person-roles .btn { border-radius: 0; }
 .person-events { max-height: 320px; overflow-y: auto; overflow-wrap: anywhere; }
+
+/* A redirect address is one long word: broken, never off the side of a phone. */
+.person-page { overflow-wrap: break-word; }
+.person-page .settings-connected { padding: 12px 14px; }
+.signin-way { padding: 4px 0; }
+.signin-events td:first-child { white-space: nowrap; }
+
+.sharing-list [data-ended] td { color: var(--text-muted); }
+.sharing-ended { align-items: center; }
 
 /* Narrow: a row is a card, each cell under its column's word. */
 @media (max-width: 600px) {
