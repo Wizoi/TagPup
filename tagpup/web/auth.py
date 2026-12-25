@@ -829,8 +829,8 @@ def remove_passkey():
     accounts.remove_passkey says."""
     body = _body()
     asked = body.get("id")
-    if not isinstance(asked, int) or isinstance(asked, bool):
-        return responses.error(400, "Name a passkey by its id.")
+    if not responses.is_row_id(asked):
+        return responses.error(400, responses.NAME_A_PASSKEY)
     who = person()
     result = accounts.remove_passkey(accounts_file(), who.id, asked, by=who.id,
                                      address=client_address(request.environ), capped=who.capped)

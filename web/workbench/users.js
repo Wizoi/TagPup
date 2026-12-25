@@ -325,7 +325,8 @@ function eventLine(event, names) {
     return buildElement('li', {}, [
         buildElement('span', { className: 'users-muted', text: event.at.replace('T', ' ').replace('Z', '') }),
         names ? ` ${names.get(event.person_id) || 'someone unknown'}: ${event.kind}` : ` ${event.kind}`,
-        event.detail ? ` (${event.detail})` : '', event.address ? `, from ${event.address}` : '']);
+        event.detail ? ` (${event.detail})` : '',
+        event.door && !(event.detail || '').includes(`door ${event.door}`) ? `, at the ${event.door} door` : '', event.address ? `, from ${event.address}` : '']);
 }
 
 /** A person's details: libraries and roles, email, the share switch, the invite and its link, their recent events. */

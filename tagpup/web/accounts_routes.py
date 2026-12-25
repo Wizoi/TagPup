@@ -42,7 +42,6 @@ NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only 
                   "reach TagPup by in front of it.")
 NAME_A_PERSON = "Say which person: {\"person_id\": number}."
 NAME_A_SESSION = "Say which session: its \"id\" and \"created_at\", as the list gave them."
-NAME_A_PASSKEY = "Say which passkey: its \"id\", as the list gave it."
 
 
 def _body():
@@ -50,16 +49,11 @@ def _body():
     return body if isinstance(body, dict) else {}
 
 
-def _number(value):
-    """Whether `value`, as a body sent it, can be a row's id."""
-    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 63
-
-
 def _asked_number(name, text):
     """The number `text`, the query's `name`, or None when it has none; anything else ends the request with a 400."""
     if not text:
         return None
-    if text.isascii() and text.isdigit() and len(text) <= 19 and _number(int(text)):
+    if text.isascii() and text.isdigit() and len(text) <= 19 and responses.is_row_id(int(text)):
         return int(text)
     abort(make_response(responses.error(400, "\"%s\" is a number." % name)))
 
@@ -187,7 +181,7 @@ def add():
 def _about_a_person(person_id, work, reply=None):
     """A write about the person `person_id` (as the body sent it): `work(path, person_id, by, address)` -> Result,
     answered with what it changed, or its refusal."""
-    if not _number(person_id):
+    if not responses.is_row_id(person_id):
         return responses.error(400, NAME_A_PERSON)
     try:
         result = work(auth.accounts_file(), person_id, _by(), _address())
@@ -361,7 +355,7 @@ def end_session():
     already; with it, the person and their sessions as they are now."""
     body = _body()
     person_id, session_id, created_at = body.get("person_id"), body.get("id"), body.get("created_at")
-    if not _number(session_id) or not isinstance(created_at, str):
+    if not responses.is_row_id(session_id) or not isinstance(created_at, str):
         return responses.error(400, NAME_A_SESSION)
     return _about_a_person(
         person_id, lambda path, person_id, by, address: accounts.end_session(
@@ -375,8 +369,8 @@ def remove_passkey():
     is gone already; with it, the person and their passkeys as they are now."""
     body = _body()
     person_id, passkey_id = body.get("person_id"), body.get("id")
-    if not _number(passkey_id):
-        return responses.error(400, NAME_A_PASSKEY)
+    if not responses.is_row_id(passkey_id):
+        return responses.error(400, responses.NAME_A_PASSKEY)
     return _about_a_person(
         person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address),
         lambda result: {"person": _person_now(person_id),

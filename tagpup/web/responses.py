@@ -19,7 +19,14 @@ from tagpup.services import photos as photo_actions
 #: tagpup.web.security's, which says who that is (own_browser).
 BY_ID_ONLY = "From outside this PC's own browser a photo is asked for by its id, not its path"
 
+NAME_A_PASSKEY = "Say which passkey: its \"id\", as the list gave it."
+
 logger = logging.getLogger(__name__)
+
+
+def is_row_id(value):
+    """Whether `value`, as a body sent it, can be a row's id: an int, not a bool, one SQLite holds."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 63
 
 
 def error(status, message, **extra):

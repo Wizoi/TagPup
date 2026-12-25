@@ -183,6 +183,14 @@ class APasskeyIsRemoved(TheAdminsDesk):
         own = self.post(browser, "/api/passkeys/remove", {"id": laptop["id"]})
         self.refused(accounts.LAST_WAY_IN, own)
 
+    def test_a_bad_passkey_id_is_refused_in_one_sentence_by_both_routes(self):
+        tamsin, browser = self.with_passkeys("Laptop")
+        for bad in (True, "1", -1, 2 ** 63):
+            own = self.post(browser, "/api/passkeys/remove", {"id": bad})
+            admins = self.post(self.desk, REMOVE, {"person_id": tamsin, "id": bad})
+            self.assertEqual((400, 400), (own[0], admins[0]), bad)
+            self.assertEqual(own[1]["error"], admins[1]["error"], bad)
+
     def test_another_admins_last_way_in_is_refused_too(self):
         tamsin, _browser = self.with_passkeys("Laptop")
         self.assertEqual(1, accounts.set_admin(self.accounts, tamsin, True).changed)
