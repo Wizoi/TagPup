@@ -1,6 +1,6 @@
 # Admin redesign: the admin sees on one page whether anything is wrong, and reaches every admin job from it in one of four pages with tabs
 
-Status: planned 2026-12-24 (owner's go), AR1-AR13 and AR6b to build, Status first; reviewed as written by the
+Status: planned 2026-12-24 (owner's go), AR1-AR14 and AR6b to build, Status first; reviewed as written by the
 Integration, Data and Views owners and the security reviewer (their changes are in the text).
 
 The look: [admin-mockups/admin.html](admin-mockups/admin.html), the approved second mockup (fictional names and
@@ -20,6 +20,9 @@ Decision for AR7, AR8, AR9: DECISIONS 2026-12-24 (End one session, Remove one pa
 sign-in events at the foot of Sign-in and doors).
 Decision for AR10, AR11: DECISIONS 2026-12-24 (Activity keeps the library's changes, and what people looked at).
 Decision for AR12, AR13: DECISIONS 2026-12-24 (Settings by scope; values decided outside the pages shown locked).
+Decision for AR14: DECISIONS 2026-12-24 (My account lists your own signed-in devices: "sure").
+The door on a sign-in event (AR7, AR9), the last hand-over's time (AR2, AR3) and the logs' error counts (AR4): DECISIONS
+2026-12-24 ("the yes's and maybes lets do it").
 
 ## Where each page lives
 
@@ -49,6 +52,11 @@ Decision for AR12, AR13: DECISIONS 2026-12-24 (Settings by scope; values decided
 | An admin address: page, tab, query; and where the old ones went | `web/common/rail.js` (`adminAddress`, `adminPlace`), the old-hash table in `web/workbench/views.js` | Integration | new (AR6) |
 | Who may open a view | the rail entry's `needs`, as today; the server's `auth.NEEDS` decides | Integration | existing |
 | End one session; list a person's sessions | `services/accounts.sessions_of`, `end_session` over `store/accounts` | Data | new (AR7) |
+| A person's own sessions, and ending one of them | `services/accounts.your_sessions`, `end_your_session`: the person is the asking session's; the read and the DELETE are AR7's | Data | new callers (AR14) |
+| A browser's own text said as a device ("Chrome on Windows") | `web/common/devices.js` | Integration | new (AR8); My account reads it too (AR14) |
+| The door an account event came through | `events.door` in the accounts file, written by `services/accounts._event` alone | Data | new column (AR7) |
+| How long the last hand-over took | `last_hand_over.json` beside `current.txt` in the installed folder, written by `launcher.hand_over`, read by `home_status` | Integration | new (AR2) |
+| How many errors a log holds | `tagpup/logs.py` `error_counts()`, counted from the files when the Logs tab asks | Integration | new (AR4) |
 | A request to a library other than the page's | `api.inLibrary(name)` in `web/common/api.js` (same header, wait and refusals) | Integration | new (AR11) |
 | Remove one passkey, whoever asks | `services/accounts.remove_passkey` | Data | existing, asked by an admin too (AR7) |
 | "This would leave no way in" | `services/accounts.signs_in_without` (LAST_WAY_IN) | Data | existing |
@@ -88,6 +96,18 @@ the specs and `tests/owners.py`, where a merge keeps both). An install after any
   its row (the table's own rowid: its key is the token's hash), the moment it was made and its person, all three
   matched in the one DELETE, whose count is `changed`: a row number reused later matches nothing. No migration. The
   token or its hash never leaves the server.
+- **A person signs out one of their own devices, on My account** (AR14). Whose sessions is read from the session the
+  request's cookie is, never from the request: a person named in the address or the body is not read, and another's row
+  matches nothing in the DELETE, which holds the person (`changed: 0`). For everyone who has an account, whatever their
+  role, at both doors that ask for sign-in; this PC's own door has no account page. At the public door it is the same
+  page and the same list, every device at either door, for an admin capped there too: Sign out everywhere else already
+  ends all of them there, and ending one only takes access away. So it asks no password and no confirmation. The list
+  never holds a network address, at either door (a stolen public session would read where the others are): the admin's
+  page of a person has it. **The device in use** is first, says "This device" and has no button of its own: Sign out
+  below the list is its way, as today, and clears the cookie. Should a request end it all the same, from a second tab
+  with an old list, it is ended as any other, and the next request goes to sign-in. A device already gone says "Already
+  signed out" and the list is drawn from the answer. The list unread says so in its card; name, password, Sign out and
+  Sign out everywhere else go on working.
 - **An admin removes a passkey, their own or another's.** Refused when it would leave the person no way in, by the rule
   the person's own page has (LAST_WAY_IN); the sentence says what to do instead: New invite link, or Turn off. Removing
   the admin's own public-door passkey is allowed and says that the public door will not let them in until they add one.
@@ -127,17 +147,19 @@ the specs and `tests/owners.py`, where a merge keeps both). An install after any
 ## What the mockup shows that is not built, for want of a source
 
 The Faces server's door (there is no such server now); "newer in the code folder" (replaced by the version installed
-and not yet running); how long the last hand-over took; the nightly tests; the count of lines and errors a log holds;
+and not yet running) and the nightly tests, both refused by the owner (2026-12-24: only "the yes's and maybes" of what could be
+recorded); how many lines a log holds;
 the Smart Rename preview; a device's friendly name where the browser's own text cannot be shortened to one. "Albums
 hidden" is this browser's, not everyone's, so it is shown under This browser. The phone strip that hides the rail is
-not taken: the trunk's narrow column keeps Admin in reach. Sign-in events have no Door filter: an event holds no door
-of its own (some say it in their text, which is shown). **Sharing lists only what someone other than its maker can
+not taken: the trunk's narrow column keeps Admin in reach. **Sharing lists only what someone other than its maker can
 reach** (a collection with members, a public link, a drop link, a published album): a collection is private, even from
-the admin (docs/plans/collections.md), and stays so. My account's own list of sessions is the owner's question, not in
-this work.
+the admin (docs/plans/collections.md), and stays so. My account's link
+to the same page at this PC is not in this work.
 
-Steady-state writer: nothing is stored that is not stored today; no migration, no new setting, no job. Each page reads
-its owners when it is shown. A photo, person or library added later is in the next read.
+Steady-state writer: two facts are stored that were not. The door of an account event, by the one `_event` at each
+sign-in, from the first start of the version that has it; earlier events stay without one (no backfill: their text, where it
+names the door, is shown). The last hand-over, by each hand-over that finishes. One migration, the accounts file's step 7
+(AR7), an added column; no library file changes, no new setting, no job. Each page reads its owners when it is shown. A photo, person or library added later is in the next read.
 One-offs: none.
 
 ## Cuts
@@ -148,18 +170,19 @@ width and at 390 px. A new scenario takes the id given here.
 | Unit | What it does | Needs | About |
 |---|---|---|---|
 | AR1 | Status's trail and five tabs over what it shows today; Recent runs under Jobs in place of the timeline (V80) | - | 700 |
-| AR2 | `home_status` and its routes `/api/activity/home`, `/api/activity/libraries` (I63) | - | 600 |
-| AR3 | Now: Doors, Running now, Version and install; Libraries: a row each (V81) | AR1, AR2 | 700 |
-| AR4 | Resources as tiles and limits, worded by the server; Logs' tab (V82) | AR3 | 600 |
+| AR2 | `home_status` and its routes `/api/activity/home`, `/api/activity/libraries` (I63) | - | 660 |
+| AR3 | Now: Doors, Running now, Version and install; Libraries: a row each (V81) | AR1, AR2 | 710 |
+| AR4 | Resources as tiles and limits, worded by the server; Logs' tab, with error counts (V82) | AR3 | 700 |
 | AR5 | Needs attention complete and counted; `/api/activity/overview`, `/api/activity/attention` (I64) | AR2, AR4 | 550 |
 | AR6 | The Admin entry, the overview, the three pages' frames, old addresses sent on (I65) | AR4, AR5 | 900 |
 | AR6b | Every other page's way into Admin: the account card, the connected accounts' return, words, specs, tutorial (I68) | AR6 | 300 |
-| AR7 | Accounts: a person's sessions, end one, remove a passkey as admin, events by person, kind and time (D17) | AR2 | 600 |
-| AR8 | People's list and a person's page (D18) | AR6, AR7 | 900 |
-| AR9 | Sign-in and doors with Sign-in events; Sharing: links, drop links, shared collections, albums (D19) | AR6b, AR8 | 800 |
+| AR7 | Accounts: a person's sessions, end one, remove a passkey as admin, events by person, kind, door and time, the door recorded (D17) | AR2 | 740 |
+| AR8 | People's list and a person's page (D18) | AR6, AR7 | 920 |
+| AR9 | Sign-in and doors with Sign-in events; Sharing: links, drop links, shared collections, albums (D19) | AR6b, AR8 | 830 |
 | AR10 | `/api/activity/changes` and `/api/activity/looked` over every library (I66) | AR5, AR7 | 550 |
 | AR11 | Activity's Changes, with Undo, and Looked at (I67) | AR6, AR10 | 750 |
 | AR12 | Settings, This library: set or default, back to default, folders by their dialogs (D20) | AR6 | 750 |
+| AR14 | My account: your own signed-in devices, and signing one out (I69) | AR6b, AR7, AR8 | 400 |
 | AR13 | Settings, Everyone and This PC and this browser, locked values, search over the three (D21) | AR9, AR11, AR12 | 700 |
 
 AR1 and AR2 start together. AR5 waits for AR4, AR7 for AR2, and AR10 for AR5 and AR7, because they share files
@@ -181,14 +204,27 @@ and `security`'s names. Nothing here opens a library to write, ensures a schema,
 photo count is one indexed COUNT. Asked when a tab is shown, never by the 3 s poll. Which machine a private address
 names is the admin's to see and is never sent at the public door (the prefix is not registered there).
 
+**The last hand-over**: `launcher._hand_over` writes `{at, seconds, old, new}` once the new version answers: `seconds`
+from asking the old server to finish until the new one answers (not the check before it, while the old one serves).
+`home()`'s `version.last_hand_over` is that record or null. Written whole (`write_json`); a write that fails is logged and
+never fails the hand-over. It lies beside `current.txt`, never in `launcher.folder()`, whose `clear_stale` removes every file
+that is no living server's at the next start. Only an install's hand-over is recorded, not a launch that replaced an older
+server, and the words say "the last install's". One that did not finish writes nothing, and the record says when it was made. The record is
+the installing version's to write, so the first is from the install after this one.
+
 ### AR3: Now and Libraries
 The two replies drawn as the mockup shows them; Jobs' and snapshots' buttons keep their routes, and a library's row its
-folders to review with their list.
+folders to review with their list. Hand-over: in progress, or "The last install's, <when>, took 14 s", or "None recorded yet".
 
 ### AR4: Resources and Logs
 The reply carries each resource's words, unit, ceiling and when it warns; the page's tables of them go. Tiles, limits,
 then the graphs; the card's tile says who has its turn and holds Unload models now. Logs: condensed first; a run opens
-to its lines; follow, raw, older, download as today.
+to its lines; follow, raw, older, download as today. Each log says how many errors it holds, by
+`GET /api/activity/logs/errors` (`{name: count}`), asked once the tab is drawn and beside the list, never by its poll's
+reply. Counted on opening, not as written: nothing is stored, and a log is at most 5 MB (`MAX_BYTES`; the whole folder 16
+MB here), its records told apart by the reader's own rule (`_records`), at ERROR or above, a traceback being part of its
+record. Kept in memory by name, size and modified time, so only a log that grew is read again. A program's own
+current file is counted, its rotated copies are not, and the words say "in this file". A log unread has no count, never 0.
 
 ### AR5: what needs attention
 `needs_you` gains three kinds: a library whose share does not answer, folders waiting for review, a version installed
@@ -216,20 +252,30 @@ TUTORIAL.
 
 ### AR7: accounts, the server
 `GET /api/accounts/sessions?person=`; `POST /api/accounts/sessions/end`; `POST /api/accounts/passkeys/remove` (the
-person in the body, as the routes beside them); `GET /api/accounts/events` with `person`, `kind`, `days`, `before` (an
+person in the body, as the routes beside them); `GET /api/accounts/events` with `person`, `kind`, `door`, `days`, `before` (an
 event's id). A session's keys are exactly `id, created_at, last_seen_at, expires_at, keep, door, user_agent, address,
 yours`; what a browser or a stranger wrote (the agent, a passkey's name) is drawn as text. The writes go through
 `_change`, LAST_WAY_IN asked in the same write, each event's detail saying by whom (`_by`), as every write there does;
 replies `changed: 0|1` and the person as they are now. `_ways_in_ended` is not used for one session (it also ends the
 phone link).
 
+**The door**: step 7 of the accounts file, `ALTER TABLE events ADD COLUMN door TEXT`. `_event` takes it; "signed in",
+"failed" and "locked" hold the door the request came by, the server's own word for it (`_door_here`), never a host name nor
+anything the request says. So `_record_failure`, `_confirmed` and `_asserted` take `door` and every caller passes it: password,
+passkey, provider, invite, and a confirm in place (its request's door). One caller missed would hide a stranger's guesses from
+the Door filter. Every other event has none. The texts "door X, by Y" and "the admin, by Y at door X" become "by Y" and
+"the admin, by Y": the door is said once; a phone's passkey used at the private door adds "as a public session". NULL reads "not recorded". The file is brought up by the start of the version
+that has it, as steps 2 to 6 were; an older server left running meanwhile says the file is of another version, as then.
+
 ### AR8: People and a person
 The list: access, ways in, last seen, state, filters; asking to join at its head. The person's page: libraries and
 role, admin, ways in, signed in, may share and what they share, their events, turn off. Every write there is today
-stays.
+stays. A browser's text is said as a device by `web/common/devices.js`, made here.
 
 ### AR9: Sign-in and doors, Sharing
-Ways to sign in, the apps' clients (from Settings and Users' foot), Doors read-only from `/home`, Sign-in events.
+Ways to sign in, the apps' clients (from Settings and Users' foot), Doors read-only from `/home`, Sign-in events with
+filters by person, kind, door and time; a door chosen (matched exactly, one of the doors' words, anything else empty) lists only events that hold it, and says
+since when they do: the oldest event with a door.
 Sharing: the public links and drop links the home lists today, and the collections and albums of everyone, by one new
 read `collections.shared_by_everyone` (names and counts, no photo; named beside `_may` as the admin's read), with the
 filters.
@@ -260,3 +306,13 @@ doors, models and audit space keep their warnings and locks. Everyone: recording
 `fixed`, each with where it is set, no control. This browser: look, layout, albums. The Google and Microsoft clients
 leave Settings here (AR9 put them on People). The search filters the rows of the three tabs and says how many each
 holds.
+
+### AR14: your own devices on My account
+`GET /api/account/sessions` and `POST /api/account/sessions/end` (`id`, `created_at`) beside `sign-out-elsewhere` in
+`tagpup/web/account_routes.py`, `NEEDS` VIEW and `LIBRARY_FREE`, over `your_sessions` and `end_your_session`, which find
+the person by `_for_yourself`'s rule (the person re-read in the write) and call AR7's read and DELETE. A row's keys are
+AR7's without `address`, and `door` is its word, never a host name. The id is never trusted alone: id, made and person are matched together, as AR7 does. The event is "signed out" with "by themselves, another device, signed in at the public door" (or the private one) in its text. The card "Where you're signed in" of
+`web/signin/account.html` lists them, the device in use first, then the latest seen: the device's words, when signed in,
+last seen, "Public address" or "Private address", and Sign out. Sign out everywhere else stays, shown when there is another
+row; `elsewhere` goes from `/api/account` if the list is its last reader. At 390 px a row is a block, its button full
+width.
