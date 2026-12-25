@@ -336,6 +336,10 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
             dict(snapshot, system={"tcp": {"ESTABLISHED": 100}})))
         self.assertEqual(11, resources.value_of("tcp_held", snapshot, None))
 
+    def test_every_figure_names_a_limit_the_ceilings_hold(self):
+        held = {each.limit for each in resources.CEILINGS}
+        self.assertEqual(set(), {limit for _, limit, _, _ in resource_health.FIGURES if limit} - held)
+
     def test_the_replies_the_page_reads_are_the_page_tests_fixture(self):
         self.enterContext(mock.patch.object(resource_health, "time", types.SimpleNamespace(
             time=lambda: (NOON + datetime.timedelta(minutes=1)).timestamp())))

@@ -335,7 +335,7 @@ def _figures_said(series, limits, card):
     limits = {limit["limit"]: limit for limit in limits}
     said = []
     for at, (name, limit, words, unit) in enumerate(FIGURES, start=1):
-        judged = limits.get(limit, {"words": words, "unit": unit, "layers": {}})
+        judged = limits[limit] if limit else {"words": words, "unit": unit, "layers": {}}   # a name CEILINGS lacks is an error
         said.append({"figure": name, "words": judged["words"], "unit": judged["unit"], "limit": limit,
                      "size": card["total_mb"] if name == "card_mb" else None,
                      "peaks": _peaks(series, at, judged["layers"])})

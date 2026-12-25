@@ -309,4 +309,15 @@ describe("the Resources tab", () => {
     await settled(() => graphs(document).length === 7, "graphs drawn");
     assert.equal(document.getElementById("resources-status").textContent, "");
   });
+
+  test("a card read only as 0 MB is drawn on a scale, no NaN in its line or its labels", async (t) => {
+    const week = structuredClone(SERVED.week);
+    for (const peak of Object.values(week.figures.find((each) => each.figure === "card_mb").peaks)) peak.most = 0;
+    const world = { resources: week };
+    const { document, window } = await open(t, world);
+    await settled(() => graphs(document).length === 7, "graphs drawn");
+    click(window, reachButton(document, "readings"));
+    const card = graphOf(document, "card_mb");
+    assert.doesNotMatch(card.innerHTML, /NaN/);
+  });
 });

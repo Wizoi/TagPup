@@ -189,7 +189,7 @@ function graph(figure, at, { series, dash, marks, x, words, layer, reach, limits
 
     const read = [peak, ...others].map(each => each.most).filter(most => most !== null);
     const most = Math.max(...read, 0);
-    const least = card ? 0 : 1;   // a count's axis reaches 1 at least
+    const least = 1;   // an axis reaches 1 at least (a card's MB or a count): a figure read only as 0 still has a scale
     let highest = Math.max(most, least) * ROOM;
     if (reach === 'ceiling' || !read.length) {
         highest = size !== null && size >= most ? size : Math.max(most, least, ...lines.map(line => line.value)) * ROOM;
