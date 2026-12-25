@@ -1,7 +1,8 @@
 """A resource record made a warning: the one place it happens (docs/plans/resource-health.md, "Warnings"). What it
 gives is told to the owner (2026-12-20) on Admin's overview, in Needs attention (web/workbench/admin.js, over GET
-/api/activity/overview, which reads tagpup.services.activity.needs_you), counted on the rail's Admin entry (GET
-/api/activity/attention), and marked in the Status page's Resources tab (graphs); nothing else shows it.
+/api/activity/overview), counted on the rail's Admin entry (GET /api/activity/attention); both are
+tagpup.services.activity.attention, handed warnings(); and marked in the Status page's Resources tab (graphs). Nothing
+else shows it.
 
 The records are tagpup.resource_records' (every layer's writers: the tier runner, the sweep, the server's watcher). A
 record warns by its kind (WARNED); a `child` or a `gpu` record only when it says `"unexpected": true` (the others of
@@ -31,8 +32,10 @@ those kinds are the tree's own children and turns, kept for the graphs).
   each figure, mark and limit is called, its unit and when it warns are said here (FIGURES, WARNED, LIMITS): the page
   holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
-  (2026-12-20); Needs attention and the rail's count ask often, every half minute in each page open. The answer is kept by the folder's names, sizes
-  and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
+  (2026-12-20); it is asked often: Status's jobs poll every half minute in its tabs Now, Jobs and Libraries (GET
+/api/activity/jobs reads needs_you, which takes warnings()), and Needs attention and the rail's count when shown, when
+the page is looked at again and after an action. The answer is kept by the folder's names, sizes
+and times and the day, and read again when one of them moves: a record written, a file pruned, a dismissal.
 """
 import datetime
 import json
@@ -116,7 +119,8 @@ LOOKS = (records.SAMPLE, records.END)
 #: The layers in the words the page shows.
 LAYER_SAID = {resources.DEV: "Development", resources.TEST: "Testing", resources.PROD: "This PC's server"}
 
-#: What a warning in Needs attention means: the group's line, beside the jobs' kinds (job_runs.FAILURES).
+#: What a warning means in needs_you's resources group (tagpup.services.activity.RESOURCES), the group's line beside the
+#: jobs' kinds (job_runs.FAILURES); no page draws that group, Needs attention words its own item (activity._warning_item).
 MEANS = ("TagPup's own use of this PC -- its sockets, processes, handles or the graphics card -- went past what is "
          "healthy, or Windows ran out of ports.")
 
