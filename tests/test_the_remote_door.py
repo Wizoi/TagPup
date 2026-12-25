@@ -689,8 +689,13 @@ class ThePublicDoor(RemoteDoor):
         for path in ("/library/api/accounts", "/library/api/settings", "/library/api/sync/review"):
             with self.subTest(path=path):
                 self.assertEqual(403, self.get(client, path).status_code)
-        reply = client.post("/library/api/accounts/invite", base_url=REMOTE, headers=SIGNED, json={"person_id": self.viewer})
-        self.assertEqual(403, reply.status_code)
+        self.assertEqual(1, accounts.disable(self.accounts, self.viewer).changed)
+        for write in ("invite", "enable"):   # one turned off is not turned on from here
+            with self.subTest(write=write):
+                reply = client.post("/library/api/accounts/" + write, base_url=REMOTE, headers=SIGNED,
+                                    json={"person_id": self.viewer})
+                self.assertEqual(403, reply.status_code)
+        self.assertTrue(next(p for p in accounts.people(self.accounts) if p["id"] == self.viewer)["disabled"])
         reply = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED, json={"op": "delete"})
         self.assertEqual(403, reply.status_code)
 

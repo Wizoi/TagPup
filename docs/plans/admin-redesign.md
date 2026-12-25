@@ -270,7 +270,8 @@ that has it, as steps 2 to 6 were; an older server left running meanwhile says t
 ### AR8: People and a person
 The list: access, ways in, last seen, state, filters; asking to join at its head. The person's page: libraries and
 role, admin, ways in, signed in, may share and what they share, their events, turn off. Every write there is today
-stays. A browser's text is said as a device by `web/common/devices.js`, made here.
+stays, and one is new: Turn on (`/api/accounts/enable`), as the mockup's list shows it for one turned off. It gives back
+what they had, so its question names their role, their ways in and the public links that open again. A browser's text is said as a device by `web/common/devices.js`, made here.
 
 ### AR9: Sign-in and doors, Sharing
 Ways to sign in, the apps' clients (from Settings and Users' foot), Doors read-only from `/home`, Sign-in events with
