@@ -8,7 +8,7 @@
 // how long; one that has said nothing yet is not stuck. A library whose jobs could not be read (/api/activity/jobs) says why on its card, and the others are
 // drawn; one with nothing running says what finished in it last (its `last_finished`, /api/activity/jobs). A line read
 // aloud (#now-summary) says what runs, in tens of percent, changed only when its words change; the cards are not read.
-// A run that starts or ends here is said to the jobs and the timeline (askAgain), which show it without waiting for their poll.
+// A run that starts or ends here is said to the jobs and Recent runs (askAgain), which show it without waiting for their poll.
 import { api } from './common/api.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { buildElement } from './common/dom.js';
@@ -26,9 +26,9 @@ export function loadNow() {
         const before = state.now;
         state.now = data;
         jobsHeard(data);   // the header's line: Status's one ask of what runs feeds both
-        if (before && runsOf(before) !== runsOf(data)) askAgain('jobs', 'timeline');
+        if (before && runsOf(before) !== runsOf(data)) askAgain('jobs', 'runs');
         const stamp = document.getElementById('updated');
-        if (stamp) stamp.textContent = data.at ? `Updated ${data.at.slice(11)}` : '';
+        if (stamp) stamp.textContent = data.at ? `read ${data.at.slice(11)}` : '';
         renderNow();
         return data;
     });

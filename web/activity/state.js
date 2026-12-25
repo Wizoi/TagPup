@@ -2,10 +2,14 @@
 // reassign it.
 export const state = {
     //: How often Now is asked again while the page is in view, and the rest of the page
-    //: (jobs, syncs, snapshots, the server, the timeline), in milliseconds.
+    //: (jobs, runs, syncs, snapshots, the server), in milliseconds.
     //: `?every=<ms>` sets the first, for a test or a measurement; the rest follow it.
     every: 3000,
     slowEvery: 30000,
+    //: When each section's poll was last answered (its name -> this browser's clock, ms).
+    read: {},
+    //: Why the server said it could not read a section, by name; none when it did not answer.
+    refused: {},
     //: What each section last read, as the server answered it.
     now: null,
     jobs: null,
@@ -15,8 +19,8 @@ export const state = {
     //: Unload models now under way (its button disabled), and what it last answered: { text, ok } or null.
     unloading: false,
     unloaded: null,
-    //: What happened, as far back as asked, and the libraries whose timeline could not be read: [{ library, error }].
-    timeline: { limit: 50, entries: [], more: false, unreadable: [] },
+    //: What ran, as far back as asked, and the libraries whose runs could not be read: [{ library, error }].
+    runs: { limit: 50, entries: [], more: false, unreadable: [] },
     //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section
     //: whose button was clicked ('jobs' or 'needs'), the only one that shows it.
     confirming: null,
@@ -43,6 +47,8 @@ export const state = {
     resourcesDrawn: '',
     logs: {
         files: [],
+        //: The list has been read since the tab was opened.
+        listed: false,
         //: The web server's own log, as the server names it: the one shown first.
         server: null,
         //: How many runs' logs of each library and kind the server keeps.

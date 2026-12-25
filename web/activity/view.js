@@ -2,6 +2,8 @@
 // link to its lines is the logs' own: runLinks, logs.js). Elements are built from text (web/common/dom.js).
 import { buildElement, replaceContent } from './common/dom.js';
 import { jobsUnheard } from './common/job-line.js';
+import { askAgain } from './common/poll.js';
+import { state } from './state.js';
 
 /** Show `children` in `body`, a section's body (none when it is not there). */
 export function fill(body, ...children) {
@@ -23,23 +25,52 @@ function clock(ms) {
     return new Date(ms).toTimeString().slice(0, 8);
 }
 
-/** What section `section` says while its poll fails (web/common/poll.js `said`; '' once it answered): Now's in the top
- *  line (the page's pulse; now.js writes "Updated" there when it answers), any other's under its heading. */
+/** A section's status line while its poll fails: since when it has not been read, why, when it is asked again, and Try
+ *  again. The button stays the same one from ask to ask, so a press keeps its focus. */
+function sayOld(line, section, words) {
+    if (!line.firstChild) {
+        const again = buildElement('button', { className: 'link try-again', text: 'Try again', attrs: { type: 'button' } });
+        again.addEventListener('click', () => askAgain(section));
+        line.append(buildElement('span'), ' ', again);
+    }
+    line.firstChild.textContent = words;
+}
+
+/** The section answered: its line is empty, the focus its button had on the panel. */
+function sayRead(line) {
+    if (line.contains(document.activeElement)) line.closest('[role="tabpanel"]').focus();
+    line.replaceChildren();
+}
+
+/** What the poll `section` says after each ask (web/common/poll.js `said`): in the head of each part drawn from it (the jobs'
+ *  answer is Needs you too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well. */
 export function pollSaid(section) {
     return (nextAt) => {
-        if (section === 'now') {
-            if (nextAt) jobsUnheard(nextAt);
-            if (nextAt) document.getElementById('updated').textContent = `The server did not answer; asking again at ${clock(nextAt)}.`;
-            return;
+        if (!nextAt) state.read[section] = Date.now();
+        else if (section === 'now') jobsUnheard(nextAt);
+        const since = state.read[section] ? `Not read since ${clock(state.read[section]).slice(0, 5)}` : 'Not read yet';
+        for (const part of section === 'jobs' ? ['jobs', 'needs'] : [section]) {
+            const line = document.getElementById(`${part}-status`);
+            line.closest('section').classList.toggle('old', !!nextAt);
+            if (nextAt) sayOld(line, section, `${since}: ${state.refused[section] || 'the server did not answer'}. Asking again at ${clock(nextAt)}.`);
+            else sayRead(line);
         }
-        const line = document.getElementById(`${section}-status`);
-        const title = document.getElementById(`${section}-title`);
-        if (line) line.textContent = nextAt ? `${title ? title.textContent : section} could not be refreshed; asking again at ${clock(nextAt)}.` : '';
+    };
+}
+
+/** The load of section `section`, keeping what the server says when it answers that it could not read it. */
+export function heeding(section, load) {
+    return () => {
+        delete state.refused[section];
+        return load().then(answer => {
+            if (answer && answer.success === false) state.refused[section] = answer.error;
+            return answer;
+        });
     };
 }
 
 /**
- * Runs as a tree, Now's and What happened's: a `ul.run-tree` of `nodes` ([{ children }]), each an `li` built from
+ * Runs as a tree, Now's and Recent runs': a `ul.run-tree` of `nodes` ([{ children }]), each an `li` built from
  * `attributes(node)` holding `lines(node)` and, beneath them, its children's tree.
  */
 export function runTree(nodes, lines, attributes) {
