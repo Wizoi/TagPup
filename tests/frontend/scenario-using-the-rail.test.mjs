@@ -281,6 +281,20 @@ describe("Home on TagPup's page", () => {
     assert.deepEqual(added, [], "an address added to after libraryAddress made it whole");
   });
 
+  test("Status's address and its five tabs are spelled once, in the rail's module", () => {
+    const spelled = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(file);
+        else if (/\.(js|html)$/.test(entry.name) && !file.endsWith(path.join("common", "rail.js"))
+          && /(["'])\/activity\/\1|\['now', 'Now'\]|id: 'now'/.test(fs.readFileSync(file, "utf8"))) spelled.push(path.relative(REPO_ROOT, file));
+      }
+    };
+    walk(path.join(REPO_ROOT, "web"));
+    assert.deepEqual(spelled, [], "Status's address or tabs spelled by hand outside web/common/rail.js");
+  });
+
   test("an address with #today, as another page's rail gives it, opens Home", async (t) => {
     const ctx = await open("tagpup", t, { url: `${PAGE_URL.tagpup}#today` });
     assert.equal(ctx.document.getElementById("today-page").hidden, false);

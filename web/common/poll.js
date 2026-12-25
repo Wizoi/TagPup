@@ -125,6 +125,12 @@ export function poller(name, load, ms, said = () => {}) {
     return self;
 }
 
+/** `askAgain` for the sections this page asks at all: the rail's count (`attention`) is asked by an admin's page alone, and a
+ * module that changes what waits (People's let in, Status's Sync now) says so without knowing which page it is on. */
+export function askAgainIfAsked(...sections) {
+    return askAgain(...sections.filter(section => pollers.some(each => each.name === section)));
+}
+
 /** What a module just changed is shown by `sections`: ask each once more, now or once its answer in flight is in; resolving when all are. */
 export function askAgain(...sections) {
     return Promise.all(sections.map(section => pollers.find(each => each.name === section).soon()));

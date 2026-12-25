@@ -19,7 +19,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
 import { pageTrail, tabRow } from './common/page-tabs.js';
 import { answerOf, askAgain, poller, pollers, SHOWN } from './common/poll.js';
-import { adminAddress, adminPlace, showHash } from './common/rail.js';
+import { STATUS_ADDRESS, STATUS_TABS, adminAddress, adminPlace, showHash } from './common/rail.js';
 import { activityPage } from './admin-activity.js';
 import { peoplePage } from './admin-people.js';
 import { settingsPage } from './admin-settings.js';
@@ -27,8 +27,6 @@ import { state } from './state.js';
 
 /** The pages shown here, in the order of their cards, after Status's. */
 const PAGES = [peoplePage, activityPage, settingsPage];
-
-const STATUS = '/activity/';
 
 /** `said` in `words`, or why that part could not be read. */
 function read(said, words) {
@@ -48,8 +46,7 @@ function usedOf({ card, limits }) {
 /** Status's card: its page is /activity/, its tabs that page's (web/activity/tabs.js). */
 const statusCard = {
     id: 'status', title: 'Status', question: 'Is it running?', mark: () => icon('status'),
-    tabs: [['now', 'Now'], ['jobs', 'Jobs'], ['libraries', 'Libraries'], ['resources', 'Resources'], ['logs', 'Logs']]
-        .map(([id, text]) => ({ id, text })),
+    tabs: STATUS_TABS,
     facts: ({ doors, running, version, resources, next_sync: next }) => [
         ['Doors', read(doors, ({ listening, set }) => `${listening} of ${set} listening`)],
         ['Running now', read(running, runs => runs.map(run => `${run.job} in ${run.library}`).join(', ') || 'Nothing')],
@@ -62,7 +59,7 @@ const statusCard = {
 
 /** The address of the page `page`, or of its tab `tab`. */
 function addressOf(page, tab) {
-    if (page === statusCard) return STATUS + (tab ? `#${tab.id}` : '');
+    if (page === statusCard) return STATUS_ADDRESS + (tab ? `#${tab.id}` : '');
     return adminAddress(page.id, tab ? tab.id : '');
 }
 

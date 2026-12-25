@@ -36,6 +36,7 @@ import { api } from './common/api.js';
 import { confirmedIfAsked } from './common/confirm.js';
 import { askName, askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { askAgainIfAsked } from './common/poll.js';
 import { state } from './state.js';
 
 const ROLES = [['', 'No access'], ['viewer', 'Viewer'], ['contributor', 'Contributor']];
@@ -76,6 +77,7 @@ function oneWrite(work, tell = say) {
         .finally(() => {
             u.busy = false;
             readUsers();
+            askAgainIfAsked('attention');   // who asks to join is counted on the rail
         });
 }
 

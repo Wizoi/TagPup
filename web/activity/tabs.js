@@ -4,17 +4,18 @@
 // it had tabs opens the tab that holds it now.
 import { hashTabs, pageTrail } from './common/page-tabs.js';
 import { pollers } from './common/poll.js';
-import { adminAddress, pageAddress } from './common/rail.js';
+import { STATUS_TABS, adminAddress, pageAddress } from './common/rail.js';
 import { state } from './state.js';
 
 /** The tabs, and the polls (main.js, by name) each asks beside `now`. */
-const TABS = [
-    { id: 'now', text: 'Now', asks: ['jobs', 'server', 'home'] },   // the jobs' answer says what finished last
-    { id: 'jobs', text: 'Jobs', asks: ['jobs', 'runs'] },
-    { id: 'libraries', text: 'Libraries', asks: ['libraries', 'sync', 'snapshots', 'jobs'] },   // Sync now, what needs you
-    { id: 'resources', text: 'Resources', asks: ['resources', 'server'] },
-    { id: 'logs', text: 'Logs', asks: ['logs'] },
-];
+const ASKS = {
+    now: ['jobs', 'server', 'home'],   // the jobs' answer says what finished last
+    jobs: ['jobs', 'runs'],
+    libraries: ['libraries', 'sync', 'snapshots', 'jobs'],   // Sync now, what needs you
+    resources: ['resources', 'server'],
+    logs: ['logs'],
+};
+const TABS = STATUS_TABS.map(tab => ({ ...tab, asks: ASKS[tab.id] }));
 
 /** The hashes of the page's sections before its tabs. */
 const MOVED = { needs: 'now', server: 'now', sync: 'libraries', snapshots: 'libraries', timeline: 'jobs' };

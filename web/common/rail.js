@@ -93,6 +93,12 @@ export function adminAddress(page = '', tab = '', query = '') {
     return ['#admin', page, tab === page ? '' : tab].filter(Boolean).join('/') + (query ? `?${query}` : '');
 }
 
+/** Status's page, a page of Admin's that is no view of the workbench (its own: web/activity/), and its tabs, in order: the
+ * one place each is spelled (Admin's card for it, its own tab row, the job line and the account page's link read them). */
+export const STATUS_ADDRESS = '/activity/';
+export const STATUS_TABS = Object.freeze([['now', 'Now'], ['jobs', 'Jobs'], ['libraries', 'Libraries'],
+    ['resources', 'Resources'], ['logs', 'Logs']].map(([id, text]) => Object.freeze({ id, text })));
+
 /** Where in Admin `hash` is: `{ page, tab, query }`, each '' when it names none: adminAddress's inverse. */
 export function adminPlace(hash) {
     const [, page, tab, query] = hash.match(/^[^/?]*\/?([^/?]*)\/?([^?]*)\??(.*)$/);

@@ -9,7 +9,7 @@ import { state } from './state.js';
 import { ago, counts, duration } from './format.js';
 import { badge, fill, none, outcomeKind } from './view.js';
 import { runLinks } from './logs.js';
-import { answerOf, askAgain } from './common/poll.js';
+import { answerOf, askAgain, askAgainIfAsked } from './common/poll.js';
 import { renderNow } from './now.js';
 import { renderLibraries } from './libraries.js';
 
@@ -55,7 +55,7 @@ export function runNow(job, library, where = 'jobs') {
         done();
         state.ranNow = { job, library, where, text, ok: !!(answer && answer.success) };
         renderJobs();
-        return askAgain('jobs', 'now').then(() => answer);
+        return Promise.all([askAgain('jobs', 'now'), askAgainIfAsked('attention')]).then(() => answer);
     }).catch(err => {
         done();
         state.ranNow = { job, library, where, text: `Could not start it: ${err.message || err}`, ok: false };
