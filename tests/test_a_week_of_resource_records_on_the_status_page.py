@@ -7,7 +7,8 @@ in a home of its own: a week of the server's 60 s samples (about 10,000) comes d
 server, a peak kept; a look that failed is a gap, never a zero; a hand-over's two servers on one port are two series;
 the dev and test layers' records come with production's; the events come whole with their dismissed state; the limits
 in force say which come from this PC's ceilings.json, and the file's path, and reading them writes nothing; each says
-what the server's newest look found of it, one not read never 0, and who has the graphics card now is said; records
+what the server's newest look found of it, one not read never 0, and who has the graphics card now is said; each figure
+says the most of the week beside its ceiling and how that stands, for each layer and for all (#5848); records
 older than the days asked are left out; a read stopped at its bound says it was cut; no records is no series, a folder
 that cannot be read is said; another address is refused. The replies the page reads are written to
 tests/frontend/fixtures/resources.json (tests/frontend/resources-tab.test.mjs answers from them). Fictional names only.
@@ -165,12 +166,13 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         self.assertEqual(["No limit 'handels': ignored."], ceilings["ignored"])
         limits = {each["limit"]: each for each in ceilings["limits"]}
         self.assertEqual({name for name, *_rest in resources.CEILINGS}, set(limits))
-        self.assertEqual({layer: {"ceiling": 3000, "from": "file"} for layer in resources.LAYERS},
-                         limits["tcp_held"]["layers"])
-        self.assertEqual({"test": {"ceiling": 900, "from": "file"}, "dev": {"ceiling": 3600, "from": "default"}},
-                         limits["seconds"]["layers"])
-        self.assertEqual({"test": {"ceiling": 8192, "from": "default"}, "prod": {"ceiling": 24576, "from": "default"}},
-                         limits["private_mb"]["layers"])
+        self.assertEqual({layer: {"ceiling": 3000, "from": "file", "warns_at": 1500 if layer == "prod" else None}
+                          for layer in resources.LAYERS}, limits["tcp_held"]["layers"], "half way warns the server's alone")
+        self.assertEqual({"test": {"ceiling": 900, "from": "file", "warns_at": None},
+                          "dev": {"ceiling": 3600, "from": "default", "warns_at": None}}, limits["seconds"]["layers"])
+        self.assertEqual({"test": {"ceiling": 8192, "from": "default", "warns_at": None},
+                          "prod": {"ceiling": 24576, "from": "default", "warns_at": 12288}}, limits["private_mb"]["layers"])
+        self.assertIsNone(limits["system_udp_ephemeral"]["layers"]["prod"]["warns_at"], "it never warns by itself")
         self.assertEqual((False, True), (limits["system_udp_ephemeral"]["acts"], limits["udp"]["acts"]))
         kinds = [record["kind"] for record in resource_records.read(where)["records"]]
         self.assertEqual([SAMPLE], kinds, "a look at the page writes no `ceilings` record")
@@ -211,6 +213,40 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         for each in limits.values():
             self.assertTrue(each["words"] and each["warns"], each)
         self.assertIn("Never by itself", limits["system_tcp_ephemeral"]["warns"])
+
+    def test_each_figure_says_the_weeks_most_beside_its_ceiling_and_how_it_stands_as_the_file_has_it_now(self):
+        def peaks(figure):
+            (found,) = [each for each in self.graphs()["figures"] if each["figure"] == figure]
+            return {layer: (peak["layer"], peak["most"], peak["ceiling"], peak["said"])
+                    for layer, peak in found["peaks"].items()}
+
+        def ceilings(changed):
+            with open(os.path.join(resource_records.folder(), resources.CEILINGS_FILE), "w", encoding="utf-8") as handle:
+                json.dump(changed, handle)
+
+        sample(self.server, tcp={"ESTABLISHED": 35}, udp=None)
+        sample(self.server, udp=None)   # quieter now: the week's most is still the 35
+        sample(Writer(resources.TEST, "run"), tree=RUN, tcp={"ESTABLISHED": 20}, udp=None)
+        found = {each["figure"]: each for each in self.graphs()["figures"]}
+        limits = {each["limit"]: each for each in self.graphs()["ceilings"]["limits"]}
+        self.assertEqual((limits["tcp_held"]["words"], "tcp_held"), (found["tcp"]["words"], found["tcp"]["limit"]),
+                         "a graph, a tile and a row of the limits call one thing one name")
+        self.assertEqual([("card_mb", 10240)], [(name, each["size"]) for name, each in found.items() if each["size"]])
+        self.assertEqual({"prod": ("prod", 35, 2000, "normal"), "test": ("test", 20, 2000, "normal"),
+                          "all": ("prod", 35, 2000, "normal")}, peaks("tcp"))
+        self.assertEqual({(None, 200, "")}, {peak[1:] for peak in peaks("udp").values()}, "not read, never 0")
+        self.assertEqual(("prod", 3, None, ""), peaks("listening")["all"], "no ceiling")
+        ceilings({"tcp_held": 30})
+        self.assertEqual({"prod": ("prod", 35, 30, "past its ceiling"), "test": ("test", 20, 30, "normal"),
+                          "all": ("prod", 35, 30, "past its ceiling")}, peaks("tcp"),
+                         "the next read; a test run is warned of nothing before its ceiling")
+        ceilings({"tcp_held": 70})
+        self.assertEqual(("prod", 35, 70, "near its ceiling"), peaks("tcp")["all"], "half way is near, as the watch has it")
+        ceilings({"tcp_held": {"prod": 70, "test": 25}})
+        self.assertEqual(("prod", 35, 70, "near its ceiling"), peaks("tcp")["all"],
+                         "a test run nearer its own, and normal, hides no warning")
+        ceilings({"tcp_held": {"test": 20}})
+        self.assertEqual(("test", 20, 20, "past its ceiling"), peaks("tcp")["all"], "nearest its own, not the highest")
 
     def test_who_has_the_card_is_asked_each_time_and_one_whose_process_ended_is_not_shown(self):
         sample(self.server)
@@ -340,6 +376,9 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
             found["empty"] = self.steady(self.graphs())
         with mock.patch.object(resource_records, "READ_AT_MOST", 6000):
             found["cut"] = self.steady(self.graphs())
+        with open(os.path.join(where, resources.CEILINGS_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"tcp_held": {"prod": 5}}, handle)
+        found["past"] = self.steady(self.graphs("?days=1"))
         resource_health._graphed.clear()   # the folder is unchanged: the reply held would hide the patched failure
         with mock.patch.object(resource_health, "_dismissed", side_effect=ValueError("Expecting value: line 1")):
             found["unread"] = self.steady(self.graphs())

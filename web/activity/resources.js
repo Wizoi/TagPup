@@ -2,8 +2,10 @@
 // tagpup.services.resource_health.graphs): tiles -- the graphics card, with who has its turn and Unload models now
 // (server.js), and the resources the reply marks as tiles -- as the server's newest look found them; every limit in
 // force, what is used of it now and when it warns, with the path of the file that changes them; then, for the layer
-// chosen, a line a writer for each figure and the events that warn, marked on the time axis and listed. What each is
-// called, its unit and when it warns are the reply's: no copy here. Asked while its tab is shown, on the slow poll
+// chosen, a graph a figure -- a line a writer, numbers up its side, the red line of its ceiling and the yellow one where
+// it warns, and in words the most of the week and how that stands -- with the events that warn as ticks under the time
+// axis, and listed. What each is called, its unit, its ceiling, when it warns and how it stands are the reply's: no copy
+// here. Asked while its tab is shown, on the slow poll
 // (main.js): the server down-samples a series (at most 2,000 points), the page draws what it is given. Inline SVG
 // through common/dom.js, no chart library; colours are the theme's, by class (style.css).
 import { api } from './common/api.js';
@@ -25,9 +27,20 @@ const LEGEND_EACH = 4;
 /** The marks listed under the graphs, newest first; the rest counted. */
 const MARKS_LISTED = 20;
 
-/** The drawing's size, in its own units: stretched to the width it is given (its lines keep their width). */
+/** The drawing's size, in its own units: stretched to the width it is given (its lines keep their width). A unit of its
+ *  height is a pixel (style.css, .rs-plot), so the labels beside it are placed in the same ones. */
 const WIDE = 600;
-const HIGH = 120;
+const HIGH = 130;
+
+/** What is left clear at the drawing's top and bottom, how far apart two labels of the axis are at least, the height of
+ *  the events' strip, and how near its ends a tick comes (whole, at the week's first and last minute). */
+const EDGE = 4;
+const APART = 14;
+const STRIP = 12;
+const TICK_IN = 2;
+
+/** How far past the highest thing shown the axis reaches. */
+const ROOM = 1.1;
 
 /** Read the records, and show them. */
 export function loadResources() {
@@ -39,13 +52,26 @@ export function loadResources() {
     });
 }
 
-/** A layer chosen draws again from what was read. */
+/** A layer chosen, or how far up the graphs reach, draws again from what was read. */
 export function wireResources() {
-    for (const button of document.querySelectorAll('#resources-layers button')) {
-        button.addEventListener('click', () => {
-            state.resourcesLayer = button.dataset.layer;
-            renderResources();
-        });
+    const choose = (group, chosen) => {
+        for (const button of document.querySelectorAll(`#${group} button`)) {
+            button.addEventListener('click', () => {
+                chosen(button);
+                renderResources();
+            });
+        }
+    };
+    choose('resources-layers', button => { state.resourcesLayer = button.dataset.layer; });
+    choose('resources-reach', button => { state.resourcesReach = button.dataset.reach; });
+}
+
+/** The choice of how far up every graph reaches (index.html's buttons, kept as the graphs redraw). */
+function sayReach(hidden) {
+    const group = document.getElementById('resources-reach');
+    group.hidden = hidden;
+    for (const button of group.querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.reach === state.resourcesReach));
     }
 }
 
@@ -63,11 +89,25 @@ function sayLayers(data, hidden) {
     }
 }
 
-/** The largest of `values` rounded up to a figure a graph's top reads well at: 1, 2 or 5 times a power of ten. */
-function top(values) {
-    const most = Math.max(1, ...values);
-    const power = 10 ** Math.floor(Math.log10(most));
-    return [1, 2, 5, 10].map(step => step * power).find(step => step >= most);
+/** The numbers of an axis from 0 to `highest`: steps of 1, 2 or 5 times a power of ten, no more than five of them; never
+ *  a fraction of a count, and of the card's memory (`mb` a unit) no less than the one decimal it is said with. */
+function ticksTo(highest, card) {
+    const one = card ? 1024 : 1;
+    const least = Math.max(highest / one / 5, card ? 0.1 : 1);
+    const power = 10 ** Math.floor(Math.log10(least) + 1e-9);
+    const step = [1, 2, 5, 10].map(times => times * power).find(each => each >= least - 1e-9) * one;
+    return Array.from({ length: Math.floor(highest / step + 1e-9) + 1 }, (_, i) => i * step);
+}
+
+/** Labels ({y}) moved apart until none covers another, in their order down the axis. */
+function apart(labels) {
+    const placed = [...labels].sort((a, b) => a.y - b.y);
+    placed.forEach((each, i) => { if (i) each.y = Math.max(each.y, placed[i - 1].y + APART); });
+    placed.reduceRight((lowest, each) => {
+        each.y = Math.min(each.y, lowest);
+        return each.y - APART;
+    }, HIGH - EDGE);
+    return placed;
 }
 
 /** Within a layer, its writers take turns at a dash (a hand-over's new server dashed beside the old one's line). */
@@ -100,25 +140,90 @@ function markWords(mark) {
     return `${mark.at} ${mark.words}${mark.dismissed ? ' (dismissed)' : ''}: ${mark.said || mark.subject}`;
 }
 
-function graph({ figure, words: title }, at, series, dash, marks, x, words) {
-    const highest = top(series.flatMap(each => each.points.map(point => point[at]).filter(value => value !== null)));
-    const y = value => HIGH - 2 - (value / highest) * (HIGH - 6);
-    const svg = buildSvg('svg', { viewBox: `0 0 ${WIDE} ${HIGH}`, preserveAspectRatio: 'none', role: 'img',
-                                  'aria-label': `${title}, the last ${DAYS} days: at most ${highest}` }, [
-        buildSvg('path', { class: 'rs-grid', d: `M0 ${y(highest)}H${WIDE}M0 ${y(highest / 2)}H${WIDE}M0 ${y(0)}H${WIDE}` }),
-        ...marks.map(mark => buildSvg('line', {
-            class: `rs-mark rs-mark-${mark.kind}${mark.dismissed ? ' rs-dismissed' : ''}`,
-            x1: x(mark.t).toFixed(1), x2: x(mark.t).toFixed(1), y1: 0, y2: HIGH,
-        }, [buildSvg('title', {}, [markWords(mark)])])),
-        ...series.map((each, i) => buildSvg('path', {
-            class: `rs-line rs-layer-${each.layer} rs-dash-${dash[i]}`, d: pathOf(each.points, at, x, y),
-        })),
-    ]);
-    return buildElement('figure', { className: 'rs-graph', data: { figure } }, [
+/** The lines of a graph's limit for the layers shown: its ceiling, and where it warns; a line a value, with the layers
+ *  it is the value of. */
+function linesOf(limit, layer) {
+    const lines = [];
+    for (const each of LAYERS.filter(one => limit?.layers[one] && (layer === 'all' || one === layer))) {
+        const { ceiling, warns_at: warnsAt } = limit.layers[each];
+        for (const [kind, words, value] of [['ceiling', 'ceiling', ceiling], ['warns', 'warns at', warnsAt]]) {
+            if (value === null) continue;
+            const same = lines.find(line => line.kind === kind && line.value === value);
+            if (same) same.layers.push(each);
+            else lines.push({ kind, words, value, layers: [each] });
+        }
+    }
+    return lines;
+}
+
+/** The answer in words: the most of the days, of what, and how that stands; whose, where another layer shown has a
+ *  ceiling of its own or read more. */
+function mostSaid(peak, others, apiece, size, say, layers) {
+    if (peak.most === null) return 'not read';
+    const whose = apiece || others.some(each => each.most > peak.most) ? `${layers[peak.layer]}: most` : 'Most';
+    if (peak.ceiling !== null) return `${whose} ${say(peak.most)} of ${say(peak.ceiling)}: ${peak.said}`;
+    return size === null ? `${whose} ${say(peak.most)}, no ceiling` : `${whose} ${gb(peak.most)} of ${say(size)}`;
+}
+
+/** The events as ticks in a strip of their own under the time axis, each saying its words; a dismissed one shorter. */
+function strip(marks, x) {
+    return buildSvg('svg', { class: 'rs-strip', viewBox: `0 0 ${WIDE} ${STRIP}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+        marks.map(mark => {
+            const at = Math.min(WIDE - TICK_IN, Math.max(TICK_IN, x(mark.t))).toFixed(1);
+            return buildSvg('line', { class: `rs-mark rs-mark-${mark.kind}${mark.dismissed ? ' rs-dismissed' : ''}`,
+                                      x1: at, x2: at, y1: mark.dismissed ? STRIP / 2 : 0, y2: STRIP },
+                            [buildSvg('title', {}, [markWords(mark)])]);
+        }));
+}
+
+/** One figure's graph; with it, what every graph of this drawing shares (renderGraphs). */
+function graph(figure, at, { series, dash, marks, x, words, layer, reach, limits: held, layers }) {
+    const { words: title, unit, size } = figure;
+    const card = figure.figure === 'card_mb';
+    const say = value => (card ? `${gb(value)} GB` : amount(value, unit));
+    const peak = figure.peaks[layer];
+    const others = layer === 'all' ? Object.values(figure.peaks) : [];
+    const lines = linesOf(held.find(each => each.limit === figure.limit), layer);
+    const apiece = lines.filter(line => line.kind === 'ceiling').length > 1;
+    const said = mostSaid(peak, others, apiece, size, say, layers);
+
+    const read = [peak, ...others].map(each => each.most).filter(most => most !== null);
+    const most = Math.max(...read, 0);
+    const least = card ? 0 : 1;   // a count's axis reaches 1 at least
+    let highest = Math.max(most, least) * ROOM;
+    if (reach === 'ceiling' || !read.length) {
+        highest = size !== null && size >= most ? size : Math.max(most, least, ...lines.map(line => line.value)) * ROOM;
+    }
+    const y = value => HIGH - EDGE - (value / highest) * (HIGH - 2 * EDGE);
+    const inView = lines.filter(line => line.value <= highest);
+    const ticks = ticksTo(highest, card);
+    const named = apart([...inView.map(line => ({ y: y(line.value), kind: line.kind, text: `${line.words} ${say(line.value)}` })),
+                         ...(size !== null && size <= highest ? [{ y: y(size), kind: 'size', text: say(size) }] : [])]);
+    const labels = [...named, ...ticks.map(tick => ({ y: y(tick), kind: 'tick', text: say(tick) }))
+        .filter(tick => named.every(each => Math.abs(each.y - tick.y) >= APART))];
+
+    return buildElement('figure', { className: 'rs-graph', data: { figure: figure.figure } }, [
         buildElement('figcaption', {}, [buildElement('span', { text: title }),
-                                        buildElement('span', { className: 'rs-top', text: `top ${highest.toLocaleString()}` })]),
-        svg,
-        buildElement('div', { className: 'rs-axis', attrs: { 'aria-hidden': 'true' } }, words.map(word => buildElement('span', { text: word }))),
+                                        buildElement('span', { className: `rs-said rs-said-${peak.stands || 'none'}`, text: said })]),
+        apiece ? buildElement('ul', { className: 'rs-key' }, lines.map(line => buildElement('li', {}, [
+            buildSvg('svg', { class: 'rs-swatch', viewBox: '0 0 24 8', 'aria-hidden': 'true' }, [
+                buildSvg('path', { class: `rs-limit rs-limit-${line.kind}`, d: 'M1 4H23' })]),
+            `${line.words} ${say(line.value)}: ${line.layers.map(each => layers[each]).join(', ')}`]))) : null,
+        buildElement('div', { className: 'rs-plot' }, [
+            buildElement('div', { className: 'rs-numbers', attrs: { 'aria-hidden': 'true' } }, labels.map(label =>
+                buildElement('span', { className: `rs-label rs-label-${label.kind}`, style: `top: ${label.y.toFixed(1)}px`, text: label.text }))),
+            buildSvg('svg', { class: 'rs-drawing', viewBox: `0 0 ${WIDE} ${HIGH}`, preserveAspectRatio: 'none', role: 'img',
+                              'aria-label': `${title}, the last ${DAYS} days: ${said}` }, [
+                buildSvg('path', { class: 'rs-grid', d: ticks.map(tick => `M0 ${y(tick).toFixed(1)}H${WIDE}`).join('') }),
+                ...inView.map(line => buildSvg('path', { class: `rs-limit rs-limit-${line.kind}`, d: `M0 ${y(line.value).toFixed(1)}H${WIDE}` })),
+                ...series.map((each, i) => buildSvg('path', {
+                    class: `rs-line rs-layer-${each.layer} rs-dash-${dash[i]}`, d: pathOf(each.points, at, x, y),
+                })),
+            ]),
+            buildElement('div', { className: 'rs-axis', attrs: { 'aria-hidden': 'true' } }, words.map(word => buildElement('span', { text: word }))),
+            marks.length ? buildElement('span', { className: 'rs-events', text: 'events', attrs: { 'aria-hidden': 'true' } }) : null,
+            marks.length ? strip(marks, x) : null,
+        ]),
     ]);
 }
 
@@ -187,9 +292,11 @@ function tile(limit) {
         meter(limit.now, ceiling, limit.stands), stood(limit)]);
 }
 
+/** The card's memory, MiB, in GB: the tile's, and its graph's. */
+const gb = mb => (mb / 1024).toFixed(1);
+
 /** The card's memory as the server's newest look found it, and who has its turn as this answer was asked. */
 function cardFacts({ used_mb: used, total_mb: total }, turn) {
-    const gb = mb => (mb / 1024).toFixed(1);
     return [
         buildElement('span', { className: 'tile-value' }, used === null ? ['not read'] : [gb(used),
             buildElement('small', { text: total === null ? ' GB' : ` of ${gb(total)} GB` })]),
@@ -244,9 +351,9 @@ export function renderResources() {
     renderGraphs(data);
 }
 
-/** The graphs and the marks, for the layer chosen: drawn again only when they change. */
+/** The graphs and the marks, for the layer and the reach chosen: drawn again only when they change. */
 function renderGraphs(data) {
-    const drawn = JSON.stringify([state.resourcesLayer, { ...data, now: 0, turn: '' }]);   // the moment alone is no change
+    const drawn = JSON.stringify([state.resourcesLayer, state.resourcesReach, { ...data, now: 0, turn: '' }]);   // the moment alone is no change
     if (drawn === state.resourcesDrawn) return;
     state.resourcesDrawn = drawn;
     const shown = (each) => state.resourcesLayer === 'all' || each.layer === state.resourcesLayer;
@@ -255,7 +362,9 @@ function renderGraphs(data) {
     const from = data.now - data.days * 86400;
     const x = t => ((t - from) / (data.days * 86400)) * WIDE;
     const parts = [];
-    sayLayers(data, !!data.failed || (!data.series.length && !data.marks.length));
+    const nothing = !!data.failed || (!data.series.length && !data.marks.length);
+    sayLayers(data, nothing);
+    sayReach(nothing);
     if (data.failed) parts.push(buildElement('p', { className: 'error', text: data.failed }));
     if (data.cut) parts.push(buildElement('p', { className: 'error', text: 'The records reached the 64 MB the page reads: the oldest are left out.' }));
     if (!data.failed && !data.series.length && !data.marks.length) {
@@ -263,12 +372,13 @@ function renderGraphs(data) {
             + `test run and sweep writes its own, in ${data.folder}.`));
     } else if (!data.failed) {
         const dash = dashes(series);
-        const words = axisWords(from, data.days);
+        const all = { series, dash, marks, x, words: axisWords(from, data.days), layer: state.resourcesLayer,
+                      reach: state.resourcesReach, limits: data.ceilings.limits, layers: data.layers };
         parts.push(series.length ? legend(series, dash, data.layers)
             : none(`No ${data.layers[state.resourcesLayer]} records in the last ${data.days} days.`));
         if (series.length) {
             parts.push(buildElement('div', { className: 'rs-graphs' },
-                data.figures.map((figure, i) => graph(figure, i + 1, series, dash, marks, x, words))));
+                data.figures.map((figure, i) => graph(figure, i + 1, all))));
         }
         parts.push(buildElement('h3', { text: 'Marked on the time line' }), markList(marks, data.layers));
     }

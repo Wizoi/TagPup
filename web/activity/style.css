@@ -178,23 +178,39 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .rs-swatch { width: 24px; height: 8px; flex: none; }
 .rs-graphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px 16px; margin-bottom: 12px; }
 .rs-graph { margin: 0; min-width: 0; }
-.rs-graph figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 2px; }
-.rs-graph .rs-top { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rs-graph svg { display: block; width: 100%; height: 110px; background: var(--bg-secondary);
-                border: 1px solid var(--border-color); border-radius: var(--radius); }
-.rs-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.rs-graph figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 12px; margin-bottom: 6px; }
+.rs-said { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.rs-said-near, .rs-label-warns { color: var(--warn); }
+.rs-said-past, .rs-label-ceiling { color: var(--danger); }
+.rs-said-near, .rs-said-past { font-weight: var(--weight-strong); }
+.rs-key { list-style: none; display: flex; flex-wrap: wrap; gap: 0 12px; padding: 0; margin: 0 0 6px; font-size: 11px;
+          color: var(--text-secondary); }
+.rs-key li { display: flex; gap: 6px; align-items: center; }
+/* The axis's labels, as wide as "warns at 20,000", beside the drawing; the days and the events under it. */
+.rs-plot { display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 6px; }
+.rs-numbers { position: relative; height: 130px; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.rs-label { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+.rs-label-tick, .rs-label-size, .rs-events { color: var(--text-secondary); }
+.rs-drawing { display: block; width: 100%; height: 130px; background: var(--bg-secondary); }
+.rs-axis { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.rs-events { font-size: 11px; line-height: 12px; text-align: right; }
+.rs-strip { display: block; width: 100%; height: 12px; border-bottom: 1px solid var(--border-color); }
 .rs-grid { stroke: var(--line-soft); stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; }
 .rs-line { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.rs-layer-prod { stroke: var(--accent); }
+/* The limits: told apart by their dash and their words too. The readings keep off their two colours (the accent is --warn). */
+.rs-limit { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rs-limit-ceiling { stroke: var(--danger); }
+.rs-limit-warns { stroke: var(--warn); stroke-dasharray: 10 6; }
+.rs-layer-prod { stroke: var(--text-primary); }
 .rs-layer-test { stroke: var(--ok); }
 .rs-layer-dev { stroke: var(--text-secondary); }
 .rs-dash-1 { stroke-dasharray: 6 3; }
 .rs-dash-2 { stroke-dasharray: 2 3; }
-.rs-mark { stroke-width: 2; vector-effect: non-scaling-stroke; stroke: var(--text-secondary); }
+.rs-mark { stroke-width: 3; vector-effect: non-scaling-stroke; stroke: var(--text-secondary); }
 .rs-mark-exhaustion { stroke: var(--warn); }
 .rs-mark-kill { stroke: var(--danger); }
 .rs-mark-port { stroke: var(--accent-text); }
-.rs-mark.rs-dismissed { stroke-dasharray: 3 3; opacity: 0.6; }
+.rs-mark.rs-dismissed { opacity: 0.6; }
 .rs-marks { list-style: none; padding: 0; margin: 0 0 12px; }
 .rs-marks li { display: flex; gap: 4px 10px; align-items: baseline; flex-wrap: wrap; margin: 3px 0; overflow-wrap: anywhere; }
 .rs-limits h3, #resources-body > h3 { font-size: 14px; margin: 12px 0 6px; }
@@ -213,7 +229,9 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
     .log-table tr.record td { display: inline; border: none; padding: 0 6px 0 0; }
     .log-table tr.record td.message { display: block; padding: 2px 0 0; }
     .rs-graphs { grid-template-columns: 1fr; }
-    .rs-axis span:nth-child(even) { display: none; }   /* every other day: eight words do not fit 360 px */
+    /* Every other day, eight words not fitting 360 px; each keeps its place, so an event stands under its own day. */
+    .rs-axis span { width: 0; white-space: nowrap; }
+    .rs-axis span:nth-child(even) { visibility: hidden; overflow: hidden; }
 }
 
 /* The libraries where nothing runs: a line each in one card (now.js idleLine). */

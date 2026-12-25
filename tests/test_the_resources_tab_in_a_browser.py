@@ -1,6 +1,6 @@
 """The Status page's Resources tab in a real browser (I55; docs/plans/resource-health.md, RH8): after the phone says
-"no longer connected", the owner opens Status and sees the Tcpip mark beside TagPup's flat socket line, the graphs, the
-marks and the limits in force laid out within the window at 1440x900 and at 390x844, in the dark set and the light one.
+"no longer connected", the owner opens Status and sees the Tcpip mark under TagPup's flat socket line, which reads as
+normal against its ceiling, up to the readings and back (#5848), the graphs, the marks and the limits in force laid out within the window at 1440x900 and at 390x844, in the dark set and the light one.
 What jsdom cannot see: the stylesheets' layout and the SVG drawn (tests/frontend/resources-tab.test.mjs holds the
 states between).
 
@@ -45,7 +45,7 @@ class TheResourcesTabInABrowser(unittest.TestCase):
         with mock.patch.object(resource_records, "datetime", clock.module):
             server, run = Writer(resources.PROD, "8090"), Writer(resources.TEST, "run")
             for hour in range(6 * 48):
-                sample(server, handles=814 + (hour % 7))
+                sample(server, handles=814 + 40 * (hour % 7))
                 if hour % 48 == 20:
                     sample(run, tree=dict(RUN, pid=5000 + hour), tcp={}, listening=[], children=11, handles=2985)
                 if hour % 48 == 40:
@@ -91,18 +91,42 @@ class TheResourcesTabInABrowser(unittest.TestCase):
                                 "return {x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height}; })()")
             page.screenshot(path=os.path.join(folder, name + ".png"), full_page=True, clip=box)
 
-    def test_the_tcpip_mark_beside_a_flat_socket_line_at_either_width_in_either_set(self):
+    def assert_labels_apart(self, page):
+        """No label of an axis covers another, the readings or the window's edge."""
+        for graph in page.locator("#resources-body .rs-graph").all():
+            edge = graph.locator("svg.rs-drawing").bounding_box()["x"]
+            boxes = sorted((label.bounding_box() for label in graph.locator(".rs-label").all()), key=lambda box: box["y"])
+            self.assertGreaterEqual(len(boxes), 2)
+            for above, below in zip(boxes, boxes[1:], strict=False):
+                self.assertGreaterEqual(below["y"] + 0.6, above["y"] + above["height"], boxes)
+            for box in boxes:
+                self.assertTrue(box["x"] >= 0 and box["x"] + box["width"] <= edge, (box, edge))
+
+    def test_the_flat_socket_line_reads_as_normal_over_the_tcpip_mark_at_either_width_in_either_set(self):
         for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
             for theme in ("dark", "light"):
                 with self.subTest(width=name, theme=theme):
                     page = self.opened(viewport, theme)
-                    graph = page.locator(TCP + " svg")
+                    graph = page.locator(TCP + " svg.rs-drawing")
                     graph.scroll_into_view_if_needed()
                     box = graph.bounding_box()
                     self.assertTrue(box and box["x"] >= 0 and box["x"] + box["width"] <= viewport["width"]
                                     and box["height"] > 50, box)
                     mark = page.locator(TCP + " line.rs-mark-exhaustion").bounding_box()
                     self.assertTrue(mark and box["x"] <= mark["x"] <= box["x"] + box["width"], (mark, box))
+                    self.assertGreaterEqual(mark["y"], box["y"] + box["height"], "a tick under the plot, not a bar in it")
+                    self.assertLess(mark["height"], 20)
+                    self.assertEqual("Most 8 of 3,000: normal", page.locator(TCP + " .rs-said").inner_text())
+                    self.assert_labels_apart(page)
+                    today = page.locator(TCP + " .rs-axis span").nth(6).bounding_box()["x"]   # the week's seventh day
+                    self.assertAlmostEqual(6 / 7, (today - box["x"]) / box["width"], delta=0.06, msg="a day over its events")
+                    red, yellow = (page.locator("%s .rs-drawing .rs-limit-%s" % (TCP, kind)).bounding_box()["y"]
+                                   for kind in ("ceiling", "warns"))
+                    line = page.locator(TCP + " path.rs-layer-prod").first.bounding_box()["y"]
+                    self.assertTrue(box["y"] < red < yellow < line < box["y"] + box["height"], (red, yellow, line, box))
+                    colours = page.evaluate("[...document.querySelectorAll('%s .rs-drawing .rs-limit, %s path.rs-layer-prod')]"
+                                            ".map(each => getComputedStyle(each).stroke)" % (TCP, TCP))
+                    self.assertEqual(3, len(set(colours)), "the ceiling, the warning and the server's readings: %s" % colours)
                     self.assertGreater(page.locator(TCP + " path.rs-layer-prod").first.bounding_box()["width"], box["width"] / 2,
                                        "the server's line runs across the week")
                     self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"],
@@ -115,6 +139,16 @@ class TheResourcesTabInABrowser(unittest.TestCase):
                     cell.scroll_into_view_if_needed()
                     self.assertIn("from the file", cell.inner_text())
                     self.look(page, "resources-%s-%s" % (name, theme))
+                    handles = page.locator('#resources-body .rs-graph[data-figure="handles"] path.rs-layer-prod').first
+                    flat = handles.bounding_box()["height"]
+                    page.get_by_role("button", name="Up to the readings").click()
+                    self.assertGreater(handles.bounding_box()["height"], flat * 3, "the line's shape is seen")
+                    self.assertEqual(0, page.locator(TCP + " .rs-limit").count(), "a ceiling above the view is not drawn")
+                    self.assert_labels_apart(page)
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"])
+                    self.look(page, "resources-%s-%s-readings" % (name, theme))
+                    page.get_by_role("button", name="Up to the ceiling").click()
+                    self.assertEqual(2, page.locator(TCP + " .rs-limit").count())
         self.assertEqual([], self.errors)
 
 
