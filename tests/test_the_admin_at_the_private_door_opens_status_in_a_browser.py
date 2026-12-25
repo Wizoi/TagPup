@@ -135,36 +135,40 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(ThePrivateDoorInABrowser):
         page.wait_for_function("document.querySelector('#account-who').textContent.trim() !== ''", timeout=SETTLED_MS)
         return page
 
-    def test_at_a_phones_width_the_admin_opens_status_from_my_account(self):
+    def test_at_a_phones_width_the_admin_opens_admin_from_my_account(self):
         page = self.on_my_account(PHONE, True)
-        row = page.locator("#account-status")
+        row = page.locator("#account-admin")
         row.wait_for(state="visible", timeout=SETTLED_MS)
         box = row.locator("a").bounding_box()
         self.assertLessEqual(box["x"] + box["width"], PHONE["width"], "the row is wider than the screen")
-        self.saved(page, "private-door-account-status-phone.png")
+        self.saved(page, "private-door-account-admin-phone.png")
         row.locator("a").click()
-        self.drawn(page, PHONE["width"])
+        page.wait_for_url(REMOTE + "/library/workbench/#admin", timeout=SETTLED_MS)
+        self.assertEqual("TagPup - Admin", page.title())
+        page.locator(".admin-card[data-page=status]").wait_for(state="visible", timeout=SETTLED_MS)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE["width"], "wider than the screen")
+        self.saved(page, "private-door-admin-overview-phone.png")
         page.go_back()
         page.wait_for_url(REMOTE + "/account**", timeout=SETTLED_MS)
 
-    def test_at_a_desktops_width_my_account_offers_status(self):
+    def test_at_a_desktops_width_my_account_offers_admin(self):
         page = self.on_my_account(DESKTOP, False)
-        page.locator("#account-status a").wait_for(state="visible", timeout=SETTLED_MS)
-        self.saved(page, "private-door-account-status-desktop.png")
+        page.locator("#account-admin a").wait_for(state="visible", timeout=SETTLED_MS)
+        self.saved(page, "private-door-account-admin-desktop.png")
 
-    def test_a_contributor_sees_no_status_row(self):
+    def test_a_contributor_sees_no_admin_card(self):
         self.signed_in("tern", accounts.VIEWER)
         page = self.on_my_account(PHONE, True)
-        self.assertTrue(page.locator("#account-status").is_hidden())
+        self.assertTrue(page.locator("#account-admin").is_hidden())
 
-    def test_the_admin_capped_at_the_public_door_sees_no_status_row(self):
+    def test_the_admin_capped_at_the_public_door_sees_no_admin_card(self):
         public = web.create_app(startup=Library(self.home.library("library.db")), runtime=Runtime(),
                                 door=security.REMOTE_DOOR, public=True)
         public.testing = True
         self.who = admin_by_passkey(self.admin, public.test_client(), REMOTE)
         page = self.on_my_account(PHONE, True)
         page.locator("#account-capped").wait_for(state="visible", timeout=SETTLED_MS)
-        self.assertTrue(page.locator("#account-status").is_hidden())
+        self.assertTrue(page.locator("#account-admin").is_hidden())
 
     def test_at_a_phones_width_the_status_page_fits(self):
         page = self.page(PHONE, phone=True)

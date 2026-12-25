@@ -697,6 +697,10 @@ SCENARIOS = {
             "is asked of at a tab, and Stay puts the address back; another library chosen is the same place there. A "
             "count that could not be read is the last one marked, never 0. A contributor and a viewer see no Admin and are "
             "told it is not open to their role, nothing of it asked."),
+    "I68": ("apps", "The owner taps Admin on the phone's My account at the private door and lands on the overview, then connects "
+            "a photos account from Settings and lands where they began; a connection begun before the update comes back to "
+            "the address it left, which Admin's table sends on; the card is shown to no contributor, viewer or public-door "
+            "admin, and the return address stays one of the server's own."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -924,6 +928,8 @@ _SCENARIO_FILES = {
     "I64": "test_the_admin_sees_everything_that_waits_once",
     "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
             "scenario-opening-the-workbench-page"),
+    "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
+            "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",

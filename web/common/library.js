@@ -120,10 +120,10 @@ export function listLibraries() {
         .then((data) => data.databases);
 }
 
-/** A library's Settings in its workbench (web/workbench/settings.js): where a library just made opens (Manage folders
+/** A library's Settings in Admin (web/workbench/admin-settings.js): where a library just made opens (Manage folders
  * once), and where a gathering's Select step sends the owner to connect an account. */
 export function madeLibraryAddress(name) {
-    return '/' + name + '/workbench/#settings';
+    return '/' + name + '/workbench/#admin/settings/library';
 }
 
 /**

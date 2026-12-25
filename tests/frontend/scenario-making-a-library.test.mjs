@@ -32,7 +32,7 @@ function serverFor(created = { success: true, db_name: "fresh_one" }) {
 }
 
 /** The page a library just made opens on, as library.js goes to it. */
-const MADE = "http://localhost:8090/fresh_one/workbench/#settings";
+const MADE = "http://localhost:8090/fresh_one/workbench/#admin/settings/library";
 
 const modalOpen = (document, id = "folder-manager-modal") => {
   const modal = document.getElementById(id);
@@ -78,6 +78,8 @@ for (const app of ["tagpup", "faces"]) {
       assert.equal(going.length, 1, "the library made was not gone to");
       const { madeLibraryAddress } = pageExports(ctx.window, "web/common/library.js");
       assert.equal("http://localhost:8090" + madeLibraryAddress("fresh_one"), MADE);
+      const { adminAddress } = pageExports(ctx.window, "web/common/rail.js");
+      assert.equal(madeLibraryAddress("fresh_one"), "/fresh_one/workbench/" + adminAddress("settings", "library"), "one spelling of Admin's Settings");
     });
 
     test("with no root, only the name is sent", async (t) => {
@@ -162,7 +164,7 @@ describe("the library made opens on its Settings page", () => {
 
     test("an existing library, even with a mark left for another, opens nothing", async (t) => {
       const before = (window) => window.sessionStorage.setItem(KEY, JSON.stringify({ library: "fresh_one", folder: "" }));
-      const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/alpha/workbench/#settings", server: serverFor(), before });
+      const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/alpha/workbench/#admin/settings/library", server: serverFor(), before });
       await flush(ctx.window, 4);
       assert.ok(!modalOpen(ctx.document));
       assert.equal(ctx.window.sessionStorage.getItem(KEY), null);

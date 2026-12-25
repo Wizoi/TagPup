@@ -438,7 +438,7 @@ LOOK_WAIT = 1.0
 
 #: Where an item sends the admin: a tab of Status, or the view of the people.
 AT_NOW, AT_JOBS, AT_LIBRARIES, AT_RESOURCES = ("/activity/#" + tab for tab in ("now", "jobs", "libraries", "resources"))
-AT_PEOPLE = "/workbench/#users"
+AT_PEOPLE = "/workbench/#admin/people"
 
 #: The kinds of failure whose cause is the library's, whichever of its jobs met it.
 ONE_CAUSE = (runs_service.SHARE, runs_service.LOCKED)
@@ -615,7 +615,7 @@ def _asking_item(count):
     return {"key": "asking", "severity": WARNING, "title": "%s asking to join" % _n(count, "person is", "people are"),
             "why": "They signed in with an account no one has let in, and see nothing until someone does.",
             "next": "Let them in, choosing what they may see, or turn them away.",
-            "actions": [_to("Open Users", AT_PEOPLE)]}
+            "actions": [_to("Open People & access", AT_PEOPLE)]}
 
 
 def _version_item(running, installed):

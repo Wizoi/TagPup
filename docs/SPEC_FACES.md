@@ -85,14 +85,14 @@ The page opened with `?review=1` opens the dialog as it starts: the Activity pag
 ### Activity
 
 
-**The workbench page**, at `/<library>/workbench/`, is the library's Settings, History and Tags, each a view its address's hash names (`#settings`, `#history`, `#tags`), so Back, reload and a bookmark reach it; (`web/workbench/, `tagpup/web/workbench_routes.py`), its files never cached, under the header every desktop page wears. A hash that names no view says so; an address that names no library goes to `/`. `workbench` is a route, so no library may take the name. (Its views come with the cuts of docs/plans/workbench-cut-3-the-rail.md.)
+**The workbench page**, at `/<library>/workbench/`, is the library's Admin (`#admin`, whose Settings is `#admin/settings/library`), History and Tags, each a view its address's hash names (`#admin`, `#history`, `#tags`; the old `#settings`, `#users`, `#links`, `#usage` still reach their tab), so Back, reload and a bookmark reach it; (`web/workbench/, `tagpup/web/workbench_routes.py`), its files never cached, under the header every desktop page wears. A hash that names no view says so; an address that names no library goes to `/`. `workbench` is a route, so no library may take the name. (Its views come with the cuts of docs/plans/workbench-cut-3-the-rail.md.)
 
-The rail's **Status**, at its foot, goes to the Activity page, at `/activity/`: one page for the background work of every library, as docs/SPEC_TAGPUP_GUI.md ("Activity") describes it.
+The rail's **Admin**, at its foot, holds Status, which goes to the Activity page, at `/activity/`: one page for the background work of every library, as docs/SPEC_TAGPUP_GUI.md ("Activity") describes it.
 
 ### Library settings
 
-The rail's **Settings** goes to the Settings page of the library the page is on
-(`/<library>/workbench/#settings`, `web/workbench/settings.js`, over `/api/settings`, every group of the library): the photo model its vectors are
+Admin's **Settings** is the Settings page of the library the page is on
+(`/<library>/workbench/#admin/settings/library`, `web/workbench/settings.js`, over `/api/settings`, every group of the library): the photo model its vectors are
 made with, the face model, the write audit's cap (GB, a whole number from 1 to 10000, default 50), and the library's folders -- its root
 folders, which sync walks, and the folders it ignores, one full path a line, none a whole
 drive and none holding `"`, `<`, `>`, `|`, `?` or `*` (the validator's `folders`); not locked. A library has no roots until the owner
