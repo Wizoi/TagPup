@@ -166,7 +166,6 @@ def _rest(library):
     in_step = activity.sync_state(library)
     return {"roots": activity.roots_there(settings.read(library).roots),
             "last_in_step": in_step["last_in_step"], "review_folders": in_step["review_folders"],
-            "running": activity.under_way(library),
             "snapshots": {"last": max((each["taken"] for each in kept), default=None), "kept": len(kept)},
             "needs": [{"kind": group["kind"], "means": group["means"], "job": item["job"], "sentence": item["sentence"]}
                       for group in activity.needs_you([library]) for item in group["items"]]}
@@ -182,7 +181,7 @@ def _row(library):
 
 def libraries(every):
     """A row a library of `every`, in its order: {"name", "error": None, "photos", "schema", "roots" (each there or not
-    answering, and since when), "last_in_step", "review_folders", "running", "snapshots", "needs"}; {"name", "error"}
+    answering, and since when), "last_in_step", "review_folders", "snapshots", "needs"}; {"name", "error"}
     alone for one that cannot be read, with "photos" and "schema" when those could be (a root with no location here), and
     with "schema" for one this version will not open."""
     return [_row(library) for library in every]

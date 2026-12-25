@@ -8,9 +8,9 @@ import { state } from './state.js';
 
 /** The tabs, and the polls (main.js, by name) each asks beside `now`. */
 const TABS = [
-    { id: 'now', text: 'Now', asks: ['jobs', 'server'] },   // Needs you is of the jobs' answer
+    { id: 'now', text: 'Now', asks: ['jobs', 'server', 'home'] },   // Needs you is of the jobs' answer
     { id: 'jobs', text: 'Jobs', asks: ['jobs', 'runs'] },
-    { id: 'libraries', text: 'Libraries', asks: ['sync', 'snapshots'] },
+    { id: 'libraries', text: 'Libraries', asks: ['libraries', 'sync', 'snapshots', 'jobs'] },   // Sync now, what needs you
     { id: 'resources', text: 'Resources', asks: ['resources'] },
     { id: 'logs', text: 'Logs', asks: ['logs'] },
 ];

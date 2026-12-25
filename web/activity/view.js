@@ -16,6 +16,18 @@ export function badge(text, kind = 'quiet') {
     return buildElement('span', { className: `badge badge-${kind}`, text });
 }
 
+/** A cell of a rowsTable, its column's name kept for a phone, where a row is a block (style.css). */
+export function cell(label, ...content) {
+    return buildElement('td', { data: { label } }, content);
+}
+
+/** A table of `rows` (tr elements) under `columns`; at a phone's width each row a block, its cells named. */
+export function rowsTable(columns, rows) {
+    return buildElement('div', { className: 'card table-wrap' }, [buildElement('table', { className: 'rows-table' }, [
+        buildElement('thead', {}, [buildElement('tr', {}, columns.map(text => buildElement('th', { text })))]),
+        buildElement('tbody', {}, rows)])]);
+}
+
 /** A line saying there is nothing to show. */
 export function none(text) {
     return buildElement('p', { className: 'none', text });
@@ -24,6 +36,17 @@ export function none(text) {
 function clock(ms) {
     return new Date(ms).toTimeString().slice(0, 8);
 }
+
+/** The interval of a section asked when its tab is shown and by Try again alone: the longest a timer takes (24 days). */
+export const SHOWN = 2 ** 31 - 1;
+
+/** Say in the heads of `parts` when they were read: they are not asked again until their tab is shown again. */
+export function readAt(...parts) {
+    for (const part of parts) document.getElementById(`${part}-read`).textContent = `read ${clock(Date.now())}`;
+}
+
+/** The parts drawn from a poll's answer, when they are not one of its own name. */
+const PARTS = { jobs: ['jobs', 'needs', 'library-jobs'], home: ['doors', 'version'] };
 
 /** A section's status line while its poll fails: since when it has not been read, why, when it is asked again, and Try
  *  again. The button stays the same one from ask to ask, so a press keeps its focus. */
@@ -43,16 +66,20 @@ function sayRead(line) {
 }
 
 /** What the poll `section` says after each ask (web/common/poll.js `said`): in the head of each part drawn from it (the jobs'
- *  answer is Needs you too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well. */
-export function pollSaid(section) {
+ *  answer is Needs you too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well.
+ *  A section of several answers (Libraries) has a line for each, named by its data-of. `ms` is the poll's interval. */
+export function pollSaid(section, ms) {
     return (nextAt) => {
         if (nextAt && section === 'now') jobsUnheard(nextAt);
         const since = state.read[section] ? `Not read since ${clock(state.read[section]).slice(0, 5)}` : 'Not read yet';
-        for (const part of section === 'jobs' ? ['jobs', 'needs'] : [section]) {
+        const again = ms === SHOWN ? '' : ` Asking again at ${clock(nextAt)}.`;
+        for (const part of PARTS[section] || [section]) {
             const line = document.getElementById(`${part}-status`);
-            line.closest('section').classList.toggle('old', !!nextAt);
-            if (nextAt) sayOld(line, section, `${since}: ${state.refused[section] || 'the server did not answer'}. Asking again at ${clock(nextAt)}.`);
+            const of = line.dataset.of ? `${line.dataset.of}: ` : '';
+            if (nextAt) sayOld(line, section, `${of}${since}: ${state.refused[section] || 'the server did not answer'}.${again}`);
             else sayRead(line);
+            const box = line.closest('section');
+            box.classList.toggle('old', [...box.querySelectorAll('.poll-status')].some(each => each.firstChild));
         }
     };
 }

@@ -51,6 +51,22 @@ const SERVER = {
   pid: 4242, background: ["recurring jobs", "folder watcher"],
 };
 
+// The home's own (/api/activity/home, tests/test_the_admin_reads_what_the_home_is_now.py holds its shape): a hand-over waiting, one library behind.
+const HOME = {
+  success: true,
+  doors: [
+    { door: "this-pc", name: "This PC", address: "127.0.0.1:8090", names: [], who: "Everything, with no sign-in", listening: true, sessions: null },
+    { door: "private", name: "Private door", address: "harbour.example.org", names: ["den.example.org"], who: "people who sign in",
+      listening: true, sessions: 3 },
+    { door: "public", name: "Public door", address: null, names: [], who: "people who sign in", listening: false, sessions: 0 },
+  ],
+  version: { running: "20260926-090000-abc1234", installed: "20260926-100000-def5678", started: "2026-09-26 09:00:00", pid: 4242,
+             hand_over: { to: "20260926-100000-def5678", busy: ["an index of harbour"], others: [] },
+             last_hand_over: { at: "2026-09-26 09:00:05", seconds: 14.2, old: "20260925-1", new: "20260926-090000-abc1234" },
+             migrations: { latest: 1000, waiting: [{ name: "lighthouse", version: 999, pending: 1 }], refused: [],
+                           unread: [{ name: "pier", error: "file is not a database" }] } },
+};
+
 function records(messages, run = null) {
   return {
     name: "tagpup_web.log", bytes: 20480, start: 100, end: 20480, looked_at: 20380, complete: false, rotated: false,
@@ -71,6 +87,8 @@ function server(scenario = "morning", overrides = {}) {
     .on("/api/activity/sync", SYNC)
     .on("/api/activity/snapshots", SNAPSHOTS)
     .on("/api/activity/server", SERVER)
+    .on("/api/activity/home", HOME)
+    .on("/api/activity/libraries", served.libraries)
     .on("/api/activity/timeline", served.timeline)
     .on("/api/activity/logs/", (url) => records(url.includes("run=") ? ["the run's line"] : ["slow: GET /api/tags took 1.20s"]))
     .on("/api/activity/logs", served.logs);
@@ -86,8 +104,14 @@ function open(t, fake = server(), every = 5000, tab = "") {
 const openTab = (window, id) => click(window, window.document.getElementById(`tab-${id}`));
 const said = (document, section) => document.getElementById(`${section}-status`).textContent;
 
+/** The library's row, and the row it opens to (null while it is closed). */
+const row = (document, library) => document.querySelector(`tr.library-row[data-library="${library}"]`);
+const opened = (document, library) => document.querySelector(`tr.library-detail[data-library="${library}"]`);
+const openRow = (window, library) => click(window, row(window.document, library).querySelector("button.open-library"));
+
 const card = (document, library) => document.querySelector(`#now-body .now-library[data-library="${library}"]`);
 const asked = (fake, route) => fake.urls().filter((url) => url === route).length;
+const posted = (fake) => fake.calls.filter((call) => call.method === "POST");
 
 /** Until `done()` holds, failing saying `what` after `ms`: a page that never gets there fails, never hangs the run. */
 async function settled(done, what, ms = 5000) {
@@ -314,12 +338,14 @@ describe("the other sections", () => {
     assert.doesNotMatch(jobs.textContent, /record \d/, "a record's id is no count");
   });
 
-  test("Sync & watcher, Snapshots and the server", async (t) => {
+  test("a library's row opened: its folders, its syncs, its folders to review and its snapshots", async (t) => {
     const { document, window } = await open(t);
     await flush(window, 6);
     openTab(window, "libraries");
     await flush(window, 6);
-    const sync = document.getElementById("sync-body");
+    assert.equal(opened(document, "harbour"), null, "a row opened by itself");
+    openRow(window, "harbour");
+    const sync = opened(document, "harbour");
     assert.match(sync.textContent, /D:\\Photos/);
     assert.match(sync.textContent, /E:\\Archive/);
     assert.match(sync.textContent, /missing/);
@@ -333,12 +359,9 @@ describe("the other sections", () => {
     const review = sync.querySelector('a[href="/harbour/faces/?review=1"]');
     assert.ok(review, "the folders to review open the Faces page's dialog");
     assert.equal(review.getAttribute("target"), "_blank");
-    const snapshots = document.getElementById("snapshots-body");
-    assert.equal(snapshots.querySelectorAll("tr.snapshot").length, 2);
-    assert.match(snapshots.textContent, /All together: 3\.0 GB/);
-    assert.match(snapshots.textContent, /1 h/);
-    const always = document.getElementById("server-body");
-    assert.match(always.textContent, /20260926-090000-abc1234/);
+    assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
+    assert.match(document.getElementById("libraries-body").textContent, /Snapshots, all together: 3\.0 GB/);
+    assert.match(sync.querySelector('[data-part="Snapshots"]').textContent, /1 h/);
   });
 
   test("Recent runs the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
@@ -426,7 +449,7 @@ describe("the other sections", () => {
 });
 
 describe("Status in tabs: each asks for what it shows, and the address keeps it", () => {
-  const ROUTES = { jobs: "/api/activity/jobs", server: "/api/activity/server", sync: "/api/activity/sync",
+  const ROUTES = { home: "/api/activity/home", libraries: "/api/activity/libraries", jobs: "/api/activity/jobs", server: "/api/activity/server", sync: "/api/activity/sync",
                    snapshots: "/api/activity/snapshots", logs: "/api/activity/logs", resources: "/api/activity/resources?days=7",
                    runs: "/api/activity/timeline?kinds=runs&limit=50" };
   const counts = (fake) => Object.fromEntries(Object.entries(ROUTES).map(([name, route]) => [name, asked(fake, route)]));
@@ -450,7 +473,7 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
       ["/api/activity/sync", gated("sync", SYNC)], ["/api/activity/resources", gated("resources", refused)]] });
     const { document, window } = await open(t, fake, 15000);
     await flush(window, 6);
-    assert.deepEqual(counts(fake), { jobs: 1, server: 1, sync: 0, snapshots: 0, logs: 0, resources: 0, runs: 0 },
+    assert.deepEqual(counts(fake), { home: 1, libraries: 0, jobs: 1, server: 1, sync: 0, snapshots: 0, logs: 0, resources: 0, runs: 0 },
                      "Now asked for another tab's");
     slow = true;
     for (const id of ["jobs", "resources", "jobs", "libraries", "jobs", "resources"]) {
@@ -559,12 +582,12 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     await touched("snapshots");
     await flush(window, 2);
     assert.match(said(document, "snapshots"),
-                 /^Not read since \d\d:\d\d: the folder of the snapshots is not there\. Asking again at \d\d:\d\d:\d\d\. Try again$/);
-    const section = (name) => document.getElementById(`${name}-body`).closest("section");
-    assert.ok(section("snapshots").classList.contains("old"));
-    assert.equal(document.querySelectorAll("#snapshots-body tr.snapshot").length, 2, "its last answer went");
-    assert.equal(said(document, "sync"), "");
-    assert.ok(!section("sync").classList.contains("old"));
+                 /^Snapshots: Not read since \d\d:\d\d: the folder of the snapshots is not there\. Asking again at \d\d:\d\d:\d\d\. Try again$/);
+    const section = document.getElementById("libraries-body").closest("section");
+    assert.ok(section.classList.contains("old"));
+    openRow(window, "harbour");
+    assert.equal(opened(document, "harbour").querySelectorAll("tr.snapshot").length, 2, "its last answer went");
+    for (const each of ["libraries", "sync", "library-jobs"]) assert.equal(said(document, each), "", each);
 
     const before = counts(fake);
     const again = document.querySelector("#snapshots-status button");
@@ -578,7 +601,7 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     click(window, again);
     await flush(window, 4);
     assert.equal(said(document, "snapshots"), "");
-    assert.ok(!section("snapshots").classList.contains("old"));
+    assert.ok(!section.classList.contains("old"));
     assert.equal(document.activeElement, document.getElementById("pane-libraries"), "the focus was lost with the button");
   });
 
@@ -677,6 +700,8 @@ describe("an update hands the server over: each poll says its own silence, and o
       .on("/api/activity/sync", gated(SYNC))
       .on("/api/activity/snapshots", gated(SNAPSHOTS))
       .on("/api/activity/server", gated(SERVER))
+      .on("/api/activity/home", gated(HOME))
+      .on("/api/activity/libraries", gated(SERVED.morning.libraries))
       .on("/api/activity/timeline", gated(SERVED.morning.timeline))
       .on("/api/activity/logs", SERVED.morning.logs);
     // Every 25 ms: the snapshots every second, a failed ask of them waiting two.
@@ -689,7 +714,7 @@ describe("an update hands the server over: each poll says its own silence, and o
     down = false;
     await polled(window, fake, "/api/activity/now", 2);
     assert.equal(said(document, "now"), "", "Now answers again, and its head still says the server did not answer");
-    assert.match(said(document, "snapshots"), /^Not read since .* Asking again at \d\d:\d\d:\d\d\./,
+    assert.match(said(document, "snapshots"), /^Snapshots: Not read since .* Asking again at \d\d:\d\d:\d\d\./,
                  "the snapshots wait to be asked again, and their section does not say so");
     await settled(() => said(document, "snapshots") === "", "the snapshots' next answer to clear their line", 8000);
     assert.equal(said(document, "now"), "");
@@ -757,7 +782,8 @@ describe("a section a module changed is asked again by its own poll, at once, ne
 
   test("no module asks a polled section itself: its load is called by its poller alone (main.js hands it over uncalled)", () => {
     const folder = new URL("../../web/activity/", import.meta.url);
-    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadRuns", "loadSnapshots", "loadResources", "loadLogs"];
+    const loads = ["loadNow", "loadJobs", "loadSync", "loadServer", "loadRuns", "loadSnapshots", "loadResources", "loadLogs",
+                   "loadHome", "loadLibraries"];
     const called = [];
     for (const file of fs.readdirSync(folder).filter((name) => name.endsWith(".js"))) {
       const text = fs.readFileSync(new URL(file, folder), "utf8");
@@ -918,7 +944,6 @@ describe("a section a module changed is asked again by its own poll, at once, ne
 });
 
 describe("Run now is asked first, and answered where it was clicked", () => {
-  const posted = (fake) => fake.calls.filter((call) => call.method === "POST");
   const inJobs = (document, library) =>
     document.querySelector(`.job-card[data-job="sync"] tr.job[data-library="${library}"] button.run-now`);
 
@@ -1002,6 +1027,177 @@ describe("Run now is asked first, and answered where it was clicked", () => {
     click(window, document.querySelector(".confirm button.confirm-run"));
     await flush(window, 6);
     assert.match(document.getElementById("jobs-body").textContent, /Not started: a run of it is under way already/);
+  });
+});
+
+describe("Now's doors and version, and the libraries' rows: asked when shown, each part its own", () => {
+  const text = (document, id) => document.getElementById(id).textContent;
+
+  test("the doors and the version are drawn; a part the server could not read says why in its place, never a 0", async (t) => {
+    let home = HOME;
+    const fake = server("quiet", { first: [["/api/activity/home", () => home]] });
+    const { document, window } = await open(t, fake);
+    await flush(window, 6);
+    const cells = (door) => [...document.querySelectorAll(`#doors-body tr[data-door="${door}"] td`)].map((td) => td.textContent);
+    assert.deepEqual(cells("this-pc"), ["This PC", "127.0.0.1:8090", "Everything, with no sign-in", "Listening", "-"]);
+    assert.deepEqual(cells("private"), ["Private door", "harbour.example.orgalso den.example.org", "people who sign in", "Listening", "3"]);
+    assert.deepEqual(cells("public"), ["Public door", "-", "people who sign in", "Not listening", "0"]);
+    const version = text(document, "version-body");
+    assert.match(version, /Running20260926-090000-abc1234Installed20260926-100000-def5678/);
+    assert.match(version, /to 20260926-100000-def5678, not done yet.*waits for: an index of harbour/);
+    assert.match(version, /The last install's, 2026-09-26 09:00:05, took 14 s/);
+    assert.match(version, /lighthouse: 1 waiting, at schema 999.*pier: not read: file is not a database/);
+
+    const { askAgain: touched } = pageExports(window, "web/common/poll.js");
+    home = { ...HOME, doors: [{ ...HOME.doors[1], sessions: { error: "database is locked" } }], version: { error: "the registry is not there" } };
+    await touched("home");
+    await flush(window, 2);
+    assert.equal(cells("private")[4], "not read: database is locked");
+    assert.equal(text(document, "version-body"), "Could not read the version: the registry is not there");
+    home = { ...HOME, doors: { error: "no installation record" }, version: { ...HOME.version, hand_over: null, last_hand_over: null } };
+    await touched("home");
+    await flush(window, 2);
+    assert.equal(text(document, "doors-body"), "Could not read the doors: no installation record");
+    assert.match(text(document, "version-body"), /none in progressNone recorded yet/);
+  });
+
+  test("the home and the rows are asked when their tab is shown and by Try again, never by the poll", async (t) => {
+    let down = false;
+    const fake = server("quiet", { first: [
+      ["/api/activity/home", () => (down ? { success: false, error: "TagPup is updating" } : HOME)],
+      ["/api/activity/libraries", () => (down ? { success: false, error: "TagPup is updating" } : SERVED.quiet.libraries)]] });
+    const { document, window } = await open(t, fake, 20);
+    const homes = () => asked(fake, "/api/activity/home");
+    const rows = () => asked(fake, "/api/activity/libraries");
+    await polled(window, fake, "/api/activity/now", 8);
+    assert.deepEqual([homes(), rows()], [1, 0]);
+    openTab(window, "libraries");
+    await polled(window, fake, "/api/activity/now", 8);
+    assert.deepEqual([homes(), rows()], [1, 1]);
+    down = true;
+    openTab(window, "now");
+    await settled(() => said(document, "doors") !== "", "the doors to say they were not read");
+    for (const part of ["doors", "version"]) {
+      assert.match(said(document, part), /^Not read since \d\d:\d\d: TagPup is updating\. Try again$/, "a time to ask again is promised");
+    }
+    assert.match(text(document, "doors-body"), /This PC/, "its last answer went");
+    await polled(window, fake, "/api/activity/now", 8);
+    assert.equal(homes(), 2, "a failed ask was asked again by itself");
+    down = false;
+    click(window, document.querySelector("#version-status button"));
+    await settled(() => said(document, "doors") === "", "Try again to read the home");
+    assert.deepEqual([homes(), said(document, "version")], [3, ""]);
+  });
+
+  test("a sync started from a row, another row opened while it runs, the first pressed again: one sent, both rows open", async (t) => {
+    let answer;
+    const answered = new Promise((resolve) => { answer = resolve; });
+    let jobs = SERVED.morning.jobs;
+    const fake = server("morning", { first: [["/api/activity/jobs/run", () => answered], ["/api/activity/jobs", () => jobs]] });
+    const { document, window } = await open(t, fake, 20, "libraries");
+    await settled(() => row(document, "harbour") && !/Not read/.test(text(document, "libraries-body")), "the rows");
+    openRow(window, "harbour");
+    const syncNow = (library) => opened(document, library).querySelector("button.run-now");
+    assert.equal(syncNow("harbour").textContent, "Sync now");
+    click(window, syncNow("harbour"));
+    assert.match(opened(document, "harbour").textContent, /Run sync for harbour now\?/);
+    assert.equal(posted(fake).length, 0, "sent before it was confirmed");
+    const confirm = opened(document, "harbour").querySelector("button.confirm-run");
+    click(window, confirm);
+    click(window, confirm);
+    openRow(window, "jetty");
+    click(window, syncNow("harbour"));
+    await polled(window, fake, "/api/activity/now", 6);
+    assert.ok(opened(document, "harbour") && opened(document, "jetty"), "a row opened was closed by the poll");
+    assert.deepEqual([syncNow("harbour").disabled, syncNow("jetty").disabled], [true, false]);
+    assert.equal(document.querySelector(".confirm"), null, "asked again while the first is on its way");
+
+    // Started: the jobs say it runs, and the first is no longer offered.
+    jobs = { ...jobs, libraries: jobs.libraries.map((each) => (each.name !== "harbour" ? each
+      : { ...each, jobs: each.jobs.map((job) => (job.name === "sync" ? { ...job, running: true } : job)) })) };
+    answer({ success: true, started: true, run_id: 13, run: "job:harbour:13" });
+    await settled(() => /Started \(run 13\)/.test(opened(document, "harbour").textContent), "the row to say it started");
+    await polled(window, fake, "/api/activity/jobs", 1);
+    click(window, syncNow("harbour"));
+    assert.equal(syncNow("harbour").disabled, true);
+    assert.deepEqual(posted(fake).map((call) => call.body), [{ job: "sync", library: "harbour" }]);
+    assert.doesNotMatch(opened(document, "jetty").textContent, /Started/);
+  });
+
+  test("a row drawn again only when it changed, the focus kept on its button", async (t) => {
+    let now = SERVED.quiet.now;
+    const { document, window } = await open(t, server("quiet", { first: [["/api/activity/now", () => now]] }), 5000, "libraries");
+    await flush(window, 8);
+    openRow(window, "harbour");
+    const button = row(document, "harbour").querySelector("button.open-library");
+    button.focus();
+    const { askAgain: touched } = pageExports(window, "web/common/poll.js");
+    await touched("now", "sync", "jobs");
+    await flush(window, 2);
+    assert.equal(row(document, "harbour").querySelector("button.open-library"), button, "drawn again with nothing new to say");
+    assert.match(row(document, "harbour").textContent, /idle/);
+    now = SERVED.long_sync.now;
+    await touched("now");
+    await flush(window, 4);
+    assert.match(row(document, "harbour").textContent, /sync/);
+    assert.equal(document.activeElement, row(document, "harbour").querySelector("button.open-library"), "the focus went");
+    assert.ok(opened(document, "harbour"));
+  });
+
+  test("its folders to review: listed once a press, under the library; a failure said, and asked again", async (t) => {
+    let answer;
+    const fake = server("quiet", { first: [["/harbour/api/sync/review", () => new Promise((resolve) => { answer = resolve; })]] });
+    const { document, window } = await open(t, fake, 5000, "libraries");
+    await flush(window, 8);
+    openRow(window, "harbour");
+    const part = () => opened(document, "harbour").querySelector('[data-part="Folders to review"]');
+    const press = () => click(window, part().querySelector("button.list-review"));
+    assert.equal(asked(fake, "/harbour/api/sync/review"), 0, "the folders are walked before anyone asks");
+    press();
+    press();
+    await flush(window, 2);
+    assert.equal(asked(fake, "/harbour/api/sync/review"), 1, "a second press walked them again");
+    answer({ success: false, error: "database is locked" });
+    await flush(window, 4);
+    assert.match(part().textContent, /Could not list them: .*database is locked/);
+    press();
+    await flush(window, 2);
+    answer({ library: "harbour", count: 1, photos: 1204, folders: [{ path: "D:\\Photos\\<b>Scans</b>", photos: 1204 }] });
+    await flush(window, 4);
+    assert.match(part().querySelector(".review-list li").textContent, /^D:\\Photos\\<b>Scans<\/b>1,204 photos$/, "a path is text");
+  });
+
+  test("a keyboard press of a button of an opened row keeps the focus where it was: Sync now to Run, List them to itself", async (t) => {
+    let answer;
+    const fake = server("quiet", { first: [["/harbour/api/sync/review", () => new Promise((resolve) => { answer = resolve; })]] });
+    const { document, window } = await open(t, fake, 5000, "libraries");
+    await flush(window, 8);
+    openRow(window, "harbour");
+    const sync = () => opened(document, "harbour").querySelector('[data-part="Sync"]');
+    sync().querySelector("button.run-now").focus();
+    click(window, sync().querySelector("button.run-now"));
+    await flush(window, 2);
+    assert.equal(document.activeElement, sync().querySelector("button.confirm-run"), "the focus jumped away from the Sync part");
+    const part = () => opened(document, "harbour").querySelector('[data-part="Folders to review"]');
+    part().querySelector("button.list-review").focus();
+    click(window, part().querySelector("button.list-review"));
+    await flush(window, 2);
+    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the press lost the focus while it walks");
+    answer({ library: "harbour", count: 0, photos: 0, folders: [] });
+    await flush(window, 4);
+    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the list arriving lost the focus");
+  });
+
+  test("a library that cannot be read says why, its numbers not read and never 0, the other rows drawn", async (t) => {
+    const { document, window } = await open(t, server(), 5000, "libraries");
+    await flush(window, 8);
+    assert.match(row(document, "pier").textContent, /^piernot read.*cannot be read$/);
+    assert.doesNotMatch(row(document, "pier").textContent, /\d/);
+    assert.match(row(document, "breakwater").textContent, /sync: share/);
+    openRow(window, "pier");
+    assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
+    openRow(window, "breakwater");
+    assert.match(opened(document, "breakwater").querySelector('[data-part="Needs you"]').textContent, /sync: The network share C: is not answering/);
   });
 });
 

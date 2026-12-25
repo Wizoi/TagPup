@@ -16,13 +16,23 @@ export const state = {
     sync: null,
     snapshots: null,
     server: null,
+    libraries: null,
+    //: What runs in each library, by its name, as Now last said it (now.js): a few words each, [] when idle, null when
+    //: it cannot say.
+    running: {},
+    //: The libraries whose rows are open: name -> true; and what their table last drew (its markup): drawn again only
+    //: when it changes.
+    opened: {},
+    librariesDrawn: '',
+    //: Each library's folders to review as last listed, by its name: { asking }, { folders } or { error }.
+    review: {},
     //: Unload models now under way (its button disabled), and what it last answered: { text, ok } or null.
     unloading: false,
     unloaded: null,
     //: What ran, as far back as asked, and the libraries whose runs could not be read: [{ library, error }].
     runs: { limit: 50, entries: [], more: false, unreadable: [] },
     //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section
-    //: whose button was clicked ('jobs' or 'needs'), the only one that shows it.
+    //: whose button was clicked ('jobs', 'needs' or 'libraries'), the only one that shows it.
     confirming: null,
     //: The last Run now's answer, shown beside the button clicked: { job, library, where, text, ok }.
     ranNow: null,
@@ -33,8 +43,8 @@ export const state = {
     unfolded: {},
     //: What Needs you last drew (its groups and the Run now state, as JSON): drawn again only when it changes.
     needsDrawn: '',
-    //: What gives Needs you's Run it now (jobs.js), kept so a Dismiss can draw it again.
-    needsControls: null,
+    //: What gives Run now to Needs you and to a library's row (jobs.js controlsFor), so each can draw itself again.
+    runControls: null,
     //: The resource warnings whose Dismiss is on its way: key -> true (its button disabled), and the one that failed:
     //: { key, text } or null.
     dismissing: {},

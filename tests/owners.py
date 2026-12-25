@@ -464,6 +464,9 @@ SCENARIOS = {
             "each asking only for what it shows; reloaded on one it is still there, and Back leaves the page; an old bookmark "
             "opens the tab that holds its section now, an unknown one Now; flipped between Jobs and Resources while an update "
             "is installed, the tab says since when it was not read, keeps its last answer and reads again."),
+    "V81": ("views", "The admin reads the doors and the version on Now, opens a library's row and syncs it, asked first; "
+            "opens another's while it runs and presses the first again, which sends nothing; the sync over, the row lists "
+            "the folder to review and the Faces page opens on it. On a phone a row is a block."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -1021,6 +1024,7 @@ _SCENARIO_FILES = {
     "V78": "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser",
     "V79": "test_an_icloud_album_s_card_in_a_browser",
     "V80": "test_going_through_status_s_tabs_in_a_browser",
+    "V81": "test_the_admin_syncs_a_library_from_its_row_in_a_browser",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1277,6 +1281,7 @@ _SIZES = {
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser test_an_icloud_album_s_card_in_a_browser "
         "test_going_through_status_s_tabs_in_a_browser "
+        "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "

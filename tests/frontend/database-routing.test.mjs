@@ -218,3 +218,14 @@ describe("the server's sentence, else ours, is said in one place", () => {
     assert.deepEqual(found, [], "use failureSaid(err, fallback) from web/common/api.js");
   });
 });
+
+describe("a library other than the page's (api.inLibrary)", () => {
+  test("its routes are under its name, whatever the page's URL names; a path that is no /api/ route is refused", async () => {
+    const server = onPage("http://localhost:8090/activity/")
+      .on("/east-pier/api/sync/review", { folders: [] });
+    assert.equal(api.inLibrary("east-pier").url("/api/sync/review"), "/east-pier/api/sync/review");
+    assert.deepEqual(await api.inLibrary("east-pier").json("/api/sync/review"), { folders: [] });
+    await assert.rejects(api.inLibrary("east-pier").json("/other/route"), /not an \/api\/ path/);
+    assert.ok(server);
+  });
+});

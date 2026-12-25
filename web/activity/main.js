@@ -1,7 +1,7 @@
 // The Status page (at /activity/): start-up and wiring. Its five tabs are tabs.js's; each section is a module beside this
 // one, its state in state.js; every request goes through api.js, in its form for what covers every library (api.site:
 // web/common/api.js). A section is asked while its tab is shown and the page is looked at: what runs now and the log
-// followed every few seconds, the rest every half minute; a section a module has just changed is asked at once
+// followed every few seconds, the home and the libraries' rows once a showing, the rest every half minute; a section a module has just changed is asked at once
 // (askAgain, common/poll.js).
 import { state } from './state.js';
 import { wireChrome } from './common/chrome.js';
@@ -9,14 +9,14 @@ import { wireRootsBanner } from './common/roots-banner.js';
 import { poller } from './common/poll.js';
 import { loadNow } from './now.js';
 import { loadJobs } from './jobs.js';
-import { loadSync } from './sync.js';
-import { loadSnapshots } from './snapshots.js';
+import { loadHome } from './home.js';
+import { loadLibraries, loadSnapshots, loadSync } from './libraries.js';
 import { loadServer } from './server.js';
 import { loadResources, wireResources } from './resources.js';
 import { loadRuns, wireRuns } from './runs.js';
-import { heeding, pollSaid } from './view.js';
+import { heeding, pollSaid, SHOWN } from './view.js';
 import { loadLogs, wireLogs } from './logs.js';
-import { wireTabs } from './tabs.js';
+import { showTab, wireTabs } from './tabs.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // `?every=<ms>`: how often Now is asked, for a test or a measurement; the rest follow it.
@@ -33,14 +33,15 @@ document.addEventListener('DOMContentLoaded', () => {
     wireRuns();
     wireLogs();
     wireResources();
+    document.getElementById('all-jobs').addEventListener('click', () => showTab('jobs'));
 
     // A poll a section, named for it, saying in its own head that it could not be read (pollSaid). What runs now is asked
     // from the start and on every tab; the rest by the tab shown (wireTabs).
     for (const [section, load, ms] of [['now', loadNow, state.every], ['logs', loadLogs, state.every],
         ['jobs', loadJobs, state.slowEvery], ['runs', loadRuns, state.slowEvery], ['sync', loadSync, state.slowEvery],
         ['server', loadServer, state.slowEvery], ['resources', loadResources, state.slowEvery],
-        ['snapshots', loadSnapshots, state.slowEvery * 4]]) {
-        const poll = poller(section, heeding(section, load), ms, pollSaid(section));
+        ['snapshots', loadSnapshots, state.slowEvery * 4], ['home', loadHome, SHOWN], ['libraries', loadLibraries, SHOWN]]) {
+        const poll = poller(section, heeding(section, load), ms, pollSaid(section, ms));
         if (section === 'now') poll.start();
     }
     wireTabs();

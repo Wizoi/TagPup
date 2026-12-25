@@ -151,8 +151,9 @@ class TheAdminOpensStatus(doors.RemoteDoor):
         self.assertEqual((share, False, False), (root["path"], root["there"], root["answering"]))
         self.assertTrue(root["away_since"])
         mine = rows["library"]
-        self.assertEqual((None, 1, {"version": schema.LATEST, "pending": 0}, [], []),
-                         tuple(mine[key] for key in ("error", "photos", "schema", "running", "needs")))
+        self.assertEqual((None, 1, {"version": schema.LATEST, "pending": 0}, []),
+                         tuple(mine[key] for key in ("error", "photos", "schema", "needs")))
+        self.assertNotIn("running", mine, "what runs is Now's, one read model: no second copy per library")
         self.assertEqual(1, rows["tarn"]["schema"]["pending"])
         self.assertGreater(mine["snapshots"]["kept"], 0)
         self.assertTrue(mine["snapshots"]["last"])
