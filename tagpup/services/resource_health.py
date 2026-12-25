@@ -100,8 +100,7 @@ MARKED = {
 WARNED = {
     records.KILL: (EVENT, "limit", "Nothing is left running: TagPup stopped it. If it comes back, the job or test that "
                                    "keeps going past its ceiling needs fixing: report it with when it happened."),
-    records.LEAK: (EVENT, None, "End the process the test left running, and fix the test so it ends what it "
-                                "starts."),
+    records.LEAK: (EVENT, None, ""),  # a test layer's record: a mark of the graphs only (NOT_TOLD), no step to tell
     records.EXHAUSTION: (EVENT, "event", "Windows ran out of ports. If TagPup's share is small another program held "
                                          "them (Port Watch names it); if it is large, restart TagPup and report it."),
     records.PORT: (EVENT, "port", "TagPup did not open this port on purpose: restart TagPup and report it."),

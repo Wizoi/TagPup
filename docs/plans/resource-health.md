@@ -166,7 +166,7 @@ integration reviews the seams. Data is not touched: nothing is stored in a libra
   (`tests/test_a_crash_part_way_is_settled_at_the_next_start.py`).
 - **Warnings** (`resource_health.warnings`, the one place): a kill, a `near`, an unexpected port or child, a TagPup pid
   on the card with no work under way, growth, a Tcpip exhaustion event (with TagPup's own share of the system's sockets at that
-  minute), a test run that left a process or a listening port. Each says what happened and when, which process, test
+  minute), a test run that left a process or a listening port (since 2026-12-25 not told: `resource_health.NOT_TOLD` leaves the test layer out of `warnings()`, DECISIONS 2026-12-25; the Resources tab's graphs mark it). Each says what happened and when, which process, test
   or job, the layer, and what to do. Collapsed by (kind, layer, subject): one item with its count, first and last time.
   An event kind (kill, exhaustion, leak, unexpected) stays until dismissed; a state kind (near, growth, card with no
   turn) resolves itself when the newest sample no longer shows it. Dismissed keys live in `dismissed.json` in the
