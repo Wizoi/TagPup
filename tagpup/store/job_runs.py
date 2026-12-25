@@ -430,11 +430,16 @@ def recent_syncs(conn, limit=50):
     return [_sync(_run(row)) for row in _sync_rows(conn, SYNC_JOBS, limit)]
 
 
-def newest_sync(conn, whole=None):
-    """The newest sync of the whole library (`whole`), of one folder (not), or of either (None), or None."""
+def newest_sync(conn, whole=None, looked_at_all=False):
+    """The newest sync of the whole library (`whole`), of one folder (not), or of either (None), or None. With
+    `looked_at_all`, the newest of those that looked at every folder (found no `folders_not_looked_at`): one whose share
+    was away counted what it could not see as nothing, and is passed over."""
     jobs = SYNC_JOBS if whole is None else (SYNC_WHOLE,) if whole else (SYNC_FOLDER,)
-    row = _sync_rows(conn, jobs).fetchone()
-    return _sync(_run(row)) if row else None
+    for row in _sync_rows(conn, jobs, SYNC_KEEP if looked_at_all else 1):
+        found = _sync(_run(row))
+        if not looked_at_all or not found["found"].get("folders_not_looked_at"):
+            return found
+    return None
 
 
 def last_in_step(conn):

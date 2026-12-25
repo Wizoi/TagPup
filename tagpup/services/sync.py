@@ -750,26 +750,32 @@ _reviewed = {}
 _reviewed_lock = threading.Lock()
 
 
-def remember_review(library, began, folders):
+def remember_review(library, began, folders, not_looked_at=0):
     """Keep what a walk of all of `library`'s folders, begun at `began` (job_runs.stamp), listed to review, for
-    waiting_for_review; a walk that began before the one kept is not kept."""
+    waiting_for_review; a walk that began before the one kept is not kept, nor one that could not look at every folder
+    (`not_looked_at` above 0: a share away, a folder that would not list): what it did not see it did not settle."""
+    if not_looked_at:
+        return
     with _reviewed_lock:
         kept = _reviewed.get(library.key)
         if kept is None or began >= kept[0]:
             _reviewed[library.key] = (began, list(folders))
 
 
-def waiting_for_review(library, conn, whole, newest):
+def waiting_for_review(library, conn):
     """How many folders of `library` wait to be reviewed now, with no walk: THE count every page shows beside the list
     itself (review). Of the newest walk's list, what is still neither ignored nor held, so an Include, an Ignore and its
-    undo each count at once. The newest walk is this process's (remember_review) or, when a sync of the whole library
-    began after it (`whole`: another process's), or none was made since the server started, the one its record counted:
-    a number alone. `newest` is the newest sync of either kind, for a library with no whole one; None before any. The
-    caller's connection; two point queries a folder listed."""
+    undo each count at once. The newest walk is the newest that looked at every folder -- one a share away kept from
+    looking counted what it could not see as nothing, and is passed over, in memory (remember_review) and among the
+    records (job_runs.newest_sync's `looked_at_all`) alike: this process's or, when a sync of the whole library began
+    after it (another process's), or none was made since the server started, the one its record counted: a number alone;
+    for a library with no whole one, its newest sync of either kind; None before any. The caller's connection; two point
+    queries a folder listed."""
     with _reviewed_lock:
         kept = _reviewed.get(library.key)
+    whole = job_runs.newest_sync(conn, whole=True, looked_at_all=True)
     if kept is None or (whole is not None and kept[0] < whole["started"]):
-        counted = whole or newest
+        counted = whole or job_runs.newest_sync(conn, looked_at_all=True)
         return counted["found"].get("review_folders", 0) if counted else None
     ignored = store_folders.ignored(conn)
     return sum(not store_folders.is_ignored(folder, ignored) and not store_folders.holds(conn, folder, ignored)
@@ -991,7 +997,8 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
         result.details["in_step"] = False
         return result
     if folder is None and planned is not None:
-        remember_review(library, started, [each["path"] for each in planned.reveal["review"]])
+        remember_review(library, started, [each["path"] for each in planned.reveal["review"]],
+                        not_looked_at=planned.counts["folders_not_looked_at"])
     new_folders = list(planned.work["new_folders"]) if planned is not None and planned.work else []
     queued = 0
     if new_folders and queue is not None:
@@ -1139,10 +1146,13 @@ def synced_whole_within(library, seconds):
 
 
 def last(library):
-    """{"last_run", "last_in_step"} of `library` (tagpup.store.job_runs.last_sync): counts and
-    times, never a path. Reads only; a library from before migration 13 has neither."""
+    """{"last_run", "last_in_step", "review_folders"} of `library` (tagpup.store.job_runs.last_sync, and how many
+    folders wait to be reviewed now, waiting_for_review: the Faces page's notice reads it): counts and times, never a
+    path. Reads only; a library from before migration 13 has none."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        return job_runs.last_sync(conn)
+        found = job_runs.last_sync(conn)
+        found["review_folders"] = waiting_for_review(library, conn)
+        return found
     finally:
         conn.close()

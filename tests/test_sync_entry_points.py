@@ -84,7 +84,8 @@ class TheRoutes(Drifted, unittest.TestCase):
 
         state = client.get("/library/api/sync")
         self.assertEqual(200, state.status_code, state.data)
-        self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "syncing": False}, state.get_json())
+        self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "review_folders": None,
+                          "syncing": False}, state.get_json())
 
         dry = client.post("/library/api/sync", json={})
         self.assertEqual(200, dry.status_code, dry.data)
@@ -258,7 +259,7 @@ class TheTools(Drifted, unittest.TestCase):
         return json.loads(result.content[0].text)
 
     def test_sync_state_reads_what_the_clis_apply_recorded_and_names_nothing(self):
-        self.assertEqual({"last_run": None, "last_in_step": None}, self.call("sync_state"))
+        self.assertEqual({"last_run": None, "last_in_step": None, "review_folders": None}, self.call("sync_state"))
         applied = CliRunner().invoke(cli, ["--db", self.db_path, "sync", "--apply"])
         self.assertEqual(0, applied.exit_code, applied.output + repr(applied.exception))
         state = self.call("sync_state")

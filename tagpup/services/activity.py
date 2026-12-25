@@ -283,7 +283,7 @@ def sync_state(library):
         last = job_runs.last_sync(conn)
         whole = job_runs.newest_sync(conn, whole=True)
         folder = job_runs.newest_sync(conn, whole=False)
-        review = sync.waiting_for_review(library, conn, whole, last["last_run"])
+        review = sync.waiting_for_review(library, conn)
     finally:
         conn.close()
     return {"last_in_step": last["last_in_step"], "last_whole": _sync_entry(library, whole),
