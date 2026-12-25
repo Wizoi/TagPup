@@ -52,7 +52,7 @@ function inStep(row) {
     return sync && !sync.error ? sync : row;
 }
 
-/** What needs you in the library: the jobs' answer, as Needs you is drawn from, or, not read, the row's. */
+/** What needs you in the library: the jobs' answer, or, not read, the row's. */
 function needsOf(row) {
     if (!state.jobs) return row.needs || [];
     return state.jobs.needs_you.flatMap(group => (group.items || [])
@@ -173,7 +173,7 @@ function detailRow(row) {
     return buildElement('tr', { className: 'library-detail', data: { library: row.name } }, [
         buildElement('td', { attrs: { colspan: COLUMNS.length } }, [
             needsPart(row),
-            part('Sync', state.runControls ? state.runControls('sync', row.name, 'libraries') : [],
+            part('Sync', state.runControls ? state.runControls('sync', row.name) : [],
                  sync ? syncOf(sync) : [none('Not read yet.')]),
             reviewPart(row),
             part('Snapshots', read ? [buildElement('span', { className: 'detail', text: bytes(snapshots.bytes) })] : [],

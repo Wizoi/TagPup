@@ -4,11 +4,12 @@
 // it had tabs opens the tab that holds it now.
 import { hashTabs, pageTrail } from './common/page-tabs.js';
 import { pollers } from './common/poll.js';
+import { adminAddress, pageAddress } from './common/rail.js';
 import { state } from './state.js';
 
 /** The tabs, and the polls (main.js, by name) each asks beside `now`. */
 const TABS = [
-    { id: 'now', text: 'Now', asks: ['jobs', 'server', 'home'] },   // Needs you is of the jobs' answer
+    { id: 'now', text: 'Now', asks: ['jobs', 'server', 'home'] },   // the jobs' answer says what finished last
     { id: 'jobs', text: 'Jobs', asks: ['jobs', 'runs'] },
     { id: 'libraries', text: 'Libraries', asks: ['libraries', 'sync', 'snapshots', 'jobs'] },   // Sync now, what needs you
     { id: 'resources', text: 'Resources', asks: ['resources', 'server'] },
@@ -39,7 +40,7 @@ function askFor(id) {
 
 /** Draw the trail and the tabs, and show the one the address names; the sections' polls are made before (main.js). */
 export function wireTabs() {
-    document.getElementById('trail').replaceWith(pageTrail([{ text: 'Admin' }, { text: 'Status' }]));
+    document.getElementById('trail').replaceWith(pageTrail([{ text: 'Admin', href: pageAddress('workbench', adminAddress()) }, { text: 'Status' }]));
     const tabs = TABS.map(({ id, text }) => ({ id, text, panel: document.getElementById(`pane-${id}`) }));
     row = hashTabs({ label: 'Status', tabs, moved: MOVED, onShow: askFor });
     document.getElementById('tabs').replaceWith(row.element);

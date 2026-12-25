@@ -161,7 +161,7 @@ export function connectedSection() {
     ]);
     const parts = { section, status, clients };
     Object.assign(state.connected, { parts, clients: null });
-    const back = takeCallbackWords('#settings');
+    const back = takeCallbackWords();
     render();
     if (back) sayBack(parts, back);
     readClients();

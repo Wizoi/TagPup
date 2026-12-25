@@ -44,7 +44,7 @@ describe("the Usage view", () => {
   test("Popular draws the counts, photos opening their folder in Browse, areas and quiet areas, from one ask", async (t) => {
     const server = new FakeServer().on("/api/usage/summary", summary(5));
     const { document, text } = await usagePage(t, server);
-    assert.equal(document.title, "TagPup - Usage");
+    assert.equal(document.title, "TagPup - Activity");
     assert.match(text(), /5 photos seen, 3 opened, in 2 folders, by 2 people\./);
     assert.equal(document.querySelector(".usage-since"), null, "thirty days are all days");
     assert.match(text(), /Counted by each person's browser/);
@@ -129,11 +129,11 @@ describe("the Usage view", () => {
     assert.match(text(), /plover, no longer in the accounts/);
     click(window, document.querySelector('.usage-person[data-login="wren"] td'));
     await flush(window, 8);
-    assert.equal(document.querySelector(".usage-history").getAttribute("href"), "#history?by=wren");
+    assert.equal(document.querySelector(".usage-history").getAttribute("href"), "#admin/activity/changes?by=wren");
     assert.match(document.querySelector(".usage-detail").textContent, /2026-03-30Cliffs3 opened, 1 min/);
   });
 
-  test("the History link lists their changes alone with the rail on History, and Show everyone lists all", async (t) => {
+  test("the History link lists their changes alone with the rail on Admin, and Show everyone lists all", async (t) => {
     const change = (id, actor) => ({ id, operation: "photo_tags", status: "applied", created: "2026-03-30 10:00:00",
       applied: "2026-03-30 10:00:00", undone: null, summary: {}, rows: {}, files: {}, actor, undoable: false, why_not: null });
     const server = new FakeServer().on("/api/history", (url) => (url.includes("by=wren")
@@ -146,7 +146,7 @@ describe("the Usage view", () => {
     assert.ok(server.urls().some((u) => u.includes("/api/history?") && u.includes("by=wren")), server.urls().join(" "));
     assert.equal(document.querySelector(".history-by").textContent, "Changes by Wren Holloway · Show everyone");
     assert.equal(document.querySelectorAll(".history-change").length, 1);
-    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["history"]);
+    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["admin"]);
     window.location.hash = "#history";
     window.dispatchEvent(new window.HashChangeEvent("hashchange"));
     await flush(window, 8);
@@ -180,7 +180,7 @@ describe("the Usage view", () => {
     };
     await pick("what", "rotate");
     await pick("when", "7");
-    assert.equal(window.location.hash, "#history?what=rotate&when=7&folder=D%3A%5CPictures%5CKite+day");
+    assert.equal(window.location.hash, "#admin/activity/changes?what=rotate&when=7&folder=D%3A%5CPictures%5CKite+day");
     assert.match(out[2].url, /what=rotate&folder=D%3A%5CPictures%5CKite\+day&days=7/);
     reply(2, [7]);
     await flush(window, 8);

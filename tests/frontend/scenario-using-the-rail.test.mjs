@@ -1,7 +1,7 @@
 /**
  * Owner scenario (I21): moving between the pages by the rail (web/common/rail.js; docs/plans/workbench-cut-3-the-rail.md,
  * cut 3a; docs/plans/on-this-day.md, cut 8). TagPup, its Faces page and Status wear a column of the pages there are --
- * Home, Browse, Faces, Tags and, at its foot, Status and Settings -- with the page shown marked current; the phone's
+ * Home, Browse, Faces, Tags and, at its foot, Admin (History for who is no admin) -- with the page shown marked current; the phone's
  * page has none. Every page is the one server's, so each entry is an address on it, asked of no one: a page under this
  * library's address (Faces at /<library>/faces/), and from Status, which is no library's, under the library opened
  * last, else the address naming none. A move to another page asks what the pill's choice of a library asks (the folder
@@ -13,7 +13,7 @@
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  loadApp, FakeServer, flush, click, closeAllApps, openFolder, photoRecord, pageExports, fromThePill, testClock, answer, answerDialogs, LEAVE_OPEN,
+  loadApp, FakeServer, flush, click, closeAllApps, openFolder, photoRecord, pageExports, fromThePill, testClock, answer, answerDialogs, LEAVE_OPEN, lookAway,
 } from "./harness.mjs";
 import { tabOrder, nameOf } from "./tab-order.mjs";
 import fs from "node:fs";
@@ -54,31 +54,31 @@ async function open(app, t, { url = PAGE_URL[app], remembered = LIBRARY } = {}) 
 const hrefs = (ctx) => Object.fromEntries([...ctx.document.querySelectorAll(".rail > a")].map((a) => [a.dataset.rail, a.getAttribute("href")]));
 
 describe("every desktop page wears the rail, and the phone's does not", () => {
-  for (const [app, current] of [["tagpup", "home"], ["faces", "faces"], ["activity", "status"]]) {
+  for (const [app, current] of [["tagpup", "home"], ["faces", "faces"], ["activity", "admin"]]) {
     test(`${app}: the pages there are, in order, ${current} current, each an address of this server`, async (t) => {
       // From Status the library is the one opened last: another than the one of the other pages' address, so a
       // Status page that took its library from anywhere but this browser's memory would show.
       const ctx = await open(app, t, { remembered: app === "activity" ? LIBRARY : "cedar-yard" });
       const rail = ctx.document.querySelector("nav.rail");
       assert.equal(rail.getAttribute("aria-label"), "Pages");
-      assert.deepEqual([...rail.querySelectorAll(":scope > a")].map((a) => a.textContent), ["Home", "Recent", "Browse", "Collections", "Faces", "Gather", "Tags", "Status", "Usage", "History", "Users", "Public links", "Settings"]);
+      assert.deepEqual([...rail.querySelectorAll(":scope > a")].map((a) => a.querySelector("span").textContent), ["Home", "Recent", "Browse", "Collections", "Faces", "Gather", "Tags", "History", "Admin"]);
+      assert.equal(ctx.entry("history").hidden, true, "an admin's History is in Admin");
       assert.deepEqual(ctx.current(), [current]);
       assert.ok(ctx.document.body.classList.contains("with-rail"));
-      assert.ok(ctx.entry("status").classList.contains("rail-foot"));
+      assert.ok(ctx.entry("admin").classList.contains("rail-foot"));
       // The foot is gathered, whichever of its entries a role shows: one spacer before its first takes the free height
-      // (#4085, the owner's screenshot); a viewer, shown none of Status, History, Users and Settings, still has Account
+      // (#4085, the owner's screenshot); a viewer, shown neither History nor Admin, still has Account
       // and Sign out at the bottom.
       const css = fs.readFileSync(path.join(REPO_ROOT, "web", "common", "chrome.css"), "utf8");
       assert.match(css, /\.rail-spacer \{\s*flex: 1 1 auto;/);
       assert.doesNotMatch(css, /(^|\n)\.rail-foot \{\s*margin-top: auto;/, "every foot entry pushed down spreads them");
       const spacers = [...rail.querySelectorAll(":scope > .rail-spacer")];
       assert.equal(spacers.length, 1);
-      assert.equal(spacers[0].nextElementSibling, ctx.entry("status"), "the spacer stands before the foot's first entry");
+      assert.equal(spacers[0].nextElementSibling, ctx.entry("history"), "the spacer stands before the foot's first entry");
       // Home and Browse are TagPup's page of the library, with the view's hash, from every page.
       assert.deepEqual(hrefs(ctx), {
         home: `/${LIBRARY}/#today`, recent: `/${LIBRARY}/#recent`, browse: `/${LIBRARY}/`, collections: `/${LIBRARY}/#collections`, faces: `/${LIBRARY}/faces/`, gather: `/${LIBRARY}/?view=gathering`, tags: `/${LIBRARY}/workbench/#tags`,
-        status: "/activity/", usage: `/${LIBRARY}/workbench/#usage`, history: `/${LIBRARY}/workbench/#history`, users: `/${LIBRARY}/workbench/#users`, links: `/${LIBRARY}/workbench/#links`,
-        settings: `/${LIBRARY}/workbench/#settings`,
+        history: `/${LIBRARY}/workbench/#history`, admin: `/${LIBRARY}/workbench/#admin`,
       });
       assert.equal(ctx.entry("home").querySelector("use").getAttribute("href").split("#")[1], "home", "a home icon");
       assert.deepEqual(ctx.server.urls().filter((u) => /\/api\/apps\b/.test(u)), [], "where the pages are was asked of the server");
@@ -113,11 +113,38 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
     const order = tabOrder(ctx.document);
     const pill = order.indexOf(ctx.document.querySelector(".chrome-pill-button"));
     const rail = order.filter((el) => el.closest(".rail")).map((el) => el.dataset.rail);
-    assert.deepEqual(rail, ["home", "recent", "browse", "collections", "faces", "gather", "tags", "status", "usage", "history", "users", "links", "settings"]);
+    assert.deepEqual(rail, ["home", "recent", "browse", "collections", "faces", "gather", "tags", "admin"]);
     assert.ok(pill >= 0 && pill < order.indexOf(ctx.entry("home")), "the rail comes before the header");
-    const afterRail = order[order.indexOf(ctx.entry("settings")) + 1];
+    const afterRail = order[order.indexOf(ctx.entry("admin")) + 1];
     assert.ok(afterRail && !ctx.document.getElementById("chrome").contains(afterRail), nameOf(afterRail));
   });
+});
+
+describe("how many things need attention, on the rail's Admin", () => {
+  const LOOK = "/api/activity/attention";
+  const waits = (count, stale = []) => ({ success: true, items: [], count, stale });
+
+  for (const app of ["tagpup", "faces", "activity"]) {
+    test(`${app}: asked once a load and on being looked at again; failed, the last count is kept and marked, never 0`, async (t) => {
+      let said = waits(3);
+      const before = (window) => window.localStorage.setItem("tagpup.library", LIBRARY);
+      const ctx = await loadApp(app, { t, url: PAGE_URL[app], before, server: server().on(LOOK, () => said) });
+      const asked = () => ctx.server.urlsStartingWith(LOOK).length;
+      const link = ctx.document.querySelector('.rail [data-rail="admin"]');
+      const badge = link.querySelector(".rail-count");
+      await flush(ctx.window, 6);
+      assert.deepEqual([asked(), badge.textContent, badge.hidden, link.getAttribute("aria-label")], [1, "3", false, "Admin, 3 to look at"]);
+      said = answer(503, { success: false, error: "locked" });
+      await lookAway(ctx.window);
+      assert.deepEqual([asked(), badge.textContent, badge.classList.contains("old")], [2, "3", true]);
+      said = waits(0, [{ source: "sync", error: "locked" }]);
+      await lookAway(ctx.window);
+      assert.equal(badge.textContent, "?", "a source not read is no 0");
+      said = waits(0);
+      await lookAway(ctx.window);
+      assert.deepEqual([badge.hidden, link.getAttribute("aria-label")], [true, "Admin"]);
+    });
+  }
 });
 
 describe("moving to another page", () => {
@@ -126,7 +153,7 @@ describe("moving to another page", () => {
     await ctx.press("faces");
     assert.equal(ctx.navigations(), 0, "the page shown was gone to again");
     click(ctx.window, ctx.entry("browse"));
-    click(ctx.window, ctx.entry("status"));
+    click(ctx.window, ctx.entry("admin"));
     click(ctx.window, ctx.entry("home"));
     await flush(ctx.window, 4);
     assert.equal(ctx.navigations(), 1);
@@ -156,10 +183,10 @@ describe("moving to another page", () => {
     assert.equal(ctx.navigations(), 0);
     assert.equal(state.scannedFolder, "D:/Pictures/Regatta");
     ctx.answer = true;
-    await ctx.press("status");
+    await ctx.press("admin");
     assert.equal(asked.length, 2);
     assert.equal(ctx.navigations(), 1);
-    assert.deepEqual(ctx.going(), ["status"]);
+    assert.deepEqual(ctx.going(), ["admin"]);
   });
 
   test("a second click while the folder's question is open asks nothing more, and yes goes where the last click went", async (t) => {
@@ -168,7 +195,7 @@ describe("moving to another page", () => {
     await openFolder(ctx, "D:/Pictures/Regatta");
     const dialogs = answerDialogs(ctx, LEAVE_OPEN);
     await ctx.press("faces");
-    await ctx.press("status");
+    await ctx.press("admin");
     await ctx.press("faces");
     assert.equal(ctx.document.querySelectorAll(".page-question").length, 1, "a second click asked again");
     assert.equal(dialogs.asked.length, 1);
@@ -202,12 +229,12 @@ describe("moving to another page", () => {
     assert.ok(question, "the bulk edit out was not asked about");
     assert.match(question.textContent, /Faces opens in a new page/);
     assert.doesNotMatch(question.textContent, /Another library/);
-    await ctx.press("status");
+    await ctx.press("admin");
     assert.equal(ctx.navigations(), 0, "a second click went while the first was asked");
     question.querySelector("[data-choice='leave']").click();
     await flush(ctx.window, 8);
     assert.equal(ctx.navigations(), 1);
-    assert.deepEqual(ctx.going(), ["status"], "the last click is not where it went");
+    assert.deepEqual(ctx.going(), ["admin"], "the last click is not where it went");
     await fromThePill(ctx, "cedar-yard");
     assert.equal(ctx.navigations(), 1, "a choice of library after the page went made a second navigation");
   });

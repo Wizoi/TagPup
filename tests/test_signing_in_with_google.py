@@ -658,7 +658,7 @@ class AStrangerAsksToJoin(GoogleDoor):
                                                                         person["grants"], person["has_password"]))
         self.assertIsNotNone(person["asked"])
         here = self.this_pc()
-        self.assertEqual(1, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+        self.assertEqual(1, accounts.asking(self.accounts))
         self.said(self.with_google(browser, email=self.ROWAN), "waiting")
         self.assertEqual(1, len(self.asker()), "asking again makes no second row")
         body = {"person_id": person["id"], "grants": {"library.db": "viewer"}}
@@ -666,7 +666,7 @@ class AStrangerAsksToJoin(GoogleDoor):
         self.assertEqual((200, 1), (let.status_code, let.get_json()["changed"]))
         again = here.post("/api/accounts/let-in", base_url="http://localhost", json=body)
         self.assertEqual(0, again.get_json()["changed"], "a second press changes nothing")
-        self.assertEqual(0, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+        self.assertEqual(0, accounts.asking(self.accounts))
         self.assertEqual(302, self.with_google(browser, email=self.ROWAN).status_code)
         self.assertEqual(("rowan.pikephotos", {"library.db": "viewer"}),
                          tuple(self.me(browser).get_json()[k] for k in ("login", "roles")))
@@ -700,8 +700,8 @@ class AStrangerAsksToJoin(GoogleDoor):
         self.assertEqual({"library.db": "viewer"}, self.me(browser).get_json()["roles"])
 
     def test_a_library_granted_one_who_asks_ends_their_asking(self):
-        """The Users table's grant (set_grant) on one asking is a let in by another way: they no longer ask, so the
-        rail stops counting them and Remove no longer reaches them."""
+        """The Users table's grant (set_grant) on one asking is a let in by another way: they no longer ask, so what
+        needs attention stops counting them and Remove no longer reaches them."""
         self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
         [person] = self.asker()
         here = self.this_pc()
@@ -709,7 +709,7 @@ class AStrangerAsksToJoin(GoogleDoor):
                             json={"person_id": person["id"], "library": "library.db", "role": "viewer"})
         self.assertEqual((200, 1), (granted.status_code, granted.get_json()["changed"]))
         self.assertIsNone(self.asker()[0]["asked"])
-        self.assertEqual(0, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+        self.assertEqual(0, accounts.asking(self.accounts))
 
     def test_the_admin_removes_a_turned_away_stranger_who_then_asks_again_as_new(self):
         """Remove deletes the request with every row of theirs, so the privacy page's 'until the admin removes them'

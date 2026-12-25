@@ -354,7 +354,7 @@ def people(path):
 
 
 def asking(path):
-    """How many people are asking to join (the rail's count on Users): asked, not let in, not turned away. Read with
+    """How many people are asking to join (an item of Needs attention): asked, not let in, not turned away. Read with
     this PC's owner, in the same read and kept as long (this_pcs_owner): every page's /api/me asks it. 0 when the file
     is not there yet, None when it cannot be read within OWNER_READ_WAIT."""
     return _owner_look(path)[1]

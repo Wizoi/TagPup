@@ -19,6 +19,10 @@ export const pollers = [];
 /** The longest a failing poller waits before asking again, unless its own interval is longer. */
 const LONGEST_WAIT = 60000;
 
+/** The interval of what is asked when it is shown, looked at again or changed alone (askAgain): the longest a timer
+ * takes (24 days). */
+export const SHOWN = 2 ** 31 - 1;
+
 /** A request the server did not answer (answerOf()): what a poller counts, unlike an error drawing an answer. */
 class NoAnswer extends Error {
     constructor(cause) {

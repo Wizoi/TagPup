@@ -29,11 +29,8 @@
         <div id="tabs"></div>
         <!-- A panel a tab (tabs.js), its id pane-<tab>: no element is named as a hash is, so an address scrolls nothing. -->
         <div id="pane-now">
-            <section aria-labelledby="needs-title">
-                <h2 id="needs-title">Needs you</h2>
-                <p id="needs-status" class="poll-status" role="status"></p>
-                <div id="needs-body" class="body" aria-live="polite"><p class="none">Asking...</p></div>
-            </section>
+            <!-- How many things need attention, and where they are: Admin's overview (now.js wireWaiting). -->
+            <p id="waiting" class="about" role="status"></p>
             <section aria-labelledby="doors-title">
                 <h2 id="doors-title">Doors <span id="doors-read" class="updated"></span></h2>
                 <p id="doors-status" class="poll-status" role="status"></p>

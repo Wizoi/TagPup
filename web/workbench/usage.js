@@ -16,6 +16,7 @@ import { api, libraryIn } from './common/api.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
+import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
 
 const TABS = [['popular', 'Popular'], ['people', 'People'], ['recording', 'Recording']];
@@ -175,7 +176,7 @@ function personDetail(person) {
         if (asked !== u().reads || !u().parts) return;
         replaceContent(box, buildElement('h3', { text: marked(person) }),
             buildElement('a', { className: 'usage-history', text: 'Their changes in History',
-                attrs: { href: `#history?by=${encodeURIComponent(person.login)}` } }),
+                attrs: { href: adminAddress('activity', 'changes', `by=${encodeURIComponent(person.login)}`) } }),
             buildElement('h4', { text: 'Folders, by time' }),
             found.folders.length ? folderRows(found.folders, f => `${lasted(f.ms)}, ${f.opened} opened, ${f.seen} seen`)
                 : buildElement('p', { className: 'usage-muted', text: 'Nothing in this period.' }),

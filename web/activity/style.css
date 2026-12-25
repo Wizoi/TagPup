@@ -55,7 +55,6 @@ section h2 { font-size: 16px; margin: 0 0 10px; border-bottom: 1px solid var(--b
 /* Recent runs: an entry a line, a rule between them, so a line wrapped at 360 px reads as one. */
 #runs-body .run-tree > li.entry + li.entry { border-top: 1px solid var(--border-color); }
 #runs-body .run-line, #runs-body .activity.unreadable { margin: 0; padding: 4px 0; gap: 2px 10px; }
-.need h3 { flex-wrap: wrap; }
 .need-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
 .need-facts dt { color: var(--text-secondary); }
 .need-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; min-width: 0; }
@@ -201,7 +200,7 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .rs-limits h3, #resources-body > h3 { font-size: 14px; margin: 12px 0 6px; }
 .rs-limits .rs-from-file { color: var(--accent-text); font-weight: var(--weight-strong); }
 
-/* A narrow window (a phone, a half screen): less padding, Needs you's facts one under another, and a log's line its
+/* A narrow window (a phone, a half screen): less padding, a card's facts one under another, and a log's line its
    time, level and logger on one row with its message the whole width under them (in four columns the message had
    three characters a row at 360 px). */
 @media (max-width: 600px) {

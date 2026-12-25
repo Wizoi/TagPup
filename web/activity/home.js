@@ -1,6 +1,6 @@
 // The home, on Now: its doors (each door's address, who may come in, whether it is listening, how many are signed in)
 // and its version (what runs and what is installed, the hand-over, the migrations), from /api/activity/home. Asked when
-// the tab is shown and by Try again, never on a timer (view.js SHOWN). A part the server could not read says so in its
+// the tab is shown and by Try again, never on a timer (poll.js SHOWN). A part the server could not read says so in its
 // place and the other is drawn; a number not read is said so, never a 0.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';

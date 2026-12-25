@@ -1,0 +1,52 @@
+/* Admin, a view of the workbench page (admin.js): what needs attention, and a card a page. The trail and the tabs of its
+   pages are common/page-tabs.css's, the views mounted in them their own. */
+
+.admin-page { display: flex; flex-direction: column; gap: 16px; }
+.admin-page h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.admin-page h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.admin-page p { margin: 0; }
+.admin-page a { color: var(--accent-text); }
+.admin-status:empty { display: none; }
+.view > [role="tabpanel"] { margin-top: 16px; }
+
+/* An item: how bad it is as a bar and in words, what and why, and its actions at the right (beneath, on a phone). */
+.admin-items { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.admin-item {
+    display: flex;
+    gap: 8px 16px;
+    align-items: center;
+    padding: 10px 12px;
+    border-left: 4px solid var(--border-color);
+}
+.admin-item + .admin-item { border-top: 1px solid var(--border-color); }
+.admin-urgent { border-left-color: var(--danger); }
+.admin-warning { border-left-color: var(--warn); }
+.admin-item-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.admin-item h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.admin-severity { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.admin-urgent .admin-severity { color: var(--danger); }
+.admin-warning .admin-severity { color: var(--warn); }
+.admin-why, .admin-none, .admin-unread, .admin-question, .admin-said { color: var(--text-secondary); }
+.admin-unread { margin-top: 8px; overflow-wrap: anywhere; }
+.admin-item-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; max-width: 45%; }
+.admin-page .admin-item-actions a { color: var(--text-secondary); text-decoration: none; }
+
+.admin-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-cards > .admin-unread { grid-column: 1 / -1; margin: 0; }
+.admin-card { border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary); padding: 12px 14px; }
+.admin-card h3 { display: flex; gap: 8px; align-items: center; margin: 0; }
+.admin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 10px; }
+.admin-facts dt { color: var(--text-secondary); }
+.admin-facts dd { margin: 0; overflow-wrap: anywhere; }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 4px 14px; border-top: 1px solid var(--border-color); padding-top: 8px; }
+
+@media (max-width: 860px) {
+    .admin-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+    .admin-item { flex-direction: column; align-items: stretch; }
+    .admin-item-actions { justify-content: flex-start; max-width: none; }
+    .admin-facts { grid-template-columns: minmax(0, 1fr); }
+    .admin-facts dd { margin-bottom: 4px; }
+}

@@ -1,6 +1,6 @@
 """The admin signed in at the private door opens Status in a real browser (Integration, I25; DECISIONS 2026-12-20): the
-owner on the laptop on the tailnet, signed in as the admin at the private address, presses Status in TagPup's rail and
-sees the Status page this PC's own door shows, its sections drawn from the server's answers; on the phone the same page
+owner on the laptop on the tailnet, signed in as the admin at the private address, presses Admin in TagPup's rail, then
+Status there, and sees the Status page this PC's own door shows, its sections drawn from the server's answers; on the phone the same page
 fits the screen. New library... is offered there, its folder typed: no Browse..., a folder dialog on this PC's screen
 (what jsdom cannot see, because it applies no stylesheet). Chromium (Playwright) loads the private door's pages, every
 request answered by the app through Flask's test client with the admin's session: no port, no thread. Each in a home of
@@ -26,7 +26,9 @@ from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
 
 
-class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
+class ThePrivateDoorInABrowser(unittest.TestCase):
+    """A page of Chromium at the private door, signed in as its admin, or as someone made since (`signed_in`)."""
+
     def setUp(self):
         self.home = own_home.for_test(self)
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": HOST}))
@@ -48,6 +50,16 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
             self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
+
+    def signed_in(self, login, role):
+        """A person made with `role` in the library, their invitation accepted and signed in: who asks from now on."""
+        found = accounts.file_in(self.home.data)
+        made = accounts.add_person(found, login, login.title() + " Holloway", grants={"library.db": role})
+        token = accounts.invite(found, made.details["person_id"]).details["token"]
+        accounts.accept_invite(found, token, PASSWORD, "test")
+        self.who = self.made.test_client()
+        reply = self.who.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": login, "password": PASSWORD})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
 
     def answer(self, route):
         """The private door's answer, as to the admin's browser: the session cookie its sign-in was given, the only
@@ -77,6 +89,8 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         if folder:
             page.screenshot(path=os.path.join(folder, name), full_page=True)
 
+
+class TheAdminAtThePrivateDoorOpensStatusInABrowser(ThePrivateDoorInABrowser):
     def drawn(self, page, width):
         """The Status page as the admin sees it: what runs now and the server's section drawn, within the screen."""
         page.wait_for_url(REMOTE + "/activity/**", timeout=SETTLED_MS)
@@ -90,10 +104,11 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         scroll = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(scroll, width, "the page is wider than the screen")
 
-    def test_at_a_desktops_width_status_is_in_the_rail_and_opens(self):
+    def test_at_a_desktops_width_status_is_in_admin_and_opens(self):
         page = self.page(DESKTOP)
         page.goto(REMOTE + "/library/")
-        status = page.locator('.rail [data-rail="status"]')
+        page.locator('.rail [data-rail="admin"]').click()
+        status = page.locator(".admin-card[data-page=status] h3 a")
         status.wait_for(state="visible", timeout=SETTLED_MS)
         status.click()
         self.drawn(page, DESKTOP["width"])
@@ -138,13 +153,7 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(unittest.TestCase):
         self.saved(page, "private-door-account-status-desktop.png")
 
     def test_a_contributor_sees_no_status_row(self):
-        made = accounts.add_person(accounts.file_in(self.home.data), "tern", "Tern Holloway",
-                                   grants={"library.db": accounts.VIEWER})
-        token = accounts.invite(accounts.file_in(self.home.data), made.details["person_id"]).details["token"]
-        accounts.accept_invite(accounts.file_in(self.home.data), token, PASSWORD, "test")
-        self.who = self.made.test_client()
-        reply = self.who.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "tern", "password": PASSWORD})
-        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.signed_in("tern", accounts.VIEWER)
         page = self.on_my_account(PHONE, True)
         self.assertTrue(page.locator("#account-status").is_hidden())
 

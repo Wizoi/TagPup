@@ -50,10 +50,10 @@ function filtersOf(hash) {
     return Object.fromEntries(FILTERS.map(name => [name, words.get(name) || '']));
 }
 
-/** The hash of `filters`: #history, and each filter given after a `?`. */
+/** The hash of `filters`: the place History is shown at (#history, or Admin's Changes), and each filter given after a `?`. */
 function hashOf(filters) {
     const words = new URLSearchParams(FILTERS.filter(name => filters[name]).map(name => [name, filters[name]]));
-    return `#history${words.toString() ? `?${words}` : ''}`;
+    return `${window.location.hash.split('?')[0]}${words.toString() ? `?${words}` : ''}`;
 }
 
 /** The request's words for `filters`: `when` as days, or from and to. */
@@ -110,7 +110,7 @@ function drawFilters(data) {
         f.when === 'range' ? dated('from', 'From') : null,
         f.when === 'range' ? dated('to', 'To') : null,
         folder,
-        any ? buildElement('a', { className: 'history-clear', text: 'Clear filters', attrs: { href: '#history' } }) : null);
+        any ? buildElement('a', { className: 'history-clear', text: 'Clear filters', attrs: { href: hashOf({}) } }) : null);
 }
 
 /** "Changes by <name> · Show everyone" while one person's are listed; nothing otherwise. */

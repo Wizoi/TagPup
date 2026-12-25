@@ -7,6 +7,29 @@ export const state = {
     viewHash: '',
     /** A view was shown, once the server said what the person may do (main.js): a changed role shows again (views.js). */
     started: false,
+    /** Admin (admin.js), while its view is shown. */
+    admin: {
+        /** The view a tab of a page mounts, or null (the overview): asked before it is left. */
+        mounted: null,
+        /** A tab was just chosen: the focus goes back to it once its view is shown. */
+        tabChosen: false,
+        /** What /api/activity/overview answered last, kept while the overview is shown again, or null. */
+        said: null,
+        /** What the overview drew last, as JSON: drawn again only when it changes. */
+        drawn: '',
+        /** The action (an item's key and the button's words) waiting for Confirm, and the one being sent: '' for none. */
+        confirming: '',
+        sending: '',
+        /** What the last action answered, `{ press, text }`, or null. */
+        answer: null,
+        /** The overview's parts: { box, status, attention, cards }. */
+        parts: null,
+    },
+    /** What each page of Admin keeps of its own, beside the views its tabs mount (admin-people.js, admin-activity.js,
+     * admin-settings.js). */
+    adminPeople: {},
+    adminActivity: {},
+    adminSettings: {},
     /** Settings (settings.js), while its view is shown. */
     settings: {
         /** What /api/settings answered, last shown. */

@@ -6,15 +6,16 @@
 import { state } from './state.js';
 import { wireChrome } from './common/chrome.js';
 import { wireRootsBanner } from './common/roots-banner.js';
-import { poller } from './common/poll.js';
-import { loadNow } from './now.js';
+import { wireMe } from './common/me.js';
+import { poller, SHOWN } from './common/poll.js';
+import { loadNow, wireWaiting } from './now.js';
 import { loadJobs } from './jobs.js';
 import { loadHome } from './home.js';
 import { loadLibraries, loadSnapshots, loadSync } from './libraries.js';
 import { loadServer } from './server.js';
 import { loadResources, wireResources } from './resources.js';
 import { loadRuns, wireRuns } from './runs.js';
-import { heeding, pollSaid, SHOWN } from './view.js';
+import { heeding, pollSaid } from './view.js';
 import { loadLogs, wireLogs } from './logs.js';
 import { showTab, wireTabs } from './tabs.js';
 
@@ -29,6 +30,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // The header every desktop page wears, without a library pill: this page is every library's.
     wireChrome({ page: 'status' });
     // Each section's listeners, and the banner the other pages have (an update while the page is open).
+    wireWaiting();   // before who is signed in is asked, whose answer has the rail count what waits
+    wireMe();
     wireRootsBanner();
     wireRuns();
     wireLogs();

@@ -356,8 +356,10 @@ button.rail-entry {
     }
 }
 
-/* The number of people asking to join, on the rail's Users (rail.js). */
+/* How many things need attention, on the rail's Admin; `old`: not all of it was read just now (rail.js). */
 .rail-entry { position: relative; }
 .rail-count { position: absolute; top: 2px; right: 6px; min-width: 1.1rem; padding: 0 4px;
     border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: 0.7rem;
     line-height: 1.1rem; text-align: center; }
+.rail-count.old { background: var(--bg-tertiary); color: var(--text-secondary); outline: 1px dashed var(--text-muted); }
+.rail-entry[hidden] { display: none; }   /* History, for who has Admin */

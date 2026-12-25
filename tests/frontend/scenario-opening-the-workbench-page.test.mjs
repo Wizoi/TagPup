@@ -34,8 +34,8 @@ describe("Opening a library's workbench page", () => {
     const { window, document } = await loadApp("workbench", { t, server, url: AT });
     assert.equal(document.querySelector(".chrome-name").textContent, "Library");
     assert.equal(document.querySelector(".chrome-pill-name").textContent, "meadow");
-    assert.equal(document.title, "TagPup - Settings", "an address with no view is the first view's");
-    assert.equal(window.location.hash, "#settings");
+    assert.equal(document.title, "TagPup - Admin", "an address with no view is the first view's");
+    assert.equal(window.location.hash, "#admin");
     const asked = server.urls();
     assert.ok(asked.length > 0, "the page asked nothing; this checks nothing");
     assert.deepEqual(asked.filter((url) => !url.startsWith("/meadow/api/") && !url.startsWith("/api/activity/")), []);
@@ -44,27 +44,29 @@ describe("Opening a library's workbench page", () => {
   test("the hash chooses the view, a change of it (a link, Back) another; a hash naming nothing says so", async (t) => {
     const said = [];
     const server = new FakeServer().on("/api/settings", { settings: [] });
-    const { window, document } = await loadApp("workbench", { t, server, url: AT + "#history" });
+    const { window, document } = await loadApp("workbench", { t, server, url: AT + "#tags" });
     const { VIEWS, showView } = pageExports(window, "web/workbench/views.js");
     const { state } = pageExports(window, "web/workbench/state.js");
     for (const name of Object.keys(VIEWS)) delete VIEWS[name];   // the page's own views give way to these two
-    VIEWS.settings = aView(window, "Settings", said);
-    VIEWS.history = aView(window, "History", said);
+    VIEWS.admin = aView(window, "Admin", said);
+    VIEWS.tags = aView(window, "Tags", said);
     showView();   // as the page does at its start, once its views are there
 
-    assert.deepEqual([said, state.view, document.title], [["History"], "history", "TagPup - History"]);
-    await hash(window, "#settings");
-    assert.equal(document.getElementById("view").textContent, "Settings of the library");
+    assert.deepEqual([said, state.view, document.title], [["Tags"], "tags", "TagPup - Tags"]);
+    await hash(window, "#admin");
+    assert.equal(document.getElementById("view").textContent, "Admin of the library");
+    await hash(window, "#admin/people?x=/y");
+    assert.equal(state.view, "admin", "a view is known by its address's first part");
     await hash(window, "");
-    assert.deepEqual(said, ["History", "Settings"], "no hash is the first view's, shown already");
-    assert.equal(window.location.hash, "#settings");
+    assert.deepEqual(said, ["Tags", "Admin", "Admin", "Admin"], "no hash is the first view's");
+    assert.equal(window.location.hash, "#admin");
     for (const nothing of ["#nothing", "#constructor", "#__proto__", "#%E0"]) {
       await hash(window, nothing);
       assert.equal(state.view, "", nothing);
       assert.match(document.getElementById("view").textContent, /^This page has nothing called “.+”\.$/, nothing);
     }
     assert.equal(document.title, "TagPup - Library");
-    assert.deepEqual(server.urlsStartingWith("/meadow/api/settings").length, 2, "each view shown asked its library");
+    assert.deepEqual(server.urlsStartingWith("/meadow/api/settings").length, 4, "each view shown asked its library");
   });
 
   test("another library chosen in the pill is the same view of that library's workbench page", async (t) => {
@@ -72,7 +74,7 @@ describe("Opening a library's workbench page", () => {
     const ctx = await loadApp("workbench", { t, server, url: AT + "#history?x" });
     const navigations = () => ctx.consoleErrors.filter((e) => /navigation/i.test(e && e.message ? e.message : String(e)));
     const { libraryAddress } = pageExports(ctx.window, "web/common/library.js");
-    assert.equal(libraryAddress("harbour"), "/harbour/workbench/#history?x");
+    assert.equal(libraryAddress("harbour"), "/harbour/workbench/#admin/activity/changes?x");
     await fromThePill(ctx, "harbour");
     assert.equal(navigations().length, 1, "the pill's choice left the page once");
     // The apps' own pages and the phone's keep what they had: the page, its folder (?path) and no view of the library.
@@ -87,13 +89,13 @@ describe("Opening a library's workbench page", () => {
   test("a server updated while the page is open says so in the banner", async (t) => {
     const said = [];
     const server = new FakeServer().on("/api/activity/now", { libraries: [] }, { headers: { "X-TagPup-Version": "1.0.0" } });
-    const { window, document } = await loadApp("workbench", { t, server, url: AT + "#settings" });
+    const { window, document } = await loadApp("workbench", { t, server, url: AT + "#tags" });
     assert.ok(document.getElementById("roots-banner").classList.contains("hidden"), "the first version seen is no update");
 
     server.first("/api/settings", { settings: [] }, { headers: { "X-TagPup-Version": "1.1.0" } });
-    pageExports(window, "web/workbench/views.js").VIEWS.settings = aView(window, "Settings", said);
+    pageExports(window, "web/workbench/views.js").VIEWS.tags = aView(window, "Tags", said);
     await hash(window, "#other");
-    await hash(window, "#settings");
+    await hash(window, "#tags");
     const banner = document.getElementById("roots-banner");
     assert.ok(!banner.classList.contains("hidden"));
     assert.match(banner.textContent, /TagPup was updated while this page was open/);

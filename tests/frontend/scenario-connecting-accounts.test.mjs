@@ -571,7 +571,7 @@ describe("a callback with no page of its own lands on Settings", () => {
     const landed = await settingsPage(t, settingsServer(), `http://localhost:8090${address}`);
     assert.equal(landed.status(), SAID.expired);
     assert.equal(landed.window.location.search, "");
-    assert.equal(landed.window.location.hash, "#settings");
+    assert.equal(landed.window.location.hash, "#admin/settings/library");
   });
 
   test("a phone sent back from a service's sign-in to the workbench stays on it, with the callback's words", async (t) => {
