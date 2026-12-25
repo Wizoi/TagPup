@@ -1,10 +1,14 @@
 /**
- * History, a view of the workbench page (/<library>/workbench/#history; docs/plans/workbench-cut-3-the-rail.md, cut 3d):
- * the library's last changes, and Undo beside each that can be undone (docs/findings.md, #266). It was the
- * History dialog, written once in web/common for both pages; the page is the same on either door, as Settings is.
+ * The changes of the libraries, and Undo beside each that can be undone (docs/findings.md, #266): one list, shown as two
+ * views. A contributor's History (/<library>/workbench/#history) is their own changes of the page's library
+ * (/api/history). An admin's is Admin's Changes (`#admin/activity/changes`; docs/plans/admin-redesign.md, AR11): every
+ * library's as one list (/api/activity/changes), each line naming its library, one that could not be read named above;
+ * or one library's, chosen by the Library filter (that library's own /api/history). An admin's line is undone in ITS
+ * library (api.inLibrary), whatever library the page is on: two libraries number their changes alike, so a line is known
+ * by its library and its id together.
  *
  * Every bulk edit, file write, save and settings change is a change of the library's journal. This lists what
- * /api/history answers -- each change's operation, when, who made it (the display name of the person signed in at the
+ * the server answers -- each change's operation, when, who made it (the display name of the person signed in at the
  * remote door, or "this PC"), and how many rows and photo files it touched; never its values, which can name people;
  * a contributor is answered their own changes alone -- newest first, twenty at a time: Show more asks for twenty more, until the server answers fewer
  * than asked (the journal's end, or the most the route lists; the CLI's `history --limit` reads the rest). One read at a
@@ -22,39 +26,34 @@
  * read again what they show when they are next shown. Leaving drops a rehearsal waiting for Confirm undo (no undo ran);
  * leaving while an undo is being made stays, saying so, and closing the tab then is the browser's own question.
  *
- * `#history?by=<login>` (Usage's "Their changes in History") lists that person's changes alone, the admin's: the line
+ * `?by=<login>` (Looked at's "Their changes in History") lists that person's changes alone, the admin's: the line
  * above says whose, "Changes by <name> · Show everyone", and Show everyone drops it.
  *
  * The filter bar (docs/plans/usage-statistics-and-edit-audit.md, cut 3): who (the admin's: the people the server says made
  * a change), what (the kinds the journal holds), when (today, 7 days, 30 days, or from and to) and a folder (the changes
  * of photos under it, now or when they were made: a renamed folder's old changes too). Each filter lives in the hash
- * (`#history?by=tern&what=bulk%20tags&when=7&folder=...`), so Back and a link keep it: a change of one sets the hash and
+ * (`...?library=meadow&by=tern&what=bulk%20tags&when=7&folder=...`), so Back and a link keep it: a change of one sets the hash and
  * the view is shown again by it; a reply to a read asked before the last is dropped. A contributor is listed their own
  * changes whatever the hash says (the server's rule), and offered no one's name.
  */
-import { api } from './common/api.js';
+import { api, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { stampChanged } from './common/changed-elsewhere.js';
+import { adminAddress } from './common/rail.js';
 import { undoRefusal } from './common/undo-answer.js';
+import { addressWith, filterSelect, filtersOf, librarySelect, readLibraries, showWith, unreadLines } from './activity-parts.js';
 import { state } from './state.js';
+
+/** The filters of a contributor's list, in the address (activity-parts.js): by, what, when ('1', '7', '30' or 'range'),
+ * from, to, folder; and of an admin's, which chooses the library too. */
+const FILTERS = ['by', 'what', 'when', 'from', 'to', 'folder'];
+const ADMIN_FILTERS = ['library', ...FILTERS];
+
+/** The filters only one library's list has. */
+const OF_ONE_LIBRARY = { from: '', to: '', folder: '' };
 
 /** Lines asked at the first read, and added by each Show more. */
 const HISTORY_PAGE = 20;
-
-/** The filters the hash names, each '' when not: by, what, when ('1', '7', '30' or 'range'), from, to, folder. */
-const FILTERS = ['by', 'what', 'when', 'from', 'to', 'folder'];
-
-/** The filters of the address's hash (`#history?by=wren&when=7`). */
-function filtersOf(hash) {
-    const words = new URLSearchParams(hash.split('?')[1] || '');
-    return Object.fromEntries(FILTERS.map(name => [name, words.get(name) || '']));
-}
-
-/** The hash of `filters`: the place History is shown at (#history, or Admin's Changes), and each filter given after a `?`. */
-function hashOf(filters) {
-    const words = new URLSearchParams(FILTERS.filter(name => filters[name]).map(name => [name, filters[name]]));
-    return `${window.location.hash.split('?')[0]}${words.toString() ? `?${words}` : ''}`;
-}
 
 /** The request's words for `filters`: `when` as days, or from and to. */
 function askedOf(filters) {
@@ -67,18 +66,25 @@ function askedOf(filters) {
     return words.toString() ? `&${words}` : '';
 }
 
-/** Show the view again by the hash of the filters with `changed` (a change of the hash is the one way: Back keeps it). */
+/** Show the list again with `changed` among its filters. */
 function filterBy(changed) {
-    window.location.hash = hashOf({ ...state.history.filters, ...changed });
+    showWith({ ...state.history.filters, ...changed });
 }
 
-/** A select of `options` ([value, label]) holding `value`, which calls filterBy({ [name]: its value }) when changed. */
-function selectOf(name, label, value, options) {
-    const select = buildElement('select', { className: `history-filter-${name}`, attrs: { 'aria-label': label } },
-        options.map(([each, said]) => buildElement('option', { text: said, attrs: { value: each } })));
-    select.value = value;
-    select.addEventListener('change', () => filterBy({ [name]: select.value }));
-    return select;
+/** Choose the library, or every one, which has no folder and no dates to choose between. */
+function chooseLibrary(library) {
+    const { when } = state.history.filters;
+    filterBy(library ? { library } : { library, ...OF_ONE_LIBRARY, when: when === 'range' ? '' : when });
+}
+
+/**
+ * The filters of the address. An admin's naming a folder or dates and no library (a bookmark of when History was the
+ * page's library's) is of the page's library, the one it named them in.
+ */
+function filtersNow(admins) {
+    const f = filtersOf(admins ? ADMIN_FILTERS : FILTERS);
+    if (admins && !f.library && (f.folder || f.when === 'range')) f.library = libraryIn(window.location.pathname);
+    return f;
 }
 
 /**
@@ -86,31 +92,33 @@ function selectOf(name, label, value, options) {
  * last reply's, so another filter can be chosen while a read is out, and again from each reply.
  */
 function drawFilters(data) {
-    const f = state.history.filters;
+    const { filters: f, admins } = state.history;
     const kinds = (data.kinds || []).map(each => [each.kind, each.label]);
-    if (f.what && !kinds.some(([kind]) => kind === f.what)) kinds.push([f.what, f.what]);
     const people = (data.people || []).map(each => [each.login, each.name]);
-    if (f.by && !people.some(([login]) => login === f.by) && people.length) people.push([f.by, f.by]);
+    const ofOne = !admins || Boolean(f.library);   // a folder and dates are one library's to look in
+    const when = [['', 'Any time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'],
+        ...(ofOne ? [['range', 'Between dates']] : [])];
     const dated = (name, label) => {
-        const input = buildElement('input', { className: `history-filter-${name}`, attrs: { type: 'date', 'aria-label': label } });
+        const input = buildElement('input', { className: `activity-filter-${name}`, attrs: { type: 'date', 'aria-label': label } });
         input.value = f[name];
         input.addEventListener('change', () => filterBy({ [name]: input.value }));
         return input;
     };
-    const folder = buildElement('input', { className: 'history-filter-folder',
+    const folder = buildElement('input', { className: 'activity-filter-folder',
         attrs: { type: 'text', placeholder: 'Folder', title: 'A folder\'s name, its path under a root, or its full path',
             'aria-label': 'Changes of photos under this folder' } });
     folder.value = f.folder;
     folder.addEventListener('change', () => filterBy({ folder: folder.value.trim() }));
-    const any = FILTERS.some(name => f[name]);
+    const any = Object.values(f).some(Boolean);
     replaceContent(state.history.parts.filters,
-        people.length ? selectOf('by', 'Who', f.by, [['', 'Everyone'], ...people]) : null,
-        selectOf('what', 'What', f.what, [['', 'Every kind'], ...kinds]),
-        selectOf('when', 'When', f.when, [['', 'Any time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['range', 'Between dates']]),
+        admins ? librarySelect(f.library, chooseLibrary) : null,
+        people.length ? filterSelect('by', 'Who', f.by, [['', 'Everyone'], ...people], by => filterBy({ by })) : null,
+        filterSelect('what', 'What', f.what, [['', 'Every kind'], ...kinds], what => filterBy({ what })),
+        filterSelect('when', 'When', f.when, when, chosen => filterBy({ when: chosen })),
         f.when === 'range' ? dated('from', 'From') : null,
         f.when === 'range' ? dated('to', 'To') : null,
-        folder,
-        any ? buildElement('a', { className: 'history-clear', text: 'Clear filters', attrs: { href: hashOf({}) } }) : null);
+        ofOne ? folder : null,
+        any ? buildElement('a', { className: 'history-clear', text: 'Clear filters', attrs: { href: addressWith({}) } }) : null);
 }
 
 /** "Changes by <name> · Show everyone" while one person's are listed; nothing otherwise. */
@@ -121,7 +129,7 @@ function drawBy(by) {
         return;
     }
     replaceContent(line, `Changes by ${by.name || by.login} · `,
-        buildElement('a', { className: 'history-everyone', text: 'Show everyone', attrs: { href: hashOf({ ...state.history.filters, by: '' }) } }));
+        buildElement('a', { className: 'history-everyone', text: 'Show everyone', attrs: { href: addressWith({ ...state.history.filters, by: '' }) } }));
 }
 
 function historySay(text) {
@@ -203,38 +211,55 @@ function groupOutcome(answers, rehearsed) {
     return stopped.length ? `${done}; then it stopped: ${stopped.join('; ')}` : `${done}${refused.length ? '' : '.'}`;
 }
 
+/** A line's own name in the list: its library (an admin's list) and its id. */
+const keyOf = change => `${change.library || ''}#${change.id}`;
+
 /** Undo pressed while another is asked: one at a time. */
 function oneAtATime() {
-    if (!state.history.busy) return false;
+    if (!state.history.asking) return false;
     historySay('An undo is being asked: wait for its answer.');
     return true;
+}
+
+/** The undo now asked, `making` or rehearsed; what it gives ends it, and leaves alone one asked since (the list shown again). */
+function asking(making, button) {
+    const h = state.history;
+    const mine = h.asking = { making };
+    button.disabled = true;
+    return () => {
+        if (h.asking === mine) h.asking = null;
+        button.disabled = false;
+    };
 }
 
 /** The rehearsal of another change waiting for Confirm undo is dropped: its button says Undo again. */
 function dropRehearsal(but) {
     const waiting = state.history.confirming;
-    if (waiting && waiting.id !== but) waiting.drop();
-    if (!waiting || waiting.id !== but) state.history.confirming = null;
+    if (!waiting || waiting.key === but) return;
+    waiting.drop();
+    state.history.confirming = null;
 }
 
 function historyRow(change) {
     const grouped = Array.isArray(change.members);
     const when = change.undone || change.applied || change.created || '';
     const note = buildElement('div', { className: 'history-note', attrs: { role: 'status' } });
-    const row = buildElement('li', { className: 'history-change', data: { change: String(change.id) } }, [
+    const row = buildElement('li', { className: 'history-change', data: { change: String(change.id), library: change.library || '' } }, [
         buildElement('div', { className: 'history-what' }, [
             buildElement('span', { className: 'history-operation', text: grouped ? groupWords(change) : change.operation }),
             buildElement('span', { className: 'history-id', text: `#${change.id}` }),
         ]),
         buildElement('div', { className: 'history-detail' }, [
             buildElement('span', { className: 'history-when', text: when }),
+            change.library ? buildElement('span', { className: 'history-library', text: change.library }) : null,
             buildElement('span', { className: 'history-who', text: change.actor || 'this PC' }),
             buildElement('span', { className: 'history-counts', text: touchedBy(change) }),
             buildElement('span', { className: `history-status history-status-${change.status}`, text: change.status }),
         ]),
         note,
     ]);
-    if (change.undoable) {
+    state.history.notes.set(keyOf(change), note);
+    if (!change.why_not) {
         const button = buildElement('button', {
             className: 'btn btn-secondary btn-sm history-undo',
             text: 'Undo',
@@ -244,7 +269,7 @@ function historyRow(change) {
         });
         button.addEventListener('click', () => (grouped ? undoGroup : undoChange)(change, button, note));
         row.querySelector('.history-what').append(button);
-    } else if (change.why_not) {
+    } else {
         // Why not, as the server's undo would refuse it: no button to press in vain.
         row.append(buildElement('div', { className: 'history-why', text: change.why_not }));
     }
@@ -254,12 +279,14 @@ function historyRow(change) {
 function renderHistory(data) {
     const h = state.history;
     h.confirming = null;
-    const changes = data.changes || [];
-    const filtered = FILTERS.some(name => h.filters[name]);
+    h.notes = new Map();
+    const { library } = h.filters;
+    const changes = library ? data.changes.map(change => ({ ...change, library })) : data.changes;
+    const filtered = Object.entries(h.filters).some(([name, value]) => value && name !== 'library');
     // A folder box naming no folder of the library (the server resolves a name or a path under a root) is said as such.
     const empty = data.folders === 0 ? `No folder ${h.filters.folder} in this library.`
         : filtered ? 'No changes match these filters.' : 'No changes yet.';
-    replaceContent(h.parts.body, changes.length
+    replaceContent(h.parts.body, ...unreadLines(data.unread), changes.length
         ? buildElement('ul', { className: 'history-list' }, changes.map(historyRow))
         : buildElement('p', { className: 'history-empty', text: empty }));
     const all = changes.length < h.limit;
@@ -276,15 +303,23 @@ function historyFailed(text) {
     state.history.parts.more.classList.add('hidden');
 }
 
+/** The list asked, its filters its words: a contributor's, an admin's of every library, or of the one chosen. */
+function askChanges({ admins, filters, limit }) {
+    const words = `limit=${limit}${askedOf(filters)}`;
+    if (!admins) return api.json(`/api/history?${words}`);
+    return filters.library ? api.inLibrary(filters.library).json(`/api/history?${words}`)
+        : api.site.json(`/api/activity/changes?${words}`);
+}
+
 /**
- * Read the library's last `state.history.limit` lines and show them. A reply to a read asked before the last (Try again
+ * Read the last `state.history.limit` lines and show them. A reply to a read asked before the last (Try again
  * or Show more pressed twice, an undo's read again) is dropped. Resolves when it is shown, or dropped.
  */
 function readHistory() {
     const h = state.history;
     const read = ++h.reads;
     const current = () => read === h.reads;
-    return api.json(`/api/history?limit=${h.limit}${askedOf(h.filters)}`).then(data => {
+    return askChanges(h).then(data => {
         if (!current()) return;
         if (!data || !Array.isArray(data.changes)) historyFailed((data && data.error) || 'Could not read the history.');
         else {
@@ -300,18 +335,26 @@ function readHistory() {
     });
 }
 
-function askUndo(change, apply) {
-    return api.json(`/api/history/${change.id}/undo`, {
+/** The undo of the change `id` of `library`, or of the page's when the list names none (a contributor's). */
+function askUndo(library, id, apply) {
+    return (library ? api.inLibrary(library) : api).json(`/api/history/${id}/undo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apply }),
     });
 }
 
-/** An undo made: the list read again, then `text` said; an undo that changed something told to the other pages. */
-function afterUndo(text, changed) {
-    if (changed) stampChanged('undone');
-    return readHistory().then(() => historySay(text));
+/**
+ * An undo made: the list read again, then `text` said. One that changed something is told to the pages of the library it
+ * was made in, and said above the list; one refused says why on its line, where it was pressed.
+ */
+function afterUndo(change, text, changed) {
+    if (changed) stampChanged('undone', change.library);
+    return readHistory().then(() => {
+        const note = changed ? null : state.history.notes.get(keyOf(change));
+        if (note) note.textContent = text;
+        else historySay(text);
+    });
 }
 
 /**
@@ -321,19 +364,12 @@ function afterUndo(text, changed) {
 export function undoChange(change, button, note) {
     if (oneAtATime()) return Promise.resolve(null);
     const h = state.history;
-    dropRehearsal(change.id);
+    dropRehearsal(keyOf(change));
     const making = Boolean(h.confirming);
     const read = h.reads;
-    h.busy = true;
-    h.making = making;
-    button.disabled = true;
+    const settle = asking(making, button);
     note.textContent = making ? 'Undoing...' : 'Checking what undoing it would do...';
-    const settle = () => {
-        h.busy = false;
-        h.making = false;
-        button.disabled = false;
-    };
-    return askUndo(change, making).then(answer => {
+    return askUndo(change.library, change.id, making).then(answer => {
         settle();
         if (!making) {
             if (read !== h.reads) return answer; // the list was read again: this button is gone, its row says Undo
@@ -341,13 +377,13 @@ export function undoChange(change, button, note) {
                 note.textContent = undoOutcome(answer, false);
                 return answer;
             }
-            h.confirming = { id: change.id, drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
+            h.confirming = { key: keyOf(change), drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
             button.textContent = 'Confirm undo';
             note.textContent = undoOutcome(answer, true);
             return answer;
         }
         h.confirming = null;
-        return afterUndo(undoOutcome(answer, false), madeAny(answer)).then(() => answer);
+        return afterUndo(change, undoOutcome(answer, false), madeAny(answer)).then(() => answer);
     }).catch(err => {
         settle();
         console.error('Could not undo:', err);
@@ -355,7 +391,7 @@ export function undoChange(change, button, note) {
         if (!making) return null;
         h.confirming = null;
         // Sent, and no answer: it may have been made. The list read again says which.
-        return afterUndo('Could not tell whether it was undone: the list shows what the library holds now.', true).then(() => null);
+        return afterUndo(change, 'Could not tell whether it was undone: the list shows what the library holds now.', true).then(() => null);
     });
 }
 
@@ -368,26 +404,19 @@ export function undoChange(change, button, note) {
 export function undoGroup(change, button, note) {
     if (oneAtATime()) return Promise.resolve(null);
     const h = state.history;
-    dropRehearsal(change.id);
+    dropRehearsal(keyOf(change));
     const making = Boolean(h.confirming);
     const read = h.reads;
-    h.busy = true;
-    h.making = making;
-    button.disabled = true;
+    const settle = asking(making, button);
     const asked = making ? change.members : change.members.filter(member => !member.why_not);
     const answers = [];
     const next = index => {
         if (index >= asked.length) return Promise.resolve();
         note.textContent = `${making ? 'Undoing' : 'Checking'} write ${index + 1} of ${asked.length}...`;
-        return askUndo(asked[index], making).then(answer => {
+        return askUndo(change.library, asked[index].id, making).then(answer => {
             answers.push({ id: asked[index].id, answer });
             return next(index + 1);
         });
-    };
-    const settle = () => {
-        h.busy = false;
-        h.making = false;
-        button.disabled = false;
     };
     return next(0).then(() => {
         settle();
@@ -395,14 +424,14 @@ export function undoGroup(change, button, note) {
             if (read !== h.reads) return answers; // the list was read again: this button is gone, its row says Undo
             note.textContent = groupOutcome(answers, true);
             if (answers.some(({ answer }) => answer && answer.success && !answer.refused)) {
-                h.confirming = { id: change.id, drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
+                h.confirming = { key: keyOf(change), drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
                 button.textContent = 'Confirm undo';
             }
             return answers;
         }
         h.confirming = null;
         const changed = answers.some(({ answer }) => madeAny(answer));
-        return afterUndo(groupOutcome(answers, false), changed).then(() => answers);
+        return afterUndo(change, groupOutcome(answers, false), changed).then(() => answers);
     }).catch(err => {
         settle();
         h.confirming = null;
@@ -410,7 +439,7 @@ export function undoGroup(change, button, note) {
         note.textContent = 'Could not undo it.';
         if (!making) return null;
         // What the server answered before it stopped, and the one sent with no answer, which may have been made.
-        return afterUndo(`Could not undo all of it. ${groupOutcome(answers, false)} The list shows what is left; Undo makes the rest.`,
+        return afterUndo(change, `Could not undo all of it. ${groupOutcome(answers, false)} The list shows what is left; Undo makes the rest.`,
             true).then(() => null);
     });
 }
@@ -420,7 +449,7 @@ export function undoGroup(change, button, note) {
  * saying so; anything else goes at once, a rehearsal waiting for Confirm undo dropped (no undo ran).
  */
 function historyLeaving(go, stay) {
-    if (state.history.making) {
+    if (state.history.asking && state.history.asking.making) {
         historySay('An undo is being made: wait for it before leaving.');
         stay();
         return;
@@ -428,8 +457,8 @@ function historyLeaving(go, stay) {
     go();
 }
 
-/** The view: the library's last changes, Show more, and the line of what an undo did. */
-function showHistory(main) {
+/** The view, a contributor's or `admins`: the last changes, Show more, and the line of what an undo did. */
+function showChanges(main, admins) {
     const status = buildElement('p', { className: 'history-status-line', attrs: { role: 'status' } });
     const body = buildElement('div', { className: 'history-body' },
         [buildElement('p', { className: 'history-loading', text: 'Reading the history...' })]);
@@ -437,21 +466,26 @@ function showHistory(main) {
         title: `The ${HISTORY_PAGE} changes before these`, attrs: { type: 'button' } });
     const end = buildElement('p', { className: 'history-end' });
     const by = buildElement('p', { className: 'history-by' });
-    const filters = buildElement('div', { className: 'history-filters', attrs: { role: 'group', 'aria-label': 'Filters' } });
+    const filters = buildElement('div', { className: 'activity-filters', attrs: { role: 'group', 'aria-label': 'Filters' } });
     Object.assign(state.history, { parts: { status, body, more, end, by, filters }, limit: HISTORY_PAGE, confirming: null,
-        busy: false, making: false, filters: filtersOf(window.location.hash) });
-    drawFilters(state.history.offered || {});
+        asking: null, notes: new Map(), admins, filters: filtersNow(admins) });
+    const draw = () => drawFilters(state.history.offered || {});
+    draw();
+    if (admins) readLibraries(draw);
     more.addEventListener('click', () => {
         state.history.limit += HISTORY_PAGE;
         readHistory();
     });
     main.append(buildElement('div', { className: 'history-page' }, [
-        buildElement('h2', { text: 'History' }),
+        buildElement('h2', { text: admins ? 'Changes' : 'History' }),
         filters,
         by,
         status,
         body,
         buildElement('div', { className: 'history-foot' }, [more, end]),
+        admins ? buildElement('p', { className: 'activity-foot' }, ['Changes are kept for good. Undo says what it would put '
+            + 'back before it does it. Sign-ins, invites and roles are not here: they are in ',
+            buildElement('a', { text: 'People & access', attrs: { href: adminAddress('people') } }), '.']) : null,
     ]));
     readHistory();
 }
@@ -459,10 +493,13 @@ function showHistory(main) {
 /** The browser's own question when the tab is closed or loaded again while an undo is being made. */
 export function wireHistory() {
     window.addEventListener('beforeunload', (event) => {
-        if (!state.history.making) return;
+        if (!state.history.asking || !state.history.asking.making) return;
         event.preventDefault();
         event.returnValue = '';
     });
 }
 
-export const historyView = { title: 'History', show: showHistory, leaving: historyLeaving };
+export const historyView = { title: 'History', show: main => showChanges(main, false), leaving: historyLeaving };
+
+/** Admin's Changes (admin-activity.js). */
+export const changesView = { show: main => showChanges(main, true), leaving: historyLeaving };

@@ -38,7 +38,7 @@ function historyOfOneSave(server) {
   return server
     .on("/api/history/12/undo", () => ({ success: true, dry_run: false, change: 12, attempted: 1, changed: 1, refused: null,
                                        errors: [], differences: [] }))
-    .on("/api/history", { library: "photo_index", changes: [{ id: 12, operation: "save photo", status: "applied",
+    .on("/api/activity/changes", { kinds: [], people: [], unread: [], changes: [{ library: "photo_index", id: 12, operation: "save photo", status: "applied",
       created: "2026-12-04 10:00:00", applied: "2026-12-04 10:00:01", undone: null, summary: {}, rows: {}, files: {},
       undoable: true }] });
 }

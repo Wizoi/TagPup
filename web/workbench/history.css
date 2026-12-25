@@ -1,4 +1,4 @@
-/* History, a view of the workbench page (history.js): the library's last changes, Undo beside each, Show more. */
+/* History, and Admin's Changes (history.js): the last changes, Undo beside each, Show more. */
 
 .history-page {
     display: flex;
@@ -52,7 +52,8 @@
 
 .history-detail {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
 }
 
 .history-status-undone,
@@ -84,11 +85,10 @@
     gap: 12px;
 }
 
-/* The filter bar (history.js drawFilters): who, what, when, a folder, on one wrapping row. */
-/* History's and Usage's filters in the theme's colours, as Settings' fields: the browser's own were white. */
-.history-filters select,
-.history-filters input,
-.usage-select {
+/* The filters of History and of Activity's tabs (activity-parts.js), on one wrapping row, in the theme's colours, as
+   Settings' fields: the browser's own were white. */
+.activity-filters select,
+.activity-filters input {
     background-color: var(--bg-tertiary);
     color: var(--text-primary);
     border: 1px solid var(--border-color);
@@ -96,7 +96,11 @@
     padding: 5px 8px;
     font: inherit;
     font-size: 13px;
+    max-width: 100%;
 }
 
-.history-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
-.history-filter-folder { min-width: 16em; flex: 1 1 16em; }
+.activity-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.activity-filter-folder { min-width: 0; flex: 1 1 16em; }
+
+.activity-unread { margin: 0; color: var(--text-primary); }
+.activity-foot { margin: 0; font-size: 12px; color: var(--text-secondary); }
