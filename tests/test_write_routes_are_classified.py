@@ -94,6 +94,7 @@ ALLOWED = {
     "/api/accounts/may-share": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/admin": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/disable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/enable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/let-in": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/remove-request": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/sign-out-everywhere": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",

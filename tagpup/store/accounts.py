@@ -376,6 +376,12 @@ def disable(conn, person_id, at):
                         (at, person_id)).rowcount
 
 
+def enable(conn, person_id):
+    """A person turned off turned on again."""
+    return conn.execute("UPDATE people SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL",
+                        (person_id,)).rowcount
+
+
 def set_details(conn, person_id, display_name, email):
     """The person's display name and email (case-folded, or None) set; a new email forgets the provider account that
     signed in by the old (set_email). Rows changed: 0 when both were so already."""

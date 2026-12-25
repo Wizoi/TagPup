@@ -84,7 +84,7 @@ EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
-#: Why a person turned off is given no invite and made no admin: nothing turns them on again but Let in (an asker's).
+#: Why a person turned off is given no invite and made no admin: they are turned on first (enable; an asker is let in).
 DISABLED = "That person is disabled."
 
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
@@ -621,7 +621,7 @@ def set_may_share(path, person_id, may, by=None, address=None):
 NOT_AN_ADMIN_SWITCH = "Admin is true or false."
 #: Why one who asked to join and was not let in is not made an admin: one who asks is never an admin (remove_request
 #: removes no admin; Users lists them apart, with Let in), so they are let in first.
-LET_IN_FIRST = "Let them in first: one who asked to join is made an admin once let in."
+LET_IN_FIRST = "They asked to join and are not let in yet: let them in first."
 
 
 def _last_admin(conn, person_id, is_admin, disabled_at):
@@ -740,6 +740,20 @@ def disable(path, person_id, by=None, address=None):
     if result.changed:
         _connections_ended(path, person_id, by, address, result)
     return result
+
+
+def enable(path, person_id, by=None, address=None):
+    """A person turned off may sign in again, by the password, passkeys and email they had: disable leaves those. Their
+    ended sessions, invite and connected accounts stay gone. Changed: 0 when they are on already. One who asked to join
+    and was turned away is let in (let_in), not turned on: refused."""
+    def change(conn, now):
+        if store.asked_at(conn, person_id):
+            return LET_IN_FIRST
+        changed = store.enable(conn, person_id)
+        if changed:
+            _event(conn, now, person_id, "turned on", address, _by(by))
+        return changed
+    return _change(path, person_id, change, by, address)
 
 
 def let_in(path, person_id, grants, by=None, address=None):
