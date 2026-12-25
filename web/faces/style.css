@@ -2061,14 +2061,6 @@ body {
     max-width: 55%;
 }
 
-/* Folders to review (review.js): each folder, its photos, Include and Ignore. */
-.review-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
-.review-folder { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line-soft); }
-.review-path { flex: 1; overflow-wrap: anywhere; }
-.review-count { opacity: 0.7; white-space: nowrap; }
-.review-about { margin: 0 1.5rem; opacity: 0.8; }
-.review-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-
 /* Show matched: a photo whose faces are all named stays listed, quieter. */
 .photo-item.all-matched { opacity: 0.6; }
 
@@ -2145,7 +2137,7 @@ body {
 .decision-left { font-weight: var(--weight-strong); color: var(--text-primary); }
 
 /* The header on a phone (#5780; chrome.css's 900 px is the size the shell calls one): the mark, the name and the library
-   picker keep the first line, and the page's own controls -- the tabs, the switch, the review button -- wrap onto their
+   picker keep the first line, and the page's own controls -- the tabs, the switch -- wrap onto their
    own lines under it, none over another and none past the window's edge. The header grows taller by those lines; the
    panes (`.app-content`, flex: 1) take the rest. */
 @media (max-width: 900px) {

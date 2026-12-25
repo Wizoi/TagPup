@@ -29,6 +29,7 @@ from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import images, shares  # noqa: E402
+from tagpup.services import activity  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
@@ -249,7 +250,7 @@ class AnAddUnderARoot(unittest.TestCase):
         harbour = os.path.join(self.photos, "2026 Harbour")
         rl.make_jpeg(os.path.join(harbour, "IMG_0010.jpg"))
         self.assertTrue(runtime.Runtime().sync(self.library, apply=True, index_new=False).ok)
-        offered = {entry["path"]: entry["ignore_refused"] for entry in runtime.review(self.library)["folders"]}
+        offered = {entry["path"]: entry["ignore_refused"] for entry in activity.sync_state(self.library)["review"]["folders"]}
         self.assertEqual([self.photos, harbour], sorted(offered, key=paths.key))
         self.assertIn(self.regatta, offered[self.photos] or "", "Folders to review offered Ignore of the root")
         self.assertIsNone(offered[harbour])

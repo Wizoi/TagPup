@@ -84,8 +84,7 @@ class TheRoutes(Drifted, unittest.TestCase):
 
         state = client.get("/library/api/sync")
         self.assertEqual(200, state.status_code, state.data)
-        self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "review_folders": None,
-                          "syncing": False}, state.get_json())
+        self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "syncing": False}, state.get_json())
 
         dry = client.post("/library/api/sync", json={})
         self.assertEqual(200, dry.status_code, dry.data)
@@ -127,21 +126,21 @@ class TheRoutes(Drifted, unittest.TestCase):
             os.makedirs(folder)
             with open(os.path.join(folder, "IMG_0500.jpg"), "wb") as handle:
                 handle.write(b"jpeg")
-        self.assertEqual(0, client.get("/library/api/sync/review").get_json()["count"], "none listed before a sync")
+
+        def review():
+            (row,) = client.get("/api/activity/sync").get_json()["libraries"]
+            return row["review"]
+        self.assertIsNone(review(), "none listed before a sync")
         self.assertEqual(200, client.post("/library/api/sync", json={"apply": True}).status_code)
         runtime.index_queues.of(library).wait()
         self.indexed.clear()
         self.with_subfolders.clear()
-        listed = client.get("/library/api/sync/review")
-        self.assertEqual(200, listed.status_code, listed.data)
-        self.assertEqual({"library": "library", "count": 2, "photos": 2,
-                          "folders": [{"path": found, "photos": 1, "ignore_refused": None},
-                                      {"path": ignored, "photos": 1, "ignore_refused": None}]}, listed.get_json())
+        self.assertEqual([{"path": found, "photos": 1, "ignore_refused": None},
+                          {"path": ignored, "photos": 1, "ignore_refused": None}], review()["folders"])
         reply = client.post("/library/api/sync/review/ignore", json={"folder": ignored})
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(1, reply.get_json()["changed"])
-        self.assertEqual([{"path": found, "photos": 1, "ignore_refused": None}],
-                         client.get("/library/api/sync/review").get_json()["folders"])
+        self.assertEqual([{"path": found, "photos": 1, "ignore_refused": None}], review()["folders"])
         reply = client.post("/library/api/sync/review/include", json={"folder": found})
         self.assertEqual((200, 1), (reply.status_code, reply.get_json()["queued"]), reply.data)
         runtime.index_queues.of(library).wait()
@@ -264,7 +263,7 @@ class TheTools(Drifted, unittest.TestCase):
         return json.loads(result.content[0].text)
 
     def test_sync_state_reads_what_the_clis_apply_recorded_and_names_nothing(self):
-        self.assertEqual({"last_run": None, "last_in_step": None, "review_folders": None}, self.call("sync_state"))
+        self.assertEqual({"last_run": None, "last_in_step": None}, self.call("sync_state"))
         applied = CliRunner().invoke(cli, ["--db", self.db_path, "sync", "--apply"])
         self.assertEqual(0, applied.exit_code, applied.output + repr(applied.exception))
         state = self.call("sync_state")

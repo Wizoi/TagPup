@@ -686,7 +686,7 @@ class ThePublicDoor(RemoteDoor):
 
     def test_the_admin_here_can_do_nothing_only_the_admin_may(self):
         client = self.capped_admin()
-        for path in ("/library/api/accounts", "/library/api/settings", "/library/api/sync/review"):
+        for path in ("/library/api/accounts", "/library/api/settings", "/library/api/folder/indexed"):
             with self.subTest(path=path):
                 self.assertEqual(403, self.get(client, path).status_code)
         self.assertEqual(1, accounts.disable(self.accounts, self.viewer).changed)

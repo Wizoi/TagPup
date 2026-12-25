@@ -379,8 +379,6 @@ function facesServer() {
       total_count: 3, unclustered_total: 0, unclustered_shown: 0, has_more: false,
     })
     .on("/api/roots", { library: "photo_index", map: "C:/TagPup/machine_roots.json", problem: null, busy: [], roots: [] })
-    .on("/api/sync/review", { library: "photo_index", count: 1, photos: 3,
-                              folders: [{ path: "D:/Library/2021", photos: 3 }] })
     .on("/api/sync", { library: "photo_index", last_in_step: null, last_run: null });
 }
 
@@ -516,13 +514,6 @@ const FACES_DIALOGS = {
     opener: (ctx) => ctx.document.querySelector(".chrome-pill-button"),
     open: (ctx) => fromThePill(ctx, "New library...", ["alpha"]),
     dialog: (ctx) => ctx.document.getElementById("new-library-modal"),
-  },
-  "Folders to review": {
-    view: folderView,
-    opener: (ctx) => ctx.document.getElementById("btn-review"),
-    open: (ctx) => click(ctx.window, ctx.document.getElementById("btn-review")),
-    dialog: (ctx) => ctx.document.getElementById("review-modal"),
-    cancelled: (ctx) => assert.deepEqual(posted(ctx, "/api/sync/review/"), [], "Escape included or ignored a folder"),
   },
   // A name typed, and Escape: no person is made, no face named.
   "New person": {

@@ -1425,8 +1425,8 @@ def sync(ctx, folder, apply_):
     if _not_looked_at(counts):
         console.print("  " + _not_looked_at(counts), markup=False, soft_wrap=True)
     if counts["review_folders"]:
-        console.print("  %d folder(s) under the library's roots hold %d photo(s) and no indexed one: to review on"
-                      " the Faces page (its header's Folders to review), never indexed on their own."
+        console.print("  %d folder(s) under the library's roots hold %d photo(s) and no indexed one: to review in"
+                      " Admin (Status, Libraries, the library's Folders to review), never indexed on their own."
                       % (counts["review_folders"], counts["review_photos"]))
     if counts["missing"]:
         console.print("  %d folder(s) wholly gone, %d of them a folder the library holds, not there at all."

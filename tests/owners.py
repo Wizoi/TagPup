@@ -494,8 +494,8 @@ SCENARIOS = {
             "suggestion holds the models: the card's tile says whose turn it is, connections stand near their ceiling, a "
             "figure not read says so; Unload models now is refused with who uses them, then lets them go once it ends; on "
             "Logs each log says how many errors it holds, and one followed while it is rolled over says so."),
-    "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, the "
-            "Show Matched switch and the review button overlap none another and each lies inside the window, the page "
+    "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, and the "
+            "Show Matched switch overlap none another and each lies inside the window, the page "
             "does not scroll sideways and the panes fill the rest of the window; at 1440x900 the header stays one row."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
@@ -1130,7 +1130,7 @@ _FILES = {
         "unit": (
             "face-strip grid-build-progress identify-faces identify-faces-cluster-buttons identify-faces-counts "
             "identify-faces-in-place-removal library-sort-and-organize-header organize-faces person-directory "
-            "person-faces person-filing-table person-names person-tag-form review-dialog review-from-activity "
+            "person-faces person-filing-table person-names person-tag-form "
             "selection-suggests-who-the-faces-look-like show-matched-toggle tag-editor-in-place tag-order tag-vocabulary tagpup-people-by-id "
             "tagpup-people-lists-by-id tags-shown-alphabetical "
             "test_answers_carry_their_person test_automatch_references test_automatch_writes_once test_cluster_candidates "

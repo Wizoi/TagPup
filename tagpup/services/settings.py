@@ -762,7 +762,8 @@ def ignore_refusal(folder, held):
     (store.folders.holds), so ignoring one that is, or is above, a folder the library holds (`held`, held_folders:
     one with rows or one added, and not ignored already) would hide it, its next photos left out of the index silently
     (#3690's review: Folders to review offers a folder holding photos of its own above an added one). The one answer
-    for a change of the list (ignores_refusal) and for Folders to review's offer of an Ignore (tagpup.runtime.review)."""
+    for a change of the list (ignores_refusal) and for Folders to review's offer of an Ignore
+    (tagpup.services.sync.waiting_for_review)."""
     hidden = held.hidden_by(folder)
     if not hidden:
         return None

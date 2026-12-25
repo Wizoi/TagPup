@@ -112,10 +112,6 @@ export const state = {
     detailsAbortController: null,
     sidebarDetailAbortController: null,
 
-    // Folders to review (review.js): those /api/sync/review lists, whether an Include or
-    // Ignore is on its way, and the dialog's parts, built the first time it opens.
-    review: { folders: [], busy: false, modal: null, body: null, status: null },
-
     // The library's index queue as this page follows it (indexing.js indexesHeard, from the header's job line's answers):
     // `ended`, what endsHeard (web/common/job-line.js) kept of the last answer heard ({from, count, retry}), null before
     // one was; `ends`, the ends being said, one answer's after another's; `running`, the queue indexes something as last
