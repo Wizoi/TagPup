@@ -1,6 +1,6 @@
 # After the admin redesign: a test never reaches the owner's home, test leaks leave Needs attention, and people read "address"
 
-Status: planned 2026-12-25. Three units on their own; no migration; no product file shared between them.
+Status: built 2026-12-25 (tests-own-home 9d6a9f460, test-warnings c52465f8f, address-wording 8a048837f). Three units on their own; no migration; no product file shared between them.
 
 Live count: of 495 `tests/test_*.py` files, 330 make no home of their own. The 307 of them that open no
 browser were run one by one by plain unittest in a scratch home, an audit hook naming what each opened there
