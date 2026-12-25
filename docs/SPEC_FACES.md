@@ -26,7 +26,7 @@ Tree Manager"); its header holds **Name faces from tags** for the whole library 
 made there (a tab, a window given the focus; `web/common/changed-elsewhere.js`), the Faces page reads again the people a typed
 name is and, in Face Matching or Unmatched Faces, the list of people, quietly; never the photos listed or the open
 photo, so a name half typed into a face card stays. Looked at with no edit made, it reads nothing. **Settings** goes to
-the library's Settings page (below), which also says which version of TagPup answers (`/api/server`). **Browse** opens
+the library's Settings page (below). **Browse** opens
 the library's Browse page on the same server; **Status** the Activity page (below); **History** the
 library's History page (below). Ctrl, Shift or the middle button opens an entry in a new tab. While a launch or an
 install moves the server onto a new version, a request turned away (503, `X-TagPup-Updating`) is sent again until the
@@ -93,10 +93,10 @@ The rail's **Status**, at its foot, goes to the Activity page, at `/activity/`: 
 
 The rail's **Settings** goes to the Settings page of the library the page is on
 (`/<library>/workbench/#settings`, `web/workbench/settings.js`, over `/api/settings`, every group of the library): the photo model its vectors are
-made with, the face model, the write audit's cap (GB, a whole number from 1 to 10000, default 50), and the library's folders -- its root
+made with, the face model, the write audit's cap (GB, a whole number from 1 to 10000, default 50), and the library's folders, shown there and changed by Change folders... and Manage folders... alone -- its root
 folders, which sync walks, and the folders it ignores, one full path a line, none a whole
 drive and none holding `"`, `<`, `>`, `|`, `?` or `*` (the validator's `folders`); not locked. A library has no roots until the owner
-sets them, here; until then nothing is
+sets them, in Change folders...; until then nothing is
 offered for review and the review notice shows nothing. When a library's roots are set, every folder under a new root that holds photos and no indexed photo at that moment is added to the ignored folders in the same journaled change (`settings.excluded_under`; owner, 2026-09-26: "any folders not added assume excluded"): only a folder that appears later is offered for review. Suggest's candidate words and the
 rename format are TagPup's features, on the same page. They are the library's own, kept in it (`tagpup.services.settings`), not the
 machine's. The page is made from each setting's one declaration
