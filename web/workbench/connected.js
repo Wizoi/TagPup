@@ -1,19 +1,19 @@
 /**
- * Connected accounts, a section of Settings (web/workbench/settings.js) and of Admin's Sign-in and doors (signin.js; docs/plans/connections-per-admin.md, C2; owner
- * 2026-12-20, Q4: the services' clients stay in Settings). Each admin's own accounts are added, signed in again and
- * removed from the gear on a gathering's Select step (web/tagpup/gathering-accounts.js, Your accounts); here, one line
- * saying so, this PC's client of each service, and what a sign-in's callback with no page of its own said.
+ * Connected accounts, a section of Admin's Sign-in and doors (signin.js; docs/plans/connections-per-admin.md, C2). Each
+ * admin's own accounts are added, signed in again and removed from the gear on a gathering's Select step
+ * (web/tagpup/gathering-accounts.js, Your accounts); here, one line saying so, this PC's client of each service, and what
+ * a sign-in's callback with no page of its own said.
  *
- * For an admin (this PC's, or signed in at the private door) each service's client is read (GET /api/connected/clients): Google's is Sign in
- * with Google's, set in Admin's Sign-in and doors (one form a client), said here with a link there; Microsoft's is set here
- * (POST /api/connected/clients), one not set said so, open, with the addresses to register. A read that fails says so
- * where the clients are.
+ * For an admin (this PC's, or signed in at the private door) each service's client is read (GET /api/connected/clients):
+ * Google's is Continue with Google's, set above it (one form a client); Microsoft's is set here (POST
+ * /api/connected/clients), one not set said so, open, with the addresses to register. A read that fails says so where
+ * the clients are.
  *
  * A callback with no ceremony to name a page (one expired, or the gather file unreadable) sends the browser here
- * (connected_accounts.SETTINGS_PAGE) with `connected=<code>&service=<service>`: their sentence is asked of GET
+ * (connected_accounts.CLIENTS_PAGE) with `connected=<code>&service=<service>`: their sentence is asked of GET
  * /api/connected (`said`) and said once, the words taken out of the address so a reload says nothing.
  *
- * One save at a time: a press while one is sent is told to wait, and a save still unanswered when Settings is shown again
+ * One save at a time: a press while one is sent is told to wait, and a save still unanswered when the tab is shown again
  * is still waited for. A reply to a read asked before the last, or after the view was left, is dropped. What is typed
  * is kept in the state, so a refused save or a read again keeps it.
  */
@@ -68,20 +68,17 @@ function keptField(drafts, id, key, set, attrs) {
     return input;
 }
 
-/** A client set in another view (Google's, Sign in with Google's): whether it is set, and a link there; or, there, above. */
-function clientElsewhere(service, set) {
-    const here = window.location.hash.startsWith(service.setIn.hash);
-    return buildElement('p', { className: 'connected-client settings-info', data: { client: service.id } }, [
-        set ? `The ${service.at} client is set on this PC, ` : `No ${service.at} client is set on this PC: set it `,
-        here ? 'above' : 'in ', here ? null : buildElement('a', { className: 'settings-elsewhere-link', text: service.setIn.where, attrs: { href: service.setIn.hash } }),
-        ' (Sign in with Google uses it too).',
-    ]);
+/** Google's client: whether it is set, by the form above this section (signin.js). */
+function clientAbove(service, set) {
+    return buildElement('p', { className: 'connected-client settings-info', data: { client: service.id }, text:
+        (set ? `The ${service.at} client is set on this PC, ` : `No ${service.at} client is set on this PC: set it `)
+        + 'above (Sign in with Google uses it too).' });
 }
 
 /** The service's client on this PC: set, or to be set, with the addresses to register; what is typed is kept. */
 function clientBox(service, known) {
     const set = known.clients[service.id];
-    if (!service.clientInSettings) return clientElsewhere(service, set);
+    if (!service.ownClient) return clientAbove(service, set);
     const c = state.connected;
     const id = keptField(c.drafts, service.id, 'client_id', set && set.client_id, { 'aria-label': `${service.at} client ID` });
     const secret = keptField(c.drafts, service.id, 'client_secret', '', { type: 'password', 'aria-label': `${service.at} client secret`,
@@ -107,7 +104,7 @@ function clientBox(service, known) {
     ]);
 }
 
-/** The clients drawn from the last read: at this PC each service's, elsewhere where they are set. */
+/** The clients drawn from the last read: each service's. */
 function render() {
     const c = state.connected;
     if (!c.parts) return;

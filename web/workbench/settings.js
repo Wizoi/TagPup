@@ -2,8 +2,7 @@
  * Settings, This library, a tab of Admin (/<library>/workbench/#admin/settings/library; docs/plans/admin-redesign.md,
  * AR12; DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): the library's folders, shown and changed by their
  * dialogs alone (settings-folders.js), then every group of its settings, the models and the write audit under Advanced.
- * Below them, until they have tabs of their own: This browser (the Light theme) and the home's Connected accounts
- * (connected.js: this PC's clients of the services; the accounts themselves are a gathering's, its gear).
+ * Below them, until it has a tab of its own: This browser (the Light theme).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default,
  * whether it is at that default, info text, whether it is locked and what changing it does --
@@ -27,7 +26,6 @@
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { connectedSection } from './connected.js';
 import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, libraryOfThePage, takeNewLibraryWelcome } from './common/library.js';
 import { pageAddress } from './common/rail.js';
@@ -450,7 +448,7 @@ function browserSection() {
     ]);
 }
 
-/** The view: the library's folders, its settings and Save; then This browser and Connected accounts. */
+/** The view: the library's folders, its settings and Save; then This browser. */
 function show(main) {
     const save = buildElement('button', { id: 'btn-settings-save', className: 'btn btn-primary', text: 'Save',
         attrs: { type: 'button', disabled: true } });
@@ -476,7 +474,6 @@ function show(main) {
                 buildElement('div', { className: 'settings-said' }, [unsavedNow, status]), discard, save]),
         ]),
         browserSection(),
-        connectedSection(),
     ]));
     readSettings();
     const welcome = takeNewLibraryWelcome();

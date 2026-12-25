@@ -115,7 +115,7 @@ export const state = {
         /** New person, while it is open: { step, name, login, google, email, invite, grants, sending, problem }. */
         flow: null,
     },
-    /** Connected accounts (connected.js), a section of Settings while its view is shown: this PC's clients of the services. */
+    /** Connected accounts (connected.js), a section of Sign-in and doors while it is shown: this PC's clients of the services. */
     connected: {
         /** A save being sent: one at a time. */
         busy: false,

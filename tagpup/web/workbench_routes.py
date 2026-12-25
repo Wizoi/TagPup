@@ -24,8 +24,8 @@ def a_library_is_named():
     """The page asked at an address that names no library (/workbench/) goes to the page that has one or asks for one,
     /: opened there it would read its own name as the library's (web/common/api.js, libraryIn). Its query goes with it,
     and `page=workbench` (web/common/library.js PAGE_PARAM), so the library chosen there opens this page with it, the
-    hash kept by the browser: a connected account's callback with no page of its own lands on Settings, its sentence
-    said (tagpup.services.connected_accounts.SETTINGS_PAGE)."""
+    hash kept by the browser: a connected account's callback with no page of its own lands on Admin's Sign-in and
+    doors, its sentence said (tagpup.services.connected_accounts.CLIENTS_PAGE)."""
     if not request.script_root:
         query = request.args.to_dict(flat=False)
         query["page"] = [PAGE]

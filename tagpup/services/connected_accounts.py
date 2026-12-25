@@ -85,8 +85,8 @@ CEREMONY_SECONDS = 600
 #: A token this close to its expiry is refreshed before it is given, in seconds.
 EARLY = 120
 #: Where a callback with no ceremony to name its page sends the browser (none begun, used already, or lost to a
-#: restart): Admin's Settings, This library, whose Connected accounts says what happened (web/workbench/connected.js).
-SETTINGS_PAGE = "/workbench/#admin/settings/library"
+#: restart): Admin's Sign-in and doors, whose Connected accounts says what happened (web/workbench/connected.js).
+CLIENTS_PAGE = "/workbench/#admin/people/signin"
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
 #: The services whose connection scans one folder of the account, chosen once (`choose_folder`).
@@ -275,7 +275,7 @@ def _whose_refusal(for_name):
     return None
 
 
-def _ended(result, code, next_path=SETTINGS_PAGE):
+def _ended(result, code, next_path=CLIENTS_PAGE):
     result.details.update({"said": code, "next": next_path})
     if code not in ("connected", "signed-in-again", "already-connected"):
         result.refuse(code)

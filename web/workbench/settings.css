@@ -45,10 +45,6 @@
     gap: 10px;
 }
 
-.settings-elsewhere-link {
-    color: var(--text-primary);
-}
-
 .settings-check {
     display: flex;
     align-items: center;
