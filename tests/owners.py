@@ -70,6 +70,9 @@ SCENARIOS = {
             "knows it came by, whatever the request says, and an accounts file from before is brought up once with "
             "everyone still signed in, its old events with no door. An admin signs a tablet left elsewhere out, two "
             "admins press the same row and one ends it, and one removes a person's passkey but never their last way in."),
+    "D18": ("data", "The admin lets someone asking to join in, invites a person whose link is shown once, and opens a "
+            "person's page: signs a lost device out, removes a passkey, turns them off and on; what another admin did "
+            "first is said and drawn; signing out the browser they ask from takes them to sign-in; on a phone too."),
     "D20": ("data", "The admin changes a library's settings: each says default, or set and its default; a value typed "
             "and one put back to default are named in the save bar, asked of at a tab, and saved alone; its folders are "
             "shown, changed by their dialogs with what was typed kept, never sent by Save; another library chosen gets "
@@ -559,7 +562,7 @@ SCENARIOS = {
             "login), one person's folders and recently opened; recording off stops new rows, clearing one person removes "
             "only theirs; a viewer or contributor is refused; no usage file is a sentence, an unreadable library says so; "
             "the page draws only the last ask's reply."),
-    "I26": ("apps", "Managing who may sign in on the Users view: the admin account made on this PC once, never at the "
+    "I26": ("apps", "Managing who may sign in, on Admin's People: the admin account made on this PC once, never at the "
             "remote door; family added with a role per library and a one-time link that works once; two admins adding "
             "one login make one; the last admin is not disabled; a role changed or taken away, everyone signed out; a "
             "library renamed leaves a grant naming none, shown so; an accounts file unreadable is 503, never nobody."),
@@ -830,6 +833,7 @@ _SCENARIO_FILES = {
     "D15": "test_family_see_a_published_album",
     "D16": "test_an_event_gathering_is_kept_in_its_own_file",
     "D17": "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey",
+    "D18": "test_the_admin_manages_a_person_in_a_browser scenario-managing-who-signs-in",
     "D20": "test_changing_a_librarys_settings_in_a_browser scenario-changing-a-librarys-settings",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
@@ -1333,6 +1337,7 @@ _SIZES = {
         "test_the_admin_undoes_a_change_of_another_library_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
+        "test_the_admin_manages_a_person_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "

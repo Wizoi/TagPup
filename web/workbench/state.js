@@ -27,7 +27,14 @@ export const state = {
     },
     /** What each page of Admin keeps of its own, beside the views its tabs mount (admin-people.js, admin-activity.js,
      * admin-settings.js). */
-    adminPeople: {},
+    adminPeople: {
+        /** The writes being sent, by their control's key (users.js, sendFor): each holds its own control only. */
+        sending: new Set(),
+        /** The list's filters, kept while a person's page is looked at. */
+        filters: { find: '', library: '', role: '', state: '' },
+        /** The person's page shown (person.js): { id, parts, named, said, old, link, reads }, or null. */
+        person: null,
+    },
     adminActivity: {},
     adminSettings: {},
     /** Settings (settings.js), while its view is shown. */
@@ -90,21 +97,17 @@ export const state = {
         /** The view's parts: { status, body }, or null. */
         parts: null,
     },
-    /** Users (users.js), while its view is shown. */
+    /** The People tab (users.js), while it is shown. */
     users: {
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
-        /** A write being sent: one at a time. */
-        busy: false,
-        /** The view's parts: { status, flow, body }. */
+        /** The view's parts: { status, notice, flow, filters, rows, body }. */
         parts: null,
         /** The last read: { data, events, providers }; the sections are drawn from it. */
         all: null,
-        /** The person whose details are open, by id, or null. */
-        selected: null,
-        /** The last invite's link, { person, answer }: shown in their details until the view is left. */
-        link: null,
-        /** Add someone, while it is open: { step, name, login, google, email, invite, grants, sending, problem }. */
+        /** The roles chosen for those asking to join, not yet sent: { person id: { library file: role } }. */
+        choices: {},
+        /** New person, while it is open: { step, name, login, google, email, invite, grants, sending, problem }. */
         flow: null,
         /** The collapsed sections opened, by key. */
         open: {},

@@ -1,5 +1,5 @@
 """The accounts, for the workbench's Admin, People (web/workbench/users.js, person.js; docs/plans/logins-roles-and-public-access.md,
-"Accounts and sign-in" and the Users page's row of "Where each piece is wired").
+"Accounts and sign-in" and the Admin, People row of "Where each piece is wired").
 
 The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS; capped at the public
 door), this PC's at the local one.
@@ -35,7 +35,7 @@ from tagpup.web.identity import oidc
 logger = logging.getLogger(__name__)
 routes = Blueprint("accounts", __name__)
 
-#: How many events the Users view lists, the newest first.
+#: How many events a person's page lists, the newest first.
 EVENTS_SHOWN = 200
 #: What an invite's reply says when no remote name is set.
 NO_REMOTE_HOST = ("No remote name is set (TAGPUP_REMOTE_HOSTS), so this is only the link's path: put the address family "
@@ -75,7 +75,8 @@ def _address():
 
 
 def _offered():
-    """The libraries the picker lists, [{name, file}]: `file` is the name a grant is kept by (case-folded)."""
+    """The libraries the picker lists, [{name, file}]: `file` is the name a grant is
+    asked by (kept case-folded)."""
     test = web_libraries.test_mode()
     return [{"name": name, "file": libraries.for_mode(name + ".db", test)} for name in web_libraries.offered()]
 
@@ -121,8 +122,11 @@ def _sessions(person_id):
 
 def _ways_and_sessions(person_id):
     """Where the person is signed in now, the last seen first (accounts.sessions_of), and the passkeys they may sign in
-    with (accounts.passkeys_of)."""
-    return {"sessions": _sessions(person_id), "passkeys": accounts.passkeys_of(auth.accounts_file(), person_id)}
+    with (accounts.passkeys_of), each saying its door by its word, as a session does: the private address's is kept as
+    none."""
+    passkeys = accounts.passkeys_of(auth.accounts_file(), person_id)
+    return {"sessions": _sessions(person_id),
+            "passkeys": [{**passkey, "door": passkey["door"] or security.REMOTE_DOOR} for passkey in passkeys]}
 
 
 @routes.get("/api/accounts")

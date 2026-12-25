@@ -6,7 +6,7 @@ confirms it is them here, by password or passkey (`confirm_by_password`, `confir
 docs/plans/confirm-in-place.md), when making a way in answered 409 `confirm`.
 
 Every route works on the session the request's cookie is, never on a person id the body names, so nobody can change
-anyone's account but their own; the admin's Users view (tagpup/web/accounts_routes.py) is where anyone else's is
+anyone's account but their own; Admin, People (tagpup/web/accounts_routes.py) is where anyone else's is
 changed. Each write goes through tagpup.services.accounts (`your_account`, `change_your_details`,
 `change_your_password`, `sign_out_elsewhere`): a new email or password asks for the current password, under the sign-in
 limits. A file that cannot be read is 503 with auth.UNAVAILABLE.

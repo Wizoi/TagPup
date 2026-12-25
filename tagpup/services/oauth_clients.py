@@ -3,7 +3,7 @@ file (PROVIDERS_FILE), written whole and renamed into place, made only by a save
 
 One client a service, two uses: Google's serves "Continue with Google" (tagpup.web.identity.oidc, which offers only
 the services it has an issuer for) and the connected accounts' Google Photos Picker (tagpup.services.connected_accounts);
-Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC (the Users view,
+Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC (Admin, People,
 Settings' Connected accounts) or by the admin signed in at the private door (DECISIONS 2026-12-20); Google's, which
 decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_IN after that admin's sign-in or confirm
 (accounts.confirmed_lately), asked here in `save` and `remove`, the one write every route goes through. The secret is write-only: `shown` says only whether one is set, and nothing here

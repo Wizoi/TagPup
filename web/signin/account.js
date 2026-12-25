@@ -1,7 +1,7 @@
 /**
  * My account (/account; tagpup/web/account_routes.py): the signed-in person's own name and email, their password, and
  * their other devices signed out, reached from the rail's Account and the phone's account button. Everything here is
- * the session's own account; anyone else's is the admin's Users view.
+ * the session's own account; anyone else's is in Admin, People.
  *
  * A new email asks for the password (it is how an identity add-on finds them), shown only once the email typed differs
  * from the one saved. Each form says what happened under its own button; a press while its form is sent does nothing.
