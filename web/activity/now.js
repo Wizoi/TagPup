@@ -8,7 +8,7 @@
 // how long; one that has said nothing yet is not stuck. A library whose jobs could not be read (/api/activity/jobs) says why on its card, and the others are
 // drawn; one with nothing running says what finished in it last (its `last_finished`, /api/activity/jobs). A line read
 // aloud (#now-summary) says what runs, in tens of percent, changed only when its words change; the cards are not read.
-// A run that starts or ends here is said to the jobs and Recent runs (askAgain), which show it without waiting for their poll.
+// A run that starts or ends here is said to the jobs, Recent runs and the syncs (askAgain), which show it without waiting for their poll.
 import { api } from './common/api.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { buildElement } from './common/dom.js';
@@ -18,6 +18,7 @@ import { answerOf, askAgain } from './common/poll.js';
 import { ago, duration, parseTime, secondsBetween } from './format.js';
 import { badge, fill, none, runTree } from './view.js';
 import { runLinks } from './logs.js';
+import { renderLibraries } from './libraries.js';
 
 /** Ask what runs now, and show it. */
 export function loadNow() {
@@ -26,7 +27,7 @@ export function loadNow() {
         const before = state.now;
         state.now = data;
         jobsHeard(data);   // the header's line: Status's one ask of what runs feeds both
-        if (before && runsOf(before) !== runsOf(data)) askAgain('jobs', 'runs');
+        if (before && runsOf(before) !== runsOf(data)) askAgain('jobs', 'runs', 'sync');
         const stamp = document.getElementById('updated');
         if (stamp) stamp.textContent = data.at ? `read ${data.at.slice(11)}` : '';
         renderNow();
@@ -278,6 +279,19 @@ export function summaryOf(data) {
     return parts.length ? `${parts.join('. ')}.` : 'Nothing is running.';
 }
 
+/** What runs in the library this moment, a few words each ([] when idle), or null when its jobs cannot be read. */
+function wordsOf(library) {
+    if (unreadable(library.name)) return null;
+    const waiting = ((library.indexing || {}).queued || []).length;
+    return [
+        ...flat(treeOf(library, state.now)).map(item => [item.label, item.said,
+            item.percent !== undefined && item.percent !== null ? `${item.percent}%` : ''].filter(Boolean).join(', ')),
+        ...(waiting ? [`index, ${waiting} waiting`] : []),
+        ...(library.suggesting || []).map(run => `Suggest, ${run.completed} of ${run.total}`),
+        ...(library.batches || []).map(batch => `${batch.operation}, ${batch.state}`),
+    ];
+}
+
 /** The line read aloud, changed only when its words change. */
 function say(data) {
     const line = document.getElementById('now-summary');
@@ -300,4 +314,6 @@ export function renderNow() {
     if (idleOnes.length) blocks.push(buildElement('div', { className: 'card now-idle-list' }, idleOnes));
     fill(document.getElementById('now-body'), ...blocks);
     say(data);
+    state.running = Object.fromEntries((data.libraries || []).map(library => [library.name, wordsOf(library)]));
+    renderLibraries();
 }

@@ -1,24 +1,9 @@
-// Sync & watcher: each library's root folders (on disk or missing, watched), when a change
-// in its folders was last noticed, its last sync of one folder and of the whole library
-// ("last in step"), and the folders to review, opening the Faces page's dialog
-// (/api/activity/sync).
-import { api } from './common/api.js';
+// A library's sync, in its row opened (libraries.js): its root folders (on disk or missing, watched), when a change in
+// its folders was last noticed, its last sync of one folder and of the whole library, of /api/activity/sync.
 import { buildElement } from './common/dom.js';
-import { state } from './state.js';
-import { answerOf } from './common/poll.js';
 import { ago, counts } from './format.js';
-import { badge, fill, none } from './view.js';
+import { badge, none } from './view.js';
 import { runLinks } from './logs.js';
-
-/** Read each library's syncs, and show them. */
-export function loadSync() {
-    return answerOf(api.site.json('/api/activity/sync')).then(data => {
-        if (!data || data.success === false) return data;
-        state.sync = data;
-        renderSync();
-        return data;
-    });
-}
 
 /** The folders a sync could not look at (a share asleep, a listing denied): their rows were neither missing nor moved. */
 function notLookedAt(found) {
@@ -44,28 +29,21 @@ function syncLine(label, record, library) {
 
 // Since when, to the minute (away_since is "YYYY-MM-DD HH:MM:SS"). Null when the share answered between the root's look
 // and the question since when (a look elsewhere heard it wake): it is then said without a time.
-function notAnswering(root) {
+export function notAnswering(root) {
     return root.away_since ? 'share not answering since ' + root.away_since.slice(11, 16) : 'share not answering';
 }
 
-function librarySync(library) {
-    const roots = (library.roots || []).map(root => buildElement('li', {}, [
+/** What a library's opened row shows of its sync, `library` its block of /api/activity/sync. */
+export function syncOf(library) {
+    if (library.error) return [buildElement('p', { className: 'error', text: library.error })];
+    const roots = library.roots.map(root => buildElement('li', {}, [
         buildElement('span', { className: 'path', text: root.path }),
         root.there ? badge('on disk', 'ok')
             : root.answering === false ? badge(notAnswering(root), 'busy') : badge('missing', 'bad'),
         badge(root.watched ? 'watched' : 'not watched', root.watched ? 'ok' : 'quiet'),
     ]));
     const watcher = library.watcher;
-    const review = library.review_folders;
-    const reviewLine = buildElement('div', { className: 'fact' }, [
-        buildElement('span', { className: 'label', text: 'Folders to review' }),
-        buildElement('span', { text: review === null || review === undefined ? 'not counted yet' : String(review) }),
-        review && library.review_url ? buildElement('a', {
-            className: 'link', text: 'Review on the Faces page',
-            attrs: { href: library.review_url, target: '_blank', rel: 'noopener' } }) : null,
-    ]);
-    return buildElement('div', { className: 'card', data: { library: library.name } }, [
-        buildElement('h3', { text: library.name }),
+    return [
         roots.length ? buildElement('ul', { className: 'roots' }, roots)
             : none('No root folders: sync keeps the folders it holds in step, and offers none to review.'),
         buildElement('div', { className: 'fact' }, [
@@ -76,21 +54,5 @@ function librarySync(library) {
         ]),
         syncLine('Last folder sync', library.last_folder, library.name),
         syncLine('Last whole sync', library.last_whole, library.name),
-        buildElement('div', { className: 'fact' }, [
-            buildElement('span', { className: 'label', text: 'Last in step' }),
-            buildElement('span', { text: ago(library.last_in_step), title: library.last_in_step || '' }),
-        ]),
-        reviewLine,
-        library.error ? buildElement('p', { className: 'error', text: library.error }) : null,
-    ]);
-}
-
-/** Show what state.sync holds. */
-export function renderSync() {
-    const data = state.sync;
-    if (!data) return;
-    const cards = (data.libraries || []).map(librarySync);
-    fill(document.getElementById('sync-body'),
-        data.watching ? null : none('The folder watcher is not running in this server; the daily sync keeps each library in step.'),
-        ...(cards.length ? cards : [none('No libraries.')]));
+    ];
 }

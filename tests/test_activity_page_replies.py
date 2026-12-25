@@ -48,15 +48,17 @@ from tagpup.core import dates, progress_line, runs  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import activity, bake_after_index, indexing, job_runs, sync  # noqa: E402
-from tagpup.store import file_journal, journal  # noqa: E402
+from tagpup.store import file_journal, journal, schema  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 FIXTURE = page_fixtures.path_of("activity.json")
 MINUTE, HOUR = 60, 3600
-ROUTES = ("now", "jobs", "timeline", "logs")
+ROUTES = ("now", "jobs", "timeline", "logs", "libraries")
 #: The process id the fixture holds wherever this process's is spelled.
 STAND_IN_PID = "4242"
+#: The schema version it holds in each library's row: a migration changes no reply the page draws.
+STAND_IN_SCHEMA = 1000
 #: Set to 1 to write the fixture again from the replies, when a change of the server's is meant to change them.
 
 
@@ -85,6 +87,10 @@ class RepliesForTheActivityPage(_Libraries):
                 reply = client.get("/api/activity/" + route)
                 self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
                 found[route] = reply.get_json()
+            for row in found["libraries"]["libraries"]:
+                if not row["error"]:
+                    self.assertEqual(schema.LATEST, row["schema"]["version"], row["name"])
+                    row["schema"]["version"] = STAND_IN_SCHEMA
             if missing:
                 reply = client.get("/api/activity/logs/" + missing + "?limit=200&level=INFO")
                 self.assertEqual(404, reply.status_code, reply.get_data(as_text=True))

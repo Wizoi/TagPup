@@ -1,11 +1,9 @@
-// The server: the version answering, since when it runs, its background tasks and its
-// models (/api/activity/server).
+// The server's background tasks and its models (/api/activity/server); its version is home.js's.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { answerOf, askAgain } from './common/poll.js';
-import { ago } from './format.js';
-import { badge, fill } from './view.js';
+import { fill } from './view.js';
 
 /** Read how the server is, and show it. */
 export function loadServer() {
@@ -55,8 +53,6 @@ export function renderServer() {
     const data = state.server;
     if (!data) return;
     const facts = [
-        fact('Version', buildElement('span', { text: data.version || 'run from its code folder' })),
-        fact('Server running since', buildElement('span', { text: data.running_since || '', title: ago(data.running_since) })),
         fact('Background', buildElement('span', { text: (data.background || []).join(', ') || 'none' })),
     ];
     if (data.models) facts.push(modelsFact(data.models));

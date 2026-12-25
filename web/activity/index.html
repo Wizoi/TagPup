@@ -34,11 +34,23 @@
                 <p id="needs-status" class="poll-status" role="status"></p>
                 <div id="needs-body" class="body" aria-live="polite"><p class="none">Asking...</p></div>
             </section>
+            <section aria-labelledby="doors-title">
+                <h2 id="doors-title">Doors <span id="doors-read" class="updated"></span></h2>
+                <p id="doors-status" class="poll-status" role="status"></p>
+                <div id="doors-body" class="body"><p class="none">Asking...</p></div>
+                <p class="about">Doors are set by the installer (TAGPUP_REMOTE_HOSTS, TAGPUP_PUBLIC_HOST): shown here, changed by installing again.</p>
+            </section>
             <section aria-labelledby="now-title">
                 <h2 id="now-title">Running now <span id="updated" class="updated"></span></h2>
+                <button id="all-jobs" type="button" class="link">All jobs</button>
                 <p id="now-status" class="poll-status" role="status"></p>
                 <p id="now-summary" class="summary" aria-live="polite"></p>
                 <div id="now-body" class="body"><p class="none">Asking...</p></div>
+            </section>
+            <section aria-labelledby="version-title">
+                <h2 id="version-title">Version and install <span id="version-read" class="updated"></span></h2>
+                <p id="version-status" class="poll-status" role="status"></p>
+                <div id="version-body" class="body version-cards"><p class="none">Asking...</p></div>
             </section>
             <section aria-labelledby="server-title">
                 <h2 id="server-title">Server</h2>
@@ -60,15 +72,15 @@
             </section>
         </div>
         <div id="pane-libraries" hidden>
-            <section aria-labelledby="sync-title">
-                <h2 id="sync-title">Sync &amp; watcher</h2>
-                <p id="sync-status" class="poll-status" role="status"></p>
-                <div id="sync-body" class="body"><p class="none">Asking...</p></div>
-            </section>
-            <section aria-labelledby="snapshots-title">
-                <h2 id="snapshots-title">Snapshots</h2>
-                <p id="snapshots-status" class="poll-status" role="status"></p>
-                <div id="snapshots-body" class="body"><p class="none">Asking...</p></div>
+            <section aria-labelledby="libraries-title">
+                <h2 id="libraries-title">Libraries <span id="libraries-read" class="updated"></span></h2>
+                <!-- The table is of these answers: each says in its own line that it was not read (view.js pollSaid). -->
+                <p id="libraries-status" class="poll-status" role="status"></p>
+                <p id="sync-status" class="poll-status" role="status" data-of="Sync"></p>
+                <p id="snapshots-status" class="poll-status" role="status" data-of="Snapshots"></p>
+                <p id="library-jobs-status" class="poll-status" role="status" data-of="Jobs"></p>
+                <div id="libraries-body" class="body"><p class="none">Asking...</p></div>
+                <p class="about">Snapshots are listed; restoring one stays the command line.</p>
             </section>
         </div>
         <div id="pane-resources" hidden>

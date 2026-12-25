@@ -102,7 +102,7 @@ class GoingThroughStatussTabs(unittest.TestCase):
                 self.asked.clear()
                 page.reload()
                 self.on(page, "libraries", viewport)
-                self.assertEqual({"now", "sync", "snapshots"}, set(self.asked), "asked for its own tab alone")
+                self.assertEqual({"now", "libraries", "sync", "snapshots", "jobs"}, set(self.asked), "asked for its own tab alone")
                 page.go_back()
                 self.assertEqual(LOCAL + "/account", page.url, "Back leaves the page, not its last tab")
         self.assertEqual([], self.errors)

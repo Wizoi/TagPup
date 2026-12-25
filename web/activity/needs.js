@@ -45,7 +45,7 @@ function dismiss(key) {
     if (state.dismissing[key]) return Promise.resolve(null);
     state.dismissing[key] = true;
     state.dismissFailed = null;
-    renderNeeds(state.jobs, state.needsControls);
+    renderNeeds(state.jobs, state.runControls);
     return api.site.json('/api/activity/resources/dismiss', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }),
     }).then(answer => {
@@ -54,7 +54,7 @@ function dismiss(key) {
         state.dismissFailed = { key, text: `Could not dismiss it: ${err.message || err}` };
     }).then(() => askAgain('jobs')).then(() => {
         delete state.dismissing[key];
-        renderNeeds(state.jobs, state.needsControls);
+        renderNeeds(state.jobs, state.runControls);
     });
 }
 
@@ -92,7 +92,7 @@ function blocksOf(group, controls) {
 
 /** Show the Needs you of `data` (the jobs' answer); `controls(job, library)` gives Run it now and what it answered. */
 export function renderNeeds(data, controls) {
-    state.needsControls = controls;
+    state.runControls = controls;
     const groups = (data && data.needs_you) || [];
     const drawn = JSON.stringify([groups, state.confirming, state.ranNow, state.asking, state.dismissing, state.dismissFailed]);
     if (drawn === state.needsDrawn) return;

@@ -213,3 +213,28 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .now-idle-list .now-idle .detail {
     color: var(--text-secondary);
 }
+
+/* The doors' table and the libraries' (view.js rowsTable); a library's row opens to a row of its parts (libraries.js).
+   Where the columns do not fit, a row is a block and each cell says its column's name. */
+.rows-table .badge { margin-right: 6px; }
+.rows-table .open-library { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.rows-table .open-library::before { content: '\25B8'; display: inline-block; margin-right: 6px; color: var(--text-secondary); }
+.rows-table .open-library[aria-expanded="true"]::before { content: '\25BE'; }
+.library-part { margin: 6px 0 14px; }
+.library-part h3 { margin: 0; font-size: 14px; }
+.library-part p { margin: 4px 0; overflow-wrap: anywhere; }
+.roots li { flex-wrap: wrap; }
+.version-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 12px; }
+.warn { color: var(--warn); }
+.need-facts dd > div { flex-basis: 100%; }
+
+@media (max-width: 760px) {
+    .rows-table, .rows-table > tbody, .rows-table > tbody > tr, .rows-table > tbody > tr > td { display: block; }
+    .rows-table > thead { display: none; }
+    .rows-table > tbody > tr { padding: 6px 0; border-bottom: 1px solid var(--border-color); }
+    .rows-table > tbody > tr:last-child { border-bottom: none; }
+    .rows-table > tbody > tr > td { border: none; padding: 2px 0; overflow-wrap: anywhere; }
+    .rows-table > tbody > tr > td[data-label]::before {
+        content: attr(data-label); display: inline-block; margin-right: 8px; color: var(--text-secondary); font-size: 12px;
+    }
+}
