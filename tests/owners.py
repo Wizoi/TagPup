@@ -1342,6 +1342,7 @@ _SIZES = {
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
+        "test_the_admin_sees_who_shares_what_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
