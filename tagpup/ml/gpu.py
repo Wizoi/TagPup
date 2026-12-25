@@ -149,6 +149,15 @@ def read_holder(where=None):
     return found if isinstance(found, dict) else None
 
 
+def holder_now(where=None):
+    """read_holder()'s record while the process it names still runs, else None: a holder ended in Task Manager leaves
+    its record behind, and an id Windows has given another since began after the turn was taken. It asks the process
+    alone: no turn taken, no lock, no model, no CUDA."""
+    found = read_holder(where)
+    started = processes.started(found["pid"]) if found else None
+    return found if started is not None and processes.began(started) <= found["since"] else None
+
+
 def others_waiting(where=None):
     """Is a process waiting for the card in `where` (its folder, by default folder())?"""
     queue = os.path.join(where or folder(), QUEUE)

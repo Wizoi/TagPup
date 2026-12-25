@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
@@ -143,8 +144,12 @@ class TwoProcessesTakeTurns(_Folder):
         thread, outcome = self.take_in_thread(self.card(), "Suggest Lighthouse (harbour)", report=lines.append)
         self.assertTrue(comes_true(lambda: lines), "the waiter never said it waits")
         self.assertIn("indexing Lighthouse (harbour)", lines[0])
+        self.assertEqual("indexing Lighthouse (harbour)", gpu.holder_now(self.where)["what"])
+        record = gpu.read_holder(self.where)
         processes.kill_tree(first.pid)
         first.wait(timeout=30)
+        with mock.patch.object(gpu, "read_holder", lambda where=None: record):   # as it left it, before the next says
+            self.assertIsNone(gpu.holder_now(self.where), "a holder whose process ended is shown as having the card")
         thread.join(DEADLINE)
         self.assertIn("hold", outcome, outcome)
         outcome["hold"].release()

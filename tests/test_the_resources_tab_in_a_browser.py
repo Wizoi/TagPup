@@ -111,7 +111,7 @@ class TheResourcesTabInABrowser(unittest.TestCase):
                     stroke = page.evaluate("getComputedStyle(document.querySelector('%s path.rs-layer-prod')).stroke"
                                            % TCP)
                     self.assertNotIn(stroke, ("none", ""), "a line in the theme's colour")
-                    cell = page.locator('#resources-body tr[data-limit="tcp_held"] td.rs-from-file').first
+                    cell = page.locator('#resources-limits tr[data-limit="tcp_held"] .rs-from-file').first
                     cell.scroll_into_view_if_needed()
                     self.assertIn("from the file", cell.inner_text())
                     self.look(page, "resources-%s-%s" % (name, theme))

@@ -156,6 +156,21 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
    their list, the limits in force. A layer is a colour (the server's the accent, testing's ok, development's the
    secondary text), its writers told apart by a dash; a mark is a vertical line, its kind's colour, dashed once
    dismissed. The lines keep their width as a drawing stretches to its box (vector-effect). */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+#resources-tiles { display: contents; }
+.tile { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; padding: 10px 14px;
+    background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius); }
+.tile > div { width: 100%; }
+.tile p { margin: 4px 0 6px; overflow-wrap: anywhere; }
+.tile-name, .tile-value small { color: var(--text-secondary); font-size: 12px; }
+.tile-value { font-size: 20px; font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.tile-value small { font-weight: var(--weight-regular); }
+.meter { display: block; width: 100%; height: 6px; margin: 4px 0; appearance: none; background: var(--surface-3); border: 0; }
+.meter::-webkit-meter-bar { height: 6px; background: var(--surface-3); border: 0; border-radius: 0; }
+.meter::-webkit-meter-optimum-value { background: var(--ok); }
+.meter.near::-webkit-meter-optimum-value { background: var(--danger); }
+.meter::-moz-meter-bar { background: var(--ok); }
+.meter.near::-moz-meter-bar { background: var(--danger); }
 .rs-layers { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .rs-layers[hidden] { display: none; }
 .rs-layers .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
@@ -184,7 +199,7 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .rs-marks { list-style: none; padding: 0; margin: 0 0 12px; }
 .rs-marks li { display: flex; gap: 4px 10px; align-items: baseline; flex-wrap: wrap; margin: 3px 0; overflow-wrap: anywhere; }
 .rs-limits h3, #resources-body > h3 { font-size: 14px; margin: 12px 0 6px; }
-.rs-limits td.rs-from-file { color: var(--accent-text); font-weight: var(--weight-strong); }
+.rs-limits .rs-from-file { color: var(--accent-text); font-weight: var(--weight-strong); }
 
 /* A narrow window (a phone, a half screen): less padding, Needs you's facts one under another, and a log's line its
    time, level and logger on one row with its message the whole width under them (in four columns the message had

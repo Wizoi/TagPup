@@ -11,7 +11,7 @@ const TABS = [
     { id: 'now', text: 'Now', asks: ['jobs', 'server', 'home'] },   // Needs you is of the jobs' answer
     { id: 'jobs', text: 'Jobs', asks: ['jobs', 'runs'] },
     { id: 'libraries', text: 'Libraries', asks: ['libraries', 'sync', 'snapshots', 'jobs'] },   // Sync now, what needs you
-    { id: 'resources', text: 'Resources', asks: ['resources'] },
+    { id: 'resources', text: 'Resources', asks: ['resources', 'server'] },
     { id: 'logs', text: 'Logs', asks: ['logs'] },
 ];
 

@@ -1218,11 +1218,14 @@ describe("Unload models now", () => {
       ["/api/activity/models/unload", () => { models = NONE; return { success: true, unloaded: ["CLIP", "faces"],
                                                                       message: "Unloaded CLIP and faces; the graphics card is free.", models: NONE }; }],
     ] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "resources");
     await flush(window, 6);
-    const always = document.getElementById("server-body");
+    const always = document.getElementById("resources-models");
     assert.match(always.textContent, /Loaded: CLIP and faces\. Last used 2 minutes ago/);
     assert.equal(button(document).disabled, false);
+    assert.doesNotMatch(document.getElementById("server-body").textContent, /Loaded/, "on Now too");
+    const asked = () => fake.calls.filter((call) => call.url.includes("/api/activity/resources")).length;
+    const before = asked();
     click(window, button(document));
     click(window, button(document));
     await flush(window, 8);
@@ -1230,6 +1233,7 @@ describe("Unload models now", () => {
     assert.match(always.textContent, /Unloaded CLIP and faces; the graphics card is free/);
     assert.match(always.textContent, /Not loaded; loads when Suggest or indexing needs it/);
     assert.equal(button(document).disabled, true, "offered with nothing loaded");
+    assert.ok(asked() > before, "whose turn the card is was not asked again");
   });
 
   test("a refusal under a running Suggest is shown as the server said it", async (t) => {
@@ -1237,12 +1241,14 @@ describe("Unload models now", () => {
       ["/api/activity/server", { ...SERVER, models: { ...LOADED, in_use: true } }],
       ["/api/activity/models/unload", { success: false, error: "In use by Suggest Regatta (harbour): they are let go when it ends.", unloaded: [] }],
     ] });
-    const { document, window } = await open(t, fake);
+    const { document, window } = await open(t, fake, 5000, "resources");
     await flush(window, 6);
+    button(document).focus();
     click(window, button(document));
     await flush(window, 8);
-    assert.match(document.getElementById("server-body").textContent, /In use by Suggest Regatta \(harbour\): they are let go when it ends\./);
+    assert.match(document.getElementById("resources-models").textContent, /In use by Suggest Regatta \(harbour\): they are let go when it ends\./);
     assert.equal(button(document).disabled, false);
+    assert.equal(document.activeElement, button(document), "the keyboard lost its place as the tile was drawn again");
   });
 });
 
@@ -1692,12 +1698,6 @@ describe("Logs", () => {
     assert.deepEqual(consoleErrors, [], "Follow's answer was thrown away");
   });
 
-  test("Follow reads nothing while another tab is shown, and follows again once Logs is back", async (t) => {
-    const fake = server();
-    const { document, window } = await open(t, fake, 20, "logs");
-    await flush(window, 8);
-    click(window, listed(document, "tagpup_web.log"));
-    await flush(window, 6);
   test("a log rolled over while it is followed says so, until it is read again", async (t) => {
     const fake = server("morning", { first: [["/api/activity/logs/errors", {}], ["/api/activity/logs/", (url) => (url.includes("after=")
       ? { ...records(["<b>the new file's line</b>"]), start: 0, end: 60, rotated: url.includes("after=20480") }
@@ -1742,6 +1742,12 @@ describe("Logs", () => {
     assert.equal(errors("tagpup_web.log"), "", "a count of before the failure kept as if it were now's");
   });
 
+  test("Follow reads nothing while another tab is shown, and follows again once Logs is back", async (t) => {
+    const fake = server();
+    const { document, window } = await open(t, fake, 20, "logs");
+    await flush(window, 8);
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
     const followed = () => fake.urls().filter((url) => /\/api\/activity\/logs\/tagpup_web\.log\?.*after=/.test(url)).length;
     followOn(window);
     await settled(() => followed() > 0, "Follow to read");

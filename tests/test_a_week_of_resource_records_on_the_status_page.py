@@ -6,7 +6,8 @@ GET /api/activity/resources, over records written as every layer's writer writes
 in a home of its own: a week of the server's 60 s samples (about 10,000) comes down to at most 2,000 points on the
 server, a peak kept; a look that failed is a gap, never a zero; a hand-over's two servers on one port are two series;
 the dev and test layers' records come with production's; the events come whole with their dismissed state; the limits
-in force say which come from this PC's ceilings.json, and the file's path, and reading them writes nothing; records
+in force say which come from this PC's ceilings.json, and the file's path, and reading them writes nothing; each says
+what the server's newest look found of it, one not read never 0, and who has the graphics card now is said; records
 older than the days asked are left out; a read stopped at its bound says it was cut; no records is no series, a folder
 that cannot be read is said; another address is refused. The replies the page reads are written to
 tests/frontend/fixtures/resources.json (tests/frontend/resources-tab.test.mjs answers from them). Fictional names only.
@@ -24,7 +25,8 @@ import page_fixtures  # noqa: E402
 import web_client  # noqa: E402
 
 from tagpup import resource_records  # noqa: E402
-from tagpup.core import resources  # noqa: E402
+from tagpup.core import processes, resources  # noqa: E402
+from tagpup.ml import gpu  # noqa: E402
 from tagpup.resource_records import EXHAUSTION, GPU, KILL, NEAR, PORT, SAMPLE, Writer  # noqa: E402
 from tagpup.services import resource_health  # noqa: E402
 
@@ -95,7 +97,8 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
             sample(self.server)
         found = self.graphs()
         self.assertIsNone(found["failed"])
-        self.assertEqual(["tcp", "time_wait", "udp", "listening", "children", "handles", "card_mb"], found["figures"])
+        self.assertEqual(["tcp", "time_wait", "udp", "listening", "children", "handles", "card_mb"],
+                         [each["figure"] for each in found["figures"]])
         (server,) = found["series"]
         self.assertEqual(("prod", "8090", 4100, "server", 60, 1), tuple(server[name] for name in (
             "layer", "source", "pid", "what", "samples", "every")))
@@ -178,6 +181,53 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         self.assertIn("could not be read", ceilings["ignored"][0])
         self.assertEqual({"default"}, {one["from"] for each in ceilings["limits"] for one in each["layers"].values()})
 
+    def test_each_limit_says_what_the_server_uses_of_it_now_and_when_it_warns_and_one_not_read_is_never_0(self):
+        found = self.graphs()
+        self.assertEqual((None, {"used_mb": None, "total_mb": None}), (found["looked"], found["card"]), "no look yet")
+        self.assertEqual({None}, {each["now"] for each in found["ceilings"]["limits"]})
+        sample(self.server)
+        sample(self.server, tcp={"ESTABLISHED": 1240}, udp=None, children=0, private_mb=30000,
+               gpu={"used_mb": 7373, "total_mb": 10240})
+        sample(Writer(resources.TEST, "run"), tree=RUN, tcp={}, children=11)   # newer, and not the server's
+        found = self.graphs()
+        limits = {each["limit"]: each for each in found["ceilings"]["limits"]}
+        self.assertEqual({"used_mb": 7373, "total_mb": 10240}, found["card"])
+        self.assertEqual(round(self.clock.at.timestamp()) - 60, found["looked"], "when the server looked, not the run")
+        self.assertEqual((1240, "Near its ceiling"), (limits["tcp_held"]["now"], limits["tcp_held"]["stands"]))
+        self.assertEqual((30000, "Past its ceiling", "MB"), tuple(limits["private_mb"][name]
+                                                                  for name in ("now", "stands", "unit")))
+        self.assertEqual((None, ""), (limits["udp"]["now"], limits["udp"]["stands"]), "not looked at: not read")
+        self.assertEqual(0, limits["children"]["now"], "none found is 0")
+        self.assertIsNone(limits["seconds"]["now"], "no limit of the server's")
+        self.assertEqual(list(resource_health.TILES), [name for name, each in limits.items() if each["tile"]])
+        for each in limits.values():
+            self.assertTrue(each["words"] and each["warns"], each)
+        self.assertIn("Never by itself", limits["system_tcp_ephemeral"]["warns"])
+
+    def test_who_has_the_card_is_asked_each_time_and_one_whose_process_ended_is_not_shown(self):
+        sample(self.server)
+        folder = os.path.join(self.home.root, "a card")
+        os.makedirs(folder)
+        self.enterContext(mock.patch.dict(os.environ, {gpu.ENV: folder}))
+        self.assertEqual("Its turn: no one.", self.graphs()["turn"])
+        card = gpu.Card(folder)
+        self.addCleanup(card.close)
+        with mock.patch.object(resource_records, "read", wraps=resource_records.read) as read:
+            hold = card.hold("indexing Regatta (harbour)")
+            self.assertRegex(self.graphs()["turn"],
+                             r"^Its turn: indexing Regatta \(harbour\), since \d{4}-\d\d-\d\d \d\d:\d\d\.$")
+            self.assertEqual(["card.json", "card.lock"], sorted(name for name in os.listdir(folder) if name != "queue"))
+            with open(os.path.join(folder, gpu.HOLDER), encoding="utf-8") as handle:
+                held = json.load(handle)
+            hold.release()
+            card.close()
+            self.assertEqual("Its turn: no one.", self.graphs()["turn"], "let go")
+            # A holder ended in Task Manager leaves its record, and Windows gives its id to a process begun later.
+            with open(os.path.join(folder, gpu.HOLDER), "w", encoding="utf-8") as handle:
+                json.dump(dict(held, since=processes.began(processes.started(os.getpid())) - 60), handle)
+            self.assertEqual("Its turn: no one.", self.graphs()["turn"], "another process with its id")
+            self.assertEqual(0, read.call_count, "the records are not read again for it")
+
     def test_records_older_than_the_days_asked_are_left_out_and_days_is_bounded(self):
         self.clock.at = datetime.datetime.now().astimezone().replace(microsecond=0) - datetime.timedelta(days=8)
         sample(self.server)   # eight days ago, in a file written today: read, and left out by its own time
@@ -239,7 +289,7 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         self.assertEqual(11, resource_health._figures(dict(snapshot, kind=SAMPLE))[0])
         self.assertIn("TagPup held 15 of the 100 TCP sockets", resource_health._share(
             dict(snapshot, system={"tcp": {"ESTABLISHED": 100}})))
-        self.assertEqual(11, resources._value("tcp_held", snapshot, None))
+        self.assertEqual(11, resources.value_of("tcp_held", snapshot, None))
 
     def test_the_replies_the_page_reads_are_the_page_tests_fixture(self):
         self.enterContext(mock.patch.object(resource_health, "time", types.SimpleNamespace(
