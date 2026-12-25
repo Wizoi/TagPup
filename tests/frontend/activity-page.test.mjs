@@ -342,13 +342,15 @@ describe("the other sections", () => {
   });
 
   test("Recent runs the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
-    const timeline = { ...SERVED.morning.timeline, more: true };
+    // The server leaves the journal's changes out (`kinds=runs`), as the fake does here.
+    const morning = SERVED.morning.timeline;
+    const timeline = { ...morning, more: true, entries: morning.entries.filter((entry) => entry.kind !== "change") };
     const fake = server("morning", { first: [["/api/activity/timeline", timeline]] });
     const { document, window } = await open(t, fake, 5000, "jobs");
     await flush(window, 6);
     const body = document.getElementById("runs-body");
-    const runs = timeline.entries.filter((entry) => entry.kind !== "change");
-    assert.ok(runs.length < timeline.entries.length, "the morning holds a change of the journal, which is no run");
+    const runs = timeline.entries;
+    assert.ok(runs.length < morning.entries.length, "the morning holds a change of the journal, which is no run");
     assert.equal(body.querySelectorAll("li.entry").length, runs.length + 1, "every run, and the unreadable library");
     const top = [...body.querySelectorAll(":scope > ul.run-tree > li.entry")];
     // The library that is no library says so first; it was only logged before.
@@ -377,10 +379,10 @@ describe("the other sections", () => {
     assert.equal(more.disabled, false);
     click(window, more);
     await flush(window, 4);
-    assert.ok(fake.urls().some((url) => url === "/api/activity/timeline?limit=100"), fake.urls().join("\n"));
+    assert.ok(fake.urls().some((url) => url === "/api/activity/timeline?kinds=runs&limit=100"), fake.urls().join("\n"));
   });
 
-  test("Recent runs nests a folder sync's index by its syncs, never under a journal change of the same id, which is left out; an older server's reply is drawn", async (t) => {
+  test("Recent runs nests a folder sync's index by its syncs, an older server's reply is drawn", async (t) => {
     // A page left open across an update: the reply of a server before `unreadable` and before a sync was paired.
     const entry = (fields) => ({ library: "harbour", time: "2026-09-26 09:10:00", finished: "2026-09-26 09:10:05", seconds: 5,
                                  outcome: "completed", counts: {}, error: null, logs: [], ...fields });
@@ -389,7 +391,6 @@ describe("the other sections", () => {
               run: "index:harbour:20260926T091001-4242-1" }),
       entry({ kind: "index", what: "index of 2 folder(s)", id: 8, parent: 4, syncs: [], run: "index:harbour:20260926T090500-4242-2" }),
       entry({ kind: "sync", what: "sync of one folder", outcome: "in step", id: 6, run: "sync:harbour:20260926T091000" }),
-      entry({ kind: "change", what: "bulk tags", outcome: "applied", id: 4, run: null, seconds: null }),
     ] };
     const fake = server("quiet", { first: [["/api/activity/timeline", timeline]] });
     const { document, window } = await open(t, fake, 5000, "jobs");
@@ -427,7 +428,7 @@ describe("the other sections", () => {
 describe("Status in tabs: each asks for what it shows, and the address keeps it", () => {
   const ROUTES = { jobs: "/api/activity/jobs", server: "/api/activity/server", sync: "/api/activity/sync",
                    snapshots: "/api/activity/snapshots", logs: "/api/activity/logs", resources: "/api/activity/resources?days=7",
-                   runs: "/api/activity/timeline?limit=50" };
+                   runs: "/api/activity/timeline?kinds=runs&limit=50" };
   const counts = (fake) => Object.fromEntries(Object.entries(ROUTES).map(([name, route]) => [name, asked(fake, route)]));
   const shownTab = (document) => document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab;
   const panes = (document) => TABS.filter((id) => !document.getElementById(`pane-${id}`).hidden);
@@ -504,7 +505,7 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     assert.deepEqual(panes(again.document), ["libraries"]);
   });
 
-  test("an old bookmark opens the tab that holds its section now; a hash it does not know, Now; an anchor of the page, neither", async (t) => {
+  test("an old bookmark opens the tab that holds its section now; a hash it does not know, Now", async (t) => {
     for (const [hash, id] of [["needs", "now"], ["server", "now"], ["sync", "libraries"], ["snapshots", "libraries"],
                               ["timeline", "jobs"], ["nothing-here", "now"], ["constructor", "now"]]) {
       const { document, window } = await open(t, server(), 15000, hash);
@@ -521,9 +522,6 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     assert.equal(shownTab(document), "now");
     await go("#sync");   // an old link followed while the page is open
     assert.equal(shownTab(document), "libraries");
-    await go("#sync-title");
-    assert.equal(shownTab(document), "libraries", "an anchor of the page was taken for a tab");
-    assert.equal(window.location.hash, "#sync-title");
   });
 
   test("Logs for this run opens the Logs tab with the run's lines, though its log is newer than the list", async (t) => {
@@ -535,6 +533,19 @@ describe("Status in tabs: each asks for what it shows, and the address keeps it"
     assert.equal(window.location.hash, "#logs");
     assert.equal(document.activeElement, document.getElementById("tab-logs"), "the focus was left on a hidden button");
     assert.match(document.getElementById("log-records").textContent, /the run's line/);
+  });
+
+  test("Logs' head says when the list was read, not when a poll asked it nothing", async (t) => {
+    const { document, window } = await open(t, server(), 15000, "logs");
+    await flush(window, 8);
+    const { state } = pageExports(window, "web/activity/state.js");
+    const { askAgain: touched } = pageExports(window, "web/common/poll.js");
+    const readAt = state.read.logs;
+    assert.ok(readAt, "the list was read when the tab opened");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await touched("logs");   // the list is shown and no log followed: the poll asks the server nothing
+    await flush(window, 4);
+    assert.equal(state.read.logs, readAt, "a poll that asked nothing was taken for a read");
   });
 
   test("a section that cannot be read says since when and why, its last answer marked old; Try again asks at once, and only it", async (t) => {

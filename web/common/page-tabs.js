@@ -53,8 +53,7 @@ export function tabRow({ label, tabs, onChoose }) {
 /**
  * A row of tabs kept in the page's hash: { element, show(id, { focus }) }. A tab chosen replaces the address, so Back leaves
  * the page rather than walking its tabs. `moved` sends an old hash to the tab holding its thing now. A page without a
- * hash shows the first tab, its address left alone; so does a hash it does not know, the address replaced; a hash
- * naming an element of the page (an anchor) changes no tab. `onShow(id)` is told each tab as it is shown.
+ * hash shows the first tab, its address left alone; so does a hash it does not know, the address replaced. `onShow(id)` is told each tab as it is shown.
  */
 export function hashTabs({ label, tabs, moved = {}, onShow }) {
     let shown = null;
@@ -78,8 +77,7 @@ export function hashTabs({ label, tabs, moved = {}, onShow }) {
         const id = Object.hasOwn(moved, hash) ? moved[hash] : hash;
         if (known(id)) show(id);
         else if (!hash) turnTo(tabs[0].id);
-        else if (!document.getElementById(hash)) show(tabs[0].id);
-        else if (!shown) turnTo(tabs[0].id);
+        else show(tabs[0].id);
     }
 
     window.addEventListener('hashchange', follow);

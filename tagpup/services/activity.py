@@ -304,7 +304,7 @@ def timeline(library, limit=50):
     return timeline_and_children(library, limit)[0]
 
 
-def timeline_and_children(library, limit=50):
+def timeline_and_children(library, limit=50, changes=True):
     """(the entries, index_runs_under) of `library`, from one read of its index runs. The entries: what was done in
     `library`, newest first, at most `limit` entries: each
     {"kind": "change" | "job" | "index" | "sync", "library", "time", "finished", "seconds",
@@ -314,7 +314,8 @@ def timeline_and_children(library, limit=50):
     the run of the job that ran it, when the run names its record (sync.RECORD) among the syncs read here and the record
     was written inside the run (_written_inside, _sync_run): a record gone, an id that is now another job's, or one a
     later sync took, is no sync of the run's, and the run stands as a job. An index's run says how many
-    folders it indexed, never which (its row holds no path); its error is its note only when it failed or was abandoned."""
+    folders it indexed, never which (its row holds no path); its error is its note only when it failed or was abandoned.
+    `changes=False` leaves the journal's changes out, so the `limit` entries are all runs and syncs."""
     limit = max(1, min(int(limit), MOST))
     entries = []
     conn = _look(library)
@@ -350,7 +351,7 @@ def timeline_and_children(library, limit=50):
             entries[-1].update(kind="index", what="index of %d folder(s)" % run.changed.get("folders", 0),
                                outcome=_index_outcome(run), syncs=list(run.changed.get("syncs") or ()),
                                error=run.note if run.outcome in (job_runs.FAILED, job_runs.ABANDONED) else None)
-    for change in journal.history(library.path, limit=limit):
+    for change in journal.history(library.path, limit=limit) if changes else ():
         if change["id"] in sync_changes:
             continue
         rows = sum(count for actions in (change.get("rows") or {}).values() for count in actions.values())

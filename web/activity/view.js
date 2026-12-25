@@ -46,8 +46,7 @@ function sayRead(line) {
  *  answer is Needs you too), whose last answer stays, marked old, until the next; Now's in the header's line of jobs as well. */
 export function pollSaid(section) {
     return (nextAt) => {
-        if (!nextAt) state.read[section] = Date.now();
-        else if (section === 'now') jobsUnheard(nextAt);
+        if (nextAt && section === 'now') jobsUnheard(nextAt);
         const since = state.read[section] ? `Not read since ${clock(state.read[section]).slice(0, 5)}` : 'Not read yet';
         for (const part of section === 'jobs' ? ['jobs', 'needs'] : [section]) {
             const line = document.getElementById(`${part}-status`);
@@ -64,6 +63,7 @@ export function heeding(section, load) {
         delete state.refused[section];
         return load().then(answer => {
             if (answer && answer.success === false) state.refused[section] = answer.error;
+            else if (answer) state.read[section] = Date.now();   // a load that asked nothing (Logs, none followed) read nothing
             return answer;
         });
     };

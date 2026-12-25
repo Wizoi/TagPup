@@ -1,8 +1,8 @@
 // Recent runs: what ran in every library -- recurring jobs, syncs, the indexer, the server's updates -- newest first, as
 // trees in Now's look (a `ul.run-tree`): a run under the entry whose `id` is its row's `parent`, or whose `run` is among
 // its `syncs` (a folder sync's index); a sync the `sync` job ran is one entry already (the server pairs them,
-// tagpup.services.activity). The reply (/api/activity/timeline) holds the journal's changes too, which are History's: they are
-// left out here. Each line says what ran, where, how it ended in a word and why it failed, how long it took, its counts and its
+// tagpup.services.activity). The server leaves the journal's changes, which are History's, out of the reply (`kinds=runs`), so the
+// limit counts runs. Each line says what ran, where, how it ended in a word and why it failed, how long it took, its counts and its
 // logs; a library whose runs could not be read says so. More reads further back.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
@@ -12,14 +12,14 @@ import { ago, counts, duration } from './format.js';
 import { badge, fill, none, outcomeKind, runTree } from './view.js';
 import { runLinks } from './logs.js';
 
-/** How many more things done More asks for, runs and changes alike. */
+/** How many more runs More asks for. */
 const MORE = 50;
 
 /** Read what was done, as far back as it has been asked, and show its runs. */
 export function loadRuns() {
-    return answerOf(api.site.json(`/api/activity/timeline?limit=${state.runs.limit}`)).then(data => {
+    return answerOf(api.site.json(`/api/activity/timeline?kinds=runs&limit=${state.runs.limit}`)).then(data => {
         if (!data || data.success === false) return data;
-        state.runs.entries = (data.entries || []).filter(entry => entry.kind !== 'change');
+        state.runs.entries = data.entries || [];
         state.runs.more = !!data.more;
         state.runs.unreadable = data.unreadable || [];
         renderRuns();
@@ -87,7 +87,7 @@ function renderRuns() {
     const tree = runTree(treeOf(entries), entryLine,
                          ({ entry }) => ({ className: `entry kind-${entry.kind}`, data: { kind: entry.kind, library: entry.library } }));
     tree.prepend(...unreadable.map(unreadableLine));
-    const nothing = more ? `No run among the last ${limit} things done.` : 'Nothing has run yet.';
+    const nothing = more ? `No run among the last ${limit}.` : 'Nothing has run yet.';
     fill(document.getElementById('runs-body'), entries.length || unreadable.length ? tree : none(nothing));
     document.getElementById('runs-more').disabled = !more;
 }
