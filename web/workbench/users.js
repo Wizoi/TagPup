@@ -32,6 +32,7 @@ import { api } from './common/api.js';
 import { confirmedIfAsked } from './common/confirm.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { utc } from './common/devices.js';
 import { doorName } from './common/doors.js';
 import { askAgainIfAsked } from './common/poll.js';
 import { adminAddress } from './common/rail.js';
@@ -43,10 +44,6 @@ export const ADMIN_WORDS = 'Admin: every library, and who signs in';
 function say(text) {
     const parts = state.users.parts;
     if (parts) parts.status.textContent = text || '';
-}
-
-export function utc(at) {
-    return at.replace('T', ' ').replace(/(:\d\d)(:\d\d)?Z$/, '$1 UTC');
 }
 
 /** A request's JSON, or a rejection whose message is the server's sentence. */

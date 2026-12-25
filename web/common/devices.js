@@ -17,3 +17,8 @@ export function deviceOf(userAgent) {
     const said = userAgent || '';
     return [named(BROWSERS, said), named(SYSTEMS, said)].filter(Boolean).join(' on ') || 'Unknown device';
 }
+
+/** An instant as every page says it, the stored text in UTC ("2026-12-21 07:14 UTC"): a device reads the same on My account and in Admin. */
+export function utc(at) {
+    return at.replace('T', ' ').replace(/(:\d\d)(:\d\d)?Z$/, '$1 UTC');
+}

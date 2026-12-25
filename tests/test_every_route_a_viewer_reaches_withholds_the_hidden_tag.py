@@ -44,10 +44,12 @@ CARRIES_NOTHING = {
                             "holds a hidden photo out of what is written)",
     ("/passkeys", "GET"): "the passkeys page's own html: the same file for every person",
     ("/account", "GET"): "My account's own html: the same file for every person",
-    ("/api/account", "GET"): "the person's own login, name, email and sessions: nothing of a photo",
+    ("/api/account", "GET"): "the person's own login, name and email: nothing of a photo",
     ("/api/account/details", "POST"): "the person's own name and email set; its reply is a status",
     ("/api/account/password", "POST"): "the person's own password changed; its reply is a status and a count",
     ("/api/account/sign-out-elsewhere", "POST"): "the person's other sessions ended; its reply is a status and a count",
+    ("/api/account/sessions", "GET"): "the person's own sessions: when, by which door and in what browser",
+    ("/api/account/sessions/end", "POST"): "one of the person's own sessions ended; its reply is a count and those left",
     ("/api/account/confirm", "POST"): "the person's own session confirmed by their password; its reply is a status",
     ("/api/account/confirm/passkey/options", "POST"): "a passkey ceremony's options: the site's name and the ids of "
                                                       "the person's own passkeys",

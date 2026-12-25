@@ -849,13 +849,17 @@ def sign_out_everywhere(path, person_id, by=None, address=None):
     return _change(path, person_id, change, by, address)
 
 
+def _sessions(cur, person_id, token_hash, now):
+    """The person's sessions that have not expired at `now`, as sessions_of gives them."""
+    return [{"id": row[0], "created_at": row[1], "last_seen_at": row[2], "expires_at": row[3], "keep": bool(row[4]),
+             "door": row[5], "user_agent": row[6], "address": row[7], "yours": bool(row[8])}
+            for row in store.sessions_of(cur, person_id, token_hash, _text(now))]
+
+
 def sessions_of(path, person_id, token=None):
     """The person's sessions that have not expired, the last seen first: dicts of id, created_at, last_seen_at,
     expires_at, keep, door, user_agent, address, and yours (the session of `token`, who asks)."""
-    token_hash, now = _token_hash(token or ""), _text(_now())
-    rows = store.read(path, lambda cur: store.sessions_of(cur, person_id, token_hash, now))
-    return [{"id": row[0], "created_at": row[1], "last_seen_at": row[2], "expires_at": row[3], "keep": bool(row[4]),
-             "door": row[5], "user_agent": row[6], "address": row[7], "yours": bool(row[8])} for row in rows]
+    return store.read(path, lambda cur: _sessions(cur, person_id, _token_hash(token or ""), _now()))
 
 
 def end_session(path, person_id, session_id, created_at, by=None, address=None):
@@ -882,8 +886,8 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email, admin, and elsewhere
-    (how many other sessions of theirs are open). None when the token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email and admin. None when the
+    token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -891,8 +895,7 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"]),
-                "elsewhere": store.sessions_elsewhere(cur, found["id"], token_hash, _text(now))}
+                "admin": bool(found["is_admin"])}
     return store.read(path, look)
 
 
@@ -1031,6 +1034,50 @@ def change_your_password(path, token, current, new, door, address=None):
         result = _written(path, run)
         if result.ok:
             result.details["elsewhere_ended"] = ended["n"]
+        return result
+    return _for_yourself(path, token, work)
+
+
+def _shown_to_them(sessions):
+    """A person's sessions as their own page is given them: the one that asks first, then the last seen; never an
+    address, which would tell a stolen session where the others are (the admin's page of a person has it)."""
+    return [{key: value for key, value in session.items() if key != "address"}
+            for session in sorted(sessions, key=lambda session: not session["yours"])]
+
+
+def your_sessions(path, token):
+    """Where the signed-in person is signed in now, by their session token (_shown_to_them). None when the token is no
+    session."""
+    token_hash, now = _token_hash(token or ""), _now()
+
+    def look(cur):
+        found = _yours(cur, token_hash, now)
+        return None if found is None else _shown_to_them(_sessions(cur, found["id"], token_hash, now))
+    return store.read(path, look)
+
+
+def end_your_session(path, token, session_id, created_at, address=None):
+    """The one session of the signed-in person that your_sessions named (its id and created_at) ended. Changed: 0, and no
+    event, when it is no session of theirs: ended already, or another person's. Details: sessions, theirs now."""
+    left = {}
+
+    def work(found, token_hash):
+        def run(conn, now):
+            if _yours(conn, token_hash, now) is None:
+                return SIGNED_OUT
+            named = {(each["id"], each["created_at"]): each
+                     for each in _sessions(conn, found["id"], token_hash, now)}.get((session_id, created_at))
+            door = named and named["door"]
+            ended = store.end_session_named(conn, found["id"], session_id, created_at) if door else 0
+            if ended:
+                _event(conn, now, found["id"], "signed out", address, "by themselves, %s, signed in at the %s door"
+                       % ("this device" if named["yours"] else "another device",
+                          "public" if door == PUBLIC_DOOR else "private"))
+            left["sessions"] = _shown_to_them(_sessions(conn, found["id"], token_hash, now))
+            return ended
+        result = _written(path, run)
+        if result.ok:
+            result.details.update(left)
         return result
     return _for_yourself(path, token, work)
 

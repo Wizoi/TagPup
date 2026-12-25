@@ -535,6 +535,48 @@
     display: none;
 }
 
+/* Where you're signed in: a device a row, its Sign out beside it; on a phone a row is a block, its button full width. */
+.account-devices {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.account-device {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--border-color);
+}
+
+.account-device:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.account-device .door-other {
+    flex: none;
+}
+
+.account-this-device {
+    margin-left: 0.5rem;
+    color: var(--ok);
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+}
+
+.account-unread {
+    color: var(--danger);
+}
+
+@media (max-width: 480px) {
+    .account-device {
+        display: grid;
+    }
+}
+
 /* The phone link's QR code (web/common/qr.js): dark on white whatever the theme, large enough for a phone's camera. */
 .account-phone-made {
     display: grid;

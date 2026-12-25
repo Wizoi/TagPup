@@ -13,14 +13,13 @@
  * so and offers People.
  */
 import { confirmedIfAsked } from './common/confirm.js';
-import { deviceOf } from './common/devices.js';
+import { deviceOf, utc } from './common/devices.js';
 import { askName, askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { doorName } from './common/doors.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
-import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, linksOf, oldNotice, redrawn, sendFor, table, turnOnButton,
-    utc } from './users.js';
+import { ADMIN_WORDS, ROLES, ask, button, checkbox, chipsOf, eventLine, linkBox, linksOf, oldNotice, redrawn, sendFor, table, turnOnButton } from './users.js';
 
 const LAST_ADMIN_WHY = 'The last admin who can sign in stays one: make another admin first.';
 

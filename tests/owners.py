@@ -722,6 +722,11 @@ SCENARIOS = {
             "a photos account from Settings and lands where they began; a connection begun before the update comes back to "
             "the address it left, which Admin's table sends on; the card is shown to no contributor, viewer or public-door "
             "admin, and the return address stays one of the server's own."),
+    "I69": ("apps", "A family member left their account open on a borrowed tablet: on their own phone at the public address, "
+            "My account lists where they are signed in, this device first, and one press signs the tablet out while the "
+            "rest stay; an admin does the same at the private one. Two presses are one request, one gone already is said "
+            "so, a list that cannot be read stops nothing else on the page, and nobody's device but their own is listed "
+            "or ended, whoever the request names; no reply holds an address."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -957,6 +962,8 @@ _SCENARIO_FILES = {
             "scenario-undoing-a-change-on-the-history-page"),
     "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
+    "I69": ("test_a_lost_device_is_signed_out_from_my_account_in_a_browser test_managing_your_own_account "
+            "scenario-my-account"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
@@ -1338,6 +1345,7 @@ _SIZES = {
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
+        "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
