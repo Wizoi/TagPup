@@ -1167,6 +1167,27 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     assert.match(part().querySelector(".review-list li").textContent, /^D:\\Photos\\<b>Scans<\/b>1,204 photos$/, "a path is text");
   });
 
+  test("a keyboard press of a button of an opened row keeps the focus where it was: Sync now to Run, List them to itself", async (t) => {
+    let answer;
+    const fake = server("quiet", { first: [["/harbour/api/sync/review", () => new Promise((resolve) => { answer = resolve; })]] });
+    const { document, window } = await open(t, fake, 5000, "libraries");
+    await flush(window, 8);
+    openRow(window, "harbour");
+    const sync = () => opened(document, "harbour").querySelector('[data-part="Sync"]');
+    sync().querySelector("button.run-now").focus();
+    click(window, sync().querySelector("button.run-now"));
+    await flush(window, 2);
+    assert.equal(document.activeElement, sync().querySelector("button.confirm-run"), "the focus jumped away from the Sync part");
+    const part = () => opened(document, "harbour").querySelector('[data-part="Folders to review"]');
+    part().querySelector("button.list-review").focus();
+    click(window, part().querySelector("button.list-review"));
+    await flush(window, 2);
+    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the press lost the focus while it walks");
+    answer({ library: "harbour", count: 0, photos: 0, folders: [] });
+    await flush(window, 4);
+    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the list arriving lost the focus");
+  });
+
   test("a library that cannot be read says why, its numbers not read and never 0, the other rows drawn", async (t) => {
     const { document, window } = await open(t, server(), 5000, "libraries");
     await flush(window, 8);

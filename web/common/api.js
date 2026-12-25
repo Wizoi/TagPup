@@ -15,7 +15,7 @@
  *
  * What covers every library -- the Activity page's /api/activity/ -- is asked under no
  * library, whatever the page's URL names: `api.site.json('/api/activity/now')`,
- * `api.site.fetch(...)`, `api.site.url(...)`.
+ * `api.site.fetch(...)`, `api.site.url(...)`. A library other than the page's: `api.inLibrary(name).json('/api/x')`.
  *
  * The library is read from the page's URL at each call, and `fetch` is looked up at
  * each call, so the page tests' stub answers (tests/frontend/harness.mjs).
@@ -328,6 +328,21 @@ function siteFetch(path, options) {
     return sendTracked(url, options);
 }
 
+/** The routes of another library than the page's (the admin's Libraries tab): '/api/x' as '/<library>/api/x'. */
+function inLibrary(library) {
+    const url = (path) => '/' + encodeURIComponent(library) + siteUrl(path);
+    const send = (path, options) => {
+        let to;
+        try {
+            to = url(path);
+        } catch (err) {
+            return Promise.reject(err);
+        }
+        return sendTracked(to, options).then(res => (announceRefused(res, to), res));
+    };
+    return Object.freeze({ url, fetch: send, json: (path, options) => send(path, options).then(res => res.json()) });
+}
+
 /** How often a page asks whether the server is back, after an /api/ image failed. */
 const IMAGE_PROBE_MS = 2000;
 
@@ -406,6 +421,7 @@ export const api = Object.freeze({
     json: apiJson,
     answered: apiAnswered,
     report: apiReport,
+    inLibrary,
     site: Object.freeze({
         url: siteUrl,
         fetch: siteFetch,

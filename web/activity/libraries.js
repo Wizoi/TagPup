@@ -132,7 +132,7 @@ function listReview(name) {
     if ((state.review[name] || {}).asking) return;
     state.review[name] = { asking: true };
     renderLibraries();
-    api.json(`/${encodeURIComponent(name)}/api/sync/review`).then(answer => {
+    api.inLibrary(name).json('/api/sync/review').then(answer => {
         state.review[name] = answer && answer.folders ? { folders: answer.folders }
             : { error: (answer && answer.error) || 'the server did not answer' };
     }, err => {
@@ -156,7 +156,7 @@ function reviewPart(row) {
     const sync = named(state.sync, row.name);
     const read = state.review[row.name];
     const list = buildElement('button', { className: 'btn list-review', text: read ? 'List them again' : 'List them',
-                                          attrs: { type: 'button', disabled: !!(read && read.asking) } });
+                                          attrs: { type: 'button' } });
     list.addEventListener('click', () => listReview(row.name));
     return part('Folders to review', [
         buildElement('span', { text: review === undefined ? 'not read' : review === null ? 'not counted yet' : String(review) }),
@@ -194,12 +194,22 @@ function libraryRows(row) {
     ];
 }
 
-/** The keyboard's focus, in the table drawn again, on the button it was on, or its row's opener when that is gone. */
+/** Where a control stands in its row: the part of the opened row it is in ('' for the row itself) and its place there. */
+function placeOf(body, on) {
+    const row = on.closest('tr[data-library]');
+    const part = on.closest('.library-part');
+    const group = part ? part.dataset.part : '';
+    const among = [...row.querySelectorAll('button, a')].filter(each => (each.closest('.library-part') ? each.closest('.library-part').dataset.part : '') === group);
+    return { library: row.dataset.library, group, at: among.indexOf(on) };
+}
+
+/** The keyboard's focus, in the table drawn again, on the control that stands in the place it was (a button that gave way
+ *  to another there -- Sync now to Run -- keeps it), else the first in its part, or its row's opener, or the tab. */
 function focusAgain(body, was) {
-    const mine = [...body.querySelectorAll('button, a')]
+    const mine = [...body.querySelectorAll('tr[data-library] button, tr[data-library] a')]
         .filter(each => each.closest('tr[data-library]').dataset.library === was.library);
-    const same = mine.find(each => each.textContent === was.text && !each.disabled) || mine[0]
-        || body.closest('[role="tabpanel"]');
+    const inGroup = mine.filter(each => (each.closest('.library-part') ? each.closest('.library-part').dataset.part : '') === was.group);
+    const same = inGroup[Math.min(was.at, inGroup.length - 1)] || mine[0] || body.closest('[role="tabpanel"]');
     same.focus({ preventScroll: true });
 }
 
@@ -218,7 +228,7 @@ export function renderLibraries() {
     if (drawn === state.librariesDrawn) return;
     state.librariesDrawn = drawn;
     const on = body.contains(document.activeElement) ? document.activeElement : null;
-    const was = on && { library: on.closest('tr[data-library]').dataset.library, text: on.textContent };
+    const was = on && placeOf(body, on);
     fill(body, ...children);
     if (was) focusAgain(body, was);
 }
