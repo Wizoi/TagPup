@@ -98,12 +98,14 @@ def _version(here, servers, libraries):
 def _hand_over(here, servers, current):
     """The hand-over not done yet, or None: the version installed and not running here (`to`), what this server is `busy`
     with, which it waits for, and the `others` of this installed app's servers alive beside this one. A checkout's
-    server, or another folder's, is one of its own. Once drained a server refuses every request (lifecycle), so that it
+    server, or another folder's, is one of its own, and none is handed over to it nor by it. Once drained a server refuses every request (lifecycle), so that it
     takes no work is never asked here."""
+    if here.version is None:
+        return None
     others = [{"version": server["version"], "pid": server["pid"], "port": server["ports"].get("tagpup")}
               for server in servers if server["pid"] != here.pid
               and launcher.kind_of(server, here.installed, current) in (launcher.SAME, launcher.REPLACE)]
-    if here.version in (None, current) and not others:
+    if here.version == current and not others:
         return None
     return {"to": current, "busy": list(here.busy), "others": others}
 

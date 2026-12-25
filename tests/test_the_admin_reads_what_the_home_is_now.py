@@ -205,6 +205,12 @@ class TheAdminOpensStatus(doors.RemoteDoor):
         self.assertIsNone(said["doors"][0]["address"])
         self.assertEqual((None, None), (said["version"]["hand_over"], said["version"]["last_hand_over"]))
 
+    def test_a_server_run_from_a_checkout_beside_the_installed_one_hands_nothing_over(self):
+        self.another_server(8190, NEW)
+        self.lifecycle = Lifecycle(version=None, work=lambda: self.work, runtime=self.runtime)
+        version = self.asked(self.here(), HOME)["version"]
+        self.assertEqual((None, NEW, None), (version["running"], version["installed"], version["hand_over"]))
+
     def test_the_accounts_file_unread_is_said_beside_its_doors_and_the_rest_is_answered(self):
         with open(self.accounts, "wb") as handle:
             handle.write(b"no accounts here" * 512)
