@@ -30,7 +30,9 @@ HOME, LIBRARIES = "/api/activity/home", "/api/activity/libraries"
 LAST = {"at": "2026-12-20 12:01:02", "seconds": 14.2, "old": "20261218-080000-cccccccc", "new": OLD}
 
 
-class TheAdminOpensStatus(doors.RemoteDoor):
+class AHomeBeingUpdated(doors.RemoteDoor):
+    """The home of a server at OLD beside an installed NEW, one of whose libraries can be held or its share put to sleep."""
+
     def setUp(self):
         super().setUp()
         named = mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": "%s,%s" % (doors.HOST, OPEN),
@@ -75,11 +77,13 @@ class TheAdminOpensStatus(doors.RemoteDoor):
         holder.execute("BEGIN EXCLUSIVE")
         return holder
 
-    def a_share_asleep(self, name):
-        """The library `name`'s root, on a share that does not answer until the test ends."""
+    def a_share_asleep(self, *names):
+        """The root of each library of `names`, on one share that does not answer until the test ends or sets `awake`."""
         share = os.path.join(self.home.root, "NAS", "Pictures")
         os.makedirs(share)
-        library_settings.change(Library(self.home.library(name)), {"library.roots": share})
+        for name in names:
+            library_settings.change(Library(self.home.library(name)), {"library.roots": share})
+        self.awake = False
         shares.forget()
         self.addCleanup(shares.forget)
 
@@ -88,8 +92,8 @@ class TheAdminOpensStatus(doors.RemoteDoor):
         def under(path):
             return str(path) == drive or os.path.normcase(str(path)).startswith(os.path.normcase(share))
         isdir, exists = os.path.isdir, os.path.exists
-        for owner, asked, answer in ((os.path, "isdir", lambda path: not under(path) and isdir(path)),
-                                     (os.path, "exists", lambda path: not under(path) and exists(path)),
+        for owner, asked, answer in ((os.path, "isdir", lambda path: (self.awake or not under(path)) and isdir(path)),
+                                     (os.path, "exists", lambda path: (self.awake or not under(path)) and exists(path)),
                                      (shares, "on_a_network_drive", under)):
             patcher = mock.patch.object(owner, asked, answer)
             patcher.start()
@@ -104,6 +108,8 @@ class TheAdminOpensStatus(doors.RemoteDoor):
             cur.execute("SELECT * FROM settings ORDER BY 1").fetchall(),
             cur.execute("SELECT version FROM schema_version ORDER BY 1").fetchall()))
 
+
+class TheAdminOpensStatus(AHomeBeingUpdated):
     def test_while_an_update_hands_over_one_library_is_held_and_ones_share_is_asleep(self):
         for name in ("harbour.db", "tarn.db"):
             library_actions.create(self.home.library(name))
