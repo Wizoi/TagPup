@@ -710,6 +710,11 @@ SCENARIOS = {
             "and when, and undone in its own library. One library being synced answers; one held or gone is named, and the "
             "rest are listed. What people looked at is counted by days, someone's day in two libraries once, a folder of one "
             "name in each its own line, a photo no longer held not at all; a look writes nothing."),
+    "I67": ("apps", "The admin, on one library, sees a wrong caption written in another and undoes it from its line: the other "
+            "library's photo is put back and its open pages told, the page's own library untouched, also when both hold a "
+            "change of one number; refused, the line says why. Another library chosen keeps the filter; what people looked "
+            "at is two lists over every library, and one library's whole when it is chosen, at a phone's width too. A "
+            "contributor still sees and undoes only their own."),
     "I68": ("apps", "The owner taps Admin on the phone's My account at the private door and lands on the overview, then connects "
             "a photos account from Settings and lands where they began; a connection begun before the update comes back to "
             "the address it left, which Admin's table sends on; the card is shown to no contributor, viewer or public-door "
@@ -944,6 +949,8 @@ _SCENARIO_FILES = {
     "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
             "scenario-opening-the-workbench-page"),
     "I66": "test_the_admin_sees_every_librarys_changes_and_looking",
+    "I67": ("test_the_admin_undoes_a_change_of_another_library_in_a_browser scenario-the-admin-sees-what-family-looked-at "
+            "scenario-undoing-a-change-on-the-history-page"),
     "I68": ("test_the_admin_at_the_private_door_opens_status_in_a_browser test_connecting_accounts "
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
@@ -1323,6 +1330,7 @@ _SIZES = {
         "test_a_gathering_s_cards_in_a_browser test_an_icloud_album_s_card_in_a_browser "
         "test_going_through_status_s_tabs_in_a_browser "
         "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
+        "test_the_admin_undoes_a_change_of_another_library_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "

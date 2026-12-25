@@ -149,7 +149,7 @@ NEEDS = {
     **_each(VIEW, "/api/signout", "POST"),
     # What a page saw and opened, reported for the admin's Usage view (tagpup.web.usage_routes): every signed-in role.
     **_each(VIEW, "/api/usage", "POST"),
-    # The Usage view (web/workbench/usage.js): what each person looked at, recording on or off, clearing it: the admin's.
+    # Admin's Looked at and Recording (web/workbench/looked.js, recording.js): what each person looked at, recording on or off, clearing it: the admin's.
     **_each(ADMIN, "/api/usage/summary /api/usage/popular /api/usage/people /api/usage/person /api/usage/recording"),
     **_each(ADMIN, "/api/usage/recording /api/usage/clear", "POST"),
     # A person's own collections (tagpup.web.collections_routes): a viewer keeps them too, never another's.

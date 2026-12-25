@@ -4,7 +4,8 @@
  * - `tags`: the Tags page (web/workbench/tags.js, through web/common/tag-editor.js) stamps each tag edit it sends;
  *   TagPup and the Faces page read their tags and people again (followTagEdits, web/tagpup/tags.js and web/faces/sidebar.js,
  *   called by each page's follow.js).
- * - `undone`: the History page (web/workbench/history.js) stamps each undo that changed something; TagPup and the Faces page
+ * - `undone`: the History page (web/workbench/history.js) stamps each undo that changed something, for
+ *   the library it was made in, which an admin's list may name another than the page's; TagPup and the Faces page
  *   read again what they show (web/tagpup/follow.js, web/faces/follow.js). TagPup's header Undo (web/tagpup/undo.js)
  *   stamps its own, and so reads again through the same follower.
  * A page looked at with nothing changed since it last looked reads nothing: an alt-tab back keeps what it shows, a name
@@ -35,15 +36,16 @@ import { libraryIn } from './api.js';
 const KINDS = Object.freeze({ tags: { ofTheLibrary: false }, undone: { ofTheLibrary: true } });
 const A_MONTH = 30 * 24 * 60 * 60;
 
-/** The cookie of `kind` for this page: `tagpup-changed-tags`, `tagpup-changed-undone-birch-lane`. */
-function cookieOf(kind) {
-    const library = KINDS[kind].ofTheLibrary ? libraryIn(window.location.pathname).toLowerCase() : '';
-    return 'tagpup-changed-' + kind + (library ? '-' + library : '');
+const pageLibrary = () => libraryIn(window.location.pathname);
+
+/** The cookie of `kind` for `library` (the page's by default): `tagpup-changed-tags`, `tagpup-changed-undone-birch-lane`. */
+function cookieOf(kind, library = pageLibrary()) {
+    return 'tagpup-changed-' + kind + (KINDS[kind].ofTheLibrary && library ? '-' + library.toLowerCase() : '');
 }
 
-/** When this browser last made a change of `kind` that this page follows (ms), or 0. */
-function lastChange(kind) {
-    const name = cookieOf(kind) + '=';
+/** When this browser last made a change of `kind` in `library`, the page's by default (ms), or 0. */
+function lastChange(kind, library) {
+    const name = cookieOf(kind, library) + '=';
     const found = document.cookie.split(/;\s*/).find(part => part.startsWith(name));
     return (found && Number(found.slice(name.length))) || 0;
 }
@@ -84,12 +86,14 @@ export async function whileChanging(kind, send) {
 const followers = [];
 
 /**
- * A change of `kind` was made on this page: the other pages that follow it read again when they are next looked at, and
- * this page's own followers of `kind` read again now, having seen it.
+ * A change of `kind` was made on this page, in `library` (the page's by default): the other pages that follow it read
+ * again when they are next looked at, and this page's own followers of `kind` read again now, having seen it, unless it
+ * was another library's.
  */
-export function stampChanged(kind) {
-    const at = Math.max(Date.now(), lastChange(kind) + 1);
-    document.cookie = `${cookieOf(kind)}=${at}; Path=/; Max-Age=${A_MONTH}; SameSite=Strict`;
+export function stampChanged(kind, library = pageLibrary()) {
+    const at = Math.max(Date.now(), lastChange(kind, library) + 1);
+    document.cookie = `${cookieOf(kind, library)}=${at}; Path=/; Max-Age=${A_MONTH}; SameSite=Strict`;
+    if (cookieOf(kind, library) !== cookieOf(kind)) return;
     for (const follower of followers) {
         if (follower.kind !== kind) continue;
         follower.seen = lastChange(kind);

@@ -10,11 +10,13 @@ import { api } from './api.js';
  * The photo's file at `size` pixels on its long side (none: the file whole), for an img's src: turned upright, unless
  * `stored` asks for the pixels as stored, which the Faces page draws its face boxes over. Named by its id
  * when the index recorded it (a library card, a Today pick, the phone's), by its path only for a photo no library row
- * names (a folder's photo, Just look), which the server answers to this PC's own browser alone (#4293).
+ * names (a folder's photo, Just look), which the server answers to this PC's own browser alone (#4293). Of `library`'s,
+ * when the photo is not of the page's (Admin's Looked at).
  */
-export function photoFileUrl(photo, size = 0, { stored = false } = {}) {
+export function photoFileUrl(photo, size = 0, { stored = false, library = '' } = {}) {
     const named = Number.isInteger(photo.id) ? `id=${photo.id}` : `path=${encodeURIComponent(photo.path)}`;
-    return api.image(`/api/photo-file?${named}${size ? `&size=${size}` : ''}`
+    const url = library ? api.inLibrary(library).url : api.image;
+    return url(`/api/photo-file?${named}${size ? `&size=${size}` : ''}`
         + (stored ? '&stored=1' : '')
         + `&v=${encodeURIComponent(photo.mtime || 0)}`);
 }

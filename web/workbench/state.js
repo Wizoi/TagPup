@@ -46,40 +46,48 @@ export const state = {
         /** The view's controls: { save, discard, status, unsaved, groups, folders }. */
         parts: null,
     },
-    /** History (history.js), while its view is shown. */
+    /** The libraries' names, last read: what Activity's Library filter offers (activity-parts.js). */
+    libraries: [],
+    /** History and Admin's Changes (history.js), while its view is shown. */
     history: {
-        /** The lines asked of /api/history: Show more asks more. */
+        /** Whether it is the admin's list, of every library or one chosen, or a contributor's own. */
+        admins: false,
+        /** The lines asked: Show more asks more. */
         limit: 20,
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
-        /** An undo asked (rehearsed or made): one at a time. */
-        busy: false,
-        /** An undo being made (Confirm undo pressed): the page is not left until it is answered. */
-        making: false,
-        /** The change whose undo was rehearsed and waits for Confirm undo, `{ id, drop }`, or null. */
+        /** The undo asked, `{ making }`, one at a time, or null: while one is made the page is not left. */
+        asking: null,
+        /** The line whose undo was rehearsed and waits for Confirm undo, `{ key, drop }`, or null. */
         confirming: null,
         /** The view's parts: { status, body, more, end, by, filters }. */
         parts: null,
-        /** The filters the hash names (`#history?by=wren&when=7`): by, what, when, from, to, folder, each '' when not. */
+        /** Each line's note, by its library and id (history.js keyOf). */
+        notes: new Map(),
+        /** The filters the hash names (`?by=wren&when=7`): library (the admin's), by, what, when, from, to, folder, each
+         *  '' when not. */
         filters: {},
         /** What the last reply offered the filter bar, { kinds, people }, kept while the view is shown again, or null. */
         offered: null,
     },
-    /** Usage (usage.js), while its view is shown. */
-    usage: {
-        /** The tab shown: 'popular', 'people' or 'recording'. */
-        tab: 'popular',
-        /** The period asked: '7', '30', '365' or 'all'. */
-        period: '30',
-        /** What Popular ranks by: 'opened', 'seen' or 'ms'. */
-        rank: 'opened',
+    /** Admin's Looked at (looked.js), while its view is shown. */
+    looked: {
+        /** The filters the hash names: library, who, days, show ('people' or 'recording'), rank, each '' when not. */
+        filters: {},
+        /** The people the last reply over every library named, whom Who offers. */
+        people: [],
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** The view's parts: { filters, status, body, detail }, or null. */
+        parts: null,
+    },
+    /** Recording (recording.js), while its view is shown. */
+    recording: {
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
         /** A write being sent: one at a time. */
         busy: false,
-        /** The person whose detail was asked last. */
-        person: '',
-        /** The view's parts: { tabs, controls, status, body, detail }. */
+        /** The view's parts: { status, body }, or null. */
         parts: null,
     },
     /** Users (users.js), while its view is shown. */
