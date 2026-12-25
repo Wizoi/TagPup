@@ -181,16 +181,21 @@ def newer_problem(db_path):
     try:
         conn = db.connect(db.readonly_uri(db_path), uri=True)
         try:
-            found = version(conn)
-            made = found >= BASELINE or _has_tables(conn)
+            return problem_on(conn, os.path.basename(db_path))
         finally:
             conn.close()
     except sqlite3.Error:
         return None
+
+
+def problem_on(conn, name):
+    """newer_problem of the library on `conn`, whose file is `name`, for a caller already reading it. A read that fails
+    raises."""
+    found = version(conn)
     if found > LATEST:
-        return newer_sentence(os.path.basename(db_path), found, LATEST)
-    if found < BASELINE and made:
-        return too_old_sentence(os.path.basename(db_path), found)
+        return newer_sentence(name, found, LATEST)
+    if found < BASELINE and _has_tables(conn):
+        return too_old_sentence(name, found)
     return None
 
 

@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_the_remote_door as doors  # noqa: E402
+from test_a_library_from_a_newer_tagpup import make_newer  # noqa: E402
 
 from tagpup import launcher  # noqa: E402
 from tagpup.core import processes  # noqa: E402
@@ -156,6 +157,28 @@ class TheAdminOpensStatus(doors.RemoteDoor):
         self.assertGreater(mine["snapshots"]["kept"], 0)
         self.assertTrue(mine["snapshots"]["last"])
         self.assertEqual(before, [self.written(path) for path in looked_at], "looking wrote something")
+
+    def test_after_going_back_to_an_older_version_a_library_the_newer_one_migrated_is_said_to_be_refused(self):
+        """And one from below the baseline: never "nothing waiting", as if it were current."""
+        for name in ("harbour.db", "tarn.db"):
+            library_actions.create(self.home.library(name))
+        make_newer(self.home.library("harbour.db"))
+        conn = db.connect(self.home.library("tarn.db"))
+        conn.execute("DELETE FROM schema_version")
+        conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'an old step', '2026-01-01')",
+                     (schema.BASELINE - 1,))
+        conn.commit()
+        conn.close()
+        said = {name: schema.newer_problem(self.home.library(name + ".db")) for name in ("harbour", "tarn")}
+        client = self.here()
+        migrations = self.asked(client, HOME)["version"]["migrations"]
+        self.assertEqual([{"name": "harbour", "version": schema.LATEST + 1, "error": said["harbour"]},
+                          {"name": "tarn", "version": schema.BASELINE - 1, "error": said["tarn"]}], migrations["refused"])
+        self.assertEqual(([], []), (migrations["waiting"], migrations["unread"]))
+        rows = {row["name"]: row for row in self.asked(client, LIBRARIES)["libraries"]}
+        for name, sentence in said.items():
+            self.assertEqual(({"name", "error", "schema"}, sentence), (set(rows[name]), rows[name]["error"]))
+        self.assertIsNone(rows["library"]["error"])
 
     def test_only_the_admin_at_this_pc_or_the_private_door(self):
         self.person("robin", {"library.db": accounts.CONTRIBUTOR})

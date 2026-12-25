@@ -109,15 +109,18 @@ def _hand_over(here, servers, current):
 
 
 def _migrations(libraries):
-    """{"latest", "waiting", "unread"}: the schema this version knows, the libraries still before it, and those not read."""
-    waiting, unread = [], []
+    """{"latest", "waiting", "refused", "unread"}: the schema this version knows, the libraries still before it, those it
+    will not open (made by a newer version, as after going back to an older one, or below the baseline), and those not read."""
+    waiting, refused, unread = [], [], []
     for library in libraries:
         found = _part(library.name, _held, library)
-        if "error" in found:
+        if "schema" not in found:
             unread.append({"name": library.name, "error": found["error"]})
+        elif "error" in found:
+            refused.append({"name": library.name, "version": found["schema"]["version"], "error": found["error"]})
         elif found["schema"]["pending"]:
             waiting.append({"name": library.name, **found["schema"]})
-    return {"latest": schema.LATEST, "waiting": waiting, "unread": unread}
+    return {"latest": schema.LATEST, "waiting": waiting, "refused": refused, "unread": unread}
 
 
 def _fixed(here):
@@ -146,11 +149,13 @@ def _fixed(here):
 # ---- The libraries ---------------------------------------------------------------------------
 
 def _held(library):
-    """{"photos", "schema"} of the library, in one look that waits LOOK_WAIT for whoever holds it."""
+    """{"photos", "schema"} of the library, in one look that waits LOOK_WAIT for whoever holds it; {"error", "schema"} of
+    one this version will not open, the error what its open says (schema.problem_on), and nothing more read of it."""
     def look(cursor):
         conn = cursor.connection
-        return {"photos": photos.count_all(conn),
-                "schema": {"version": schema.version(conn), "pending": len(schema.pending_on(conn))}}
+        held = {"schema": {"version": schema.version(conn), "pending": len(schema.pending_on(conn))}}
+        refused = schema.problem_on(conn, os.path.basename(library.path))
+        return {**held, "error": refused} if refused else {**held, "photos": photos.count_all(conn)}
     return db.read_with_connection(library.path, look, timeout=LOOK_WAIT)
 
 
@@ -167,7 +172,8 @@ def _rest(library):
 
 def _row(library):
     held = _part(library.name, _held, library)
-    # A library another process holds ends its row here, in one short wait: the rest would wait the busy timeout each.
+    # A library another process holds ends its row here, in one short wait: the rest would wait the busy timeout each. So
+    # does one this version will not open.
     rest = {} if "error" in held else _part(library.name, _rest, library)
     return {"name": library.name, "error": None, **held, **rest}
 
@@ -175,5 +181,6 @@ def _row(library):
 def libraries(every):
     """A row a library of `every`, in its order: {"name", "error": None, "photos", "schema", "roots" (each there or not
     answering, and since when), "last_in_step", "review_folders", "running", "snapshots", "needs"}; {"name", "error"}
-    alone for one that cannot be read, with "photos" and "schema" when those could be (a root with no location here)."""
+    alone for one that cannot be read, with "photos" and "schema" when those could be (a root with no location here), and
+    with "schema" for one this version will not open."""
     return [_row(library) for library in every]
