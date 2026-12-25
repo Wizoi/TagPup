@@ -129,7 +129,7 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
     text-align: left;
     max-width: 100%;
 }
-.log-file small { color: var(--text-secondary); }
+.log-file small:not(.badge) { color: var(--text-secondary); }
 /* The log shown: its border thicker and its name bold, not its colour alone. */
 .log-file.chosen { border: 2px solid var(--accent-text); font-weight: bold; padding: 3px 9px; }
 

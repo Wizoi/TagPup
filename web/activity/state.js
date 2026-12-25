@@ -59,6 +59,9 @@ export const state = {
         files: [],
         //: The list has been read since the tab was opened.
         listed: false,
+        //: How many errors each log holds in its current file (name -> count, none for one not counted), or null: not
+        //: asked, or not answered.
+        errors: null,
         //: The web server's own log, as the server names it: the one shown first.
         server: null,
         //: How many runs' logs of each library and kind the server keeps.

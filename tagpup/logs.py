@@ -338,6 +338,33 @@ def log_files():
     return sorted(current.values(), key=lambda entry: -entry["modified"])
 
 
+#: The errors counted in each log, by its name: ((size, modified time), count), so only a log that grew is read again.
+_errors = {}
+
+
+def error_counts():
+    """How many errors each program's current file holds, {name: count}: its records (_records: a traceback is part of
+    the one it is under) at ERROR or worse, its rotated copies not counted. A log that could not be read, or whose
+    lines carry no level (the console's), has no count, never 0."""
+    counts, folder = {}, log_dir()
+    for entry in log_files():
+        name = entry["name"]
+        try:
+            with open(os.path.join(folder, name), "rb") as handle:
+                stat = os.fstat(handle.fileno())
+                held = (stat.st_size, stat.st_mtime_ns)
+                data = None if _errors.get(name, (None,))[0] == held else handle.read(stat.st_size)
+        except OSError:
+            continue
+        if data is not None:
+            levels = [record["level"] for record in _records(data, 0, True)[0]]
+            told = not levels or any(levels)
+            _errors[name] = (held, sum(LEVELS.get(level, 0) >= LEVELS["ERROR"] for level in levels) if told else None)
+        if _errors[name][1] is not None:
+            counts[name] = _errors[name][1]
+    return counts
+
+
 def log_path(name):
     """The file in data/logs called `name` (a log, or a rotated copy of one), or None: a
     name that is not one, or reaches anywhere else, is None."""

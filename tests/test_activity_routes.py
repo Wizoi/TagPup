@@ -697,6 +697,28 @@ class Logs(Base):
         self.assertEqual("Indexer, harbour, 09-26 08:00", by_name[INDEXED]["source"])
         self.assertEqual(["tagpup_web.log.1"], [each["name"] for each in by_name["tagpup_web.log"]["rotated"]])
 
+    def test_how_many_errors_each_log_holds_a_traceback_one_and_one_not_counted_never_0(self):
+        """Each log says how many errors its current file holds: a traceback is part of its error, a log rolled over is
+        counted anew, and one whose lines carry no level, or that cannot be read, has no count."""
+        self.assertEqual({"tagpup_web.log": 1, INDEXED: 0}, self.get("/api/activity/logs/errors"))
+        with open(os.path.join(self.folder, INDEXED), "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(a_line("2026-09-26 08:00:01", "CRITICAL", "the disk is full"))
+        self.assertEqual({"tagpup_web.log": 1, INDEXED: 1}, self.get("/api/activity/logs/errors"), "it grew: read again")
+        with mock.patch.object(logs, "_records", side_effect=AssertionError("read again")):
+            self.assertEqual({"tagpup_web.log": 1, INDEXED: 1}, self.get("/api/activity/logs/errors"))
+        web = os.path.join(self.folder, "tagpup_web.log")
+        os.replace(web, web + ".1")
+        self.write("tagpup_web.log", a_line("2026-09-26 10:00:00", "INFO", "rolled over"))
+        self.assertEqual({"tagpup_web.log": 0, INDEXED: 1}, self.get("/api/activity/logs/errors"), "in this file")
+        opened = open
+
+        def held(path, *args, **kwargs):
+            if str(path).endswith(INDEXED):
+                raise PermissionError(13, "held by another program")
+            return opened(path, *args, **kwargs)
+        with mock.patch.object(logs, "open", held, create=True):
+            self.assertEqual({"tagpup_web.log": 0}, self.get("/api/activity/logs/errors"), "not read: no count, never 0")
+
     def test_the_installed_servers_start_up_output_is_said_in_words(self):
         """What a server an install started printed before its own log, in the file the launcher writes it to, is a
         program's own log, said in words, not by its file's name (#2291: the launcher named the file and the listing

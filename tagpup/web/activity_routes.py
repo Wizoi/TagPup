@@ -33,6 +33,8 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/logs and /api/activity/logs/<name>[/raw|/download]: the logs in
   data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
   (tagpup.logs.read).
+- GET /api/activity/logs/errors: how many errors each log's current file holds (tagpup.logs.error_counts), asked beside
+  the list, which never waits for it.
 
 It answers this PC, and the admin signed in at the private door (DECISIONS 2026-12-20): at the local door a request
 from any other address is refused 403 whatever address the server listens on (tagpup.web.security.THIS_PC_ONLY); at
@@ -435,6 +437,12 @@ def log_list():
                     "levels": list(logs.LEVELS), "groups": [logs.SYSTEM, logs.RUN], "keep_runs": logs.KEEP_RUN_LOGS,
                     "sections": [{"section": section, "words": words, "aside": aside}
                                  for section, words, aside in logs.SECTIONS]})
+
+
+@routes.get("/api/activity/logs/errors")
+def log_errors():
+    """How many errors each log holds in its current file, {name: count}; a log that could not be counted has none."""
+    return jsonify(logs.error_counts())
 
 
 def _offset(name, value):

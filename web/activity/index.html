@@ -113,6 +113,7 @@
                     </div>
                     <div class="log-controls">
                         <label>Level <select id="log-level"></select></label>
+                    <p id="log-errors-said" class="about"></p>
                         <label>Text <input id="log-text" type="search" placeholder="Filter the lines" autocomplete="off"></label>
                         <span id="log-run" class="chip hidden">Run <code id="log-run-tag"></code>
                             <button id="log-run-clear" type="button" class="link" aria-label="Show every run's lines">x</button></span>
@@ -132,4 +133,5 @@
     </main>
     <script type="module" src="main.js"></script>
 </body>
+                    <p id="log-rolled" class="warn" role="status"></p>
 </html>

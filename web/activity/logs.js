@@ -2,8 +2,9 @@
 // `sections`: the programs' own, the indexer's runs, one-off scripts, test runs; tagpup.logs.SECTIONS), each a fold
 // with its count, the ones the server sets aside (one-off scripts, test runs) folded until opened; each section its
 // newest LOG_LATEST logs, the rest behind "Show N older"; each log said in a few words by the server ("Indexer,
-// photo_index, 11-25 15:23") and its size, its file's name only its title. A log chosen -- clicked, or "Logs for this
-// run" -- is shown in place of the list: its title (the run's, as the button that asked said it, or the log's words),
+// photo_index, 11-25 15:23") and its size, its file's name only its title, and how many errors its file holds
+// (/api/activity/logs/errors, asked once the list is drawn, which never waits for it). A log chosen -- clicked, or
+// "Logs for this run" -- is shown in place of the list: its title (the run's, as the button that asked said it, or the log's words),
 // how its run stands (running or stuck while Now has its row, then ended, or how the run that asked said it ended), its
 // file, size and last write, and Back to the list; its newest records first as time, level, logger and message, filtered
 // by level (INFO and worse unless asked), by text and by run; Follow asks for what was written since, every few seconds;
@@ -64,8 +65,29 @@ function loadLogFiles() {
         state.logs.listed = true;
         renderLogFiles();
         renderLogHead();
+        countErrors();
         return data;
     });
+}
+
+/** Ask how many errors each log holds, and say it on the buttons as they are. */
+function countErrors() {
+    return api.site.json('/api/activity/logs/errors').then(data => {
+        state.logs.errors = data && data.success !== false ? data : null;
+    }).catch(() => { state.logs.errors = null; }).then(() => {
+        for (const button of document.querySelectorAll('button.log-file')) {
+            button.querySelector('.log-errors').replaceWith(errorsIn(button.dataset.log));
+        }
+        document.getElementById('log-errors-said').textContent = state.logs.errors
+            ? '' : 'The errors in the logs could not be counted.';
+    });
+}
+
+/** How many errors log `name` holds, in words; nothing for one not counted, which is not none. */
+function errorsIn(name) {
+    const count = (state.logs.errors || {})[name];
+    const said = count === undefined ? '' : `${count || 'no'} ${count === 1 ? 'error' : 'errors'} in this file`;
+    return buildElement('small', { className: count ? 'log-errors badge badge-bad' : 'log-errors', text: said });
 }
 
 const fileOf = name => state.logs.files.find(file => file.name === name) || null;
@@ -77,7 +99,7 @@ function logButton(file) {
         className: chosen ? 'log-file chosen' : 'log-file', title: `${file.name}, last written ${clock(file.modified)}`,
         attrs: { type: 'button', 'aria-pressed': chosen ? 'true' : 'false' },
         data: { log: file.name },
-    }, [buildElement('span', { text: file.source }), buildElement('small', { text: size })]);
+    }, [buildElement('span', { text: file.source }), buildElement('small', { text: size }), errorsIn(file.name)]);
     // A click's `detail` is 0 when the keyboard made it (Enter, Space): only then does the focus follow to Back.
     button.addEventListener('click', event => chooseLog(file.name, { focus: event.detail === 0 }));
     return button;
@@ -253,8 +275,16 @@ function notThere(data) {
     renderLogRecords();
 }
 
+/** Say, or no longer, that the log followed was rolled over: the lines shown are its new file's. */
+function sayRolled(rolled) {
+    document.getElementById('log-rolled').textContent = rolled
+        ? 'This log was rolled over while it was followed: these are the lines of its new file, the ones before are in its '
+            + 'rotated copy.' : '';
+}
+
 /** Read the chosen log from its end again: the filters changed, or another log was chosen. */
 export function readLog() {
+    sayRolled(false);
     if (!state.logs.name || !state.logs.viewing) {
         renderLogRecords();
         return Promise.resolve(null);
@@ -313,6 +343,7 @@ function followLog() {
         }
         if (data.rotated) {
             // The file was rotated: what it holds now is all new.
+            sayRolled(true);
             state.logs.records = data.records || [];
             state.logs.start = data.start;
         } else if ((data.records || []).length) {

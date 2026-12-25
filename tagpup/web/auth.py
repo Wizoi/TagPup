@@ -252,7 +252,7 @@ NEEDS = {
                    "/activity/common/icons/<name>.png /activity/common/icons/<name>.svg"),
     **_each(ADMIN, "/api/activity/now /api/activity/batches /api/activity/jobs /api/activity/resources "
                    "/api/activity/sync /api/activity/snapshots /api/activity/server /api/activity/timeline "
-                   "/api/activity/logs /api/activity/logs/<name> /api/activity/logs/<name>/raw "
+                   "/api/activity/logs /api/activity/logs/errors /api/activity/logs/<name> /api/activity/logs/<name>/raw "
                    "/api/activity/logs/<name>/download"),
     **_each(ADMIN, "/api/activity/home /api/activity/libraries"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
