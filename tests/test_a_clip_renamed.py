@@ -103,6 +103,11 @@ class AClipRenamed(tagged.ALibraryHoldingAClip):
         at = data.index(b"moov") - 4
         with open(self.clip_path, "wb") as handle:
             handle.write(data[:at] + data[at + int.from_bytes(data[at:at + 4], "big"):])
+        # Neither holds a Date Taken, so the folder's order, which Smart Rename numbers by, is the file times, and a tie
+        # (Windows file times tick about every 15 ms) falls to the names, jetty before pier: the photo is made older
+        # than the clip, so it takes number 1 whatever the clock did (#5838).
+        clip_time = os.stat(self.clip_path).st_mtime
+        os.utime(self.photo_path, (clip_time - 100, clip_time - 100))
         _photo, clip = self.index(self.photo_path, self.clip_path)
         clip_bytes = self.read_bytes(self.clip_path)
         reply = self.renamed([self.photo_path, self.clip_path])
