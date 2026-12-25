@@ -134,7 +134,7 @@ function readEvents(at, older = false) {
         at.events = older ? [...at.events, ...said.events] : said.events;
         const logins = new Map(data.people.map(person => [person.id, person.login]));
         const names = new Map(data.people.map(person => [person.id, person.display_name]));
-        const since = said.doors_since ? `Events hold their door since ${utc(said.doors_since)}: earlier ones are under Any door.`
+        const since = said.doors_since ? `Only sign-ins, failures and locks hold a door, since ${utc(said.doors_since)}: earlier ones, and invitations, grants and turning off, are under Any door.`
             : 'No event holds its door yet.';
         return [eventFilters(at, data, said.kinds),
             state.adminPeople.events.door ? muted(since) : null,

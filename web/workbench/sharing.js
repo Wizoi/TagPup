@@ -89,11 +89,11 @@ function albumRow({ id, title, library, made_by: by, visibility, count }) {
 
 const shown = () => state.adminPeople.sharing.parts;
 
-/** Who made a row, `by` a login or an account's id, as the accounts name them; 0 is this PC, before anyone had one. */
+/** Who made a row, `by` a login or an account's id, as the accounts name them (never a login); 0 is this PC, before anyone had one. */
 function makerOf({ by }) {
     const { shared } = state.adminPeople.sharing.said;
     const person = shared && shared.people.find(each => each.login === by || each.id === by);
-    return person ? person.name || person.login : by ? String(by) : 'This PC';
+    return person && person.name ? person.name : by ? 'A former member' : 'This PC';
 }
 
 function filterRow(rows) {
@@ -133,7 +133,8 @@ function draw(pressed = '') {
     const s = state.adminPeople.sharing;
     const read_ = Object.keys(SOURCES).filter(name => s.said[name]);
     const waiting = Object.keys(SOURCES).some(name => !s.said[name] && !s.failed[name]);
-    const rows = read_.flatMap(name => SOURCES[name].rows(s.said[name]));
+    // No row is drawn before `shared` has answered or failed: its people name every maker, and a Made by chosen on a login would match nothing.
+    const rows = s.said.shared || s.failed.shared ? read_.flatMap(name => SOURCES[name].rows(s.said[name])) : [];
     const { kind, by, ends } = s.filters;
     const passed = rows.filter(row => (!kind || row.kind === kind) && (!by || makerOf(row) === by)
         && (!ends || (ends === 'dated') === Boolean(row.dated)));

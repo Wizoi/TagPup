@@ -242,6 +242,15 @@ describe("Admin's Sharing: what everyone shares", () => {
     assert.match(ctx.row("drop|2").textContent, /Old meet.*This PC.*Closed 2026-11-28/);
   });
 
+  test("no maker is ever a login: one with no name, or accounts not read, is a former member", async (t) => {
+    const refused = await sharing(t, (server) => server.on("/api/collections/shared", answer(500, { success: false, error: "busy" })));
+    assert.match(refused.row("link|9").textContent, /A former member/);
+    assert.doesNotMatch(refused.row("link|9").textContent, /warden/);
+    const nameless = await sharing(t, (server) => server.on("/api/collections/shared", { ...SHARED, people: [{ id: 1, login: "warden", name: "" }, SHARED.people[1]] }));
+    assert.match(nameless.row("link|9").textContent, /A former member/);
+    assert.doesNotMatch(nameless.row("link|9").textContent, /warden/);
+  });
+
   test("a link is revoked once however often pressed; one its maker ended first and a drop link are said as answered", async (t) => {
     let ended = false;
     const now = () => ({ shares: SHARES.map((each) => (each.id === 9 && ended ? { ...each, live: false, revoked_at: "2026-12-13T09:00:00+00:00" } : each)) });

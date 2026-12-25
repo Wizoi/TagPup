@@ -575,7 +575,7 @@ describe("Sign-in and doors", () => {
     door.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
     await flush(ctx.window, 8);
     assert.deepEqual(ctx.lines(), ["9"]);
-    assert.match(ctx.part("events").textContent, /Events hold their door since 2026-12-11 08:00 UTC/);
+    assert.match(ctx.part("events").textContent, /Only sign-ins, failures and locks hold a door, since 2026-12-11 08:00 UTC.*invitations/);
     assert.ok(secret.isConnected && secret.value === "half ty", "the form was not drawn again");
     assert.ok(ctx.server.urls().at(-1).endsWith("/api/accounts/events?door=public"));
   });
