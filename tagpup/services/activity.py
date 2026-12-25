@@ -21,8 +21,13 @@ Needs you is each job whose last run that ended failed asking the owner to act (
 said with what its kind means (job_runs.FAILURES) and the next step for its job (job_runs.next_step), grouped by kind
 across the libraries; and, last, the resource warnings of this PC (tagpup.services.resource_health.warnings), a layer
 in place of a library.
+
+Needs attention (attention) is that and what no run says, for the Admin overview and the count on its entry
+(docs/plans/admin-redesign.md, AR5): one item per cause, under a key that stays the same while the cause does, and what
+could not be read named beside them, so that the count is never taken for the whole when it is not.
 """
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -31,8 +36,8 @@ from tagpup.core import runs
 from tagpup.files import shares
 from tagpup.services import indexing
 from tagpup.services import job_runs as runs_service
-from tagpup.services import resource_health, sync
-from tagpup.store import db, job_runs, journal, snapshots
+from tagpup.services import resource_health, settings, sync
+from tagpup.store import db, job_runs, journal, photos, snapshots
 
 logger = logging.getLogger(__name__)
 
@@ -377,6 +382,23 @@ def last_finished(entries):
     return {name: newest[name] for name in ("what", "kind", "outcome", "finished")}
 
 
+def _failed_in(library, run_now):
+    """[(kind, item)] of needs_you in one library, by its jobs' names; raises when the library cannot be read."""
+    found = []
+    for (job, name), (_last, ended) in sorted(job_runs.latest(library.path).items(),
+                                              key=lambda each: (each[0][0], each[0][1] or "")):
+        if ended is None or ended.outcome != job_runs.FAILED:
+            continue
+        failed = runs_service.needs_you(runs_service.runs_of(library, job, name))
+        if failed:
+            kind, here = runs_service.kind_of(failed[0]), job in run_now
+            found.append((kind, {
+                "library": library.name, "job": job, "sentence": failed[0].note, "count": len(failed),
+                "since": failed[-1].started, "last": failed[0].finished, "run": _tag(failed[0]),
+                "run_now": here, "next_step": runs_service.next_step(kind, job, here)}))
+    return found
+
+
 #: Needs you's group of the resource warnings, after the jobs' kinds.
 RESOURCES = "resources"
 
@@ -395,17 +417,8 @@ def needs_you(libraries, run_now=(), resources=None):
     found = {}
     for library in libraries:
         try:
-            for (job, name), (_last, ended) in sorted(job_runs.latest(library.path).items(),
-                                                      key=lambda each: (each[0][0], each[0][1] or "")):
-                if ended is None or ended.outcome != job_runs.FAILED:
-                    continue
-                failed = runs_service.needs_you(runs_service.runs_of(library, job, name))
-                if failed:
-                    kind, here = runs_service.kind_of(failed[0]), job in run_now
-                    found.setdefault(kind, []).append({
-                        "library": library.name, "job": job, "sentence": failed[0].note, "count": len(failed),
-                        "since": failed[-1].started, "last": failed[0].finished, "run": _tag(failed[0]),
-                        "run_now": here, "next_step": runs_service.next_step(kind, job, here)})
+            for kind, item in _failed_in(library, run_now):
+                found.setdefault(kind, []).append(item)
         except Exception as e:
             logger.warning("Could not read what needs you in %s: %s", library.name, e)
     groups = [{"kind": kind, "means": means, "items": found[kind]}
@@ -414,3 +427,200 @@ def needs_you(libraries, run_now=(), resources=None):
         groups.append({"kind": RESOURCES, "means": resource_health.MEANS, "items": resources["warnings"],
                        "failed": resources["failed"]})
     return groups
+
+
+# ---- Needs attention ---------------------------------------------------------------------------
+
+#: How bad an item of attention is, the worst first: something does not work, something waits, something to know.
+URGENT, WARNING, INFO = SEVERITIES = ("urgent", "warning", "info")
+
+#: How long one library that another process holds is waited for, in seconds: one short wait, not a busy timeout a read.
+LOOK_WAIT = 1.0
+
+#: Where an item sends the admin: a tab of Status, or the view of the people.
+AT_NOW, AT_JOBS, AT_LIBRARIES, AT_RESOURCES = ("/activity/#" + tab for tab in ("now", "jobs", "libraries", "resources"))
+AT_PEOPLE = "/workbench/#users"
+
+#: The kinds of failure whose cause is the library's, whichever of its jobs met it.
+ONE_CAUSE = (runs_service.SHARE, runs_service.LOCKED)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What attention is told, this layer not reading it: the jobs this process's runner starts, the resource warnings
+    (resource_health.warnings), how many ask to join (accounts.asking: None, not read), the version running (None from a
+    checkout), the one installed (None, not read), and the address of a library's folders to review, by its name."""
+    run_now: tuple
+    resources: dict
+    asking: Optional[int]
+    running: Optional[str]
+    installed: Optional[str]
+    review_url: Callable
+
+
+def attention(libraries, asked):
+    """What waits for the admin, in `libraries` and `asked` (Asked): {"items": [{"key", "severity", "title", "why",
+    "next", "actions": [{"label", "address"} | {"label", "post", "body", "confirm"}]}], "count", "stale": [{"source",
+    "error"}]}, the worst first. `address` and `post` are paths on this server; `confirm`: asked in place first.
+
+    One item per cause: a share that does not answer is one however many libraries and failed runs met it, and stays the
+    same item, by its key, until each run that met it is made good. A source that could not be read is in `stale`: the
+    count is then of the rest."""
+    items, stale, failed = [], [], {}
+
+    def read(source, work, *given):
+        """`work(*given)`, or [] and `source` stale when it cannot be read."""
+        try:
+            return work(*given)
+        except Exception as e:
+            logger.warning("Could not read what needs attention in %s: %s", source, e)
+            stale.append({"source": source, "error": str(e)})
+            return []
+
+    looked, unread = answering(libraries)
+    stale += [{"source": library["name"], "error": library["error"]} for library in unread]
+    on_shares = _network_shares({library.name: read(library.name, _roots, library) for library in looked})
+    for library in looked:
+        mine = [share for share in on_shares.values() if library.name in share["libraries"]]
+        for kind, item in read(library.name, _failed_in, library, asked.run_now):
+            if kind == runs_service.SHARE and mine:
+                next((share for share in mine if share["away_since"]), mine[0])["failed"].append(item)
+            else:
+                cause = (kind, library.name) + (() if kind in ONE_CAUSE else (item["job"],))
+                failed.setdefault(cause, []).append(item)
+        items += read(library.name, _to_review, library, asked.review_url)
+    items += [_share_item(key, share) for key, share in on_shares.items() if share["away_since"] or share["failed"]]
+    items += [_failed_item(cause, runs_failed) for cause, runs_failed in failed.items()]
+    items += [_warning_item(warning) for warning in asked.resources["warnings"]]
+    if asked.resources["failed"]:
+        stale.append({"source": "resource warnings", "error": asked.resources["failed"]})
+    if asked.asking is None:
+        stale.append({"source": "people asking to join", "error": "The accounts file could not be read."})
+    elif asked.asking:
+        items.append(_asking_item(asked.asking))
+    if asked.running and not asked.installed:
+        stale.append({"source": "the version installed", "error": "Which version is installed could not be read."})
+    elif asked.running and asked.installed != asked.running:
+        items.append(_version_item(asked.running, asked.installed))
+    items.sort(key=lambda item: SEVERITIES.index(item["severity"]))
+    return {"items": items, "count": len(items), "stale": stale}
+
+
+def answering(libraries):
+    """(those of `libraries` that answer a read within LOOK_WAIT, [{"name", "error"}] of the others): one another process
+    holds costs a page one short wait, where each read of it would wait the busy timeout. The read is photos.count_all,
+    an index's length: schema.version answers 0 for a library that is held."""
+    answers, unread = [], []
+    for library in libraries:
+        try:
+            db.read_with_connection(library.path, lambda cursor: photos.count_all(cursor.connection), timeout=LOOK_WAIT)
+            answers.append(library)
+        except Exception as e:
+            logger.warning("Could not read %s: %s", library.name, e)
+            unread.append({"name": library.name, "error": str(e)})
+    return answers, unread
+
+
+def _roots(library):
+    return settings.read(library).roots
+
+
+def _network_shares(roots):
+    """{share (shares.share_of): {"name", "libraries", "away_since", "failed": []}} of the network shares the `roots`
+    ({library: its root folders}) are on: each looked at once, at the first root on it (roots_there: a bounded look that
+    a share taken as away answers without a wait), `away_since` None for one that answers."""
+    found = {}
+    for library, folders in roots.items():
+        for folder in folders:
+            if shares.on_a_network_drive(folder):
+                share = found.setdefault(shares.share_of(folder), {
+                    "name": os.path.splitdrive(folder)[0], "at": folder, "libraries": [], "failed": []})
+                if library not in share["libraries"]:
+                    share["libraries"].append(library)
+    for share in found.values():
+        share["away_since"] = roots_there([share.pop("at")])[0].get("away_since")
+    return found
+
+
+def _and(names):
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def _n(count, one, many):
+    return "%d %s" % (count, one if count == 1 else many)
+
+
+def _to(label, address):
+    return {"label": label, "address": address}
+
+
+def _again(runs_failed):
+    """The Run now of each failed run this process's runner starts, asked in place first as the page's own is."""
+    return [{"label": "Run %s of %s now" % (item["job"], item["library"]), "post": "/api/activity/jobs/run",
+             "body": {"job": item["job"], "library": item["library"]}, "confirm": True}
+            for item in runs_failed if item["run_now"]]
+
+
+def _failed_said(runs_failed):
+    """What the newest of the failed runs said, how many there were and since when."""
+    newest = max(runs_failed, key=lambda item: item["last"])
+    return "%s Failed %s since %s." % (newest["sentence"], _n(sum(item["count"] for item in runs_failed), "time", "times"),
+                                       min(item["since"] for item in runs_failed))
+
+
+def _share_item(key, share):
+    """One item for a share that is away, or that a run met away and no run has made good since it came back. Nothing is
+    run again while it is away: the folder watcher syncs its libraries when it answers."""
+    item = {"key": "share:" + key, "severity": URGENT}
+    if share["away_since"]:
+        return dict(item, title="%s cannot be synced: the share %s is not answering" % (_and(share["libraries"]), share["name"]),
+                    why="It has not answered since %s. Changes on disk are not seen until it does." % share["away_since"],
+                    next="Check that the computer sharing the photos is awake and on the network.",
+                    actions=[_to("Open Libraries", AT_LIBRARIES)])
+    return dict(item, title="Not in step since the share %s was away: %s" % (
+                    share["name"], _and(sorted({failed["library"] for failed in share["failed"]}))),
+                why=_failed_said(share["failed"]), next=share["failed"][0]["next_step"],
+                actions=_again(share["failed"]) + [_to("Open Libraries", AT_LIBRARIES)])
+
+
+def _failed_item(cause, runs_failed):
+    kind, library = cause[:2]
+    return {"key": ":".join(("failed",) + cause), "severity": URGENT,
+            "title": "%s: %s failed" % (library, _and([item["job"] for item in runs_failed])),
+            "why": "%s %s" % (runs_service.FAILURES[kind][0], _failed_said(runs_failed)),
+            "next": runs_failed[0]["next_step"], "actions": _again(runs_failed) + [_to("Open Jobs", AT_JOBS)]}
+
+
+def _to_review(library, review_url):
+    """[the item] of the library's folders to review as its newest sync counted them, or []."""
+    count = sync_state(library)["review_folders"]
+    if not count:
+        return []
+    return [{"key": "review:" + library.name, "severity": WARNING,
+             "title": "%s has %s waiting for review" % (library.name, _n(count, "folder", "folders")),
+             "why": "Found on disk under its folders, and neither in the library nor ignored.",
+             "next": "Add them to the library, or ignore them.",
+             "actions": [_to("Review folders", review_url(library.name))]}]
+
+
+def _warning_item(warning):
+    return {"key": "resource:" + warning["key"], "severity": WARNING, "title": warning["sentence"],
+            "why": "%s: seen %s, last at %s." % (warning["layer_said"], _n(warning["count"], "time", "times"), warning["last"]),
+            "next": warning["next_step"],
+            "actions": [_to("Open Resources", AT_RESOURCES),
+                        {"label": "Dismiss", "post": "/api/activity/resources/dismiss", "body": {"key": warning["key"]},
+                         "confirm": False}]}
+
+
+def _asking_item(count):
+    return {"key": "asking", "severity": WARNING, "title": "%s asking to join" % _n(count, "person is", "people are"),
+            "why": "They signed in with an account no one has let in, and see nothing until someone does.",
+            "next": "Let them in, choosing what they may see, or turn them away.",
+            "actions": [_to("Open Users", AT_PEOPLE)]}
+
+
+def _version_item(running, installed):
+    return {"key": "version:" + installed, "severity": INFO, "title": "Another TagPup is installed than the one running",
+            "why": "Running %s; %s is installed." % (running, installed),
+            "next": "The server moves to it when its work is done. If it does not, start TagPup again on this PC.",
+            "actions": [_to("Open Status", AT_NOW)]}
