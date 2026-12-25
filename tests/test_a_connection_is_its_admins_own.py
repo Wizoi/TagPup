@@ -86,7 +86,7 @@ class TwoAdmins(AGathering):
 
     def events(self, person_id):
         return account_store.read(self.accounts, lambda cursor: [
-            (kind, detail) for _at, _who, kind, _address, detail in account_store.events(cursor, person_id)
+            (kind, detail) for _at, _who, kind, _address, detail, *_ in account_store.events(cursor, person_id)
             if kind == "connected accounts removed"])
 
 

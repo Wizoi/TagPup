@@ -66,6 +66,9 @@ SCENARIOS = {
             "never offers; a look before then answers nothing gathered yet, one at a file unreadable or newer is "
             "refused; a first write cut off leaves no schema and no row; two makers at once make it once and both land; "
             "an older file brought up keeping its rows."),
+    "D17": ("data", "The admin asks who came in by which door: every sign-in, failure and lock holds the door the server "
+            "knows it came by, whatever the request says, and an accounts file from before is brought up once with "
+            "everyone still signed in, its old events with no door."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -785,6 +788,7 @@ _SCENARIO_FILES = {
     "D14": "test_inviting_a_person",
     "D15": "test_family_see_a_published_album",
     "D16": "test_an_event_gathering_is_kept_in_its_own_file",
+    "D17": "test_a_way_in_says_the_door_it_came_by",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1218,6 +1222,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
+        "test_a_way_in_says_the_door_it_came_by "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "

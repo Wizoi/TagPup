@@ -28,7 +28,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -118,6 +118,9 @@ _UPGRADES = {
     # When a session was last proven by its person in it (docs/plans/confirm-in-place.md): NULL, never since it was
     # opened (every session before). A confirm marks it; it never moves created_at, which the 90 days count from.
     6: ("ALTER TABLE sessions ADD COLUMN confirmed_at TEXT",),
+    # The door a sign-in, a failed one or a lock came by, as the server says it (docs/plans/admin-redesign.md, decision
+    # 4): NULL for every other kind, and for every event before.
+    7: ("ALTER TABLE events ADD COLUMN door TEXT",),
 }
 
 #: What a one-time link (an invites row) is for: an invite of a person, or the admin's link adding a phone's passkey at
@@ -587,21 +590,22 @@ def use_ceremony(conn, id_hash, purpose, at):
 
 # --- events ---
 
-def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None):
-    """An event recorded; with `keep_after`, those before it removed (the audit trail is kept a year)."""
+def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None, door=None):
+    """An event recorded, with the `door` it came by when it is a way in's; with `keep_after`, those before it removed
+    (the audit trail is kept a year)."""
     if keep_after is not None:
         conn.execute("DELETE FROM events WHERE at < ?", (keep_after,))
-    conn.execute("INSERT INTO events (at, person_id, kind, address, detail) VALUES (?, ?, ?, ?, ?)",
-                 (at, person_id, kind, address, detail))
+    conn.execute("INSERT INTO events (at, person_id, kind, address, detail, door) VALUES (?, ?, ?, ?, ?, ?)",
+                 (at, person_id, kind, address, detail, door))
 
 
 def events(conn, person_id=None, newest=None):
-    """(at, person_id, kind, address, detail), oldest first: everyone's, or one person's. With `newest`, only that many
+    """(at, person_id, kind, address, detail, door), oldest first: everyone's, or one person's. With `newest`, only that many
     of everyone's, the newest first."""
     if person_id is None and newest is not None:
-        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id DESC LIMIT ?",
+        return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events ORDER BY id DESC LIMIT ?",
                             (newest,)).fetchall()
     if person_id is None:
-        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id").fetchall()
-    return conn.execute("SELECT at, person_id, kind, address, detail FROM events WHERE person_id = ? ORDER BY id",
+        return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events ORDER BY id").fetchall()
+    return conn.execute("SELECT at, person_id, kind, address, detail, door FROM events WHERE person_id = ? ORDER BY id",
                         (person_id,)).fetchall()

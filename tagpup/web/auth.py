@@ -676,8 +676,8 @@ def _unavailable(error):
     return responses.error(503, UNAVAILABLE)
 
 
-def _door_here():
-    """The door a session opened here is recorded with: the public door's own name there, else the remote door's."""
+def door_here():
+    """The door a way in asked here is recorded with, by what this server is and never by a header: the public door's own name there, else the remote door's."""
     return accounts.PUBLIC_DOOR if security.is_public() else security.REMOTE_DOOR
 
 
@@ -690,7 +690,7 @@ def sign_in():
     keep = body.get("keep") is True
     try:
         result = accounts.sign_in(accounts_file(), str(body.get("login") or ""), str(body.get("password") or ""),
-                                  _door_here(), keep=keep, user_agent=request.headers.get("User-Agent"),
+                                  door_here(), keep=keep, user_agent=request.headers.get("User-Agent"),
                                   address=client_address(request.environ))
     except Unavailable as e:
         return _unavailable(e)
@@ -703,7 +703,7 @@ def welcome():
     body = _body()
     try:
         result = accounts.accept_invite(accounts_file(), str(body.get("token") or ""), str(body.get("password") or ""),
-                                        _door_here(), user_agent=request.headers.get("User-Agent"),
+                                        door_here(), user_agent=request.headers.get("User-Agent"),
                                         address=client_address(request.environ))
     except Unavailable as e:
         return _unavailable(e)
@@ -748,7 +748,7 @@ def passkey_sign_in():
     body = _body()
     keep = body.get("keep") is True
     return _signed_in(accounts.sign_in_with_passkey(accounts_file(), body.get("ceremony"), body.get("credential"),
-                                                    relying_party(), _door_here(), keep=keep, **_who_asks()),
+                                                    relying_party(), door_here(), keep=keep, **_who_asks()),
                       keep)
 
 
@@ -769,7 +769,7 @@ def welcome_passkey():
     body = _body()
     return _signed_in(accounts.accept_invite_with_passkey(
         accounts_file(), str(body.get("token") or ""), body.get("ceremony"), body.get("credential"), body.get("name"),
-        relying_party(), _door_here(), **_who_asks()), False)
+        relying_party(), door_here(), **_who_asks()), False)
 
 
 @routes.post("/api/add-phone/passkey/options")
@@ -779,7 +779,7 @@ def add_phone_options():
     {"ceremony", "options"}; the link is not spent."""
     body = _body()
     return _ceremony(accounts.phone_link_options(accounts_file(), str(body.get("token") or ""), relying_party(),
-                                                 _door_here(), public_name(), address=client_address(request.environ)))
+                                                 door_here(), public_name(), address=client_address(request.environ)))
 
 
 @routes.post("/api/add-phone/passkey")
@@ -790,7 +790,7 @@ def add_phone():
     body = _body()
     return _signed_in(accounts.add_passkey_from_phone_link(
         accounts_file(), str(body.get("token") or ""), body.get("ceremony"), body.get("credential"), body.get("name"),
-        relying_party(), _door_here(), public_name(), **_who_asks()), False)
+        relying_party(), door_here(), public_name(), **_who_asks()), False)
 
 
 @routes.get("/api/passkeys")
@@ -988,7 +988,7 @@ def oidc_callback(provider):
         try:
             result = accounts.sign_in_with_oidc(
                 accounts_file(), provider, oidc.LABELS[provider], args.get("state"), request.cookies.get(OIDC_COOKIE),
-                check, _door_here(), **_who_asks())
+                check, door_here(), **_who_asks())
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
             result = None

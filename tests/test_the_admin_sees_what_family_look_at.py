@@ -269,7 +269,7 @@ class ClearingAndRecording(Usage):
         self.assertEqual(0, self.post("/library/api/usage/recording", {"on": False})[1]["changed"])
         warden = accounts.people(self.accounts)
         warden_id = next(person["id"] for person in warden if person["login"] == "warden")
-        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail, *_ in accounts.events(self.accounts)[before:]]
         self.assertEqual([(warden_id, accounts.VIEWING_CLEARED, "cleared 2 rows of wren"),
                           (warden_id, accounts.VIEWING_CLEARED, "cleared 0 rows of everyone"),
                           (warden_id, accounts.RECORDING_OFF, None)], made,
@@ -281,7 +281,7 @@ class ClearingAndRecording(Usage):
         before = len(accounts.events(self.accounts))
         usage.clear(self.place, "wren", self.accounts)
         usage.set_recording(self.place, False, self.accounts)
-        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail, *_ in accounts.events(self.accounts)[before:]]
         self.assertEqual([(None, accounts.VIEWING_CLEARED, "cleared 0 rows of wren, by this PC"),
                           (None, accounts.RECORDING_OFF, "by this PC")], made)
 

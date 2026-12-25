@@ -66,7 +66,7 @@ class AccountsCase(unittest.TestCase):
         return accounts.sign_in(self.path, login, password, kw.pop("door", "remote"), **kw)
 
     def kinds(self, person_id=None):
-        return [kind for _at, _who, kind, _address, _detail in accounts.events(self.path, person_id)]
+        return [kind for _at, _who, kind, _address, _detail, *_ in accounts.events(self.path, person_id)]
 
     def row(self, token):
         return store.read(self.path, lambda cur: store.session(cur, accounts._token_hash(token)))
@@ -110,7 +110,7 @@ class SigningIn(AccountsCase):
         self.assertEqual((accounts.FAILED, accounts.FAILED), (wrong.refused, nobody.refused))
         self.assertEqual(2, len(counted))
         self.assertEqual(["wrong password", "unknown login"],
-                         [detail for _at, _who, kind, _a, detail in accounts.events(self.path) if kind == "failed"])
+                         [detail for _at, _who, kind, _a, detail, *_ in accounts.events(self.path) if kind == "failed"])
 
     def test_five_failures_lock_the_login_for_fifteen_minutes_an_unknown_one_too(self):
         admin = self.admin()

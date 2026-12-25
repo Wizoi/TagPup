@@ -200,7 +200,7 @@ class GoogleDoor(unittest.TestCase):
         return reply.get_json()["said"]
 
     def signed_in_kinds(self, person_id):
-        return [detail for _at, _who, kind, _a, detail in accounts.events(self.accounts, person_id) if kind == "signed in"]
+        return [detail for _at, _who, kind, _a, detail, *_ in accounts.events(self.accounts, person_id) if kind == "signed in"]
 
 
 class ARelativeContinuesWithGoogle(GoogleDoor):
@@ -220,7 +220,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         self.assertTrue(session and "Max-Age=" in session[0] and "Secure" in session[0], session)
         self.assertEqual("tamsin", self.me(browser).get_json()["login"])
         self.assertIsNone(browser.get_cookie(auth.OIDC_COOKIE, domain=HOST), "the binding cookie is cleared")
-        self.assertEqual(["door remote, by google"], self.signed_in_kinds(self.relative))
+        self.assertEqual(["by google"], self.signed_in_kinds(self.relative))
 
     def test_the_admin_sets_an_email_at_the_remote_door_and_that_google_account_signs_in(self):
         wren = accounts.add_person(self.accounts, "wren", "Wren Pellow", grants={"library.db": "viewer"})
@@ -239,7 +239,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         again = admin.post("/library/api/accounts/email", base_url=REMOTE, headers=SIGNED,
                            json={"person_id": person, "email": "wren.pellow@example.org"})
         self.assertEqual(0, again.get_json()["changed"], "a write reports what it changed")
-        self.assertIn("email changed", [kind for _at, _w, kind, _a, _d in accounts.events(self.accounts, person)])
+        self.assertIn("email changed", [kind for _at, _w, kind, _a, _d, *_ in accounts.events(self.accounts, person)])
         browser = self.app().test_client()
         self.assertEqual(302, self.with_google(browser, email="wren.pellow@example.org").status_code)
         self.assertEqual("wren", self.me(browser).get_json()["login"])
@@ -255,7 +255,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         again = here.post("/api/accounts/email", base_url="http://localhost", json={"person_id": self.relative, "email": " "})
         self.assertEqual((200, 0), (again.status_code, again.get_json()["changed"]), "a write reports what it changed")
         self.assertEqual([None], [p["email"] for p in accounts.people(self.accounts) if p["login"] == "tamsin"])
-        self.assertIn("email removed", [kind for _at, _w, kind, _a, _d in accounts.events(self.accounts, self.relative)])
+        self.assertIn("email removed", [kind for _at, _w, kind, _a, _d, *_ in accounts.events(self.accounts, self.relative)])
         self.said(self.with_google(self.app().test_client()), "waiting")
 
     def test_another_google_account_given_the_address_later_is_refused_until_the_admin_sets_it_again(self):
@@ -265,7 +265,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         stranger = self.app().test_client()
         self.said(self.with_google(stranger, sub="2000000001"), "not-invited")
         self.assertEqual(401, self.me(stranger).status_code)
-        failed = [d for _at, _w, kind, _a, d in accounts.events(self.accounts, self.relative) if kind == "failed"]
+        failed = [d for _at, _w, kind, _a, d, *_ in accounts.events(self.accounts, self.relative) if kind == "failed"]
         self.assertEqual(["google: another google account than the first that signed in"], failed)
         self.assertEqual(302, self.with_google(self.app().test_client()).status_code, "the first account still signs in")
         here = self.this_pc()
@@ -313,7 +313,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
             here = self.this_pc().post("/api/accounts/email", base_url="http://localhost",
                                        json={"person_id": self.relative, "email": ""})
         self.assertEqual((200, 1), (here.status_code, here.get_json()["changed"]), "this PC is not asked")
-        details = [(kind, d) for _at, _w, kind, _a, d in accounts.events(self.accounts, self.relative)
+        details = [(kind, d) for _at, _w, kind, _a, d, *_ in accounts.events(self.accounts, self.relative)
                    if kind.startswith("email")]
         self.assertEqual([("email changed", "by person %d, was at example.org" % self.admin),
                           ("email removed", "by person %d, was at example.net" % self.admin)], sorted(details),
@@ -357,11 +357,15 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
 
 class AnOlderAccountsFile(unittest.TestCase):
     @staticmethod
-    def people_as_they_were():
-        """A person read from a file before version 4, which holds no may_share: as that version's code read them, one
-        who may not share."""
-        return mock.patch.object(store, "_PERSON",
-                                 "id, login, email, display_name, password_hash, is_admin, disabled_at, 0 AS may_share")
+    def of_version(version):
+        """The accounts file as the code of `version` made, read and wrote it: before version 7 an event held no door,
+        and before version 4 a person no may_share (one who may not share)."""
+        def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None, door=None):
+            conn.execute("INSERT INTO events (at, person_id, kind, address, detail) VALUES (?, ?, ?, ?, ?)",
+                         (at, person_id, kind, address, detail))
+        person = "id, login, email, display_name, password_hash, is_admin, disabled_at, 0 AS may_share"
+        return mock.patch.multiple(store, SCHEMA_VERSION=version, add_event=add_event,
+                                   _PERSON=person if version < 4 else store._PERSON)
 
 
 class AVersionTwoAccountsFile(AnOlderAccountsFile):
@@ -370,12 +374,12 @@ class AVersionTwoAccountsFile(AnOlderAccountsFile):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 2), self.people_as_they_were():   # the passkeys cut's own making
+        with self.of_version(2):   # the passkeys cut's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD, email="ada.warden@example.org")
 
         def rows(cur):
             return cur.execute("SELECT id, login, email, display_name, password_hash, is_admin FROM people").fetchall()
-        with mock.patch.object(store, "SCHEMA_VERSION", 2):
+        with self.of_version(2):
             before = store.read(path, rows)
         web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
         self.assertEqual(before, store.read(path, rows))
@@ -390,7 +394,7 @@ class AVersionThreeAccountsFile(AnOlderAccountsFile):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 3), self.people_as_they_were():   # the Google cut's own making
+        with self.of_version(3):   # the Google cut's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             accounts.add_person(path, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
         web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
@@ -466,7 +470,7 @@ class WhatGoogleSaysMustCheckOut(GoogleDoor):
         self.said(self.with_google(browser, **round_trip), code)
         self.assertEqual(401, self.me(browser).status_code)
         if why:
-            failed = [d for _at, _w, kind, _a, d in accounts.events(self.accounts) if kind == "failed"]
+            failed = [d for _at, _w, kind, _a, d, *_ in accounts.events(self.accounts) if kind == "failed"]
             self.assertTrue(failed and why in failed[-1], failed)
 
     def test_an_unverified_email_is_refused(self):
@@ -561,7 +565,7 @@ class TheStateIsOneBrowsersOnce(GoogleDoor):
             pending = asked if cookie is None else other_asked
             self.said(self.back(other, pending, self.google.grant(pending, "tamsin.holloway@example.org")))
             self.assertEqual(401, self.me(other).status_code)
-        failed = [d for _at, _w, kind, _a, d in accounts.events(self.accounts) if kind == "failed"]
+        failed = [d for _at, _w, kind, _a, d, *_ in accounts.events(self.accounts) if kind == "failed"]
         self.assertEqual(["google: another browser's ceremony"], failed, "with no cookie nothing is asked or written")
         self.assertEqual(302, self.back(victim, asked, self.google.grant(asked, "tamsin.holloway@example.org")).status_code,
                          "the cookieless callback spent nothing of the victim's ceremony")
@@ -586,7 +590,7 @@ class TheStateIsOneBrowsersOnce(GoogleDoor):
         for _ in range(accounts.BEGUN_LIMIT.failures + 3):
             reply = browser.get(START, base_url=REMOTE, headers=image)
             self.assertFalse(reply.headers.get("Location", "").startswith(AUTHORIZE), "an image begins nothing")
-        self.assertEqual([], [d for _at, _w, kind, _a, d in accounts.events(self.accounts) if kind == "failed"])
+        self.assertEqual([], [d for _at, _w, kind, _a, d, *_ in accounts.events(self.accounts) if kind == "failed"])
         _t, asked = self.start(browser)
         bound = browser.get(CALLBACK, base_url=REMOTE, headers=image,
                             query_string={"state": asked["state"], "code": self.google.grant(asked, "x@example.org")})
@@ -623,7 +627,7 @@ class WhoMayNotComeInThisWay(GoogleDoor):
         self.assertEqual(accounts.ADMIN_BY_PASSKEY, self.sentence("passkey-only"))
         self.assertEqual(401, self.me(pond, base=self.POND).status_code)
         last = accounts.events(self.accounts, self.admin)[-1]
-        self.assertEqual(("failed", "the admin, by google at door %s" % accounts.PUBLIC_DOOR), (last[2], last[4]))
+        self.assertEqual(("failed", "the admin, by google", accounts.PUBLIC_DOOR), (last[2], last[4], last[5]))
         relative = self.app(public=True).test_client()
         self.assertEqual(302, self.with_google(relative, base=self.POND).status_code)
         self.assertEqual("tamsin", self.me(relative, base=self.POND).get_json()["login"])
@@ -670,7 +674,7 @@ class AStrangerAsksToJoin(GoogleDoor):
         self.assertEqual(302, self.with_google(browser, email=self.ROWAN).status_code)
         self.assertEqual(("rowan.pikephotos", {"library.db": "viewer"}),
                          tuple(self.me(browser).get_json()[k] for k in ("login", "roles")))
-        kinds = [kind for _at, _w, kind, _a, _d in accounts.events(self.accounts, person["id"])]
+        kinds = [kind for _at, _w, kind, _a, _d, *_ in accounts.events(self.accounts, person["id"])]
         self.assertEqual(["asked to join", "let in", "signed in"], kinds)
 
     def test_a_stranger_turned_away_is_told_so_and_asking_again_makes_no_row(self):
@@ -729,7 +733,7 @@ class AStrangerAsksToJoin(GoogleDoor):
             return [cur.execute("SELECT COUNT(*) FROM %s WHERE person_id = ?" % table, (person["id"],)).fetchone()[0]
                     for table in ("sessions", "invites", "ceremonies", "passkeys", "grants")]
         self.assertEqual([0] * 5, store.read(self.accounts, theirs))
-        [(kind, detail)] = [(k, d) for _at, _w, k, _a, d in accounts.events(self.accounts, person["id"])
+        [(kind, detail)] = [(k, d) for _at, _w, k, _a, d, *_ in accounts.events(self.accounts, person["id"])
                             if k == "request removed"]
         self.assertTrue(detail.startswith("was at example.org, "), detail)
         self.assertNotIn("rowan", detail)

@@ -92,7 +92,7 @@ def details():
     body = _body()
     return _answered(lambda: accounts.change_your_details(
         auth.accounts_file(), _token(), _text(body.get("display_name")), _text(body.get("email")),
-        _text(body.get("password")), address=_address()))
+        auth.door_here(), _text(body.get("password")), address=_address()))
 
 
 @routes.post("/api/account/phone-link")
@@ -119,7 +119,8 @@ def confirm():
     {"success", "changed": 1}. A wrong one 400 with its sentence; one that locks the login ends this session, 401."""
     body = _body()
     return _answered(lambda: accounts.confirm_by_password(
-        auth.accounts_file(), auth.person(), _token(), _text(body.get("password")), address=_address()))
+        auth.accounts_file(), auth.person(), _token(), _text(body.get("password")), auth.door_here(),
+        address=_address()))
 
 
 @routes.post("/api/account/confirm/passkey/options")
@@ -137,7 +138,7 @@ def confirm_passkey():
     body = _body()
     return _answered(lambda: accounts.confirm_by_passkey(
         auth.accounts_file(), auth.person(), _token(), body.get("ceremony"), body.get("credential"),
-        auth.relying_party(), address=_address()))
+        auth.relying_party(), auth.door_here(), address=_address()))
 
 
 @routes.post("/api/account/password")
@@ -145,7 +146,8 @@ def password():
     """{"current", "new"}: the password changed; their other sessions end, this one stays."""
     body = _body()
     return _answered(lambda: accounts.change_your_password(
-        auth.accounts_file(), _token(), _text(body.get("current")), _text(body.get("new")), address=_address()))
+        auth.accounts_file(), _token(), _text(body.get("current")), _text(body.get("new")), auth.door_here(),
+        address=_address()))
 
 
 @routes.post("/api/account/sign-out-elsewhere")

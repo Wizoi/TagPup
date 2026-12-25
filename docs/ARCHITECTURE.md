@@ -378,7 +378,8 @@ or falls with another write of it (a merge's carry of Today's hidden people, `se
 home's one accounts file, `data/accounts/accounts.db` (a folder of its own: every .db file in data/ is a
 library to the picker), never inside a library: `people` (login and email case-folded, a scrypt hash with its
 parameters), `grants` (a role per library, keyed by the library's file name case-folded; an admin needs none),
-`sessions` and `invites` (only each token's SHA-256), `events` (the audit trail, a year). Its own schema version
+`sessions` and `invites` (only each token's SHA-256), `events` (the audit trail, a year; a sign-in, a failure
+and a lock with the `door` it came by, `web/auth.py` `door_here`). Its own schema version
 (PRAGMA user_version), made by the first admin's making; any other read or write of a file not there or not
 readable raises `Unavailable`, never "no accounts". `services/accounts.py` is its only writer; the sign-in
 limits are that process's memory. Whose a request's changes are is `web/auth.py` `acting()`, the one rule: the

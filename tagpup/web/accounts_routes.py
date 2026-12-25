@@ -317,4 +317,4 @@ def events():
     except Unavailable as e:
         return _unavailable(e)
     return jsonify({"success": True, "events": [{"at": at, "person_id": person_id, "kind": kind, "address": address,
-                                                 "detail": detail} for at, person_id, kind, address, detail in found]})
+                                                 "detail": detail} for at, person_id, kind, address, detail, _ in found]})

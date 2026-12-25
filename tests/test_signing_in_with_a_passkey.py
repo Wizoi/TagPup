@@ -190,9 +190,9 @@ class TheRelativeInvitedByLink(PasskeyDoor):
         self.assertEqual("tamsin", self.me(fresh).get_json()["login"])
         status, _said = self.sign_in(self.browser(), phone)
         self.assertEqual(200, status, "a synced passkey's count stays 0, and 0 after 0 signs in")
-        kinds = [(kind, detail) for _at, _who, kind, _address, detail in accounts.events(self.accounts, person)]
+        kinds = [(kind, detail) for _at, _who, kind, _address, detail, *_ in accounts.events(self.accounts, person)]
         self.assertIn(("passkey added", "iPhone, from an invite"), kinds)
-        self.assertEqual(["door remote, by passkey"] * 3, [detail for kind, detail in kinds if kind == "signed in"])
+        self.assertEqual(["by passkey"] * 3, [detail for kind, detail in kinds if kind == "signed in"])
 
     def test_the_invite_accepted_by_passkey_cannot_be_accepted_again(self):
         _person, token = self.invited()
@@ -292,7 +292,7 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         # A person with no password keeps their last passkey.
         refused = self.post(odile, "/api/passkeys/remove", {"id": theirs})
         self.assertEqual((400, accounts.LAST_WAY_IN), (refused[0], refused[1]["error"]))
-        kinds = [kind for _at, _who, kind, _a, _d in accounts.events(self.accounts, self.person)]
+        kinds = [kind for _at, _who, kind, _a, _d, *_ in accounts.events(self.accounts, self.person)]
         self.assertEqual(["passkey added", "passkey removed"], [kind for kind in kinds if kind.startswith("passkey")])
 
     def test_a_new_invite_removes_the_persons_passkeys_so_a_lost_phone_no_longer_signs_in(self):
@@ -367,7 +367,7 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         self.add(self.signed_in_with_password("rowena"), phone)
         accounts.disable(self.accounts, self.person)
         self.refused(self.sign_in(self.browser(), phone))
-        failed = [detail for _at, _w, kind, _a, detail in accounts.events(self.accounts, self.person) if kind == "failed"]
+        failed = [detail for _at, _w, kind, _a, detail, *_ in accounts.events(self.accounts, self.person) if kind == "failed"]
         self.assertEqual(["passkey: disabled"], failed)
 
     def test_one_persons_passkey_cannot_sign_in_as_another(self):
@@ -501,7 +501,7 @@ class AVersionOneAccountsFile(AnOlderAccountsFile):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 1), self.people_as_they_were():   # the version-1 code's own making
+        with self.of_version(1):   # the version-1 code's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             made = accounts.add_person(path, "tamsin", "Tamsin Holloway",
                                        grants={"library.db": "viewer"}).details["person_id"]
@@ -513,7 +513,7 @@ class AVersionOneAccountsFile(AnOlderAccountsFile):
         def rows(cur):
             return (cur.execute("SELECT id, login, password_hash, password_changed_at FROM people ORDER BY id").fetchall(),
                     cur.execute("SELECT token_hash, person_id, expires_at FROM sessions ORDER BY token_hash").fetchall())
-        with mock.patch.object(store, "SCHEMA_VERSION", 1):
+        with self.of_version(1):
             before = store.read(path, rows)
         with self.assertRaises(Unavailable):
             accounts.people(path)   # read() asks for the current version

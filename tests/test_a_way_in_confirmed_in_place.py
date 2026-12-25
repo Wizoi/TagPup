@@ -93,7 +93,7 @@ class ConfirmInPlace(unittest.TestCase):
         return self.post(client, "/api/account/confirm", {"password": password})
 
     def events(self, kind, person=None):
-        return [detail for _at, _who, said, _address, detail in accounts.events(self.accounts, person or self.admin)
+        return [detail for _at, _who, said, _address, detail, *_ in accounts.events(self.accounts, person or self.admin)
                 if said == kind]
 
 
@@ -326,7 +326,7 @@ class WhatIsRefused(ConfirmInPlace):
         person = accounts.session(self.accounts, token)
         accounts.sign_out(self.accounts, token)   # Sign out everywhere from another tab, between the check and the write
         with at(30):
-            said = accounts.confirm_by_password(self.accounts, person, token, PASSWORD)
+            said = accounts.confirm_by_password(self.accounts, person, token, PASSWORD, security.REMOTE_DOOR)
         self.assertEqual(accounts.SIGNED_OUT, said.refused)
         self.assertEqual(401, self.confirmed(desk)[0], "the page goes to Sign in")
         self.assertEqual([], self.events("confirmed"))
@@ -352,7 +352,7 @@ class AVersionFiveAccountsFile(AnOlderAccountsFile):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 5):   # the version-5 code's own making
+        with self.of_version(5):   # the version-5 code's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             token = accounts.sign_in(path, "warden", PASSWORD, security.REMOTE_DOOR).details["token"]
         app = web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
@@ -363,9 +363,9 @@ class AVersionFiveAccountsFile(AnOlderAccountsFile):
         browser.set_cookie(auth.COOKIE, token, domain=RP_ID)
         self.assertEqual("warden", browser.get("/api/account", base_url=REMOTE).get_json()["login"])
         self.assertIsNone(accounts.upgrade(path), "a second start finds it done")
-        with mock.patch.object(store, "SCHEMA_VERSION", 5), self.assertRaises(Unavailable) as older:
+        with self.of_version(5), self.assertRaises(Unavailable) as older:
             accounts.session(path, token)   # an older installed door, until the hand-over installs it
-        self.assertIn("is of version 6, not 5", str(older.exception))
+        self.assertIn("is of version %d, not 5" % store.SCHEMA_VERSION, str(older.exception))
 
 
 if __name__ == "__main__":
