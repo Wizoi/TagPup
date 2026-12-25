@@ -184,10 +184,11 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
     def test_each_limit_says_what_the_server_uses_of_it_now_and_when_it_warns_and_one_not_read_is_never_0(self):
         found = self.graphs()
         self.assertEqual((None, {"used_mb": None, "total_mb": None}), (found["looked"], found["card"]), "no look yet")
+        self.assertEqual(resource_health.LOOKED_NEVER, found["looked_said"])
         self.assertEqual({None}, {each["now"] for each in found["ceilings"]["limits"]})
         sample(self.server)
         sample(self.server, tcp={"ESTABLISHED": 1240}, udp=None, children=0, private_mb=30000,
-               gpu={"used_mb": 7373, "total_mb": 10240})
+               system={"tcp": {"ESTABLISHED": 150}, "udp": 64, "tcp_ephemeral": 2600}, gpu={"used_mb": 7373, "total_mb": 10240})
         sample(Writer(resources.TEST, "run"), tree=RUN, tcp={}, children=11)   # newer, and not the server's
         found = self.graphs()
         limits = {each["limit"]: each for each in found["ceilings"]["limits"]}
@@ -197,6 +198,13 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
         self.assertEqual((30000, "Past its ceiling", "MB"), tuple(limits["private_mb"][name]
                                                                   for name in ("now", "stands", "unit")))
         self.assertEqual((None, ""), (limits["udp"]["now"], limits["udp"]["stands"]), "not looked at: not read")
+        self.assertRegex(found["looked_said"], r"^As this PC's server found them at .*; it looks once a minute\.$")
+        with mock.patch.object(resources, "LOOK_SECONDS", 90):
+            resource_health._graphed.clear()
+            self.assertTrue(self.graphs()["looked_said"].endswith("it looks every 90 seconds."), "the interval is the watch's")
+        ephemeral = limits["system_tcp_ephemeral"]
+        self.assertEqual((2600, False, ""), (ephemeral["now"], ephemeral["acts"], ephemeral["stands"]),
+                         "half way to a limit that never acts is shown as a figure, not as a warning")
         self.assertEqual(0, limits["children"]["now"], "none found is 0")
         self.assertIsNone(limits["seconds"]["now"], "no limit of the server's")
         self.assertEqual(list(resource_health.TILES), [name for name, each in limits.items() if each["tile"]])
@@ -260,6 +268,7 @@ class AWeekOfResourceRecordsOnTheStatusPage(unittest.TestCase):
             found = self.graphs()
         self.assertTrue(found["failed"].startswith("TagPup could not read its resource records"), found["failed"])
         self.assertEqual([], found["series"])
+        self.assertEqual("", found["looked_said"], "the looks may be there, unread: nothing said of them")
         self.assertTrue(found["ceilings"]["limits"], "the limits in force are said all the same")
 
     def test_another_address_is_refused(self):

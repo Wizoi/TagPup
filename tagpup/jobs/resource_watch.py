@@ -56,7 +56,7 @@ from tagpup.core import processes, resources
 logger = logging.getLogger(__name__)
 
 #: How often the net's whole look is taken (seconds), whatever happened.
-SAMPLE_SECONDS = 60
+SAMPLE_SECONDS = resources.LOOK_SECONDS
 
 #: How often the cheap looks are made (seconds): the children that ended, the card's holder, the work under way. No tool
 #: is run for them.
@@ -99,7 +99,7 @@ class Watch:
 
     `writer`: the server's records (tagpup.resource_records.Writer, its layer and source chosen by the caller);
     `ports`: the ports the server bound; `work()`: what runs now, [(kind, subject)] (the subject is compared, never
-    written); `card_use()`, `card_holder()` and `card_turns(listener)`: tagpup.ml.gpu's card_use, read_holder and listen;
+    written); `card_use()`, `card_holder()` and `card_turns(listener)`: tagpup.ml.gpu's card_use, holder_now (a holder's record while its process still holds the turn: asked of the process, no tool run) and listen;
     `kept()`: {pid: why} the sweep keeps; `sweep_writer` and `checkout`: the development layer's sweep, where the home is
     a checkout; `related`: [(folder, word)] whose naming makes a python a TagPup process; `runners()`: {pid: start} of
     the processes owning a run still running in the server's libraries (a CLI's index, its bake included), None when
@@ -270,7 +270,7 @@ class Watch:
         self._state.children = {entry["pid"]: entry for entry in processes.started_here()}
         self._state.work_before = collections.Counter(self._work())
         self._state.last_work = sorted({kind for kind, _subject in self._state.work_before}) or self._state.last_work
-        self._state.holder = self._alive(self._card_holder())
+        self._state.holder = (self._card_holder() or {}).get("pid")
         looked = resources.tcpip_events()
         self._state.bookmark = looked.get("bookmark")
         self._sample("start", events_said=looked.get("failed"))
@@ -294,7 +294,7 @@ class Watch:
             entry = self._state.children.pop(pid)
             self._write("child", tree={key: entry[key] for key in ("pid", "what", "started")}, ended=True,
                         said="A child ended: %s (process %d)." % (entry["what"], pid))
-        holder = self._alive(self._card_holder())
+        holder = (self._card_holder() or {}).get("pid")
         if holder != self._state.holder:
             if self._state.holder is not None and self._state.holder != self._pid:
                 self._write("gpu", turn="given", pid=self._state.holder, ours=False,
@@ -313,13 +313,6 @@ class Watch:
             self._sample("sample", after="Looked after %s ended." % ", ".join(kinds))
         self._asked_judged()
 
-    @staticmethod
-    def _alive(holder):
-        """The pid the card's holder record names, when that process lives (the record can outlive a holder): asked of
-        the process itself (processes.started), no tool run."""
-        pid = (holder or {}).get("pid")
-        return pid if isinstance(pid, int) and processes.started(pid) is not None else None
-
     def _sample(self, kind, after=None, events_said=None):
         """A whole look: the tree's sockets, children, handles, threads and memory beside the system's, the card, the
         TagPup processes it did not start, and the Tcpip events since the bookmark; then the judgments."""
@@ -332,7 +325,7 @@ class Watch:
         looked = resources.sockets()
         snapshot = resources.snapshot(tree, began=self._began, looked=looked)
         card = self._card_use()
-        holder = self._alive(card.get("holder"))
+        holder = (card.get("holder") or {}).get("pid")
         related = self._related(set(tree), looked)
         events = self._new_events()
         said = [snapshot["said"], card.get("said"), events_said, after]

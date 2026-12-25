@@ -34,6 +34,9 @@ from tagpup.core import processes
 #: hangs on a busy machine is ended with its tree, and the look says so.
 LOOK_DEADLINE = 20
 
+#: How often the server's watch takes a whole look (seconds): the watch's interval and the page's sentence read it here.
+LOOK_SECONDS = 60
+
 #: Windows' ephemeral ports on the owner's PC, TCP and UDP alike (`netsh int ipv4 show dynamicport`, 2026-12-20):
 #: 49152 and the 16,384 above it, the range a port-exhaustion event is about.
 EPHEMERAL_FIRST = 49152

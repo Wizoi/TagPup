@@ -356,7 +356,7 @@ def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None
     def ask_to_stop(pid):
         return any(queue.ask_to_stop(pid) for queue in runtime.index_queues.values())
     return resource_watch_job.Watch(writer, ports=ports, work=under_way, card_use=gpu.card_use,
-                                    card_holder=gpu.read_holder, card_turns=gpu.listen, kept=kept,
+                                    card_holder=gpu.holder_now, card_turns=gpu.listen, kept=kept,
                                     sweep_writer=sweep_writer, checkout=checkout, related=related,
                                     runners=runners, ask_to_stop=ask_to_stop, **timings)
 

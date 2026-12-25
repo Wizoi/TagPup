@@ -35,6 +35,8 @@ NOT_A_PATH = frozenset({
     # provider's sign-in: the page to go back to (a path of this site, auth._same_site_path, never a photo's), and the
     # sentence code and the provider it names
     "keep", "login", "password", "token", "next", "said", "by",
+    # the activity timeline's kinds of event wanted (`runs`): a word, no path
+    "kinds",
     # a passkey's ceremony and the credential the browser made (tagpup.web.auth)
     "ceremony", "credential",
     # a person's own details and password (tagpup.web.account_routes); the admin's of another (accounts_routes): their

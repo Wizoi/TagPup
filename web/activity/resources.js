@@ -237,9 +237,7 @@ function axisWords(from, days) {
 export function renderResources() {
     const data = state.resources;
     if (!data) return;
-    document.getElementById('resources-looked').textContent = data.looked === null
-        ? "This PC's server has written no look at what it uses in these days."
-        : `As this PC's server found them at ${clock(data.looked)}; it looks once a minute.`;
+    document.getElementById('resources-looked').textContent = data.looked_said;
     fill(document.getElementById('resources-card'), ...cardFacts(data.card, data.turn));
     fill(document.getElementById('resources-tiles'), ...data.ceilings.limits.filter(each => each.tile).map(tile));
     fill(document.getElementById('resources-limits'), ...limits(data));

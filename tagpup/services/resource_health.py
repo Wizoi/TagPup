@@ -196,7 +196,7 @@ def graphs(days=DAYS, where=None):
     "source", "pid", "what", "first", "last", "samples", "every", "points": [[t, *FIGURES]]}], "marks": [{"t", "at",
     "layer", "source", "kind", "words", "subject", "said", "key", "dismissed"}], "figures": [{"figure", "words"}],
     "ceilings": {"file", "ignored", "limits": [{"limit", "words", "unit", "warns", "tile", "acts", "now", "stands",
-    "layers": {layer: {"ceiling", "from"}}}]}, "looked": when the server last looked, or None, "card": {"used_mb",
+    "layers": {layer: {"ceiling", "from"}}}]}, "looked": when the server last looked, or None, "looked_said": the sentence for it ("" when the records could not be read), "card": {"used_mb",
     "total_mb"} as that look found it, "turn": who has the card now, in a sentence, "layers": LAYER_SAID, "folder",
     "days", "now", "cut", "failed"}. A limit's `now` is what that look found, None when it was not read.
     A series is one writer's samples by its layer, source and process, oldest first, `every` samples a point (1 when it
@@ -228,15 +228,25 @@ def _turn_said():
     return "Its turn: %s, since %s." % (holder["what"], _said(datetime.datetime.fromtimestamp(holder["since"]))[:16])
 
 
+LOOKED_NEVER = "This PC's server has written no look at what it uses in these days."
+LOOKED_AT = "As this PC's server found them at %s; it looks %s."
+
+
+def _every_said():
+    seconds = resources.LOOK_SECONDS
+    return "once a minute" if seconds == 60 else "every %d seconds" % seconds
+
+
 def _graphs(days, where, now):
     changed, ignored = records.ceilings_read(where)
     answer = {"series": [], "marks": [], "figures": [{"figure": name, "words": words} for name, words in FIGURES],
-              "ceilings": _ceilings(where, changed, ignored), "looked": None, "card": _card({}), "layers": LAYER_SAID, "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
+              "ceilings": _ceilings(where, changed, ignored), "looked": None, "looked_said": LOOKED_NEVER, "card": _card({}), "layers": LAYER_SAID, "folder": where, "days": days, "now": round(now), "cut": False, "failed": None}
     try:
         read = records.read(where, days, records.READ_AT_MOST)
         dismissed = _dismissed(where)
     except (OSError, ValueError) as e:
         answer["failed"] = "TagPup could not read its resource records: %s" % e
+        answer["looked_said"] = ""   # the looks may be there, unread: nothing is said of them
         return answer
     oldest = now - days * 86400
     samples, looks = {}, {}
@@ -261,7 +271,8 @@ def _graphs(days, where, now):
                                     "dismissed": _covered(when, dismissed.get(key))})
     if looks:
         when, look, earlier = newest
-        answer.update(looked=round(when.timestamp()), card=_card(look),
+        answer.update(looked=round(when.timestamp()), looked_said=LOOKED_AT % (_said(when), _every_said()),
+                      card=_card(look),
                       ceilings=_ceilings(where, changed, ignored, look, earlier))
     for (layer, source, pid), (what, points) in samples.items():
         points.sort(key=lambda point: point[0])
@@ -309,7 +320,8 @@ def _ceilings(where, changed, ignored, look=None, earlier=None):
     that holds for it: the figure, None when not read, and how it stands near its ceiling, or ""."""
     look = look or {}
     near = {one["limit"]: "Past its ceiling" if one["value"] >= one["ceiling"] else "Near its ceiling"
-            for one in resources.over(look, resources.PROD, earlier, at=resources.NEAR, changed=changed)}
+            for one in resources.over(look, resources.PROD, earlier, at=resources.NEAR, changed=changed)
+            if one["acts"]}   # a limit that never acts is shown, not stood at: its words say "never by itself"
     limits = {}
     for ceiling in resources.CEILINGS:
         words, unit, warns = LIMITS[ceiling.limit]
