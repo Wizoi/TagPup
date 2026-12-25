@@ -1,11 +1,11 @@
-/* Users, a view of the workbench page (users.js): asking to join, the people and their details, Add someone in steps,
-   and the sign-in settings collapsed at the bottom. */
+/* People, a tab of Admin (users.js): asking to join, New person in steps, and the sign-in settings collapsed at the
+   bottom; and what a person's page (person.js) shares with it. The list and that page alone: admin-people.css. */
 
 .users-page {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 760px;
+    max-width: 960px;
 }
 
 .users-page h2 {
@@ -40,44 +40,6 @@
     gap: 8px;
 }
 
-/* People: one line each, its details opened beneath it. */
-.users-people {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border-top: 1px solid var(--border-color);
-}
-
-.users-person {
-    border-bottom: 1px solid var(--border-color);
-}
-
-.users-person-head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    padding: 8px 4px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-
-.users-person-head:hover,
-.users-person.open > .users-person-head {
-    background: var(--bg-secondary);
-}
-
-.users-person-name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-
 .users-chip {
     padding: 0 8px;
     border-radius: var(--radius-pill);
@@ -85,13 +47,10 @@
     font-size: 12px;
 }
 
+.users-chip-ok { color: var(--ok); }
 .users-chip-off { color: var(--danger); }
 .users-chip-warn { color: var(--warn); }
 .users-chip-wait { color: var(--text-secondary); }
-
-.users-details {
-    padding: 4px 4px 12px;
-}
 
 .users-grant {
     display: flex;
@@ -113,12 +72,11 @@
     margin-top: 6px;
 }
 
-.users-muted,
-.users-gone > span {
+.users-muted {
     color: var(--text-muted);
 }
 
-/* Add someone, the first account and the Google client: a short form. */
+/* New person, the first account and the Google client: a short form. */
 .users-flow,
 .users-form {
     display: flex;

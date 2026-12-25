@@ -1,1 +1,60 @@
-/* People & access, a page of Admin (admin-people.js): what is its own beside the views its tabs mount, whose stylesheets are theirs. */
+/* People & access, a page of Admin (admin-people.js): the list of people (users.js) and a person's own page (person.js),
+   beside what users.css gives both; Sharing's stylesheet is its own. */
+
+.people-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.people-filters input { flex: 1 1 180px; min-width: 0; }
+
+.people-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.people-table th,
+.people-table td {
+    padding: 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.people-table th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+
+/* A row of the list opens its person: the name's link lies over the row, what is pressed on the row over the link. */
+.people-list tbody tr { position: relative; }
+.people-list tbody tr:hover { background: var(--bg-secondary); }
+.people-open { color: inherit; font-weight: 600; }
+.people-open::after { content: ''; position: absolute; inset: 0; }
+.people-list .btn { position: relative; z-index: 1; }
+
+.users-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+
+/* What a write answered is seen wherever on the page its button is. */
+.users-status { position: sticky; bottom: 0; z-index: 2; margin: 0; background: var(--bg-primary); }
+.users-status:not(:empty) { padding: 8px; border: 1px solid var(--border-color); border-radius: var(--radius); }
+
+.person-page section { padding: 4px 0 12px; border-top: 1px solid var(--border-color); }
+.person-page header { margin-bottom: 12px; }
+.person-page p { margin: 4px 0; }
+.person-roles { display: flex; }
+.person-roles .btn { border-radius: 0; }
+.person-events { max-height: 320px; overflow-y: auto; overflow-wrap: anywhere; }
+
+/* Narrow: a row is a card, each cell under its column's word. */
+@media (max-width: 600px) {
+    .people-table thead { display: none; }
+    .people-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+    .people-table td { display: flex; gap: 8px; padding: 2px 0; border: 0; }
+    .people-table td:empty { display: none; }
+    .people-table td:not([data-column=''])::before {
+        content: attr(data-column);
+        flex: 0 0 84px;
+        color: var(--text-muted);
+    }
+}

@@ -237,17 +237,32 @@ function showPage(main, page, tab) {
     tab.view.show(panels.find(({ id }) => id === tab.id).panel);
 }
 
+/** A place inside a page, no tab of it (a person's page): the trail leads back to the page, and the view names its last
+ * step (`named`) once it knows what `query` asks for. */
+function showInside(main, page, { view }, query) {
+    const trail = buildElement('div');
+    const named = text => replaceContent(trail, pageTrail([{ text: 'Admin', href: adminAddress() },
+        { text: page.title, href: adminAddress(page.id) }, { text }]));
+    const panel = buildElement('div');
+    named('');
+    main.append(trail, panel);
+    state.admin.mounted = view;
+    view.show(panel, { query, named });
+}
+
 /** The page and tab the address names: null for one there is not. */
 function placeNamed() {
     const { page: id, tab, query } = adminPlace(window.location.hash);
     const page = PAGES.find(each => each.id === id) || null;
-    return { id, page, query, tab: page && page.tabs.find(each => each.id === tab) };
+    const at = places => (places || []).find(each => each.id === tab);
+    return { id, page, query, tab: page && at(page.tabs), inside: page && at(page.inside) };
 }
 
 function show(main) {
     state.admin.mounted = null;
-    const { id, page, tab, query } = placeNamed();
+    const { id, page, tab, inside, query } = placeNamed();
     if (page && tab) showPage(main, page, tab);
+    else if (inside) showInside(main, page, inside, query);
     else if (page) showHash(adminAddress(page.id, page.tabs[0].id, query));
     else if (id) showHash(adminAddress());
     else showOverview(main);

@@ -176,7 +176,7 @@ journal change: Undo is not offered, and its title says why. A bulk edit is undo
 **Admin** (`web/workbench/admin.js`; docs/plans/admin-redesign.md) is the one entry at the rail's foot for an admin, on every desktop page, with how many things need attention (`count` of `/api/activity/attention`: asked once `/api/me` has said admin, once a page load and on being looked at again; an ask that failed leaves the last count, marked old; a count with a source not read is marked too, and is "?" where it would be 0). It opens on the overview, `#admin` (`/api/activity/overview`): **Needs attention**, a block each with what happened, why it matters, what to do and its buttons -- a link to where it is settled, or an action done there (one that starts work asks **Confirm** in its place first), after which what waits is asked again -- "Nothing needs you." only when every source was read; then a card a page, its question, its facts and its tabs:
 
 - **Status**: the page below, `/activity/`.
-- **People & access** (`#admin/people`): **People**, the accounts, and **Sharing** (`#admin/people/sharing`), the public links.
+- **People & access** (`#admin/people`): **People**, the accounts (`web/workbench/users.js`: who is asking to join, everyone by access, ways in, last seen and state, New person; inside it a person's own page, `#admin/people/person?id=<account id>`, `web/workbench/person.js`: every write about them, their sessions, passkeys, live links and events), and **Sharing** (`#admin/people/sharing`), the public links.
 - **Activity** (`#admin/activity/changes`): **Changes**, the library's History, and **Looked at** (`#admin/activity/looked`), Usage.
 - **Settings** (`#admin/settings/library`): **This library**, the library's folders and settings.
 

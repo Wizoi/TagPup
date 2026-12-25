@@ -9,7 +9,7 @@ away. A second admin, signed
 in at the remote door, opens the same gathering: each of its sources on the owner's connections is a card of its own
 with its result and no verb, named "Google account, connected by <the owner>" (the account's address never on the
 page), and their own gear lists none of the owner's accounts. An hour after signing in, the second admin sets the owner's
-email on the Users page: "Confirm it's you" opens over it, their password confirms, and the email is set (I61). A photo
+email on the owner's own page in Admin: "Confirm it's you" opens over it, their password confirms, and the email is set (I61). A photo
 an iCloud shared album brought in (I62) carries the album's logo on its card, and its details name the contributor Apple
 names, the album it came from and the admin who pasted its link.
 
@@ -204,11 +204,8 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
         page.route("**/*", self.answer)
-        page.goto(REMOTE + "/harbour/workbench/#users")
-        line = page.locator('li[data-person="%d"] .users-person-head' % self.admin)
-        line.wait_for(timeout=SETTLED_MS)
-        line.click()
-        page.locator('li[data-person="%d"] .users-actions button' % self.admin, has_text="Email").click()
+        page.goto(REMOTE + "/harbour/workbench/#admin/people/person?id=%d" % self.admin)
+        page.locator(".person-page button", has_text="Set email").click(timeout=SETTLED_MS)
         asked = page.locator(".page-question")
         asked.locator(".page-question-field").fill("ada.warden@example.org")
         asked.locator(".btn-primary").click()
@@ -234,16 +231,13 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual([], errors, "no error in the page"))
         page.route("**/*", self.answer)
-        page.goto(REMOTE + "/harbour/workbench/#users")
-        line = page.locator('li[data-person="%d"] .users-person-head' % self.second)
-        line.wait_for(timeout=SETTLED_MS)
-        self.press(line, phone)
-        events = page.locator('li[data-person="%d"] .users-person-events li' % self.second)
+        page.goto(REMOTE + "/harbour/workbench/#admin/people/person?id=%d" % self.second)
+        events = page.locator(".person-events li")
         events.first.wait_for(timeout=SETTLED_MS)
         said = [events.nth(n).inner_text() for n in range(events.count())]
         self.shot(page, label + "-users-door")
-        self.assertTrue(any("signed in" in s and "at the remote door" in s for s in said), said)
-        self.assertTrue(any("failed" in s and "wrong password" in s and "at the remote door" in s for s in said), said)
+        self.assertTrue(any("signed in" in s and "at the private door" in s for s in said), said)
+        self.assertTrue(any("failed" in s and "wrong password" in s and "at the private door" in s for s in said), said)
 
     def test_on_the_desktop_the_admin_reads_which_door_a_way_in_came_by(self):
         self.the_admin_reads_which_door_a_way_in_came_by(DESKTOP, False, "desktop")

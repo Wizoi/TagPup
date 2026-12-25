@@ -1,6 +1,6 @@
-"""The Admin switch on the Users view in a real browser (Integration, I26; DECISIONS 2026-12-19): what jsdom cannot see,
+"""The Admin switch on a person's page (Admin, People) in a real browser (Integration, I26; DECISIONS 2026-12-19): what jsdom cannot see,
 because it applies no stylesheet. On this PC's workbench, at a desktop's width and a phone's, the last admin's switch
-is on and disabled with why; Wren, a contributor, is raised to admin after the question, the line then says "Admin,
+is on and disabled with why; Wren, a contributor, is raised to admin after the question, their page then says "Admin,
 every library", and the first admin's switch is no longer disabled; the switch and its words stay within the screen.
 Chromium (Playwright) loads this PC's page, every request answered by the app through Flask's test client: no port, no
 thread. Each in a home of its own; fictional names. With TAGPUP_SCREENSHOTS naming a folder, each width's page is
@@ -66,13 +66,14 @@ class TheAdminMakesAnAdminInABrowser(unittest.TestCase):
         self.addCleanup(context.close)
         page = context.new_page()
         page.route("**/*", self.answer_here)
-        page.goto(LOCAL + "/library/workbench/#users")
-        page.locator(".users-person").first.wait_for(timeout=SETTLED_MS)
+        page.goto(LOCAL + "/library/workbench/#admin/people")
+        page.locator(".people-list tbody tr").first.wait_for(timeout=SETTLED_MS)
         return page
 
     def opened(self, page, person_id):
-        page.locator('li[data-person="%d"] .users-person-head' % person_id).click()
-        switch = page.locator('li[data-person="%d"] .person-admin-slot input[name="admin"]' % person_id)
+        page.goto(LOCAL + "/library/workbench/#admin/people")
+        page.locator('tr[data-person="%d"] a' % person_id).click()
+        switch = page.locator('.person-page input[name="admin"]')
         switch.wait_for(timeout=SETTLED_MS)
         return switch
 
@@ -89,7 +90,7 @@ class TheAdminMakesAnAdminInABrowser(unittest.TestCase):
         page = self.users(viewport, phone)
         ada = self.opened(page, self.ada)
         self.assertEqual((True, True), (ada.is_checked(), ada.is_disabled()), "the last admin who can sign in")
-        slot = page.locator('li[data-person="%d"] .person-admin-slot' % self.ada)
+        slot = page.locator('.person-page [data-part="admin"]')
         self.assertIn("The last admin who can sign in stays one", slot.text_content())
         self.within(page, slot, viewport["width"])
         self.saved(page, "last-" + name)
@@ -102,13 +103,10 @@ class TheAdminMakesAnAdminInABrowser(unittest.TestCase):
         self.within(page, question.locator(".btn-primary"), viewport["width"])
         question.locator(".btn-primary").click()
         page.locator(".users-status", has_text="Wren Holloway is an admin").wait_for(timeout=SETTLED_MS)
-        line = page.locator('li[data-person="%d"] .users-person-head' % self.wren)
-        line.locator("text=Admin, every library").wait_for(timeout=SETTLED_MS)
-        ada = page.locator('li[data-person="%d"] .person-admin-slot input[name="admin"]' % self.ada)
-        if not ada.count():
-            ada = self.opened(page, self.ada)
+        page.locator(".person-page", has_text="Admin, every library").wait_for(timeout=SETTLED_MS)
+        self.within(page, page.locator('.person-page [data-part="admin"]'), viewport["width"])
+        ada = self.opened(page, self.ada)
         self.assertFalse(ada.is_disabled(), "two admins who can sign in: either may be lowered")
-        self.within(page, page.locator('li[data-person="%d"]' % self.wren), viewport["width"])
         self.saved(page, name)
         self.assertEqual(["warden", "wren"], sorted(p["login"] for p in accounts.people(self.accounts) if p["admin"]))
 
