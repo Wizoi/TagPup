@@ -13,7 +13,9 @@
  * `?desktop=1`, which this script keeps as the browser's choice and takes off the address; the desktop page on a phone
  * then shows a small "Mobile view" link, which forgets it and opens the phone's page again. One cookie of this host,
  * as the theme's (web/common/theme-early.js): this PC's `localhost` and the phone's door each keep their own. This is
- * the one place its name is spelled.
+ * the one place its name is spelled: Admin's Settings (web/workbench/settings-here.js) shows and changes the choice
+ * through `window.tagpupPhone`. The workbench loads it for that alone (`<html data-no-phone-page>`): it has no page of
+ * the phone's, so a phone stays on it.
  */
 (function () {
     var COOKIE = 'tagpup-view';
@@ -60,7 +62,8 @@
         document.body.appendChild(link);
     }
 
-    window.tagpupPhone = { address: address, VIEW_PARAMS: VIEW_PARAMS };
+    window.tagpupPhone = { address: address, VIEW_PARAMS: VIEW_PARAMS, aPhone: aPhone, desktopChosen: desktopChosen, keep: keep };
+    if (document.documentElement.hasAttribute('data-no-phone-page')) return;
 
     var url = new URL(window.location.href);
     if (url.searchParams.has(CHOSEN)) {

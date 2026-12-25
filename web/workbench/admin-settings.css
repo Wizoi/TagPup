@@ -1,1 +1,17 @@
 /* Settings, a page of Admin (admin-settings.js): what is its own beside the views its tabs mount, whose stylesheets are theirs. */
+
+.settings-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 12px 0; }
+.settings-find .settings-input { flex: 0 1 320px; min-width: 0; box-sizing: border-box; }
+.settings-found { margin: 0; overflow-wrap: anywhere; }
+
+.settings-lock {
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+.settings-fixed { font-family: var(--font-mono); font-size: 13px; }
+.settings-held .settings-info { margin: 4px 0 0; }
+.settings-page .validation-error:empty { display: none; }
+.settings-label label { color: inherit; }

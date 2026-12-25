@@ -4,8 +4,8 @@
  * each opening in its own library, and who looked, a library not read named above. One library chosen is read whole, by its
  * own routes: Popular draws the counts, the photos (each opening its folder in Browse), areas of interest and quiet areas;
  * People's table opens a person's detail with a link to their changes in that library, which lists theirs alone, says
- * whose, and Show everyone lists all. Recording (recording.js) turns recording off and clears one person behind a
- * question. Rapid clicks draw only the last ask's reply; nothing recorded is a sentence; a read that fails says so with Try
+ * whose, and Show everyone lists all. Recording and Clear are Settings' (scenario-finding-a-setting). Rapid clicks draw
+ * only the last ask's reply; nothing recorded is a sentence; a read that fails says so with Try
  * again. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
@@ -268,32 +268,5 @@ describe("one library", () => {
     out[3].resolve({ library: LIBRARY, by: null, changes: [], kinds: [], people: [], folders: 0 });
     await flush(window, 8);
     assert.equal(document.querySelector(".history-empty").textContent, "No folder Westward in this library.");
-  });
-
-  test("Recording turns recording off and clears one person after asking", async (t) => {
-    const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", POPULAR)
-      .on("/api/usage/recording", (u, body) => (body ? { success: true, recording: body.on, changed: 1 }
-        : { success: true, recording: true, detail_days: 90, people: [{ login: "wren", name: "Wren Holloway", status: "" },
-          { login: "crake", name: null, status: "gone" }] }))
-      .on("/api/usage/clear", { success: true, cleared: 4, who: "wren" });
-    const { document, window } = await usagePage(t, server);
-    window.location.hash = document.querySelector(".usage-recording").getAttribute("href");
-    await settled(window);
-    assert.match(document.querySelector(".usage-body").textContent, /Only the admin sees what is recorded/);
-    assert.ok(!server.urls().some((u) => u.includes("/api/usage/people")), "the switch and whom to clear: one light read");
-    assert.deepEqual([...document.querySelectorAll(".usage-clear option")].map((o) => o.value), ["", "wren", "crake"]);
-    const on = document.querySelector(".usage-switch input");
-    on.checked = false;
-    on.dispatchEvent(new window.Event("change"));
-    await flush(window, 8);
-    assert.deepEqual(server.calls.filter((c) => c.url.includes("/api/usage/recording") && c.body).map((c) => c.body), [{ on: false }]);
-    const who = document.querySelector(".usage-clear select");
-    who.value = "wren";
-    click(window, [...document.querySelectorAll(".usage-clear button")][0]);
-    await flush(window, 4);
-    click(window, [...document.querySelectorAll("button")].find((b) => b.textContent === "Clear" && b !== null && !b.closest(".usage-clear")));
-    await flush(window, 8);
-    assert.deepEqual(server.lastBody("/api/usage/clear"), { who: "wren" });
-    assert.match(document.querySelector(".usage-status").textContent, /4 recorded row\(s\) of wren cleared/);
   });
 });

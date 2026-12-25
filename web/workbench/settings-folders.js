@@ -9,6 +9,7 @@
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { settingRow } from './settings-rows.js';
 import { state } from './state.js';
 
 const ROWS = [
@@ -21,6 +22,9 @@ const ROWS = [
           + 'library or removes them from it.',
       none: 'None' },
 ];
+
+/** The section's rows, for the search (settings-rows.js). */
+export const folderRows = () => ROWS.map(({ key, label, hint }) => ({ key, label, hint, group: 'Folders' }));
 
 /** Is `setting` one of folders, which this section shows and no field ever holds? */
 export const ofFolders = setting => setting.type === 'folders';
@@ -80,14 +84,8 @@ export function foldersSection(dialogs) {
         if (row.needs) button.dataset.needs = row.needs;   // web/common/me.js
         button.addEventListener('click', () => dialogs[row.dialog]());
         places[row.key] = buildElement('div', { className: 'settings-held' });
-        return buildElement('div', { className: 'settings-row', data: { folders: row.key } }, [
-            buildElement('div', {}, [
-                buildElement('div', { className: 'settings-label', text: row.label }),
-                buildElement('p', { className: 'settings-info', text: row.hint }),
-            ]),
-            buildElement('div', { className: 'settings-control' }, [places[row.key], button]),
-        ]);
+        return settingRow({ key: row.key, folders: row.key }, row.label, row.hint, places[row.key], button);
     });
-    return { places, section: buildElement('section', { className: 'settings-folders' }, [
+    return { places, section: buildElement('section', { className: 'settings-group settings-folders' }, [
         buildElement('h3', { text: 'Folders' }), ...rows]) };
 }

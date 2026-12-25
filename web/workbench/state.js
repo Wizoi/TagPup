@@ -41,7 +41,18 @@ export const state = {
         sharing: { filters: { kind: '', by: '', ends: '' }, parts: null, said: {}, failed: {}, reads: {}, ended: false },
     },
     adminActivity: {},
-    adminSettings: {},
+    /** Admin's Settings: Find a setting (settings-rows.js), and what is fixed on this PC (settings-here.js). */
+    adminSettings: {
+        /** The words typed, kept from tab to tab. */
+        find: '',
+        /** The tab shown: { tabs, id, panel, count, said }, or null before the first. */
+        shown: null,
+        /** This library's rows being read for the search, and why the last such read failed, '' when it did not. */
+        reading: false,
+        failed: '',
+        /** The read of what is fixed last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+    },
     /** Settings (settings.js), while its view is shown. */
     settings: {
         /** What /api/settings answered, last shown. */
@@ -84,7 +95,7 @@ export const state = {
     },
     /** Admin's Looked at (looked.js), while its view is shown. */
     looked: {
-        /** The filters the hash names: library, who, days, show ('people' or 'recording'), rank, each '' when not. */
+        /** The filters the hash names: library, who, days, show ('people'), rank, each '' when not. */
         filters: {},
         /** The people the last reply over every library named, whom Who offers. */
         people: [],
@@ -93,7 +104,7 @@ export const state = {
         /** The view's parts: { filters, status, body, detail }, or null. */
         parts: null,
     },
-    /** Recording (recording.js), while its view is shown. */
+    /** Settings' Everyone (recording.js), while its tab is shown. */
     recording: {
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
