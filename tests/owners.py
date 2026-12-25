@@ -1281,6 +1281,7 @@ _SIZES = {
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_gathering_s_cards_in_a_browser test_an_icloud_album_s_card_in_a_browser "
         "test_going_through_status_s_tabs_in_a_browser "
+        "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
