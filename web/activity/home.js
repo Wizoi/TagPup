@@ -4,6 +4,7 @@
 // place and the other is drawn; a number not read is said so, never a 0.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
+import { signedInWords } from './common/doors.js';
 import { answerOf } from './common/poll.js';
 import { ago, duration } from './format.js';
 import { state } from './state.js';
@@ -24,9 +25,7 @@ function unread(what, error) {
 }
 
 function signedIn(sessions) {
-    if (sessions === null) return '-';   // nobody signs in at this PC
-    return typeof sessions === 'number' ? String(sessions)
-        : buildElement('span', { className: 'error', text: `not read: ${sessions.error}` });
+    return buildElement('span', { className: sessions && sessions.error ? 'error' : '', text: signedInWords(sessions) });
 }
 
 function doorRow(door) {

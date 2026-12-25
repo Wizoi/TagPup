@@ -11,7 +11,7 @@
  *
  * One write at a time (sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
  * link. After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
- * sheet drawn from what it holds: a link revoked from the Public links list meanwhile, or the collection deleted, is
+ * sheet drawn from what it holds: a link revoked from Admin's Sharing meanwhile, or the collection deleted, is
  * said in the server's sentence and the sheet shows what is there now.
  */
 import { api, failureSaid } from './api.js';

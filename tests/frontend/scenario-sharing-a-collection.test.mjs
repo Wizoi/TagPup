@@ -1,12 +1,13 @@
 /**
- * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/common/share-sheet.js,
- * web/workbench/links.js). A collection's Share opens Share with family (scenario-sharing-a-collection-with-family), whose
+ * Owner scenarios (I36, D19): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/common/share-sheet.js,
+ * web/workbench/sharing.js). A collection's Share opens Share with family (scenario-sharing-a-collection-with-family), whose
  * Public link... opens the sheet: its options, Make link (rapid clicks make one link), the
  * address the server gave with Copy and its QR code (none for a path with no public name), and again when the sheet
  * is opened later; Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
  * does not says how many, with Update link (rapid clicks one update). A viewer is told to ask the admin and nothing is
- * sent. The workbench's Public links lists the live links with Revoke (asked first) and the ended ones greyed.
+ * sent. Admin's Sharing lists what everyone shares, by kind and maker: a link revoked and a guest's drop link closed, each
+ * asked first and sent once, one ended meanwhile said so, the ended shown on asking, a list not read named.
  * Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
@@ -168,53 +169,116 @@ describe("Share publicly, a collection's sheet", () => {
   });
 });
 
-describe("Public links, the workbench's list", () => {
+describe("Admin's Sharing: what everyone shares", () => {
   const SHARES = [
     { id: 9, collection_id: 1, collection: "Harbour summer", library: "birch-lane.db", made_by: "warden", made_at: "2026-12-12T09:00:00+00:00",
       expires_at: null, revoked_at: null, title: "", count: 12, passcode: true, live: true },
+    { id: 7, collection_id: 6, collection: "Mill race", library: "birch-lane.db", made_by: "wren", made_at: "2026-12-10T09:00:00+00:00",
+      expires_at: "2027-01-10T09:00:00+00:00", revoked_at: null, title: "", count: 1, passcode: false, live: false, paused: true },
     { id: 4, collection_id: null, collection: null, library: null, made_by: "warden", made_at: "2026-12-01T09:00:00+00:00",
       expires_at: "2026-12-08T09:00:00+00:00", revoked_at: "2026-12-02T09:00:00+00:00", title: "", count: 3, passcode: false, live: false },
   ];
 
-  test("lists the live with Revoke, asked first and posted once, and the ended greyed below", async (t) => {
-    const server = new FakeServer()
-      .on("/api/databases", { databases: ["birch-lane"] })
+  const album = (made) => ({ id: 11, collection_id: 2, collection: "Pier days", library: "birch-lane.db", made_by: "warden", made_at: made,
+    expires_at: null, revoked_at: null, title: "", count: 37, passcode: false, live: true, album: true });
+  const DROPS = [
+    { gathering: 3, library: "birch-lane.db", folder: "Runs\\Track meet", passcode: true, closes_at: "2026-12-27T09:00:00+00:00",
+      opened_at: "2026-12-12T09:00:00+00:00", closed_at: null, live: true, late: false, guests: 2, files: 14, uploading: 0, made_by: 1 },
+    { gathering: 2, library: "birch-lane.db", folder: "Old meet", passcode: false, closes_at: "2026-11-27T09:00:00+00:00",
+      opened_at: "2026-11-12T09:00:00+00:00", closed_at: "2026-11-28T09:00:00+00:00", live: false, late: false, guests: 1, files: 3,
+      uploading: 0, made_by: 0 }];
+  const SHARED = { success: true, people: [{ id: 1, login: "warden", name: "Ada Warden" }, { id: 2, login: "wren", name: "Wren Holloway" }],
+    collections: [{ id: 5, name: "Orchard <b>days</b>", library: "birch-lane.db", made_by: "wren", count: null,
+                    members: [{ name: "Ada Warden", role: "add" }, { name: "Tern Vale", role: "view" }] }],
+    albums: [{ id: 2, title: "Pier days", library: "birch-lane.db", made_by: "warden", visibility: "unlisted", count: 37 }] };
+
+  async function sharing(t, set = () => {}) {
+    const server = new FakeServer();
+    set(server);
+    server.on("/api/databases", { databases: ["birch-lane"] })
       .on("/api/server", { version: "20261212-101500-abc1234" })
-      .on("/api/shares/revoke", { changed: 1 })
-      .on("/api/shares", { shares: SHARES });
-    const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/birch-lane/workbench/#links", server });
+      .on("/api/shares", { shares: [album(new Date(Date.now() - 22 * 86400000).toISOString()), ...SHARES] })
+      .on("/api/drop", { links: DROPS })
+      .on("/api/collections/shared", SHARED);
+    const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/birch-lane/workbench/#admin/people/sharing", server });
     await flush(ctx.window, 8);
-    const live = ctx.document.querySelector('tr[data-link="9"]');
-    assert.match(live.textContent, /Harbour summer.*warden.*12.*2026-12-12.*Never.*Yes/);
-    const ended = ctx.document.querySelector('tr[data-link="4"]');
-    assert.ok(ended.classList.contains("links-ended"));
-    assert.match(ended.textContent, /A deleted collection.*Revoked 2026-12-02.*No/);
-    assert.equal(ended.querySelector("button"), null);
+    ctx.server = server;
+    ctx.row = (key) => ctx.document.querySelector(`tr[data-share="${key}"]`);
+    ctx.keys = () => [...ctx.document.querySelectorAll("tr[data-share]")].map((row) => row.dataset.share);
+    ctx.said = () => ctx.document.querySelector(".users-status").textContent;
+    ctx.posts = (route) => server.calls.filter((c) => c.url.endsWith(route));
+    ctx.choose = (name, value) => {
+      const select = ctx.document.querySelector(`.activity-filter-${name}`);
+      select.focus();
+      select.value = value;
+      select.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+      assert.equal(ctx.document.activeElement.className, `activity-filter-${name}`, "the keyboard stays on the filter");
+    };
+    ctx.press = (text) => click(ctx.window, [...ctx.document.querySelectorAll(".users-page button")].find((b) => b.textContent === text));
+    return ctx;
+  }
+
+  test("each is a row saying who made it, who sees it and when it ends, narrowed by kind, maker and end; the ended on asking", async (t) => {
+    const ctx = await sharing(t);
+    assert.deepEqual(ctx.keys(), ["link|11", "link|9", "link|7", "drop|3", "collection|5", "album|2"], "the ended not shown");
+    assert.match(ctx.row("link|9").textContent, /Harbour summer.*in birch-lane, 12 photos, made 2026-12-12.*Ada Warden.*link and passcode.*Never/);
+    assert.match(ctx.row("link|11").textContent, /Pier daysAlbum.*37 photos, made 3 weeks ago/, "an album's says its age");
+    assert.match(ctx.row("link|7").textContent, /1 photo,.*Wren Holloway.*Paused: its maker may not share now/);
+    assert.match(ctx.row("drop|3").textContent, /Track meet.*2 guests, 14 files.*Guest drop link.*Ada Warden.*to add photos.*2026-12-27/);
+    assert.match(ctx.row("collection|5").textContent, /Orchard <b>days<\/b>.*not counted: its library could not be read.*Ada Warden \(may add\), Tern Vale/);
+    assert.equal(ctx.row("collection|5").querySelector("button"), null, "its maker's to change");
+    ctx.choose("by", "Wren Holloway");
+    assert.deepEqual(ctx.keys(), ["link|7", "collection|5"]);
+    ctx.choose("ends", "never");
+    assert.deepEqual(ctx.keys(), ["collection|5"]);
+    ctx.choose("ends", "");
+    ctx.choose("by", "");
+    ctx.choose("kind", "Public link");
+    assert.match(ctx.document.querySelector(".sharing-ended").textContent, /1 ended link not shown/);
+    ctx.press("Show ended links");
+    assert.match(ctx.row("link|4").textContent, /A deleted collection.*Revoked 2026-12-02/);
+    assert.equal(ctx.row("link|4").querySelector("button"), null);
+    ctx.choose("kind", "");
+    assert.match(ctx.row("drop|2").textContent, /Old meet.*This PC.*Closed 2026-11-28/);
+  });
+
+  test("a link is revoked once however often pressed; one its maker ended first and a drop link are said as answered", async (t) => {
+    let ended = false;
+    const now = () => ({ shares: SHARES.map((each) => (each.id === 9 && ended ? { ...each, live: false, revoked_at: "2026-12-13T09:00:00+00:00" } : each)) });
+    const ctx = await sharing(t, (server) => server
+      .on("/api/shares/revoke", (_url, { id }) => { ended ||= id === 9; return { changed: id === 9 ? 1 : 0 }; })
+      .on("/api/drop/close", { changed: 1, removed: 0 }).on("/api/shares", now));
     const answers = answerDialogs(ctx, true);
-    const revoke = live.querySelector("button");
+    const revoke = ctx.row("link|9").querySelector("button");
     click(ctx.window, revoke);
     click(ctx.window, revoke);
     await flush(ctx.window, 8);
     assert.equal(answers.asked.length, 1);
-    assert.equal(server.calls.filter((c) => c.url.endsWith("/api/shares/revoke")).length, 1);
-    assert.deepEqual(server.lastBody("/api/shares/revoke"), { id: 9 });
-    assert.match(ctx.document.querySelector(".links-status").textContent, /is revoked/);
+    assert.match(answers.asked[0].text, /Harbour summer\?.*The collection stays as it is/);
+    assert.deepEqual(ctx.posts("/api/shares/revoke").map((c) => c.body), [{ id: 9 }]);
+    assert.equal(ctx.said(), "The link to Harbour summer is revoked.");
+    assert.equal(ctx.row("link|9"), null, "drawn as the server now lists it");
+    click(ctx.window, ctx.row("link|7").querySelector("button"));
+    await flush(ctx.window, 8);
+    assert.equal(ctx.said(), "The link to Mill race had ended already.");
+    click(ctx.window, ctx.row("drop|3").querySelector("button"));
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.posts("/api/drop/close").map((c) => c.body), [{ gathering: 3 }]);
+    assert.equal(ctx.said(), "The drop link of Track meet is closed.");
   });
 
-  test("an album's link is marked Album, never expires, and shows its age and the photos it shows now", async (t) => {
-    const made = new Date(Date.now() - 22 * 86400000).toISOString();
-    const album = { id: 11, collection_id: 2, collection: "Pier days", library: "birch-lane.db", made_by: "warden", made_at: made,
-      expires_at: null, revoked_at: null, title: "", count: 37, passcode: false, live: true, album: true };
-    const server = new FakeServer()
-      .on("/api/databases", { databases: ["birch-lane"] })
-      .on("/api/server", { version: "20261212-101500-abc1234" })
-      .on("/api/shares", { shares: [album, ...SHARES] });
-    const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/birch-lane/workbench/#links", server });
+  test("a list that cannot be read is named beside the others, and Try again reads that one", async (t) => {
+    let held = true;
+    const ctx = await sharing(t, (server) => server.on("/api/drop", () => (held
+      ? answer(503, { success: false, error: "The gatherings are busy." }) : { links: DROPS })));
+    assert.match(ctx.document.querySelector(".users-page [role=alert]").textContent, /The drop links could not be read: The gatherings are busy\./);
+    assert.ok(ctx.row("link|9") && ctx.row("album|2"), "the rest stand");
+    held = false;
+    const before = ctx.posts("/api/shares").length;
+    ctx.press("Try again");
     await flush(ctx.window, 8);
-    const row = ctx.document.querySelector('tr[data-link="11"]');
-    assert.equal(row.querySelector(".links-album").textContent.trim(), "Album");
-    assert.match(row.textContent, /Pier days.*37.*made 3 weeks ago.*Never/);
-    assert.equal(ctx.document.querySelector('tr[data-link="9"] .links-album'), null, "a collection's link is not marked");
-    assert.doesNotMatch(ctx.document.querySelector('tr[data-link="9"]').textContent, /ago/);
+    assert.ok(ctx.row("drop|3"));
+    assert.equal(ctx.document.querySelector(".users-page [role=alert]"), null);
+    assert.equal(ctx.posts("/api/shares").length, before, "the others are not asked again");
   });
 });

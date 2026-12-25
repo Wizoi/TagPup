@@ -2,7 +2,7 @@
  * People, the first tab of Admin's People & access (`#admin/people`; admin-people.js; docs/plans/admin-redesign.md): who
  * may get in, over /api/accounts/* (tagpup/web/accounts_routes.py), the admin's at the remote door and this PC's here.
  *
- * With nobody yet, on this PC, it offers only "Make the admin account". Then three sections, in order:
+ * With nobody yet, on this PC, it offers only "Make the admin account". Then two sections, in order:
  *
  * Asking to join, only while someone asks or was turned away (their own Continue with Google,
  * docs/plans/ask-to-join-with-google.md): each headed by their email (the name Google gives beneath it: a name can
@@ -17,19 +17,14 @@
  * they can Continue with Google. It is one POST /api/accounts/add (the person, their email, whether they are an admin
  * and their invite in one reply).
  *
- * Sign-in settings, at the bottom and collapsed: the Google client's id and secret (the secret write-only:
- * the server says only whether one is set), Save and Remove, with the redirect addresses; and every recent event.
- * The Google client saved or removed at the remote door more than 10 minutes after the admin signed in asks them to
- * confirm it's them first, in the box over the page (web/common/confirm.js), then goes on.
- *
  * A write holds its own control only (sendFor): a second press of it sends nothing. Each write's answer is said, the
  * person drawn as it gives them, and the list read again; a reply to a read asked before the last write or read is
- * dropped. A read that fails leaves the last list, marked old. The new-person flow, the filters, the roles chosen for
- * those asking and the open sections survive the read. A refusal is the server's sentence. Leaving forgets an invite's
- * link. What a person's page shares with this one (the controls, the words for a role, a way in, an event) is here.
+ * dropped. A read that fails leaves the last list, marked old. The new-person flow, the filters and the roles chosen
+ * for those asking survive the read. A refusal is the server's sentence. Leaving forgets an invite's
+ * link. What the page's other tabs and a person's page share with this one (the controls, a part read on its own, the
+ * words for a role, a way in, an event) is here.
  */
 import { api } from './common/api.js';
-import { confirmedIfAsked } from './common/confirm.js';
 import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { doorName } from './common/doors.js';
@@ -102,7 +97,7 @@ function write(key, send, said, tell = say) {
     });
 }
 
-function field(label, name, type = 'text') {
+export function field(label, name, type = 'text') {
     const input = buildElement('input', { attrs: { type, name, autocomplete: 'off', spellcheck: 'false' } });
     return { input, row: buildElement('label', { className: 'users-field' }, [buildElement('span', { text: label }), input]) };
 }
@@ -273,16 +268,20 @@ function askingList(asked, libraries) {
     ]);
 }
 
-/** One event as a line, who did it by `names` (logins by id); `everyone`: it says whose it is too. An event from before the door was kept apart
- * holds the door's word in its detail. */
-export function eventLine(event, names, everyone = false) {
+/** An event's words, who did it by `names` (logins by id): its `detail`, and `where`, its door and address. An event from before the door
+ * was kept apart holds the door's word in its detail. */
+export function eventWords(event, names) {
     const detail = (event.detail || '').replace(/door (remote|public)/, (_said, door) => doorName(door))
         .replace(/by person (\d+)/, (said, id) => (names.has(Number(id)) ? `by ${names.get(Number(id))}` : said));
-    return buildElement('li', {}, [
-        buildElement('span', { className: 'users-muted', text: utc(event.at) }),
-        everyone ? ` ${names.get(event.person_id) || 'someone unknown'}: ${event.kind}` : ` ${event.kind}`,
-        detail ? ` (${detail})` : '', event.door && !detail.includes(doorName(event.door)) ? `, at the ${doorName(event.door)}` : '',
-        event.address ? `, from ${event.address}` : '']);
+    return { detail, where: [event.door && !detail.includes(doorName(event.door)) && `at the ${doorName(event.door)}`,
+        event.address && `from ${event.address}`].filter(Boolean).join(', ') };
+}
+
+/** One event of a person's as a line. */
+export function eventLine(event, names) {
+    const { detail, where } = eventWords(event, names);
+    return buildElement('li', {}, [buildElement('span', { className: 'users-muted', text: utc(event.at) }),
+        ` ${event.kind}${detail ? ` (${detail})` : ''}${where ? `, ${where}` : ''}`]);
 }
 
 // --- The people: the filters and the rows ---
@@ -472,7 +471,7 @@ function doneStep(f) {
         f.admin ? buildElement('p', { className: 'users-note', text: `${f.name} is an admin: at the public address they sign in with a passkey, added at the private address.` }) : null,
         f.google ? buildElement('p', { className: 'users-done-google', text: `${f.name} can now Continue with Google at ${f.email}.` }) : null,
         f.google && google && !google.google
-            ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: see Sign-in settings below.' }) : null,
+            ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: its client is set in Sign-in and doors.' }) : null,
         buildElement('div', { className: 'users-actions' }, [button('Done', '', closeFlow, 'btn-primary'),
             button('Add another', '', startAdding),
             buildElement('a', { text: 'Open their page', attrs: { href: adminAddress('people', 'person', `id=${f.result.person_id}`) } })]),
@@ -497,44 +496,6 @@ function renderFlow() {
         f.problem ? buildElement('p', { className: 'users-problem', attrs: { role: 'alert' }, text: f.problem }) : null);
 }
 
-// --- Sign-in settings ---
-
-/** "Google sign-in", on this PC: the client's id and secret saved (the secret never shown back), or removed. */
-function googleForm(answer) {
-    const set = answer.providers.google;
-    const clientId = field('Client ID', 'client_id');
-    clientId.input.value = set ? set.client_id : '';
-    const secret = field(set && set.secret_set ? 'Client secret (set: leave empty to keep it)' : 'Client secret',
-        'client_secret', 'password');
-    const save = button('Save', 'Keep the client ID and secret on this PC', () =>
-        write('google', () => confirmedIfAsked(() => ask('/api/accounts/sign-in-providers', { provider: 'google',
-            client_id: clientId.input.value, client_secret: secret.input.value })), reply => {
-            secret.input.value = '';
-            return reply.changed ? 'Google sign-in is set.' : 'Nothing to change.';
-        }), 'btn-primary', 'google');
-    const remove = button('Remove', 'Google sign-in is no longer offered', () =>
-        askYes('Remove Google sign-in? The sign-in page no longer offers it.', { yes: 'Remove' }).then(yes => {
-            if (!yes) return null;
-            return write('google', () => confirmedIfAsked(() => ask('/api/accounts/sign-in-providers/remove', { provider: 'google' })),
-                () => 'Google sign-in is removed.');
-        }), 'btn-secondary', 'google');
-    return buildElement('div', { className: 'users-form users-google' }, [
-        buildElement('h4', { text: 'Google sign-in' }),
-        buildElement('p', { text: set ? 'Family whose email is set can Continue with Google.'
-            : 'Not set: the sign-in page offers passwords and passkeys only.' }),
-        buildElement('p', { className: 'users-muted', text: `Redirect addresses for the Google client: ${answer.redirect_uris.join(', ') || 'none (no remote name is set)'}` }),
-        clientId.row, secret.row, buildElement('div', { className: 'users-actions' }, set ? [save, remove] : [save])]);
-}
-
-/** A collapsed section, kept open or shut across the reads by `key` in state.users.open. */
-function folded(key, className, summary, children) {
-    const open = state.users.open;
-    const box = buildElement('details', { className, attrs: { open: Boolean(open[key]) } },
-        [buildElement('summary', { text: summary }), ...children]);
-    box.addEventListener('toggle', () => { open[key] = box.open; });
-    return box;
-}
-
 /** The first account, an admin, on this PC: offered only while nobody has one. */
 function firstAdminForm() {
     const login = field('Login', 'login');
@@ -557,7 +518,7 @@ function render(pressed) {
 
 function drawSections() {
     const u = state.users;
-    const { data, events, providers } = u.all;
+    const { data } = u.all;
     if (data.first_admin) {
         replaceContent(u.parts.body, firstAdminForm());
         return;
@@ -566,18 +527,12 @@ function drawSections() {
     const asked = askingList(data.people.filter(person => person.asked), data.libraries);
     u.parts.filters ||= filterRow(data.libraries);
     drawRows();
-    const names = new Map(data.people.map(person => [person.id, person.login]));
     replaceContent(u.parts.body,
         asked || buildElement('p', { className: 'users-muted', text: 'No one is asking to join.' }),
         buildElement('section', { className: 'users-people-section' }, [
             buildElement('div', { className: 'users-section-head' }, [buildElement('h3', { text: `People (${people.length})` }),
                 u.flow ? null : button('New person', 'Add a person, step by step', startAdding, 'btn-primary')]),
-            u.parts.flow, u.parts.filters, u.parts.rows]),
-        folded('settings', 'users-settings', 'Sign-in settings', [
-            providers ? googleForm(providers) : null,
-            buildElement('h4', { text: 'Everything that happened lately' }),
-            events.length ? buildElement('ul', { className: 'users-events' }, events.map(event => eventLine(event, names, true)))
-                : buildElement('p', { className: 'users-muted', text: 'Nothing has happened yet.' })]));
+            u.parts.flow, u.parts.filters, u.parts.rows]));
 }
 
 /** What a read that failed says where the last one is still shown: that it is old, and Try again. */
@@ -586,16 +541,25 @@ export function oldNotice(what, error, again) {
         [`${what} could not be read: ${error} `, button('Try again', 'Ask the server again', again)]);
 }
 
-/** The people and the events read again; a reply to a read asked before the last is dropped. */
+/** One part of a page read by `asks()` and drawn as `drawn(answer)`, `at` its page's { parts, partReads }; a reply to a read before its last
+ * is dropped. The keyboard stays where it was, on `pressed` once its write was answered. */
+export function readPart(at, part, what, asks, drawn, pressed = '') {
+    const asking = at.partReads[part] = (at.partReads[part] || 0) + 1;
+    const box = at.parts[part];
+    const put = made => { if (asking === at.partReads[part]) redrawn(box, () => replaceContent(box, ...made()), pressed); };
+    return asks().then(answer => put(() => drawn(answer)),
+        err => put(() => [oldNotice(what, err.message, () => readPart(at, part, what, asks, drawn))]));
+}
+
+/** The people read again; a reply to a read asked before the last is dropped. */
 function readUsers() {
     const u = state.users;
     if (!u.parts) return Promise.resolve();
     const read = ++u.reads;
-    return Promise.all([ask('/api/accounts'), ask('/api/accounts/events')]).then(([data, answer]) =>
-        (!data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
-            .then(providers => [data, answer, providers])).then(([data, answer, providers]) => {
+    return ask('/api/accounts').then(data => (!data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
+        .then(providers => [data, providers])).then(([data, providers]) => {
         if (read !== u.reads || !u.parts) return;
-        u.all = { data, events: answer.events, providers };
+        u.all = { data, providers };
         replaceContent(u.parts.notice);
         render();
     }).catch(err => {
@@ -611,7 +575,7 @@ function showUsers(main) {
     const flow = buildElement('div', { className: 'users-flow hidden' });
     const body = buildElement('div', { className: 'users-body' }, [buildElement('p', { text: 'Reading the accounts...' })]);
     Object.assign(state.users, { parts: { status, notice, flow, body, filters: null, rows: buildElement('div') }, all: null,
-        choices: {}, flow: null, open: {} });
+        choices: {}, flow: null });
     main.append(buildElement('div', { className: 'users-page' }, [buildElement('h2', { text: 'People' }), notice, body, status]));
     readUsers();
 }
