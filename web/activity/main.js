@@ -21,11 +21,13 @@ import { showTab, wireTabs } from './tabs.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // `?every=<ms>`: how often Now is asked, for a test or a measurement; the rest follow it.
-    const every = Number(new URLSearchParams(window.location.search).get('every'));
+    const query = new URLSearchParams(window.location.search);
+    const every = Number(query.get('every'));
     if (every > 0) {
         state.every = every;
         state.slowEvery = every * 10;
     }
+    state.reviewAsked = query.get('review');   // libraries.js opens that library's row at its folders to review
 
     // The header every desktop page wears, without a library pill: this page is every library's.
     wireChrome({ page: 'status' });

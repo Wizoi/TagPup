@@ -137,8 +137,8 @@ def _int_arg(name, default, most):
 
 
 def _review_url(library_name):
-    """The Faces page of a library, opened on its folders to review (web/faces/review.js): an address on this server."""
-    return "/%s/%s/?review=1" % (urllib.parse.quote(library_name), libraries.FACES_PAGE)
+    """Status's Libraries tab with that library's row open at its folders to review (web/activity/libraries.js)."""
+    return "/activity/?review=%s#libraries" % urllib.parse.quote(library_name, safe="")
 
 
 def _logs_for(run, children=None):
@@ -313,7 +313,7 @@ def sync_state():
     watching = _watching()
     listed = []
     for library in _libraries():
-        entry = {"name": library.name, "review_url": _review_url(library.name)}
+        entry = {"name": library.name}
         try:
             entry.update(activity.sync_state(library))
             children = activity.index_runs_under(library)

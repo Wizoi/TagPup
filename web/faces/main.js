@@ -23,7 +23,6 @@ import {
     fetchPhotos, refreshSidebarQuietly, updateMatchedToggleVisibility, wireSidebar,
 } from './sidebar.js';
 import { indexesHeard } from './indexing.js';
-import { wireReview } from './review.js';
 import { reexamineFromAddress } from './reexamine.js';
 import { followChangesElsewhere } from './follow.js';
 import { wireZoom } from './zoom.js';
@@ -78,8 +77,6 @@ document.addEventListener('DOMContentLoaded', () => {
     wirePeople();
     // A tag edited on the Tags page, an undo made on the History page: read again when the page is looked at (follow.js).
     followChangesElsewhere();
-    // How many folders under the library's roots wait to be included or ignored.
-    wireReview();
     // A library whose root this computer does not place says so, at the top of the page.
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown

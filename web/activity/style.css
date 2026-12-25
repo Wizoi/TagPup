@@ -252,10 +252,13 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
 .rows-table .open-library { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .rows-table .open-library::before { content: '\25B8'; display: inline-block; margin-right: 6px; color: var(--text-secondary); }
 .rows-table .open-library[aria-expanded="true"]::before { content: '\25BE'; }
-.library-part { margin: 6px 0 14px; }
+.library-part { margin: 6px 0 14px; scroll-margin: 120px 0 14px; }   /* top clear of the header, which stays at the top; the 14px bottom absorbs what grows after keepInView's last draw (the font swapping in moved the list 8px at phone width): growth past 14px needs a scroll once document.fonts.ready */
+.library-part:focus-visible { outline-offset: 5px; }
 .library-part h3 { margin: 0; font-size: 14px; }
 .library-part p { margin: 4px 0; overflow-wrap: anywhere; }
 .roots li { flex-wrap: wrap; }
+.review-list li { padding: 5px 2px; border-bottom: 1px solid var(--border-color); }
+.review-list .said { overflow-wrap: anywhere; min-width: 0; }
 .version-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 12px; }
 .warn { color: var(--warn); }
 .need-facts dd > div { flex-basis: 100%; }

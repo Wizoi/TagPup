@@ -487,14 +487,15 @@ SCENARIOS = {
             "opens the tab that holds its section now, an unknown one Now; flipped between Jobs and Resources while an update "
             "is installed, the tab says since when it was not read, keeps its last answer and reads again."),
     "V81": ("views", "The admin reads the doors and the version on Now, opens a library's row and syncs it, asked first; "
-            "opens another's while it runs and presses the first again, which sends nothing; the sync over, the row lists "
-            "the folder to review and the Faces page opens on it. On a phone a row is a block."),
+            "opens another's while it runs and presses the first again, which sends nothing; the sync over, the row says "
+            "how many folders wait. Needs attention's Review folders leads to them in that row: one included, one ignored, "
+            "each sent once, and one made since listed after a Sync now. On a phone a row is a block."),
     "V82": ("views", "The admin watches Resources, on the desktop and on a phone, while an index has the graphics card and a "
             "suggestion holds the models: the card's tile says whose turn it is, connections stand near their ceiling, a "
             "figure not read says so; Unload models now is refused with who uses them, then lets them go once it ends; on "
             "Logs each log says how many errors it holds, and one followed while it is rolled over says so."),
-    "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, the "
-            "Show Matched switch and the review button overlap none another and each lies inside the window, the page "
+    "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, and the "
+            "Show Matched switch overlap none another and each lies inside the window, the page "
             "does not scroll sideways and the panes fill the rest of the window; at 1440x900 the header stays one row."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
@@ -1129,7 +1130,7 @@ _FILES = {
         "unit": (
             "face-strip grid-build-progress identify-faces identify-faces-cluster-buttons identify-faces-counts "
             "identify-faces-in-place-removal library-sort-and-organize-header organize-faces person-directory "
-            "person-faces person-filing-table person-names person-tag-form review-dialog review-from-activity "
+            "person-faces person-filing-table person-names person-tag-form "
             "selection-suggests-who-the-faces-look-like show-matched-toggle tag-editor-in-place tag-order tag-vocabulary tagpup-people-by-id "
             "tagpup-people-lists-by-id tags-shown-alphabetical "
             "test_answers_carry_their_person test_automatch_references test_automatch_writes_once test_cluster_candidates "

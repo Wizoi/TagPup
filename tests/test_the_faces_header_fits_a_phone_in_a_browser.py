@@ -1,5 +1,5 @@
 """The admin opens the Faces page on a phone and its header is whole (V83; finding 5780): at 390x844 the library picker,
-each task tab with its count, the Show Matched switch (when shown) and the review button overlap none another, each lies
+each task tab with its count and the Show Matched switch (when shown) overlap none another, each lies
 inside the window's width, the document does not scroll sideways and the panes under the header still reach the bottom
 of the window; at 1440x900 the header stays one row. What jsdom cannot see: the layout.
 
@@ -17,8 +17,8 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import SETTLED_MS  # noqa
 
 FACES = LOCAL + "/library/faces/"
 
-#: What the header holds that can be seen: the picker, each task tab, the switch and the review button and its notice.
-PARTS = "#chrome .chrome-pill-button, #task-tabs .task-tab, #show-matched-container, #btn-review, #review-notice"
+#: What the header holds that can be seen: the picker, each task tab and the switch.
+PARTS = "#chrome .chrome-pill-button, #task-tabs .task-tab, #show-matched-container"
 
 
 class TheFacesHeaderFitsAPhone(StatusInABrowser):

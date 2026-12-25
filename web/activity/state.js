@@ -24,8 +24,14 @@ export const state = {
     //: when it changes.
     opened: {},
     librariesDrawn: '',
-    //: Each library's folders to review as last listed, by its name: { asking }, { folders } or { error }.
-    review: {},
+    //: What was pressed on each folder to review, by library and folder: { library, folder, what, refused }, `what`
+    //: 'include' or 'ignore', `refused` why it was not done, or ''.
+    pressed: new Map(),
+    //: The library whose folders to review the address asks for (`?review=`), until they are shown; null none.
+    reviewAsked: null,
+    //: That library, from its row opened until all its row shows has been read, or the admin scrolls, clicks or types:
+    //: its folders to review are kept in view meanwhile (libraries.js keepInView); null none.
+    landing: null,
     //: Unload models now under way (its button disabled), and what it last answered: { text, ok } or null.
     unloading: false,
     unloaded: null,

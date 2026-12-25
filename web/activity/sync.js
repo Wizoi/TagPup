@@ -45,7 +45,7 @@ export function syncOf(library) {
     const watcher = library.watcher;
     return [
         roots.length ? buildElement('ul', { className: 'roots' }, roots)
-            : none('No root folders: sync keeps the folders it holds in step, and offers none to review.'),
+            : none('No root folders: sync keeps the folders it holds in step, and offers a new folder inside one of them to review.'),
         buildElement('div', { className: 'fact' }, [
             buildElement('span', { className: 'label', text: 'Last change noticed' }),
             buildElement('span', { text: watcher && watcher.last_event ? ago(watcher.last_event) : 'none since the server started',

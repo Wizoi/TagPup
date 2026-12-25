@@ -88,20 +88,12 @@ class TheFoldersToReview(unittest.TestCase):
         return row
 
     def waiting(self):
-        """The paths every page is told wait, nothing walked for the asking: the Faces page's dialog, the Activity page's
-        list and each count saying the same."""
+        """The paths the library's row is told wait, nothing walked for the asking, and its count saying the same."""
         with mock.patch.object(sync, "review", side_effect=AssertionError("walked")), \
                 mock.patch.object(sync, "look", side_effect=AssertionError("walked")):
-            reply = self.client.get("/library/api/sync/review")
-            self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
-            dialog, row = reply.get_json(), self.row()
-            count = self.client.get("/library/api/sync").get_json()["review_folders"]
-        self.assertEqual({"library", "count", "photos", "folders"}, set(dialog))
+            row = self.row()
         listed = row["review"]["folders"] if row["review"] else None
-        self.assertEqual(dialog["folders"], listed or [])
-        self.assertEqual((len(listed) if listed is not None else None,) * 2, (count, row["review_folders"]))
-        self.assertEqual((dialog["count"], dialog["photos"]),
-                         (len(dialog["folders"]), sum(each["photos"] for each in dialog["folders"])))
+        self.assertEqual(len(listed) if listed is not None else None, row["review_folders"])
         return [each["path"] for each in listed] if listed is not None else None
 
     def settle(self, what, folder):
@@ -272,7 +264,6 @@ class TheFoldersToReview(unittest.TestCase):
         told["the entries"] = json.dumps([row["last_whole"], row["last_folder"]])
         for where, text in told.items():
             self.assertNotIn("Quayside", text, where)
-        self.assertEqual(1, json.loads(told["sync_state"])["review_folders"])
         self.assertIn('"sync"', told["/api/activity/timeline"], "the sync is on the timeline")
 
 

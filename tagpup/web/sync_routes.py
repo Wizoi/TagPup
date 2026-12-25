@@ -12,16 +12,14 @@ scans TagPup keeps are let go, as after any rewrite of photos. An applied sync o
 library's walk, and a file it finds gone starts the whole sync on the recurring runner.
 
 The folders to review -- holding photos and no indexed photo, not ignored, under the library's
-roots when it has any -- are GET /api/sync/review, with their paths: the list the newest sync of
-the whole library kept, as /api/activity/sync has it, no folder walked. Include adds one with its
-subfolders, as an Add does, and queues it on this process's index queue; Ignore adds it to the
-library's ignored folders, a journaled change of its settings.
+roots when it has any -- are listed by /api/activity/sync. Include adds one with its subfolders, as
+an Add does, and queues it on this process's index queue; Ignore adds it to the library's ignored
+folders, a journaled change of its settings.
 """
 import logging
 
 from flask import Blueprint, jsonify, request
 
-from tagpup import runtime as runtimes
 from tagpup.jobs import recurring
 from tagpup.services import settings as settings_service
 from tagpup.services import sync as sync_service
@@ -78,17 +76,6 @@ def sync_library():
         answer["error"] = result.message()
     # Refused, nothing was written: 400, as every route answers a refusal.
     return jsonify(answer), (400 if result.refused else 200)
-
-
-@routes.get("/api/sync/review")
-def sync_review():
-    library = state.require()
-    try:
-        found = runtimes.review(library)
-    except Exception as e:
-        logger.error("Could not list the folders to review in %s: %s", library.name, e, exc_info=True)
-        return responses.error(500, str(e))
-    return jsonify({"library": library.name, "count": len(found["folders"]), **found})
 
 
 @routes.post("/api/sync/review/include")

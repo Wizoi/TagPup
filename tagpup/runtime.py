@@ -476,14 +476,6 @@ def index_folder(library, subfolders=True):
 NAMING_SAYS = "Names are being given from tags; a sync waits until it finishes."
 
 
-def review(library):
-    """{"folders", "photos"}: the folders to review as the Activity page has them (activity.sync_state's `review`), with no
-    walk; none before a sync of the whole library has listed them."""
-    found = activity.sync_state(library)["review"]
-    folders = found["folders"] if found else []
-    return {"folders": folders, "photos": sum(each["photos"] for each in folders)}
-
-
 def _frozen(settings):
     """A settings dict as a key: its items, a list as a tuple."""
     return tuple(sorted((key, tuple(value) if isinstance(value, list) else value)

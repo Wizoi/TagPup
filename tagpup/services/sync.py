@@ -1133,13 +1133,10 @@ def synced_whole_within(library, seconds):
 
 
 def last(library):
-    """{"last_run", "last_in_step", "review_folders"} of `library` (tagpup.store.job_runs.last_sync, and how many
-    folders wait to be reviewed now, waiting_for_review's count: the Faces page's notice reads it): counts and times, never a
-    path. Reads only; a library from before migration 13 has none."""
+    """{"last_run", "last_in_step"} of `library` (tagpup.store.job_runs.last_sync): counts and times, never a path. Reads
+    only; a library from before migration 13 has none."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        found = job_runs.last_sync(conn)
-        found["review_folders"] = waiting_for_review(library, conn)["review_folders"]
-        return found
+        return job_runs.last_sync(conn)
     finally:
         conn.close()

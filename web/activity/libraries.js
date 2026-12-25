@@ -1,12 +1,13 @@
-// Libraries: a row a library, opening to what needs you, its sync, its folders to review with their list and its
-// snapshots. Its photos, schema and last snapshot are /api/activity/libraries', asked when the tab is shown and by Try
-// again; its sync is /api/activity/sync's once read, its snapshots' list /api/activity/snapshots', what runs in it Now's
-// and what needs you the jobs'. Sync now is the sync job's Run now (jobs.js gives the control: its route, its
-// confirmation). The table is drawn again when what it shows changes, a row opened staying open and the keyboard's
-// focus on the button it was on.
+// Libraries: a row a library, opening to what needs you, its sync, its folders to review and its snapshots. Its photos,
+// schema and last snapshot are /api/activity/libraries', asked when the tab is shown and by Try again; its sync and its
+// folders to review are /api/activity/sync's once read, its snapshots' list /api/activity/snapshots', what runs in it
+// Now's and what needs you the jobs'. Sync now is the sync job's Run now (jobs.js gives the control: its route, its
+// confirmation), and what looks for folders to review again. Each folder to review has Include and Ignore, a press sent
+// once. `?review=<library>` (Needs attention's Review folders) opens that row at them, once. The table is drawn again
+// when what it shows changes, a row opened staying open and the keyboard's focus on the button it was on.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
-import { answerOf } from './common/poll.js';
+import { answerOf, askAgain, askAgainIfAsked } from './common/poll.js';
 import { ago, bytes } from './format.js';
 import { snapshotsOf } from './snapshots.js';
 import { state } from './state.js';
@@ -20,7 +21,9 @@ function loading(part) {
     return answerOf(api.site.json(`/api/activity/${part}`)).then(data => {
         if (!data || data.success === false) return data;
         state[part] = data;
+        if (part === 'sync') forgetSettled(data);
         renderLibraries();
+        openAsked();
         if (part === 'libraries') readAt('libraries');
         return data;
     });
@@ -112,58 +115,100 @@ function opener(name) {
     return button;
 }
 
-/** A part of an opened row: its heading, what stands beside it, and what is under it. */
-function part(title, beside, content) {
-    return buildElement('div', { className: 'library-part', data: { part: title } }, [
+/** A part of an opened row: the key it is found by, its heading, what stands beside it, and what is under it. */
+function part(key, title, beside, content) {
+    return buildElement('div', { className: 'library-part', data: { part: key } }, [
         buildElement('div', { className: 'fact' }, [buildElement('h3', { text: title }), ...beside]), ...content]);
 }
 
 function needsPart(row) {
     const needs = needsOf(row);
     if (!needs.length && !row.error) return null;
-    return part('Needs you', [], [
+    return part('needs', 'Needs you', [], [
         row.error ? buildElement('p', { className: 'error', text: `Could not read this library: ${row.error}` }) : null,
         ...needs.map(need => buildElement('p', { text: `${need.job}: ${need.sentence}` })),
     ]);
 }
 
-/** The library's folders to review, its roots walked for them now: one walk at a time, a second press sending nothing. */
-function listReview(name) {
-    if ((state.review[name] || {}).asking) return;
-    state.review[name] = { asking: true };
-    renderLibraries();
-    api.inLibrary(name).json('/api/sync/review').then(answer => {
-        state.review[name] = answer && answer.folders ? { folders: answer.folders }
-            : { error: (answer && answer.error) || 'the server did not answer' };
-    }, err => {
-        state.review[name] = { error: err.message || String(err) };
-    }).then(renderLibraries);
+const pressKey = (library, folder) => `${library}|${folder}`;
+
+/** Forget what was pressed on each folder its library, read, no longer lists. */
+function forgetSettled(sync) {
+    for (const [key, press] of state.pressed) {
+        const { review } = named(sync, press.library) || {};
+        if (review && !review.folders.some(folder => folder.path === press.folder)) state.pressed.delete(key);
+    }
 }
 
-function reviewList(read) {
-    if (!read) return null;
-    if (read.asking) return none('Looking through its folders...');
-    if (read.error) return buildElement('p', { className: 'error', text: `Could not list them: ${read.error}` });
-    if (!read.folders.length) return none('No folders to review.');
-    return buildElement('ul', { className: 'roots review-list' }, read.folders.map(folder => buildElement('li', {}, [
+/**
+ * Include or Ignore (`what`) a folder to review of `library`: one request a folder, both its buttons gone from the press
+ * until an answer no longer lists it (an answer asked before the press still does), or the press is refused.
+ */
+function settle(library, folder, what) {
+    const before = state.pressed.get(pressKey(library, folder));
+    if (before && !before.refused) return;
+    const press = { library, folder, what, refused: '' };
+    state.pressed.set(pressKey(library, folder), press);
+    renderLibraries();
+    const refused = why => {
+        press.refused = `Could not ${what} it: ${why || 'the server did not answer'}`;
+        renderLibraries();
+    };
+    api.inLibrary(library).json(`/api/sync/review/${what}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder }),
+    }).then(answer => {
+        if (!answer || !answer.success) refused(answer && answer.error);
+        else askAgain('sync', 'now').then(() => askAgainIfAsked('attention'));   // an Include queues an index: Now's
+    }, err => refused(err.message));
+}
+
+function settleButton(library, folder, what, text, title) {
+    const why = what === 'ignore' ? folder.ignore_refused : null;
+    const button = buildElement('button', { className: 'btn', text, title: why || title, data: { does: what },
+                                            attrs: { type: 'button', disabled: !!why, 'aria-label': `${text} ${folder.path}` } });
+    // A double click's second click may land on the next folder's button, moved up into the place of the one settled.
+    button.addEventListener('click', event => {
+        if (event.detail < 2) settle(library, folder.path, what);
+    });
+    return button;
+}
+
+const SETTLING = { include: 'Adding it to the library...', ignore: 'Ignoring it...' };
+
+function reviewLine(library, folder) {
+    const press = state.pressed.get(pressKey(library, folder.path));
+    const settling = press && !press.refused;
+    return buildElement('li', { data: { folder: folder.path }, attrs: { tabindex: '-1' } }, [
         buildElement('span', { className: 'path', text: folder.path }),
         buildElement('span', { className: 'detail', text: count(folder.photos, 'photo') }),
-    ])));
+        ...(settling ? [buildElement('span', { className: 'detail', text: SETTLING[press.what] })] : [
+            settleButton(library, folder, 'include', 'Include', 'Add this folder and its subfolders to the library'),
+            settleButton(library, folder, 'ignore', 'Ignore', 'Never offer this folder, or one under it, again'),
+            folder.ignore_refused
+                ? buildElement('span', { className: 'detail', text: `Cannot be ignored: ${folder.ignore_refused}` }) : null,
+            press ? buildElement('span', { className: 'said bad', text: press.refused }) : null,
+        ]),
+    ]);
 }
 
 function reviewPart(row) {
-    const { review_folders: review } = inStep(row);
     const sync = named(state.sync, row.name);
-    const read = state.review[row.name];
-    const list = buildElement('button', { className: 'btn list-review', text: read ? 'List them again' : 'List them',
-                                          attrs: { type: 'button' } });
-    list.addEventListener('click', () => listReview(row.name));
-    return part('Folders to review', [
-        buildElement('span', { text: review === undefined ? 'not read' : review === null ? 'not counted yet' : String(review) }),
-        review === 0 ? null : list,
-        review && sync ? buildElement('a', { className: 'link', text: 'Review on the Faces page',
-                                             attrs: { href: sync.review_url, target: '_blank', rel: 'noopener' } }) : null,
-    ], [reviewList(read)]);
+    const read = sync && !sync.error;
+    const review = read ? sync.review : null;
+    const looked = review ? `Looked for at ${review.looked_for.slice(0, 16)}. Sync now looks again.` : '';
+    const some = review && review.folders.length;
+    const built = part('review', 'Folders to review', [!read ? notRead() : some ? buildElement('span', { text: String(some) }) : null], [
+        !read ? null
+            : !review ? none('Not counted yet. Sync now looks for them.')
+                : !some ? none(`None: every folder found is in the library or ignored. ${looked}`)
+                    : buildElement('p', { className: 'detail', text: `${looked} Include adds a folder and its subfolders to the `
+                        + 'library; an Ignore can be undone in History.' }),
+        some ? buildElement('ul', { className: 'roots review-list' }, review.folders.map(folder => reviewLine(row.name, folder))) : null,
+    ]);
+    built.tabIndex = -1;   // where Review folders leads, and where the focus goes when the folder it was on is settled
+    return built;
 }
 
 function detailRow(row) {
@@ -173,10 +218,10 @@ function detailRow(row) {
     return buildElement('tr', { className: 'library-detail', data: { library: row.name } }, [
         buildElement('td', { attrs: { colspan: COLUMNS.length } }, [
             needsPart(row),
-            part('Sync', state.runControls ? state.runControls('sync', row.name) : [],
+            part('sync', 'Sync', state.runControls ? state.runControls('sync', row.name) : [],
                  sync ? syncOf(sync) : [none('Not read yet.')]),
             reviewPart(row),
-            part('Snapshots', read ? [buildElement('span', { className: 'detail', text: bytes(snapshots.bytes) })] : [],
+            part('snapshots', 'Snapshots', read ? [buildElement('span', { className: 'detail', text: bytes(snapshots.bytes) })] : [],
                  snapshots ? snapshotsOf(snapshots) : [none('Not read yet.')]),
         ]),
     ]);
@@ -194,28 +239,78 @@ function libraryRows(row) {
     ];
 }
 
-/** Where a control stands in its row: the part of the opened row it is in ('' for the row itself) and its place there. */
-function placeOf(body, on) {
+const partOf = control => (control.closest('.library-part') ? control.closest('.library-part').dataset.part : '');
+
+/** Where the focus stands in its row: the part of the opened row it is in ('' for the row itself) and its place there, and
+ *  the folder to review it is on with which of its buttons. */
+function placeOf(on) {
     const row = on.closest('tr[data-library]');
-    const part = on.closest('.library-part');
-    const group = part ? part.dataset.part : '';
-    const among = [...row.querySelectorAll('button, a')].filter(each => (each.closest('.library-part') ? each.closest('.library-part').dataset.part : '') === group);
-    return { library: row.dataset.library, group, at: among.indexOf(on) };
+    const group = partOf(on);
+    const line = on.closest('li[data-folder]');
+    const among = [...row.querySelectorAll('button, a')].filter(each => partOf(each) === group);
+    return { library: row.dataset.library, group, at: among.indexOf(on), folder: line && line.dataset.folder, does: on.dataset.does };
 }
 
-/** The keyboard's focus, in the table drawn again, on the control that stands in the place it was (a button that gave way
- *  to another there -- Sync now to Run -- keeps it), else the first in its part, or its row's opener, or the tab. */
+/** The focus, in the table drawn again, on the control that stands in the place it was (a button that gave way to another
+ *  there -- Sync now to Run -- keeps it), else the first in its part, or its row's opener, or the tab. On a folder to
+ *  review: the same button of the same folder, else its line, else the part -- never another folder's button, which the
+ *  key pressed again would press. */
 function focusAgain(body, was) {
-    const mine = [...body.querySelectorAll('tr[data-library] button, tr[data-library] a')]
+    const mine = selector => [...body.querySelectorAll(selector)]
         .filter(each => each.closest('tr[data-library]').dataset.library === was.library);
-    const inGroup = mine.filter(each => (each.closest('.library-part') ? each.closest('.library-part').dataset.part : '') === was.group);
-    const same = inGroup[Math.min(was.at, inGroup.length - 1)] || mine[0] || body.closest('[role="tabpanel"]');
+    const line = was.folder && mine('li[data-folder]').find(each => each.dataset.folder === was.folder);
+    const button = line && was.does && line.querySelector(`[data-does="${was.does}"]`);
+    const within = (was.folder || was.at < 0) && mine('.library-part').find(each => each.dataset.part === was.group);
+    const controls = mine('button, a');
+    const inGroup = controls.filter(each => partOf(each) === was.group);
+    const same = button || line || within || inGroup[Math.min(was.at, inGroup.length - 1)] || controls[0]
+        || body.closest('[role="tabpanel"]');
     same.focus({ preventScroll: true });
+}
+
+/** The row the address asks for (`?review=<library>`), once the libraries and their folders to review have been read:
+ *  opened, the focus on them, and the asking taken out of the address, so neither a poll nor a reload does it again. They
+ *  are kept in view (keepInView) until the admin scrolls, clicks or types. A library there is not opens nothing. */
+function openAsked() {
+    if (state.reviewAsked === null || !state.libraries || !state.sync) return;
+    const name = state.reviewAsked;
+    state.reviewAsked = null;
+    const address = new URL(window.location.href);
+    address.searchParams.delete('review');
+    window.history.replaceState(window.history.state, '', address);
+    if (!named(state.libraries, name)) return;
+    state.opened[name] = true;
+    state.landing = name;
+    for (const does of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+        window.addEventListener(does, () => { state.landing = null; }, { once: true, passive: true });
+    }
+    renderLibraries();
+    reviewPartOf(name).focus({ preventScroll: true });
+}
+
+/** The folders to review of the library `name`, in its row, open. */
+function reviewPartOf(name) {
+    return [...document.querySelectorAll('#libraries-body [data-part="review"]')]
+        .find(each => each.closest('tr').dataset.library === name);
+}
+
+/** The folders to review the address asked for, scrolled into view after each draw until all that the row shows has been
+ *  read: what is above them grows as the jobs and Now answer, and pushed them below a phone's window. */
+function keepInView() {
+    if (state.landing === null) return;
+    const asked = reviewPartOf(state.landing);
+    if (asked) asked.scrollIntoView({ block: 'nearest' });
+    if (!asked || (state.now && state.jobs && state.snapshots)) state.landing = null;
 }
 
 /** Show what state.libraries holds, with what the sync, the snapshots, Now and the jobs last said of each. */
 export function renderLibraries() {
     if (!state.libraries) return;
+    draw();
+    keepInView();
+}
+
+function draw() {
     const body = document.getElementById('libraries-body');
     const rows = state.libraries.libraries;
     const children = [
@@ -228,7 +323,7 @@ export function renderLibraries() {
     if (drawn === state.librariesDrawn) return;
     state.librariesDrawn = drawn;
     const on = body.contains(document.activeElement) ? document.activeElement : null;
-    const was = on && placeOf(body, on);
+    const was = on && placeOf(on);
     fill(body, ...children);
     if (was) focusAgain(body, was);
 }

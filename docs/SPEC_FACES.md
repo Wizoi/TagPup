@@ -70,18 +70,6 @@ again. While the names are written, assignments here are refused
 worked on by Suggest or edited in bulk. When names were written the list beside the photo is
 read again.
 
-### Folders to review
-
-Sync walks the library's root folders (Library settings, below) and never indexes a
-folder holding no indexed photo on its own: it lists it to review. **Folders to review...**,
-a button in the header beside a notice saying how many there are (as the library's last
-sync counted them, `/api/sync`), and the notice, open a dialog (`web/faces/review.js`, over
-`/api/sync/review`) listing each -- the topmost such folder below a root, with its photo
-count -- with **Include**, which queues it for indexing with its subfolders (the indexing
-bar follows it), and **Ignore**, which adds it to the library's ignored folders (a
-journaled change of its settings, which History can undo). Either takes it off the list.
-The page opened with `?review=1` opens the dialog as it starts: the Activity page's link.
-
 ### Activity
 
 
@@ -96,8 +84,8 @@ Admin's **Settings** is the Settings page of the library the page is on
 made with, the face model, the write audit's cap (GB, a whole number from 1 to 10000, default 50), and the library's folders, shown there and changed by Change folders... and Manage folders... alone -- its root
 folders, which sync walks, and the folders it ignores, one full path a line, none a whole
 drive and none holding `"`, `<`, `>`, `|`, `?` or `*` (the validator's `folders`); not locked. A library has no roots until the owner
-sets them, in Change folders...; until then nothing is
-offered for review and the review notice shows nothing. When a library's roots are set, every folder under a new root that holds photos and no indexed photo at that moment is added to the ignored folders in the same journaled change (`settings.excluded_under`; owner, 2026-09-26: "any folders not added assume excluded"): only a folder that appears later is offered for review. Suggest's candidate words and the
+sets them, in Change folders...; until then a sync
+offers for review only a new folder inside one it holds. When a library's roots are set, every folder under a new root that holds photos and no indexed photo at that moment is added to the ignored folders in the same journaled change (`settings.excluded_under`; owner, 2026-09-26: "any folders not added assume excluded"): only a folder that appears later is offered for review. Suggest's candidate words and the
 rename format are TagPup's features, on the same page. They are the library's own, kept in it (`tagpup.services.settings`), not the
 machine's. The page is made from each setting's one declaration
 (`tagpup.core.validation.SETTINGS`): its label, its type (a checkbox for true or false,

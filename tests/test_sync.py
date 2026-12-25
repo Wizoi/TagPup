@@ -137,7 +137,7 @@ class NothingChanged(SyncTestCase):
 
     def test_an_applied_sync_records_when_the_library_was_last_in_step(self):
         self.indexed(self.photo(self.meet, "IMG_0001.jpg"))
-        self.assertEqual({"last_run": None, "last_in_step": None, "review_folders": None}, sync.last(self.library))
+        self.assertEqual({"last_run": None, "last_in_step": None}, sync.last(self.library))
         result = self.run_sync(apply=True)
         self.assertTrue(result.ok, result.message())
         self.assertEqual(0, result.changed)
@@ -156,7 +156,7 @@ class NothingChanged(SyncTestCase):
         stamp = os.stat(path).st_mtime
         self.run_sync()
         self.assertEqual(before, self.rows())
-        self.assertEqual({"last_run": None, "last_in_step": None, "review_folders": None}, sync.last(self.library))
+        self.assertEqual({"last_run": None, "last_in_step": None}, sync.last(self.library))
         self.assertEqual(stamp, os.stat(path).st_mtime)
 
 

@@ -24,8 +24,8 @@ const RESOURCES = JSON.parse(fs.readFileSync(new URL("./fixtures/resources.json"
 const SYNC = {
   watching: true,
   libraries: [
-    { name: "harbour", last_in_step: "2026-09-26 09:00:00", review_folders: 2,
-      review_url: "/harbour/faces/?review=1",
+    { name: "harbour", last_in_step: "2026-09-26 09:00:00", review_folders: 0,
+      review: { looked_for: "2026-09-26 08:59:00", folders: [] },
       last_whole: { id: 3, started: "2026-09-26 08:59:00", finished: "2026-09-26 09:00:00", seconds: 60, whole: true,
                     in_step: true, found: {}, changed: { rows: 0 }, change: null, run: "sync:harbour:20260926T085900",
                     logs: ["tagpup_web.log"] },
@@ -330,12 +330,10 @@ describe("the other sections", () => {
     // A sync that could not look at a folder on a share asleep says so, and is not in step.
     assert.match(sync.textContent, /1 folder not looked at \(share not answering or not listable\)/);
     assert.match(sync.textContent, /not in step/);
-    const review = sync.querySelector('a[href="/harbour/faces/?review=1"]');
-    assert.ok(review, "the folders to review open the Faces page's dialog");
-    assert.equal(review.getAttribute("target"), "_blank");
+    assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
     assert.match(document.getElementById("libraries-body").textContent, /Snapshots, all together: 3\.0 GB/);
-    assert.match(sync.querySelector('[data-part="Snapshots"]').textContent, /1 h/);
+    assert.match(sync.querySelector('[data-part="snapshots"]').textContent, /1 h/);
   });
 
   test("Recent runs the morning after: a tree of what ran, each line how it ended and why; an unreadable library said; More", async (t) => {
@@ -1101,48 +1099,15 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     assert.ok(opened(document, "harbour"));
   });
 
-  test("its folders to review: listed once a press, under the library; a failure said, and asked again", async (t) => {
-    let answer;
-    const fake = server("quiet", { first: [["/harbour/api/sync/review", () => new Promise((resolve) => { answer = resolve; })]] });
-    const { document, window } = await open(t, fake, 5000, "libraries");
+  test("a keyboard press of Sync now keeps the focus where it was: on Run", async (t) => {
+    const { document, window } = await open(t, server("quiet"), 5000, "libraries");
     await flush(window, 8);
     openRow(window, "harbour");
-    const part = () => opened(document, "harbour").querySelector('[data-part="Folders to review"]');
-    const press = () => click(window, part().querySelector("button.list-review"));
-    assert.equal(asked(fake, "/harbour/api/sync/review"), 0, "the folders are walked before anyone asks");
-    press();
-    press();
-    await flush(window, 2);
-    assert.equal(asked(fake, "/harbour/api/sync/review"), 1, "a second press walked them again");
-    answer({ success: false, error: "database is locked" });
-    await flush(window, 4);
-    assert.match(part().textContent, /Could not list them: .*database is locked/);
-    press();
-    await flush(window, 2);
-    answer({ library: "harbour", count: 1, photos: 1204, folders: [{ path: "D:\\Photos\\<b>Scans</b>", photos: 1204 }] });
-    await flush(window, 4);
-    assert.match(part().querySelector(".review-list li").textContent, /^D:\\Photos\\<b>Scans<\/b>1,204 photos$/, "a path is text");
-  });
-
-  test("a keyboard press of a button of an opened row keeps the focus where it was: Sync now to Run, List them to itself", async (t) => {
-    let answer;
-    const fake = server("quiet", { first: [["/harbour/api/sync/review", () => new Promise((resolve) => { answer = resolve; })]] });
-    const { document, window } = await open(t, fake, 5000, "libraries");
-    await flush(window, 8);
-    openRow(window, "harbour");
-    const sync = () => opened(document, "harbour").querySelector('[data-part="Sync"]');
+    const sync = () => opened(document, "harbour").querySelector('[data-part="sync"]');
     sync().querySelector("button.run-now").focus();
     click(window, sync().querySelector("button.run-now"));
     await flush(window, 2);
     assert.equal(document.activeElement, sync().querySelector("button.confirm-run"), "the focus jumped away from the Sync part");
-    const part = () => opened(document, "harbour").querySelector('[data-part="Folders to review"]');
-    part().querySelector("button.list-review").focus();
-    click(window, part().querySelector("button.list-review"));
-    await flush(window, 2);
-    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the press lost the focus while it walks");
-    answer({ library: "harbour", count: 0, photos: 0, folders: [] });
-    await flush(window, 4);
-    assert.equal(document.activeElement, part().querySelector("button.list-review"), "the list arriving lost the focus");
   });
 
   test("a library that cannot be read says why, its numbers not read and never 0, the other rows drawn", async (t) => {
@@ -1154,7 +1119,167 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     openRow(window, "pier");
     assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
     openRow(window, "breakwater");
-    assert.match(opened(document, "breakwater").querySelector('[data-part="Needs you"]').textContent, /sync: The network share C: is not answering/);
+    assert.match(opened(document, "breakwater").querySelector('[data-part="needs"]').textContent, /sync: The network share C: is not answering/);
+  });
+});
+
+describe("A library's folders to review, in its row", () => {
+  const SCANS = "D:\\Photos\\<b>Scans</b>";
+  const SLIDES = "D:\\Photos\\Slides & negatives";
+  // The server's own reply (fixtures/activity.json: jetty's), its folders and its time changed to the scenario's.
+  const JETTY = SERVED.morning.sync.libraries.find((library) => library.name === "jetty");
+  const folder = (path, ignore_refused = null) => ({ ...JETTY.review.folders[0], path, photos: 1204, ignore_refused });
+  const found = (name, folders) => ({ ...JETTY, name, review_folders: folders && folders.length,
+                                      review: folders && { ...JETTY.review, looked_for: "2026-09-26 08:59:00", folders } });
+  const reviewed = (document, library = "harbour") => opened(document, library).querySelector('[data-part="review"]');
+  const line = (document, path, library) => [...reviewed(document, library).querySelectorAll("li")].find((li) => li.dataset.folder === path);
+  const presses = (li) => [...li.querySelectorAll("button")].map((button) => button.textContent);
+  const button = (li, does) => li.querySelector(`button[data-does="${does}"]`);
+
+  /** The Libraries tab, `waiting` ({library: its folders}) as each answer of the sync has it, a press answered by hand:
+   *  `ctx.held` the answers waiting, by route. */
+  async function reviewing(t, waiting, { query = "", shown = ["harbour"], first = [] } = {}) {
+    const held = {};
+    const ctx = { waiting, held };
+    const by_hand = (url) => new Promise((resolve, reject) => { held[url] = { resolve, reject }; });
+    const fake = server("quiet", { first: [
+      ...first,
+      ["/api/sync/review/", by_hand],
+      ["/api/activity/sync", () => ({ watching: true, libraries: Object.entries(ctx.waiting).map(([name, folders]) => found(name, folders)) })],
+    ] });
+    Object.assign(ctx, await loadApp("activity", { t, server: fake, url: `http://localhost:8090/activity/?every=5000${query}#libraries` }), { fake });
+    await flush(ctx.window, 8);
+    shown.forEach((name) => openRow(ctx.window, name));
+    const { askAgain: touched } = pageExports(ctx.window, "web/common/poll.js");
+    ctx.asks = async (...sections) => { await touched(...sections); await flush(ctx.window, 4); };
+    ctx.answers = async (url, body) => { held[url].resolve(body); await flush(ctx.window, 6); };
+    return ctx;
+  }
+  const INCLUDE = "/harbour/api/sync/review/include";
+  const IGNORE = "/harbour/api/sync/review/ignore";
+
+  test("Include pressed twice, then Ignore, on a slow server: sent once, and an answer from before it brings no button back", async (t) => {
+    const ctx = await reviewing(t, { harbour: [folder(SCANS), folder(SLIDES)] });
+    const { document, window, fake } = ctx;
+    assert.match(line(document, SCANS).textContent, /^D:\\Photos\\<b>Scans<\/b>1,204 photosIncludeIgnore$/, "a path is text");
+    assert.match(reviewed(document).textContent, /Looked for at 2026-09-26 08:59\. Sync now looks again/);
+    const [include, ignore] = ["include", "ignore"].map((does) => button(line(document, SCANS), does));
+    include.focus();
+    click(window, include);
+    click(window, include);
+    click(window, ignore);
+    assert.deepEqual(presses(line(document, SCANS)), [], "still offered while it is on its way");
+    assert.equal(document.activeElement, line(document, SCANS), "the focus went to another folder's button, or nowhere");
+    await ctx.asks("sync");
+    assert.deepEqual(presses(line(document, SCANS)), [], "an answer asked before it was done brought the buttons back");
+    assert.deepEqual(presses(line(document, SLIDES)), ["Include", "Ignore"]);
+    // The second click of a double click, on the folder that moved up into the place of the one settled.
+    button(line(document, SLIDES), "include").dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 2 }));
+    assert.deepEqual(posted(fake).map((call) => [call.url, call.body]), [[INCLUDE, { folder: SCANS }]]);
+
+    ctx.waiting = { harbour: [folder(SLIDES)] };
+    const before = asked(fake, "/api/activity/now");
+    await ctx.answers(INCLUDE, { success: true, queued: 1 });
+    assert.equal(line(document, SCANS), undefined);
+    assert.match(row(document, "harbour").textContent, /1 folder to review/);
+    assert.equal(document.activeElement, reviewed(document), "the focus was lost with the line");
+    assert.ok(asked(fake, "/api/activity/now") > before, "the index it queued waits for Now's poll");
+    // Undone in History, or found again: it can be settled again.
+    ctx.waiting = { harbour: [folder(SCANS), folder(SLIDES)] };
+    await ctx.asks("sync");
+    assert.deepEqual(presses(line(document, SCANS)), ["Include", "Ignore"]);
+  });
+
+  test("a press refused, or not answered, says why in its own line, its buttons back; one that cannot be ignored says why", async (t) => {
+    const why = "ignoring D:\\Photos would hide D:\\Photos\\2025, which the library holds: remove it from the library first.";
+    const ctx = await reviewing(t, { harbour: [folder(SCANS), folder(SLIDES, why)], lighthouse: [folder(SCANS)] }, { shown: ["harbour", "lighthouse"] });
+    const { document, window, fake } = ctx;
+    const others = () => [line(document, SLIDES).textContent, line(document, SCANS, "lighthouse").textContent];
+    const before = others();
+    assert.ok(button(line(document, SLIDES), "ignore").disabled);
+    assert.match(before[0], /Cannot be ignored: ignoring .* remove it from the library first\./);
+    button(line(document, SLIDES), "ignore").click();   // as a browser does: a disabled button hears none
+    assert.equal(posted(fake).length, 0, "an Ignore known to be refused was sent");
+
+    click(window, button(line(document, SCANS), "include"));
+    await flush(window, 2);
+    await ctx.answers(INCLUDE, answer(503, { success: false, error: "The network share is not answering just now." }));
+    assert.match(line(document, SCANS).textContent, /IncludeIgnoreCould not include it: The network share is not answering just now\.$/);
+    assert.deepEqual(others(), before, "another line changed, or the other library's of the same folder");
+    await ctx.asks("sync");
+    assert.match(line(document, SCANS).textContent, /Could not include it/, "a poll took the reason away");
+
+    click(window, button(line(document, SCANS), "ignore"));
+    assert.doesNotMatch(line(document, SCANS).textContent, /Could not/);
+    await flush(window, 2);
+    ctx.held[IGNORE].reject(new Error("connection reset"));
+    await flush(window, 6);
+    assert.match(line(document, SCANS).textContent, /IncludeIgnoreCould not ignore it: .*connection reset/);
+    assert.deepEqual(others(), before);
+  });
+
+  test("the library's sync runs while the row is open: the list and the focus stay, then the new list, the focus on its folder", async (t) => {
+    const ctx = await reviewing(t, { harbour: [folder(SCANS), folder(SLIDES)] });
+    const { document } = ctx;
+    assert.match(opened(document, "harbour").querySelector('[data-part="sync"]').textContent,
+                 /No root folders: .* offers a new folder inside one of them to review\./, "said none is offered, above two");
+    button(line(document, SLIDES), "ignore").focus();
+    await ctx.asks("sync", "now");
+    assert.equal(document.activeElement, button(line(document, SLIDES), "ignore"));
+    ctx.waiting = { harbour: [folder("D:\\Photos\\Attic"), folder("D:\\Photos\\Box"), folder(SLIDES)] };
+    await ctx.asks("sync");
+    assert.equal(reviewed(document).querySelectorAll("li").length, 3);
+    assert.equal(document.activeElement, button(line(document, SLIDES), "ignore"), "the focus is on another folder's button");
+  });
+
+  test("not counted yet, none waiting and not read are each said, never as a 0", async (t) => {
+    const ctx = await reviewing(t, { harbour: null, lighthouse: [] }, { shown: ["harbour", "lighthouse"] });
+    assert.match(reviewed(ctx.document).textContent, /^Folders to reviewNot counted yet\. Sync now looks for them\.$/);
+    assert.match(reviewed(ctx.document, "lighthouse").textContent, /^Folders to reviewNone: every folder found is in the library or ignored\. Looked for at /);
+    ctx.waiting = { lighthouse: [] };
+    await ctx.asks("sync");
+    assert.equal(reviewed(ctx.document).textContent, "Folders to reviewnot read");
+  });
+
+  test("Review folders' address opens the row at them once: a poll does not do it again, the address no longer asks it", async (t) => {
+    const ctx = await reviewing(t, { harbour: [folder(SCANS)] }, { query: "&review=harbour", shown: [] });
+    const { document, window } = ctx;
+    assert.equal(document.activeElement, reviewed(document));
+    assert.equal(opened(document, "lighthouse"), null);
+    assert.equal(window.location.search + window.location.hash, "?every=5000#libraries");
+    openRow(window, "harbour");
+    document.getElementById("tab-libraries").focus();
+    await ctx.asks("libraries", "sync");
+    assert.equal(opened(document, "harbour"), null, "opened again after it was closed");
+    assert.equal(document.activeElement, document.getElementById("tab-libraries"), "a poll took the focus");
+  });
+
+  for (const scrolled of [false, true]) {
+    test(`Review folders' list is brought back into view as the jobs answer late${scrolled ? ", but not once the admin has scrolled" : ", and by no poll after"}`, async (t) => {
+      let jobs;
+      const late = new Promise((resolve) => { jobs = () => resolve(SERVED.quiet.jobs); });
+      const ctx = await reviewing(t, { harbour: [folder(SCANS)] },
+                                  { query: "&review=harbour", shown: [], first: [["/api/activity/jobs", () => late]] });
+      const { document, window } = ctx;
+      const brought = [];
+      window.Element.prototype.scrollIntoView = function () { brought.push(this); };
+      if (scrolled) window.dispatchEvent(new window.Event("wheel"));
+      jobs();
+      await flush(window, 6);
+      assert.ok(opened(document, "harbour").querySelector('[data-part="sync"] button.run-now'), "the row did not grow");
+      assert.deepEqual(brought.map((part) => part === reviewed(document)), scrolled ? [] : [true]);
+      ctx.waiting = { harbour: [folder(SCANS), folder(SLIDES)] };
+      await ctx.asks("sync", "jobs");
+      assert.equal(reviewed(document).querySelectorAll("li").length, 2);
+      assert.equal(brought.length, scrolled ? 0 : 1, "a poll scrolled the page");
+    });
+  }
+
+  test("the address of a library since taken away opens nothing, and is forgotten", async (t) => {
+    const ctx = await reviewing(t, { harbour: [folder(SCANS)] }, { query: "&review=old%20pier%20%26%20quay", shown: [] });
+    assert.equal(ctx.document.querySelector("tr.library-detail"), null);
+    assert.equal(ctx.window.location.search, "?every=5000");
+    assert.equal(ctx.document.activeElement, ctx.document.body);
   });
 });
 

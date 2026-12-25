@@ -245,8 +245,7 @@ faces still in it), `identify-faces-counts` (faces counted, a mixed selection by
 `identify-faces-in-place-removal` (no rebuild on ignore), `library-sort-and-organize-header` (#712 to #714), `name-faces`
 (the one dialog of Name faces from tags), `organize-faces` (#791), `person-directory` (people by id on the pages),
 `person-faces` (four faces on hover, #790), `person-filing-table` (one table with the server), `person-names` (a name
-shown, the tag where filed), `person-tag-form` (a person written as a tag path), `review-dialog` and `review-from-activity`
-(folders to review), `selection-suggests-who-the-faces-look-like` (the selection's Suggested People, above),
+shown, the tag where filed), `person-tag-form` (a person written as a tag path), `selection-suggests-who-the-faces-look-like` (the selection's Suggested People, above),
 `show-matched-toggle`, `tag-editor-in-place` (the Tags page's tree changed in place),
 `tag-order`, `tag-vocabulary`,
 `tagpup-people-by-id` and `tagpup-people-lists-by-id` (two people called alike), `tags-shown-alphabetical`, and the Faces page's

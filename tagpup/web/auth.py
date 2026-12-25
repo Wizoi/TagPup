@@ -213,7 +213,7 @@ NEEDS = {
     # 2026-12-20, docs/plans/hevc-playable-copy.md); playing a made copy is /api/video-file's, a viewer's.
     **_each(ADMIN, "/api/clip/playable-copy", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
-                   "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
+                   "/api/folder/subfolders /api/settings /api/today/hidden"),
     # Public links: made of one's own collection in a library, updated, its address again and revoked (their own: the
     # service holds a sharer to the links they made, share_links); every link of the home listed: the admin's.
     **_each(SHARE, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),

@@ -11,7 +11,8 @@ owner opens the page on:
                 (its queue's, tagpup.jobs.indexing) runs beneath it, reading metadata, another folder waiting.
     stuck       the CLI's index of lighthouse last said how far it got 12 minutes ago, in its bake (#2210).
     morning     breakwater's share dropped overnight (Needs you, Run it now); jetty's server was killed mid-sync (an
-                abandoned run says why); harbour's sync and its index ended (a tree); pier is no library at all. Its
+                abandoned run says why) after a sync that found two folders to review, one that cannot be ignored
+                (/api/activity/sync); harbour's sync and its index ended (a tree); pier is no library at all. Its
                 logs (/api/activity/logs): the web server's and the MCP server's own, the runs' of harbour's and
                 lighthouse's indexes, written by tagpup.logs, a one-off script's (named as scripts/mint_identities.py
                 names its own) and a failed test run's (tools/run_tests.py names it);
@@ -54,7 +55,7 @@ from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 FIXTURE = page_fixtures.path_of("activity.json")
 MINUTE, HOUR = 60, 3600
-ROUTES = ("now", "jobs", "timeline", "logs", "libraries")
+ROUTES = ("now", "jobs", "timeline", "logs", "libraries", "sync")
 #: The process id the fixture holds wherever this process's is spelled.
 STAND_IN_PID = "4242"
 #: The schema version it holds in each library's row: a migration changes no reply the page draws.
@@ -96,6 +97,16 @@ class RepliesForTheActivityPage(_Libraries):
                 self.assertEqual(404, reply.status_code, reply.get_data(as_text=True))
                 found["missing_log"] = reply.get_json()
         return found
+
+    def waits_for_review(self, name):
+        """Photos the library `name` does not hold: in a folder beside its own, and in the folder above both, which
+        cannot be ignored without hiding its own."""
+        root = os.path.join(self.pictures, name)
+        os.makedirs(os.path.join(root, "Scans of the pier"))
+        for path in (os.path.join(root, "Scans of the pier", "IMG_0001.jpg"), os.path.join(root, "IMG_0009.jpg")):
+            with open(path, "wb") as handle:
+                handle.write(b"jpeg")
+            os.utime(path, (NIGHT, NIGHT))
 
     def write_log(self, program, tag, message, at):
         """A line logged to the log of `program` (a file name, as tagpup.logs names it) by its writer
@@ -238,6 +249,7 @@ class RepliesForTheActivityPage(_Libraries):
         night = started + 6 * HOUR
         breakwater = self.library("breakwater", new=("IMG_0002.jpg",))
         jetty = self.library("jetty")
+        self.waits_for_review("jetty")
         self.nightly_sync(jetty, at=night - HOUR)
         self.nightly_sync(breakwater, self.share_drops(breakwater), at=night)
         killed = job_runs.claim(jetty, recurring.SYNC, jetty.name, night + HOUR)
