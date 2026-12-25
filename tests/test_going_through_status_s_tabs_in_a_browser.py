@@ -12,13 +12,18 @@ names only.
 """
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 import web_client  # noqa: E402
+
+from tagpup import launcher  # noqa: E402
 
 LOCAL = "http://localhost:8090"
 STATUS = LOCAL + "/activity/"
@@ -26,15 +31,25 @@ TABS = ["now", "jobs", "libraries", "resources", "logs"]
 WIDTHS = (("desktop", DESKTOP), ("phone", PHONE))
 
 
-class GoingThroughStatussTabs(unittest.TestCase):
+class StatusInABrowser(unittest.TestCase):
+    """A page of Chromium on Status, every request of it answered by the app of `served()`; the installed app's folder is
+    the test's too, never this PC's."""
+
+    def served(self):
+        app, _home = web_client.app_for(self)
+        return app
 
     def setUp(self):
+        self.installed = tempfile.mkdtemp(prefix="installed_")
+        self.addCleanup(shutil.rmtree, self.installed, True)
+        installed = mock.patch.object(launcher, "default_installed", lambda: self.installed)
+        installed.start()
+        self.addCleanup(installed.stop)
         try:
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
             self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
-        app, _home = web_client.app_for(self)
-        self.client = app.test_client()
+        self.client = self.served().test_client()
         self.errors, self.asked, self.updating = [], [], False
 
     def answer(self, route):
@@ -48,17 +63,18 @@ class GoingThroughStatussTabs(unittest.TestCase):
                 route.fulfill(status=503, content_type="application/json",
                               body=json.dumps({"success": False, "error": "TagPup is updating"}))
                 return
-        reply = self.client.get(where.path + ("?" + where.query if where.query else ""), base_url=LOCAL,
-                                headers=route.request.headers)
+        reply = self.client.open(where.path + ("?" + where.query if where.query else ""), base_url=LOCAL,
+                                 method=route.request.method, data=route.request.post_data,
+                                 headers=route.request.headers)
         headers = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
         route.fulfill(status=reply.status_code, headers=headers, body=reply.get_data())
 
     def opened(self, address, viewport):
         context = self.browser.new_context(viewport=viewport)
         self.addCleanup(context.close)
+        context.on("page", lambda page: page.on("pageerror", lambda error: self.errors.append(str(error))))
+        context.route("**/*", self.answer)   # a tab the page opens is answered too
         page = context.new_page()
-        page.on("pageerror", lambda error: self.errors.append(str(error)))
-        page.route("**/*", self.answer)
         page.goto(address)
         return page
 
@@ -79,7 +95,10 @@ class GoingThroughStatussTabs(unittest.TestCase):
     def look(self, page, name):
         folder = os.environ.get("TAGPUP_SCREENSHOTS")
         if folder:
-            page.screenshot(path=os.path.join(folder, name + ".png"))
+            page.screenshot(path=os.path.join(folder, name + ".png"), full_page=True)
+
+
+class GoingThroughStatussTabs(StatusInABrowser):
 
     def test_by_click_by_key_reloaded_and_left_by_back(self):
         for name, viewport in WIDTHS:

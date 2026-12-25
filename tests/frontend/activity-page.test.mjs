@@ -55,14 +55,14 @@ const SERVER = {
 const HOME = {
   success: true,
   doors: [
-    { door: "local", name: "This PC", address: "http://localhost:8090/", names: [], who: "anyone at this PC", listening: true, sessions: null },
-    { door: "private", name: "Private door", address: "https://harbour.example/", names: ["harbour.lan"], who: "people who sign in",
+    { door: "this-pc", name: "This PC", address: "127.0.0.1:8090", names: [], who: "Everything, with no sign-in", listening: true, sessions: null },
+    { door: "private", name: "Private door", address: "harbour.example.org", names: ["den.example.org"], who: "people who sign in",
       listening: true, sessions: 3 },
     { door: "public", name: "Public door", address: null, names: [], who: "people who sign in", listening: false, sessions: 0 },
   ],
   version: { running: "20260926-090000-abc1234", installed: "20260926-100000-def5678", started: "2026-09-26 09:00:00", pid: 4242,
              hand_over: { to: "20260926-100000-def5678", busy: ["an index of harbour"], others: [] },
-             last_hand_over: { at: "2026-09-26 09:00:05", seconds: 14, old: "20260925-1", new: "20260926-090000-abc1234" },
+             last_hand_over: { at: "2026-09-26 09:00:05", seconds: 14.2, old: "20260925-1", new: "20260926-090000-abc1234" },
              migrations: { latest: 1000, waiting: [{ name: "lighthouse", version: 999, pending: 1 }], refused: [],
                            unread: [{ name: "pier", error: "file is not a database" }] } },
 };
@@ -1038,8 +1038,8 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     const { document, window } = await open(t, fake);
     await flush(window, 6);
     const cells = (door) => [...document.querySelectorAll(`#doors-body tr[data-door="${door}"] td`)].map((td) => td.textContent);
-    assert.deepEqual(cells("local"), ["This PC", "http://localhost:8090/", "anyone at this PC", "Listening", "-"]);
-    assert.deepEqual(cells("private"), ["Private door", "https://harbour.example/also harbour.lan", "people who sign in", "Listening", "3"]);
+    assert.deepEqual(cells("this-pc"), ["This PC", "127.0.0.1:8090", "Everything, with no sign-in", "Listening", "-"]);
+    assert.deepEqual(cells("private"), ["Private door", "harbour.example.orgalso den.example.org", "people who sign in", "Listening", "3"]);
     assert.deepEqual(cells("public"), ["Public door", "-", "people who sign in", "Not listening", "0"]);
     const version = text(document, "version-body");
     assert.match(version, /Running20260926-090000-abc1234Installed20260926-100000-def5678/);
