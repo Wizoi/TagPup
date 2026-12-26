@@ -29,9 +29,11 @@ Live count (2026-12-20, ~08:15-08:40, read-only, this PC):
   `tagpup/` does UDP. Six product spawn sites, all through `processes.start` (clip_convert, video_frames, launcher,
   indexing, desktop, processes itself).
 - The owner's own Port Watch (a scheduled task outside this repository) names the top socket holders system-wide over
-  4,000 TCP / 1,500 UDP. The owner decided (2026-12-20) that the product's watch replaces it once RH4 is installed:
-  the main session then runs its uninstall-port-watch.ps1. The product records its own trees and the system totals at
-  each Tcpip event, and names no other program.
+  4,000 TCP / 1,500 UDP. It is not TagPup's to remove: no session uninstalls it (a session did on 2026-12-20, by an
+  earlier line of this plan, and Windows logged five port events after it that the product could not attribute). It
+  comes off only when one of its snapshots has named the source and that source is fixed, by its own project
+  (port-watch/README.md). The product records its own trees and the system totals at each Tcpip event, and names no
+  other program.
 
 Measured (2026-12-20, RH5; a rough estimate, the owner: "we can always tweak it later"). In use, not idle: the owner was
 going through photos in the installed server and using this PC and its graphics card for other work.
