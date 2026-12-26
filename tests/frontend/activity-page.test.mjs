@@ -1138,7 +1138,7 @@ describe("A library's folders to review, in its row", () => {
 
   /** The Libraries tab, `waiting` ({library: its folders}) as each answer of the sync has it, a press answered by hand:
    *  `ctx.held` the answers waiting, by route. */
-  async function reviewing(t, waiting, { query = "", shown = ["harbour"], first = [] } = {}) {
+  async function reviewing(t, waiting, { query = "", shown = ["harbour"], first = [], before } = {}) {
     const held = {};
     const ctx = { waiting, held };
     const by_hand = (url) => new Promise((resolve, reject) => { held[url] = { resolve, reject }; });
@@ -1147,7 +1147,7 @@ describe("A library's folders to review, in its row", () => {
       ["/api/sync/review/", by_hand],
       ["/api/activity/sync", () => ({ watching: true, libraries: Object.entries(ctx.waiting).map(([name, folders]) => found(name, folders)) })],
     ] });
-    Object.assign(ctx, await loadApp("activity", { t, server: fake, url: `http://localhost:8090/activity/?every=5000${query}#libraries` }), { fake });
+    Object.assign(ctx, await loadApp("activity", { t, server: fake, before, url: `http://localhost:8090/activity/?every=5000${query}#libraries` }), { fake });
     await flush(ctx.window, 8);
     shown.forEach((name) => openRow(ctx.window, name));
     const { askAgain: touched } = pageExports(ctx.window, "web/common/poll.js");
@@ -1274,6 +1274,27 @@ describe("A library's folders to review, in its row", () => {
       assert.equal(brought.length, scrolled ? 0 : 1, "a poll scrolled the page");
     });
   }
+
+  test("Review folders' list is brought back into view once the page's fonts are in, after every answer, and not again after", async (t) => {
+    // #5879: the fonts swapped in after the last answer rewrapped the paths above the list, 15px, below a phone's window.
+    let typeSet;
+    const fonts = { status: "loading", ready: new Promise((resolve) => { typeSet = resolve; }) };
+    const brought = [];
+    const ctx = await reviewing(t, { harbour: [folder(SCANS)] }, { query: "&review=harbour", shown: [], before: (window) => {
+      Object.defineProperty(window.document, "fonts", { value: fonts, configurable: true });
+      window.Element.prototype.scrollIntoView = function () { brought.push(this); };
+    } });
+    const { document, window } = ctx;
+    await ctx.asks("now", "jobs");
+    const before = brought.length;
+    assert.ok(before > 0, "never brought into view");
+    fonts.status = "loaded";
+    typeSet();
+    await flush(window, 4);
+    assert.deepEqual(brought.slice(before).map((part) => part === reviewed(document)), [true], "not brought in as the fonts came");
+    await ctx.asks("sync", "jobs", "now");
+    assert.equal(brought.length, before + 1, "a poll scrolled the page");
+  });
 
   test("the address of a library since taken away opens nothing, and is forgotten", async (t) => {
     const ctx = await reviewing(t, { harbour: [folder(SCANS)] }, { query: "&review=old%20pier%20%26%20quay", shown: [] });

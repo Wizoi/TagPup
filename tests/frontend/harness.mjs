@@ -962,6 +962,12 @@ export async function loadApp(appName, { url, server = new FakeServer(), t, befo
     window.Element.prototype.scrollIntoView = function () {};
   }
 
+  // jsdom has no document.fonts: a page whose fonts are in, as they are once a page has been opened before; a test of
+  // fonts arriving late gives its own in `before`.
+  if (!window.document.fonts) {
+    Object.defineProperty(window.document, "fonts", { value: { status: "loaded", ready: Promise.resolve() }, configurable: true });
+  }
+
   // jsdom has no matchMedia, and Today asks it whether the device wants reduced motion: no media query matches, as on a
   // phone that asks for nothing; a test of Calm gives its own in `before`.
   if (typeof window.matchMedia !== "function") window.matchMedia = (query) => ({ matches: false, media: query });

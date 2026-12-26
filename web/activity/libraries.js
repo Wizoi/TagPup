@@ -270,7 +270,8 @@ function focusAgain(body, was) {
 
 /** The row the address asks for (`?review=<library>`), once the libraries and their folders to review have been read:
  *  opened, the focus on them, and the asking taken out of the address, so neither a poll nor a reload does it again. They
- *  are kept in view (keepInView) until the admin scrolls, clicks or types. A library there is not opens nothing. */
+ *  are kept in view (keepInView) until the admin scrolls, clicks or types, and brought back once the page's fonts are in.
+ *  A library there is not opens nothing. */
 function openAsked() {
     if (state.reviewAsked === null || !state.libraries || !state.sync) return;
     const name = state.reviewAsked;
@@ -286,6 +287,7 @@ function openAsked() {
     }
     renderLibraries();
     reviewPartOf(name).focus({ preventScroll: true });
+    document.fonts.ready.then(keepInView);
 }
 
 /** The folders to review of the library `name`, in its row, open. */
@@ -295,12 +297,15 @@ function reviewPartOf(name) {
 }
 
 /** The folders to review the address asked for, scrolled into view after each draw until all that the row shows has been
- *  read: what is above them grows as the jobs and Now answer, and pushed them below a phone's window. */
+ *  read and drawn in the page's own fonts: what is above them grows as the jobs and Now answer, and as IBM Plex replaces
+ *  the fallback (the paths rewrap: 15px at a phone's width with a longer home folder, #5879), and pushed them below a
+ *  phone's window. */
 function keepInView() {
     if (state.landing === null) return;
     const asked = reviewPartOf(state.landing);
     if (asked) asked.scrollIntoView({ block: 'nearest' });
-    if (!asked || (state.now && state.jobs && state.snapshots)) state.landing = null;
+    const drawn = state.now && state.jobs && state.snapshots && document.fonts.status === 'loaded';
+    if (!asked || drawn) state.landing = null;
 }
 
 /** Show what state.libraries holds, with what the sync, the snapshots, Now and the jobs last said of each. */
