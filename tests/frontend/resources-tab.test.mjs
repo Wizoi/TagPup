@@ -99,7 +99,7 @@ describe("the Resources tab", () => {
       .map((match) => Number(match[1]));
     assert.ok(Number(mark.getAttribute("x1")) >= Math.min(...xs) && Number(mark.getAttribute("x1")) <= Math.max(...xs) + 1,
               "among the server's looks");
-    assert.match(mark.querySelector("title").textContent, /Windows ran out of ports: Windows ran out of TCP ports/);
+    assert.match(mark.querySelector("title").textContent, /Windows logged a port shortage: Windows ran out of TCP ports/);
     const listed = [...document.querySelectorAll("#resources-body .rs-marks li[data-kind]")];
     assert.deepEqual(listed.map((each) => each.dataset.kind), ["exhaustion", "kill", "port"], "newest first");
     assert.match(listed[0].textContent, /This PC's server/);

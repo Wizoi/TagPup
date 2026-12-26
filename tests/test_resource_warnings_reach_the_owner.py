@@ -2,7 +2,8 @@
 and "Where it shows"): Needs attention on Admin's overview, the one place it shows (docs/plans/admin-redesign.md).
 
 Records written as every layer's writer writes them (tagpup.resource_records.Writer), in a home of its own: a test run's
-leak is not told (owner, 2026-12-25) while the Resources tab still marks it; each kind gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
+leak is not told (owner, 2026-12-25) while the Resources tab still marks it; a Tcpip port event is told only when the
+PC's ports of its protocol were at half their ceiling (#5880), else marked alone; each kind gives one warning, a flood of one kill is one warning with its count rising; a dismissed one stays gone across a reload,
 two tabs' Dismiss is one dismissal, and the same thing happening again shows it again; a state warning resolves when its
 writer's newest look comes without it, and an `end` resolves it too; a record cut short is passed over; a folder that
 cannot be read is said, never "no warnings". The replies the pages read are written to
@@ -81,7 +82,8 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
                           said="powershell ran in the server's tree, not started through its processes.")
         self.server.write(CHILD, tree=SERVER, child={"pid": 4301, "what": "ffmpeg"}, said="ffmpeg started.")
         self.server.write(EXHAUSTION, tree=SERVER, event=4231, tcp={"ESTABLISHED": 12, "LISTENING": 6}, time_wait=6,
-                          system={"tcp": {"ESTABLISHED": 150, "BOUND": 200, "TIME_WAIT": 50}, "udp": 64},
+                          system={"tcp": {"ESTABLISHED": 150, "BOUND": 200, "TIME_WAIT": 50}, "udp": 64,
+                                  "tcp_ephemeral": 2400, "udp_ephemeral": 33},
                           said="TCP ran out of ephemeral ports.")
         self.server.write(GPU, tree=SERVER, turn={"pid": 4100}, said="The server took the card's turn.")
         self.server.write(SAMPLE, tree=SERVER, tcp={"LISTENING": 6}, said=None)
@@ -234,6 +236,29 @@ class ResourceWarningsReachTheOwner(unittest.TestCase):
         self.assertEqual(1, resource_health.dismiss(self.shown()[0]["key"]))
         with open(os.path.join(resource_records.folder(), resource_health.DISMISSED), encoding="utf-8") as handle:
             self.assertIn(leaked, json.load(handle)["dismissed"], "its records are still read: its dismissal is kept")
+
+    def test_windows_logging_a_port_shortage_with_few_ports_in_use_is_marked_not_told(self):
+        """#5880: Windows logged UDP out of ports with 35 of 16,384 in use on the PC; told only once the PC's UDP were
+        at half their ceiling, and a ceilings.json raising it is believed. Every event stays a mark on the graphs."""
+        def logged(event, tcp, udp):
+            self.server.write(EXHAUSTION, tree=SERVER, event=event, tcp={"ESTABLISHED": 12, "LISTENING": 6}, time_wait=0,
+                              udp=0, system={"tcp": {"ESTABLISHED": 170, "BOUND": 171}, "udp": 94, "tcp_ephemeral": tcp,
+                                             "udp_ephemeral": udp},
+                              said="Logged.")
+        logged(4266, 419, 35)
+        logged(4231, 424, 2100)   # the PC's UDP were high, but this event is TCP's
+        self.assertEqual([], self.shown())
+        self.assertEqual(0, self.client.get("/api/activity/attention").get_json()["count"])
+        logged(4266, 419, 2100)
+        self.assertEqual([("exhaustion", "server: event 4266", 1)],
+                         [(each["kind"], each["subject"], each["count"]) for each in self.shown()])
+        marks = [each for each in resource_health.graphs()["marks"] if each["kind"] == EXHAUSTION]
+        self.assertEqual([4266, 4231, 4266], [int(each["subject"].rsplit(" ", 1)[1]) for each in marks])
+        self.assertEqual({"Windows logged a port shortage"}, {each["words"] for each in marks})
+        with open(os.path.join(resource_records.folder(), resources.CEILINGS_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"system_udp_ephemeral": 10000}, handle)
+        self.assertEqual([], self.shown(), "this PC's ceiling raised: 2,100 is not half of it")
+        self.assertNotIn("Port Watch", json.dumps(resource_health.WARNED[EXHAUSTION]))
 
     def test_a_record_cut_short_is_passed_over_and_a_folder_that_cannot_be_read_is_said(self):
         self.every_kind()

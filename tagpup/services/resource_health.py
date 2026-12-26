@@ -21,6 +21,11 @@ those kinds are the tree's own children and turns, kept for the graphs).
   resolved. Dismissing a warning not shown changes nothing: two tabs or a double click are one dismissal. A dismissal
   is kept while a record of its warning is still read (resource_records.read keeps a file by its last write, so a
   record's own time can be past KEEP_DAYS while it is read), and goes with the last of them.
+- **A Tcpip port event is told only when the PC was short of ports** (owner, 2026-12-25, #5880): when its
+  protocol's ephemeral ports in use on the whole PC, at the minute it was recorded (`system.tcp_ephemeral` or
+  `system.udp_ephemeral`), were at least half their ceiling in force (`system_tcp_ephemeral` / `system_udp_ephemeral`),
+  or were not counted. Windows logged three from 2026-12-22 to 25 with 33 to 35 UDP and 348 to 424 TCP of 16,384 in
+  use; such an event is a mark on the graphs alone, by the one rule in `_shown`.
 - **A test run's warnings are not told** (owner, 2026-12-25; reopens #5770, "every layer"): a record whose layer is
   in NOT_TOLD (`test`) is passed over by the one rule in `_shown`, so Needs attention, the rail's count and a dismissal
   agree (a dismiss of a test's key answers 0, as for any warning gone); on 2026-12-24 8 of the 11 things Needs attention
@@ -89,7 +94,7 @@ NEAR_STEPS = {
 
 #: What a mark of the graphs is, in words, by its kind: WARNED's events, less a ceilings.json entry's, which is no mark.
 MARKED = {
-    records.EXHAUSTION: "Windows ran out of ports",
+    records.EXHAUSTION: "Windows logged a port shortage",
     records.KILL: "Stopped at a ceiling",
     records.PORT: "A port it did not bind",
     records.LEAK: "A test left a process",
@@ -102,8 +107,8 @@ WARNED = {
     records.KILL: (EVENT, "limit", "Nothing is left running: TagPup stopped it. If it comes back, the job or test that "
                                    "keeps going past its ceiling needs fixing: report it with when it happened."),
     records.LEAK: (EVENT, None, ""),  # a test layer's record: a mark of the graphs only (NOT_TOLD), no step to tell
-    records.EXHAUSTION: (EVENT, "event", "Windows ran out of ports. If TagPup's share is small another program held "
-                                         "them (Port Watch names it); if it is large, restart TagPup and report it."),
+    records.EXHAUSTION: (EVENT, "event", "The PC was using many of its ports. If TagPup's share is small, another "
+                                         "program held them; if it is large, restart TagPup and report it."),
     records.PORT: (EVENT, "port", "TagPup did not open this port on purpose: restart TagPup and report it."),
     records.CHILD: (EVENT, "child", "A process TagPup did not start through its own processes ran in its tree: "
                                     "report it."),
@@ -154,7 +159,8 @@ STANDS = {"normal": "normal", "near": "near its ceiling", "past": "past its ceil
 _ACTED = ("At half its ceiling. At the ceiling, a run the server started is stopped; the server itself is only warned "
           "about.")
 _TIMED = "At its ceiling, a test file or a shell left behind is stopped. The server has no such limit."
-_MACHINE = "Never by itself: other programs hold most of them. Windows running out of ports is what warns."
+_MACHINE = ("Never by itself: other programs hold most of them. Windows logging a port shortage while they are at "
+            "half their ceiling is what warns.")
 
 #: How each limit of resources.CEILINGS is said: (words, unit, when it warns), and those the tab shows as tiles.
 LIMITS = {
@@ -196,7 +202,8 @@ def warnings(where=None):
         dismissed = _dismissed(where)
     except (OSError, ValueError) as e:
         return {"warnings": [], "failed": "TagPup could not read its resource records: %s" % e, "cut": False}
-    answer = {"warnings": [_public(each) for each in _shown(read["records"], dismissed)], "failed": None,
+    answer = {"warnings": [_public(each) for each in _shown(read["records"], dismissed, records.ceilings_read(where)[0])],
+              "failed": None,
               "cut": read["cut"]}
     _kept[where] = (held, answer)
     return answer
@@ -428,7 +435,7 @@ def dismiss(key, where=None):
     with _turn:
         dismissed = _dismissed(where)
         listed = records.read(where)["records"]
-        found = [each for each in _shown(listed, dismissed) if each["key"] == key]
+        found = [each for each in _shown(listed, dismissed, records.ceilings_read(where)[0]) if each["key"] == key]
         if not found:
             return 0
         read = {_key(record) for record in listed if _time(record) is not None and _whole(record) and _warns(record)}
@@ -487,9 +494,10 @@ def _subject(record):
     return ": ".join(parts) or record["source"]
 
 
-def _shown(listed, dismissed):
+def _shown(listed, dismissed, changed):
     """The warnings `listed` (resource_records.read's records) give, less those `dismissed` covers, newest first; each
-    with `through`, the time of its newest record."""
+    with `through`, the time of its newest record. A Tcpip port event the PC was not short of ports for is passed over
+    (_short, by the ceilings in force: `changed`, ceilings_read's)."""
     timed = sorted(((when, record) for when, record in ((_time(each), each) for each in listed)
                     if when is not None and _whole(record)), key=lambda each: each[0], reverse=True)
     groups, spells = {}, {}
@@ -505,7 +513,7 @@ def _shown(listed, dismissed):
             seen_since[writer] = set()
             looked.add(writer)
             continue
-        if not _warns(record):
+        if not _warns(record) or (record["kind"] == records.EXHAUSTION and not _short(record, changed)):
             continue
         key = _key(record)
         groups.setdefault(key, {"kind": record["kind"], "layer": record["layer"], "subject": _subject(record),
@@ -556,6 +564,16 @@ def _step_of(record):
     if record["why"] == "no work" and (record.get("tree") or {}).get("what") == resources.SERVER:
         return "server: no work"
     return record["why"]
+
+
+def _short(record, changed):
+    """Whether the PC was short of ports as the Tcpip event `record` was recorded: its protocol's ephemeral ports in use
+    on the whole PC at least half their ceiling in force, or not counted (a look that failed hides no shortage)."""
+    udp = record.get("event") == 4266
+    used = (record.get("system") or {}).get("udp_ephemeral" if udp else "tcp_ephemeral")
+    limit = "system_udp_ephemeral" if udp else "system_tcp_ephemeral"
+    ceiling = next(each["ceiling"] for each in resources.in_force(record["layer"], changed) if each["limit"] == limit)
+    return _number(used) is None or used >= ceiling * resources.NEAR
 
 
 def _share(record):
