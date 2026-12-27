@@ -1,0 +1,417 @@
+# Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
+
+Status: design, nothing built, the owner's questions open (2026-12-26). No unit has an owner's decision yet.
+
+The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
+the desktop; "an installer run once on the server", no repository on the server; the owner pushes from the desktop and
+the server "picks the change up by itself"; "research the proper steps ... build a design for this that we can work
+through". Then: "there is no moving of live folders, they are all on [the server] already."
+
+Live count (2026-12-26, read-only, this PC):
+- Every live library root maps first to the server's share in this PC's `machine_roots.json`; the D: copies are only
+  second fallbacks. Rows store root-relative paths (`tagpup/core/paths.py`, `tagpup/config.py` `machine_roots`), so no
+  row changes and no photo moves: the server needs only its own `machine_roots.json` naming its local folders
+  (`D:\ServerFolders\Pictures\...`).
+- The data folder: 63 GB, of which 57 GB is `backups/`, 1.3 GB `cache/`, and 8 library files of about 4.8 GB together
+  (the largest 3.9 GB), plus `accounts/`, `collections/`, `gather/`, `usage/`, `audit/`, `locks/`, `logs/`.
+- The server, as of 2026-10: no graphics card, 8 GB of memory. To be confirmed in S0.
+
+Domains: Integration (install, hand-over, the entry points, the jobs' lifecycle) owns most of it; Data (a migration
+unattended, backups, the move of the data folder); Views and AI (the card, the models, on a machine with or without one);
+Security (who reaches the server's doors, passkeys, the update's authenticity). Integration reviews the seams.
+
+## The summary
+
+1. GitHub builds a **release** for every push to `main` that passes the `--fast` tier: one zip of the code (what
+   `scripts/code_snapshot.copy_code` already calls the code), its lock files, a `VERSION.txt`, a SHA-256 list, and a
+   GitHub attestation of where it was built. Releases are made immutable.
+2. A **one-time installer** on the server (a short PowerShell script attached to each release) installs `uv`, a pinned
+   Python, the release, its packages, and a Windows service. No git, no checkout.
+3. The service runs a small **host** that starts the version `current.txt` names, restarts it after a crash, and starts
+   the new version after an update.
+4. Inside the running server, an **update check** (a recurring job) looks at GitHub every few minutes, downloads a newer
+   release, checks its hash and attestation, unpacks it beside the others, builds its packages only when its lock file
+   changed, checks that it starts, and then hands over **when the server is idle**, with the drain the launcher already has
+   (`tagpup.launcher`). A version that does not come up is rolled back; a migration backs the library up first, as now.
+5. The desktop keeps the checkout, the sandboxes and the tests. Its own installed copy is retired at the cut-over, and its
+   data folder put out of reach, so nothing on the desktop writes the libraries again. The MCP server and the CLI run on
+   the server, reached from the desktop by SSH.
+
+## The target picture
+
+```mermaid
+flowchart LR
+  subgraph Desktop["Desktop (development)"]
+    checkout["checkout + worktrees"] -->|git push main| GH
+    claude["Claude sessions"] -->|ssh: MCP over stdio| mcp
+    browser1["browser"] -->|tailnet, private door| doors
+  end
+  subgraph GH["GitHub (public repo)"]
+    tests["tests.yml --fast"] -->|success on main| rel["release.yml: zip + locks + SHA256SUMS + attestation"]
+  end
+  subgraph Server["Home server"]
+    svc["Windows service (WinSW)"] --> host["host: start, watch, roll back"]
+    host --> web["TagPup server (versions\\<current>)"]
+    web -->|recurring job: check every N min| rel
+    web --- data["home: data\\ + machine_roots.json + machine settings"]
+    web --- photos["D:\\ServerFolders\\Pictures (local disk)"]
+    mcp["MCP / CLI (same version)"] --- data
+    doors["doors 8090 / 8091 / 8092 on loopback"] --- web
+    ts["Tailscale: serve + Funnel node"] --> doors
+  end
+  phones["phones, family"] -->|Funnel / tailnet| ts
+```
+
+On the server the home is one folder, for example `D:\TagPup`:
+
+```
+D:\TagPup\
+  data\                      the libraries, accounts, collections, gather, usage, backups, logs (moved from the desktop)
+  machine_roots.json         each root -> D:\ServerFolders\Pictures\...
+  machine.json               this machine's deployment values: the doors' host names, the update channel, the GPU variant
+  app\                       what the installer and the updater write
+    current.txt              the version the service starts
+    versions\<when>-<commit>\    the code of a release (the newest and two before it)
+    envs\<lock hash>\        one Python environment per lock file, shared by the versions that use it
+    updates\                 downloads in progress, the update state the Admin page reads
+    service\                 WinSW's exe, its xml, its logs
+```
+
+## Today: what ties the install to a checkout
+
+| Where | What it assumes |
+|---|---|
+| `scripts/install_app.py` `version_name`, `_update`, `is_ancestor`, `stale` | The version's name and "is it newer" come from `git -C REPO_ROOT` (rev-parse, status, merge-base). |
+| `scripts/install_app.py` `LAUNCHER` | Each launcher runs `%TAGPUP_HOME%\scripts\install_app.py --if-changed` before it starts: TAGPUP_HOME is the checkout. |
+| `scripts/install_app.py` `default_python` | The launchers run the **checkout's** `.venv\Scripts\python.exe`: the installed copy has its code but not its packages. A package change reaches it only by hand, and it moves under a running version. |
+| `scripts/install_app.py` `install` | `copy_code(folder, REPO_ROOT)` copies the working tree (`--untracked-files=no`: an untracked file under `tagpup/` would be copied). |
+| `tagpup/config.py` `home` | Unset, TAGPUP_HOME is the code folder: a run from the checkout opens the checkout's `data/`. |
+| `tagpup/config.py` `machine_roots_path` | `machine_roots.json` is in the home (the checkout today). Not in git. |
+| `tagpup_web.py` (resource watch) | "A checkout" is a home holding `.git`; that picks the `dev` layer and the sweep. |
+| `tagpup/launcher.py` `default_installed`, `folder()` | The install, the servers' records, the GPU lock and the resource records are in the user's `%LOCALAPPDATA%`; a service account's is another profile. `config.own_home_environment` already names each of these variables. |
+| `tagpup/launcher.py` `start_server`, `hand_over` | The new server is a detached process the install starts. Under a service, the service must own the process, or it believes the app stopped. |
+| `tagpup/web/desktop.py` | The folder dialog, Show in Explorer, open in its program act on the desktop of the machine the server runs on: on a headless server nobody sees them. |
+| `tagpup/core/dpapi.py` | A connected account's token is sealed for this Windows user on this PC: copied to the server it opens nothing; each connection there says "sign in again" (by design). |
+| `tagpup/web/auth.py` `relying_party` | A passkey's relying party is the door's host name. A passkey made at the desktop's tailnet name does not work at the server's. |
+| DECISIONS 2026-09-25 | "The server and jobs run as one always-on process started at login from the Startup folder, not as a Windows service." |
+| DECISIONS 2026-12-21 | The MCP server is a local stdio program that reads each library file itself. |
+
+What already fits: the hand-over (drain, wait for work, end, start, check it answers, start the old one again:
+`tagpup.launcher.hand_over`), `current.txt` written atomically, three versions kept, a version's `--check`, the install
+lock, a backup before each migration (`store/schema.py`, `db.backup(..., "migration-N")`), the refusal of a library newer
+than the code (`schema.newer_problem`), snapshots, and the recurring-job runner in the server
+(`tagpup.jobs.recurring`, DECISIONS 2026-09-25: no Windows Task Scheduler).
+
+## The research, one choice each
+
+1. **Release pipeline: GitHub Releases, built by a workflow that runs after `tests.yml` succeeds on `main`.**
+   `on: workflow_run` of `tests` with `conclusion == success` and `head_branch == main`, building that run's
+   `head_sha`. Releases are public, permanent and downloadable without a token; turned on, immutable releases stop an
+   asset or tag being changed after it is published. Integrity: `SHA256SUMS` in the release, checked by the updater in
+   Python, plus `actions/attest-build-provenance`, checked with `gh attestation verify --repo <owner>/<repo>`, which
+   proves the zip was built by this repository's workflow and not uploaded by hand.
+   Alternatives: Actions artifacts (expire after 90 days at most, need a token to download); a package index (PyPI or
+   GitHub Packages: a wheel cannot carry `web/` and the launchers simply, and installs from a public index we do not need);
+   code signing with a certificate (costs, and Windows SmartScreen does not apply to a zip the updater unpacks).
+   Channels: every passing push is a **prerelease**; the release the server takes is GitHub's "latest" (not a
+   prerelease). Which pushes are promoted is the owner's question Q1.
+2. **Packages: `uv`, a lock file per machine kind, one environment per lock hash.** `uv pip compile` turns a short
+   runtime list into a pinned lock with hashes, one per variant (`cpu`, `cu121`: torch's index differs; Windows gets CPU
+   torch from PyPI otherwise). `uv python install 3.11.9` gives the same Python as CI (`tests.yml`). The updater builds
+   `envs\<hash of the lock>\` with `uv venv` + `uv pip sync --require-hashes`, writes a `ready` mark last, and a version
+   whose lock is unchanged reuses the environment: a normal update copies code only; torch is downloaded only when the
+   lock changes, from uv's cache when it can. Alternatives: pip + `requirements.txt` (slower, no lock with hashes by
+   default, no managed Python); a shared venv updated in place (a running version's packages change under it, and a
+   rollback has no packages to go back to); a wheelhouse built in CI (the CUDA torch wheels are about 2.5 GB a release);
+   embeddable Python (no venv or pip without work, and DLL search quirks with torch).
+   The test-only packages (`playwright`, `pyexiftool`, `py-spy`) leave the runtime list.
+3. **The service: WinSW v3, running the host, under a dedicated local account.** WinSW is MIT, one exe and one XML
+   file, restarts on failure (`onfailure`), rolls its logs by size, and the installer can write both files. The account
+   is a local user (for example `tagpup-svc`) given Modify on `D:\TagPup` and on the picture folders, and "log on as a
+   service"; its own profile holds nothing TagPup needs, because the home holds it all (the variables of
+   `own_home_environment` point into the home). Alternatives: NSSM (no release in about a decade); Servy (newer, a GUI,
+   mostly written up by its author); a pywin32 service (service code inside the product, and a frozen-environment
+   problem with venvs); Task Scheduler at boot "whether logged on or not" (runs in session 0 too, but restarts nothing,
+   and it is what DECISIONS 2026-09-25 chose against); auto-logon plus the Startup folder as today (a password stored
+   for auto-logon, a desktop session the server must keep open). The GPU question (7) can change this one: see Q4.
+4. **Self-update: poll, stage, verify, check, switch when idle, watch, roll back.** GitHub cannot reach in, and a webhook
+   would add an internet route to the doors; polling every 10 minutes is six requests an hour, far below the 60 an hour
+   an IP may make without a token. The download is staged in `app\updates\`, verified, unpacked to
+   `versions\<name>.partial` and renamed only when whole; `current.txt` is replaced atomically (as today). After the
+   switch the host waits for the new version to answer `/api/server` with its own version (the launcher's `wait_for`);
+   if it does not, and no library was migrated by it, the host writes the previous version back and starts it. Three
+   versions kept (today's `KEEP`). Admin shows the state and has "Hold updates" and "Check now".
+   How others do it: Home Assistant offers a backup before each update and says plainly a restore is not a rollback;
+   Immich asks users to read release notes and take care with automatic tools; Watchtower, the usual container
+   auto-updater, was archived in December 2025; Velopack-style desktop updaters stage the package, apply on exit,
+   restart, and keep the last good one. TagPup's case is closest to Velopack's pattern with Home Assistant's backup:
+   it owns both the app and its data.
+   **Updating the updater**: the update check is code of the release, so it updates with it. The host is the one piece
+   that runs across updates; it is small, stdlib plus `tagpup.core.processes`, and it is replaced at the next service
+   restart (the host exits with a "restart me" code when the new release's host differs, and WinSW starts it again).
+   A release whose update check is broken is repaired by running the installer again (its repair mode installs the
+   latest release).
+5. **Migrations unattended: as today, plus a check before the switch.** A migration already backs its library up first
+   (SQLite's backup API, consistent while the file is open) and a library newer than the code is refused. The release's
+   manifest names its schema; the updater knows before it switches whether the update migrates. Once a library is
+   migrated, the old code cannot open it: a rollback after that is a restore of the `before-migration` copy, which loses
+   the writes since, so it is never automatic. Whether a migrating release waits for the owner's click is Q3.
+6. **Dev, test, prod.** The desktop is development: the checkout, worktrees, sandboxes (`scripts/sandbox.py`, a home of
+   its own), the page tests in a browser the agent launches. GitHub is test: `--fast` on every push, the whole suite
+   nightly. The server is production. Config splits three ways: the product (the public repo: code, defaults, nothing of
+   this family's); the deployment values (the private repo: the doors' host names, the channel, the repository to
+   update from), copied once into the server's `machine.json`; secrets and data (`data/accounts/...`, the Google client
+   file, the library files) in neither repo, moved once with the data folder. A staging install on the desktop is
+   possible later (the same installer, the prerelease channel, a sandbox home) but not needed first: Q2.
+7. **The card.** Three ways, the owner's to pick (Q4):
+   - **A card in the server** (and memory: 8 GB is tight for the SigLIP 2 model, the face models, the server and an
+     indexer child at once). Everything stays as built; the server installs the `cu121` lock. Open: a CUDA program in a
+     Windows service runs in session 0, and reports differ on whether a consumer card answers there with no user signed
+     in (one NVIDIA forum thread finds no device until a user signs in; Jellyfin runs NVENC headless as a service). S0
+     tests it before the service choice is final; if it fails, the fallback is auto-logon plus a logon task.
+   - **The desktop as the card's worker.** The server serves; the desktop runs indexing and Suggest's heavy work and
+     sends results back. This is a new feature (a worker protocol through the server's API, its sign-in, the card's turn
+     across two machines), never the desktop writing the server's SQLite over the share: SQLite's WAL mode does not
+     work over a network file system. Its own plan, after the move.
+   - **CPU only.** Nothing to buy. What slows: indexing new photos (CLIP and faces per photo), a model switch's
+     re-embedding (days rather than hours), clip conversions (ffmpeg on the CPU, against the owner's rule that ffmpeg
+     uses the card where faster). Suggest on already-indexed photos reads stored vectors and changes little. S0 measures
+     seconds per photo on the server with a CPU build in a sandbox before the owner chooses.
+8. **The desktop and phones afterwards.** Browsers only: the desktop is one more tailnet device and signs in at the
+   private door (DECISIONS 2026-12-20: the admin there has this PC's powers but its desktop). The pieces that read files:
+   the **MCP server** keeps DECISIONS 2026-12-21 (stdio, reads the files itself) by running on the server through SSH:
+   Claude's MCP command becomes `ssh <server> "D:\TagPup\app\TagPup MCP.cmd"` (Windows' OpenSSH server, key sign-in,
+   reached over the tailnet). The **CLI** (long indexes, `sync --apply`, `undo`, `snapshots`) runs on the server the same
+   way, or over Remote Desktop. `tools/doctor.py` likewise. `tools/` for development (watch_resources, run_tests,
+   findings) stays on the desktop and never points at the server's data.
+
+## The units
+
+Each unit is one branch of about 1,200 lines or fewer, leaves the desktop working as it does today until the cut-over,
+and has scenario tests that run on GitHub in homes of their own. "Fails how" names what the tests cover.
+
+**S0. The server's facts and the owner's answers (no code; the owner runs it, a session never connects to the server).**
+A read-only checklist the owner runs on the server: Windows version, memory, free space on C: and D:, CPU, any card and
+its driver, whether OpenSSH Server, Tailscale and ffmpeg are installed, the folder each library root lives in. If a card
+is planned: a 20-line CUDA check run once as a service and once signed in. With a CPU build in a sandbox home: seconds
+per photo for an index of 50 sample photos. The answers to Q1-Q8.
+
+**U1. A runtime package list and lock files.** Split `requirements.txt` into the runtime list and the test list; `uv pip
+compile` locks per variant (`cpu`, `cu121`) with hashes, committed; CI installs from the lock it tests (the `cpu` one)
+so what GitHub tests is what the server runs; a test fails when the runtime list and a lock disagree. The desktop's
+`.venv` is unchanged (it may sync from the `cu121` lock).
+Fails how: a lock that cannot resolve on Windows (compiled with `--python-platform windows`); a package only the tests
+import left in the runtime list (a test walks `tagpup/` imports against the runtime list).
+
+**U2. The release workflow.** `.github/workflows/release.yml`: after `tests` succeeds on `main`, check out its commit,
+make the zip with `copy_code` (one list of what the code is), write `VERSION.txt` (`<UTC stamp>-<short commit>`, the
+name `commit_of` already reads) and `release.json` (version, commit, schema `LATEST`, the lock hashes, the minimum host
+version), `SHA256SUMS`, attest, publish a prerelease; promote per Q1; delete prereleases older than 30 days. Immutable
+releases turned on in the repository's settings (the owner, once).
+Fails how: two pushes close together (the workflow's concurrency group builds the newer; an older one finishing late is
+not promoted over a newer); tests passing on a branch (no release); a zip missing a program (the build runs the zip's
+`tagpup_web.py --check` before it publishes, as `install` checks for its launchers now).
+
+**U3. Install from a release, without a checkout.** `scripts/install_app.py` takes `--release <zip or "latest">` beside
+the checkout: the version name from `VERSION.txt`, never git; the code unzipped, not copied from a working tree; the
+environment from the release's lock (`tagpup/deploy/environments.py`: build `envs\<hash>` with uv, `ready` written
+last, reuse when present, remove the ones no kept version uses); launchers that run that environment's Python and a home
+that is a data folder, not the code. `tagpup/deploy/release.py` owns the manifest and its checks (hash, attestation,
+schema). The desktop's checkout install keeps working, now also with its own environment.
+Fails how: interrupted while unzipping or building (`.partial` folders and no `ready` mark are removed at the next run;
+`current.txt` never names an unready version); a full disk (checked before the download: the zip, the unzipped code, and
+an environment if the lock is new); two installs at once (today's `INSTALL_LOCK`).
+
+**U4. The service and its host.** `tagpup/deploy/host.py`: read `current.txt`, run the version's `--check`, start its
+server (through `processes`), wait for it to answer, restart it after a crash with a growing wait, and after an update
+roll back when it does not come up (only when no library's schema moved). The installer writes WinSW's XML (the host as
+the program, restart on failure, logs rolled by size into `app\service\`, the environment: TAGPUP_HOME and the
+`own_home_environment` variables pointed into the home, the door variables from `machine.json`) and installs the service
+under the account. `--open none`; the desktop routes answer "this server has no desktop" when the process has no
+interactive session (one rule in `web/desktop.py`, the pages hiding the buttons it names).
+Fails how: the server rebooted mid-update (the host starts what `current.txt` names, which is whole by construction); a
+version that crashes at start three times (the previous one comes back, the reason kept for Admin); the host killed
+(WinSW restarts it); the service stopped by hand while work runs (the stop asks the server to drain first, within WinSW's
+stop timeout).
+
+**U5. The update check.** A recurring job `updates` in `tagpup.jobs.recurring` (the server only, as snapshots are):
+every 10 minutes ask GitHub for the release of the server's channel; when newer: download to `app\updates\`, verify,
+unpack, build the environment if the lock is new, run the new version's `--check`; then wait until idle (no Suggest, no
+index, no bulk write, no migration: the drain's own rule, `Lifecycle`), write `current.txt`, drain, and exit with the
+host's "start the new version" code. The state (`app\updates\state.json`, written by the job alone: last check, what it
+found, what it is waiting for, the last failure) is shown on Admin's Status with "Check now" and "Hold updates". A
+migrating release follows Q3.
+Fails how: a download cut half way or a wrong hash (deleted, tried again at the next check, said on Admin after three);
+no network (nothing changes); a newer release while one is staged (the staged one is finished and switched; the next
+check takes the newest, skipping the ones between); two checks at once (one job, one lock); the owner working on a long
+bulk edit (the switch waits for idle; Admin says "an update is waiting for: the bulk edit"); a page left open (says
+TagPup was updated, as now); a version older than the running one in the channel (never taken unattended, as
+`is_ancestor` refuses today).
+
+**U6. The one-time installer and its repair mode.** `Install-TagPup.ps1`, attached to each release: install uv (winget
+or Astral's installer), `uv python install 3.11.9`, check ffmpeg and gh, download and verify the latest release, then hand
+over to the release's own `install_app.py --release ... --service --home D:\TagPup`. It asks for nothing it can find;
+it reads `machine.json` (copied from the private repo) and refuses a home with no `machine_roots.json`. Run again, it
+repairs: reinstalls the latest release and the service, keeping the home.
+Fails how: run twice at once (the install lock); run on a machine with a TagPup server already answering (it hands over,
+as an install does now); missing ffmpeg (said, as `ffmpeg_problem` says it today).
+
+**U7. The cut-over (a runbook, one small script).** Done once, by the owner with the main session, on a quiet evening:
+1. Stop the desktop's server and take the final snapshot of each library.
+2. Copy to the server's home with SQLite's backup API (`db.copy_database`, never a file copy of an open WAL library):
+   the 8 libraries, `accounts/`, `collections/`, `gather/`, `usage/`, `audit/`. `cache/` is rebuilt; `backups/` per Q6.
+3. Write the server's `machine_roots.json`: each root to its folder under `D:\ServerFolders\Pictures`. Check with the
+   CLI's `roots` and `tools/doctor.py` on the server that each library's files are found (no row changes).
+4. Start the service; check each door answers; Tailscale on the server in unattended mode, `tailscale serve` to the
+   doors, the Funnel node moved (Q5).
+5. Sign in again: passkeys at the private door (its host name changed, Q5), each connected account (DPAPI), the Google
+   client's redirect address if its host changed.
+6. Put the desktop's copy out of reach: rename the checkout's `data/` (for example `data.on-server-2027-01-xx`), so a run
+   from the checkout, the desktop's installed copy and the desktop's MCP find no library (`launcher.has_libraries`), and
+   remove the desktop's launchers and Startup entry.
+One-off: the copy script calls `db.copy_database`; it is deleted when its dry run says 0 left to copy.
+Fails how: a write on the desktop after the snapshot (the desktop's server is stopped first and its launchers removed);
+a share path the server spells differently (step 3's check before the service starts); the move found wrong after a day
+(the desktop copies are untouched; going back loses the server's writes since, so it is a decision, not a script).
+
+**U8. The desktop afterwards.** Claude's MCP entry through SSH (the `.mcp.json`-style setting the desktop holds, in the
+private repo); a `TagPup MCP.cmd` and `TagPup CLI.cmd` written on the server by the installer; the docs (CLAUDE.md
+"Running things", DEVELOPMENT.md's install section, ARCHITECTURE "The installed copy") rewritten for a server install;
+`install_app.py`'s checkout mode kept for sandboxes and a desktop staging install (Q2). DECISIONS rows for what this
+changes (service not Startup folder; the MCP over SSH).
+Fails how: the server unreachable (the MCP says it cannot reach the server; nothing falls back to the desktop's old
+copies, which are renamed away).
+
+**Later, its own plan: the card.** Whatever Q4 decides beyond "a card in the server" or "CPU only".
+
+Order: S0, then U1 and U2 (they touch only CI and the package list), U3, U4, U5, U6 (each installable on the desktop in a
+sandbox home first, as a dress rehearsal of the server), U7 on the owner's evening, U8 the week after.
+
+| Mechanism | The ONE place it lives | Its owner | New or existing |
+|---|---|---|---|
+| What the code is | `scripts/code_snapshot.copy_code` | Integration | existing: reused by the release build |
+| The runtime packages, pinned | the runtime list and its locks (U1) | Integration | new |
+| A release: built, attested, promoted | `.github/workflows/release.yml` | Integration | new |
+| A release's manifest and its checks | `tagpup/deploy/release.py` | Integration (Security reviews) | new |
+| An environment per lock | `tagpup/deploy/environments.py` | Integration | new |
+| Install a version (checkout or release) | `scripts/install_app.py` `install` | Integration | existing: changed |
+| Drain, wait, end, check it answers | `tagpup.launcher` (`make_way`, `starts`, `wait_for`) | Integration | existing: reused |
+| Start, watch, roll back under the service | `tagpup/deploy/host.py` | Integration | new |
+| Check for, stage and switch to an update | `tagpup/deploy/updater.py`, run as recurring job `updates` | Integration | new |
+| A library backed up before a migration; newer refused | `tagpup/store/schema.py` | Data | existing |
+| Where each root is on this machine | `machine_roots.json`, `tagpup/config.py` | Data | existing |
+| This machine's deployment values | `machine.json` in the home, read by the host into the environment | Integration | new |
+| The desktop routes on a machine with no desktop | `tagpup/web/desktop.py` | Integration | existing: changed |
+
+Decision for: none yet. Each unit waits on the owner's answers below; a unit is built only on a dated decision naming it.
+
+Steady-state writer: after the cut-over, a release published is taken by the server's `updates` job with no command
+run; a photo added on the server is the watcher's and the indexer's as now (on a local disk, so the watcher sees it at
+once).
+One-offs: U7's copy script (calls `db.copy_database`), deleted when its dry run says 0 left.
+
+## How it fails, across the units
+
+| What happens | What the owner sees | Why it is safe |
+|---|---|---|
+| The download stops half way | nothing; Admin says "download failed, trying again" after three | staged in `app\updates\`, verified before unpacking |
+| The server reboots during an update | the old or the new version starts, never half of one | `.partial` until whole, `current.txt` replaced atomically |
+| Two updates at once | one runs | one job; the install lock; the hand-over lock |
+| A new version will not start | the previous version back within minutes; Admin says why | the host's rollback (no library migrated) |
+| A migration fails | that library refused with its sentence; the others served | each migration backs up first and runs in its transaction |
+| A migrated version is bad | Admin says "rolled back code cannot open the migrated library: restore or fix forward" | never an automatic restore; a fix pushed is the usual way |
+| The owner is mid-edit | the update waits until idle; then a page banner, a reload | the drain rule the launcher already uses |
+| GitHub or the network is down | nothing | the running version keeps running |
+| A tampered or hand-uploaded zip | refused, said on Admin | hash and attestation checked before unpacking |
+
+Tests: scenario tests in homes of their own, on GitHub, against a release served by a small local HTTP server in the
+test (a zip made by the release build's own function): "an update arrives while a bulk edit runs", "the download is cut
+off", "the machine restarts at each step of an update" (the updater stopped after each step, then started again),
+"a release that does not start is rolled back", "a release that migrates", "a release with a wrong hash", "two checks at
+once". The service itself (WinSW) is checked by hand in S0 and the U6 dress rehearsal on the desktop; a test does not
+install a Windows service.
+
+## Owner's questions
+
+**Q1. Which pushes does the server take?** (a) every push to `main` that passes `--fast`; (b) only after that commit
+passes the nightly whole suite; (c) only when the owner promotes one (one click on GitHub).
+Recommended: (a), with "Hold updates" on Admin. It is what happens today (an install after each merge, the whole suite
+nightly), and (b) delays every fix by up to a day. The nightly run can still un-promote: a failing nightly marks its
+release as not to be taken, and the server stays where it is.
+
+**Q2. A staging install on the desktop?** (a) none: the sandbox for checking a change, the server's rollback for the
+rest; (b) the desktop installs every prerelease into a sandbox home, and the server takes a release only after it has
+run on the desktop for an hour.
+Recommended: (a) to start. (b) is a later small change if an update ever surprises.
+
+**Q3. A release that migrates a library: automatic or a click?** (a) applied when idle like any other, the library
+backed up first; (b) staged, and Admin shows "an update that changes the libraries is ready" with an Apply button.
+Recommended: (a). One migration is in flight at a time (CLAUDE.md), each already backs up, and today's installs run them
+without asking. This is a one-way choice on the live libraries, so it is the owner's.
+
+**Q4. The card.** (a) a card (and memory) in the server; (b) the desktop as the card's worker, a plan of its own;
+(c) CPU only, accepting slower indexing and conversions. Not decided here; S0's measurements first.
+If (a): the service can be WinSW only if S0's check shows the card answers in a service with nobody signed in; if not,
+the server signs in automatically and the host starts from a logon task instead (the rest of the design is unchanged).
+
+**Q5. The doors' names.** The public door's name (the Funnel node) can move to the server unchanged: remove the old node
+from the tailnet, start the second node on the server, give it the same name. Public links and the passkeys made at the
+public door keep working. The private door's name is the machine's own, so passkeys made at the desktop's private door
+must be made again at the server's (the server's local door, over Remote Desktop, is the way in if one is lost).
+Recommended: keep the public name; make the private-door passkeys again on the cut-over evening.
+
+**Q6. The backups folder (57 GB).** (a) leave it on the desktop as an archive and start the server's backups fresh;
+(b) copy it to the server. Recommended: (a); the server's snapshots begin at the cut-over, and the desktop's copy is kept
+until the owner removes it.
+
+**Q7. Desktop features on a headless server.** The folder dialog, Show in Explorer and open in its program cannot work
+there. Recommended: hidden when the server has no desktop (U4); the Roots dialog's typed path stays.
+
+**Q8. DECISIONS this reverses.** "Not a Windows service" (2026-09-25) becomes a service with a small host, because a
+server runs with nobody signed in; the MCP server stays stdio and reads the files itself (2026-12-21) but on the server,
+through SSH, because the files are no longer on the desktop. Recommended: record both as new rows with these facts.
+
+## Risks
+
+- **A desktop process writing the old copies after the move.** The checkout's `data/` is the default home; a run from
+  the checkout with roots on the live share would write real photos with a stale library. U7 step 6 renames it; the
+  test for it is that nothing on the desktop finds a library afterwards.
+- **8 GB of memory.** The server, an indexer child and the models together may not fit; S0 measures; the host's
+  restart with a growing wait keeps a memory failure from looping.
+- **The session-0 card question** (Q4) can change the service choice; S0 answers it before U4 is built.
+- **The tailnet's trust.** Today "the tailnet is this PC" (DECISIONS 2026-12-11): any tailnet device reaching the local
+  door through `tailscale serve` is trusted. On the server that trust is the same, but the machine is always on and holds
+  everything; the security reviewer reads U4 and U7 against it.
+- **The repository the server updates from is a trust root.** Whoever can push to `main` and pass `--fast` can run code on
+  the server. Branch protection on `main` and the attestation check limit it to this repository's workflow; the owner's
+  GitHub account needs two-factor sign-in.
+- **Disk.** Three versions are small; a CUDA environment is several GB, and two may exist while a lock changes. U3
+  checks space first.
+- **Nothing owner-specific in the public repo.** This plan, the installer and the workflow name no machine, library or
+  family value; those are in `machine.json` and the private repo.
+
+## References
+
+- GitHub, immutable releases: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
+  and https://github.blog/changelog/2025-10-28-immutable-releases-are-now-generally-available/
+- GitHub, artifact attestations: https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations ;
+  `gh attestation verify`: https://cli.github.com/manual/gh_attestation_verify ; offline:
+  https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline
+- GitHub, REST rate limits (60 an hour without a token): https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+- uv, sync and lock: https://docs.astral.sh/uv/concepts/projects/sync/ ; `uv pip compile`: https://docs.astral.sh/uv/pip/compile/ ;
+  environment variables: https://docs.astral.sh/uv/reference/environment/ ; PyTorch indexes: https://docs.astral.sh/uv/guides/integration/pytorch/
+- WinSW: https://github.com/winsw/winsw ; its XML: https://github.com/winsw/winsw/blob/v3/docs/xml-config-file.md ; logs:
+  https://github.com/winsw/winsw/blob/v3/docs/logging-and-error-reporting.md
+- Servy, NSSM and WinSW compared (by Servy's author): https://dev.to/aelassas/servy-vs-nssm-vs-winsw-2k46
+- A scheduled task "whether logged on or not" runs in session 0: https://techcommunity.microsoft.com/blog/askperf/help-my-scheduled-task-does-not-run8230/375528
+- CUDA in a Windows service: https://forums.developer.nvidia.com/t/cudagetdevicecount-fails-to-detect-device-in-windows-service/273671 ;
+  Jellyfin, NVENC headless and its service install: https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/nvidia ,
+  https://jellyfin.org/docs/general/installation/advanced/windows
+- Tailscale unattended on Windows: https://tailscale.com/kb/1088/run-unattended
+- Velopack, how an update is staged and applied: https://docs.velopack.io/integrating/overview , https://docs.velopack.io/packaging/deltas
+- Watchtower archived: https://linuxiac.com/docker-update-tool-watchtower-reaches-end-of-maintenance/
+- Immich, upgrading: https://docs.immich.app/install/upgrading
+- Home Assistant, updates and backups: https://www.home-assistant.io/faq/do-updates-break-things/ , https://home-assistant.io/blog/2025/02/05/release-20252
+- SQLite, the backup API: https://sqlite.org/backup.html ; WAL and network file systems: https://www.sqlite.org/wal.html
+- Passkeys, the relying party ID: https://web.dev/articles/webauthn-rp-id ; related origins: https://passkeys.dev/docs/advanced/related-origins/
+- OpenSSH Server on Windows: https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse
