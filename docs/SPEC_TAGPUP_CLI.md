@@ -51,23 +51,9 @@ The tool is built as a modular Python application with script wrappers. It relie
 
 ## 3. Python Dependencies
 
-Configured in `requirements.txt`:
-- **`torch --index-url https://download.pytorch.org/whl/cu121`**: PyTorch GPU runtime (CUDA 12.1 build).
-- **`torchvision --index-url https://download.pytorch.org/whl/cu121`**: PyTorch vision library for image processing.
-- **`open-clip-torch`**: loads SigLIP 2, the photo model.
-- **`tokenizers`** (pinned) and **`huggingface_hub`**: SigLIP 2's tokenizer, read from the Hugging Face cache.
-- **`safetensors`**: the face models' weights.
-- **`faiss-cpu`**: Facebook AI Similarity Search engine.
-- **`pyexiftool`**: Python wrapper interface to ExifTool, for the tests' oracle alone.
-- **`rich`**: Beautiful formatting and rendering of CLI tables and statistics.
-- **`click`**: CLI creation library.
-- **`tqdm`**: Command-line progress bars.
-- **`Pillow`** (pinned: a photo's fingerprint is a hash of its decode): image decoding and preprocessing.
-- **`scikit-learn`**: Machine learning library for DBSCAN clustering algorithms.
-- **`flask`** and **`waitress`**: the app's routes and the server that runs them.
-- **`mcp`**: the MCP server a library is read through.
-- **`watchdog`**: the always-on process's watch of each library's folders.
-- **`playwright`** and **`py-spy`**: development only (a real browser for measurements, a running server's threads).
+The packages are two lists, `requirements.txt` (what `tagpup/` imports) and `requirements-test.txt` (what only the
+tests, tools and scripts import), and three hashed locks in `locks/` made from them by `tools/lock_packages.py`
+(which lock is whose: [DEVELOPMENT.md](DEVELOPMENT.md), "Running things").
 
 ---
 
