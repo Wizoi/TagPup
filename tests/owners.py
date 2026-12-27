@@ -742,6 +742,10 @@ SCENARIOS = {
             "rest stay; an admin does the same at the private one. Two presses are one request, one gone already is said "
             "so, a list that cannot be read stops nothing else on the page, and nobody's device but their own is listed "
             "or ended, whoever the request names; no reply holds an address."),
+    "I70": ("apps", "A package is added to the runtime list or the locks are made again: GitHub's runs install the "
+            "CPU lock and the test lock over it, a server the CUDA lock, and they are one list: each name pinned within "
+            "its bounds, nothing a list does not reach, the same pins and hashes but torch's build; every module tagpup/ "
+            "imports is on the runtime list and nothing only the tests, tools or scripts import is."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -933,6 +937,7 @@ _SCENARIO_FILES = {
     "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
     "I7": "test_mcp_server test_one_library_three_programs",
     "I57": "test_each_program_commits_only_the_math_threads_it_uses",
+    "I70": "test_github_tests_what_a_server_installs",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1286,6 +1291,7 @@ _SIZES = {
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
+        "test_github_tests_what_a_server_installs "
         "test_clip_sees_photos_upright test_cluster_candidates test_code_tool "
         "test_config_single_owner test_container_layout test_derived_writers "
         "test_every_change_kind_has_an_undo_check test_every_test_file_has_its_size "
