@@ -1,0 +1,13 @@
+# The test list: the runtime list, and what only tests/, tools/ and scripts/ import. Never a server's.
+# Locked by tools/lock_packages.py into locks/test.txt over locks/cpu.txt's pins: GitHub's runs install both.
+-r requirements.txt
+# the tests' oracle only (tests/oracle.py, tools/metadata_check.py); nothing in tagpup/ imports it
+pyexiftool
+# Drives the real app in a real browser: screenshots, and the end-to-end
+# click-latency measurements in scripts/measure_identify_faces.py.
+playwright
+# Samples a running server's threads without restarting it (`py-spy dump --pid N`):
+# the reloader makes attaching the only way to look inside one that is misbehaving.
+py-spy
+# The lint, run inside the suite (tests/test_lint.py).
+ruff
