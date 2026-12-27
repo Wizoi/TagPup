@@ -377,7 +377,7 @@ Design only: nothing is built until the owner says the move starts (2026-12-26: 
   to make a private alias too, like the tagpup alias"): the private door gets a name of its own too, a third node beside
   the public one, so it no longer carries the machine's name and moves to the server unchanged:
   - a userspace `tailscaled` node as the public one is (its own state folder and pipe, started at logon on the desktop,
-    unattended on the server), named for TagPup, not the machine; tailnet only: `tailscale serve` 443 to the remote
+    unattended on the server), named `tagpup-admin` (the owner, 2026-12-26), not the machine's name; tailnet only: `tailscale serve` 443 to the remote
     door (8091), never Funnel. The private address loses its `:8443`.
   - No code: the private names are `TAGPUP_REMOTE_HOSTS` less `TAGPUP_PUBLIC_HOST` (`security.private_hosts`), and a
     passkey's site is the name without its port (`auth.relying_party`). The alias goes first among the private names,
