@@ -1,6 +1,6 @@
 # Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
 
-Status: design only, nothing built; Q1-Q10 answered 2026-12-26; prep split out (below). No unit is
+Status: design only, nothing built; Q1-Q12 answered 2026-12-26; prep split out (below). No unit is
 built until the owner says the move starts.
 
 The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
@@ -140,7 +140,8 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    an IP may make without a token. The download is staged in `app\updates\`, verified, unpacked to
    `versions\<name>.partial` and renamed only when whole; `current.txt` is replaced atomically (as today). After the
    switch the host waits for the new version to answer `/api/server` with its own version (the launcher's `wait_for`);
-   if it does not, and no library was migrated by it, the host writes the previous version back and starts it. Three
+   if it does not, and every library still opens with the previous version (D1), the host writes the previous
+   version back and starts it. Three
    versions kept (today's `KEEP`). Admin shows the state and has "Hold updates" and "Check now".
    How others do it: Home Assistant offers a backup before each update and says plainly a restore is not a rollback;
    Immich asks users to read release notes and take care with automatic tools; Watchtower, the usual container
@@ -154,9 +155,9 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    latest release).
 5. **Migrations unattended: as today, plus a check before the switch.** A migration already backs its library up first
    (SQLite's backup API, consistent while the file is open) and a library newer than the code is refused. The release's
-   manifest names its schema; the updater knows before it switches whether the update migrates. Once a library is
-   migrated, the old code cannot open it: a rollback after that is a restore of the `before-migration` copy, which loses
-   the writes since, so it is never automatic. Whether a migrating release waits for the owner's click is Q3.
+   manifest names its schema; the updater knows before it switches whether the update migrates. After a migration
+   that only adds, the previous code still opens the library (D1); after a destructive one it cannot, and a rollback
+   is a restore of the `before-migration` copy, which loses the writes since, so it is never automatic. Whether a migrating release waits for the owner's click is Q3.
 6. **Dev, test, prod.** The desktop is development: the checkout, worktrees, sandboxes (`scripts/sandbox.py`, a home of
    its own), the page tests in a browser the agent launches. GitHub is test: `--fast` on every push, the whole suite
    nightly. The server is production. Config splits three ways: the product (the public repo: code, defaults, nothing of
@@ -196,6 +197,26 @@ its driver, whether OpenSSH Server, Tailscale and ffmpeg are installed, the fold
 is planned: a 20-line CUDA check run once as a service and once signed in. With a CPU build in a sandbox home: seconds
 per photo for an index of 50 sample photos. The answers to Q1-Q8.
 
+**D1. Libraries and code drift apart (Data; Integration reviews the updater's part).** Owner's answers Q11, Q12.
+- A second number beside `schema_version`: the oldest code (by its `LATEST`) that may open the library (working name
+  `oldest_reader`). A migration that only adds (a column NULL in every row there was, a new table, a new index) leaves
+  it where it was; a destructive one raises it to itself. `newer_problem` refuses a library only when the code's
+  `LATEST` is below the library's `oldest_reader`, no longer whenever the library is newer.
+- An additive migration qualifies only if older code's writes keep the library right: NULL means "not filled", and the
+  migration names the writer that fills it (the indexer, a sync, a derived refill, `journal.DERIVED_COLUMNS`); it adds
+  no trigger and no `NOT NULL` that older code's writes break. A check in `schema` asks each migration for it (the
+  migration's `kind` already says ADDITIVE or DESTRUCTIVE).
+- A destructive change is cut in two: a release that expands (adds; the new code uses the new shape), then, at least a
+  release later, one that contracts (drops what no code since reads).
+- The baseline rises on the support window (Q12): a step is folded in only when the release that brought it is more
+  than 6 months old. A release's manifest (`release.json`, U2) names its baseline and its `LATEST`.
+- The rule "one migration in flight" (CLAUDE.md) is reworded when this is built; proposed, the owner's to confirm then:
+  one destructive (contract) migration in flight; additive ones ride in any release.
+Fails how: older code writing a row of a library a newer code migrated (the new column NULL, filled by its writer when
+the newer code is back: a scenario test runs old code, new code, old code, new code on one library); a migration marked
+additive that is not (the check refuses it at build time); an undo across an expand and its contract (`schema_gap_blocker`,
+as now).
+
 **U1. A runtime package list and lock files.** Split `requirements.txt` into the runtime list and the test list; `uv pip
 compile` locks per variant (`cpu`, `cu121`) with hashes, committed; CI installs from the lock it tests (the `cpu` one)
 so what GitHub tests is what the server runs; a test fails when the runtime list and a lock disagree. The desktop's
@@ -205,7 +226,7 @@ import left in the runtime list (a test walks `tagpup/` imports against the runt
 
 **U2. The release workflow.** `.github/workflows/release.yml`: after `tests` succeeds on `main`, check out its commit,
 make the zip with `copy_code` (one list of what the code is), write `VERSION.txt` (`<UTC stamp>-<short commit>`, the
-name `commit_of` already reads) and `release.json` (version, commit, schema `LATEST`, the lock hashes, the minimum host
+name `commit_of` already reads) and `release.json` (version, commit, schema `LATEST` and baseline (D1), the lock hashes, the minimum host
 version), `SHA256SUMS`, attest, publish a prerelease; promote per Q1; delete prereleases older than 30 days. Immutable
 releases turned on in the repository's settings (the owner, once).
 Fails how: two pushes close together (the workflow's concurrency group builds the newer; an older one finishing late is
@@ -224,7 +245,7 @@ an environment if the lock is new); two installs at once (today's `INSTALL_LOCK`
 
 **U4. The service and its host.** `tagpup/deploy/host.py`: read `current.txt`, run the version's `--check`, start its
 server (through `processes`), wait for it to answer, restart it after a crash with a growing wait, and after an update
-roll back when it does not come up (only when no library's schema moved). The installer writes WinSW's XML (the host as
+roll back when it does not come up (only when every library still opens with the previous version: D1). The installer writes WinSW's XML (the host as
 the program, restart on failure, logs rolled by size into `app\service\`, the environment: TAGPUP_HOME and the
 `own_home_environment` variables pointed into the home, the door variables from `machine.json`) and installs the service
 under the account. `--open none`; the desktop routes answer "this server has no desktop" when the process has no
@@ -235,7 +256,8 @@ version that crashes at start three times (the previous one comes back, the reas
 stop timeout).
 
 **U5. The update check.** A recurring job `updates` in `tagpup.jobs.recurring` (the server only, as snapshots are):
-every 10 minutes ask GitHub for the release of the server's channel; when newer: download to `app\updates\`, verify,
+every 10 minutes ask GitHub for the release of the server's channel; when newer (and a library is below its baseline:
+first the newest release whose baseline every library meets, a required stop, D1): download to `app\updates\`, verify,
 unpack, build the environment if the lock is new, run the new version's `--check`; then wait until idle (no Suggest, no
 index, no bulk write, no migration: the drain's own rule, `Lifecycle`), write `current.txt`, drain, and exit with the
 host's "start the new version" code. The state (`app\updates\state.json`, written by the job alone: last check, what it
@@ -284,7 +306,7 @@ copies, which are renamed away).
 
 **Later, its own plan: the card.** Whatever Q4 decides beyond "a card in the server" or "CPU only".
 
-Order: the prep (P1-P8, below: S0, U1, U2, U3, U5, U4 on the desktop staging home), then U6 on the server, U7 on
+Order: the prep (P1-P9, below: S0, D1, U1, U2, U3, U5, U4 on the desktop staging home), then U6 on the server, U7 on
 the owner's evening, U8 the week after.
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
@@ -299,6 +321,7 @@ the owner's evening, U8 the week after.
 | Start, watch, roll back under the service | `tagpup/deploy/host.py` | Integration | new |
 | Check for, stage and switch to an update | `tagpup/deploy/updater.py`, run as recurring job `updates` | Integration | new |
 | A library backed up before a migration; newer refused | `tagpup/store/schema.py` | Data | existing |
+| The oldest code that may open a library; the baseline's window | `tagpup/store/schema.py` (D1) | Data | new |
 | Where each root is on this machine | `machine_roots.json`, `tagpup/config.py` | Data | existing |
 | This machine's deployment values | `machine.json` in the home, read by the host into the environment | Integration | new |
 | The desktop routes on a machine with no desktop | `tagpup/web/desktop.py` | Integration | existing: changed |
@@ -319,7 +342,9 @@ One-offs: U7's copy script (calls `db.copy_database`), deleted when its dry run 
 | Two updates at once | one runs | one job; the install lock; the hand-over lock |
 | A new version will not start | the previous version back within minutes; Admin says why | the host's rollback (no library migrated) |
 | A migration fails | that library refused with its sentence; the others served | each migration backs up first and runs in its transaction |
-| A migrated version is bad | Admin says "rolled back code cannot open the migrated library: restore or fix forward" | never an automatic restore; a fix pushed is the usual way |
+| A version that only added to the schema is bad | the previous version back, as for any bad version | the previous code still opens the library (D1) |
+| A version with a destructive migration is bad | Admin says "rolled back code cannot open the migrated library: restore or fix forward" | never an automatic restore; a fix pushed is the usual way |
+| An install far behind | it steps through a required-stop release, then the newest | each release names its baseline (D1) |
 | The owner is mid-edit | the update waits until idle; then a page banner, a reload | the drain rule the launcher already uses |
 | GitHub or the network is down | nothing | the running version keeps running |
 | A tampered or hand-uploaded zip | refused, said on Admin | hash and attestation checked before unpacking |
@@ -358,6 +383,19 @@ Design only: nothing is built until the owner says the move starts (2026-12-26: 
   (`build().run("stdio")`); on a port it is the same program with MCP's HTTP transport, whereas inside the app it would
   join Flask (WSGI) to the MCP library's Starlette (ASGI) in the app's process. Its queries on `faces` stay out of the
   pages' process, and it answers while the app hangs.
+
+- **Q11, Q12: libraries and code may drift apart** (the owner, 2026-12-26: "the schema diffs before were made to just
+  keep diffs for one version at a time, we may need to adjust ... to let users drift between multiple versions"; agreed
+  to both recommendations). What copes today (read 2026-12-26): a library at any schema from the baseline (32) runs
+  every step to `LATEST` in one go (`schema.MIGRATIONS`, 33 to 41), so skipping releases forward works; an undo made at
+  an older schema is allowed unless a migration between touched a table the journal keys (`journal.schema_gap_blocker`).
+  What does not: older code opens no newer library (`schema.newer_problem`), even after a migration that only added a
+  column (8 of 33 to 41 only added; 33 alone destroyed), so the host's rollback stops after every migration; and the
+  baseline rose as the owner's oldest snapshot aged out (DECISIONS 2026-10-15), so an install further behind is refused
+  (`TooOld`) with no way forward.
+  - **Q11: (yes)** each library carries a second number, the oldest code that may open it (unit D1).
+  - **Q12: (a support window)** a step is folded into the baseline only when it is more than 6 months old, and the
+    updater goes through a required-stop release for a library below a release's baseline (D1, U5).
 
 **Q9. The MCP server on a port of the server's, instead of SSH?** (a) as above: stdio through SSH; (b) an MCP program of
 its own on a port of the server's (the doors' next), MCP's Streamable HTTP, still reading each library file itself, so it
@@ -404,6 +442,8 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P6 = U3, an install from a release with its own environment; the staging home is its first install.
 - P7 = U5, the update check, on the staging home's prerelease channel.
 - P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.
+- P9 = D1, libraries and code drift apart: first of the code units, since U4's rollback and U5's required stops
+  read it; its instance is the staging home rolled back across an additive migration.
 
 **Server only, when the move starts:** U6 run on the server, the MCP on its port with its token (Q9, Q10), the desktop routes on a headless
 machine (Q7: no instance until a headless server exists), U7 the cut-over, U8.
