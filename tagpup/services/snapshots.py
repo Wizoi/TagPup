@@ -58,12 +58,12 @@ def before_a_long_write(library, now=None):
 
 def _described(library, snapshot):
     """A snapshot as `listing` shows it. `too_old`: its schema is below the baseline, so a restore of it is refused
-    (schema.BASELINE; owner, 2026-10-15)."""
-    made_at = schema.version_of(snapshot.path)
+    (schema.opens; owner, 2026-10-15)."""
+    verdict, made_at = schema.judged(snapshot.path)
     return {"name": snapshot.name, "kind": snapshot.kind,
             "taken": dates.recorded(snapshot.taken),
             "bytes": snapshot.size, "changes_since": len(snapshots.changes_since(library.path, snapshot.path)),
-            "schema": made_at, "too_old": made_at < schema.BASELINE}
+            "schema": made_at, "too_old": verdict == schema.TOO_OLD}
 
 
 def listing(library):
