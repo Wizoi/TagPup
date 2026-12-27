@@ -1,6 +1,6 @@
 # Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
 
-Status: design only, nothing built; Q1-Q6 answered 2026-12-26, Q7-Q9 open; prep split out (below). No unit is
+Status: design only, nothing built; Q1-Q9 answered 2026-12-26, Q10 (the MCP token's expiry) open; prep split out (below). No unit is
 built until the owner says the move starts.
 
 The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
@@ -352,7 +352,13 @@ Design only: nothing is built until the owner says the move starts (2026-12-26: 
 - **Q5:** keep the public name (the Funnel node moves under it); the private-door passkeys are made again on the
   cut-over evening.
 - **Q6: (a)** the backups stay on the desktop as an archive.
-- **Q7, Q8:** open, behind Q9 (the owner asked instead: "can the MCP use the machine specific port?").
+- **Q7, Q8:** accepted (2026-12-26): the desktop routes hidden on a server with no desktop; two DECISIONS rows when
+  built (a service with a small host; the MCP as below).
+- **Q9: (b)** (2026-12-26: "q9 can keep it as its own process"). The owner asked whether a separate process is needed when
+  the app always runs: not for uptime, but it is the cheaper build. `tagpup/mcp/server.py` is already its own program
+  (`build().run("stdio")`); on a port it is the same program with MCP's HTTP transport, whereas inside the app it would
+  join Flask (WSGI) to the MCP library's Starlette (ASGI) in the app's process. Its queries on `faces` stay out of the
+  pages' process, and it answers while the app hangs.
 
 **Q9. The MCP server on a port of the server's, instead of SSH?** (a) as above: stdio through SSH; (b) an MCP program of
 its own on a port of the server's (the doors' next), MCP's Streamable HTTP, still reading each library file itself, so it
@@ -362,6 +368,24 @@ inside the app at a door (it would stop with the app: refused by DECISIONS 2026-
 Recommended: (b). DECISIONS 2026-12-21 named this as the fact that reopens it ("a client off this PC"); (b) keeps the
 reasons that decision gave (it reads the files, answers when the app does not); the server then needs no SSH server for
 the MCP (the CLI is run over Remote Desktop). It adds a port and a token: the security reviewer reads it.
+
+**The MCP's token (proposed):**
+- **Kept** in the accounts file, owned by `tagpup.services.accounts`, as one more kind of credential beside sessions and
+  invites: only its SHA-256 is stored (as `_token_hash` stores a session's), with the admin who made it, a name ("desktop
+  Claude") and when it was made. No second credential mechanism, no token file.
+- **Made** on Admin, at the private door only, by an admin signed in with a passkey: "MCP access, New token", shown once
+  to copy. The server's CLI makes one too, for the first time and for a lost one (over Remote Desktop).
+- **Held** on the desktop in a Windows user environment variable, and Claude's user-scope MCP setting names it:
+  `claude mcp add --transport http --scope user tagpup https://<private door's name>/mcp --header "Authorization: Bearer
+  ${TAGPUP_MCP_TOKEN}"`. Never in a repository, public or private.
+- **Checked** by the MCP program before any tool runs: the header's hash looked up read-only in the accounts file at each
+  request, so a token revoked on Admin, or its admin disabled, stops at the next call with no restart. The MCP writes
+  nothing (DECISIONS 2026-10-28), so no "last used" is kept.
+- **Reached** only on the tailnet: the MCP listens on loopback; `tailscale serve` maps `/mcp` on the private door's name
+  to it over HTTPS (Tailscale's certificate); never Funnel. The token travels only inside TLS.
+- **Q10. Does the token expire?** (a) never, revoked on Admin; (b) after a year, Admin warning a month before.
+  Recommended: (a): the tailnet already limits who can reach it, and an expiry would stop Claude's MCP without warning in
+  a session. The security reviewer reads the whole of this.
 
 ## Prep: what can be done before the move
 
@@ -382,7 +406,7 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P7 = U5, the update check, on the staging home's prerelease channel.
 - P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.
 
-**Server only, when the move starts:** U6 run on the server, the MCP on its port (Q9), the desktop routes on a headless
+**Server only, when the move starts:** U6 run on the server, the MCP on its port with its token (Q9, Q10), the desktop routes on a headless
 machine (Q7: no instance until a headless server exists), U7 the cut-over, U8.
 
 ## Owner's questions
