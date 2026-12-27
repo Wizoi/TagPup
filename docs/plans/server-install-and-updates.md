@@ -1,6 +1,7 @@
 # Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
 
-Status: design, nothing built, the owner's questions open (2026-12-26). No unit has an owner's decision yet.
+Status: design only, nothing built; Q1-Q6 answered 2026-12-26, Q7-Q9 open; prep split out (below). No unit is
+built until the owner says the move starts.
 
 The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
 the desktop; "an installer run once on the server", no repository on the server; the owner pushes from the desktop and
@@ -284,8 +285,8 @@ copies, which are renamed away).
 
 **Later, its own plan: the card.** Whatever Q4 decides beyond "a card in the server" or "CPU only".
 
-Order: S0, then U1 and U2 (they touch only CI and the package list), U3, U4, U5, U6 (each installable on the desktop in a
-sandbox home first, as a dress rehearsal of the server), U7 on the owner's evening, U8 the week after.
+Order: the prep (P1-P8, below: S0, U1, U2, U3, U5, U4 on the desktop staging home), then U6 on the server, U7 on
+the owner's evening, U8 the week after.
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
 |---|---|---|---|
@@ -330,6 +331,59 @@ off", "the machine restarts at each step of an update" (the updater stopped afte
 "a release that does not start is rolled back", "a release that migrates", "a release with a wrong hash", "two checks at
 once". The service itself (WinSW) is checked by hand in S0 and the U6 dress rehearsal on the desktop; a test does not
 install a Windows service.
+
+## The owner's answers (2026-12-26)
+
+Design only: nothing is built until the owner says the move starts (2026-12-26: "we should not start this yet").
+
+- **Q1: (c)** the server takes only a release the owner promotes (GitHub's "latest"); every passing push is a
+  prerelease. Admin may say that a newer prerelease waits.
+- **Q2: (b)** a staging install on the desktop: it takes every prerelease, through the same installer and update check
+  as the server, in a sandbox home (`scripts/sandbox.py`'s kind: library copies, roots at empty folders, never the live
+  share); the owner tries it there, then promotes. It is the first user of a release, so U2, U3 and U5 have a real
+  instance before the server exists.
+- **Q3: (a)** a release that migrates is applied when idle, each library backed up first.
+- **Q4: (c) for now**, a card perhaps later, "it should invisibly pick up the card if it appears and then use it". The
+  models already choose the card when torch sees one (`tagpup/ml/clip.py` and `tagpup/ml/scrfd_adaface.py`:
+  `"cuda" if torch.cuda.is_available() else "cpu"`), and `clip_convert.gpu_encodes` looks for NVENC once a process. So
+  the server installs the CUDA build of torch (the `cu121` lock) even with no card (follow-up answer: "Always CUDA
+  build"): it runs on the processor today and on a card after its driver and a restart, with no second code path. CI
+  keeps the `cpu` lock. Left for the day a card arrives: S0's session-0 check, and memory.
+- **Q5:** keep the public name (the Funnel node moves under it); the private-door passkeys are made again on the
+  cut-over evening.
+- **Q6: (a)** the backups stay on the desktop as an archive.
+- **Q7, Q8:** open, behind Q9 (the owner asked instead: "can the MCP use the machine specific port?").
+
+**Q9. The MCP server on a port of the server's, instead of SSH?** (a) as above: stdio through SSH; (b) an MCP program of
+its own on a port of the server's (the doors' next), MCP's Streamable HTTP, still reading each library file itself, so it
+answers while the app is down or mid-update; started and watched by the host beside the server; reached only on the
+tailnet through `tailscale serve`, never Funnel; a token in Claude's MCP setting; read-only, as now; (c) an endpoint
+inside the app at a door (it would stop with the app: refused by DECISIONS 2026-12-21).
+Recommended: (b). DECISIONS 2026-12-21 named this as the fact that reopens it ("a client off this PC"); (b) keeps the
+reasons that decision gave (it reads the files, answers when the app does not); the server then needs no SSH server for
+the MCP (the CLI is run over Remote Desktop). It adds a port and a token: the security reviewer reads it.
+
+## Prep: what can be done before the move
+
+Split by whether it needs the server. None of it starts until the owner says so.
+
+**The owner, no code, any time:**
+- P1. S0's checklist on the server: Windows version, memory, disk free, CPU, Tailscale, ffmpeg; and, in a sandbox home
+  with the CPU build, an index of 50 sample photos timed, with its memory at the peak (it decides whether 8 GB is enough).
+- P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on.
+- P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
+  channel: `prerelease` for staging, `latest` for the server).
+
+**Code, proven on the desktop staging home first** (each a unit as above; the staging home is each one's instance):
+- P4 = U1, the runtime list and its locks. It also ends today's fragility: the installed copy runs the checkout's
+  `.venv`, so a package change reaches a running version by hand (`install_app.default_python`).
+- P5 = U2, the release workflow: prereleases on each passing push, promotion by the owner.
+- P6 = U3, an install from a release with its own environment; the staging home is its first install.
+- P7 = U5, the update check, on the staging home's prerelease channel.
+- P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.
+
+**Server only, when the move starts:** U6 run on the server, the MCP on its port (Q9), the desktop routes on a headless
+machine (Q7: no instance until a headless server exists), U7 the cut-over, U8.
 
 ## Owner's questions
 
