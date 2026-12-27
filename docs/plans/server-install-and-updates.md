@@ -286,9 +286,8 @@ as an install does now); missing ffmpeg (said, as `ffmpeg_problem` says it today
 3. Write the server's `machine_roots.json`: each root to its folder under `D:\ServerFolders\Pictures`. Check with the
    CLI's `roots` and `tools/doctor.py` on the server that each library's files are found (no row changes).
 4. Start the service; check each door answers; Tailscale on the server in unattended mode, `tailscale serve` to the
-   doors, the Funnel node moved (Q5).
-5. Sign in again: passkeys at the private door (its host name changed, Q5), each connected account (DPAPI), the Google
-   client's redirect address if its host changed.
+   doors, both alias nodes moved, the public one with Funnel (Q5).
+5. Sign in again: each connected account (DPAPI). Passkeys are not made again: both doors keep their names (Q5).
 6. Put the desktop's copy out of reach: rename the checkout's `data/` (for example `data.on-server-2027-01-xx`), so a run
    from the checkout, the desktop's installed copy and the desktop's MCP find no library (`launcher.has_libraries`), and
    remove the desktop's launchers and Startup entry.
@@ -307,7 +306,7 @@ copies, which are renamed away).
 
 **Later, its own plan: the card.** Whatever Q4 decides beyond "a card in the server" or "CPU only".
 
-Order: the prep (P1-P9, below: S0, D1, U1, U2, U3, U5, U4 on the desktop staging home), then U6 on the server, U7 on
+Order: the prep (P1-P10, below: S0, D1, U1, U2, U3, U5, U4 on the desktop staging home), then U6 on the server, U7 on
 the owner's evening, U8 the week after.
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
@@ -374,8 +373,24 @@ Design only: nothing is built until the owner says the move starts (2026-12-26: 
   the server installs the CUDA build of torch (the `cu121` lock) even with no card (follow-up answer: "Always CUDA
   build"): it runs on the processor today and on a card after its driver and a restart, with no second code path. CI
   keeps the `cpu` lock. Left for the day a card arrives: S0's session-0 check.
-- **Q5:** keep the public name (the Funnel node moves under it); the private-door passkeys are made again on the
-  cut-over evening.
+- **Q5:** keep the public name (the Funnel node moves under it). **Revised 2026-12-26** (the owner: "change tagpup funnel
+  to make a private alias too, like the tagpup alias"): the private door gets a name of its own too, a third node beside
+  the public one, so it no longer carries the machine's name and moves to the server unchanged:
+  - a userspace `tailscaled` node as the public one is (its own state folder and pipe, started at logon on the desktop,
+    unattended on the server), named for TagPup, not the machine; tailnet only: `tailscale serve` 443 to the remote
+    door (8091), never Funnel. The private address loses its `:8443`.
+  - No code: the private names are `TAGPUP_REMOTE_HOSTS` less `TAGPUP_PUBLIC_HOST` (`security.private_hosts`), and a
+    passkey's site is the name without its port (`auth.relying_party`). The alias goes first among the private names,
+    so an admin's invite link uses it; the machine's name stays beside it until the passkeys made there are made again,
+    then leaves the list.
+  - Passkeys, counted 2026-12-26 (read-only, the desktop's accounts file): 3. The admin's with no door recorded (the
+    private address's) is made again once, at the alias. The admin's phone one (`public`) is untouched. A family
+    member's with no door recorded was most likely made by an invite at the public name (an invite's host is the
+    first of `TAGPUP_REMOTE_HOSTS`, the public one), so untouched too; the row does not record its site, so the first
+    sign-in after the change tells. After that each moves with its alias, and the cut-over makes none again.
+  - The MCP's address (Q9) is `/mcp` on the alias, so Claude's setting does not change at the cut-over either.
+  - At the cut-over each alias moves: the desktop's node removed from the tailnet first, so the server's node takes the
+    same name (Tailscale gives a taken name a suffix).
 - **Q6: (a)** the backups stay on the desktop as an archive.
 - **Q7, Q8:** accepted (2026-12-26): the desktop routes hidden on a server with no desktop; two DECISIONS rows when
   built (a service with a small host; the MCP as below).
@@ -435,6 +450,9 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on.
 - P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
   channel: `prerelease` for staging, `latest` for the server).
+- P10. The private door's alias (Q5), on the desktop: the node made and started at logon, the alias added first to
+  `TAGPUP_REMOTE_HOSTS`, the admin's private-door passkey made again at it, then the machine's name taken out. No code;
+  the private repo's runbook (family-deploy) records it.
 
 **Code, proven on the desktop staging home first** (each a unit as above; the staging home is each one's instance):
 - P4 = U1, the runtime list and its locks. It also ends today's fragility: the installed copy runs the checkout's
