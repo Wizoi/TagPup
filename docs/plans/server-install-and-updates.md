@@ -210,8 +210,9 @@ per photo for an index of 50 sample photos. The answers to Q1-Q8.
   release later, one that contracts (drops what no code since reads).
 - The baseline rises on the support window (Q12): a step is folded in only when the release that brought it is more
   than 6 months old. A release's manifest (`release.json`, U2) names its baseline and its `LATEST`.
-- The rule "one migration in flight" (CLAUDE.md) is reworded when this is built; proposed, the owner's to confirm then:
-  one destructive (contract) migration in flight; additive ones ride in any release.
+- The rule "one migration in flight" (CLAUDE.md) is reworded when this is built, as the owner agreed (2026-12-26):
+  one destructive (contract) migration in flight; additive ones ride in any release. CLAUDE.md is not changed
+  before D1 merges.
 Fails how: older code writing a row of a library a newer code migrated (the new column NULL, filled by its writer when
 the newer code is back: a scenario test runs old code, new code, old code, new code on one library); a migration marked
 additive that is not (the check refuses it at build time); an undo across an expand and its contract (`schema_gap_blocker`,
