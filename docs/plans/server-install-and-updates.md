@@ -1,6 +1,6 @@
 # Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
 
-Status: design only, nothing built; Q1-Q9 answered 2026-12-26, Q10 (the MCP token's expiry) open; prep split out (below). No unit is
+Status: design only, nothing built; Q1-Q10 answered 2026-12-26; prep split out (below). No unit is
 built until the owner says the move starts.
 
 The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
@@ -369,7 +369,7 @@ Recommended: (b). DECISIONS 2026-12-21 named this as the fact that reopens it ("
 reasons that decision gave (it reads the files, answers when the app does not); the server then needs no SSH server for
 the MCP (the CLI is run over Remote Desktop). It adds a port and a token: the security reviewer reads it.
 
-**The MCP's token (proposed):**
+**The MCP's token** (the owner agreed, 2026-12-26):
 - **Kept** in the accounts file, owned by `tagpup.services.accounts`, as one more kind of credential beside sessions and
   invites: only its SHA-256 is stored (as `_token_hash` stores a session's), with the admin who made it, a name ("desktop
   Claude") and when it was made. No second credential mechanism, no token file.
@@ -384,7 +384,7 @@ the MCP (the CLI is run over Remote Desktop). It adds a port and a token: the se
 - **Reached** only on the tailnet: the MCP listens on loopback; `tailscale serve` maps `/mcp` on the private door's name
   to it over HTTPS (Tailscale's certificate); never Funnel. The token travels only inside TLS.
 - **Q10. Does the token expire?** (a) never, revoked on Admin; (b) after a year, Admin warning a month before.
-  Recommended: (a): the tailnet already limits who can reach it, and an expiry would stop Claude's MCP without warning in
+  **Answered (a)** (2026-12-26): the tailnet already limits who can reach it, and an expiry would stop Claude's MCP without warning in
   a session. The security reviewer reads the whole of this.
 
 ## Prep: what can be done before the move
