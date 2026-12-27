@@ -20,6 +20,14 @@ interpreter by path:
 .venv/Scripts/python.exe -u tagpup_cli.py --db ridge-track.db index "D:\path\to\folder"
 ```
 
+**The packages are two lists and three locks.** `requirements.txt` is the runtime list (what `tagpup/` imports),
+`requirements-test.txt` the test list over it (what only `tests/`, `tools/` and `scripts/` import). A name added to
+either is locked before it is used: `.venv/Scripts/python.exe tools/lock_packages.py` (uv on PATH, or named by `UV`)
+writes `locks/cpu.txt` (GitHub's runs), `locks/cu121.txt` (a server's) and `locks/test.txt`, with hashes, for Windows
+and Python 3.11.9, keeping every version they already pin; `--upgrade-package NAME` takes a newer one.
+`tests/test_github_tests_what_a_server_installs.py` fails a list and a lock that disagree. GitHub installs the locks
+with uv (`tests.yml`); this PC's `.venv` is installed by hand as before, and nothing syncs it.
+
 The suite is `unittest`; **pytest is not installed**. A plain `-m unittest tests.<file>`, or the discover above, runs in
 a temporary home of its own whatever `TAGPUP_HOME` says (`tests/__init__.py`); a test file run directly, or a discover
 without `-t .`, is refused by `tagpup.config.home()` unless the test makes its own home (#5842).
@@ -87,7 +95,7 @@ paste). `--owner X --size sqlite` took 1 to 47 s an owner (2026-11-24, 8 process
 `test_roots_at_scale`, and 15 s with `--fast`. A Flask app counts as subprocess. A file that fails is run once more alone: if it passes, the report says "flaky: passed alone" and keeps the first
 output; if it fails twice it fails.
 
-**The suite also runs on GitHub** (`.github/workflows/tests.yml`, owner 2026-12-11): `--fast` on every push to any branch, every tier each night on the trunk (10:00 UTC; a schedule runs from main's copy of the file, so it starts once main holds it), and by hand from the Actions tab (Run workflow). A Windows machine, Python 3.11 in `.venv`, the versions in `.github/ci-constraints.txt` (CPU torch), ExifTool 13.69 (13.59 left SourceForge, 2026-12-15: a pinned version 404s once the next is out, so the pin is moved, not mirrored) and ffmpeg. The checkout has no `data/`, so a test that reached a real library would fail there. ExifTool's kept answers and the corpus are saved by the nightly run and read by every run after it. A failed run's `data/logs/run_tests-*.log` is kept as the run's artifact.
+**The suite also runs on GitHub** (`.github/workflows/tests.yml`, owner 2026-12-11): `--fast` on every push to any branch, every tier each night on the trunk (10:00 UTC; a schedule runs from main's copy of the file, so it starts once main holds it), and by hand from the Actions tab (Run workflow). A Windows machine, Python 3.11 in `.venv`, the versions in `locks/cpu.txt` and `locks/test.txt` (CPU torch), ExifTool 13.69 (13.59 left SourceForge, 2026-12-15: a pinned version 404s once the next is out, so the pin is moved, not mirrored) and ffmpeg. The checkout has no `data/`, so a test that reached a real library would fail there. ExifTool's kept answers and the corpus are saved by the nightly run and read by every run after it. A failed run's `data/logs/run_tests-*.log` is kept as the run's artifact.
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the

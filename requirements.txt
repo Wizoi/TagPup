@@ -1,5 +1,9 @@
-torch --index-url https://download.pytorch.org/whl/cu121
-torchvision --index-url https://download.pytorch.org/whl/cu121
+# The runtime list: what tagpup/ imports, and nothing only the tests or tools use (requirements-test.txt).
+# Locked by tools/lock_packages.py into locks/ (cpu.txt for GitHub's runs, cu121.txt for a server), with hashes;
+# a name added here is locked before it is used (tests/test_github_tests_what_a_server_installs.py).
+# torch and torchvision come from PyTorch's own index, named by the lock (CPU or CUDA 12.1).
+torch
+torchvision
 open-clip-torch
 # SigLIP 2's tokenizer, read from the model's tokenizer.json (tagpup.ml.clip): the same token ids as open_clip's
 # transformers.AutoTokenizer for every tag prompt of the three libraries (5,086 compared, 2026-10-24), without
@@ -9,8 +13,9 @@ tokenizers==0.22.1
 # requirement, named here because TagPup imports it.
 huggingface_hub
 faiss-cpu
-# the tests' oracle only (tests/oracle.py, tools/metadata_check.py); nothing in tagpup/ imports it
-pyexiftool
+# The arrays and the clustering under tagpup.ml and tagpup.core (also brought by torch and scikit-learn).
+numpy
+scipy
 rich
 click
 tqdm
@@ -21,6 +26,9 @@ safetensors
 scikit-learn
 # The web layer (tagpup.web): the apps' routes, and the server that runs both.
 flask
+# Flask's own, imported by name (tagpup.web: the request's errors, a page's escaping).
+werkzeug
+markupsafe
 waitress
 # A gathering's time zone (tagpup.services.gather_clusters, zoneinfo): Windows has no IANA zone files of its own.
 tzdata
@@ -38,9 +46,3 @@ mcp
 # emitter is extended there to be told of an overflow, from watchdog's own functions: a
 # major version is checked before it is taken.
 watchdog>=6,<7
-# Drives the real app in a real browser: screenshots, and the end-to-end
-# click-latency measurements in scripts/measure_identify_faces.py.
-playwright
-# Samples a running server's threads without restarting it (`py-spy dump --pid N`):
-# the reloader makes attaching the only way to look inside one that is misbehaving.
-py-spy
