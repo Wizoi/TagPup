@@ -1,7 +1,7 @@
 # Server install and updates: TagPup runs on the home server, installed once, and updates itself from each release
 
-Status: design only, nothing built; Q1-Q12 answered 2026-12-26; prep split out (below). No unit is
-built until the owner says the move starts.
+Status: the prep is building (owner, 2026-12-27), on the desktop only; nothing moves. Q1-Q12 answered 2026-12-26.
+U7 (the cut-over), U8, the MCP on its port and the headless desktop routes wait for the owner to say the move starts.
 
 The owner (2026-12-26): move TagPup and the sites it serves from the desktop to the home server; development stays on
 the desktop; "an installer run once on the server", no repository on the server; the owner pushes from the desktop and
@@ -326,7 +326,9 @@ the owner's evening, U8 the week after.
 | This machine's deployment values | `machine.json` in the home, read by the host into the environment | Integration | new |
 | The desktop routes on a machine with no desktop | `tagpup/web/desktop.py` | Integration | existing: changed |
 
-Decision for: none yet. Each unit waits on the owner's answers below; a unit is built only on a dated decision naming it.
+Decision for D1, U1, U2, U3, U4, U5, U6: owner, 2026-12-27: "lets start all prework (with everything still on desktop) .
+Nothing is moving yet, but lets update all of the other things to make it easier when ready". U6 is built and
+rehearsed on the desktop in a sandbox home; it is run on the server only at the move.
 
 Steady-state writer: after the cut-over, a release published is taken by the server's `updates` job with no command
 run; a photo added on the server is the watcher's and the indexer's as now (on a local disk, so the watcher sees it at
@@ -445,8 +447,8 @@ the MCP (the CLI is run over Remote Desktop). It adds a port and a token: the se
 Split by whether it needs the server. None of it starts until the owner says so.
 
 **The owner, no code, any time:**
-- P1. S0's checklist on the server: Windows version, memory, disk free, CPU, Tailscale, ffmpeg; and, in a sandbox home
-  with the CPU build, an index of 50 sample photos timed (memory is not in question: 32 GB, the owner 2026-12-26).
+- P1. S0's checklist on the server: Windows version, memory, disk free, CPU, Tailscale, ffmpeg; and, once U6 can
+  install a release into a sandbox home there, an index of 50 sample photos timed (memory is not in question: 32 GB, the owner 2026-12-26).
 - P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on.
 - P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
   channel: `prerelease` for staging, `latest` for the server).
@@ -461,10 +463,11 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P6 = U3, an install from a release with its own environment; the staging home is its first install.
 - P7 = U5, the update check, on the staging home's prerelease channel.
 - P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.
+- P11 = U6, the one-time installer and its repair mode, rehearsed on the desktop into a sandbox home.
 - P9 = D1, libraries and code drift apart: first of the code units, since U4's rollback and U5's required stops
   read it; its instance is the staging home rolled back across an additive migration.
 
-**Server only, when the move starts:** U6 run on the server, the MCP on its port with its token (Q9, Q10), the desktop routes on a headless
+**Server only, when the move starts:** U6 run on the server (built in the prep), the MCP on its port with its token (Q9, Q10), the desktop routes on a headless
 machine (Q7: no instance until a headless server exists), U7 the cut-over, U8.
 
 ## Owner's questions
