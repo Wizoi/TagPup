@@ -84,6 +84,12 @@ SCENARIOS = {
     "D21": ("data", "The admin finds a setting by a word, whichever of Settings' tabs holds it, what is not saved kept: a "
             "value fixed on this PC says where it is set; recording goes off and what was recorded is cleared, asked "
             "first; the look changes; on a phone too."),
+    "D22": ("data", "An update while working, then a rollback with the library open, and the update again: the older "
+            "version opens a library the newer one only added to and writes it, what was added NULL in its rows and "
+            "filled by the named writer once the newer is back, nothing lost; a step that destroys refuses the older "
+            "version in its sentence; an undo across a step it does not know is refused."),
+    "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
+            "library current, is not refused by its recheck, and both write without losing a row."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -857,6 +863,8 @@ _SCENARIO_FILES = {
     "D19": "test_the_admin_sees_who_shares_what_in_a_browser",
     "D20": "test_changing_a_librarys_settings_in_a_browser scenario-changing-a-librarys-settings",
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
+    "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1304,6 +1312,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to "
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
         "test_a_clip_is_matched_on_its_best_frame "

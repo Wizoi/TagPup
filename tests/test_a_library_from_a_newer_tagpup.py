@@ -48,11 +48,12 @@ def fingerprint(path):
 
 
 def make_newer(path, by=1):
-    """The library at `path` as a newer TagPup left it: one migration more than this version knows."""
+    """The library at `path` as a newer TagPup left it: one migration more than this version knows, which this version
+    cannot read (its oldest reader is itself)."""
     conn = db.connect(path)
     try:
-        conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'a later step', '2026-10-09')",
-                     (schema.LATEST + by,))
+        conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, 'a later step', "
+                     "'2026-10-09', ?)", (schema.LATEST + by, schema.LATEST + by))
         conn.commit()
     finally:
         conn.close()
@@ -275,8 +276,8 @@ class ASnapshotFromANewerVersion(unittest.TestCase):
         daily = snapshots.listed(library.path, "daily")[0]
         conn = db.connect(daily.path)
         try:
-            conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'later', '2026-10-09')",
-                         (schema.LATEST + 1,))
+            conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, 'later', "
+                         "'2026-10-09', ?)", (schema.LATEST + 1, schema.LATEST + 1))
             conn.commit()
             conn.execute("PRAGMA journal_mode=DELETE")
         finally:

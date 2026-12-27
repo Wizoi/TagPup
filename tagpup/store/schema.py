@@ -21,6 +21,12 @@ phase 7.5), and is not undone: a schema is not.
 
 `ensure` is called wherever a library is opened, including each request that names
 one. After the first time in a process it costs a stat.
+
+A library and the code may drift apart (docs/plans/server-install-and-updates.md, D1): each library carries the oldest code
+(by its LATEST) that may open it, `schema_version.oldest_reader`, from migration 42 on. A step that only adds, and names the
+writer that fills what it adds when older code wrote the row (`Migration.older_writes`), leaves the number where it was, so
+the code before it still opens the library (an update rolled back, an old server still draining during a hand-over); any
+other step raises it to itself. `opens` is the one judge of whether a version of the code opens a library.
 """
 import collections
 import contextlib
@@ -60,7 +66,21 @@ KINDS = (ADDITIVE, DESTRUCTIVE)
 #: whose default is, in every row there was, what that row means (an undo putting one back
 #: gets the default), or a table that is new and empty, has no row moved: it is not named,
 #: and a RowsKept check counts it by name.
-Migration = collections.namedtuple("Migration", "version name apply kind why touches checks")
+#:
+#: `older_writes` says whether the code before the step may go on opening a library the step brought forward (D1): a
+#: sentence naming the writer that fills what the step adds when older code wrote the row (the indexer, a sync, a derived
+#: refill), or None (the default): the step raises the library's oldest reader to itself, and the code before it refuses
+#: the library. A sentence is only for what older code's writes leave NULL, meaning "not filled": a nullable column, a new
+#: table nothing older keys, an index. It does not qualify (tests/test_migrations.py refuses the first five for a step
+#: declared with one; review asks the rest): a trigger; a NOT NULL column on a table that was there; a new table the journal
+#: keys or cascades to (journal.KEYS, CASCADES); a new table with a foreign key to one that was there (38's shape: older
+#: code deletes a photo and its clip's frames stay); a UNIQUE index on a table that was there; a new meaning in a table that
+#: was there (37's shape: older code reads a `kind = 'video'` row as a photo); a derived value an older write leaves stale
+#: rather than NULL (40's shape: older code writes a photo's metadata and leaves the camera it had). A DESTRUCTIVE step is
+#: always None.
+#: `shipped` is the date the step was released (YYYY-MM-DD): what the baseline's window counts from (SUPPORT_DAYS).
+Migration = collections.namedtuple("Migration", "version name apply kind why touches checks older_writes shipped",
+                                   defaults=(None, None))
 
 
 def table_columns(conn, table):
@@ -72,11 +92,19 @@ def table_columns(conn, table):
 #: refused (owner, 2026-10-15: no plan to bring up older versions; a snapshot or backup below it cannot be restored).
 BASELINE = 32
 
+#: The day BASELINE was last raised. A raise folds in only steps shipped at least SUPPORT_DAYS before it (owner, 2026-12-26,
+#: Q12: a release six months old still brings a library forward), so the baseline step's `shipped` is that of the newest step
+#: it folds in. 32, raised before the window existed, is its one dated exception (owner, 2026-12-27: "Record the exception";
+#: tests/test_migrations.py).
+BASELINE_RAISED = "2026-10-15"
+SUPPORT_DAYS = 183
+
 
 class NewerLibrary(Exception):
-    """A library whose schema is newer than this version of TagPup knows (`LATEST`): an older app
-    that opened it would misread what the newer one wrote and write it back wrong (identity stage 2:
-    names without ids, which the newer doctor then overwrites). Refused wherever a library is opened;
+    """A library a newer version of TagPup migrated with a step this one cannot read (`opens` says NEWER: its oldest
+    reader is above this version's `LATEST`): an older app that opened it would misread what the newer one wrote and write
+    it back wrong (identity stage 2: names without ids, which the newer doctor then overwrites). Refused wherever a library
+    is opened;
     `str(e)` is the sentence to show the owner, never a traceback. `found` is the library's version,
     `known` this app's."""
 
@@ -150,11 +178,11 @@ def reading_newer():
 def newer_note(db_path):
     """One line saying the library at `db_path` is newer (or older, below BASELINE) than this version opens and is being
     read as it is, or None."""
-    sentence = newer_problem(db_path)
-    if sentence is None:
+    refused = _refused_at(db_path)
+    if refused is None:
         return None
-    found = version_of(db_path)
-    if found < BASELINE:
+    verdict, found = refused
+    if verdict == TOO_OLD:
         return ("Note: %s is older than TagPup can bring forward (schema %d; the oldest this version opens is %d): it is only "
                 "read, nothing is written." % (os.path.basename(db_path), found, BASELINE))
     return ("Note: %s is from a newer TagPup (schema %d; this version knows %d): it is only read, nothing is written."
@@ -171,32 +199,47 @@ def version_of(db_path):
 
 
 def newer_problem(db_path):
-    """The sentence (NewerLibrary's) when the library at `db_path` is newer than this version knows, or older than
-    BASELINE (TooOld's), else None, also for a file that is not there or not a library yet. Reads only: for an entry point that
-    looks at a library without opening it through `ensure` (the MCP's tools, the CLI's group, the doctor).
+    """The sentence (NewerLibrary's) when the library at `db_path` is newer than this version opens (`opens`: NEWER), or
+    older than BASELINE (TooOld's), else None, also for a file that is not there or not a library yet. Reads only: for an
+    entry point that looks at a library without opening it through `ensure` (the MCP's tools, the CLI's group, the doctor).
     A file that cannot be read just now (locked, not a database) is not decided here: it says None, and the
     open that follows says why; `ensure` refuses a newer library whatever this answered."""
-    if not os.path.exists(db_path):
-        return None
-    try:
-        conn = db.connect(db.readonly_uri(db_path), uri=True)
-        try:
-            return problem_on(conn, os.path.basename(db_path))
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return None
+    refused = _refused_at(db_path)
+    return None if refused is None else _sentence(os.path.basename(db_path), *refused)
 
 
 def problem_on(conn, name):
     """newer_problem of the library on `conn`, whose file is `name`, for a caller already reading it. A read that fails
     raises."""
-    found = version(conn)
-    if found > LATEST:
-        return newer_sentence(name, found, LATEST)
-    if found < BASELINE and _has_tables(conn):
-        return too_old_sentence(name, found)
+    refused = _refused(conn)
+    return None if refused is None else _sentence(name, *refused)
+
+
+def _sentence(name, verdict, found):
+    return newer_sentence(name, found, LATEST) if verdict == NEWER else too_old_sentence(name, found)
+
+
+def _refused(conn):
+    """(verdict, found) when this version will not open the library on `conn`: NEWER, or TOO_OLD for one that is made (a
+    file with no table but the record of migrations is being made, not old); else None."""
+    verdict, found = _judged_on(conn)
+    if verdict == NEWER or (verdict == TOO_OLD and _has_tables(conn)):
+        return verdict, found
     return None
+
+
+def _refused_at(db_path):
+    """_refused of the library file at `db_path`, read only; None for a file that is not there or cannot be read just now."""
+    if not os.path.exists(db_path):
+        return None
+    try:
+        conn = db.connect(db.readonly_uri(db_path), uri=True)
+        try:
+            return _refused(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
 
 
 def row_key(key):
@@ -785,38 +828,46 @@ def _a_change_names_who_made_it(conn):
     conn.execute("ALTER TABLE job_runs ADD COLUMN actor TEXT")
 
 
+def _a_library_names_the_oldest_code_that_may_open_it(conn):
+    """Migration 42 (owner, 2026-12-27; docs/plans/server-install-and-updates.md, D1): `schema_version.oldest_reader`, the
+    oldest code (by its LATEST) that may open the library, which the runner writes in the record of each step that raises
+    it, from this one on (READER_SINCE). NULL in every row there was: no code before 42 reads the number. Additive: one
+    column on the runner's own table, which the journal does not key."""
+    conn.execute("ALTER TABLE schema_version ADD COLUMN oldest_reader INTEGER")
+
+
 MIGRATIONS = (
     Migration(BASELINE, "the baseline: a new library, as migration 32 left one", _baseline, ADDITIVE,
               "makes every table, index and trigger of a new library in one transaction; a library below it is refused, not "
               "converted (steps 1 to 32 were deleted on 2026-10-15)",
               (),
-              (RowsKept(),) + STANDARD),
+              (RowsKept(),) + STANDARD, shipped="2026-10-15"),
     # Among what it touches, `faces` (rewritten without its vectors) and `face_embeddings`: the foreign keys of each and of
     # every table naming them, and their integrity. Every table's rows are counted (RowsKept), and every vector (its own check).
     Migration(33, "face vectors in face_embeddings", _face_vectors_in_a_table_of_their_own, DESTRUCTIVE,
               "drops faces.embedding once each vector is copied under FaceNet's key, and drops faces_pending (empty in every "
               "live library) and a redundant index; one backup first, no undo",
               ("faces_pending", "faces", "face_embeddings"),
-              (RowsKept(but=("faces_pending",)), FaceVectorsCopied()) + STANDARD),
+              (RowsKept(but=("faces_pending",)), FaceVectorsCopied()) + STANDARD, shipped="2026-10-18"),
     Migration(34, "photo fingerprints", _photo_fingerprints, ADDITIVE,
               "adds the empty table photo_fingerprints, one row a photo, no foreign key; nothing that was there changes, so "
               "no backup",
               ("photo_fingerprints",),
-              (RowsKept(but=("photo_fingerprints",)),) + STANDARD),
+              (RowsKept(but=("photo_fingerprints",)),) + STANDARD, shipped="2026-10-24"),
     # It touches no table (Migration, `touches`): an index moves no row. The watch holds every row as it was, and
     # `embeddings` is counted by name.
     Migration(35, "the vector stamps in an index", _vector_stamps_covered, ADDITIVE,
               "adds idx_embeddings_stamp on embeddings (photo_id, model, mtime, size), so a sync reads no vector; nothing "
               "that was there changes, so no backup",
               (),
-              (RowsKept("embeddings"),) + STANDARD),
+              (RowsKept("embeddings"),) + STANDARD, shipped="2026-10-27"),
     # It names `job_runs`, which the journal does not key: a change made at 35 stays undoable. The watch holds every row as
     # it was (an added column is NULL in each, which the watch's triggers, made on the columns there were, do not see).
     Migration(36, "runs nest and say how far they got", _runs_nest_and_say_how_far, ADDITIVE,
               "adds job_runs.parent, heartbeat and progress (NULL in every row there was) and an index by parent; nothing "
               "that was there changes, so no backup",
               ("job_runs",),
-              (RowsKept(),) + STANDARD),
+              (RowsKept(),) + STANDARD, shipped="2026-10-28"),
     # It names `change_files`, which the journal does not key, and not `photos` (Migration, `touches`), whose rows it does
     # not move: every photo row there was is a photo (no path of the three libraries had a video's extension, counted
     # 2026-11-02), so a row an undo puts back without the column is one, as the default says. The watch holds every row as
@@ -826,7 +877,7 @@ MIGRATIONS = (
               "adds photos.kind ('photo' in every row there was) and change_files.patch and patch_before (NULL in every row "
               "there was); nothing that was there changes, so no backup",
               ("change_files",),
-              (RowsKept("photos", "change_files"),) + STANDARD),
+              (RowsKept("photos", "change_files"),) + STANDARD, shipped="2026-11-02"),
     # It touches no table (Migration, `touches`): `embedding_frames` is new and empty, and its triggers move no row; a
     # change made at 37 that put back a clip's vector puts it back with no frames, as it was. The watch holds every row as
     # it was, and `embeddings` is counted by name.
@@ -834,7 +885,7 @@ MIGRATIONS = (
               "adds the empty table embedding_frames, a clip's frames 1 to 4 beside its vector, and the triggers that take "
               "them with the photo or the vector; nothing that was there changes, so no backup",
               (),
-              (RowsKept("embeddings"),) + STANDARD),
+              (RowsKept("embeddings"),) + STANDARD, shipped="2026-11-06"),
     # It touches no table (Migration, `touches`): two columns NULL in every row there was, which is what a row put back by
     # the undo of a change made at 38 means (a size not read), and an index dropped and one made, which move no row. The
     # watch holds every row as it was; `photos` and `photo_people` are counted by name.
@@ -842,7 +893,7 @@ MIGRATIONS = (
               "adds photos.width and height (NULL in every row there was), drops idx_photo_people_name, which no "
               "statement needs, and makes idx_photos_clips, the clips' ids; nothing that was there changes, so no backup",
               (),
-              (RowsKept("photos", "photo_people"),) + STANDARD),
+              (RowsKept("photos", "photo_people"),) + STANDARD, shipped="2026-11-09"),
     # It touches no table (Migration, `touches`): the two columns it fills are derived, and a row put back by the undo of a
     # change made at 39 (without them) is filled again in that undo's transaction (journal._derive, store.photos.date_photos;
     # journal.DERIVED_COLUMNS), so a change made at 39 stays undoable. The watch holds every row as it was in the columns
@@ -851,7 +902,7 @@ MIGRATIONS = (
               "adds photos.camera and lens and idx_photos_camera, and fills the two from each row's stored metadata by "
               "today's photo_meta.gear (no file opened); nothing that was there changes, so no backup",
               (),
-              (RowsKept("photos"),) + STANDARD),
+              (RowsKept("photos"),) + STANDARD, shipped="2026-12-09"),
     # It touches no table (Migration, `touches`): a column NULL in every row there was, which is what the journal's own
     # record and a run's mean for this PC; neither `changes` nor `job_runs` is keyed by the journal. The watch holds every
     # row as it was; both are counted by name.
@@ -859,7 +910,16 @@ MIGRATIONS = (
               "adds changes.actor and job_runs.actor (NULL in every row there was: this PC, or before accounts); nothing "
               "that was there changes, so no backup",
               (),
-              (RowsKept("changes", "job_runs"),) + STANDARD),
+              (RowsKept("changes", "job_runs"),) + STANDARD, shipped="2026-12-11"),
+    # It touches no table (Migration, `touches`): a column on the runner's own table, NULL in every row there was. Its own
+    # record writes 42, so every library reads 42, and the code before it refuses a library at 42 by its version, as that
+    # code refuses any newer library (the one-way step; owner, 2026-12-27). `schema_version` is counted by name.
+    Migration(42, "a library names the oldest code that may open it", _a_library_names_the_oldest_code_that_may_open_it,
+              ADDITIVE,
+              "adds schema_version.oldest_reader (NULL in every row there was), which the runner writes for each step the "
+              "code before it cannot read; nothing that was there changes, so no backup",
+              (),
+              (RowsKept("schema_version"),) + STANDARD, shipped="2026-12-27"),
 )
 
 LATEST = MIGRATIONS[-1].version
@@ -877,6 +937,58 @@ def version(conn):
     except sqlite3.OperationalError:
         return 0
     return row[0] or 0
+
+
+#: The first step whose record may say the oldest code that may open the library (it adds `oldest_reader`): the runner
+#: writes the number from it on, in the transaction that records a step that raises it.
+READER_SINCE = 42
+
+
+def oldest_reader(conn):
+    """The oldest code (by its LATEST) that may open the library on `conn`: the largest number its steps recorded. Asked
+    only of a library above this version's LATEST (`_judged_on`), which went through READER_SINCE; a read that fails raises."""
+    return conn.execute("SELECT MAX(oldest_reader) FROM schema_version").fetchone()[0]
+
+
+#: What `opens` says of a library and a version of the code.
+OPENS, MIGRATES, NEWER, TOO_OLD = "opens", "migrates", "newer", "too old"
+
+
+def opens(found, reader, baseline, latest):
+    """The one judge of whether code whose schema runs from `baseline` to `latest` opens a library at schema `found` whose
+    oldest reader is `reader` (oldest_reader; asked only when `found` > `latest`, else None):
+
+    - OPENS: as it is, nothing migrated: at the code's version, or newer by steps that only added (Migration.older_writes),
+      which older code may read and write;
+    - MIGRATES: behind the code, which brings it forward (ensure);
+    - NEWER: a newer TagPup migrated it with a step this code cannot read;
+    - TOO_OLD: below the baseline, which nothing brings forward. A file not made yet is at 0 too: only its caller can tell
+      one being made from one that is old (`_has_tables`).
+
+    Pure: the schema's own callers pass this version's numbers, the updater a release manifest's."""
+    if found < baseline:
+        return TOO_OLD
+    if found < latest:
+        return MIGRATES
+    if found == latest or reader <= latest:
+        return OPENS
+    return NEWER
+
+
+def _judged_on(conn):
+    """(`opens`' verdict, the version) of the library on `conn`, by this version's numbers."""
+    found = version(conn)
+    return opens(found, oldest_reader(conn) if found > LATEST else None, BASELINE, LATEST), found
+
+
+def judged(db_path):
+    """(`opens`' verdict, the version) of the library file at `db_path` (a snapshot, say), read only. A read that fails
+    raises."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        return _judged_on(conn)
+    finally:
+        conn.close()
 
 
 def pending_on(conn):
@@ -922,12 +1034,13 @@ def forget(db_path=None):
 
 
 def _still_current(path):
-    """False when the library at `path`, found current, is now newer than this version knows (or cannot
-    be read just now: `ensure` then looks at it in full and says why)."""
+    """False when the library at `path`, found current, is now newer than this version opens (`opens`: a newer app
+    migrated it with a step this one cannot read; one that only added is still current), or cannot be read just now:
+    `ensure` then looks at it in full and says why."""
     try:
         conn = db.connect(db.readonly_uri(path), uri=True)
         try:
-            return version(conn) <= LATEST
+            return _judged_on(conn)[0] != NEWER
         finally:
             conn.close()
     except sqlite3.Error:
@@ -951,8 +1064,9 @@ def ensure(db_path):
     back (CheckFailed). What each takes first follows from its kind (ADDITIVE,
     DESTRUCTIVE); each is recorded in the journal. A library this process has already
     found current costs a stat and no connection, except that its version is read again
-    (read only) every RECHECK_SECONDS, so a newer app's migration refuses a process that
-    has run on it for hours: NewerLibrary within that bound.
+    (read only) every RECHECK_SECONDS, so a newer app's step that this version cannot read
+    refuses a process that has run on it for hours: NewerLibrary within that bound. A library
+    newer by steps that only added (`opens`: OPENS) is opened as it is: no lock, nothing migrated.
 
     The first time a process opens a library, a change of the journal that a crash left
     `derived_pending` is finished (tagpup.store.journal.settle).
@@ -997,11 +1111,11 @@ def migrating(db_path):
 def _ensure(db_path):
     conn = db.connect(db_path, timeout=30.0)
     try:
-        found = version(conn)
-        if found > LATEST:
+        verdict, found = _judged_on(conn)
+        if verdict == NEWER:
             raise NewerLibrary(os.path.basename(db_path), found, LATEST)
-        if found == LATEST:
-            return []
+        if verdict == OPENS:
+            return []   # at this version, or newer by steps that only added: before the runner's lock, nothing written
         key = db.key(db_path)
         with _current_guard:
             _migrating[key] = _migrating.get(key, 0) + 1
@@ -1023,8 +1137,8 @@ def _migrate(db_path, conn):
             # written to it (not even the table of migrations), under the lock, so a library another process has just made
             # is read as made.
             made = not _has_tables(conn)
-            found = version(conn)
-            if not made and found < BASELINE:
+            verdict, found = _judged_on(conn)
+            if not made and verdict == TOO_OLD:
                 raise TooOld(os.path.basename(db_path), found)
             conn.execute("CREATE TABLE IF NOT EXISTS schema_version ("
                          " version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)")
@@ -1069,8 +1183,14 @@ class _Run:
             summary["checks"] = self._apply(migration)
             if self.note:
                 summary["took"] = self.note
-            conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)",
-                         (migration.version, migration.name, dates.recorded()))
+            if migration.version < READER_SINCE:   # the column comes with READER_SINCE
+                conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)",
+                             (migration.version, migration.name, dates.recorded()))
+            else:
+                # A step the code before it cannot read raises the oldest reader to itself; one that only adds leaves it.
+                conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, ?, ?, ?)",
+                             (migration.version, migration.name, dates.recorded(),
+                              migration.version if migration.older_writes is None else None))
             self._record(journal, migration, summary)
             conn.commit()
         except CheckFailed as e:

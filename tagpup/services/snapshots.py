@@ -90,12 +90,13 @@ def restore(library, name, apply=False, now=None):
     result = Result(attempted=1, details={
         "dry_run": not apply, "snapshot": snapshot.name, "bytes": snapshot.size,
         "lost": [{"id": cid, "created": created, "operation": operation} for cid, created, operation in lost]})
-    made_at = schema.version_of(snapshot.path)
-    if made_at < schema.BASELINE:
+    # The snapshot judged by its own numbers (schema.opens): one a newer version left by steps that only added opens here.
+    verdict, made_at = schema.judged(snapshot.path)
+    if verdict == schema.TOO_OLD:
         # Its steps are gone: nothing could bring it forward. Refused before anything is copied over the library.
         result.refuse(schema.too_old_sentence("The snapshot " + name, made_at))
         return result
-    if made_at > schema.LATEST:
+    if verdict == schema.NEWER:
         result.refuse(schema.newer_sentence("The snapshot " + name, made_at, schema.LATEST, recover=False))
         return result
     needs, free = snapshots.restore_needs(library.path)

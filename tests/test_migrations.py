@@ -7,9 +7,12 @@ empty `photo_fingerprints`; 35, which adds `idx_embeddings_stamp`; 36, which add
 `progress`; 37, which adds `photos.kind` and `change_files.patch` and `patch_before`; 38, which adds the empty
 `embedding_frames` and the two triggers that take a clip's frames with its photo and its vector; and 39, which adds
 `photos.width` and `height`, drops `idx_photo_people_name` and makes `idx_photos_clips`, the clips' ids; and 40, which
-adds `photos.camera` and `lens`, filled from each row's stored metadata by today's rule, and `idx_photos_camera`; and 41,
-which adds `changes.actor` and `job_runs.actor` (34 to 41 additive: no backup, and a change made before each stays
-undoable).
+adds `photos.camera` and `lens`, filled from each row's stored metadata by today's rule, and `idx_photos_camera`; 41,
+which adds `changes.actor` and `job_runs.actor`; and 42, which adds `schema_version.oldest_reader`, the oldest code that
+may open the library (34 to 42 additive: no backup, and a change made before each stays undoable). Each declares when it
+shipped, and the baseline folds in only steps shipped SUPPORT_DAYS before it was raised (32 the one dated exception); a
+step declared with `older_writes` adds only what the code before it leaves NULL (checked on synthetic steps: none of 32 to
+42 is declared with one).
 The runner is held to what it promises by SYNTHETIC steps after the latest real one (tests/migration_names.py):
 
 * one that adds takes nothing and is watched to change nothing that was there; one that destroys takes one backup, under
@@ -50,7 +53,9 @@ The runner is held to what it promises by SYNTHETIC steps after the latest real 
   processes opening it at once apply it once; killed part way it is still at 39 and migrates at the next open; the app
   before 40 refuses it after. The owner's library at 40, with its runs and a photo deleted by a journaled change, meets
   the real 41: no backup, the two columns NULL in every change and run (this PC, or before accounts) and nothing else,
-  the deletion still undoable, a second open a no-op; the app before 41 refuses it after.
+  the deletion still undoable, a second open a no-op; the app before 41 refuses it after. The owner's library at 41, with a
+  photo deleted by a journaled change, meets the real 42: no backup, the column NULL in every record there was and 42 in its
+  own, nothing else, the deletion still undoable, a second open a no-op; the app before 42 (from before D1) refuses it after.
 * A library below the baseline is refused with a sentence before anything is written to it, whoever opens it.
 
 A step is declared once, in tests/migration_names.py, not in a list of names in every test that says which ran (#689). However
@@ -60,6 +65,7 @@ many destructive steps are pending, one copy from before the first holds the lib
 Libraries are seeded in plain SQL, as the indexer stores them, in homes of their own. The names are fictional.
 """
 import contextlib
+import datetime
 import hashlib
 import json
 import os
@@ -303,7 +309,7 @@ class AFailedCheck(Migrated):
 
 class TheRealMigrations(unittest.TestCase):
     def test_each_says_what_it_is_and_names_its_checks(self):
-        baseline, dropping, fingerprints, stamps, nesting, kinds, frames, sizes, cameras, actors = schema.MIGRATIONS
+        baseline, dropping, fingerprints, stamps, nesting, kinds, frames, sizes, cameras, actors, readers = schema.MIGRATIONS
         self.assertEqual((32, schema.ADDITIVE), (baseline.version, baseline.kind))
         self.assertEqual((33, schema.DESTRUCTIVE, ("faces_pending", "faces", "face_embeddings"), "face vectors in face_embeddings"),
                          (dropping.version, dropping.kind, dropping.touches, dropping.name))
@@ -343,7 +349,12 @@ class TheRealMigrations(unittest.TestCase):
                          (actors.version, actors.kind, actors.touches, actors.name))
         self.assertNotIn("changes", journal.KEYS)
         self.assertIsNone(journal.schema_gap_blocker(40, 41))
-        self.assertEqual((schema.BASELINE, schema.LATEST, migration_names.BASE), (32, 41, 41))
+        # No table touched: a column on the runner's own table, which the journal does not key.
+        self.assertEqual((42, schema.ADDITIVE, (), "a library names the oldest code that may open it"),
+                         (readers.version, readers.kind, readers.touches, readers.name))
+        self.assertNotIn("schema_version", journal.KEYS)
+        self.assertIsNone(journal.schema_gap_blocker(41, 42))
+        self.assertEqual((schema.BASELINE, schema.LATEST, migration_names.BASE, schema.READER_SINCE), (32, 42, 42, 42))
         for migration in schema.MIGRATIONS:
             self.assertIn(migration.kind, schema.KINDS)
             self.assertTrue(migration.why and "\n" not in migration.why)
@@ -366,6 +377,23 @@ class TheRealMigrations(unittest.TestCase):
                 finally:
                     conn.close()
                 self.assertEqual(set(), set(journal.KEYS) - tables)
+
+    def test_each_says_when_it_shipped_and_none_of_them_lets_older_code_in(self):
+        # Every library reads 42 after D1 (docs/plans/server-install-and-updates.md, "The prep's merges"): 32 to 42 each
+        # raise the oldest reader. A destructive step never names a writer for older code.
+        days = [datetime.date.fromisoformat(migration.shipped) for migration in schema.MIGRATIONS]
+        self.assertEqual(sorted(days), days)
+        self.assertEqual([None] * len(schema.MIGRATIONS), [migration.older_writes for migration in schema.MIGRATIONS])
+
+    def test_the_baseline_folds_in_only_steps_shipped_a_support_window_before_it_was_raised(self):
+        """Clockless: the baseline step's `shipped` is the newest step it folds in, and the day it was raised is a constant."""
+        raised, folded = datetime.date.fromisoformat(schema.BASELINE_RAISED), schema.MIGRATIONS[0]
+        self.assertEqual(schema.BASELINE, folded.version)
+        if (schema.BASELINE, schema.BASELINE_RAISED) == (32, "2026-10-15"):
+            # The one dated exception (owner, 2026-12-27: "Record the exception (Recommended)"): raised before the window
+            # existed. Every later raise meets the window.
+            return
+        self.assertGreaterEqual((raised - datetime.date.fromisoformat(folded.shipped)).days, schema.SUPPORT_DAYS)
 
     def test_a_migration_that_does_not_say_what_it_is_cannot_be_declared(self):
         with self.assertRaises(TypeError):
@@ -1580,6 +1608,7 @@ class TheOwnersLibraryAt40MeetsMigration41(Migrated):
             self.whole = self.dump()
         self.assertEqual(40, self.version())
         self.before = (self.objects(), self.counts(), self.dump())
+        self.enterContext(migration_names.up_to(41))   # the app with 41 as its latest: 42 is its own class's
 
     objects = TheOwnersLibraryAt32MeetsMigration33.objects
     counts = TheOwnersLibraryAt32MeetsMigration33.counts
@@ -1623,6 +1652,168 @@ class TheOwnersLibraryAt40MeetsMigration41(Migrated):
         self.assertEqual(before, digest(self.db_path), "nothing written")
 
 
+# ---- The owner's library at 41 meets migration 42 ------------------------------------------------------------------------
+
+class TheOwnersLibraryAt41MeetsMigration42(Migrated):
+    """Made and seeded by the app before 42, as the eight live libraries are (all at 41, counted read-only 2026-12-27), with
+    a photo deleted by a journaled change at 41, then opened by this one (owner, 2026-12-27: "Yes, migration 42";
+    docs/plans/server-install-and-updates.md, D1)."""
+
+    NAME = "a library names the oldest code that may open it"
+    RECORD = ("table", "schema_version")
+
+    def setUp(self):
+        with migration_names.up_to(41):
+            super().setUp()
+            self.deletion = journal.apply(self.db_path, "delete", [journal.delete("photos", (self.ids["prize"],), {})]).change_id
+        self.assertEqual(41, self.version())
+        self.before = (self.objects(), self.counts(), self.dump())
+
+    objects = TheOwnersLibraryAt32MeetsMigration33.objects
+    counts = TheOwnersLibraryAt32MeetsMigration33.counts
+
+    def test_it_adds_the_column_null_in_every_record_there_was_and_its_own_says_42(self):
+        objects, counts, dump = self.before
+        self.assertEqual([self.NAME], schema.ensure(self.db_path))
+        self.assertEqual([(None,)] * counts["schema_version"] + [(42,)],
+                         self.query("SELECT oldest_reader FROM schema_version ORDER BY version"))
+        after = self.objects()
+        self.assertEqual({k: v for k, v in objects.items() if k != self.RECORD},
+                         {k: v for k, v in after.items() if k != self.RECORD}, "nothing else changed")
+        counts.update(schema_version=counts["schema_version"] + 1, changes=counts["changes"] + 1)
+        self.assertEqual(counts, self.counts())
+        self.assertEqual(dump, self.dump(), "every row as it was")
+        self.assertEqual([], backups(self.db_path), "an additive migration takes none")
+        operation, version, status, summary = self.recorded()[-1]
+        self.assertEqual(("migration 42: " + self.NAME, 41, "applied", schema.ADDITIVE),
+                         (operation, version, status, summary["kind"]))
+        self.assertIn("rows kept in schema_version", summary["checks"])
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        self.addCleanup(conn.close)
+        self.assertEqual([], journal.refusal(conn, self.deletion))
+        journal.undo(self.db_path, self.deletion)
+        self.assertNotEqual(dump, self.dump())
+        schema.forget()
+        self.assertEqual([], schema.ensure(self.db_path), "a second open applies nothing")
+
+    def test_the_app_before_42_refuses_it_after(self):
+        """Code from before D1 (an installed copy at 41, still running or put back) refuses a library at 42 by its version,
+        as it refuses any newer library: the one-way step the owner chose."""
+        schema.ensure(self.db_path)
+        before = digest(self.db_path)
+        with migration_names.up_to(41), self.assertRaises(schema.NewerLibrary) as refused:
+            schema.ensure(self.db_path)
+        self.assertEqual((42, 41), (refused.exception.found, refused.exception.known))
+        self.assertEqual(before, digest(self.db_path), "nothing written")
+
+
+# ---- What the code before a step meets in a library the step brought forward (D1) ----------------------------------------
+
+@contextlib.contextmanager
+def knowing(steps):
+    """Within it the code knows `steps` and none after."""
+    with unittest.mock.patch.object(schema, "MIGRATIONS", tuple(steps)), \
+            unittest.mock.patch.object(schema, "LATEST", steps[-1].version):
+        schema.forget()
+        try:
+            yield
+        finally:
+            schema.forget()
+
+
+def structure(path):
+    """(the triggers, {table: {"columns": {name: notnull}, "parents": tables its foreign keys name, "unique": its unique
+    indexes}}) of the library at `path`."""
+    conn = db.connect(db.readonly_uri(path), uri=True)
+    try:
+        triggers = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+        tables = {}
+        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            if table.startswith("sqlite_"):
+                continue
+            tables[table] = {"columns": {row[1]: row[3] for row in conn.execute('PRAGMA table_info("%s")' % table)},
+                             "parents": {row[2] for row in conn.execute('PRAGMA foreign_key_list("%s")' % table)},
+                             "unique": {row[1] for row in conn.execute('PRAGMA index_list("%s")' % table) if row[2]}}
+        return triggers, tables
+    finally:
+        conn.close()
+
+
+def what_older_code_trips_on(test, migration):
+    """What the code before `migration` would break in a library the step brought forward, for a step declared with
+    `older_writes` (schema.Migration): the step run on a scratch library at the version before it, the schema compared.
+    The new meaning (37's shape) and the stale derived value (40's) are review's: no schema shows them."""
+    path = own_home.for_test(test).library("scratch_%d.db" % migration.version)
+    before_it = tuple(m for m in migration_names.REAL if m.version < migration.version)
+    with knowing(before_it):
+        schema.ensure(path)
+    triggers, was = structure(path)
+    with knowing(before_it + (migration,)):
+        schema.ensure(path)
+    triggers_now, now = structure(path)
+    problems = ["a trigger %s" % name for name in sorted(triggers_now - triggers)]
+    cascaded = {table for pair in journal.CASCADES for table in pair}
+    for table, shape in sorted(now.items()):
+        if table in was:
+            problems += ["a NOT NULL column %s.%s" % (table, column) for column, notnull in sorted(shape["columns"].items())
+                         if notnull and column not in was[table]["columns"]]
+            problems += ["a UNIQUE index %s on %s" % (index, table) for index in sorted(shape["unique"] - was[table]["unique"])]
+            continue
+        if table in journal.KEYS or table in cascaded:
+            problems.append("a new table %s the journal keys or cascades to" % table)
+        problems += ["a new table %s with a foreign key to %s" % (table, parent) for parent in sorted(shape["parents"] & set(was))]
+    return problems
+
+
+class WhatTheCodeBeforeAStepMeets(unittest.TestCase):
+    """A step declared with `older_writes` lets the code before it open the library (schema.opens); it qualifies only if
+    that code's writes leave what it adds NULL. None of 32 to 42 is declared with one, so the check is held to its word by
+    synthetic steps, each adding to `tag_taxonomy` or a table of its own."""
+
+    WRITER = "the test's refill"
+
+    def tripped(self, *statements, keyed=False):
+        def apply(conn):
+            for statement in statements:
+                conn.execute(statement)
+        declared = step(apply=apply, older_writes=self.WRITER)
+        keys = {migration_names.STEP_TABLE: ("id",)} if keyed else {}
+        with unittest.mock.patch.dict(journal.KEYS, keys):
+            return what_older_code_trips_on(self, declared)
+
+    def test_every_real_step_declared_with_a_writer_passes(self):
+        for migration in schema.MIGRATIONS:
+            if migration.older_writes is not None:
+                with self.subTest(version=migration.version):
+                    self.assertEqual([], what_older_code_trips_on(self, migration))
+
+    def test_a_nullable_column_an_index_and_a_table_of_its_own_pass(self):
+        self.assertEqual([], self.tripped("ALTER TABLE tag_taxonomy ADD COLUMN tagpup_test_note TEXT",
+                                          "CREATE INDEX tagpup_test_by_note ON tag_taxonomy(tagpup_test_note)",
+                                          "CREATE TABLE %s (id INTEGER PRIMARY KEY, note TEXT NOT NULL)"
+                                          % migration_names.STEP_TABLE))
+
+    def test_each_shape_the_older_code_breaks_is_named(self):
+        table = migration_names.STEP_TABLE
+        shapes = {
+            "a trigger tagpup_test_goes": ("CREATE TABLE %s (id INTEGER PRIMARY KEY)" % table,
+                                           "CREATE TRIGGER tagpup_test_goes AFTER DELETE ON photos BEGIN DELETE FROM %s; END"
+                                           % table),
+            "a NOT NULL column tag_taxonomy.tagpup_test_rank": (
+                "ALTER TABLE tag_taxonomy ADD COLUMN tagpup_test_rank INTEGER NOT NULL DEFAULT 0",),
+            "a new table %s with a foreign key to photos" % table: (
+                "CREATE TABLE %s (id INTEGER PRIMARY KEY, photo_id INTEGER REFERENCES photos(id))" % table,),
+            "a UNIQUE index tagpup_test_once on tag_taxonomy": (
+                "CREATE UNIQUE INDEX tagpup_test_once ON tag_taxonomy(tag, name)",),
+        }
+        for problem, statements in shapes.items():
+            with self.subTest(problem):
+                self.assertEqual([problem], self.tripped(*statements))
+        with self.subTest("keyed"):
+            self.assertEqual(["a new table %s the journal keys or cascades to" % table],
+                             self.tripped("CREATE TABLE %s (id INTEGER PRIMARY KEY)" % table, keyed=True))
+
+
 def db_rows(path, sql):
     conn = db.connect(db.readonly_uri(path), uri=True)
     try:
@@ -1645,7 +1836,8 @@ class ALibraryBelowTheBaseline(unittest.TestCase):
         conn = db.connect(path)
         try:
             conn.execute("DELETE FROM schema_version")
-            conn.execute("INSERT INTO schema_version VALUES (?, 'an old step', '2026-09-01 00:00:00')", (version,))
+            conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'an old step', '2026-09-01 00:00:00')",
+                         (version,))
             conn.commit()
         finally:
             conn.close()
@@ -1710,8 +1902,9 @@ class ANewLibrary(unittest.TestCase):
         schema.ensure(path)
         self.assertEqual([], backups(path))
         self.assertEqual([(0,)], db_rows(path, "SELECT COUNT(*) FROM changes"))
-        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,), (41,)],
-                         db_rows(path, "SELECT version FROM schema_version ORDER BY version"))
+        self.assertEqual([(version, None) for version in range(32, 42)] + [(42, 42)],
+                         db_rows(path, "SELECT version, oldest_reader FROM schema_version ORDER BY version"),
+                         "made through 42, which says the oldest code that may open it")
         self.assertEqual([], db_rows(path, "SELECT name FROM sqlite_master WHERE name IN ('faces_pending', 'idx_faces_name',"
                                            " 'idx_photo_people_name')"),
                          "made at the baseline and taken to 39 by the same runner")
@@ -1742,8 +1935,8 @@ class ANewLibrary(unittest.TestCase):
             out, err = each.communicate(timeout=120)
             self.assertEqual(0, each.returncode, err)
             answers.append(out.strip())
-        self.assertEqual(10, sum(int(answer) for answer in answers), answers)
-        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,), (41,)],
+        self.assertEqual(11, sum(int(answer) for answer in answers), answers)
+        self.assertEqual([(version,) for version in range(32, 43)],
                          db_rows(path, "SELECT version FROM schema_version ORDER BY version"))
 
 

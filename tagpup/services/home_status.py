@@ -112,7 +112,8 @@ def _hand_over(here, servers, current):
 
 def _migrations(libraries):
     """{"latest", "waiting", "refused", "unread"}: the schema this version knows, the libraries still before it, those it
-    will not open (made by a newer version, as after going back to an older one, or below the baseline), and those not read."""
+    will not open (schema.problem_on: migrated by a newer version with a step this one cannot read, as after going back to
+    an older one, or below the baseline), and those not read. One a newer version only added to opens, and is none of them."""
     waiting, refused, unread = [], [], []
     for library in libraries:
         found = _part(library.name, _held, library)

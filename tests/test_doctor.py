@@ -252,7 +252,7 @@ class TheDoctor(Library):
         schema.ensure(too_old)
         conn = db.connect(too_old)
         conn.execute("DELETE FROM schema_version")
-        conn.execute("INSERT INTO schema_version VALUES (31, 'an old step', '2026-09-01 00:00:00')")
+        conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (31, 'an old step', '2026-09-01 00:00:00')")
         conn.commit()
         conn.close()
         lines = []
