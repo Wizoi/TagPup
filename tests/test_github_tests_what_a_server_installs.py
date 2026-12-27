@@ -3,7 +3,9 @@ then locks/test.txt over it, a server installs locks/cpu.txt's twin locks/cu121.
 of what a server holds. The lists and every lock agree: each name of a list pinned in its locks within the list's
 bounds, nothing in a lock its list does not reach, the CPU and CUDA locks the same pins but torch's build, the test lock
 holding every one of locks/cpu.txt's pins and hashes. Every third-party module tagpup/ imports is on the runtime list,
-and nothing only tests/, tools/ or scripts/ import is (tools/lock_packages.py makes the locks)."""
+and nothing only
+tests/, tools/ or scripts/ import is; what those three import is named on one of the two lists, not left to arrive as
+another package's dependency (tools/lock_packages.py makes the locks)."""
 import ast
 import importlib.metadata
 import os
@@ -23,6 +25,9 @@ PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)(?:\[[^\]]*\])?==(\S+)")
 #: the folders whose modules are TagPup's own, imported by their bare name from a program's sys.path
 OWN = ("", "scripts", "tools", "tests")
 
+#: run by hand in a Python of its own, never by a test run or a server: what it imports is on neither list
+#: (its own docstring; DECISIONS 2026-10-18, no second runtime in the project)
+BY_HAND = os.path.join("scripts", "make_scrfd_torchscript.py")
 
 def read(relative):
     with open(os.path.join(ROOT, relative), encoding="utf-8") as handle:
@@ -166,12 +171,19 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
         self.assertNotIn("pip install", workflow.replace("uv pip install", ""), "a package not from a lock")
 
 
-class TheRuntimeListIsWhatTagpupImports(unittest.TestCase):
+class TheListsAreWhatTheCodeImports(unittest.TestCase):
     def test_every_third_party_module_tagpup_imports_is_on_the_runtime_list(self):
         runtime = set(listed(RUNTIME))
         held = distributions(third_party_imports(python_files("tagpup", "tagpup_cli.py", "tagpup_web.py")))
         self.assertEqual({}, {m: sorted(d) for m, d in held.items() if not d & runtime},
                          "imported by tagpup/ but not on requirements.txt (or not installed)")
+
+    def test_every_third_party_module_the_tests_tools_and_scripts_import_is_on_a_list(self):
+        named = set(listed(TEST))
+        held = distributions(third_party_imports(
+            f for f in python_files("tests", "tools", "scripts") if f != BY_HAND))
+        self.assertEqual({}, {m: sorted(d) for m, d in held.items() if not d & named},
+                         "imported by tests/, tools/ or scripts/ but on neither list (or not installed)")
 
     def test_nothing_only_the_tests_tools_or_scripts_import_is_on_the_runtime_list(self):
         product = set().union(*distributions(third_party_imports(

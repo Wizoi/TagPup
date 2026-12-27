@@ -84,6 +84,7 @@ cbor2==5.9.0 \
     --hash=sha256:fbdcf4d74acbeb7672e6413e81cd2c1ced1a4a8cf949484ac54e9af5265c3c72
     # via
     #   -c locks/cpu.txt
+    #   -r requirements-test.txt
     #   webauthn
 certifi==2026.6.17 \
     --hash=sha256:024c88eeec92ca068db80f02b8b07c9cef7b9fe261d1d535abfd5abd6f6af432 \
@@ -245,6 +246,7 @@ cryptography==49.0.0 \
     --hash=sha256:fc1e275c2f1d97b1a6450b8b0ea3ebfa6e087a611c2b26cb2404d48588abab7b
     # via
     #   -c locks/cpu.txt
+    #   -r requirements-test.txt
     #   pyjwt
     #   pyopenssl
     #   webauthn
@@ -606,6 +608,7 @@ packaging==26.2 \
     --hash=sha256:ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661
     # via
     #   -c locks/cpu.txt
+    #   -r requirements-test.txt
     #   faiss-cpu
     #   huggingface-hub
 pillow==12.2.0 \
