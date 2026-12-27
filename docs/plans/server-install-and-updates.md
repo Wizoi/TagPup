@@ -15,7 +15,7 @@ Live count (2026-12-26, read-only, this PC):
   (`D:\ServerFolders\Pictures\...`).
 - The data folder: 63 GB, of which 57 GB is `backups/`, 1.3 GB `cache/`, and 8 library files of about 4.8 GB together
   (the largest 3.9 GB), plus `accounts/`, `collections/`, `gather/`, `usage/`, `audit/`, `locks/`, `logs/`.
-- The server, as of 2026-10: no graphics card, 8 GB of memory. To be confirmed in S0.
+- The server: no graphics card (as of 2026-10); 32 GB of memory (the owner, 2026-12-26: "it's enough").
 
 Domains: Integration (install, hand-over, the entry points, the jobs' lifecycle) owns most of it; Data (a migration
 unattended, backups, the move of the data folder); Views and AI (the card, the models, on a machine with or without one);
@@ -165,8 +165,7 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    file, the library files) in neither repo, moved once with the data folder. A staging install on the desktop is
    possible later (the same installer, the prerelease channel, a sandbox home) but not needed first: Q2.
 7. **The card.** Three ways, the owner's to pick (Q4):
-   - **A card in the server** (and memory: 8 GB is tight for the SigLIP 2 model, the face models, the server and an
-     indexer child at once). Everything stays as built; the server installs the `cu121` lock. Open: a CUDA program in a
+   - **A card in the server.** Everything stays as built; the server installs the `cu121` lock. Open: a CUDA program in a
      Windows service runs in session 0, and reports differ on whether a consumer card answers there with no user signed
      in (one NVIDIA forum thread finds no device until a user signs in; Jellyfin runs NVENC headless as a service). S0
      tests it before the service choice is final; if it fails, the fallback is auto-logon plus a logon task.
@@ -348,7 +347,7 @@ Design only: nothing is built until the owner says the move starts (2026-12-26: 
   `"cuda" if torch.cuda.is_available() else "cpu"`), and `clip_convert.gpu_encodes` looks for NVENC once a process. So
   the server installs the CUDA build of torch (the `cu121` lock) even with no card (follow-up answer: "Always CUDA
   build"): it runs on the processor today and on a card after its driver and a restart, with no second code path. CI
-  keeps the `cpu` lock. Left for the day a card arrives: S0's session-0 check, and memory.
+  keeps the `cpu` lock. Left for the day a card arrives: S0's session-0 check.
 - **Q5:** keep the public name (the Funnel node moves under it); the private-door passkeys are made again on the
   cut-over evening.
 - **Q6: (a)** the backups stay on the desktop as an archive.
@@ -393,7 +392,7 @@ Split by whether it needs the server. None of it starts until the owner says so.
 
 **The owner, no code, any time:**
 - P1. S0's checklist on the server: Windows version, memory, disk free, CPU, Tailscale, ffmpeg; and, in a sandbox home
-  with the CPU build, an index of 50 sample photos timed, with its memory at the peak (it decides whether 8 GB is enough).
+  with the CPU build, an index of 50 sample photos timed (memory is not in question: 32 GB, the owner 2026-12-26).
 - P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on.
 - P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
   channel: `prerelease` for staging, `latest` for the server).
@@ -427,7 +426,7 @@ backed up first; (b) staged, and Admin shows "an update that changes the librari
 Recommended: (a). One migration is in flight at a time (CLAUDE.md), each already backs up, and today's installs run them
 without asking. This is a one-way choice on the live libraries, so it is the owner's.
 
-**Q4. The card.** (a) a card (and memory) in the server; (b) the desktop as the card's worker, a plan of its own;
+**Q4. The card.** (a) a card in the server; (b) the desktop as the card's worker, a plan of its own;
 (c) CPU only, accepting slower indexing and conversions. Not decided here; S0's measurements first.
 If (a): the service can be WinSW only if S0's check shows the card answers in a service with nobody signed in; if not,
 the server signs in automatically and the host starts from a logon task instead (the rest of the design is unchanged).
@@ -454,8 +453,6 @@ through SSH, because the files are no longer on the desktop. Recommended: record
 - **A desktop process writing the old copies after the move.** The checkout's `data/` is the default home; a run from
   the checkout with roots on the live share would write real photos with a stale library. U7 step 6 renames it; the
   test for it is that nothing on the desktop finds a library afterwards.
-- **8 GB of memory.** The server, an indexer child and the models together may not fit; S0 measures; the host's
-  restart with a growing wait keeps a memory failure from looping.
 - **The session-0 card question** (Q4) can change the service choice; S0 answers it before U4 is built.
 - **The tailnet's trust.** Today "the tailnet is this PC" (DECISIONS 2026-12-11): any tailnet device reaching the local
   door through `tailscale serve` is trusted. On the server that trust is the same, but the machine is always on and holds
