@@ -449,7 +449,9 @@ Split by whether it needs the server. None of it starts until the owner says so.
 **The owner, no code, any time:**
 - P1. S0's checklist on the server: Windows version, memory, disk free, CPU, Tailscale, ffmpeg; and, once U6 can
   install a release into a sandbox home there, an index of 50 sample photos timed (memory is not in question: 32 GB, the owner 2026-12-26).
-- P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on.
+- P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on. Done
+  2026-12-27 (owner: "Add the rule (Recommended)"): a ruleset on `main` refuses a force-push and deleting it, no
+  pull request required. Immutable releases wait until U2's workflow has published.
 - P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
   channel: `prerelease` for staging, `latest` for the server).
 - P10. The private door's alias (Q5), on the desktop: the node made and started at logon, the alias added first to
@@ -466,6 +468,61 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P11 = U6, the one-time installer and its repair mode, rehearsed on the desktop into a sandbox home.
 - P9 = D1, libraries and code drift apart: first of the code units, since U4's rollback and U5's required stops
   read it; its instance is the staging home rolled back across an additive migration.
+
+### The prep's merges (2026-12-27, the planning run, with the Data and Integration owners)
+
+Uncuttable for U1: its lock files are generated (`uv pip compile --generate-hashes`) and run to thousands of lines; a lock
+cut in two does not install, and the runtime list, the locks, CI's install and the test that keeps them agreeing change
+in one merge or GitHub tests a list the server does not run.
+
+U3 and U5 are each cut into merges that leave the trunk whole (each brief's `Unit:` line names U3 or U5 with a note):
+- U3a: `tagpup/deploy/release.py` (the manifest and its checks) and `environments.py` (an environment per lock), used
+  by nothing yet but their tests. U3b: `scripts/install_app.py --release`, on U3a.
+- U5a: `tagpup/deploy/updater.py`: check, download, verify, unpack, environment, the new version's `--check`,
+  `state.json`, Hold; the recurring job `updates`, registered only when the process runs under the host (a variable
+  the host sets), so the owner's installed copy and a checkout never update themselves.
+- U5b: the switch (idle, `current.txt`, drain, the host's exit code), after U4. U5c: Admin's Status (the update state,
+  "Check now", "Hold updates", a newer prerelease waiting, Q1), the one unit with a web/ change and its browser test.
+Order: D1 and U1 first, side by side; U2; U3a; then U3b and U5a side by side; U4 after U3b and U5c after U5a, side by
+side; U5b after U4 and U5a; U6 last.
+
+D1, settled with the Data owner:
+- `oldest_reader` is a nullable column on `schema_version`, added by migration 42 (ADDITIVE); `schema._Run.migrate`
+  writes it in the transaction that records a step that raises it; `schema.oldest_reader(conn)` reads the largest.
+  Steps 32-41 all count as raising it, so every library reads 42 after D1 (no code below 42 reads the number).
+  `schema.opens(found, reader, baseline, latest)` is the one judge: `problem_on`, `_ensure` (an allowed newer library
+  returns before the migration runner takes its lock), the long-lived recheck, and U4/U5 with a manifest's numbers.
+- `Migration` gains `older_writes` (the writer that fills what the step adds when older code wrote the row; None: the
+  step raises the number) and `shipped` (a date). A step qualifies only when a static check passes (no new trigger, no
+  `NOT NULL` column on a table that existed; tests/test_migrations.py) and it adds no row older code would misread (a new
+  meaning in an existing table, 37's shape) and no derived value an older write leaves stale rather than NULL (40's).
+- The window (Q12): a raise of the baseline folds in only steps shipped at least 183 days before it. BASELINE 32
+  (raised 2026-10-15, before the window) is the one dated exception (owner, 2026-12-27: "Record the exception
+  (Recommended)").
+- Migration 42 runs on the live libraries (8, all at schema 41 on 2026-12-27; one nullable column, no row
+  rewritten; one-way: code from before D1 refuses a library at 42), owner, 2026-12-27: "Yes, migration 42
+  (Recommended)".
+- With older code allowed on a newer library, a hand-over's old server is no longer refused by the recheck while the
+  new one migrates an additive step: both may write, and D1's scenario covers it. Code from before D1 opens no library
+  at 42 (as today it opens none newer than it): the host counts such a previous version as "does not open".
+
+Where each piece lives (the written-brief reviews, 2026-12-27): U3a owns the one `machine.json` reader (repo,
+channel, API base, variant, doors; read from that file only, no route writes it), the constant that says a process
+runs under the host, and the find and fetch of a channel's release; U3b extracts the launcher's `current.txt`
+writer (`launcher.write_current`), which U4 and U5b call. A release is verified with `gh attestation verify
+--signer-workflow` of this repo's release.yml from `main`; gh missing or failing refuses, never skips; the manifest
+is read from inside the verified zip. The host starts a version with an allow-list of variables (the home, the
+servers folder, the doors from `machine.json`), never `own_home_environment`, which is for tests.
+
+The host (U4) stays stdlib plus `tagpup.core.processes`: it asks the previous version's `tagpup_web.py --check`
+(which says whether every library opens, through `schema.opens`) rather than importing `schema`. Its "start the new
+version" exit code lives beside `launcher.PORTS_TAKEN`.
+
+The desktop rehearsal: U4 and U6 stop at WinSW's XML written and the host run in the foreground or from a logon task, in
+a home of their own with free ports and their own `TAGPUP_SERVERS` (`own_home_environment`), never reaching the owner's
+server through `launcher.folder()`. Installing the service (elevated, a local account) is the owner's, by hand. The
+release workflow publishes a draft, attaches its assets, then publishes it as a prerelease: immutable releases lock
+assets at publish, and still allow deleting a release (its tag name is not reused; ours are unique).
 
 **Server only, when the move starts:** U6 run on the server (built in the prep), the MCP on its port with its token (Q9, Q10), the desktop routes on a headless
 machine (Q7: no instance until a headless server exists), U7 the cut-over, U8.
