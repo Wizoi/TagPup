@@ -210,6 +210,13 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.app, install_app.UPDATES, versions[2])),
                          "the download is removed once it is installed")
 
+    def test_latest_with_its_lock_s_environment_ready_needs_room_for_the_code_alone(self):
+        versions = [version for version, _zip in self.releases]
+        self.install(1)   # the lock of the release 2 is that of 1, its environment built
+        code, printed = self.latest(versions[2], 2, free=1 << 30)
+        self.assertEqual(0, code, printed)
+        self.assertEqual(versions[2], install_app.read_current(self.app))
+
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump({"repo": "example-owner/TagPup", "channel": "prerelease", "variant": "cpu"}, handle)

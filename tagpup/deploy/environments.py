@@ -73,9 +73,11 @@ def free_bytes(folder):
 
 def room(envs, code_bytes, lock=None):
     """Refused unless the disk of `envs` has room for `code_bytes` (a version's zip and code) and an environment, when
-    the bytes of the lock (`lock`) name none ready there or are not known yet (None, before a download)."""
+    the bytes of the lock (`lock`) name none ready there. None, before a download, when the lock is not known yet: the
+    code alone, and the install checks again with the lock before it unpacks (the plan's U3: "an environment if the
+    lock is new")."""
     folder = None if lock is None else folder_of(envs, lock)
-    needed = code_bytes + (ENVIRONMENT_BYTES if folder is None or not _is_ready(folder, os.path.basename(folder))
+    needed = code_bytes + (ENVIRONMENT_BYTES if folder is not None and not _is_ready(folder, os.path.basename(folder))
                            else 0)
     free = free_bytes(envs)
     if free < needed:
