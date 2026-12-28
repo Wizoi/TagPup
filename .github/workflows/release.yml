@@ -7,7 +7,9 @@
 # it. Every value of the run reaches a step through env:, never written into a script.
 #
 # Two pushes close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
-# run is replaced by a newer one, whose commit is then the one released. A tag already released is left alone (a re-run).
+# run is replaced by a newer one, whose commit is then the one released. Only a run that releases is in that group: every
+# other `tests` completion has a group of its own run, so it never replaces a release waiting there. A tag already
+# released is left alone (a re-run).
 # A release is drafted first, its assets attached, then published: immutable releases, once on, lock what was
 # published. Prereleases older than 30 days are deleted (never a release the owner promoted); their tags stay, so a
 # version's name is never reused.
@@ -21,8 +23,17 @@ on:
     workflows: [tests]
     types: [completed]
 
+# The group is `release` only when the build job's `if` holds: its four clauses, word for word (the test holds the two
+# equal). GitHub keeps one pending run a group and cancels it when another queues, and a run takes its group when it
+# is queued, before any job's `if` is read: a branch's push, the nightly run, a failed or cancelled `tests` run each
+# start a release run too, and in a shared group one would cancel main's waiting release and then skip its build.
 concurrency:
-  group: release
+  group: >-
+    ${{ (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'main' &&
+    github.event.workflow_run.head_repository.full_name == github.repository) &&
+    'release' || format('not-a-release-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions: {}

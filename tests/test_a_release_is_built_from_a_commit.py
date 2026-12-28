@@ -7,9 +7,9 @@ tests/, not docs/, not a file of the repository's top, not a file left untracked
 names the commit as install_app.commit_of reads it. A commit whose zip lacks a program is refused by the zip's own
 --check, and one missing a launcher by its file list, each leaving the output folder empty. Two builds of one commit are
 the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a successful `tests`
-run of a push to main in this repository releases, every run value reaches a script through env:, the write
-permissions are the publish job's alone, every action is pinned by its commit, nothing is taken from the tests run, and
-no step marks a release latest. tests.yml has no pull_request_target.
+run of a push to main in this repository releases, and only such a run is in the releasing group, every run value
+reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
+nothing is taken from the tests run, and no step marks a release latest. tests.yml has no pull_request_target.
 """
 import datetime
 import hashlib
@@ -183,7 +183,12 @@ class TheReleaseWorkflow(unittest.TestCase):
             self.assertIn(clause, condition)
         self.assertNotIn("||", condition)
         self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
-        self.assertEqual({"group": "release", "cancel-in-progress": False}, self.release["concurrency"])
+        # A run that will not release never takes the releasing group: it would cancel main's waiting release.
+        self.assertEqual({"group": "${{ (%s) && 'release' || format('not-a-release-{0}', github.run_id) }}"
+                                   % condition, "cancel-in-progress": False}, self.release["concurrency"],
+                         "the group is `release` exactly when the build job's `if` holds, else the run's own")
+        self.assertFalse([job for job, body in self.release["jobs"].items() if "concurrency" in body],
+                         "the whole run, build and publish, is the one group's")
         checkout = [step for _job, step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
         self.assertEqual(1, len(checkout))
         self.assertEqual("${{ github.event.workflow_run.head_sha }}", checkout[0]["with"]["ref"])
