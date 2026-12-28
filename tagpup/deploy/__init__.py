@@ -1,0 +1,89 @@
+"""Installing TagPup from a release and keeping it up to date (docs/plans/server-install-and-updates.md, U3-U5).
+
+`release` reads and checks a release and unpacks it into a version's folder; `environments` builds the Python
+environment of a version's lock. This module holds only what the host (U4) also reads, so it imports the standard
+library alone: the variable that says a process runs under the host, and the one reader of this machine's deployment
+values, `machine.json` in the home.
+
+machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
+writes it, no route and no job. Its keys:
+
+    repo       the GitHub repository releases come from, "<owner>/<name>"
+    channel    "latest" (only a release the owner promoted) or "prerelease" (every passing push: a staging home)
+    variant    the lock a version's environment is built from: "cpu" or "cu121" (locks/<variant>.txt)
+    api_base   GitHub's API, https://api.github.com when left out; any other only an https address of this machine
+               (a test's own server)
+    doors      {door variable: value}: the names the doors answer by, for the host to set (DOOR_VARIABLES)
+
+A key it does not know is refused (a misspelt key would otherwise be a value silently left at nothing).
+"""
+import ipaddress
+import json
+import os
+import re
+import urllib.parse
+from collections import namedtuple
+
+#: The environment variable the host (U4) sets to "1" in the server it starts: only such a process checks for updates
+#: (U5), so the owner's installed copy, a checkout and a test never update themselves.
+UNDER_HOST = "TAGPUP_UNDER_HOST"
+
+MACHINE_FILE = "machine.json"
+CHANNELS = ("latest", "prerelease")
+VARIANTS = ("cpu", "cu121")
+GITHUB_API = "https://api.github.com"
+#: The doors' variables machine.json may give: tagpup.config.DOOR_VARIABLES, spelled here because the host imports no
+#: tagpup layer (tests/test_a_release_is_installed_whole.py holds the two equal).
+DOOR_VARIABLES = ("TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "TAGPUP_ALLOWED_HOSTS")
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+_KEYS = {"repo", "channel", "variant", "api_base", "doors"}
+
+Machine = namedtuple("Machine", "repo channel variant api_base doors")
+
+
+class MachineError(ValueError):
+    """machine.json is missing, unreadable or says something it may not; the sentence names which."""
+
+
+def is_loopback(url):
+    """Is `url`'s host this machine (127.0.0.1, ::1, localhost)?"""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def machine(home):
+    """This machine's deployment values, from `home`'s machine.json. MachineError when it is missing or wrong."""
+    path = os.path.join(home, MACHINE_FILE)
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            values = json.load(handle)
+    except FileNotFoundError:
+        raise MachineError("%s holds no %s: copy this machine's from the private repository" % (home, MACHINE_FILE)) \
+            from None
+    except (OSError, ValueError) as e:
+        raise MachineError("%s could not be read: %s" % (path, e)) from None
+    if not isinstance(values, dict):
+        raise MachineError("%s is not an object" % path)
+    unknown = sorted(set(values) - _KEYS)
+    if unknown:
+        raise MachineError("%s has keys TagPup does not know: %s" % (path, ", ".join(unknown)))
+    repo, channel, variant = values.get("repo"), values.get("channel"), values.get("variant")
+    api_base = values.get("api_base", GITHUB_API)
+    doors = values.get("doors", {})
+    if not isinstance(repo, str) or not _REPO.match(repo):
+        raise MachineError("%s: repo is not <owner>/<name>" % path)
+    if channel not in CHANNELS:
+        raise MachineError("%s: channel is not one of %s" % (path, ", ".join(CHANNELS)))
+    if variant not in VARIANTS:
+        raise MachineError("%s: variant is not one of %s" % (path, ", ".join(VARIANTS)))
+    if not isinstance(api_base, str) or not (api_base == GITHUB_API
+                                             or (api_base.startswith("https://") and is_loopback(api_base))):
+        raise MachineError("%s: api_base is %s or an https address of this machine" % (path, GITHUB_API))
+    if not isinstance(doors, dict) or not all(k in DOOR_VARIABLES and isinstance(v, str) for k, v in doors.items()):
+        raise MachineError("%s: doors gives only %s, each a string" % (path, ", ".join(DOOR_VARIABLES)))
+    return Machine(repo, channel, variant, api_base.rstrip("/"), dict(doors))

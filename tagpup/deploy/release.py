@@ -1,0 +1,293 @@
+"""A release of TagPup, as .github/workflows/release.yml publishes it (scripts/build_release.py makes it): found, fetched,
+checked and unpacked into a version's folder (docs/plans/server-install-and-updates.md, U3).
+
+A release is three assets: `TagPup-<version>.zip` (the code, with its own release.json and VERSION.txt inside),
+`release.json` beside it, and `SHA256SUMS` over both. `take` installs one, refusing it at the first check it fails:
+
+1. the zip's SHA-256 is the one SHA256SUMS names for it;
+2. its attestation, through the `verify` the caller passes: `attested_by(repo)` runs `gh attestation verify`, which
+   proves this repository's release workflow, on main, on GitHub's own runners, built the zip. gh missing, signed
+   out, offline or past its time refuses: it never skips. A zip given by hand has no attestation and is refused
+   unless the caller says it is a local build (LOCAL_BUILD says what is then proven);
+3. every member unpacks under the version's folder (no `..`, drive, UNC, absolute name or link);
+4. the release.json and VERSION.txt INSIDE the verified zip name one version, named as the workflow names one and
+   equal to the release's tag (the copies beside the zip only choose what to download);
+5. every library of the home opens with the release's schema, or is brought forward by it (`schema.opens`);
+
+then unpacks it to `versions/<version>.partial`, renamed to `versions/<version>` only when whole. A `.partial` an
+interrupted unpack left is removed by the next `take`, under one lock (`versions.lock`), so two installs never unpack
+over each other; current.txt is the installer's to write, after `take` returns, so it never names a partial version.
+
+The API and the downloads go through tagpup.services.https_json (https only, a redirect followed only to GitHub's
+asset hosts, an answer read within a size and a time); its Unavailable is "try again later", never a refusal.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import subprocess
+import urllib.parse
+import zipfile
+from collections import namedtuple
+
+from tagpup import config
+from tagpup.core import byte_lock, library, processes
+from tagpup.core.result import Refused, Unavailable
+from tagpup.deploy import is_loopback
+from tagpup.services import https_json
+from tagpup.store import schema
+
+#: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
+FORMAT = 1
+MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
+#: A version's name, as the release workflow names a tag: the commit's UTC time and 12 characters of it.
+VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
+SIGNER_WORKFLOW = ".github/workflows/release.yml"
+SOURCE_REF = "refs/heads/main"
+GH_SECONDS = 120
+PARTIAL = ".partial"
+#: How long a second install waits for another's unpack.
+UNPACK_WAIT = 600
+#: The most of an API answer read, and of an asset downloaded.
+MOST_ANSWER, MOST_ASSET = 4 << 20, 1 << 30
+
+LOCAL_BUILD = ("a zip given by hand has no attestation: its SHA256SUMS proves only that the zip is the one they were "
+               "written for, not who built it nor from which commit. It is installed only when the caller says it is a "
+               "local build")
+
+Release = namedtuple("Release", "tag assets")   # assets: {name: download address}
+
+
+class ReleaseRefused(Refused):
+    """A release that failed a check: nothing of it was unpacked. The sentence says which check."""
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+# --- finding and fetching -----------------------------------------------------------------------------------------
+
+def _asset_host(machine):
+    """Is a host one a release's asset may be downloaded from: GitHub's, or the test's own server of `api_base`?"""
+    own = urllib.parse.urlsplit(machine.api_base).hostname if is_loopback(machine.api_base) else None
+    return lambda host: host == "github.com" or host.endswith(".githubusercontent.com") or host == own
+
+
+def _answer(url, machine, get):
+    """(status, the JSON GitHub answered at `url`, or None when not 200)."""
+    api = urllib.parse.urlsplit(machine.api_base).hostname
+    status, body = get(url, lambda stream: stream.read(MOST_ANSWER + 1), hosts=lambda host: host == api)
+    if status != 200:
+        return status, None
+    try:
+        if len(body) > MOST_ANSWER:
+            raise ValueError("too long")
+        return status, json.loads(body)
+    except ValueError:
+        raise Unavailable("GitHub's answer about the releases could not be read") from None
+
+
+def find(machine, get=https_json.download):
+    """The newest release of `machine`'s channel (tagpup.deploy.machine): the latest the owner promoted, or for
+    "prerelease" the newest published; None when the repository has none yet. Unavailable when GitHub does not answer."""
+    base = "%s/repos/%s/releases" % (machine.api_base, machine.repo)
+    status, answer = _answer(base + ("/latest" if machine.channel == "latest" else "?per_page=30"), machine, get)
+    if status == 404:
+        return None
+    if status != 200:
+        raise Unavailable("GitHub answered %d about the releases" % status)
+    listed = [answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else []
+    named = [r for r in listed if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))]
+    if not named:
+        return None
+    newest = max(named, key=lambda r: r["tag_name"])
+    return Release(newest["tag_name"], {a.get("name"): a.get("browser_download_url")
+                                        for a in newest.get("assets") or [] if isinstance(a, dict)})
+
+
+def fetch(release, folder, machine, get=https_json.download):
+    """Download the release's zip, release.json and SHA256SUMS into `folder`: {name: path}. Each is written as
+    `<name>.part` and renamed whole. Unavailable when a download stops part way (try again at the next check)."""
+    names = (ZIP % release.tag, MANIFEST, SUMS)
+    missing = [name for name in names if not release.assets.get(name)]
+    if missing:
+        raise ReleaseRefused("release %s has no %s" % (release.tag, ", ".join(missing)))
+    os.makedirs(folder, exist_ok=True)
+    paths = {}
+    for name in names:
+        path = os.path.join(folder, name)
+
+        def write(stream, part=path + ".part", name=name):
+            written = 0
+            with open(part, "wb") as handle:
+                for block in iter(lambda: stream.read(1 << 20), b""):
+                    written += len(block)
+                    if written > MOST_ASSET:
+                        raise ReleaseRefused("%s is larger than any release" % name)
+                    handle.write(block)
+            return part
+
+        status, part = get(release.assets[name], write, hosts=_asset_host(machine))
+        if status != 200:
+            raise Unavailable("GitHub answered %d for %s" % (status, name))
+        os.replace(part, path)
+        paths[name] = path
+    return paths
+
+
+# --- the checks ---------------------------------------------------------------------------------------------------
+
+def check_hash(zip_path, sums_path):
+    """Refused unless the zip's SHA-256 is the one SHA256SUMS names for its file name."""
+    name = os.path.basename(zip_path)
+    try:
+        with open(sums_path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, ValueError) as e:
+        raise ReleaseRefused("%s could not be read: %s" % (SUMS, e)) from None
+    listed = {}
+    for line in lines:   # "<sha256>  <name>", as build_release writes them
+        digest, _, file_name = line.partition(" ")
+        listed[file_name.strip()] = digest
+    expected = listed.get(name)
+    if expected is None:
+        raise ReleaseRefused("%s names no %s" % (SUMS, name))
+    if sha256(zip_path) != expected.lower():
+        raise ReleaseRefused("%s is not the file its %s names: a download cut short, or changed" % (name, SUMS))
+
+
+def attestation_command(zip_path, repo):
+    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners."""
+    return ["gh", "attestation", "verify", zip_path, "--repo", repo,
+            "--signer-workflow", "%s/%s" % (repo, SIGNER_WORKFLOW), "--source-ref", SOURCE_REF,
+            "--deny-self-hosted-runners"]
+
+
+def attested_by(repo, run=processes.run):
+    """A `verify` for `take`: refuses a zip `gh attestation verify` does not prove `repo`'s release workflow built,
+    and refuses when gh cannot answer (missing, signed out, offline, past GH_SECONDS): never a skip."""
+    def verify(zip_path):
+        try:
+            done = run(attestation_command(zip_path, repo), capture_output=True, text=True, timeout=GH_SECONDS)
+        except FileNotFoundError:
+            raise ReleaseRefused("gh is not installed, so the release's attestation cannot be checked") from None
+        except (OSError, subprocess.SubprocessError) as e:
+            raise ReleaseRefused("gh could not check the release's attestation (%s)" % type(e).__name__) from None
+        if done.returncode:
+            said = (done.stderr or done.stdout or "").strip().splitlines()
+            raise ReleaseRefused("gh refused the release's attestation%s" % (": " + said[-1] if said else ""))
+    return verify
+
+
+def _unsafe(info, partial):
+    """Why a zip member would land outside `partial`, or None."""
+    name = info.filename
+    parts = name.rstrip("/").split("/")
+    if stat.S_ISLNK(info.external_attr >> 16):
+        return "a link"
+    if name.startswith("/") or "\\" in name or ":" in name or ".." in parts or "" in parts or "." in parts:
+        return "a name outside the version's folder"
+    target = os.path.realpath(os.path.join(partial, *parts))
+    if os.path.commonpath([target, os.path.realpath(partial)]) != os.path.realpath(partial):
+        return "a name outside the version's folder"
+    return None
+
+
+def _manifest(archive, tag):
+    """The release.json inside the zip, refused unless it and VERSION.txt name one version equal to `tag`."""
+    try:
+        manifest = json.loads(archive.read(MANIFEST))
+        named = archive.read(config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
+    except (KeyError, IndexError, ValueError) as e:
+        raise ReleaseRefused("the zip's %s or %s is missing or unreadable (%s)"
+                             % (MANIFEST, config.VERSION_FILE, type(e).__name__)) from None
+    version = manifest.get("version") if isinstance(manifest, dict) else None
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("format"), int) or manifest["format"] > FORMAT:
+        raise ReleaseRefused("the zip's %s is of a format this TagPup does not read" % MANIFEST)
+    if not isinstance(version, str) or not VERSION_NAME.match(version):
+        raise ReleaseRefused("the zip names no version as a release names one")
+    if version != tag or named != tag:
+        raise ReleaseRefused("the zip is of %s, not of the release %s" % (version if version != tag else named, tag))
+    numbers = manifest.get("schema")
+    if not (isinstance(numbers, dict) and all(isinstance(numbers.get(k), int) for k in ("latest", "baseline"))):
+        raise ReleaseRefused("the zip's %s names no schema" % MANIFEST)
+    return manifest
+
+
+def libraries_judged(manifest, home):
+    """{library file: schema.opens' verdict} for each library of `home`, by the release's schema numbers. A library
+    that cannot be read raises ReleaseRefused: an update is never judged on a guess. A home with no data folder yet
+    (a server installed before its libraries are copied, U7) has none."""
+    data = os.path.join(home, config.DATA)
+    try:
+        files = os.listdir(data)   # unbounded: the home's own data folder, on this machine's disk
+    except FileNotFoundError:
+        return {}
+    verdicts = {}
+    for name in library.picker_names(files, False):
+        if name + ".db" not in files:
+            continue
+        try:
+            verdicts[name + ".db"] = schema.judged(os.path.join(data, name + ".db"),
+                                                   manifest["schema"]["baseline"], manifest["schema"]["latest"])[0]
+        except (OSError, sqlite3.Error) as e:   # a locked, damaged or unreadable file: said, never taken as fine
+            raise ReleaseRefused("the library %s could not be read to judge the release (%s)"
+                                 % (name, type(e).__name__)) from None
+    return verdicts
+
+
+def _remove_partials(versions):
+    for name in os.listdir(versions):   # unbounded: the installed copy's own versions folder
+        if name.endswith(PARTIAL):
+            shutil.rmtree(os.path.join(versions, name))   # one that will not go raises: never unpacked over
+
+
+def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=False):
+    """Check the release `tag`'s zip (the module's checks, in order) and unpack it into `versions`: (the version's
+    folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails."""
+    check_hash(zip_path, sums_path)
+    if verify is not None:
+        verify(zip_path)
+    elif not local_build:
+        raise ReleaseRefused(LOCAL_BUILD)
+    os.makedirs(versions, exist_ok=True)
+    try:
+        archive = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise ReleaseRefused("%s is not a zip that opens (%s)" % (os.path.basename(zip_path), e)) from None
+    with archive:
+        manifest = _manifest(archive, tag)
+        partial = os.path.join(versions, manifest["version"] + PARTIAL)
+        unsafe = sorted({"%s (%s)" % (info.filename, why) for info in archive.infolist()
+                         for why in [_unsafe(info, partial)] if why})
+        if unsafe:
+            raise ReleaseRefused("the zip holds members outside the version's folder: %s" % ", ".join(unsafe[:5]))
+        verdicts = libraries_judged(manifest, home)
+        stopped = {name: why for name, why in verdicts.items() if why in (schema.NEWER, schema.TOO_OLD)}
+        if stopped:
+            raise ReleaseRefused("release %s cannot open %s" % (
+                tag, "; ".join("%s (%s)" % (name, why) for name, why in sorted(stopped.items()))))
+        held = byte_lock.Lock(os.path.normpath(versions) + ".lock")
+        if not held.acquire(wait=UNPACK_WAIT):
+            raise ReleaseRefused("another install has been unpacking for %d s" % UNPACK_WAIT)
+        try:
+            _remove_partials(versions)
+            folder = os.path.join(versions, manifest["version"])
+            if not os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
+                try:
+                    archive.extractall(partial)
+                except BaseException:
+                    shutil.rmtree(partial, ignore_errors=True)   # what is left, the next take removes
+                    raise
+                os.replace(partial, folder)
+        finally:
+            held.release()
+    return folder, manifest, verdicts

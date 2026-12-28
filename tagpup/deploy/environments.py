@@ -1,0 +1,91 @@
+"""One Python environment per lock file, shared by every version whose lock is the same bytes
+(docs/plans/server-install-and-updates.md, U3).
+
+`envs/<sha256 of the lock's bytes>/` is built with `uv venv` and `uv pip sync --require-hashes` from a copy of the
+lock taken in the same read the name was computed from: the name is never taken from a manifest, and a lock changed
+while it is read cannot be installed under another's name. The index the packages come from is the lock's own
+(`--index-url` lines, written by tools/lock_packages.py). A `ready` mark holding the name is written last: a version
+uses an environment only when it is there, and a folder without it, an interrupted build's or one a full disk
+stopped, is removed and built again. Two builds of one lock take turns on `<sha256>.lock` (tagpup.core.byte_lock,
+let go when its process ends however it ends): the second finds the first's ready and uses it. Removing the ones no
+kept version uses, and the free space a build needs, are the installer's (scripts/install_app.py).
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+
+from tagpup.core import byte_lock, processes
+from tagpup.core.result import Refused
+
+#: The Python every environment is made with: the one GitHub tests with (.github/workflows/tests.yml), which
+#: `uv python install` put on this machine (U6).
+PYTHON = "3.11.9"
+READY = "ready"
+#: The lock as it was installed, inside the environment.
+LOCK_COPY = "lock.txt"
+#: The longest one uv step may take (torch's CUDA build, downloaded when uv's cache lacks it).
+BUILD_SECONDS = 3600
+#: How long a second build of one lock waits for the first.
+WAIT = BUILD_SECONDS
+
+
+class EnvironmentRefused(Refused):
+    """An environment could not be built; the sentence says why. Its folder is left without its mark."""
+
+
+def python_of(folder):
+    """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
+    return os.path.join(folder, "Scripts", "python.exe")
+
+
+def _is_ready(folder, digest):
+    try:
+        with open(os.path.join(folder, READY), encoding="ascii") as handle:
+            return handle.read().strip() == digest
+    except OSError:
+        return False
+
+
+def _uv(run, args):
+    try:
+        done = run(["uv"] + args, capture_output=True, text=True, timeout=BUILD_SECONDS)
+    except FileNotFoundError:
+        raise EnvironmentRefused("uv is not installed, so no environment can be built") from None
+    except (OSError, subprocess.SubprocessError) as e:
+        raise EnvironmentRefused("uv %s did not finish (%s)" % (args[0], type(e).__name__)) from None
+    if done.returncode:
+        said = (done.stderr or done.stdout or "").strip().splitlines()
+        raise EnvironmentRefused("uv %s failed%s" % (" ".join(args[:2]), ": " + said[-1] if said else ""))
+
+
+def environment(envs, lock_path, python=PYTHON, run=processes.run):
+    """The folder of the ready environment of the lock at `lock_path`, under `envs`: the one there, or built now.
+    EnvironmentRefused when uv fails (a full disk, no network, a hash that does not match)."""
+    with open(lock_path, "rb") as handle:
+        lock = handle.read()
+    digest = hashlib.sha256(lock).hexdigest()
+    folder = os.path.join(envs, digest)
+    if _is_ready(folder, digest):
+        return folder
+    held = byte_lock.Lock(folder + ".lock")
+    if not held.acquire(wait=WAIT):
+        raise EnvironmentRefused("another install has been building this environment for %d s" % WAIT)
+    try:
+        if _is_ready(folder, digest):   # built while this one waited
+            return folder
+        try:
+            shutil.rmtree(folder)   # an interrupted build's; one that will not go raises: never built over
+        except FileNotFoundError:
+            pass
+        _uv(run, ["venv", "--python", python, folder])
+        with open(os.path.join(folder, LOCK_COPY), "wb") as handle:
+            handle.write(lock)
+        _uv(run, ["pip", "sync", "--python", python_of(folder), "--require-hashes",
+                  "--index-strategy", "unsafe-best-match", os.path.join(folder, LOCK_COPY)])
+        with open(os.path.join(folder, READY + ".writing"), "w", encoding="ascii") as handle:
+            handle.write(digest)
+        os.replace(os.path.join(folder, READY + ".writing"), os.path.join(folder, READY))
+        return folder
+    finally:
+        held.release()

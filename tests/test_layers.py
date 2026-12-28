@@ -38,7 +38,10 @@ MAY_IMPORT = {
     "ml": {"core", "files"},
     "services": {"core", "store", "files", "ml", "launcher", "resource_records"},   # resource_health: the records
     "jobs": {"core", "services"},
-    "runtime": {"core", "config", "logs", "store", "files", "ml", "services", "jobs"},
+    # Installing from a release and updating (docs/plans/server-install-and-updates.md): its package's __init__ is the
+    # standard library alone, for the host. Jobs never import it: the server's update job is handed to them by the runtime.
+    "deploy": {"core", "config", "logs", "launcher", "store", "services"},
+    "runtime": {"core", "config", "logs", "store", "files", "ml", "services", "jobs", "deploy"},
     "web": {"core", "config", "logs", "runtime", "services", "jobs", "launcher"},
     "cli": {"core", "config", "logs", "runtime", "services", "jobs"},
     "mcp": {"core", "config", "logs", "runtime", "services", "jobs"},
