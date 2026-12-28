@@ -41,7 +41,7 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import INSTALL_LOCK, PARTIAL, is_loopback
+from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, MachineError, is_loopback
 from tagpup.services import https_json
 from tagpup.store import schema
 
@@ -100,16 +100,26 @@ def _answer(url, machine, get):
 
 
 def find(machine, get=https_json.download):
-    """The newest release of `machine`'s channel (tagpup.deploy.machine): the latest the owner promoted, or for
-    "prerelease" the newest published; None when the repository has none yet. Unavailable when GitHub does not answer."""
+    """The newest release of `machine`'s channel (tagpup.deploy.machine): the latest the owner promoted (never a
+    prerelease nor a draft), or for "prerelease" the newest published; None when the repository has none yet.
+    MachineError when GitHub shows no such repository (machine.json's `repo` misspelt, or private): GitHub answers 404
+    at /releases/latest for both, so the list, which a repository with none answers [], tells them apart.
+    Unavailable when GitHub does not answer."""
     base = "%s/repos/%s/releases" % (machine.api_base, machine.repo)
-    status, answer = _answer(base + ("/latest" if machine.channel == "latest" else "?per_page=30"), machine, get)
+    latest = machine.channel == "latest"
+    status, answer = _answer(base + ("/latest" if latest else "?per_page=30"), machine, get)
+    if status == 404 and latest:
+        status, answer = _answer(base + "?per_page=1", machine, get)
+        if status == 200:
+            return None
     if status == 404:
-        return None
+        raise MachineError("GitHub shows no repository %s: is the repo in %s spelt right, and public?"
+                           % (machine.repo, MACHINE_FILE))
     if status != 200:
         raise Unavailable("GitHub answered %d about the releases" % status)
     listed = [answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else []
-    named = [r for r in listed if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))]
+    named = [r for r in listed if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))
+             and not r.get("draft") and not (latest and r.get("prerelease"))]
     if not named:
         return None
     newest = max(named, key=lambda r: r["tag_name"])

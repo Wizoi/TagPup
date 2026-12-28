@@ -434,10 +434,32 @@ class Machine(unittest.TestCase):
         self.assertTrue(hosts("github.com") and hosts("release-assets.githubusercontent.com"))
         self.assertFalse(hosts("github.com.example") or hosts("127.0.0.1"))
         self.assertEqual(sorted([release.ZIP % TAG, release.MANIFEST, release.SUMS + ".part"]), sorted(os.listdir(folder)))
-        latest = machine._replace(channel="latest")
-        self.assertIsNone(release.find(latest, get=lambda url, take, hosts=None: (404, None)))
         with self.assertRaises(Unavailable):
-            release.find(latest, get=lambda url, take, hosts=None: (403, None))
+            release.find(machine._replace(channel="latest"), get=lambda url, take, hosts=None: (403, None))
+
+    def test_the_latest_channel_takes_only_a_release_the_owner_promoted(self):
+        """channel "latest" in the server's machine.json: GitHub's latest alone, never a prerelease nor a draft; a
+        repository with none yet is None, one GitHub does not show (a typo in `repo`) is said, not waited on for ever."""
+        machine = deploy.Machine(REPO, "latest", "cpu", deploy.GITHUB_API, {})
+        asked, answers = [], {}
+
+        def github(url, take, hosts=None):
+            asked.append(url)
+            status, body = answers["latest" if url.endswith("/latest") else "list"]
+            return status, take(_Stream(json.dumps(body).encode())) if status == 200 else None
+        promoted = {"tag_name": TAG, "prerelease": False, "draft": False, "assets": []}
+        answers["latest"] = (200, promoted)
+        self.assertEqual(TAG, release.find(machine, get=github).tag)
+        self.assertEqual(["https://api.github.com/repos/%s/releases/latest" % REPO], asked)
+        for marked in ({"prerelease": True}, {"draft": True}):
+            answers["latest"] = (200, {**promoted, **marked})
+            self.assertIsNone(release.find(machine, get=github), marked)
+        answers.update(latest=(404, None), list=(200, []))
+        self.assertIsNone(release.find(machine, get=github), "a repository with no release promoted yet")
+        answers["list"] = (404, None)
+        for channel in ("latest", "prerelease"):
+            with self.assertRaisesRegex(deploy.MachineError, "no repository %s.*machine.json" % REPO):
+                release.find(machine._replace(channel=channel), get=github)
 
     def test_the_names_agree_with_what_the_release_workflow_builds(self):
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as handle:
