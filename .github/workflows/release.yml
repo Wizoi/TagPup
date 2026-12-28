@@ -1,0 +1,159 @@
+# A release of every push to main that passes `tests` (docs/plans/server-install-and-updates.md, U2): a PRERELEASE on
+# this repository, its zip, release.json and SHA256SUMS made by scripts/build_release.py from that push's commit and
+# attested. Nothing here marks a release "latest": the owner alone promotes one (Q1), and a server takes only that.
+#
+# Only a `tests` run of a push to main, in this repository, that succeeded: a branch's push, the nightly run and a run by
+# hand also succeed, and make no release. The commit is checked out by the run's head_sha and refused unless main holds
+# it. Every value of the run reaches a step through env:, never written into a script.
+#
+# Two pushes close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
+# run is replaced by a newer one, whose commit is then the one released. A tag already released is left alone (a re-run).
+# A release is drafted first, its assets attached, then published: immutable releases, once on, lock what was
+# published. Prereleases older than 30 days are deleted (never a release the owner promoted); their tags stay, so a
+# version's name is never reused.
+#
+# The build job reads only (it runs the commit's own code); the publish job alone may write, and runs no code of the
+# commit. Actions by their commit; nothing is taken from the tests run (no cache, no artifact).
+name: release
+
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The commit is main's
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git merge-base --is-ancestor "$HEAD_SHA" origin/main || {
+            echo "::error::$HEAD_SHA is not on main: no release"; exit 1; }
+
+      # actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11.9"
+
+      # astral-sh/setup-uv v10.4.2, at the version the locks were made with; no cache.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.11.24"
+          enable-cache: false
+
+      # The runtime packages a server installs but torch's build (locks/cpu.txt), for the zip's own --check.
+      - name: The runtime packages, from the commit's lock
+        run: |
+          python -m venv .venv
+          uv pip sync --python .venv/Scripts/python.exe --require-hashes --index-strategy unsafe-best-match locks/cpu.txt
+
+      - name: ffmpeg, which the zip's --check asks for
+        run: |
+          choco install ffmpeg -y --no-progress > /dev/null
+          ffmpeg -version | head -1
+
+      - name: Build and check the release
+        id: build
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          .venv/Scripts/python.exe scripts/build_release.py "$HEAD_SHA" dist
+          version=$(.venv/Scripts/python.exe -c "import json; print(json.load(open('dist/release.json'))['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # actions/upload-artifact v7.0.2: the assets, to this run's publish job only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-assets
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # actions/download-artifact v8.0.2: this run's build job's assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-assets
+          path: dist
+
+      - name: The assets agree with SHA256SUMS
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      # actions/attest-build-provenance v4.2.2: every asset
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: dist/*
+
+      - name: Publish as a prerelease, drafted first
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/$VERSION" > /dev/null 2>&1; then
+            echo "$VERSION is released already: nothing to do"; exit 0
+          fi
+          # A draft an interrupted run left has no tag and was never published: drafted again.
+          if [ "$(gh release view "$VERSION" --json isDraft --jq .isDraft 2> /dev/null)" = "true" ]; then
+            gh release delete "$VERSION" --yes
+          fi
+          gh release create "$VERSION" dist/* --draft --prerelease --latest=false --target "$HEAD_SHA" \
+            --title "$VERSION" --notes "A prerelease of $HEAD_SHA, built and checked by the release workflow. Only a release the owner promotes to latest is taken by a server."
+          gh release edit "$VERSION" --draft=false --prerelease --latest=false
+
+      - name: Delete prereleases older than 30 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)
+          cutoff=$(date -u -d '30 days ago' +%s)
+          gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.prerelease and (.draft | not)) | [.tag_name, .published_at] | @tsv' |
+          while IFS=$'\t' read -r tag published; do
+            [ -n "$tag" ] && [ "$tag" != "$latest" ] || continue
+            [ "$(date -u -d "$published" +%s)" -lt "$cutoff" ] || continue
+            echo "deleting the prerelease $tag, published $published"
+            gh release delete "$tag" --yes
+          done

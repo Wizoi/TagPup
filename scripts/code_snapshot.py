@@ -1,4 +1,5 @@
-"""What the code is, for anything that copies it: the measurement sandbox and the installer.
+"""What the code is, for anything that copies it: the measurement sandbox, the installer and a release
+(scripts/build_release.py).
 
 Each kept its own list of folders once, and the sandbox's lacked tagpup/ when the
 foundation modules moved there: its server could not start. One list here, and
@@ -9,8 +10,11 @@ import shutil
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-#: Folders the servers import from or serve.
-FOLDERS = ("scripts", "tagpup", "web")
+#: The locks a version's packages are installed from (tools/lock_packages.py): a release carries its own.
+LOCKS = "locks"
+
+#: Folders the servers import from or serve, and the locks their packages come from.
+FOLDERS = ("scripts", "tagpup", "web", LOCKS)
 
 #: The programs people start, at the top of the repository.
 LAUNCHERS = ("tagpup_web.py", "tagpup_cli.py")

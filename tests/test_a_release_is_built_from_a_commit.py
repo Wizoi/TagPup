@@ -1,0 +1,226 @@
+"""I71: a push to main passes its tests and GitHub makes a prerelease of it (.github/workflows/release.yml,
+scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
+
+A small repository of a test's own is released: the zip holds that commit's programs and locks and nothing else -- not
+tests/, not docs/, not a file of the repository's top, not a file left untracked (the libraries' folder is never in git:
+.gitignore) -- its release.json and SHA256SUMS agree with the files, and the version
+names the commit as install_app.commit_of reads it. A commit whose zip lacks a program is refused by the zip's own
+--check, and one missing a launcher by its file list, each leaving the output folder empty. Two builds of one commit are
+the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a successful `tests`
+run of a push to main in this repository releases, every run value reaches a script through env:, the write
+permissions are the publish job's alone, every action is pinned by its commit, nothing is taken from the tests run, and
+no step marks a release latest. tests.yml has no pull_request_target.
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build_release  # noqa: E402
+import install_app  # noqa: E402
+
+sys.path.insert(0, ROOT)
+from tagpup.core import processes  # noqa: E402
+
+COMMITTED = "2026-12-27T10:11:12+00:00"
+
+#: A small tree of TagPup's shape: the launchers, the code's folders, the locks, and what is not code.
+TREE = {
+    "tagpup_web.py": "import sys\nfrom tagpup import release_probe  # noqa: F401\nsys.exit(0 if '--check' in sys.argv else 3)\n",
+    "tagpup_cli.py": "print('the CLI')\n",
+    "tagpup/__init__.py": "",
+    "tagpup/release_probe.py": "READY = True\n",
+    "tagpup/store/__init__.py": "",
+    "tagpup/store/schema.py": "LATEST = 7\nBASELINE = 3\n",
+    "scripts/a_program.py": "print('a program')\n",
+    "web/index.html": "<p>a page</p>\n",
+    "locks/cpu.txt": "flask==3.0.0 --hash=sha256:00\n",
+    "locks/test.txt": "flask==3.0.0 --hash=sha256:00\nruff==0.1 --hash=sha256:11\n",
+    "tests/test_something.py": "import unittest\n",
+    "docs/notes.md": "not code\n",
+    "README.md": "a readme\n",
+}
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ARepository:
+    """A git repository of the test's own holding `files`, committed at COMMITTED; `untracked` written, not added."""
+
+    def __init__(self, test, files, untracked=()):
+        self.root = tempfile.mkdtemp(prefix="tagpup-release-repo-")
+        test.addCleanup(shutil.rmtree, self.root, True)
+        for name, text in files.items():
+            self.write(name, text)
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "a small tree")
+        for name in untracked:
+            self.write(name, "LEFT = 'untracked'\n")
+        self.commit = self.git("rev-parse", "HEAD")
+
+    def write(self, name, text):
+        path = os.path.join(self.root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    def git(self, *args):
+        env = dict(os.environ, GIT_AUTHOR_DATE=COMMITTED, GIT_COMMITTER_DATE=COMMITTED)
+        done = processes.run(["git", "-c", "user.name=Release Test", "-c", "user.email=release@example.invalid",
+                              "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "-C", self.root] + list(args),
+                             capture_output=True, text=True, env=env, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+
+class AReleaseOfACommit(unittest.TestCase):
+
+    def out(self):
+        folder = tempfile.mkdtemp(prefix="tagpup-release-out-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def build(self, repo):
+        out = self.out()
+        manifest = build_release.build(repo.commit, out, repo=repo.root, say=lambda line: None)
+        return out, manifest
+
+    def test_the_zip_holds_the_commits_code_and_its_manifest_and_sums_agree(self):
+        repo = ARepository(self, TREE, untracked=["tagpup/untracked_notes.py"])
+        out, manifest = self.build(repo)
+
+        stamp = datetime.datetime.fromisoformat(COMMITTED).strftime("%Y%m%d-%H%M%S")
+        version = "%s-%s" % (stamp, repo.commit[:build_release.SHORT])
+        zip_name = "TagPup-%s.zip" % version
+        self.assertEqual(sorted([zip_name, "release.json", "SHA256SUMS"]), sorted(os.listdir(out)))
+        with zipfile.ZipFile(os.path.join(out, zip_name)) as archive:
+            held = {name: archive.read(name) for name in archive.namelist()}
+        self.assertEqual(sorted(["tagpup_web.py", "tagpup_cli.py", "tagpup/__init__.py", "tagpup/release_probe.py",
+                                 "tagpup/store/__init__.py", "tagpup/store/schema.py", "scripts/a_program.py",
+                                 "web/index.html", "locks/cpu.txt", "locks/test.txt", "VERSION.txt", "release.json"]),
+                         sorted(held), "the programs, the locks, the version and the manifest; never tests/, docs/, "
+                                       "a file of the repository's top or one left untracked")
+
+        with open(os.path.join(out, "release.json"), "rb") as handle:
+            beside = handle.read()
+        self.assertEqual(beside, held["release.json"], "the manifest beside the zip is the one inside it")
+        self.assertEqual(manifest, json.loads(beside))
+        self.assertEqual({"format": build_release.FORMAT, "version": version, "commit": repo.commit,
+                          "schema": {"latest": 7, "baseline": 3},
+                          "locks": {"cpu.txt": sha256(held["locks/cpu.txt"]),
+                                    "test.txt": sha256(held["locks/test.txt"])},
+                          "min_host": build_release.MIN_HOST}, manifest,
+                         "the commit's own schema numbers, not this checkout's; each lock by the hash of its bytes")
+        self.assertEqual(repo.commit[:build_release.SHORT], install_app.commit_of(version))
+        self.assertEqual(version, held["VERSION.txt"].decode("utf-8").splitlines()[0])
+
+        with open(os.path.join(out, "SHA256SUMS"), encoding="utf-8") as handle:
+            sums = dict(reversed(line.split("  ", 1)) for line in handle.read().splitlines())
+        for name in (zip_name, "release.json"):
+            with open(os.path.join(out, name), "rb") as handle:
+                self.assertEqual(sha256(handle.read()), sums.pop(name), name)
+        self.assertEqual({}, sums, "SHA256SUMS names every asset and nothing else")
+
+    def test_a_zip_missing_a_program_is_refused_and_leaves_nothing(self):
+        # A module the server imports was never committed: the zip lacks it, and the zip's own --check fails.
+        lacks_a_module = ARepository(self, {k: v for k, v in TREE.items() if k != "tagpup/release_probe.py"},
+                                     untracked=["tagpup/release_probe.py"])
+        # A launcher was never committed: the zip's file list refuses it before anything runs.
+        lacks_a_launcher = ARepository(self, {k: v for k, v in TREE.items() if k != "tagpup_cli.py"})
+        for repo, said in ((lacks_a_module, "--check exited"), (lacks_a_launcher, "tagpup_cli.py is missing")):
+            with self.subTest(said):
+                out = self.out()
+                with self.assertRaises(build_release.ReleaseRefused) as refused:
+                    build_release.build(repo.commit, out, repo=repo.root, say=lambda line: None)
+                self.assertIn(said, str(refused.exception))
+                self.assertEqual([], os.listdir(out), "a refused build publishes nothing")
+
+    def test_two_builds_of_one_commit_are_the_same_bytes(self):
+        repo = ARepository(self, TREE)
+        first, _ = self.build(repo)
+        second, _ = self.build(repo)
+        self.assertEqual(sorted(os.listdir(first)), sorted(os.listdir(second)))
+        for name in os.listdir(first):
+            with open(os.path.join(first, name), "rb") as one, open(os.path.join(second, name), "rb") as two:
+                self.assertEqual(one.read(), two.read(), name)
+
+
+def workflow(name):
+    with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as handle:
+        document = yaml.safe_load(handle)
+    # YAML 1.1 reads the key `on` as True.
+    document["on"] = document.pop(True, document.get("on"))
+    return document
+
+
+class TheReleaseWorkflow(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.release = workflow("release.yml")
+        cls.steps = [(job, step) for job, body in cls.release["jobs"].items() for step in body["steps"]]
+
+    def test_only_a_successful_tests_run_of_a_push_to_main_here_releases(self):
+        self.assertEqual({"workflow_run": {"workflows": ["tests"], "types": ["completed"]}}, self.release["on"])
+        condition = self.release["jobs"]["build"]["if"]
+        for clause in ("github.event.workflow_run.conclusion == 'success'",
+                       "github.event.workflow_run.event == 'push'",
+                       "github.event.workflow_run.head_branch == 'main'",
+                       "github.event.workflow_run.head_repository.full_name == github.repository"):
+            self.assertIn(clause, condition)
+        self.assertNotIn("||", condition)
+        self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
+        self.assertEqual({"group": "release", "cancel-in-progress": False}, self.release["concurrency"])
+        checkout = [step for _job, step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
+        self.assertEqual(1, len(checkout))
+        self.assertEqual("${{ github.event.workflow_run.head_sha }}", checkout[0]["with"]["ref"])
+        self.assertIs(False, checkout[0]["with"]["persist-credentials"])
+        self.assertTrue(any("merge-base --is-ancestor" in step.get("run", "") for _job, step in self.steps),
+                        "the commit is refused unless main holds it")
+
+    def test_only_the_publish_job_writes(self):
+        self.assertEqual({}, self.release["permissions"])
+        self.assertEqual({"contents": "read"}, self.release["jobs"]["build"]["permissions"])
+        self.assertEqual({"contents": "write", "id-token": "write", "attestations": "write"},
+                         self.release["jobs"]["publish"]["permissions"])
+
+    def test_run_values_reach_a_script_only_through_env_and_actions_are_pinned(self):
+        for job, step in self.steps:
+            self.assertNotIn("${{", step.get("run", ""), "%s: %s" % (job, step.get("name")))
+            uses = step.get("uses")
+            if uses:
+                self.assertRegex(uses, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", "pinned by its commit")
+                self.assertFalse(uses.startswith("actions/cache"), "nothing taken from another run")
+                self.assertNotIn("run-id", step.get("with", {}), "no artifact of the tests run")
+
+    def test_every_asset_is_attested_and_no_step_marks_a_release_latest(self):
+        attest = [step for _job, step in self.steps if "attest-build-provenance" in step.get("uses", "")]
+        self.assertEqual("dist/*", attest[0]["with"]["subject-path"])
+        scripts = "\n".join(step.get("run", "") for _job, step in self.steps)
+        self.assertEqual(["--latest=false"] * 2, re.findall(r"--latest\S*", scripts),
+                         "the draft and its publishing both say not latest, and nothing else names latest")
+        self.assertNotIn("make_latest", scripts)
+        create = [line for line in scripts.splitlines() if "gh release create" in line]
+        self.assertEqual(1, len(create))
+        self.assertIn("--draft", create[0], "drafted first: immutable releases lock what was published")
+        self.assertIn("--prerelease", create[0])
+
+    def test_tests_has_no_pull_request_target(self):
+        self.assertNotIn("pull_request_target", workflow("tests.yml")["on"])
+
+
+if __name__ == "__main__":
+    unittest.main()
