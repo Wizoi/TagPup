@@ -111,7 +111,7 @@ def unpacked_problems(unpacked, expected):
     problems = ["%s is missing" % name for name in LAUNCHERS + (VERSION_FILE, MANIFEST) if name not in held]
     problems += ["%s/ is missing" % folder for folder in FOLDERS
                  if not any(name.startswith(folder + "/") for name in held)]
-    problems += ["%s is not code" % name for name in held if name.split("/")[0] not in allowed_tops]
+    problems += ["%s is not code" % top for top in sorted(os.listdir(unpacked)) if top not in allowed_tops]
     if held != expected:
         problems += ["the zip holds %s, not what was staged" % ", ".join(sorted(set(held) ^ set(expected))[:10])]
     return problems
