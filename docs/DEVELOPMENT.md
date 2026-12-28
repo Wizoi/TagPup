@@ -97,7 +97,50 @@ output; if it fails twice it fails.
 
 **The suite also runs on GitHub** (`.github/workflows/tests.yml`, owner 2026-12-11): `--fast` on every push to any branch, every tier each night on the trunk (10:00 UTC; a schedule runs from main's copy of the file, so it starts once main holds it), and by hand from the Actions tab (Run workflow). A Windows machine, Python 3.11 in `.venv`, the versions in `locks/cpu.txt` and `locks/test.txt` (CPU torch), ExifTool 13.69 (13.59 left SourceForge, 2026-12-15: a pinned version 404s once the next is out, so the pin is moved, not mirrored) and ffmpeg. The checkout has no `data/`, so a test that reached a real library would fail there. ExifTool's kept answers and the corpus are saved by the nightly run and read by every run after it. A failed run's `data/logs/run_tests-*.log` is kept as the run's artifact.
 
-**Releases** (`.github/workflows/release.yml`, docs/plans/server-install-and-updates.md, U2): every push to `main` whose `tests` run passes becomes a **prerelease** on the public repository, named `<UTC stamp of the commit>-<12 characters of it>`: a zip of that commit's code (`scripts/code_snapshot.py`'s list: the folders, the launchers, the locks), `release.json` (the commit, the schema's `LATEST` and `BASELINE`, each lock's SHA-256, the oldest host it runs under) and `SHA256SUMS`, each attested. `scripts/build_release.py <commit> <folder>` builds one here exactly as GitHub does, and refuses one whose zip is not the code or whose own `tagpup_web.py --check` fails (the server's launcher, what it imports at start, and ffmpeg; a module only a route, a job, the CLI or a model loader imports is not tried there, the `tests` run before it is). A branch's push, the nightly run and a run by hand make none, and never hold up one that does. Nothing marks a release latest: **the owner promotes one** on the release's page, in two steps, since GitHub never lets a prerelease be the latest: clear "Set as a pre-release", then tick "Set as the latest release". A server takes only the latest (Q1). Prereleases older than 30 days are deleted; a promoted release is kept because it is no longer a prerelease. Before turning immutable releases on, promote one published release once with them on, to see the pre-release mark can still be cleared: if it cannot, no release could be promoted. The attestation proves this repository's `release.yml` on `main` made the assets; the commit a release is of is its `release.json`'s (the attestation's own source commit is `main`'s tip when the run started, which may be a newer one).
+**Releases** (`.github/workflows/release.yml`, docs/plans/server-install-and-updates.md, U2): every push to `main` whose `tests` run passes becomes a **prerelease** on the public repository, named `<UTC stamp of the commit>-<12 characters of it>`: a zip of that commit's code (`scripts/code_snapshot.py`'s list: the folders, the launchers, the locks), `release.json` (the commit, the schema's `LATEST` and `BASELINE`, each lock's SHA-256, the oldest host it runs under), the server's installer (below) and `SHA256SUMS`, each attested. `scripts/build_release.py <commit> <folder>` builds one here exactly as GitHub does, and refuses one whose zip is not the code or whose own `tagpup_web.py --check` fails (the server's launcher, what it imports at start, and ffmpeg; a module only a route, a job, the CLI or a model loader imports is not tried there, the `tests` run before it is). A branch's push, the nightly run and a run by hand make none, and never hold up one that does. Nothing marks a release latest: **the owner promotes one** on the release's page, in two steps, since GitHub never lets a prerelease be the latest: clear "Set as a pre-release", then tick "Set as the latest release". A server takes only the latest (Q1). Prereleases older than 30 days are deleted; a promoted release is kept because it is no longer a prerelease. Before turning immutable releases on, promote one published release once with them on, to see the pre-release mark can still be cleared: if it cannot, no release could be promoted. The attestation proves this repository's `release.yml` on `main` made the assets; the commit a release is of is its `release.json`'s (the attestation's own source commit is `main`'s tip when the run started, which may be a newer one).
+
+**The server's installer** (`scripts/Install-TagPup.ps1`, docs/plans/server-install-and-updates.md, U6): attached to
+every release beside the zip, in its `SHA256SUMS` and attested with it. Run once on a server in an administrator's
+PowerShell, with `-Repo <owner>/<repo>` typed by the administrator (a `machine.json` naming another repository is
+refused: the service's account may write the home), it reads the home's `machine.json` and `machine_roots.json`
+(refusing a home without either), finds `gh` signed in, downloads uv on every run (pinned, its zip's SHA-256 checked;
+a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, downloads the newest
+release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
+what to install when ffmpeg is missing, stops before installing anything when `-Port` is answered by what is no
+server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
+the disk under uv's cache has no room for a new environment, and hands over to that release's `install_app.py
+--release` and `--service`. uv's cache is `<tools>\cache\uv`: on a server whose `<app>` is on another disk uv copies
+each environment's packages where it would link them (about 5 GB twice for the CUDA lock), so name `-Tools` on that
+disk, a folder only administrators may write, for one copy.
+`<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another,
+a folder only administrators may write, since an administrator's run of the installer runs what is there. The home's
+`data\` and its two json files are never written. Run again it repairs, and when a server of this install answers on
+`-Port` (under the service, in a window or from a logon task) it hands it over as an install does: it waits, saying for
+what, until the server's work is done, ends it, and the host starts the new version. Ctrl+C leaves it running on the
+version before; the host starts the new one when it next ends. It ends only a process Windows shows running a version
+of `<app>`: the server's record is a file the service's account writes, and a record naming any other process stops
+the run, nothing ended. `-WhatIf` prints each step and runs nothing. It
+installs no service: that is the owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its
+own; nothing of the installed TagPup, its libraries or its ports is touched):
+1. An empty folder outside the checkout as the home (`<home>` below), holding `machine_roots.json` (`{}`) and
+   a `machine.json` of the private repository's with `"variant": "cpu"` (the CUDA lock's environment is 5 GB) and no
+   `doors`; and an empty folder beside it for uv and Python (`<tools>`).
+2. A release's assets into a folder of their own (`<assets>`): `gh release download <tag> --repo <owner>/<repo> --dir
+   <assets>`.
+3. Check the installer before running it: `gh attestation verify <assets>\Install-TagPup.ps1 --repo
+   <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/heads/main
+   --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
+4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo
+   <owner>/<repo> -Tools <tools> -Release <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without
+   `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says so and installs nothing).
+5. `<home>\app\service\TagPup.xml` names the host on `<tools>`'s Python; `Start TagPup host.cmd` beside
+   it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
+6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs (delete
+   `app\TagPup CLI.cmd` first to see it come back) and hands the server over, which the host's window shows.
+7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with
+   "log on as a service" and Modify on the home, `app` included: the server writes the libraries, the host its state,
+   an update its versions; read alone on `<tools>`), `Start-Service TagPup`; run step 4 again and the service's server
+   is handed over to the new version. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the

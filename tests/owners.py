@@ -800,6 +800,18 @@ SCENARIOS = {
             "with its pinned SHA-256, its XML naming the host on the base Python, restart on failure and logs rolled by "
             "size, and a by-hand start for a desktop; a dry run writes nothing, the owner's own installed TagPup is "
             "refused, nothing is installed or downloaded by a test."),
+    "I80": ("apps", "The owner runs the installer a release carries on the server, once: dry, it prints each step and "
+            "runs nothing, a relative path read from where PowerShell stands; it refuses a home without machine.json or "
+            "machine_roots.json, and a machine.json naming another repository than the one the administrator typed; it "
+            "downloads uv and checks its zip on every run, a uv.exe planted in its tools folder replaced and never run; "
+            "it verifies the release (its hash, its attestation, the version GitHub named) before running any of it, a "
+            "changed zip, a refused attestation or a changed uv zip running none of it; says what to install when "
+            "ffmpeg is missing, and hands over to the release's own install_app.py for the version and the service's "
+            "files, installing no service; run again it repairs from the newest release, the home kept; two runs at "
+            "once install one version; on the staging home's prerelease channel it takes the greatest version's tag, "
+            "and a busy server of this install is handed over once its job ends, never ended while it works; a port "
+            "another install's TagPup answers on, or a full disk under uv's cache, is said before anything is "
+            "installed, and a server's record naming a process that is no server of this install has nothing ended."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1003,6 +1015,7 @@ _SCENARIO_FILES = {
     "I77": "test_the_service_is_set_up_for_winsw",
     "I78": "test_the_server_switches_to_a_staged_release",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
+    "I80": "test_the_server_installer_runs_once_and_repairs",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1417,7 +1430,7 @@ _SIZES = {
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release "
-        "test_the_service_is_set_up_for_winsw "
+        "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_and_repairs "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

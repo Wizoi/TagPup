@@ -56,6 +56,7 @@ def tree(lock):
             "tagpup/store/__init__.py": "",
             "tagpup/store/schema.py": "LATEST = %d\nBASELINE = %d\n" % (schema.LATEST, schema.BASELINE),
             "scripts/a_program.py": "print('a program')\n",
+            "scripts/Install-TagPup.ps1": "Write-Host 'the installer'\n",
             "web/index.html": "<p>a page</p>\n",
             "locks/cpu.txt": "flask==3.0.0 --hash=sha256:22\n",
             "locks/cu121.txt": lock}
