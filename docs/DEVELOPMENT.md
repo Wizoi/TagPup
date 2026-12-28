@@ -101,31 +101,39 @@ output; if it fails twice it fails.
 
 **The server's installer** (`scripts/Install-TagPup.ps1`, docs/plans/server-install-and-updates.md, U6): attached to
 every release beside the zip, in its `SHA256SUMS` and attested with it. Run once on a server in an administrator's
-PowerShell, it reads the home's `machine.json` and `machine_roots.json` (refusing a home without either), finds `gh`
-signed in, puts uv (pinned, its zip's SHA-256 checked) in `<app>\tools` and Python 3.11.9 in `<app>\python`, downloads
-the newest release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of
-it, says what to install when ffmpeg is missing, and hands over to that release's `install_app.py --release` and
-`--service`; `<app>` is `<home>\app` unless `-To` names another. Run again it repairs, the home kept, and restarts this
-install's service when it runs. `-WhatIf` prints each step and runs nothing. It installs no service: that is the
-owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its own; nothing of the installed TagPup,
-its libraries or its ports is touched):
+PowerShell, with `-Repo <owner>/<repo>` typed by the administrator (a `machine.json` naming another repository is
+refused: the service's account may write the home), it reads the home's `machine.json` and `machine_roots.json`
+(refusing a home without either), finds `gh` signed in, downloads uv on every run (pinned, its zip's SHA-256 checked;
+a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, downloads the newest
+release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
+what to install when ffmpeg is missing, and hands over to that release's `install_app.py --release` and `--service`.
+`<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another,
+a folder only administrators may write, since an administrator's run of the installer runs what is there. The home's
+`data\` and its two json files are never written. Run again it repairs, and when a server of this install answers on
+`-Port` (under the service, in a window or from a logon task) it hands it over as an install does: it waits, saying for
+what, until the server's work is done, ends it, and the host starts the new version. Ctrl+C leaves it running on the
+version before; the host starts the new one when it next ends. `-WhatIf` prints each step and runs nothing. It
+installs no service: that is the owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its
+own; nothing of the installed TagPup, its libraries or its ports is touched):
 1. An empty folder outside the checkout as the home (`<home>` below), holding `machine_roots.json` (`{}`) and
    a `machine.json` of the private repository's with `"variant": "cpu"` (the CUDA lock's environment is 5 GB) and no
-   `doors`.
+   `doors`; and an empty folder beside it for uv and Python (`<tools>`).
 2. A release's assets into a folder of their own (`<assets>`): `gh release download <tag> --repo <owner>/<repo> --dir
    <assets>`.
 3. Check the installer before running it: `gh attestation verify <assets>\Install-TagPup.ps1 --repo
    <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/heads/main
    --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
-4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Release
-   <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without `-WhatIf`.
-   8190, not 8090: the installed TagPup answers there (the installer says when a port is held).
-5. `<home>\app\service\TagPup.xml` names the host on `app\python`'s Python; `Start TagPup host.cmd` beside
+4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo
+   <owner>/<repo> -Tools <tools> -Release <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without
+   `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says when a port is held).
+5. `<home>\app\service\TagPup.xml` names the host on `<tools>`'s Python; `Start TagPup host.cmd` beside
    it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
-6. Run step 4 again with the host stopped: it repairs (delete `app\TagPup CLI.cmd` first to see it come back).
+6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs (delete
+   `app\TagPup CLI.cmd` first to see it come back) and hands the server over, which the host's window shows.
 7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with
-   "log on as a service" and read access to the home and `app`), `Start-Service TagPup`; run step 4 again and the
-   service is restarted on the new version. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
+   "log on as a service" and Modify on the home, `app` included: the server writes the libraries, the host its state,
+   an update its versions; read alone on `<tools>`), `Start-Service TagPup`; run step 4 again and the service's server
+   is handed over to the new version. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the
