@@ -7,8 +7,9 @@ while it is read cannot be installed under another's name. The index the package
 (`--index-url` lines, written by tools/lock_packages.py). A `ready` mark holding the name is written last: a version
 uses an environment only when it is there, and a folder without it, an interrupted build's or one a full disk
 stopped, is removed and built again. Two builds of one lock take turns on `<sha256>.lock` (tagpup.core.byte_lock,
-let go when its process ends however it ends): the second finds the first's ready and uses it. Removing the ones no
-kept version uses, and the free space a build needs, are the installer's (scripts/install_app.py).
+let go when its process ends however it ends): the second finds the first's ready and uses it. `room` says, before a
+download or an unpack, whether the disk holds what an install needs; `remove_unused` removes the environments no kept
+version's lock names. Both run under the installer's lock (scripts/install_app.py).
 """
 import hashlib
 import os
@@ -28,6 +29,11 @@ LOCK_COPY = "lock.txt"
 BUILD_SECONDS = 3600
 #: How long a second build of one lock waits for the first.
 WAIT = BUILD_SECONDS
+#: The disk one environment takes, at most: an estimate. A virtualenv of the cu121 lock held 5.3 GB on 2026-12-27; uv
+#: unpacks beside what it installs.
+ENVIRONMENT_BYTES = 8 << 30
+#: A version's zip and its unpacked code together, at most: an estimate (the code was 11 MB on 2026-12-27).
+VERSION_BYTES = 200 << 20
 
 
 class EnvironmentRefused(Refused):
@@ -51,6 +57,54 @@ def _is_ready(folder, digest):
     except (OSError, ValueError) as e:
         raise EnvironmentRefused("the environment %s has a ready mark that cannot be read (%s); nothing was removed"
                                  % (os.path.basename(folder), type(e).__name__)) from None
+
+
+def free_bytes(folder):
+    """The bytes free on the disk `folder` is on (or would be made on: its nearest folder there)."""
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:   # unbounded: the installed copy's own disk
+        folder = os.path.dirname(folder)
+    return shutil.disk_usage(folder).free
+
+
+def room(envs, code_bytes, lock=None):
+    """Refused unless the disk of `envs` has room for `code_bytes` (a version's zip and code) and an environment, when
+    the bytes of the lock (`lock`) name none ready there or are not known yet (None, before a download)."""
+    digest = None if lock is None else hashlib.sha256(lock).hexdigest()
+    needed = code_bytes + (ENVIRONMENT_BYTES if digest is None or not _is_ready(os.path.join(envs, digest), digest)
+                           else 0)
+    free = free_bytes(envs)
+    if free < needed:
+        raise EnvironmentRefused("the disk of %s has %.1f GB free and the install needs about %.1f GB%s; nothing was "
+                                 "installed" % (envs, free / 2**30, needed / 2**30,
+                                                ", a new environment among it" if needed > code_bytes else ""))
+
+
+def remove_unused(envs, locks):
+    """Remove each environment under `envs` that none of `locks` (the lock files of the versions kept) is the bytes of:
+    the names removed. A lock that cannot be read removes nothing. An environment's ready mark goes first, so one only
+    partly removed (a file held, a crash) is never used: the next build of its lock removes it and builds it again."""
+    try:
+        keep = set()
+        for path in locks:
+            with open(path, "rb") as handle:
+                keep.add(hashlib.sha256(handle.read()).hexdigest())
+        names = os.listdir(envs)   # unbounded: the installed copy's own environments
+    except OSError:
+        return []
+    removed = []
+    for name in sorted(set(names) - keep):
+        folder = os.path.join(envs, name)
+        if not os.path.isdir(folder):   # unbounded: the installed copy's own; a build's lock file is no folder
+            continue
+        try:
+            os.remove(os.path.join(folder, READY))
+        except FileNotFoundError:   # a build cut short: removed all the same
+            pass
+        except OSError:   # held just now: kept, and tried again at the next install
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        removed.append(name)
+    return removed
 
 
 def _uv(run, args):
