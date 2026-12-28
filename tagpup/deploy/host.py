@@ -18,7 +18,9 @@ __init__, never a tagpup layer.
 - A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
   one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
 - When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
-  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it,
+  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it
+  (a host started to find current.txt naming another version than the state's `running`, its server gone -- a power
+  cut before it saw the switch's server end -- keeps that `running` as `previous` alike),
   until the new version has run STEADY: one that answers and then ends in its start-up work has not come up. A new
   version that does not come up START_TRIES times in a row (no answer, or an end before STEADY) is rolled back --
   current.txt names `previous` again and it is started -- only when that version's own --check says it opens every
@@ -350,7 +352,11 @@ class Host:
             return self._stop(str(e))
         self.variant, self.env = machine.variant, environment(self.installed, self.home, machine, self.environ)
         running = self._adopted()
-        previous = self.state().get("previous")
+        kept = self.state()
+        previous = kept.get("previous")
+        if running is None and previous is None and kept.get("running") not in (None, self._current()):
+            previous = kept["running"]   # the switch wrote current.txt and the power went before its server's end
+            self._keep(previous=previous)
         tries = failures = 0
         up_since, why = self.clock(), None
         try:

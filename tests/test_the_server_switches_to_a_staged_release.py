@@ -14,7 +14,7 @@ across the checks between; drained longer than its lease, it switches nothing. A
 is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch;
 tagpup_web.main returns serving.START_NEW once it has switched, a server that switched ends whatever its way out waits
 for, and the host (U4's stand-in servers) starts the
-new version at once, the one before kept to roll back to.
+new version at once, the one before kept to roll back to, even after a power cut before it saw the old one end.
 """
 import os
 import socket
@@ -418,6 +418,18 @@ class TheHostStartsTheNewVersion(unittest.TestCase):
         self.assertIn("TagPup %s ended; current.txt names %s: starting it." % (old, new), host.said)
         self.assertEqual([], [line for line in host.said if "did not start" in line or "starting it again" in line])
         self.assertEqual(new, serving.read_current(host.installed))
+
+    def test_a_power_cut_after_the_switch_before_the_host_saw_it_keeps_the_rollback_ready(self):
+        host, old, new = self.host, hosting.V1, hosting.V2
+        host.version(old)
+        host.version(new, ends=True)   # passes its --check, never comes up
+        hosting.hosts.Host(host.installed, host.home.root, host.port)._keep(running=old)   # serving when the power went
+        serving.write_current(host.installed, new)   # the switch's write; the host never saw its server end
+        with self.assertRaises(hosting.Enough):
+            host.host(until=lambda: host.answers(old)).run()
+        state = hosting.hosts.Host(host.installed, host.home.root, host.port).state()
+        self.assertEqual((old, new, old), (serving.read_current(host.installed), state["rolled_back"]["from"],
+                                           state["running"]))
 
 
 if __name__ == "__main__":
