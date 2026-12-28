@@ -535,12 +535,15 @@ def zip_holds(zip_path, variant):
 
 
 def install_release(destination, home, zip_path, variant, apply=False, say=print, verify=None, local_build=False,
-                    build=environments.environment):
+                    build=environments.environment, tag=None):
     """Install the release whose zip is `zip_path` (SHA256SUMS beside it) into `destination`, its environment built from
-    its lock of `variant` by `build`; `verify` its attestation (tagpup.deploy.release.take). The caller holds
-    INSTALL_LOCK. Returns (the version's name, the versions removed, the environment's Python); Refused or Unavailable,
-    with current.txt and the launchers as they were, when it cannot."""
-    name, code_bytes, lock = zip_holds(zip_path, variant)
+    its lock of `variant` by `build`; `verify` its attestation (tagpup.deploy.release.take). `tag`: the release GitHub
+    named (`latest`), which take refuses a zip of another version for, an older attested build under its file name among
+    them; a zip given by hand is the version its VERSION.txt names. The caller holds INSTALL_LOCK. Returns (the
+    version's name, the versions removed, the environment's Python); Refused or Unavailable, with current.txt and the
+    launchers as they were, when it cannot."""
+    named, code_bytes, lock = zip_holds(zip_path, variant)
+    name = tag or named
     envs, versions_folder = os.path.join(destination, ENVS), os.path.join(destination, "versions")
     previous = read_current(destination)
     removing = leave_what_is_open(destination, to_remove(versions(destination), name, previous,
@@ -610,18 +613,19 @@ def main_release(args, say=print):
     if args.apply and lock is None:
         return 1
     try:
-        variant, verify = variant_of(home), None
+        variant, verify, tag = variant_of(home), None, None
         if args.release == "latest":
             zip_path, found, verify = latest_release(destination, home, args.apply, say)
             if zip_path is None:
                 say("release      %s, the newest of machine.json's channel (downloaded on --apply)" % found.tag)
                 say("\nDry run. Nothing was changed. Re-run with --apply to install.")
                 return 0
+            tag = found.tag
         else:
             zip_path = os.path.abspath(args.release)
             verify = None if args.local_build else release.attested_by(machine(home).repo)
         _name, _removed, python = install_release(destination, home, zip_path, variant, apply=args.apply, say=say,
-                                                  verify=verify, local_build=args.local_build)
+                                                  verify=verify, local_build=args.local_build, tag=tag)
         if args.release == "latest":
             shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
     except (Refused, MachineError) as refused:

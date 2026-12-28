@@ -118,6 +118,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
             handle.write("{}\n")
         self.envs = os.path.join(self.app, install_app.ENVS)
         self.attested, self.said = [], []
+        self.hand_over = mock.Mock(return_value=True)   # no server is started in a test's home
 
     def install(self, which, uv=None, variant=install_app.DEFAULT_VARIANT):
         """Install release `which` (0-3) as `--release <zip> --apply` does: under the install lock, attested."""
@@ -136,6 +137,29 @@ class AServerInstalledFromARelease(unittest.TestCase):
         with contextlib.redirect_stdout(printed):
             code = install_app.main(list(args))
         return code, printed.getvalue()
+
+    def latest(self, tag, which, free=1 << 40):
+        """`--release latest --apply`'s exit code and what it printed, GitHub naming the release `tag` and serving
+        release `which`'s zip under that tag's file name, with a SHA256SUMS written to match and its attestation
+        passing (as a genuine older build's does: it proves the workflow, not the tag); `free` bytes on the disk."""
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"repo": "example-owner/TagPup", "channel": "prerelease", "variant": "cu121"}, handle)
+        source, name = self.releases[which][1], release.ZIP % tag
+
+        def fetch(found, folder, values):
+            os.makedirs(folder, exist_ok=True)
+            shutil.copyfile(source, os.path.join(folder, name))
+            with open(os.path.join(folder, release.SUMS), "w", encoding="utf-8") as handle:
+                handle.write("%s  %s\n" % (release.sha256(source), name))
+            return {name: os.path.join(folder, name)}
+
+        found = release.Release(tag, {name: "https://example.invalid/" + name})
+        with mock.patch.object(release, "find", return_value=found), \
+                mock.patch.object(release, "fetch", side_effect=fetch), \
+                mock.patch.object(release, "attested_by", return_value=self.attested.append), \
+                mock.patch.object(environments, "free_bytes", return_value=free), \
+                mock.patch.object(install_app.launches, "hand_over", self.hand_over):
+            return self.main("--release", "latest", "--to", self.app, "--home", self.home.root, "--apply")
 
     def launcher(self, name):
         with open(os.path.join(self.app, name), encoding="utf-8", newline="") as handle:
@@ -167,6 +191,24 @@ class AServerInstalledFromARelease(unittest.TestCase):
                                                   if os.path.isdir(os.path.join(self.envs, n))),
                          "the environment no kept version uses is removed")
         self.assertIn("removed      %s (no version kept uses it)" % os.path.join(self.envs, digest(LOCK_A)), self.said)
+
+    def test_latest_installs_the_release_github_named_and_never_another_zip_under_its_name(self):
+        """An older attested zip served as the newest release's asset is refused: the zip is checked against the tag
+        GitHub named, not against itself."""
+        versions = [version for version, _zip in self.releases]
+        self.install(1)
+        code, printed = self.latest(versions[3], 2)
+        self.assertEqual(1, code, printed)
+        self.assertIn("Nothing was installed: the zip is of %s, not of the release %s." % (versions[2], versions[3]),
+                      printed)
+        self.assertEqual(versions[1], install_app.read_current(self.app))
+        self.assertNotIn(versions[2], install_app.versions(self.app), "nothing unpacked")
+        code, printed = self.latest(versions[2], 2)
+        self.assertEqual(0, code, printed)
+        self.assertIn("Installed %s." % versions[2], printed)
+        self.assertEqual(versions[2], install_app.read_current(self.app))
+        self.assertFalse(os.path.exists(os.path.join(self.app, install_app.UPDATES, versions[2])),
+                         "the download is removed once it is installed")
 
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
