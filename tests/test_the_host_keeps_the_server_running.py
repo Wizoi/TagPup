@@ -7,7 +7,8 @@ them. The machine restarted mid-update: the host starts what current.txt names, 
 new version that ends three times at start: the version before is started again, the reason kept for Admin, when its
 own --check says it opens every library; refused, and the host stopped with the reason, when it says one does not or
 says nothing of them (a version from before it could). The host ended and started again finds the server it started
-and starts no second one; stopped, it ends that server.
+and starts no second one; stopped, it ends that server. The service stopped while an index runs: the server is asked
+to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
 """
 import ast
 import json
@@ -195,6 +196,31 @@ class TheHost(unittest.TestCase):
         again.stop()   # the stand-in's --stop ends nothing: the host ends it
         wait_until(lambda: not serving.answering(self.port), what="the server ended")
         self.assertIsNone(again.state()["running"])
+
+    def test_the_service_stopped_while_an_index_runs_asks_until_the_server_has_finished(self):
+        """tagpup_web.py --stop, the host's stop: a drain refused at once while a job runs is asked again, and the
+        server ended once drained; one still busy when the stop's time is spent is ended, saying so."""
+        import io
+        from contextlib import redirect_stdout
+        import tagpup_web
+        from tagpup import launcher
+        found = {"pid": 1, "version": V1, "token": "t"}
+        busy = {"drained": False, "waiting_for": ["indexing photo_index"]}
+        for case, answers, drains, said in (("it finishes", [busy, busy, {"drained": True}], 3, "finished what it was"),
+                                            ("it is still busy", lambda *_a, **_k: busy, None, "ended before it finished "
+                                                                                    "(indexing photo_index)")):
+            with self.subTest(case), redirect_stdout(io.StringIO()) as out, \
+                    mock.patch.object(launcher, "record", return_value=found), \
+                    mock.patch.object(launcher, "drain", side_effect=answers) as drain, \
+                    mock.patch.object(launcher, "end", return_value=True) as end, \
+                    mock.patch.object(launcher, "RETRY_STOP", 0.05), \
+                    mock.patch.object(launcher, "STOP_DRAIN", 0.3 if drains is None else 60):
+                self.assertEqual(0, tagpup_web.main(["--stop", "--tagpup-port", str(self.port)]))
+                if drains is not None:
+                    self.assertEqual(drains, drain.call_count, "asked again until drained")
+                self.assertGreater(drain.call_count, 1, "a refusal is not the end of the asking")
+                end.assert_called_once()
+                self.assertIn(said, out.getvalue())
 
     def test_the_host_is_the_files_it_copies(self):
         """What the host imports is in HOST_FILES, or the standard library: a copy of them runs on the base Python."""

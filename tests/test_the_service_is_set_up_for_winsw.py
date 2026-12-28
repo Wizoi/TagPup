@@ -95,7 +95,7 @@ class TheService(unittest.TestCase):
         log = service.find("log")
         self.assertEqual(("roll-by-size", True, True), (log.get("mode"), log.findtext("sizeThreshold").isdigit(),
                                                         log.findtext("keepFiles").isdigit()))
-        self.assertGreater(int(service.findtext("stoptimeout").split()[0]), hosts.STOP_WAIT)
+        self.assertGreater(int(service.findtext("stoptimeout").split()[0]), serving.STOP_WAIT)
         self.assertIsNone(service.find("serviceaccount"), "the account is the administrator's to give")
         self.assertEqual(subprocess.list2cmdline(install_app.host_command(sys.executable, self.installed,
                                                                           self.home.root, 8095)[1:]),

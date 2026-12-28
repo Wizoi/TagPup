@@ -57,8 +57,8 @@ from tagpup.core import byte_lock
 from tagpup.core import dates
 from tagpup.core import library as libraries
 from tagpup.core import processes, serving
-from tagpup.core.serving import (CHECK_WAIT, HUNG_TIMEOUT, answering, ask, name_of, read_current, start_wait,
-                                 wait_for)
+from tagpup.core.serving import (CHECK_WAIT, HUNG_TIMEOUT, STOP_WAIT, answering, ask, name_of, read_current,
+                                 start_wait, wait_for)
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,11 @@ IDLE_PATIENCE = 30
 #: launcher ends it within a second, and a window closed in between leaves no server
 #: refusing every request (tagpup.web.lifecycle).
 LEASE = 20
+
+#: How long a stop asks a busy server to finish before it ends it anyway: within the host's wait for that stop
+#: (serving.STOP_WAIT), less the --stop's own start and the end; how soon it asks again.
+STOP_DRAIN = STOP_WAIT - 20
+RETRY_STOP = 2
 
 #: How long an ended server has to let go of its port; how long something that answers on
 #: the port without a record (a server starting, before its record) is waited for.
@@ -315,6 +320,28 @@ def end(found, port, answering, wait=END_WAIT, sleep=time.sleep):
         if left and left.get("pid") == found.get("pid"):
             remove(record_path(each))
     return True
+
+
+def stop(found, port, answering, say, sleep=None, clock=None):
+    """A stop of the server `found` names (tagpup_web.py --stop: the host's, when the service stops or Windows shuts
+    down): asked to drain again until it has or STOP_DRAIN has passed -- a drain is refused at once while a job runs --
+    then ended whatever it runs, `say` telling which. (drained, ended: `end`'s answer)."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    deadline = clock() + STOP_DRAIN
+    while True:
+        left = max(1, min(DRAIN_SECONDS, int(deadline - clock())))
+        answer = drain(port, found.get("token"), quiet=0, seconds=left)
+        if answer.get("drained") or "waiting_for" not in answer or clock() + RETRY_STOP >= deadline:
+            break
+        sleep(RETRY_STOP)
+    if answer.get("drained"):
+        say("TagPup %s finished what it was doing; ending it." % name_of(found.get("version")))
+    else:
+        why = (", ".join(answer.get("waiting_for") or []) or
+               ("it refused the drain (%s)" % answer["refused"] if "refused" in answer else "it did not answer"))
+        say("TagPup %s was ended before it finished (%s), after %d s of asking." % (name_of(found.get("version")), why,
+                                                                                STOP_DRAIN))
+    return bool(answer.get("drained")), end(found, port, answering, sleep=sleep)
 
 
 #: Said where a drain starts (owner, 2026-10-15): a drain sees only this server's own work, never a CLI write (an index, a

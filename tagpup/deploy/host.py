@@ -22,8 +22,9 @@ __init__, never a tagpup layer.
   the host stops with the reason kept. Every reason is kept in the state (STATE), which Admin reads (U5c).
 - Started again after it was killed (WinSW restarts it), it finds the server it started (SERVER: its process id and
   start time) still running and watches it, rather than start another.
-- Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop),
-  ends it when it has not ended within STOP_WAIT, and exits.
+- Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop,
+  which asks until it has or launcher.STOP_DRAIN passes, and says which), ends it when it has not ended within
+  serving.STOP_WAIT, and exits.
 - A version whose host files are not its own: copied into its place, then it exits serving.HOST_CHANGED and the service
   starts the new host.
 """
@@ -52,8 +53,8 @@ FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TE
 START_TRIES = 3
 #: The wait before a start after a failure, doubling up to MOST_WAIT; a server that ran STEADY starts the count again.
 FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
-#: How long a version's --stop has before its server is ended; how often the host looks.
-STOP_WAIT, LOOK_EVERY = 60, 1.0
+#: How often the host looks.
+LOOK_EVERY = 1.0
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
 
 
@@ -154,7 +155,7 @@ class Host:
         try:
             done = processes.run([self.python(code), os.path.join(code, "tagpup_web.py")] + list(args), cwd=self.home,
                                  env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                 errors="replace", timeout=serving.CHECK_WAIT if "--check" in args else STOP_WAIT)
+                                 errors="replace", timeout=serving.CHECK_WAIT if "--check" in args else serving.STOP_WAIT)
         except (OSError, subprocess.SubprocessError) as e:
             return str(e) or type(e).__name__, ""
         if done.returncode == 0:
@@ -285,7 +286,9 @@ class Host:
         if self.found is None or self._ended()[0]:
             return
         self.say("Stopping: asking TagPup %s to finish what it is doing." % self.found["version"])
-        self._program(self.found["version"], "--stop", "--tagpup-port", str(self.port))
+        why, said = self._program(self.found["version"], "--stop", "--tagpup-port", str(self.port))
+        for line in [line.strip() for line in said.splitlines() if line.strip()] + (["Its stop: " + why] if why else []):
+            self.say(line)
         if not self._ended()[0]:
             processes.kill_tree(self.found["pid"])
         self._keep(running=None)

@@ -39,6 +39,9 @@ SAY_WAITING = 30
 CHECK_WAIT = 120
 START_MULTIPLE = 10
 START_CEILING = 600
+#: How long a server's stop (its tagpup_web.py --stop: the host's, when the service stops or Windows shuts down) may take
+#: before the host ends the server itself; WinSW's stop timeout is longer (scripts/install_app.py).
+STOP_WAIT = 60
 
 
 def start_wait(checked):

@@ -685,7 +685,7 @@ def host_command(python, destination, home, port):
 
 def service_xml(python, destination, home, port):
     """WinSW's XML for the service: the host as its program, started again when it fails, its output rolled by size
-    into SERVICE; a stop sends it Ctrl+C and gives it time to have its server finish (host.STOP_WAIT). No account:
+    into SERVICE; a stop sends it Ctrl+C and gives it time to have its server finish (serving.STOP_WAIT). No account:
     the administrator gives it one."""
     command = host_command(python, destination, home, port)
     service = ElementTree.Element("service")
@@ -695,7 +695,7 @@ def service_xml(python, destination, home, port):
                       ("workingdirectory", os.path.join(destination, hosts.HOST)),
                       ("logpath", os.path.join(destination, SERVICE)),
                       ("startmode", "Automatic"), ("delayedAutoStart", "true"),
-                      ("stoptimeout", "%d sec" % (hosts.STOP_WAIT + 30)), ("resetfailure", "1 hour")):
+                      ("stoptimeout", "%d sec" % (serving.STOP_WAIT + 30)), ("resetfailure", "1 hour")):
         ElementTree.SubElement(service, tag).text = text
     ElementTree.SubElement(service, "onfailure", action="restart", delay="10 sec")
     log = ElementTree.SubElement(service, "log", mode="roll-by-size")
