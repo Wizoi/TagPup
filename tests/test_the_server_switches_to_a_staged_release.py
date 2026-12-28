@@ -8,7 +8,9 @@ the state, and switches when it ends; one arriving while a long download streams
 closed, and switches once it has ended; the machine restarting after any step of an update leaves the old version or the
 new one, never half of one, and the staged one is not lost; a release that migrates is taken when idle like any other;
 two switches at once are one; a hold pressed while it drains, an install by hand since the server started and a
-library the release cannot open switch nothing and the server takes work again. A release the host rolled back from
+library the release cannot open switch nothing and the server takes work again; a release it cannot take costs no
+drain, a failure waits for the next check rather than draining once a minute, and is said after three in a row
+across the checks between; drained longer than its lease, it switches nothing. A release the host rolled back from
 is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch; tagpup_web.main returns serving.START_NEW once it has switched, and the host (U4's stand-in servers) starts the
 new version at once, the one before kept to roll back to.
 """
@@ -32,6 +34,7 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import deploy, launcher, runtime as runtimes  # noqa: E402
 from tagpup.core import serving  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, host as hosts, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -75,7 +78,8 @@ class Updating(unittest.TestCase):
 
     def switch(self, running=RUNNING, drain=None, asked=None):
         return updater.Switch(self.installed, self.home.root, running, drain or self.server.drain_unattended,
-                              self.server.resume, lambda: self.ended.append(running), asked or threading.Event())
+                              self.server.resume, self.server.end_drained, lambda: self.ended.append(running),
+                              asked or threading.Event())
 
     def current(self):
         return serving.read_current(self.installed)
@@ -99,6 +103,9 @@ class Updating(unittest.TestCase):
         self.assertEqual((RUNNING, [], True), (self.current(), self.ended, self.server.status()["taking_work"]),
                          "nothing switched, nothing turned away, the bulk edit never cut")
         self.assertEqual((V2, BULK_EDIT.sentence), self.state("staged", "waits_for"))
+        self.github.check()
+        self.assertEqual((V2, BULK_EDIT.sentence), self.state("staged", "waits_for"),
+                         "a check between keeps what the switch waits for")
         self.work = []
         self.assertFalse(switch.once())
         self.assertEqual((V2, [RUNNING], V2, False), (self.current(), self.ended, switch.switched,
@@ -174,9 +181,52 @@ class Updating(unittest.TestCase):
             {"schema": {"latest": schema.LATEST + 1, "baseline": schema.BASELINE}}, self.home.root))
         before = sorted(os.listdir(os.path.dirname(harbour)))
         self.assertFalse(self.switch().once())
-        self.assertEqual(V2, self.current(), "taken like any other: its migration backs each library up as V2 opens it")
+        self.assertEqual(V2, self.current(), "taken like any other: its migration runs as V2 opens each library")
         self.assertEqual(before, sorted(os.listdir(os.path.dirname(harbour))), "the switch itself copies nothing")
         self.assertEqual(schema.LATEST, schema.judged(harbour)[1], "nothing migrated by the switch")
+
+    def test_a_switch_that_fails_costs_no_drain_it_need_not_and_waits_for_the_next_check(self):
+        self.github.publish(V2)
+        self.github.check()
+        drains = []
+
+        def counted(quiet):
+            drains.append(quiet)
+            return self.server.drain_unattended(quiet)
+        with mock.patch.object(release, "libraries_judged",
+                               side_effect=Unavailable("harbour.db is held by another program")):
+            self.assertFalse(self.switch(drain=counted).once(), "asked again by the next check, not in a minute")
+        self.assertEqual(([], RUNNING, True), (drains, self.current(), self.server.status()["taking_work"]),
+                         "a release it cannot take costs no drain")
+        held = mock.patch.object(serving, "write_current", side_effect=PermissionError("current.txt is held"))
+        with held:
+            self.assertFalse(self.switch(drain=counted).once())
+        self.assertEqual((1, RUNNING, True), (len(drains), self.current(), self.server.status()["taking_work"]))
+        self.github.check()   # a check between, ending well, keeps the switch's failures in a row
+        with held:
+            self.switch(drain=counted).once()
+        self.assertEqual((3, True), self.state("failures", "said"), "said after three in a row")
+        self.github.check()
+        self.assertEqual((3, True, V2), self.state("failures", "said", "staged"))
+        self.assertIn("current.txt is held", self.state("failure")[0])
+        self.assertFalse(self.switch().once())
+        self.assertEqual((V2, None, False), (self.current(),) + self.state("failure", "said"))
+
+    def test_a_switch_drained_longer_than_its_lease_switches_nothing_and_work_goes_on(self):
+        later = [0.0]
+        self.restarted(clock=lambda: time.monotonic() + later[0])
+        self.github.publish(V2)
+        self.github.check()
+        judged = release.libraries_judged
+
+        def slow_to_open(manifest, home):   # a library slow to open once the server is closed: an antivirus scan
+            if not self.server.status()["taking_work"]:
+                later[0] += launcher.LEASE + 1
+            return judged(manifest, home)
+        with mock.patch.object(release, "libraries_judged", slow_to_open):
+            self.assertTrue(self.switch().once(), "asked again")
+        self.assertEqual((RUNNING, [], True), (self.current(), self.ended, self.server.status()["taking_work"]),
+                         "a request since the lease passed is never cut by the end")
 
     def test_two_switches_at_once_are_one(self):
         self.github.publish(V2)

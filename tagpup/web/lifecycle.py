@@ -366,6 +366,18 @@ class Lifecycle:
         self.resume()
         return {"drained": False, "waiting_for": waiting}
 
+    def end_drained(self, act):
+        """The end of an unattended drain (tagpup.deploy.updater.Switch): `act()` done under the lock a resume takes, only
+        while still drained within its lease, and the server kept closed after it, no lease taking work again (the
+        serve is ending). True when done; False, `act` not done, when work was taken again or may be (the lease
+        passed): a request since would be cut by the end."""
+        with self._changed:
+            if not self._closed or self._drained_at is None or self._clock() - self._drained_at > self._lease:
+                return False
+            act()
+            self._drained_at = None
+            return True
+
     def resume(self):
         """Take work again, and start the background tasks a drain stopped. Only the server's own: a drain's lease ended,
         or its time ran out (no route does it)."""

@@ -323,7 +323,7 @@ def main(argv=None):
     # once idle; its end ends the serve as Ctrl+C at the window does (Waitress closes in its own thread, serve returns).
     runner = background.task(runtimes.RECURRING_JOBS)
     switch = (updater.Switch(updater.installed_of(), tagpup_config.home(), version, drain=lifecycle.drain_unattended,
-                             resume=lifecycle.resume, end=_thread.interrupt_main)
+                             resume=lifecycle.resume, ending=lifecycle.end_drained, end=_thread.interrupt_main)
               if runner is not None and runner.registry.get(recorded_runs.UPDATES) is not None else None)
     apps = {args.tagpup_port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle)}
     apps.update({port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle, door=security.REMOTE_DOOR)
