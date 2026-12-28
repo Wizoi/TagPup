@@ -169,7 +169,7 @@ reviewed once by each owner: it adds no debt, or it is refused.
 - **At most two review rounds**, the ownership question ("which single place should own this?") in the second; a round
   after it only for a finding that can change a file or lose data. A finding carries a severity: `data` (can lose or
   corrupt data), `wrong` (a wrong result the owner sees), `low`. Only `data` and `wrong` block a merge; a merge or phase-end report quotes `tools/add_findings.py --open`.
-- **One migration in flight at a time**: none new until the last is installed and has run on every live library.
+- **One destructive migration in flight at a time**: none new until the last has run on every live library; an additive one that declares its older writer (`schema.Migration`, `tests/test_migrations.py`) rides in any release.
 - **A feature's brief states its live count** (under about 20, a one-off script) **and its plan `Unit:`, which the owner decided** (`plan-first.mjs`).
 - **Each branch removes at least as many concepts, shims or tests as it adds**, or says why.
 - **Test files are named for what they test, never for a review round** (`..._followup`,
