@@ -1,6 +1,8 @@
 # A release of every push to main that passes `tests` (docs/plans/server-install-and-updates.md, U2): a PRERELEASE on
 # this repository, its zip, release.json and SHA256SUMS made by scripts/build_release.py from that push's commit and
-# attested. Nothing here marks a release "latest": the owner alone promotes one (Q1), and a server takes only that.
+# attested. Nothing here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
+# be the latest, so promoting is two steps, clearing the pre-release mark and setting it latest. A server takes only
+# the latest.
 #
 # Only a `tests` run of a push to main, in this repository, that succeeded: a branch's push, the nightly run and a run by
 # hand also succeed, and make no release. The commit is checked out by the run's head_sha and refused unless main holds
@@ -15,7 +17,11 @@
 # version's name is never reused.
 #
 # The build job reads only (it runs the commit's own code); the publish job alone may write, and runs no code of the
-# commit. Actions by their commit; nothing is taken from the tests run (no cache, no artifact).
+# commit. Actions by their commit, ffmpeg by its SHA-256; nothing is taken from the tests run (no cache, no artifact).
+#
+# The attestation says this file, on main, made the assets: a reader (U3) checks the signer workflow and each asset's
+# digest, and takes the commit from the attested release.json, never from the provenance's source commit, which a
+# workflow_run sets to main's tip when the run started (a newer commit, when two pushes' tests overlap).
 name: release
 
 on:
@@ -160,7 +166,7 @@ jobs:
             gh release delete "$VERSION" --yes
           fi
           gh release create "$VERSION" dist/* --draft --prerelease --latest=false --target "$HEAD_SHA" \
-            --title "$VERSION" --notes "A prerelease of $HEAD_SHA, built and checked by the release workflow. Only a release the owner promotes to latest is taken by a server."
+            --title "$VERSION" --notes "A prerelease of $HEAD_SHA, built and checked by the release workflow. Only a release the owner promotes (pre-release cleared, then set as latest) is taken by a server."
           gh release edit "$VERSION" --draft=false --prerelease --latest=false
 
       # Only a published prerelease named as this workflow names a version, and never the latest. A release the owner

@@ -10,9 +10,10 @@ then `release.json` again beside the zip and `SHA256SUMS` over both. The stamp i
 the time of the build, and the zip's entries are sorted and dated by it: two builds of one commit are the same bytes.
 
 The release is good only once the zip, unpacked, holds exactly the code (the launchers, each folder, each lock, nothing
-else at its top) and its own `tagpup_web.py --check` passes in a home of its own (every module imports and ffmpeg
-runs). Until then nothing is written to the output folder: a build stopped or refused leaves it empty, and the
-workflow publishes nothing.
+else at its top) and its own `tagpup_web.py --check` passes in a home of its own: the server's launcher and what it
+imports at start import under the runtime lock, and ffmpeg runs. A module only a route, a job, the CLI or a model
+loader imports is not tried here (the `tests` run that preceded the build imports those). Until then nothing is
+written to the output folder: a build stopped or refused leaves it empty, and the workflow publishes nothing.
 """
 import argparse
 import datetime
