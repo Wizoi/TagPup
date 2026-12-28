@@ -777,6 +777,12 @@ SCENARIOS = {
             "is not staged and the one staged before stays; a drain mid-check stages nothing unchecked, and neither it, "
             "a hold nor an install under way sets the failures in a row back; a staged release withdrawn, or one a "
             "library restored since cannot open, is no longer staged; only a release updates itself."),
+    "I78": ("apps", "A newer release waits staged while the owner runs a bulk edit: the server switches to it only once "
+            "nothing runs, saying meanwhile what it waits for, and the host starts it at once, the version before kept "
+            "to roll back to; the machine restarting after any step of an update starts the old version or the new, "
+            "never half of one, and loses no staged one; a release that migrates is taken when idle like any other; two "
+            "switches at once are one; a hold pressed while it drains, an install by hand since and a library the "
+            "release cannot open switch nothing and work goes on; the check's own run never holds its switch off."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
@@ -995,6 +1001,7 @@ _SCENARIO_FILES = {
     "I75": "test_the_server_stages_a_newer_release",
     "I76": "test_the_host_keeps_the_server_running",
     "I77": "test_the_service_is_set_up_for_winsw",
+    "I78": "test_the_server_switches_to_a_staged_release",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
@@ -1409,6 +1416,7 @@ _SIZES = {
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
+        "test_the_server_switches_to_a_staged_release "
         "test_the_service_is_set_up_for_winsw "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "

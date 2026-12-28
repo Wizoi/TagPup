@@ -17,18 +17,23 @@ install drain it before an update (tagpup.web.lifecycle), and exits PORTS_TAKEN 
 another server already answers on its ports (tagpup.core.serving's table of exits). Without ffmpeg (a prerequisite, tagpup.config.ffmpeg_problem) it
 starts nothing -- no making way, no ports, no migration -- says what to install and exits MISSING_PREREQUISITE;
 `--check` asks only that, for an install's check that a version starts, and prints whether this version opens every
-library of its home (tagpup.deploy.LIBRARIES_OPEN), which the host asks before it rolls back to it. `--stop` asks the
+library of its home (tagpup.deploy.LIBRARIES_OPEN), which the host asks before it rolls back to it. Started by the host
+(the job `updates` registered), it switches to a version the update check staged once it is idle
+(tagpup.deploy.updater.Switch) and exits START_NEW, for the host to start that one, within serving.STOP_WAIT
+whatever its way out waits for (`ended`). `--stop` asks the
 server on its port to finish what it is doing until it has or launcher.STOP_DRAIN passes, ends it and says which: the
 host's stop (tagpup.deploy.host). Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
 each library's folders (tagpup.jobs.watching); and it watches its own tree, writing down what it used
 (tagpup.jobs.resource_watch, docs/plans/resource-health.md).
 """
+import _thread
 import argparse
 import logging
 import os
 import secrets
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +55,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.deploy import release as releases  # noqa: E402
+from tagpup.deploy import updater  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -315,6 +321,12 @@ def main(argv=None):
     # (tagpup.launcher), written once it serves.
     launch_token = secrets.token_hex(16)
     lifecycle = Lifecycle(version=version, background=background, launcher_token=launch_token, runtime=runtime)
+    # Where the update check runs (a server the host started, tagpup.runtime.host_jobs), the switch to what it staged,
+    # once idle; its end ends the serve as Ctrl+C at the window does (Waitress closes in its own thread, serve returns).
+    runner = background.task(runtimes.RECURRING_JOBS)
+    switch = (updater.Switch(updater.installed_of(), tagpup_config.home(), version, drain=lifecycle.drain_unattended,
+                             resume=lifecycle.resume, ending=lifecycle.end_drained, end=_thread.interrupt_main)
+              if runner is not None and runner.registry.get(recorded_runs.UPDATES) is not None else None)
     apps = {args.tagpup_port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle)}
     apps.update({port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle, door=security.REMOTE_DOOR)
                  for port in remote_ports})
@@ -351,6 +363,8 @@ def main(argv=None):
 
     def ready():
         launcher.say_where(ports, version, launch_token)
+        if switch is not None:
+            switch.start()
         # Not again when the page of the server it replaced was opened while it waited:
         # that page says it was updated (web/common/api.js).
         if args.open != "none" and not opened:
@@ -358,11 +372,24 @@ def main(argv=None):
     try:
         web.serve(apps, ready=ready, listen=args.listen, sockets=sockets)
     finally:
+        if switch is not None:
+            switch.stop()
         release(sockets)   # waitress closed them when it served; a serve that returned early did not
         background.stop()
         launcher.forget(ports)
-    return 0
+    return serving.START_NEW if switch is not None and switch.switched else 0
+
+
+def ended(code, wait=serving.STOP_WAIT):
+    """Exit with `code`. A server that switched (START_NEW) ends within `wait` seconds whatever its way out waits for:
+    the interpreter's exit waits for every thread that is not a daemon (a run's end still being written to a library
+    that does not answer, job_runs.RunEnd), and the host only waits for the process, no version serving meanwhile."""
+    if code == serving.START_NEW:
+        timer = threading.Timer(wait, os._exit, (code,))
+        timer.daemon = True
+        timer.start()
+    sys.exit(code)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    ended(main())

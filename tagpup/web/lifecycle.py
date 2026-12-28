@@ -105,6 +105,8 @@ INDEX, SUGGEST, NAMING, BATCH, MIGRATING, SYNC = "index", "suggest", "naming", "
 MAKING = "making"
 #: The kinds a drain asks to stop rather than refuses beside.
 STOPPED_BY_A_DRAIN = (BATCH, MAKING)
+#: The kinds an unattended update's drain asks to stop (drain_unattended): a bulk edit the owner began is waited for.
+STOPPED_BY_AN_UPDATE = (MAKING,)
 
 
 class Work(NamedTuple):
@@ -276,14 +278,22 @@ class Lifecycle:
 
     # ---- Draining ---------------------------------------------------------------------
 
-    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease):
+    def drain_unattended(self, quiet):
+        """The drain of an update nobody started (tagpup.deploy.updater.Switch): refused at once beside a bulk edit too
+        (STOPPED_BY_AN_UPDATE) and beside a request in flight (a long download, which may be a link's visitor who never
+        resets the quiet moment), nothing turned away; drained for the switch's own end, within the launcher's LEASE."""
+        return self.drain(DRAIN_SECONDS, quiet, lease=launcher.LEASE, stops=STOPPED_BY_AN_UPDATE, idle=True)
+
+    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN, idle=False):
         """Stop taking new work and wait up to `seconds` for what is under way to finish.
         {"drained": True}, or {"drained": False, "waiting_for": [...]}: refused at once,
         nothing turned away, while work runs beside the requests or a request came in
         the last `quiet` seconds (someone is using the app); or the deadline passed, and
         the server takes work again. Drained and not stopped within `lease` seconds
         (the launcher always says), it takes work again: a launcher's window closed
-        between its drain and the end it would have made (tagpup.launcher)."""
+        between its drain and the end it would have made (tagpup.launcher). The kinds `stops` are asked to stop once
+        it is closed rather than refused beside. `idle`: refused at once beside a request in flight too, rather than
+        closed to wait for it."""
         deadline = self._clock() + seconds
         with self._changed:
             if self._draining:
@@ -297,8 +307,10 @@ class Lifecycle:
                 since = None if self._last_request is None else self._clock() - self._last_request
                 if quiet and since is not None and since < quiet:
                     return {"drained": False, "waiting_for": ["a request %ds ago" % since]}
+                if idle and self._in_flight:
+                    return {"drained": False, "waiting_for": ["%d request(s) in flight" % self._in_flight]}
                 # A batch and a video's making are asked to stop once the server is closed, not refused beside.
-                busy = self.busy(but=STOPPED_BY_A_DRAIN)
+                busy = self.busy(but=stops)
                 if busy:
                     logger.info("An update waits: %s under way.", ", ".join(busy))
                     return {"drained": False, "waiting_for": busy}
@@ -306,9 +318,11 @@ class Lifecycle:
                 self._drained_at = None
                 self._lease = lease
                 # Under the lock a resume takes: a resume cannot reopen before the batches are told to stop.
+                # Every drain closes the batches, so one claimed from here (the settle thread's) never begins and is
+                # not cut by the end; one already running is a reason to refuse above unless BATCH is in `stops`.
                 if batches.stop_all():
                     logger.info("Asked the batches of photo files to stop at their chunk.")
-                if clip_makings.stop_all():
+                if MAKING in stops and clip_makings.stop_all():
                     logger.info("Asked the videos being made ready to play to stop.")
             in_flight = self._in_flight
             self._draining = True
@@ -353,6 +367,18 @@ class Lifecycle:
         logger.warning("Could not drain in %ds (waiting for %s); taking work again.", seconds, ", ".join(waiting + hung))
         self.resume()
         return {"drained": False, "waiting_for": waiting}
+
+    def end_drained(self, act):
+        """The end of an unattended drain (tagpup.deploy.updater.Switch): `act()` done under the lock a resume takes, only
+        while still drained within its lease, and the server kept closed after it, no lease taking work again (the
+        serve is ending). True when done; False, `act` not done, when work was taken again or may be (the lease
+        passed): a request since would be cut by the end."""
+        with self._changed:
+            if not self._closed or self._drained_at is None or self._clock() - self._drained_at > self._lease:
+                return False
+            act()
+            self._drained_at = None
+            return True
 
     def resume(self):
         """Take work again, and start the background tasks a drain stopped. Only the server's own: a drain's lease ended,

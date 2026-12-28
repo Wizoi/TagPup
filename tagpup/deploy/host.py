@@ -18,12 +18,16 @@ __init__, never a tagpup layer.
 - A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
   one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
 - When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
-  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it,
+  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it
+  (a host started to find current.txt naming another version than the state's `running`, its server gone -- a power
+  cut before it saw the switch's server end -- keeps that `running` as `previous` alike),
   until the new version has run STEADY: one that answers and then ends in its start-up work has not come up. A new
   version that does not come up START_TRIES times in a row (no answer, or an end before STEADY) is rolled back --
   current.txt names `previous` again and it is started -- only when that version's own --check says it opens every
   library (deploy.LIBRARIES_OPEN, D1); else the host stops with the reason kept. Every reason is kept in the state
-  (STATE), for Admin; a rollback is said there until a later update has run STEADY.
+  (STATE), for Admin; a rollback is said there until a later update has run STEADY, and while it is, the update check
+  takes no release as new as the one rolled back from (`rolled_back_from`, tagpup.deploy.updater): it did not come up
+  here, and taking it again would roll back again, each round an outage.
 - current.txt is read only when nothing runs or the server has ended; a read that fails while the file is there (a
   switch replacing it, a scanner holding it) is tried again, never taken as naming no version.
 - Started again after it was killed (WinSW restarts it), it finds the server it started (SERVER: its process id and
@@ -73,7 +77,7 @@ START_PY = '''"""TagPup's host as the service starts it: the host in the folder 
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(sys.argv[0]))
 with open(os.path.join(HERE, "code.txt"), encoding="utf-8") as handle:
     sys.path.insert(0, os.path.join(HERE, handle.read().strip()))
 from tagpup.deploy import host  # noqa: E402
@@ -169,6 +173,12 @@ def put_host(code, installed, name, files=HOST_FILES):
     if not written:
         _replace(start, START_PY)
     _replace(os.path.join(installed, HOST, CODE), name)
+
+
+def rolled_back_from(installed):
+    """The version the host of `installed` rolled back from (its state's `rolled_back`), until a later update has run
+    STEADY; else None. Read only: the update check's, which takes no release as new as it."""
+    return (Host(installed, None, None).state().get("rolled_back") or {}).get("from")
 
 
 class Host:
@@ -342,7 +352,11 @@ class Host:
             return self._stop(str(e))
         self.variant, self.env = machine.variant, environment(self.installed, self.home, machine, self.environ)
         running = self._adopted()
-        previous = self.state().get("previous")
+        kept = self.state()
+        previous = kept.get("previous")
+        if running is None and previous is None and kept.get("running") not in (None, self._current()):
+            previous = kept["running"]   # the switch wrote current.txt and the power went before its server's end
+            self._keep(previous=previous)
         tries = failures = 0
         up_since, why = self.clock(), None
         try:
