@@ -766,8 +766,11 @@ SCENARIOS = {
             "download cut half way, a restart mid-download or a wrong hash leaves nothing and is tried again, said after "
             "three in a row; no network changes nothing; two more releases while one is staged take the newest, never "
             "the one between; a release no newer than the running one is never taken; a library below the newest "
-            "release's baseline takes the newest release it opens first; two checks at once are one; held, it asks "
-            "nothing."),
+            "release's baseline takes the newest release it opens first, on the latest channel too, however many "
+            "prereleases came since; two checks at once are one; held, it asks nothing; a release whose check fails here "
+            "is not staged and the one staged before stays; a drain mid-check stages nothing unchecked, and neither it, "
+            "a hold nor an install under way sets the failures in a row back; a staged release withdrawn, or one a "
+            "library restored since cannot open, is no longer staged; only a release updates itself."),
     "I75": ("apps", "Only a server the host started checks for updates: the owner's installed copy, a checkout and a test "
             "never register the job; it runs while the home's first library is behind or unreadable, recorded in no "
             "library, one at a time, and a drain waits for it only once it asks it to stop."),

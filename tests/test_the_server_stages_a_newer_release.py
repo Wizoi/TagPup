@@ -107,6 +107,8 @@ class Stand_ins:
 
     def __init__(self):
         self.ran, self.checked = [], []
+        #: {version: why its --check fails here}.
+        self.why_not = {}
 
     def run(self, args, **kwargs):
         self.ran.append(list(args))
@@ -116,7 +118,7 @@ class Stand_ins:
 
     def starts(self, python, code, home):
         self.checked.append((python, code, home))
-        return None
+        return self.why_not.get(os.path.basename(code))
 
 
 class TheServerStagesANewerRelease(unittest.TestCase):
@@ -170,9 +172,18 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         if promoted:
             self.github.files[base + "/latest"] = json.dumps(promoted[0]).encode()
 
-    def check(self, running=RUNNING):
-        return updater.check(self.installed, self.home.root, running, run=self.stand_ins.run,
+    def check(self, running=RUNNING, stopping=None):
+        return updater.check(self.installed, self.home.root, running, stopping=stopping, run=self.stand_ins.run,
                              starts=self.stand_ins.starts)
+
+    def withdraw(self, tag):
+        """The owner deletes the release `tag` on GitHub."""
+        self.published = [r for r in self.published if r["tag_name"] != tag]
+        self.serve()
+
+    def state(self, *keys):
+        found = updater.state(self.installed)
+        return tuple(found[key] for key in keys)
 
     def versions(self):
         folder = os.path.join(self.installed, updater.VERSIONS)
@@ -326,6 +337,80 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.assertEqual((True, 0, [], [], updater.WAITS_FOR_HOLD, True),
                          (result.ok, result.changed, self.versions(), self.github.asked,
                           updater.state(self.installed)["waits_for"], updater.state(self.installed)["held"]))
+
+    def test_a_release_whose_check_fails_here_is_not_staged_and_the_one_staged_before_stays(self):
+        self.publish(V2)
+        self.check()
+        self.publish(V3)
+        self.stand_ins.why_not = {V3: "ffmpeg is not installed"}
+        result = self.check()
+        self.assertEqual((True, 0), (result.ok, result.changed))
+        self.assertEqual((V3, V2, 1), self.state("taking", "staged", "failures"))
+        self.assertIn("ffmpeg is not installed", self.state("failure")[0])
+        self.stand_ins.why_not = {}
+        self.assertEqual(1, self.check().changed, "a machine fixed since takes it with no command")
+        self.assertEqual((V3, 0), self.state("staged", "failures"))
+
+    def test_a_drain_mid_check_stages_nothing_unchecked_and_keeps_the_failures_in_a_row(self):
+        self.publish(V2)
+        zip_path = "/assets/%s/%s" % (V2, release.ZIP % V2)
+        self.github.cut.add(zip_path)
+        self.check()
+        self.check()
+        self.github.cut.clear()
+        unpacked = lambda: V2 in self.versions()   # noqa: E731 -- asked between the check's steps
+        stopped = self.check(stopping=unpacked)
+        self.assertEqual((True, 0, [V2], []), (stopped.ok, stopped.changed, self.versions(), self.stand_ins.checked))
+        self.assertEqual((None, 2), self.state("staged", "failures"), "unpacked, not checked: not staged")
+        self.assertTrue(updater.hold(self.installed, True))
+        self.check()
+        self.assertEqual((2, updater.WAITS_FOR_HOLD), self.state("failures", "waits_for"), "held is no success either")
+        updater.hold(self.installed, False)
+        held = byte_lock.Lock(os.path.join(self.installed, deploy.INSTALL_LOCK))
+        self.assertTrue(held.acquire(wait=5))
+        try:
+            with mock.patch.object(updater, "INSTALL_WAIT", 0.2):
+                self.check()
+        finally:
+            held.release()
+        self.assertEqual((None, 2, updater.WAITS_FOR_INSTALL), self.state("staged", "failures", "waits_for"),
+                         "an install under way is not a failure")
+        self.publish(V3)
+        self.github.cut.add("/assets/%s/%s" % (V3, release.ZIP % V3))
+        self.assertFalse(self.check().ok, "the third failure in a row with no success between is said")
+        self.assertEqual((3, True), self.state("failures", "said"))
+
+    def test_a_staged_release_withdrawn_is_no_longer_staged(self):
+        self.publish(V2)
+        self.check()
+        self.withdraw(V2)
+        self.check()
+        self.assertEqual((None, None), self.state("found", "staged"), "nothing newer published")
+        self.publish(V3)
+        self.check()
+        self.withdraw(V3)
+        self.publish(V4)
+        self.github.cut.add("/assets/%s/%s" % (V4, release.ZIP % V4))
+        self.check()
+        self.assertEqual((V4, None, 1), self.state("taking", "staged", "failures"),
+                         "its replacement failed to stage: the withdrawn one is not left for the switch")
+
+    def test_a_staged_release_a_library_restored_since_cannot_open_is_no_longer_staged(self):
+        library_actions.create(self.home.library("photo_index.db"))
+        self.publish(V2)
+        self.check()
+        with mock.patch.object(schema, "judged_to_open", return_value=(schema.TOO_OLD, None)):
+            self.assertEqual(0, self.check().changed)
+        self.assertEqual((None, 1), self.state("staged", "failures"))
+
+    def test_only_a_release_updates_itself(self):
+        """A version an install made from a checkout (a commit's 7 characters), or one with no name, started under the
+        host, never stages a release over itself."""
+        self.publish(V2)
+        for running in ("abc1234", None):
+            result = self.check(running)
+            self.assertEqual((0, [], []), (result.changed, self.versions(), self.github.asked), running)
+            self.assertIn("only a release updates itself", self.state("failure")[0])
 
     def test_the_updater_never_installs_a_local_build(self):
         with open(updater.__file__, encoding="utf-8") as handle:

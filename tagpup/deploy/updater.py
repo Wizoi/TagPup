@@ -22,9 +22,16 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
 `updates\\state.json` is written by `check` alone, whole or not at all: when it last checked, the newest release it
 found, the one it is taking (a required stop, or that newest), the one staged, what it waits for, the last failure and
 how many checks in a row failed. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
-check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). Two checks at once: the second finds the first's lock and returns at once,
-writing nothing. "Hold updates" is a file of its own (HOLD), written by `hold` only: a held check asks nothing and stages
-nothing.
+check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). A check that
+does not reach its end with nothing wrong (held, a drain asking it to stop, an install holding the lock) keeps the last
+failure and the count: only a check that ends well sets it back to 0. Two checks at once: the second finds the first's
+lock and returns at once, writing nothing. "Hold updates" is a file of its own (HOLD), written by `hold` only: a held
+check asks nothing and stages nothing.
+
+`staged` names a version only while it is a candidate: it is cleared when nothing newer than the running version is
+published, when this check judged it and took an older one or none (a library restored or copied in since), and when
+it is no longer among the channel's releases (withdrawn by the owner), so a withdrawn or refused release never waits
+for the switch. A candidate only: the switch (U5b) judges the libraries again, under the install lock, as it switches.
 """
 import datetime
 import logging
@@ -51,7 +58,7 @@ SAY_AFTER = 3
 #: How long a check waits for an install that holds the install lock (scripts/install_app.py) before trying again later.
 INSTALL_WAIT = 60
 #: What a check waits for, as the state says it.
-WAITS_FOR_SWITCH, WAITS_FOR_HOLD = "the switch to it", "updates are held"
+WAITS_FOR_SWITCH, WAITS_FOR_HOLD, WAITS_FOR_INSTALL = "the switch to it", "updates are held", "an install to end"
 
 
 def installed_of(code_root=config.CODE_ROOT):
@@ -90,8 +97,13 @@ def check_now(runner):
 
 # --- the check -----------------------------------------------------------------------------------------------------
 
-class _Stopped(Exception):
-    """The runner asked the job to stop (a drain): what it did is kept, the next check goes on."""
+class _NotNow(Exception):
+    """The check ends before its end with nothing wrong (a drain asked it to stop; an install holds the lock): what it
+    did is kept, the failures in a row stay as they were, the next check goes on. `waits_for` as the state says it."""
+
+    def __init__(self, waits_for=None):
+        super().__init__(waits_for)
+        self.waits_for = waits_for
 
 
 def check(installed, home, running, stopping=None, get=https_json.download, run=processes.run, starts=launcher.starts,
@@ -120,23 +132,24 @@ def _check(installed, home, running, stopping, get, run, starts, clock):
     now = {"checked": datetime.datetime.fromtimestamp(clock()).isoformat(timespec="seconds"), "running": running,
            "found": before.get("found"), "taking": None, "staged": staged, "waits_for": None, "failure": None,
            "failures": 0}
+    carried = {"failure": before.get("failure"), "failures": int(before.get("failures") or 0)}
     result = Result(attempted=1)
     try:
         for name in os.listdir(folder):   # unbounded: the installed copy's own folder
             if name.endswith(deploy.PARTIAL):   # a download a restart or a crash cut short
                 shutil.rmtree(os.path.join(folder, name))
         if os.path.exists(os.path.join(folder, HOLD)):   # unbounded: the installed copy's own folder
-            now["waits_for"] = WAITS_FOR_HOLD
+            now.update(carried, waits_for=WAITS_FOR_HOLD)
         else:
             _look(installed, home, running, stopping, get, run, starts, now)
             result.changed = int(bool(now["staged"]) and now["staged"] != staged)
             if result.changed:
                 logger.info("Staged TagPup %s: it waits for the switch to it.", now["staged"])
-    except _Stopped:
-        now["waits_for"] = before.get("waits_for")
+    except _NotNow as e:
+        now.update(carried, waits_for=e.waits_for or before.get("waits_for"))
     except (Refused, Unavailable, deploy.MachineError, OSError) as e:
         now["failure"] = str(e) or type(e).__name__
-        now["failures"] = int(before.get("failures") or 0) + 1
+        now["failures"] = carried["failures"] + 1
         (result.fail if now["failures"] >= SAY_AFTER else result.skip)("update", now["failure"])
         logger.warning("The update check failed (%d in a row): %s", now["failures"], now["failure"])
     launcher.write_json(os.path.join(folder, STATE), now)
@@ -152,27 +165,38 @@ def _look(installed, home, running, stopping, get, run, starts, now):
     newest = release.find(machine, get)
     now["found"] = newest.tag if newest else None
     if newest is None or not release.newer(newest.tag, running):
-        now["staged"] = None
+        now["staged"] = None   # nothing newer is published: one staged before was withdrawn
         return
-    taking = _first_that_opens(newest, machine, home, running, get)
+    listed = []
+
+    def channel():   # every release of the channel newer than the running one, asked of GitHub once a check
+        if not listed:
+            listed.append(release.listed(machine, running, get))
+        return listed[0]
+    taking = _first_that_opens(newest, machine, home, channel, get)
+    if taking is None:
+        now["staged"] = None   # every release of the channel was judged, the staged one among them
+        raise release.ReleaseRefused("no release newer than %s opens every library of this home" % running)
     now["taking"] = taking.tag
     if taking.tag != now["staged"]:
+        if now["staged"] and (now["staged"] > taking.tag or now["staged"] not in {each.tag for each in channel()}):
+            now["staged"] = None   # judged and refused by this check (newer than what it takes), or withdrawn
         if stopping():
-            raise _Stopped()
+            raise _NotNow()
         _stage(taking, machine, installed, home, stopping, get, run, starts)
         now["staged"] = taking.tag
     now["waits_for"] = WAITS_FOR_SWITCH
 
 
-def _first_that_opens(newest, machine, home, running, get):
-    """The newest release newer than `running`, up to `newest`, that every library of the home opens or is brought
-    forward by (a required stop when it is not `newest`). Refused when none does."""
+def _first_that_opens(newest, machine, home, channel, get):
+    """The newest release newer than the running version, up to `newest`, that every library of the home opens or is
+    brought forward by (a required stop when it is not `newest`), among `channel()`; None when none does."""
     if _opens_every_library(newest, machine, home, get):
         return newest
-    for each in release.listed(machine, running, get):
+    for each in channel():
         if each.tag < newest.tag and _opens_every_library(each, machine, home, get):
             return each
-    raise release.ReleaseRefused("no release newer than %s opens every library of this home" % running)
+    return None
 
 
 def _opens_every_library(each, machine, home, get):
@@ -185,11 +209,10 @@ def _stage(taking, machine, installed, home, stopping, get, run, starts):
     try:
         paths = release.fetch(taking, download, machine, get)
         if stopping():
-            raise _Stopped()
+            raise _NotNow()
         held = byte_lock.Lock(os.path.join(installed, deploy.INSTALL_LOCK))
-        if not held.acquire(wait=INSTALL_WAIT):
-            raise Unavailable("an install has held %s for %d s; trying again at the next check"
-                              % (deploy.INSTALL_LOCK, INSTALL_WAIT))
+        if not held.acquire(wait=INSTALL_WAIT):   # an install under way: nothing wrong, the next check goes on
+            raise _NotNow(WAITS_FOR_INSTALL)
         try:
             version, _manifest, _verdicts = release.take(
                 paths[release.ZIP % taking.tag], paths[release.SUMS], taking.tag, os.path.join(installed, VERSIONS),
@@ -199,11 +222,11 @@ def _stage(taking, machine, installed, home, stopping, get, run, starts):
     finally:
         shutil.rmtree(download, ignore_errors=True)   # what is left, the next check removes
     if stopping():
-        raise _Stopped()
+        raise _NotNow()
     environment = environments.environment(os.path.join(installed, ENVS),
                                            os.path.join(version, LOCKS, machine.variant + ".txt"), run=run)
     if stopping():
-        raise _Stopped()
+        raise _NotNow()
     why = starts(environments.python_of(environment), version, home)
     if why:
         raise release.ReleaseRefused("version %s does not start here: %s" % (taking.tag, why))
