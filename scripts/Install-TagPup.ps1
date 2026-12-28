@@ -56,7 +56,7 @@ param(
     [string]$Release,
     # The port the service's server answers on: tagpup_web.PORT (the test holds them equal).
     [int]$Port = 8090,
-    # WinSW-x64.exe v3.0.0-alpha.11, downloaded already (install_app.py checks its SHA-256); else install_app fetches it.
+    # WinSW-x64.exe v2.15.0, downloaded already (install_app.py checks its SHA-256); else install_app fetches it.
     [string]$WinSW
 )
 Set-StrictMode -Version 3

@@ -668,10 +668,11 @@ def main_release(args, say=print):
 #: The service's name, and its folder in the installed one: WinSW's exe and its XML (named alike: WinSW reads the XML
 #: beside it), its logs, and the host started by hand.
 SERVICE_ID, SERVICE, HOST_BY_HAND = "TagPup", "service", "Start TagPup host.cmd"
-#: WinSW v3, pinned: the release's x64 exe and its SHA-256, taken from its download on 2026-12-27 (GitHub lists no
-#: digest for it; its size, 18,286,774 bytes, is the one GitHub lists). Other bytes are refused.
-WINSW_URL = "https://github.com/winsw/winsw/releases/download/v3.0.0-alpha.11/WinSW-x64.exe"
-WINSW_SHA256 = "a2daa6a33a9c2b791ae31d9092e7935c339d1e03e89bfb747618ce2f4e819e20"
+#: WinSW, pinned (the maintained v2 line; owner, 2026-12-28): the release's x64 exe and its SHA-256, taken from its
+#: download on 2026-12-28 (18,845,338 bytes; GitHub lists the same size and digest). Other bytes are refused.
+WINSW_VERSION = "v2.15.0"
+WINSW_URL = "https://github.com/winsw/winsw/releases/download/%s/WinSW-x64.exe" % WINSW_VERSION
+WINSW_SHA256 = "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a"
 #: WinSW's log of the host and its server's output, rolled by size (KB), and how many rolled files are kept.
 LOG_KB, LOGS_KEPT = 10240, 8
 
@@ -724,8 +725,8 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
             raise Unavailable("GitHub answered %d for WinSW" % status)
     if release.sha256(part) != sha256:
         os.remove(part)
-        raise release.ReleaseRefused("%s is not WinSW v3.0.0-alpha.11: its SHA-256 is not the one pinned"
-                                     % (given or WINSW_URL))
+        raise release.ReleaseRefused("%s is not WinSW %s: its SHA-256 is not the one pinned"
+                                     % (given or WINSW_URL, WINSW_VERSION))
     os.replace(part, target)
 
 
@@ -851,7 +852,7 @@ def main(argv=None):
     parser.add_argument("--host-python", default=getattr(sys, "_base_executable", sys.executable),
                         help="with --service: the base Python the host runs on (default: %(default)s)")
     parser.add_argument("--winsw", default=None,
-                        help="with --service: WinSW-x64.exe v3.0.0-alpha.11, downloaded already (else it is fetched)")
+                        help="with --service: WinSW-x64.exe %s, downloaded already (else it is fetched)" % WINSW_VERSION)
     args = parser.parse_args(argv)
     if args.release:
         return main_release(args, say=lambda line: print(line, flush=True))
