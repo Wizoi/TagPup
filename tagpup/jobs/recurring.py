@@ -72,6 +72,12 @@ def every_hours(hours):
     return Period("every %d hours" % hours, int(hours * HOUR))
 
 
+def every_minutes(minutes):
+    """A period of `minutes` minutes. The runner looks every CHECK_EVERY, each look starting that long after the last
+    ended, so a job of CHECK_EVERY is due at each look."""
+    return Period("every %d minutes" % minutes, int(minutes * 60))
+
+
 #: Why a job runs on a schedule. Work that follows an event is done when the event
 #: happens, never left for a schedule to find (docs/ARCHITECTURE.md, phase 8, "Event-driven
 #: first"); a schedule is only for what no event announces -- the library's safety (the
@@ -203,6 +209,33 @@ def _picture_review(library, run):
     photo; at most an hour a day, and an update stops it at its next file: what it did not reach is left for the next
     day. A damaged file is said in the run's log, and counted by the doctor."""
     return picture_scrub.review(library, stopping=run.stopping)
+
+
+#: The server's check for a newer release, every ten minutes (tagpup.deploy.updater).
+UPDATES = job_runs.UPDATES
+
+
+def _updates(libraries, run):
+    """A newer release of this server's channel found, downloaded, verified and staged (tagpup.deploy.updater.check,
+    handed in by the runtime: jobs never import tagpup.deploy). Registered only in a server the host started
+    (register_updates), so the owner's installed copy, a checkout and a test never update themselves. A catch-up: a
+    release published is an event this machine is never told of. Not run per library: its runs are recorded in the
+    home's first library by name (_record_library), one claim there, so two checks never run at once, and none in a home
+    with no library yet. It stops when asked (Job.stops) between its steps, a step under way (a download, uv) finishing
+    first, so it never holds a drain longer than that step; the switch to what it staged (U5b) is done after its run has
+    ended, never inside it, so this run is not what that switch's drain waits for. A check logs only what it staged or
+    why it failed (says_its_start): a line every ten minutes saying nothing was found would fill the server's log."""
+    check = run.given.get(UPDATES)
+    if check is None:
+        raise RuntimeError("the updates job needs the update check, which this runner was not given")
+    return check(run.stopping)
+
+
+def register_updates(registry=JOBS):
+    """Register the job `updates` in `registry`: the runtime's, in a server the host started alone
+    (tagpup.runtime.host_jobs)."""
+    registry.job(UPDATES, every_minutes(CHECK_EVERY // 60), reason=CATCH_UP, per_library=False, stops=True,
+                 says_its_start=True)(_updates)
 
 
 # ---- When a job is due -----------------------------------------------------------------

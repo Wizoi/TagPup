@@ -761,6 +761,16 @@ SCENARIOS = {
             "its name, anything else refused before unzipping; a crash or a full disk mid-unpack or mid-build leaves no "
             "version and no ready environment, removed at the next run; two at once take turns; a second version with "
             "the same lock uses the first's environment."),
+    "I74": ("apps", "A newer release is published while the owner works: within ten minutes the server downloads, "
+            "verifies and unpacks it, builds its environment and runs its check, and it waits staged, nothing switched; a "
+            "download cut half way, a restart mid-download or a wrong hash leaves nothing and is tried again, said after "
+            "three in a row; no network changes nothing; two more releases while one is staged take the newest, never "
+            "the one between; a release no newer than the running one is never taken; a library below the newest "
+            "release's baseline takes the newest release it opens first; two checks at once are one; held, it asks "
+            "nothing."),
+    "I75": ("apps", "Only a server the host started checks for updates: the owner's installed copy, a checkout and a test "
+            "never register the job; its run is claimed in the home's first library, one at a time, and a drain waits "
+            "for it only once it asks it to stop."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -957,6 +967,8 @@ _SCENARIO_FILES = {
     "I70": "test_github_tests_what_a_server_installs",
     "I71": "test_a_release_is_built_from_a_commit",
     "I72": "test_a_release_is_installed_whole",
+    "I74": "test_the_server_stages_a_newer_release",
+    "I75": "test_the_server_stages_a_newer_release",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1367,6 +1379,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole test_config "
+        "test_the_server_stages_a_newer_release "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

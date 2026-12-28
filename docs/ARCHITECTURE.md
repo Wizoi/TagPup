@@ -298,8 +298,10 @@ programs only. A moved module takes every importer with it and leaves nothing at
   process, via the CLI's `index`, asked for its progress as typed facts on its stdout, `tagpup.core.progress_line`, and
   its log to its run's own file; each run its `index` row of `job_runs`, which the Activity page reads -- the queue
   keeps no history), Suggest runs, Name faces from tags, Identify caches. **Recurring jobs**
-  (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops)) are run by the
-  web server only; the
+  (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops); `updates`, every
+  ten minutes, registered only in a server the host started (`runtime.host_jobs`, `deploy.UNDER_HOST`): a newer release
+  found, verified and staged by `tagpup.deploy.updater`, its state in the installed folder's `updates\state.json`) are
+  run by the web server only; the
   folder **watcher** syncs a folder when it changes -- not when its notifications named only photos the library's rows
   already describe, TagPup's own writes from any process (`sync.followed`) -- and its whole sync is a run of the `sync` job
   (`recurring.run_claimed`, through `job_runs.run`), so one walker per library; how far its walk got is that run's row (`job_runs.tell`, counts

@@ -45,12 +45,13 @@ import threading
 import time
 
 from tagpup import config as tagpup_config
-from tagpup import logs
+from tagpup import deploy, logs
 from tagpup.core import gpu_turns
 from tagpup.core import library as libraries
 from tagpup.core.idle import IdleCaches
 from tagpup.core.library import Library
 from tagpup.core.per_library import PerLibrary
+from tagpup.deploy import updater
 from tagpup.files import field_values, images
 from tagpup.ml import gpu
 from tagpup.jobs import identify as identify_jobs
@@ -199,8 +200,25 @@ def retire_run_logs():
 def recurring_jobs(runtime=None, libraries=None, clock=None):
     """The recurring jobs' runner (tagpup.jobs.recurring.Runner) over `libraries`, a
     callable read at each look -- by default every library in the home's data folder --
-    handing each job the process's `runtime`."""
-    return recurring.Runner(libraries or home_libraries, clock=clock or time.time, given={"runtime": runtime})
+    handing each job the process's `runtime`, and the update check to the job `updates` where it is registered
+    (host_jobs)."""
+    return recurring.Runner(libraries or home_libraries, clock=clock or time.time,
+                            given={"runtime": runtime, recurring.UPDATES: check_for_updates})
+
+
+def check_for_updates(stopping):
+    """The update check of this version, from the installed folder it runs in, for this home (tagpup.deploy.updater)."""
+    return updater.check(updater.installed_of(), tagpup_config.home(), tagpup_config.code_version(), stopping=stopping)
+
+
+def host_jobs(environ=os.environ, registry=recurring.JOBS):
+    """The jobs of a server the host started (tagpup.deploy.UNDER_HOST "1"), registered in `registry`: the update check
+    (recurring.register_updates). Asked once, as this module is imported; nowhere else does a process update itself."""
+    if environ.get(deploy.UNDER_HOST) == "1":
+        recurring.register_updates(registry)
+
+
+host_jobs()
 
 
 #: How long the models, the vectors and the other caches may go unused before the web
