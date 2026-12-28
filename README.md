@@ -81,6 +81,8 @@ The **AI CLI Engine** is the underlying machine learning backend that indexes vi
    powershell -ExecutionPolicy Bypass -File .\setup.ps1
    ```
 
+   The script needs [uv](https://docs.astral.sh/uv/); on a machine without an NVIDIA card add `-Variant cpu`.
+
    **Using Command Prompt:**
    ```cmd
    setup.bat
