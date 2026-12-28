@@ -295,13 +295,16 @@ class Releases(unittest.TestCase):
 
 
 class Uv:
-    """uv, as `environments` runs it: makes the environment's python on `venv`, answers `pip sync` with `sync`."""
+    """uv, as `environments` runs it: names a base python on `python find`, makes the environment's python on `venv`,
+    answers `pip sync` with `sync`."""
 
     def __init__(self, sync=0, said="", hold=None):
         self.calls, self.sync, self.said, self.hold = [], sync, said, hold
 
     def __call__(self, args, **kwargs):
         self.calls.append(args)
+        if args[1] == "python":
+            return subprocess.CompletedProcess(args, 0, sys.executable, "")
         if args[1] == "venv":
             os.makedirs(os.path.dirname(environments.python_of(args[-1])))
             open(environments.python_of(args[-1]), "w").close()
@@ -324,14 +327,25 @@ class Environments(unittest.TestCase):
         uv = Uv()
         folder = environments.environment(self.envs, self.lock, run=uv)
         self.assertEqual(os.path.join(self.envs, self.digest), folder)
-        self.assertEqual(["venv", "pip"], [c[1] for c in uv.calls])
-        self.assertIn("--require-hashes", uv.calls[1])
+        self.assertEqual(["python", "venv", "pip"], [c[1] for c in uv.calls])
+        self.assertIn("--require-hashes", uv.calls[2])
         second_version = os.path.join(self.home.root, "next", "cpu.txt")
         os.makedirs(os.path.dirname(second_version))
         with open(self.lock, "rb") as source, open(second_version, "wb") as handle:
             handle.write(source.read())
         self.assertEqual(folder, environments.environment(self.envs, second_version, run=uv))
-        self.assertEqual(2, len(uv.calls), "a lock of the same bytes builds nothing")
+        self.assertEqual(3, len(uv.calls), "a lock of the same bytes builds nothing")
+
+    def test_an_installer_building_a_new_locks_environment_runs_nothing_under_its_folder(self):
+        """The service's account may write the installed folder while the elevated installer builds there: a python it
+        put in the environment between two uv steps must not be run."""
+        uv = Uv()
+        folder = environments.environment(self.envs, self.lock, run=uv)
+        under = os.path.normcase(folder) + os.sep
+        for call in uv.calls:
+            ran = [call[0]] + [call[i + 1] for i, arg in enumerate(call) if arg == "--python"]
+            self.assertEqual([], [path for path in ran if os.path.normcase(path).startswith(under)], call)
+        self.assertEqual(folder, uv.calls[-1][uv.calls[-1].index("--prefix") + 1], "installed into it all the same")
 
     def test_a_build_cut_short_or_failed_is_removed_and_built_again(self):
         left = os.path.join(self.envs, self.digest, "Lib")
@@ -342,7 +356,7 @@ class Environments(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.envs, self.digest, environments.READY)))
         uv = Uv()
         environments.environment(self.envs, self.lock, run=uv)
-        self.assertEqual(2, len(uv.calls))
+        self.assertEqual(3, len(uv.calls))
         with self.assertRaisesRegex(environments.EnvironmentRefused, "uv is not installed"):
             environments.environment(os.path.join(self.home.root, "envs2"), self.lock,
                                      run=mock.Mock(side_effect=FileNotFoundError()))
@@ -381,7 +395,7 @@ class Environments(unittest.TestCase):
             first.join(20)
             second.join(20)
         self.assertEqual([os.path.join(self.envs, self.digest)] * 2, results)
-        self.assertEqual(2, len(uv.calls), "built once")
+        self.assertEqual(3, len(uv.calls), "built once")
 
     def test_uv_installs_a_lock_over_a_local_wheel_offline(self):
         wheels = os.path.join(self.home.root, "wheels")
