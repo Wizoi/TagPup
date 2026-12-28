@@ -480,8 +480,8 @@ class Machine(unittest.TestCase):
     def test_the_names_agree_with_what_the_release_workflow_builds(self):
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as handle:
             self.assertIn(release.VERSION_NAME.pattern, handle.read())
-        self.assertEqual((build_release.FORMAT, build_release.MANIFEST, build_release.SUMS),
-                         (release.FORMAT, release.MANIFEST, release.SUMS))
+        self.assertEqual((build_release.FORMAT, build_release.MANIFEST, build_release.SUMS, build_release.ZIP),
+                         (release.FORMAT, release.MANIFEST, release.SUMS, release.ZIP), "build_release imports them")
         self.assertTrue(release.VERSION_NAME.match("20261227-101112-" + "a" * build_release.SHORT))
         with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as handle:
             self.assertIn('python-version: "%s"' % environments.PYTHON, handle.read())

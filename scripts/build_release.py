@@ -33,14 +33,12 @@ from code_snapshot import FOLDERS, LAUNCHERS, LOCKS, REPO_ROOT, copy_code  # noq
 from sandbox import environment  # noqa: E402
 from tagpup.config import VERSION_FILE  # noqa: E402  (the name config.code_version reads, spelled once)
 from tagpup.core import processes  # noqa: E402
+# The manifest's format and the assets' names, spelt once, by the reader every server installs a release with.
+from tagpup.deploy.release import FORMAT, MANIFEST, SUMS, ZIP  # noqa: E402
 
-#: The manifest's own format: a reader refuses one newer than it knows.
-FORMAT = 1
 #: The oldest host (U4, the process the service starts) that may run this release. U4 owns it and moves it beside the
 #: host; until the host exists every release names 1.
 MIN_HOST = 1
-MANIFEST = "release.json"
-SUMS = "SHA256SUMS"
 #: Characters of the commit in a version's name: fixed, so the name never depends on the clone's other objects.
 SHORT = 12
 #: The longest the zip's own --check may take (the server's start-up imports, on a cold runner).
@@ -167,7 +165,7 @@ def build(commit, out, repo=REPO_ROOT, say=print):
             handle.write(text)
         with open(os.path.join(code, VERSION_FILE), "w", encoding="utf-8", newline="\n") as handle:
             handle.write("%s\nfrom commit %s\n" % (version, full))
-        zip_name = "TagPup-%s.zip" % version
+        zip_name = ZIP % version
         staged = os.path.join(work, "assets")
         os.makedirs(staged)
         write_zip(code, os.path.join(staged, zip_name), when)
