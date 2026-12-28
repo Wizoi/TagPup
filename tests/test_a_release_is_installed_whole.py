@@ -95,7 +95,9 @@ class Releases(unittest.TestCase):
         self.assertEqual(1, len(self.verified))
         again = os.path.join(self.home.root, "again")
         os.makedirs(again)
-        self.assertEqual(schema.MIGRATES, self.take(*make_release(again, latest=schema.LATEST + 1))[2]["photo_index.db"])
+        later = "20261228-101112-0123456789ab"
+        self.assertEqual(schema.MIGRATES, self.take(*make_release(again, tag=later, latest=schema.LATEST + 1),
+                                                    tag=later)[2]["photo_index.db"])
 
     def test_a_release_that_cannot_open_a_library_is_refused(self):
         schema.ensure(self.home.library("photo_index.db"))
@@ -203,6 +205,25 @@ class Releases(unittest.TestCase):
         self.assertEqual([], self.held(), "a crash's .partial is removed, a full disk's never named")
         self.take(zip_path, sums)
         self.assertEqual([TAG], self.held())
+
+    def test_a_version_folder_answers_only_for_the_zip_it_was_unpacked_from(self):
+        """A local build of a tag, then the attested zip of that tag; a version cut short since it was unpacked."""
+        planted = os.path.join(self.made, "planted")
+        os.makedirs(planted)
+        folder = self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
+                           verify=None, local_build=True)[0]
+        attested = os.path.join(self.made, "attested")
+        os.makedirs(attested)
+        with self.assertRaisesRegex(release.ReleaseRefused, "is not this zip's unpack"):
+            self.take(*make_release(attested))
+        self.assertEqual([os.path.join(attested, release.ZIP % TAG)], self.verified, "checked, then refused")
+        self.assertEqual(folder, self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"),
+                                                                             b"x")]), verify=None, local_build=True)[0],
+                         "the same zip again finds its own unpack")
+        os.remove(os.path.join(folder, "tagpup_web.py"))   # a clean-up cut short
+        with self.assertRaisesRegex(release.ReleaseRefused, "is not this zip's unpack"):
+            self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
+                      verify=None, local_build=True)
 
     def test_two_unpacks_at_once_take_turns_and_unpack_once(self):
         zip_path, sums = make_release(self.made)

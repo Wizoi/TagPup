@@ -14,7 +14,10 @@ A release is three assets: `TagPup-<version>.zip` (the code, with its own releas
    equal to the release's tag (the copies beside the zip only choose what to download);
 5. every library of the home opens with the release's schema, or is brought forward by it (`schema.opens`);
 
-then unpacks it to `versions/<version>.partial`, renamed to `versions/<version>` only when whole. A `.partial` an
+then unpacks it to `versions/<version>.partial`, writes the zip's SHA-256 in it (MARK), and renames it to
+`versions/<version>` only when whole. A version already there is used only when its mark is this zip's hash and every
+member of the zip is there at its size: a local build, or a folder cut short since, never answers for another zip. A
+`.partial` an
 interrupted unpack left is removed by the next `take`, under one lock (`versions.lock`), so two installs never unpack
 over each other; current.txt is the installer's to write, after `take` returns, so it never names a partial version.
 
@@ -49,6 +52,8 @@ SIGNER_WORKFLOW = ".github/workflows/release.yml"
 SOURCE_REF = "refs/heads/main"
 GH_SECONDS = 120
 PARTIAL = ".partial"
+#: Inside a version's folder: the SHA-256 of the zip it was unpacked from, written before the folder takes its name.
+MARK = "release.sha256"
 #: How long a second install waits for another's unpack.
 UNPACK_WAIT = 600
 #: The most of an API answer read, and of an asset downloaded.
@@ -146,7 +151,7 @@ def fetch(release, folder, machine, get=https_json.download):
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 def check_hash(zip_path, sums_path):
-    """Refused unless the zip's SHA-256 is the one SHA256SUMS names for its file name."""
+    """The zip's SHA-256, refused unless it is the one SHA256SUMS names for its file name."""
     name = os.path.basename(zip_path)
     try:
         with open(sums_path, encoding="utf-8") as handle:
@@ -160,8 +165,10 @@ def check_hash(zip_path, sums_path):
     expected = listed.get(name)
     if expected is None:
         raise ReleaseRefused("%s names no %s" % (SUMS, name))
-    if sha256(zip_path) != expected.lower():
+    digest = sha256(zip_path)
+    if digest != expected.lower():
         raise ReleaseRefused("%s is not the file its %s names: a download cut short, or changed" % (name, SUMS))
+    return digest
 
 
 def attestation_command(zip_path, repo):
@@ -245,6 +252,23 @@ def libraries_judged(manifest, home):
     return verdicts
 
 
+def _unpacked_from(folder, archive, digest):
+    """Is the version's folder this zip's unpack: its MARK names the zip's hash and every member is there at its size?"""
+    try:
+        with open(os.path.join(folder, MARK), encoding="ascii") as handle:
+            if handle.read().strip() != digest:
+                return False
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            parts = info.filename.split("/")   # not a tag: a zip member's name, "/" its separator
+            if os.path.getsize(os.path.join(folder, *parts)) != info.file_size:   # unbounded: the own versions folder
+                return False
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def _remove_partials(versions):
     for name in os.listdir(versions):   # unbounded: the installed copy's own versions folder
         if name.endswith(PARTIAL):
@@ -254,7 +278,7 @@ def _remove_partials(versions):
 def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=False):
     """Check the release `tag`'s zip (the module's checks, in order) and unpack it into `versions`: (the version's
     folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails."""
-    check_hash(zip_path, sums_path)
+    digest = check_hash(zip_path, sums_path)
     if verify is not None:
         verify(zip_path)
     elif not local_build:
@@ -282,9 +306,16 @@ def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=Fals
         try:
             _remove_partials(versions)
             folder = os.path.join(versions, manifest["version"])
-            if not os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
+            if os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
+                if not _unpacked_from(folder, archive, digest):
+                    raise ReleaseRefused("versions/%s is there but is not this zip's unpack (another build of the same "
+                                         "name, or a folder cut short since): it is not used for this release"
+                                         % manifest["version"])
+            else:
                 try:
                     archive.extractall(partial)
+                    with open(os.path.join(partial, MARK), "w", encoding="ascii") as handle:
+                        handle.write(digest)
                 except BaseException:
                     shutil.rmtree(partial, ignore_errors=True)   # what is left, the next take removes
                     raise
