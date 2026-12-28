@@ -29,8 +29,12 @@ lock and returns at once, writing nothing. "Hold updates" is a file of its own (
 check asks nothing and stages nothing, and one under way when it is pressed stages nothing (asked between its steps).
 What a held server waits for is `state`'s answer, from the file as it is now, not what the last check wrote.
 
+A release the host rolled back from (tagpup.deploy.host.rolled_back_from: it passed its --check here and did not come
+up) is never taken again, nor any release no newer than it, until a later update has come up: the check waits for a
+newer one to be published (WAITS_FOR_NEWER), so a release that does not come up is switched to once, not every check.
+
 `staged` names a version only while it is a candidate: it is cleared when nothing newer than the running version is
-published, when this check judged it and took an older one or none (a library restored or copied in since), and when
+published, when the newest is no newer than one the host rolled back from, when this check judged it and took an older one or none (a library restored or copied in since), and when
 it is no longer among the channel's releases (withdrawn by the owner), so a withdrawn or refused release never waits
 for the switch. A candidate only: the switch judges the libraries again, under the install lock, as it switches,
 and reads the hold itself (`state`'s `held`).
@@ -58,7 +62,7 @@ import time
 from tagpup import config, deploy, launcher
 from tagpup.core import byte_lock, processes, serving
 from tagpup.core.result import Refused, Result, Unavailable
-from tagpup.deploy import ENVS, LOCKS, VERSIONS, environments, release
+from tagpup.deploy import ENVS, LOCKS, VERSIONS, environments, host, release
 from tagpup.services import https_json, job_runs
 
 logger = logging.getLogger(__name__)
@@ -73,6 +77,8 @@ SAY_AFTER = 3
 INSTALL_WAIT = 60
 #: What a check waits for, as the state says it.
 WAITS_FOR_SWITCH, WAITS_FOR_HOLD, WAITS_FOR_INSTALL = "the switch to it", "updates are held", "an install to end"
+#: ... after the host rolled back from a release (its name filled in).
+WAITS_FOR_NEWER = "a release newer than %s, which did not come up here"
 #: How long after the server starts the switch first looks for a version staged before a restart, and how often it asks
 #: the drain again while the server is busy (seconds).
 FIRST_SWITCH_AFTER, SWITCH_EVERY = 30, 60
@@ -211,13 +217,17 @@ def _look(installed, home, running, go_on, get, run, starts, now):
     if newest is None or not release.newer(newest.tag, running):
         now["staged"] = None   # nothing newer is published: one staged before was withdrawn
         return
+    failed = host.rolled_back_from(installed)
+    if failed and not release.newer(newest.tag, failed):
+        now["staged"], now["waits_for"] = None, WAITS_FOR_NEWER % failed
+        return
     listed = []
 
     def channel():   # every release of the channel newer than the running one, asked of GitHub once a check
         if not listed:
             listed.append(release.listed(machine, running, get))
         return listed[0]
-    taking = _first_that_opens(newest, machine, home, channel, get)
+    taking = _first_that_opens(newest, machine, home, channel, get, failed)
     if taking is None:
         now["staged"] = None   # every release of the channel was judged, the staged one among them
         raise release.ReleaseRefused("no release newer than %s opens every library of this home" % running)
@@ -231,13 +241,14 @@ def _look(installed, home, running, go_on, get, run, starts, now):
     now["waits_for"] = WAITS_FOR_SWITCH
 
 
-def _first_that_opens(newest, machine, home, channel, get):
+def _first_that_opens(newest, machine, home, channel, get, failed=None):
     """The newest release newer than the running version, up to `newest`, that every library of the home opens or is
-    brought forward by (a required stop when it is not `newest`), among `channel()`; None when none does."""
+    brought forward by (a required stop when it is not `newest`), among `channel()`, but `failed` (rolled back from);
+    None when none does."""
     if _opens_every_library(newest, machine, home, get):
         return newest
     for each in channel():
-        if each.tag < newest.tag and _opens_every_library(each, machine, home, get):
+        if each.tag < newest.tag and each.tag != failed and _opens_every_library(each, machine, home, get):
             return each
     return None
 

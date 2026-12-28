@@ -23,7 +23,9 @@ __init__, never a tagpup layer.
   version that does not come up START_TRIES times in a row (no answer, or an end before STEADY) is rolled back --
   current.txt names `previous` again and it is started -- only when that version's own --check says it opens every
   library (deploy.LIBRARIES_OPEN, D1); else the host stops with the reason kept. Every reason is kept in the state
-  (STATE), for Admin; a rollback is said there until a later update has run STEADY.
+  (STATE), for Admin; a rollback is said there until a later update has run STEADY, and while it is, the update check
+  takes no release as new as the one rolled back from (`rolled_back_from`, tagpup.deploy.updater): it did not come up
+  here, and taking it again would roll back again, each round an outage.
 - current.txt is read only when nothing runs or the server has ended; a read that fails while the file is there (a
   switch replacing it, a scanner holding it) is tried again, never taken as naming no version.
 - Started again after it was killed (WinSW restarts it), it finds the server it started (SERVER: its process id and
@@ -169,6 +171,12 @@ def put_host(code, installed, name, files=HOST_FILES):
     if not written:
         _replace(start, START_PY)
     _replace(os.path.join(installed, HOST, CODE), name)
+
+
+def rolled_back_from(installed):
+    """The version the host of `installed` rolled back from (its state's `rolled_back`), until a later update has run
+    STEADY; else None. Read only: the update check's, which takes no release as new as it."""
+    return (Host(installed, None, None).state().get("rolled_back") or {}).get("from")
 
 
 class Host:

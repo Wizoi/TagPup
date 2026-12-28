@@ -7,8 +7,8 @@ real Lifecycle whose work under way the test says. An update arriving while a bu
 the state, and switches when it ends; the machine restarting after any step of an update leaves the old version or the
 new one, never half of one, and the staged one is not lost; a release that migrates is taken when idle like any other;
 two switches at once are one; a hold pressed while it drains, an install by hand since the server started and a
-library the release cannot open switch nothing and the server takes work again. The job's own run never holds off its
-switch; tagpup_web.main returns serving.START_NEW once it has switched, and the host (U4's stand-in servers) starts the
+library the release cannot open switch nothing and the server takes work again. A release the host rolled back from
+is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch; tagpup_web.main returns serving.START_NEW once it has switched, and the host (U4's stand-in servers) starts the
 new version at once, the one before kept to roll back to.
 """
 import os
@@ -28,16 +28,16 @@ import test_the_server_stages_a_newer_release as staging  # noqa: E402
 from free_port import free_port  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-from tagpup import runtime as runtimes  # noqa: E402
+from tagpup import deploy, runtime as runtimes  # noqa: E402
 from tagpup.core import serving  # noqa: E402
-from tagpup.deploy import environments, release, updater  # noqa: E402
+from tagpup.deploy import environments, host as hosts, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db, schema  # noqa: E402
 from tagpup.web import lifecycle as lifecycles  # noqa: E402
 import tagpup_web  # noqa: E402
 
-RUNNING, V2 = staging.RUNNING, staging.V2
+RUNNING, V2, V3 = staging.RUNNING, staging.V2, staging.V3
 BULK_EDIT = lifecycles.Work(lifecycles.BATCH, None, "1 photo batch (300 photos in all, 0 waiting)")
 
 
@@ -204,6 +204,31 @@ class Updating(unittest.TestCase):
         self.assertIsNone(staged, "a release no library opens never waits for the switch")
         self.assertIn("cannot open harbour.db (%s)" % schema.TOO_OLD, failure)
         self.assertNotIn(self.home.root, failure)
+
+    def test_a_release_the_host_rolled_back_from_is_not_switched_to_again_until_a_newer_one(self):
+        self.github.publish(V2)
+        self.github.check()
+        self.assertFalse(self.switch().once())
+        self.assertEqual(V2, self.current())
+        # V2 passed its --check but does not come up: the host rolls back to the version before, as it does.
+        host = hosts.Host(self.installed, self.home.root, 0, say=lambda line: None)
+        with mock.patch.object(host, "_program", return_value=(None, deploy.LIBRARIES_OPEN + "\n")):
+            self.assertIsNone(host._roll_back(V2, RUNNING, "no answer"))
+        self.assertEqual(RUNNING, self.current())
+        self.restarted()
+        updater.STAGED.clear()
+        result = self.github.check()
+        self.assertEqual((0, None, False), (result.changed, self.state("staged")[0], updater.STAGED.is_set()),
+                         "not staged again: it would roll back again, each round an outage")
+        self.assertEqual(updater.WAITS_FOR_NEWER % V2, self.state("waits_for")[0])
+        self.assertFalse(self.switch().once())
+        self.assertEqual((RUNNING, [RUNNING]), (self.current(), self.ended), "switched once, not again")
+
+        self.github.publish(V3)   # a newer release: taken as any other
+        self.assertEqual(1, self.github.check().changed)
+        self.assertEqual(V3, self.state("staged")[0])
+        self.assertFalse(self.switch().once())
+        self.assertEqual(V3, self.current())
 
     def test_the_job_s_own_run_never_holds_off_its_switch(self):
         registry = recurring.Registry()
