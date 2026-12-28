@@ -286,6 +286,12 @@ class TheHost(unittest.TestCase):
                 self.assertGreater(drain.call_count, 1, "a refusal is not the end of the asking")
                 end.assert_called_once()
                 self.assertIn(said, out.getvalue())
+        silent = {"drained": False, "no_answer": "timed out"}
+        with redirect_stdout(io.StringIO()) as out, mock.patch.object(launcher, "record", return_value=found), \
+                mock.patch.object(launcher, "drain", return_value=silent), \
+                mock.patch.object(launcher, "end", return_value=True), mock.patch.object(launcher, "STOP_DRAIN", 60):
+            self.assertEqual(0, tagpup_web.main(["--stop", "--tagpup-port", str(self.port)]))
+        self.assertIn("(it did not answer), after 0 s of asking", out.getvalue())
 
     def test_a_version_bringing_another_host_is_started_first_and_its_host_taken_once_it_answers(self):
         """Its host imports a module this one's list does not hold: the files it says it is are taken, beside this

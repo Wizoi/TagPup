@@ -327,7 +327,8 @@ def stop(found, port, answering, say, sleep=None, clock=None):
     down): asked to drain again until it has or STOP_DRAIN has passed -- a drain is refused at once while a job runs --
     then ended whatever it runs, `say` telling which. (drained, ended: `end`'s answer)."""
     sleep, clock = sleep or time.sleep, clock or time.monotonic
-    deadline = clock() + STOP_DRAIN
+    began = clock()
+    deadline = began + STOP_DRAIN
     while True:
         left = max(1, min(DRAIN_SECONDS, int(deadline - clock())))
         answer = drain(port, found.get("token"), quiet=0, seconds=left)
@@ -340,7 +341,7 @@ def stop(found, port, answering, say, sleep=None, clock=None):
         why = (", ".join(answer.get("waiting_for") or []) or
                ("it refused the drain (%s)" % answer["refused"] if "refused" in answer else "it did not answer"))
         say("TagPup %s was ended before it finished (%s), after %d s of asking." % (name_of(found.get("version")), why,
-                                                                                STOP_DRAIN))
+                                                                                clock() - began))
     return bool(answer.get("drained")), end(found, port, answering, sleep=sleep)
 
 
