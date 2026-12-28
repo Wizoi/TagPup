@@ -50,6 +50,14 @@ FORMAT = 1
 MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
 #: A version's name, as the release workflow names a tag: the commit's UTC time and 12 characters of it.
 VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
+#: How long the commit's time at the start of a version's name is.
+STAMP = len("YYYYMMDD-HHMMSS")
+#: The verdicts of schema.opens a release is taken with: every library opens, or is brought forward (MIGRATES, let
+#: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
+TAKEN = (schema.OPENS, schema.MIGRATES)
+#: A page of GitHub's list of releases (its most), and how many pages `listed` reads at most: every push publishes a
+#: prerelease kept 30 days, about 420 in 30 days (counted 2026-12-27), so ten pages reach past a month of them.
+PAGE, MOST_PAGES = 100, 10
 SIGNER_WORKFLOW = ".github/workflows/release.yml"
 SOURCE_REF = "refs/heads/main"
 GH_SECONDS = 120
@@ -99,32 +107,100 @@ def _answer(url, machine, get):
         raise Unavailable("GitHub's answer about the releases could not be read") from None
 
 
+def newer(tag, than):
+    """Is the release `tag` newer than the version `than`: its commit's time later (two commits of one second are
+    neither, as `is_ancestor` takes neither of two unrelated commits)?"""
+    return tag[:STAMP] > than[:STAMP]
+
+
+def refusing(verdicts):
+    """{library: verdict} of libraries_judged's `verdicts` that keep a release from being taken (any but TAKEN)."""
+    return {name: why for name, why in verdicts.items() if why not in TAKEN}
+
+
+def _answered(machine, path, get):
+    """What GitHub answers at `path` under the repository's, every release as answered; None when it answers 404."""
+    status, answer = _answer("%s/repos/%s/releases%s" % (machine.api_base, machine.repo, path), machine, get)
+    if status == 404:
+        return None
+    if status != 200:
+        raise Unavailable("GitHub answered %d about the releases" % status)
+    return [r for r in ([answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else [])
+            if isinstance(r, dict)]
+
+
+def _of_channel(machine, answered):
+    """The releases of `answered` in `machine`'s channel (never a draft; for "latest" never a prerelease), newest
+    first."""
+    latest = machine.channel == "latest"
+    named = [r for r in answered if VERSION_NAME.match(str(r.get("tag_name", ""))) and not r.get("draft")
+             and not (latest and r.get("prerelease"))]
+    return [Release(r["tag_name"], {a.get("name"): a.get("browser_download_url")
+                                    for a in r.get("assets") or [] if isinstance(a, dict)})
+            for r in sorted(named, key=lambda r: r["tag_name"], reverse=True)]
+
+
+def _releases(machine, path, get):
+    """_of_channel of what GitHub answers at `path`; None when it answers 404."""
+    answered = _answered(machine, path, get)
+    return None if answered is None else _of_channel(machine, answered)
+
+
+def _no_repository(machine):
+    return MachineError("GitHub shows no repository %s: is the repo in %s spelt right, and public?"
+                        % (machine.repo, MACHINE_FILE))
+
+
 def find(machine, get=https_json.download):
     """The newest release of `machine`'s channel (tagpup.deploy.machine): the latest the owner promoted (never a
     prerelease nor a draft), or for "prerelease" the newest published; None when the repository has none yet.
     MachineError when GitHub shows no such repository (machine.json's `repo` misspelt, or private): GitHub answers 404
     at /releases/latest for both, so the list, which a repository with none answers [], tells them apart.
     Unavailable when GitHub does not answer."""
-    base = "%s/repos/%s/releases" % (machine.api_base, machine.repo)
-    latest = machine.channel == "latest"
-    status, answer = _answer(base + ("/latest" if latest else "?per_page=30"), machine, get)
-    if status == 404 and latest:
-        status, answer = _answer(base + "?per_page=1", machine, get)
-        if status == 200:
-            return None
-    if status == 404:
-        raise MachineError("GitHub shows no repository %s: is the repo in %s spelt right, and public?"
-                           % (machine.repo, MACHINE_FILE))
-    if status != 200:
-        raise Unavailable("GitHub answered %d about the releases" % status)
-    listed = [answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else []
-    named = [r for r in listed if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))
-             and not r.get("draft") and not (latest and r.get("prerelease"))]
-    if not named:
+    found = _releases(machine, "/latest" if machine.channel == "latest" else "?per_page=30", get)
+    if found is None and machine.channel == "latest" and _releases(machine, "?per_page=1", get) is not None:
         return None
-    newest = max(named, key=lambda r: r["tag_name"])
-    return Release(newest["tag_name"], {a.get("name"): a.get("browser_download_url")
-                                        for a in newest.get("assets") or [] if isinstance(a, dict)})
+    if found is None:
+        raise _no_repository(machine)
+    return found[0] if found else None
+
+
+def listed(machine, since, get=https_json.download):
+    """Every release of `machine`'s channel newer than the version `since`, newest first: where the updater looks for a
+    required stop and asks whether the release it staged is still published (tagpup.deploy.updater). GitHub lists
+    newest first a page at a time; pages are read until one reaches `since` or ends, at most MOST_PAGES: on "latest",
+    where a push's prereleases fill the newest pages, a release promoted months ago is still found. MachineError and
+    Unavailable as find's."""
+    found = []
+    for page in range(1, MOST_PAGES + 1):
+        answered = _answered(machine, "?per_page=%d&page=%d" % (PAGE, page), get)
+        if answered is None:
+            raise _no_repository(machine)
+        found += [each for each in _of_channel(machine, answered) if newer(each.tag, since)]
+        if len(answered) < PAGE or any(VERSION_NAME.match(str(r.get("tag_name", "")))
+                                       and not newer(r["tag_name"], since) for r in answered):
+            break
+    # A release published between two pages moves one from the first to the second: listed once.
+    return sorted({each.tag: each for each in found}.values(), key=lambda each: each.tag, reverse=True)
+
+
+def beside(release, machine, get=https_json.download):
+    """The release.json beside the release's zip: it only chooses what to download (the one inside the verified zip is
+    what `take` acts on). ReleaseRefused when it is missing or names no schema; Unavailable when it cannot be fetched."""
+    address = release.assets.get(MANIFEST)
+    if not address:
+        raise ReleaseRefused("release %s has no %s" % (release.tag, MANIFEST))
+    status, body = get(address, lambda stream: stream.read(MOST_ANSWER + 1), hosts=_asset_host(machine))
+    if status != 200:
+        raise Unavailable("GitHub answered %d for %s" % (status, MANIFEST))
+    try:
+        manifest = json.loads(body) if len(body) <= MOST_ANSWER else None
+    except ValueError:
+        manifest = None
+    numbers = manifest.get("schema") if isinstance(manifest, dict) else None
+    if not (isinstance(numbers, dict) and all(isinstance(numbers.get(k), int) for k in ("latest", "baseline"))):
+        raise ReleaseRefused("the %s beside release %s names no schema" % (MANIFEST, release.tag))
+    return manifest
 
 
 def fetch(release, folder, machine, get=https_json.download):
@@ -321,7 +397,7 @@ def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=Fals
         if unsafe:
             raise ReleaseRefused("the zip holds members outside the version's folder: %s" % ", ".join(unsafe[:5]))
         verdicts = libraries_judged(manifest, home)
-        stopped = {name: why for name, why in verdicts.items() if why in (schema.NEWER, schema.TOO_OLD)}
+        stopped = refusing(verdicts)
         if stopped:
             raise ReleaseRefused("release %s cannot open %s" % (
                 tag, "; ".join("%s (%s)" % (name, why) for name, why in sorted(stopped.items()))))

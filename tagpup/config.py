@@ -70,6 +70,9 @@ def data_dir():
 #: The names the owner's doors answer by (tagpup.web.security): one set, a remote and a public door are bound on their
 #: fixed ports, so a home of its own has them empty.
 DOOR_VARIABLES = ("TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "TAGPUP_ALLOWED_HOSTS")
+#: The host's variable (tagpup.deploy.UNDER_HOST, spelt again here: the host's package imports the standard library alone,
+#: and this module nothing of tagpup's but core; tests/test_tests_have_homes_of_their_own.py holds them equal).
+UNDER_HOST = "TAGPUP_UNDER_HOST"
 
 
 def own_home_environment(root):
@@ -91,6 +94,9 @@ def own_home_environment(root):
     - DOOR_VARIABLES emptied: the names the owner's doors answer (tagpup.web.security). Saved in the owner's user
       environment, every shell has them, and a sandbox's server that kept them bound the remote and public doors'
       fixed ports, which the owner's server holds: it exited before it was ready. A test of the doors names its own.
+    - UNDER_HOST "0": a home of its own is never a host's. A sandbox or a test's server started from the hosted server's
+      environment would otherwise register the update check and stage into the real installed folder (the folder it
+      runs from), judged by the sandbox's libraries. The host sets "1" in the server it starts, after this.
 
     Both tests/own_home.py and scripts/sandbox.py use this, so a folder added to the one
     is the other's too."""
@@ -100,6 +106,7 @@ def own_home_environment(root):
             "TAGPUP_GPU_LOCK": os.path.join(root, "gpu"),
             "TAGPUP_DOWNLOADS": os.path.join(root, "Downloads"),
             "TAGPUP_RECYCLE_BIN": "1000000,0,0",
+            UNDER_HOST: "0",
             **{name: "" for name in DOOR_VARIABLES}}
 
 
