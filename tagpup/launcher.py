@@ -158,6 +158,16 @@ def read_current(installed):
         return None
 
 
+def write_current(installed, name):
+    """Make `name` the version the installed app's launchers start: current.txt replaced whole, so a reader finds the
+    name before or the name after, never part of one. Written only once the version (and a release's environment) is
+    ready: scripts/install_app.py's two installs, and U4's host and U5b's switch."""
+    current = os.path.join(installed, "current.txt")
+    with open(current + ".writing", "w", encoding="utf-8") as handle:
+        handle.write(name)
+    os.replace(current + ".writing", current)
+
+
 def console_python(python=None):
     """python.exe beside `python` (or this interpreter): the server's, whose output goes
     to a file."""

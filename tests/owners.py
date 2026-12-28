@@ -761,6 +761,12 @@ SCENARIOS = {
             "its name, anything else refused before unzipping; a crash or a full disk mid-unpack or mid-build leaves no "
             "version and no ready environment, removed at the next run; two at once take turns; a second version with "
             "the same lock uses the first's environment."),
+    "I73": ("apps", "The server is installed from a release, with no checkout: the zip's own version, its environment built "
+            "from its own lock once per lock, launchers that run that environment's Python against a data folder and "
+            "update nothing at their start; a fourth release removes the oldest version and the environment no kept "
+            "version uses; an install cut short after the unzip leaves the version before; a full disk, a home that is "
+            "no data folder, GitHub not answering or another install install nothing and say why; it runs on a bare "
+            "Python."),
     "I74": ("apps", "A newer release is published while the owner works: within ten minutes the server downloads, "
             "verifies and unpacks it, builds its environment and runs its check, and it waits staged, nothing switched; a "
             "download cut half way, a restart mid-download or a wrong hash leaves nothing and is tried again, said after "
@@ -970,6 +976,7 @@ _SCENARIO_FILES = {
     "I70": "test_github_tests_what_a_server_installs",
     "I71": "test_a_release_is_built_from_a_commit",
     "I72": "test_a_release_is_installed_whole",
+    "I73": "test_a_server_is_installed_from_a_release",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
@@ -1381,7 +1388,8 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole test_config "
+        "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
+        "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "

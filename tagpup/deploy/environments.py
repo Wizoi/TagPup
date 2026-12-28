@@ -7,8 +7,10 @@ while it is read cannot be installed under another's name. The index the package
 (`--index-url` lines, written by tools/lock_packages.py). A `ready` mark holding the name is written last: a version
 uses an environment only when it is there, and a folder without it, an interrupted build's or one a full disk
 stopped, is removed and built again. Two builds of one lock take turns on `<sha256>.lock` (tagpup.core.byte_lock,
-let go when its process ends however it ends): the second finds the first's ready and uses it. Removing the ones no
-kept version uses, and the free space a build needs, are the installer's (scripts/install_app.py).
+let go when its process ends however it ends): the second finds the first's ready and uses it. `room` says, before a
+download or an unpack, whether the disk holds what an install needs; `remove_unused` removes the environments no kept
+version's lock names, each under its `<sha256>.lock`, so a build that is not the install's (an update's) is never
+removed under it. Both run under the installer's lock (scripts/install_app.py).
 """
 import hashlib
 import os
@@ -28,6 +30,11 @@ LOCK_COPY = "lock.txt"
 BUILD_SECONDS = 3600
 #: How long a second build of one lock waits for the first.
 WAIT = BUILD_SECONDS
+#: The disk one environment takes, at most: an estimate. A virtualenv of the cu121 lock held 5.3 GB on 2026-12-27; uv
+#: unpacks beside what it installs.
+ENVIRONMENT_BYTES = 8 << 30
+#: A version's zip and its unpacked code together, at most: an estimate (the code was 11 MB on 2026-12-27).
+VERSION_BYTES = 200 << 20
 
 
 class EnvironmentRefused(Refused):
@@ -53,6 +60,74 @@ def _is_ready(folder, digest):
                                  % (os.path.basename(folder), type(e).__name__)) from None
 
 
+def folder_of(envs, lock):
+    """Where under `envs` the environment of the lock whose bytes are `lock` is: named by their SHA-256."""
+    return os.path.join(envs, hashlib.sha256(lock).hexdigest())
+
+
+def build_lock(folder):
+    """The lock a build of the environment at `folder` holds, and a removal of it takes."""
+    return byte_lock.Lock(folder + ".lock")
+
+
+def free_bytes(folder):
+    """The bytes free on the disk `folder` is on (or would be made on: its nearest folder there)."""
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:   # unbounded: the installed copy's own disk
+        folder = os.path.dirname(folder)
+    return shutil.disk_usage(folder).free
+
+
+def room(envs, code_bytes, lock=None):
+    """Refused unless the disk of `envs` has room for `code_bytes` (a version's zip and code) and an environment, when
+    the bytes of the lock (`lock`) name none ready there. None, before a download, when the lock is not known yet: the
+    code alone, and the install checks again with the lock before it unpacks (the plan's U3: "an environment if the
+    lock is new")."""
+    folder = None if lock is None else folder_of(envs, lock)
+    needed = code_bytes + (ENVIRONMENT_BYTES if folder is not None and not _is_ready(folder, os.path.basename(folder))
+                           else 0)
+    free = free_bytes(envs)
+    if free < needed:
+        raise EnvironmentRefused("the disk of %s has %.1f GB free and the install needs about %.1f GB%s; nothing was "
+                                 "installed" % (envs, free / 2**30, needed / 2**30,
+                                                ", a new environment among it" if needed > code_bytes else ""))
+
+
+def remove_unused(envs, locks):
+    """Remove each environment under `envs` that none of `locks` (the lock files of the versions kept) is the bytes of:
+    the names removed. A lock that cannot be read removes nothing. One a build holds (`<sha256>.lock`: an update's,
+    beside the install) is kept, and tried again at the next install. An environment's ready mark goes first, so one
+    only partly removed (a file held, a crash) is never used: the next build of its lock removes it and builds it
+    again."""
+    try:
+        keep = set()
+        for path in locks:
+            with open(path, "rb") as handle:
+                keep.add(hashlib.sha256(handle.read()).hexdigest())
+        names = os.listdir(envs)   # unbounded: the installed copy's own environments
+    except OSError:
+        return []
+    removed = []
+    for name in sorted(set(names) - keep):
+        folder = os.path.join(envs, name)
+        if not os.path.isdir(folder):   # unbounded: the installed copy's own; a build's lock file is no folder
+            continue
+        build = build_lock(folder)
+        if not build.acquire(0):   # being built: kept
+            continue
+        try:
+            try:
+                os.remove(os.path.join(folder, READY))
+            except FileNotFoundError:   # a build cut short (its lock let go): removed all the same
+                pass
+            except OSError:   # held just now: kept, and tried again at the next install
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            removed.append(name)
+        finally:
+            build.release()
+    return removed
+
+
 def _uv(run, args):
     try:
         done = run(["uv"] + args, capture_output=True, text=True, timeout=BUILD_SECONDS)
@@ -70,11 +145,11 @@ def environment(envs, lock_path, python=PYTHON, run=processes.run):
     EnvironmentRefused when uv fails (a full disk, no network, a hash that does not match)."""
     with open(lock_path, "rb") as handle:
         lock = handle.read()
-    digest = hashlib.sha256(lock).hexdigest()
-    folder = os.path.join(envs, digest)
+    folder = folder_of(envs, lock)
+    digest = os.path.basename(folder)
     if _is_ready(folder, digest):
         return folder
-    held = byte_lock.Lock(folder + ".lock")
+    held = build_lock(folder)
     if not held.acquire(wait=WAIT):
         raise EnvironmentRefused("another install has been building this environment for %d s" % WAIT)
     try:
