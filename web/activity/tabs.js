@@ -9,7 +9,7 @@ import { state } from './state.js';
 
 /** The tabs, and the polls (main.js, by name) each asks beside `now`. */
 const ASKS = {
-    now: ['jobs', 'server', 'home'],   // the jobs' answer says what finished last
+    now: ['jobs', 'server', 'home', 'updates'],   // the jobs' answer says what finished last
     jobs: ['jobs', 'runs'],
     libraries: ['libraries', 'sync', 'snapshots', 'jobs'],   // Sync now, what needs you
     resources: ['resources', 'server'],

@@ -1,0 +1,90 @@
+{
+ "by_hand": {
+  "message": "Updates are installed by hand on this machine.",
+  "success": true,
+  "updates": false
+ },
+ "check_running": {
+  "error": "Not started: a run of it is under way already.",
+  "started": false,
+  "success": false,
+  "why": "a run of it is under way already"
+ },
+ "check_started": {
+  "started": true,
+  "success": true,
+  "why": null
+ },
+ "failing": {
+  "checked": "2026-12-27T10:00:00",
+  "failure": "the release source did not answer: timed out",
+  "failures": 3,
+  "found": "20261224-090000-bbbbbbbb",
+  "held": false,
+  "running": "20261220-120000-aaaaaaaa",
+  "said": true,
+  "staged": null,
+  "success": true,
+  "taking": "20261224-090000-bbbbbbbb",
+  "updates": true,
+  "waits_for": null
+ },
+ "held": {
+  "changed": 1,
+  "checked": "2026-12-27T10:00:00",
+  "failure": null,
+  "failures": 0,
+  "found": "20261224-090000-bbbbbbbb",
+  "held": true,
+  "running": "20261220-120000-aaaaaaaa",
+  "said": false,
+  "staged": "20261224-090000-bbbbbbbb",
+  "success": true,
+  "taking": "20261224-090000-bbbbbbbb",
+  "updates": true,
+  "waits_for": "updates are held"
+ },
+ "no_check_yet": {
+  "checked": null,
+  "failure": null,
+  "failures": null,
+  "found": null,
+  "held": false,
+  "running": null,
+  "said": false,
+  "staged": null,
+  "success": true,
+  "taking": null,
+  "updates": true,
+  "waits_for": null
+ },
+ "resumed": {
+  "changed": 1,
+  "checked": "2026-12-27T10:00:00",
+  "failure": null,
+  "failures": 0,
+  "found": "20261224-090000-bbbbbbbb",
+  "held": false,
+  "running": "20261220-120000-aaaaaaaa",
+  "said": false,
+  "staged": "20261224-090000-bbbbbbbb",
+  "success": true,
+  "taking": null,
+  "updates": true,
+  "waits_for": "the switch to it"
+ },
+ "staged": {
+  "checked": "2026-12-27T10:00:00",
+  "failure": null,
+  "failures": 0,
+  "found": "20261224-090000-bbbbbbbb",
+  "held": false,
+  "running": "20261220-120000-aaaaaaaa",
+  "said": false,
+  "staged": "20261224-090000-bbbbbbbb",
+  "success": true,
+  "taking": "20261224-090000-bbbbbbbb",
+  "updates": true,
+  "waits_for": "the switch to it"
+ }
+}

@@ -11,6 +11,7 @@ import { poller, SHOWN } from './common/poll.js';
 import { loadNow, wireWaiting } from './now.js';
 import { loadJobs } from './jobs.js';
 import { loadHome } from './home.js';
+import { loadUpdates } from './updates.js';
 import { loadLibraries, loadSnapshots, loadSync } from './libraries.js';
 import { loadServer } from './server.js';
 import { loadResources, wireResources } from './resources.js';
@@ -45,6 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const [section, load, ms] of [['now', loadNow, state.every], ['logs', loadLogs, state.every],
         ['jobs', loadJobs, state.slowEvery], ['runs', loadRuns, state.slowEvery], ['sync', loadSync, state.slowEvery],
         ['server', loadServer, state.slowEvery], ['resources', loadResources, state.slowEvery],
+        ['updates', loadUpdates, state.slowEvery],
         ['snapshots', loadSnapshots, state.slowEvery * 4], ['home', loadHome, SHOWN], ['libraries', loadLibraries, SHOWN]]) {
         const poll = poller(section, heeding(section, load), ms, pollSaid(section, ms));
         if (section === 'now') poll.start();

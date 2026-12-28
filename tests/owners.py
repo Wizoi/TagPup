@@ -777,6 +777,12 @@ SCENARIOS = {
             "is not staged and the one staged before stays; a drain mid-check stages nothing unchecked, and neither it, "
             "a hold nor an install under way sets the failures in a row back; a staged release withdrawn, or one a "
             "library restored since cannot open, is no longer staged; only a release updates itself."),
+    "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
+            "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
+            "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
+            "state missing or half written is no check yet; the owner's installed copy and a checkout say their updates "
+            "are installed by hand, with no button; a viewer, a contributor, another address and the public door are "
+            "refused."),
     "I75": ("apps", "Only a server the host started checks for updates: the owner's installed copy, a checkout and a test "
             "never register the job; it runs while the home's first library is behind or unreadable, recorded in no "
             "library, one at a time, and a drain waits for it only once it asks it to stop."),
@@ -979,6 +985,7 @@ _SCENARIO_FILES = {
     "I73": "test_a_server_is_installed_from_a_release",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
+    "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1390,7 +1397,8 @@ _SIZES = {
     "subprocess": (
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
-        "test_the_server_stages_a_newer_release "
+        "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
+        "test_admin_updates_in_a_browser "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

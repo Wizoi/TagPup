@@ -211,6 +211,21 @@ def check_for_updates(stopping):
     return updater.check(updater.installed_of(), tagpup_config.home(), tagpup_config.code_version(), stopping=stopping)
 
 
+def update_state():
+    """What the update check of this version last found, for Admin's Status (tagpup.deploy.updater.state): read only."""
+    return updater.state(updater.installed_of())
+
+
+def hold_updates(on):
+    """Hold this version's updates (`on`) or let them go on (tagpup.deploy.updater.hold): whether they are held now."""
+    return updater.hold(updater.installed_of(), on)
+
+
+def check_updates_now(runner):
+    """Start the update check now on `runner`, this process's recurring jobs (tagpup.deploy.updater.check_now)."""
+    return updater.check_now(runner)
+
+
 def host_jobs(environ=os.environ, registry=recurring.JOBS):
     """The jobs of a server the host started (tagpup.deploy.UNDER_HOST "1"), registered in `registry`: the update check
     (recurring.register_updates). Asked once, as this module is imported; nowhere else does a process update itself."""
