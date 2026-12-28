@@ -31,6 +31,8 @@ Open a terminal in your project directory (e.g. `C:\src\TagPup`) and run:
 # Using PowerShell
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
+The script needs [uv](https://docs.astral.sh/uv/); on a machine without an NVIDIA card add `-Variant cpu`.
+
 Or use the batch script:
 ```cmd
 # Using Command Prompt
