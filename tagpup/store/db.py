@@ -495,16 +495,28 @@ def compact(db_path):
 #: *(owner, 2026-09-24)*.
 KEEP_BACKUPS = 5
 
-def prune_backups(folder, library_name, keep=KEEP_BACKUPS):
-    """Delete all but the newest `keep` backups of `library_name` in `folder`, with the -wal
-    and -shm files beside them. Newest by the time in the name; a backup never expires by
-    age (owner, 2026-10-15). Returns the paths deleted."""
+#: How old a backup grows before it goes, however few there are: by then a monthly snapshot taken after it stands
+#: (tagpup.store.snapshots), so the copy holds nothing the snapshots do not. Five copies of photo_index from bulk
+#: writes months past held 20 GB beside its 20 GB of snapshots *(owner, 2026-12-28; "never by age", 2026-10-15, is
+#: gone)*.
+BACKUP_DAYS = 30
+
+
+def prune_backups(folder, library_name, keep=KEEP_BACKUPS, now=None):
+    """Delete the backups of `library_name` in `folder` beyond the newest `keep`, and every one older than
+    BACKUP_DAYS, with the -wal and -shm files beside them. Order and age by the time in the name. Returns the
+    paths deleted; a folder not made yet holds none."""
     import re
 
+    if not os.path.isdir(folder):
+        return []
+    now = time.time() if now is None else now
+    expired = time.strftime("%Y%m%d_%H%M%S", time.localtime(now - BACKUP_DAYS * 86400))
     stamped = re.compile(r"^%s\.before-.*-(\d{8}_\d{6})\.db$" % re.escape(library_name))
     copies = sorted((match.group(1), name) for name in os.listdir(folder)
                     for match in [stamped.match(name)] if match)
-    doomed = [each for index, each in enumerate(copies) if not keep or index < len(copies) - keep]
+    doomed = [each for index, each in enumerate(copies)
+              if not keep or index < len(copies) - keep or each[0] < expired]
     deleted = []
     for _stamp, name in doomed:
         for suffix in ("", "-wal", "-shm"):

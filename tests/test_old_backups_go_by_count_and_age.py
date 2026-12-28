@@ -1,11 +1,11 @@
-"""Each library keeps its newest five backups, however old; older ones are deleted as a new one is made.
+"""Each library keeps its newest five backups, none past 30 days; the daily snapshot job deletes the old ones.
 
-Every bulk write and every migration that rewrites data copies the library first, and
-nothing ever deleted a copy: backups/ once held 28 GB in 41 of them (docs/findings.md,
-#7). The owner chose five per library (2026-09-24), so a busy library never pushes out
-another's only backup. A copy
-never expires by age (owner, 2026-10-15; the age rule of 2026-10-10 is gone) and the
-snapshots (tagpup.store.snapshots) are other files in other folders.
+Every migration that rewrites data copies the library first, and nothing ever deleted a
+copy: backups/ once held 28 GB in 41 of them (docs/findings.md, #7). The owner chose five
+per library (2026-09-24), so a busy library never pushes out another's only backup, and
+30 days at most (2026-12-28): by then a monthly snapshot taken after the copy stands, and
+photo_index had held 20 GB of copies months old beside its snapshots. The snapshots
+(tagpup.store.snapshots) are other files in other folders.
 """
 import os
 import shutil
@@ -13,6 +13,8 @@ import tempfile
 import time
 import unittest
 
+from tagpup.core.library import Library
+from tagpup.services import snapshots
 from tagpup.store import db, schema
 
 
@@ -20,7 +22,7 @@ def days_ago(days):
     return time.strftime("%Y%m%d_%H%M%S", time.localtime(time.time() - days * 86400))
 
 
-class BackupsAreKeptToFive(unittest.TestCase):
+class OldBackupsGoByCountAndAge(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="tagpup_backups_")
         self.addCleanup(shutil.rmtree, self.home, True)
@@ -58,13 +60,11 @@ class BackupsAreKeptToFive(unittest.TestCase):
         for path in mine:
             self.assertTrue(os.path.exists(path))
 
-    def test_a_copy_is_kept_whatever_its_age_while_fewer_than_five_are_kept(self):
-        old = self.older("harbour", days_ago(400), companions=True)
+    def test_a_copy_past_a_month_goes_while_fewer_than_five_are_kept(self):
+        old = self.older("harbour", days_ago(31), companions=True)
         recent = self.older("harbour", days_ago(29))
         newest = db.backup(self.library, "test")
-        self.assertEqual(sorted(os.path.basename(p) for p in (old, recent, newest)), sorted(
-            name for name in os.listdir(self.folder) if not name.endswith(("-wal", "-shm"))))
-        self.assertTrue(os.path.exists(old + "-wal") and os.path.exists(old + "-shm"))
+        self.assertEqual(sorted(os.path.basename(p) for p in (recent, newest)), sorted(os.listdir(self.folder)))
 
     def test_another_librarys_old_copies_are_left_alone(self):
         theirs = self.older("lighthouse", days_ago(400))
@@ -78,12 +78,15 @@ class BackupsAreKeptToFive(unittest.TestCase):
         db.backup(self.library, "test")
         self.assertTrue(os.path.exists(snapshot))
 
-    def test_the_newest_is_kept_whatever_its_age(self):
-        """Copies stay however old they are (a long gap between two bulk writes); only the count removes one."""
-        copies = [self.older("harbour", days_ago(day)) for day in (900, 800, 700, 600, 500)]
-        self.assertEqual([], db.prune_backups(self.folder, "harbour"))
-        self.older("harbour", days_ago(100))
-        self.assertEqual([copies[0]], db.prune_backups(self.folder, "harbour"))
+    def test_the_daily_snapshot_takes_a_months_old_copy_with_no_new_one_made(self):
+        """A migration that rewrites data is rare: the copy it left goes a month on, when the day's snapshot is taken,
+        not when the next migration happens to make another."""
+        old = self.older("harbour", days_ago(45), companions=True)
+        recent = self.older("harbour", days_ago(10))
+        result = snapshots.take(Library(self.library))
+        self.assertEqual(1, result.details["expired"])
+        self.assertEqual(sorted([os.path.basename(recent), "harbour"]), sorted(os.listdir(self.folder)))
+        self.assertEqual(0, snapshots.take(Library(self.library)).details["expired"])
 
 
 if __name__ == "__main__":

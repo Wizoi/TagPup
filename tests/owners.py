@@ -1193,7 +1193,7 @@ _FILES = {
     "data": {
         "unit": (
             "tag-rules "
-            "test_backups_are_kept_to_five test_bulk_scripts_back_up "
+            "test_old_backups_go_by_count_and_age test_bulk_scripts_back_up "
             "test_compact_gives_back_free_space test_derived_batches test_derived_tables test_doctor "
             "test_every_face_has_a_photo_row test_face_save_retries_a_lock "
             "test_faces_detected_record "
@@ -1395,7 +1395,7 @@ _SIZES = {
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
         "test_an_add_keeps_the_roots_other_folders_ignored test_automatch_references test_automatch_writes_once "
-        "test_background_tasks test_backups_are_kept_to_five test_bulk_scripts_back_up test_camera_words "
+        "test_background_tasks test_old_backups_go_by_count_and_age test_bulk_scripts_back_up test_camera_words "
         "test_chip_keys_follow_the_server test_cluster_faces_on_a_crowded_library test_clustering_evidence "
         "test_clustering_keeps_a_name_the_tags_confirm test_clustering_meets_naming "
         "test_compact_gives_back_free_space test_dates test_db_access test_derived_batches "

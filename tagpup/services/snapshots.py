@@ -17,24 +17,26 @@ import time
 
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Result
-from tagpup.store import schema, snapshots
+from tagpup.store import db, schema, snapshots
 
 logger = logging.getLogger(__name__)
 
 
 def take(library, now=None, force=False):
-    """Take what is due of `library` (tagpup.store.snapshots.take). A Result: `changed` the
-    snapshots written, details["taken"] their kinds, ["removed"] the old ones removed
-    once their replacements passed, ["bytes"] what every snapshot of the library takes
-    now, ["seconds"] how long it took."""
+    """Take what is due of `library` (tagpup.store.snapshots.take), and delete its backups past their age
+    (db.prune_backups: a backup is taken only by a rare write, so its age is looked at here, each day). A Result:
+    `changed` the snapshots written, details["taken"] their kinds, ["removed"] the old ones removed once their
+    replacements passed, ["expired"] the backups deleted, ["bytes"] what every snapshot of the library takes now,
+    ["seconds"] how long it took."""
     started = time.perf_counter()
     logger.info("Snapshots of %s: taking %s.", library.name, "a daily now" if force else "what is due")
     result = Result()
     done = snapshots.take(library.path, now=now, force=force)
+    expired = [path for path in db.prune_backups(library.backups, library.name, now=now) if path.endswith(".db")]
     result.attempted = result.changed = len(done["taken"])
     if not done["taken"]:
         result.skip("daily", "the newest daily is less than a day old")
-    result.details = {"taken": [s.kind for s in done["taken"]], "removed": done["removed"],
+    result.details = {"taken": [s.kind for s in done["taken"]], "removed": done["removed"], "expired": len(expired),
                       "partials": done["partials"], "bytes": snapshots.disk(library.path),
                       "seconds": round(time.perf_counter() - started, 1)}
     logger.info("Snapshots of %s: %s in %.1f s; %d old one(s) removed, %d partial copy(ies) cleared; %d MB held in all.",

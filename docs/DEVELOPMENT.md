@@ -465,7 +465,8 @@ reads: its `history` lists the changes, showing paths and names only with `revea
 
 A whole copy of a library (`db.backup()`: SQLite's backup API, into `backups/` beside the library, `data/backups/`
 for the libraries in `data/`) is taken only by a migration that rewrites data, `index --reset` and `compact`. Each
-library keeps its newest five (`db.KEEP_BACKUPS`), none expires by age; making a sixth deletes the oldest.
+library keeps its newest five (`db.KEEP_BACKUPS`), and none past 30 days (`db.BACKUP_DAYS`, looked at by the daily
+snapshot job): making a sixth deletes the oldest, and a month on a monthly snapshot taken after it stands.
 `tests/test_bulk_scripts_back_up.py` lists every place that may copy a whole library, and why.
 
 | script | what it does |
