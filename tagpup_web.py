@@ -18,7 +18,8 @@ another server already answers on its ports (tagpup.core.serving's table of exit
 starts nothing -- no making way, no ports, no migration -- says what to install and exits MISSING_PREREQUISITE;
 `--check` asks only that, for an install's check that a version starts, and prints whether this version opens every
 library of its home (tagpup.deploy.LIBRARIES_OPEN), which the host asks before it rolls back to it. `--stop` asks the
-server on its port to finish what it is doing and ends it: the host's stop (tagpup.deploy.host). Beside its requests it runs the background tasks
+server on its port to finish what it is doing until it has or launcher.STOP_DRAIN passes, ends it and says which: the
+host's stop (tagpup.deploy.host). Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
 each library's folders (tagpup.jobs.watching); and it watches its own tree, writing down what it used
 (tagpup.jobs.resource_watch, docs/plans/resource-health.md).
@@ -178,7 +179,7 @@ def main(argv=None):
                              "opens every library of the home" % serving.MISSING_PREREQUISITE)
     parser.add_argument("--stop", action="store_true",
                         help="only ask the server on --tagpup-port (its record in this user's servers folder) to "
-                             "finish what it is doing, then end it: the host's stop")
+                             "finish what it is doing, then end it, saying whether it had: the host's stop")
     args = parser.parse_args(argv)
 
     if args.check:
@@ -190,10 +191,11 @@ def main(argv=None):
         return 0
     if args.stop:
         found = launcher.record(args.tagpup_port)
-        if found is not None:
-            launcher.drain(args.tagpup_port, found.get("token"), quiet=0)
-            return 0 if launcher.end(found, args.tagpup_port, answering) else 1
-        return 0
+        if found is None:
+            print("No TagPup server of this user's answers on port %d." % args.tagpup_port, flush=True)
+            return 0
+        _drained, ended = launcher.stop(found, args.tagpup_port, answering, say=lambda line: print(line, flush=True))
+        return 0 if ended else 1
 
     # Without the reloader this process is the server, which is what the child flag
     # means; setting it here lets the log and the browser ask one question either way.

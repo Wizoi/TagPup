@@ -31,6 +31,8 @@ SLOW = frozenset({
 })
 
 SCENARIO = frozenset({
+    # The host: versions of a stand-in server started, ended three times, rolled back (real processes, about 30 s).
+    "test_the_host_keeps_the_server_running",
     # A gathering's held clips: real ffmpeg runs, a conversion stopped part way.
     "test_a_held_clip_shown_and_played_in_review",
     # Bulk edits: a job over many photos, its crashes, its resume, real ExifTool.

@@ -1,0 +1,437 @@
+"""The host: starts the version current.txt names and keeps it running, under the service
+(docs/plans/server-install-and-updates.md, U4).
+
+WinSW runs it on the base Python from its own copy in the installed folder: `python -E -s app\\host\\start.py`
+(START_PY), which runs the host in the folder `app\\host\\code.txt` names, `app\\host\\<version>\\` holding HOST_FILES
+(`put_host`: by scripts/install_app.py --service, and by the host itself when a version brings another host), so a
+host is replaced whole by the one write of code.txt. It is the one piece that runs across updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's
+__init__, never a tagpup layer.
+
+- Run as the system account (LocalSystem: a WinSW service given no account yet), it starts nothing and stops for the
+  owner, the reason kept: a server with machine.json's doors would read every file as SYSTEM.
+- It starts a version with that version's own --check first, then its server on its port, with an allow-list of
+  variables (`environment`): the home, the servers' records and resource records in the installed folder (never the
+  user's, so it never finds or drains another TagPup's server), "running under the host", the doors machine.json
+  gives, and Windows' own; never PATH, PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
+  (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
+  version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
+- A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
+  one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
+- When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
+  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it,
+  until the new version has run STEADY: one that answers and then ends in its start-up work has not come up. A new
+  version that does not come up START_TRIES times in a row (no answer, or an end before STEADY) is rolled back --
+  current.txt names `previous` again and it is started -- only when that version's own --check says it opens every
+  library (deploy.LIBRARIES_OPEN, D1); else the host stops with the reason kept. Every reason is kept in the state
+  (STATE), for Admin; a rollback is said there until a later update has run STEADY.
+- current.txt is read only when nothing runs or the server has ended; a read that fails while the file is there (a
+  switch replacing it, a scanner holding it) is tried again, never taken as naming no version.
+- Started again after it was killed (WinSW restarts it), it finds the server it started (SERVER: its process id and
+  start time) still running and watches it, rather than start another.
+- Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop,
+  which asks until it has or launcher.STOP_DRAIN passes, and says which), ends it when it has not ended within
+  serving.STOP_WAIT, and exits.
+- A version whose host files are not its own is started by this host first. Once it answers, its host is asked which
+  files it is (`host_files`: its --files, on this Python, which also proves it imports), they are put beside this
+  host's and code.txt names them, and it exits serving.HOST_CHANGED, the server left running: the service starts the
+  new host, which finds it. A host that does not run is not taken, said and kept in the state; this one keeps going.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+from tagpup import deploy
+from tagpup.core import dates, processes, serving
+
+#: In the installed folder: the host's folder, holding its state (for Admin), the server it started, what the service
+#: runs (START) and which folder beside it holds the host's code (CODE).
+HOST, STATE, SERVER, START, CODE = "host", "state.json", "server.json", "start.py", "code.txt"
+#: What the host is, as copied into a folder of HOST: what it imports and nothing else
+#: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
+HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
+              "tagpup/core/serving.py", "tagpup/deploy/__init__.py", "tagpup/deploy/host.py")
+#: Windows' own variables, which a Python child needs to run at all; any other is the host's to give.
+FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",
+                "USERDOMAIN", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+                "ALLUSERSPROFILE", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
+                "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "OS")
+#: Starts in a row of a new version that did not come up before it is rolled back.
+START_TRIES = 3
+#: The wait before a start after a failure, doubling up to MOST_WAIT; a server that ran STEADY starts the count again.
+FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
+#: How often the host looks; how many times a current.txt that is there but cannot be read is tried.
+LOOK_EVERY, READ_TRIES = 1.0, 10
+NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
+#: The account the host never runs a server as: LocalSystem, a WinSW service's until it is given one.
+SYSTEM_SID = "S-1-5-18"
+#: START, which the service runs and nothing rewrites but --service: the host in the folder CODE names.
+START_PY = '''"""TagPup's host as the service starts it: the host in the folder code.txt beside this names (tagpup.deploy.host)."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "code.txt"), encoding="utf-8") as handle:
+    sys.path.insert(0, os.path.join(HERE, handle.read().strip()))
+from tagpup.deploy import host  # noqa: E402
+
+sys.exit(host.main())
+'''
+
+
+def environment(installed, home, machine, environ=None):
+    """The variables a server the host starts has, and no other (the module's doc)."""
+    environ = os.environ if environ is None else environ
+    given = {name: environ[name] for name in FROM_WINDOWS if name in environ}
+    given.update({"TAGPUP_HOME": home, "TAGPUP_SERVERS": os.path.join(installed, "servers"),
+                  "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1"})
+    given.update(machine.doors)
+    return given
+
+
+def account_sid():
+    """The security identifier of the account this process runs as, as whoami says it."""
+    done = processes.run(["whoami", "/user", "/fo", "csv", "/nh"], stdin=subprocess.DEVNULL, capture_output=True,
+                         text=True, errors="replace", timeout=30)
+    return (done.stdout or "").strip().rsplit(",", 1)[-1].strip().strip('"')
+
+
+def _replace(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".writing", "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(path + ".writing", path)
+
+
+def host_code(installed):
+    """The folder of the host the service starts: the one HOST's CODE names, or None."""
+    try:
+        with open(os.path.join(installed, HOST, CODE), encoding="utf-8") as handle:
+            name = handle.read().strip()
+    except OSError:
+        return None
+    return os.path.join(installed, HOST, name) if name else None
+
+
+def host_differs(code, installed):
+    """Are the host files of the version at `code` not the ones the service starts? This host's list: a version whose
+    list differs has another host.py, which differs."""
+    ours = host_code(installed)
+    if ours is None:
+        return True
+    for name in HOST_FILES:
+        try:
+            with open(os.path.join(code, name), "rb") as theirs, open(os.path.join(ours, name), "rb") as mine:
+                if theirs.read() != mine.read():
+                    return True
+        except FileNotFoundError:
+            return True
+    return False
+
+
+def host_files(code):
+    """(why the host of the version at `code` does not run on this Python, or None; the files it says it is)."""
+    try:
+        done = processes.run([sys.executable, "-E", "-s", "-m", "tagpup.deploy.host", "--files"], cwd=code,
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                             timeout=serving.CHECK_WAIT)
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e) or type(e).__name__, ()
+    files = tuple(line.strip() for line in (done.stdout or "").splitlines() if line.strip())
+    if done.returncode != 0 or not files:
+        last = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+        return "its host exited with %s%s" % (done.returncode, ": " + last[-1] if last else ""), ()
+    return None, files
+
+
+def put_host(code, installed, name, files=HOST_FILES):
+    """Make the host files `files` of the version `name` at `code` the host the service starts: copied into HOST's
+    folder `name`, each replaced whole, then CODE naming it, replaced whole (and START written when it is not START_PY):
+    the installer's (--service) and the host's own when a version brings another. OSError, CODE unchanged, when one
+    cannot be copied, or the copy does not run (asked from its own folder, which holds only these files)."""
+    for each in files:
+        target = os.path.join(installed, HOST, name, each)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(code, each), target + ".writing")
+        os.replace(target + ".writing", target)
+    why, _files = host_files(os.path.join(installed, HOST, name))
+    if why is not None:
+        raise OSError("the copy of its files does not run: %s" % why)
+    start = os.path.join(installed, HOST, START)
+    try:
+        with open(start, encoding="utf-8") as handle:
+            written = handle.read() == START_PY
+    except OSError:
+        written = False
+    if not written:
+        _replace(start, START_PY)
+    _replace(os.path.join(installed, HOST, CODE), name)
+
+
+class Host:
+    """The host of the installed folder `installed`, serving the home `home` on `port` (the module's doc). `python`:
+    the Python of a version's code folder (its lock's environment); `output`: where its servers' output goes (the
+    host's own, which WinSW writes to its log)."""
+
+    def __init__(self, installed, home, port, environ=None, python=None, output=None, sleep=time.sleep,
+                 clock=time.monotonic, say=None):
+        self.installed, self.home, self.port = installed, home, port
+        self.environ, self.output, self.sleep, self.clock = environ, output, sleep, clock
+        self.python = python or self._python
+        self.say = say or (lambda line: print("%s %s" % (dates.recorded(), line), flush=True))
+        self.server, self.found, self.variant, self.env = None, None, None, None
+
+    # ---- what the host keeps ---------------------------------------------------------------------------------------
+
+    def _path(self, name):
+        return os.path.join(self.installed, HOST, name)
+
+    def _read(self, name):
+        try:
+            with open(self._path(name), encoding="utf-8") as handle:
+                value = json.load(handle)
+            return value if isinstance(value, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write(self, name, value):
+        os.makedirs(os.path.dirname(self._path(name)), exist_ok=True)
+        with open(self._path(name) + ".writing", "w", encoding="utf-8") as handle:
+            json.dump(value, handle, indent=1)
+        os.replace(self._path(name) + ".writing", self._path(name))
+
+    def state(self):
+        """What the host keeps for Admin: `running`, `previous` (the version before an update that has not come up
+        yet), `rolled_back` {from, to, why}, `stopped` (why the host stopped for the owner), `at`."""
+        return self._read(STATE)
+
+    def _keep(self, **values):
+        state = self.state()
+        state.update(values, at=dates.recorded())
+        self._write(STATE, state)
+
+    def _stop(self, reason):
+        """Stop for the owner: the reason kept, and an exit WinSW does not restart."""
+        self.say("Stopped: " + reason)
+        self._keep(stopped=reason, running=None)
+        return 0
+
+    # ---- a version ------------------------------------------------------------------------------------------------
+
+    def _current(self):
+        """The version current.txt names; None only when it names none (not there, or empty after READ_TRIES)."""
+        for _ in range(READ_TRIES):
+            name = serving.read_current(self.installed)
+            if name is not None or not os.path.exists(os.path.join(self.installed, "current.txt")):  # unbounded: the installed folder, not a photo
+                return name
+            self.sleep(LOOK_EVERY)
+        return None
+
+    def _code(self, name):
+        return os.path.join(self.installed, deploy.VERSIONS, name)
+
+    def _python(self, code):
+        with open(os.path.join(code, deploy.LOCKS, self.variant + ".txt"), "rb") as handle:
+            lock = handle.read()
+        return deploy.python_of(deploy.folder_of(os.path.join(self.installed, deploy.ENVS), lock))
+
+    def _program(self, name, *args):
+        """(why `tagpup_web.py <args>` of version `name` failed or None, what it printed)."""
+        code = self._code(name)
+        try:
+            done = processes.run([self.python(code), os.path.join(code, "tagpup_web.py")] + list(args), cwd=self.home,
+                                 env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 errors="replace", timeout=serving.CHECK_WAIT if "--check" in args else serving.STOP_WAIT)
+        except (OSError, subprocess.SubprocessError) as e:
+            return str(e) or type(e).__name__, ""
+        if done.returncode == 0:
+            return None, done.stdout or ""
+        last = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+        return "its %s exited with %s%s" % (args[0], done.returncode, ": " + last[-1] if last else ""), done.stdout or ""
+
+    def _start(self, name):
+        """Start version `name` and wait for it to answer: None once it does, else why not (a serving.Failed whose
+        `answers` names the version answering instead, when another holds the port)."""
+        self.server = None
+        checking = self.clock()
+        why, _said = self._program(name, "--check")
+        checked = self.clock() - checking
+        if why:
+            return why
+        code = self._code(name)
+        self.server = processes.start(serving.server_command(self.python(code), code, self.port), own_group=True,
+                                      cwd=self.home, env=self.env, stdin=subprocess.DEVNULL, stdout=self.output,
+                                      stderr=subprocess.STDOUT)
+        self.found = {"pid": self.server.pid, "started": processes.started(self.server.pid), "version": name}
+        self._write(SERVER, self.found)
+        why = serving.wait_for(self.port, name, self.server, wait=serving.start_wait(checked), sleep=self.sleep,
+                               clock=self.clock)
+        if why is not None and self.server.poll() is None:
+            processes.kill_tree(self.server.pid)
+        return why
+
+    def _adopted(self):
+        """The version of the server this host started before it was itself ended, when it still runs; else None."""
+        found = self._read(SERVER)
+        if not processes.recorded_alive(found):
+            return None
+        self.found = found
+        self.say("TagPup %s (process %s), started before, is still running; watching it." % (found["version"],
+                                                                                          found["pid"]))
+        return found["version"]
+
+    def _ended(self):
+        """(Has the server watched ended, its exit code: None while it runs, and for one this host did not start)."""
+        if self.server is not None:
+            code = self.server.poll()
+            return (code is not None, code)
+        return (not processes.recorded_alive(self.found), None)
+
+    def _roll_back(self, new, previous, why):
+        """Version `new` did not come up after the update from `previous`: current.txt names `previous` again when its
+        own --check says it opens every library. None when rolled back, else the host's exit, stopped for the owner."""
+        failed, said = self._program(previous, "--check")
+        lines = [line.strip() for line in said.splitlines() if line.startswith(deploy.LIBRARIES)]
+        if failed or deploy.LIBRARIES_OPEN not in lines:
+            return self._stop("TagPup %s did not start (%s), and TagPup %s, the version before it, was not started in "
+                              "its place: %s. Install a version that starts." % (
+                                  new, why, previous, failed or (lines[-1] if lines else NO_LIBRARY_LINE)))
+        serving.write_current(self.installed, previous)
+        sentence = ("TagPup %s did not start (%s), so TagPup %s, the version before it, was started again. History "
+                    "refuses to undo the changes made with %s until a version as new is installed again."
+                    % (new, why, previous, new))
+        self.say(sentence)
+        self._keep(previous=None, rolled_back={"from": new, "to": previous, "why": sentence})
+        return None
+
+    def _took_host(self, name):
+        """After version `name` answers: when it brings another host that runs, that host made the one the service
+        starts (the module's doc), True; else False, a host that does not run said and kept as `host_not_taken`."""
+        code = self._code(name)
+        if not host_differs(code, self.installed):
+            return False
+        why, files = host_files(code)
+        if why is None:
+            try:
+                put_host(code, self.installed, name, files)
+            except OSError as e:
+                why = str(e)
+        if why is not None:
+            sentence = "TagPup %s brings a host of its own that was not taken (%s); this host keeps watching it." % (
+                name, why)
+            self.say(sentence)
+            self._keep(host_not_taken=sentence)
+            return False
+        self.say("TagPup %s brings a host of its own; it takes over watching TagPup %s." % (name, name))
+        self._keep(host_not_taken=None)
+        return True
+
+    # ---- the host's life ------------------------------------------------------------------------------------------
+
+    def run(self):
+        """Start and watch the version current.txt names until stopped: the host's exit code."""
+        if account_sid() == SYSTEM_SID:
+            return self._stop("the service runs as the system account (LocalSystem), which TagPup's server never runs "
+                              "as: give it its own account in Services (the service's Log On), then start it again")
+        try:
+            machine = deploy.machine(self.home)
+        except deploy.MachineError as e:
+            return self._stop(str(e))
+        self.variant, self.env = machine.variant, environment(self.installed, self.home, machine, self.environ)
+        running = self._adopted()
+        previous = self.state().get("previous")
+        tries = failures = 0
+        up_since, why = self.clock(), None
+        try:
+            while True:
+                if running is None:
+                    current = self._current()
+                    if current is None:
+                        return self._stop("%s names no version" % os.path.join(self.installed, "current.txt"))
+                    if previous and tries >= START_TRIES:
+                        stopped = self._roll_back(current, previous, why)
+                        if stopped is not None:
+                            return stopped
+                        previous, tries, failures = None, 0, 0
+                        continue
+                    why = self._start(current)
+                    if why is None:
+                        running, up_since = current, self.clock()
+                        self.say("TagPup %s answers on port %d." % (current, self.port))
+                        self._keep(running=current, stopped=None)
+                        if self._took_host(current):
+                            return serving.HOST_CHANGED
+                        continue
+                    failures += 1
+                    taken = getattr(why, "answers", None) or (self.server is not None
+                                                             and self.server.poll() == serving.PORTS_TAKEN)
+                    tries += 0 if taken else 1
+                    self.say("TagPup %s did not start (%s)." % (current, why))
+                    self._keep(running=None)
+                    if not (previous and tries >= START_TRIES):
+                        self.sleep(min(MOST_WAIT, FIRST_WAIT * 2 ** (failures - 1)))
+                    continue
+                ended, code = self._ended()
+                if not ended:
+                    if previous and self.clock() - up_since >= STEADY:   # the update has come up
+                        previous, tries = None, 0
+                        self._keep(previous=None, rolled_back=None)
+                    self.sleep(LOOK_EVERY)
+                    continue
+                now = self._current()
+                if now is None:
+                    return self._stop("%s names no version" % os.path.join(self.installed, "current.txt"))
+                if now != running:   # an update's switch (START_NEW), or an install by hand
+                    self.say("TagPup %s ended; current.txt names %s: starting it." % (running, now))
+                    # The version to go back to is the last one that came up: an update not yet STEADY is not.
+                    previous, running, tries, failures = previous or running, None, 0, 0
+                    self._keep(previous=previous, running=None)
+                    continue
+                steady = self.clock() - up_since >= STEADY
+                failures = 1 if steady else failures + 1
+                why = "it ended with %s, %d s after it answered" % (code, self.clock() - up_since)
+                tries += 1 if previous else 0
+                self.say("TagPup %s %s; starting it again." % (running, why))
+                running, self.server = None, None
+                self._keep(running=None)
+                if code != serving.START_NEW and not (previous and tries >= START_TRIES):
+                    self.sleep(min(MOST_WAIT, FIRST_WAIT * 2 ** (failures - 1)))
+        except KeyboardInterrupt:
+            self.stop()
+            return 0
+
+    def stop(self):
+        """Ask the server this host started (or found) to finish what it is doing and end, and end it when it has not:
+        one still starting too."""
+        if self.found is None or self._ended()[0]:
+            return
+        self.say("Stopping: asking TagPup %s to finish what it is doing." % self.found["version"])
+        why, said = self._program(self.found["version"], "--stop", "--tagpup-port", str(self.port))
+        for line in [line.strip() for line in said.splitlines() if line.strip()] + (["Its stop: " + why] if why else []):
+            self.say(line)
+        if not self._ended()[0]:
+            processes.kill_tree(self.found["pid"])
+        self._keep(running=None)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--installed", help="the installed folder (app): current.txt, versions, envs")
+    parser.add_argument("--home", help="the home: the data folder, holding machine.json")
+    parser.add_argument("--port", type=int, help="the port the server answers on")
+    parser.add_argument("--files", action="store_true",
+                        help="only print the files this host is, one a line: what the host before it copies")
+    args = parser.parse_args(argv)
+    if args.files:
+        print("\n".join(HOST_FILES))
+        return 0
+    if None in (args.installed, args.home, args.port):
+        parser.error("--installed, --home and --port are needed")
+    return Host(os.path.abspath(args.installed), os.path.abspath(args.home), args.port).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

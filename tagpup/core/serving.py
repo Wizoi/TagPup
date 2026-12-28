@@ -5,7 +5,7 @@
 - current.txt, the version an installed folder starts (`read_current`, `write_current`), and the command line of its
   server (`server_command`);
 - GET /api/server, which version answers on a port (`ask`, `answering`), and the wait for a server just started to
-  answer as its version (`wait_for`).
+  answer as its version (`wait_for`), as long as `start_wait` gives from what its --check took.
 """
 import http.client
 import json
@@ -32,6 +32,22 @@ HUNG_TIMEOUT = 20
 #: How long a server just started has to answer as its version, at least; how often a wait says it still waits.
 START_WAIT = 120
 SAY_WAITING = 30
+#: How long the check that a version starts at all may take (its tagpup_web.py --check, about 2 s here, 36-41 s under
+#: another suite's load); a server just started has START_MULTIPLE times what that check took to answer, never under
+#: START_WAIT (a quiet machine's 2 s would give 20 s) nor over START_CEILING (#807). The launcher's install and the
+#: host both wait so.
+CHECK_WAIT = 120
+START_MULTIPLE = 10
+START_CEILING = 600
+#: How long a server's stop (its tagpup_web.py --stop: the host's, when the service stops or Windows shuts down) may take
+#: before the host ends the server itself; WinSW's stop timeout is longer (scripts/install_app.py).
+STOP_WAIT = 60
+
+
+def start_wait(checked):
+    """How long to wait for a server to answer, when the check that it starts took `checked`
+    seconds: START_MULTIPLE times that, between START_WAIT and START_CEILING."""
+    return max(START_WAIT, min(START_CEILING, int(START_MULTIPLE * checked)))
 
 
 def read_current(installed):
