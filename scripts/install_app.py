@@ -41,23 +41,37 @@ alone: the next launch replaces it. --no-restart installs only, leaving a
 running server for the next launch of TagPup to replace, as the launchers'
 own --if-changed install does. Two installs take turns (INSTALL_LOCK), and so do their
 hand-overs. An install never removes a version a running server runs from.
+
+--release installs a release instead (docs/plans/server-install-and-updates.md, U3), into the folder --to names, never
+by default the checkout install's: its zip (SHA256SUMS beside it, as the release publishes them; --local-build for one
+built here, which has no attestation) or "latest", the newest of machine.json's channel, fetched from GitHub. Its
+version is the name its VERSION.txt gives, never git's; tagpup.deploy.release checks and unpacks it, and its Python
+environment is built from its own lock (tagpup.deploy.environments: the variant machine.json names, else cu121). The
+disk is checked for room first. current.txt names it only once the version and its environment are ready, so an install
+cut short leaves the launchers on the version before. Its launchers run that environment's Python against --home, a
+data folder holding machine_roots.json and no checkout, and update nothing at their start: a release has no checkout to
+update from. The environments no kept version's lock names are removed. --release runs on a bare Python, before any
+environment exists: what it imports is the standard library's and TagPup's own.
 """
 import argparse
 import datetime
+import hashlib
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _root  # noqa: E402,F401
-from code_snapshot import REPO_ROOT, copy_code  # noqa: E402
+from code_snapshot import LOCKS, REPO_ROOT, copy_code  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
 from tagpup.core import byte_lock, paths, processes  # noqa: E402
-from tagpup.deploy import INSTALL_LOCK, PARTIAL  # noqa: E402
+from tagpup.core.result import Refused, Unavailable  # noqa: E402
+from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, MachineError, environments, machine, release  # noqa: E402
 
 #: Versions kept: the new one and the two before it.
 KEEP = 3
@@ -65,6 +79,13 @@ KEEP = 3
 #: How long an install waits for another's INSTALL_LOCK (held, in the installed folder, while an install looks and
 #: installs: a launcher's, a checkout's or a release's).
 INSTALL_WAIT = 600
+
+#: In the installed folder: a release install's environments, one per lock (tagpup.deploy.environments), and the
+#: release `--release latest` downloads, removed once it is installed.
+ENVS, UPDATES = "envs", "updates"
+#: The lock a release's environment is built from when machine.json names none: torch's CUDA build, which runs on the
+#: processor until a card is there (the plan's Q4, owner 2026-12-26: "Always CUDA build").
+DEFAULT_VARIANT = "cu121"
 
 #: Launcher file -> the program it starts, and its arguments.
 LAUNCHERS = {
@@ -79,17 +100,23 @@ LAUNCHERS = {
 RETIRED_LAUNCHERS = ("TagPup Runner.cmd", "TagPup Background.pyw", "TagTuner.cmd")
 WRITTEN_BY = "Written by scripts/install_app.py"
 
-LAUNCHER = (
+_STARTS = (
     "@echo off\r\n"
     "rem Written by scripts/install_app.py. Runs the installed {script} with this home.\r\n"
     'set "TAGPUP_HOME={home}"\r\n'
     'cd /d "%TAGPUP_HOME%"\r\n'
-    'if exist "%TAGPUP_HOME%\\scripts\\install_app.py" '
-    '"{python}" "%TAGPUP_HOME%\\scripts\\install_app.py" --apply --if-changed --to "%~dp0."\r\n'
+)
+_RUNS = (
     'set /p TAGPUP_VERSION=<"%~dp0current.txt"\r\n'
     '"{python}" "%~dp0versions\\%TAGPUP_VERSION%\\{script}" {args} %*\r\n'
     "{after}"
 )
+LAUNCHER = _STARTS + (
+    'if exist "%TAGPUP_HOME%\\scripts\\install_app.py" '
+    '"{python}" "%TAGPUP_HOME%\\scripts\\install_app.py" --apply --if-changed --to "%~dp0."\r\n'
+) + _RUNS
+#: A release install's: its home is a data folder, with no checkout to install a newer commit from.
+RELEASE_LAUNCHER = _STARTS + _RUNS
 
 #: What a server launcher does after its server exits: when it did not start for want of a prerequisite (ffmpeg),
 #: it waits for a key, so the sentence saying what to install does not flash and vanish. Only on that exit: a
@@ -97,10 +124,10 @@ LAUNCHER = (
 SERVER_AFTER = "if %%ERRORLEVEL%% EQU %d pause\r\n" % launches.MISSING_PREREQUISITE
 
 
-def launcher_text(home, python, script, args):
+def launcher_text(home, python, script, args, template=LAUNCHER):
     """The .cmd that starts `script` of the current version: a server's pauses on a missing prerequisite."""
     after = SERVER_AFTER if script == "tagpup_web.py" else ""
-    return LAUNCHER.format(home=home, python=python, script=script, args=args, after=after)
+    return template.format(home=home, python=python, script=script, args=args, after=after)
 
 
 #: Shortcut -> (the launcher it runs, its icon in web/common/icons, what it says).
@@ -417,24 +444,33 @@ def install(destination, home, python, name=None, apply=False, say=print, shortc
         return name, []
 
     copy_code(folder, REPO_ROOT, launchers=True)
-    # Checked where current.txt will send the launchers, by the version's name, before
-    # it moves: ae726d6 copied the code elsewhere under a variable that still said
-    # "the version's folder", a version without its programs became current, and
-    # every launcher failed.
+    has_its_programs(destination, name, previous)
+    with open(os.path.join(folder, "VERSION.txt"), "w", encoding="utf-8") as handle:
+        handle.write("%s\nfrom %s\n" % (name, REPO_ROOT))
+    return name, make_current(destination, home, python, name, removing, say, LAUNCHER, shortcuts_in, hand_over)
+
+
+def has_its_programs(destination, name, previous):
+    """Raises unless the version `name` holds every launcher's program. Checked where current.txt will send the
+    launchers, by the version's name, before it moves: ae726d6 copied the code elsewhere under a variable that still
+    said "the version's folder", a version without its programs became current, and every launcher failed."""
     version = os.path.join(destination, "versions", name)
     missing = [script for script, _args in LAUNCHERS.values()
                if not os.path.isfile(os.path.join(version, script))]
     if missing:
         raise RuntimeError("the new version %s lacks %s; the launchers still start %s"
                            % (version, ", ".join(sorted(set(missing))), previous))
-    with open(os.path.join(folder, "VERSION.txt"), "w", encoding="utf-8") as handle:
-        handle.write("%s\nfrom %s\n" % (name, REPO_ROOT))
+
+
+def make_current(destination, home, python, name, removing, say, template, shortcuts_in=(), hand_over=False):
+    """Make the ready version `name` the one the launchers (`template`, run by `python`) start, then remove the old
+    versions `removing`: the versions removed."""
     for old_launcher in RETIRED_LAUNCHERS:
         retire_launcher(destination, old_launcher, say)
     for launcher, (script, args) in LAUNCHERS.items():
         # newline="" keeps the CRLFs the template already has: cmd.exe wants them.
         with open(os.path.join(destination, launcher), "w", encoding="utf-8", newline="") as handle:
-            handle.write(launcher_text(home, python, script, args))
+            handle.write(launcher_text(home, python, script, args, template))
     launches.write_current(destination, name)
     if shortcuts_in:
         make_shortcuts(destination, shortcuts_in, say)
@@ -457,7 +493,150 @@ def install(destination, home, python, name=None, apply=False, say=print, shortc
     problem = tagpup_config.ffmpeg_problem()
     if problem:
         say("%s. TagPup and the CLI's index will not start until it is installed." % problem)
-    return name, removed
+    return removed
+
+
+def release_home_problem(home):
+    """Why `home` cannot be a release install's TAGPUP_HOME, or None: it is a data folder of this machine's (its
+    machine_roots.json says where the roots are), never code (tagpup_web.py takes a home holding .git for a developer's
+    checkout)."""
+    if not os.path.isfile(os.path.join(home, tagpup_config.MACHINE_ROOTS_FILE)):
+        return ("%s holds no %s, so the launchers would start TagPup on a home that maps no root. Run the install "
+                "again with --home naming the data folder whose %s says where this machine keeps the roots"
+                % (home, tagpup_config.MACHINE_ROOTS_FILE, tagpup_config.MACHINE_ROOTS_FILE))
+    folder = home
+    while True:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return ("%s is in the checkout %s: a release's home is a data folder of its own, never code"
+                    % (home, folder))
+        if os.path.dirname(folder) == folder:
+            return None
+        folder = os.path.dirname(folder)
+
+
+def variant_of(home):
+    """The lock a release's environment is built from: the one machine.json in `home` names, else DEFAULT_VARIANT.
+    MachineError when machine.json is there and wrong."""
+    if os.path.isfile(os.path.join(home, MACHINE_FILE)):
+        return machine(home).variant
+    return DEFAULT_VARIANT
+
+
+def zip_holds(zip_path, variant):
+    """(the version the release's zip names in its VERSION.txt, the bytes of its code, its lock of `variant`): what it
+    is installed as and the room it needs. Only read here: tagpup.deploy.release.take checks the zip whole."""
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            name = archive.read(tagpup_config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
+            lock = archive.read("%s/%s.txt" % (LOCKS, variant))
+            return name, sum(info.file_size for info in archive.infolist()), lock
+    except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile) as e:
+        raise release.ReleaseRefused("%s is not a release's zip holding a %s and a %s lock (%s)" % (
+            os.path.basename(zip_path), tagpup_config.VERSION_FILE, variant, type(e).__name__)) from None
+
+
+def install_release(destination, home, zip_path, variant, apply=False, say=print, verify=None, local_build=False,
+                    build=environments.environment):
+    """Install the release whose zip is `zip_path` (SHA256SUMS beside it) into `destination`, its environment built from
+    its lock of `variant` by `build`; `verify` its attestation (tagpup.deploy.release.take). The caller holds
+    INSTALL_LOCK. Returns (the version's name, the versions removed, the environment's Python); Refused or Unavailable,
+    with current.txt and the launchers as they were, when it cannot."""
+    name, code_bytes, lock = zip_holds(zip_path, variant)
+    envs, versions_folder = os.path.join(destination, ENVS), os.path.join(destination, "versions")
+    previous = read_current(destination)
+    removing = leave_what_is_open(destination, to_remove(versions(destination), name, previous,
+                                                         launches.versions_running()), say)
+    python = environments.python_of(os.path.join(envs, hashlib.sha256(lock).hexdigest()))
+    say("install      %s  (release %s)" % (os.path.join(versions_folder, name), os.path.basename(zip_path)))
+    say("home         %s  (data/)" % home)
+    say("python       %s  (the %s lock's environment)" % (python, variant))
+    say("launchers    %s" % ", ".join(os.path.join(destination, n) for n in LAUNCHERS))
+    if previous:
+        say("replacing    %s" % previous)
+    for old in removing:
+        say("removing     %s" % os.path.join(versions_folder, old))
+    if not apply:
+        say("\nDry run. Nothing was changed. Re-run with --apply to install.")
+        return name, [], python
+    environments.room(envs, code_bytes, lock)
+    folder = release.take(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS), name, versions_folder, home,
+                          verify=verify, local_build=local_build)[0]
+    python = environments.python_of(build(envs, os.path.join(folder, LOCKS, variant + ".txt")))
+    has_its_programs(destination, name, previous)
+    removed = make_current(destination, home, python, name, removing, say, RELEASE_LAUNCHER)
+    kept = [os.path.join(versions_folder, kept, LOCKS, variant + ".txt") for kept in versions(destination)]
+    for gone in environments.remove_unused(envs, kept):
+        say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
+    return name, removed, python
+
+
+def latest_release(destination, home, apply, say):
+    """The zip of the newest release of machine.json's channel, downloaded into UPDATES when `apply` (under
+    INSTALL_LOCK), with its attestation's `verify`: (zip path or None on a dry run, the release, verify). Refused,
+    MachineError or Unavailable (GitHub not answering) before anything is written."""
+    values = machine(home)
+    found = release.find(values)
+    if found is None:
+        raise release.ReleaseRefused("%s has no release on its %s channel yet" % (values.repo, values.channel))
+    if not apply:
+        return None, found, None
+    environments.room(os.path.join(destination, ENVS), environments.VERSION_BYTES)
+    paths = release.fetch(found, os.path.join(destination, UPDATES, found.tag), values)
+    return paths[release.ZIP % found.tag], found, release.attested_by(values.repo)
+
+
+def take_install_lock(destination, say=print):
+    """INSTALL_LOCK held, waiting for another install as long as INSTALL_WAIT, or None when it did not finish."""
+    lock = byte_lock.Lock(os.path.join(destination, INSTALL_LOCK))
+    if not lock.acquire(0):
+        say("another install is running; waiting for it (at most %d s)..." % INSTALL_WAIT)
+        if not lock.acquire(INSTALL_WAIT):
+            say("another install has not finished in %d s; nothing was installed." % INSTALL_WAIT)
+            return None
+    return lock
+
+
+def main_release(args, say=print):
+    """`install_app.py --release`: the exit code."""
+    if args.to is None:
+        say("Nothing was installed: --release needs --to, the folder to install the release into (%s is the checkout "
+            "install's)." % default_destination())
+        return 1
+    destination, home = os.path.abspath(args.to), os.path.abspath(args.home)
+    problem = release_home_problem(home)
+    if problem:
+        say("Nothing was installed: %s." % problem)
+        return 1
+    lock = take_install_lock(destination, say) if args.apply else None
+    if args.apply and lock is None:
+        return 1
+    try:
+        variant, verify = variant_of(home), None
+        if args.release == "latest":
+            zip_path, found, verify = latest_release(destination, home, args.apply, say)
+            if zip_path is None:
+                say("release      %s, the newest of machine.json's channel (downloaded on --apply)" % found.tag)
+                say("\nDry run. Nothing was changed. Re-run with --apply to install.")
+                return 0
+        else:
+            zip_path = os.path.abspath(args.release)
+            verify = None if args.local_build else release.attested_by(machine(home).repo)
+        _name, _removed, python = install_release(destination, home, zip_path, variant, apply=args.apply, say=say,
+                                                  verify=verify, local_build=args.local_build)
+        if args.release == "latest":
+            shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
+    except (Refused, MachineError) as refused:
+        say("Nothing was installed: %s." % refused)
+        return 1
+    except Unavailable as unavailable:
+        say("Nothing was installed: %s. Try again later." % unavailable)
+        return 1
+    finally:
+        if lock is not None:
+            lock.release()
+    if not args.apply or args.no_restart:
+        return 0
+    return 0 if launches.hand_over(destination, python, home, say=say) else 1
 
 
 def still_running(name, destination=None, hand_over=False):
@@ -492,8 +671,8 @@ def main(argv=None):
     parser.add_argument("--if-changed", action="store_true",
                         help="with --apply: install only if the checkout's commit is not the one "
                              "installed and it holds no uncommitted code (what the launchers run)")
-    parser.add_argument("--to", default=default_destination(),
-                        help="where to install (default: %(default)s)")
+    parser.add_argument("--to", default=None,
+                        help="where to install (default: %s)" % default_destination())
     parser.add_argument("--home", default=tagpup_config.home(),
                         help="TAGPUP_HOME for the installed apps (default: %(default)s)")
     parser.add_argument("--python", default=default_python(),
@@ -503,8 +682,15 @@ def main(argv=None):
     parser.add_argument("--no-restart", action="store_true",
                         help="with --apply: install only, leaving a server of an earlier version running for the next "
                              "launch of TagPup to replace")
+    parser.add_argument("--release", metavar="ZIP_OR_LATEST",
+                        help="install a release, not this checkout: its zip (SHA256SUMS beside it) or 'latest', the "
+                             "newest of machine.json's channel; needs --to")
+    parser.add_argument("--local-build", action="store_true",
+                        help="with --release <zip>: a zip built on this machine, which has no attestation")
     args = parser.parse_args(argv)
-    destination, home = os.path.abspath(args.to), os.path.abspath(args.home)
+    if args.release:
+        return main_release(args, say=lambda line: print(line, flush=True))
+    destination, home = os.path.abspath(args.to or default_destination()), os.path.abspath(args.home)
     if args.if_changed and args.apply:
         update(destination, home, args.python)
         return 0
@@ -519,12 +705,9 @@ def main(argv=None):
         return 1
     # One install at a time, a launcher's among them; the hand-over after it, which may wait
     # for a long job, holds a lock of its own and lets the launchers install meanwhile.
-    lock = byte_lock.Lock(os.path.join(destination, INSTALL_LOCK))
-    if not lock.acquire(0):
-        print("another install is running; waiting for it (at most %d s)..." % INSTALL_WAIT, flush=True)
-        if not lock.acquire(INSTALL_WAIT):
-            print("another install has not finished in %d s; nothing was installed." % INSTALL_WAIT)
-            return 1
+    lock = take_install_lock(destination, say=lambda line: print(line, flush=True))
+    if lock is None:
+        return 1
     try:
         install(destination, home, args.python, apply=True, shortcuts_in=shortcuts, hand_over=not args.no_restart)
     finally:
