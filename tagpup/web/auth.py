@@ -262,6 +262,9 @@ NEEDS = {
     **_each(ADMIN, "/api/activity/changes /api/activity/looked"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
                    "/api/activity/models/unload", "POST"),
+    # The update check's state, Check now and Hold updates (docs/plans/server-install-and-updates.md, U5c).
+    **_each(ADMIN, "/api/activity/updates"),
+    **_each(ADMIN, "/api/activity/updates/check /api/activity/updates/hold", "POST"),
     **_each(ADMIN, "/api/roots"),
     **_each(ADMIN, "/api/roots/change-location /api/roots/add /api/roots/remove", "POST"),
     **_each(ADMIN, "/api/databases/create", "POST"),

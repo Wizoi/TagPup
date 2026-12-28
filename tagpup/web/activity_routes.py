@@ -26,6 +26,10 @@ raw, downloaded) show background work. What it asks:
   dismissed state, and the ceilings in force with the path of this PC's ceilings file.
 - POST /api/activity/models/unload: Unload models now (the server's section); /server says
   what is loaded.
+- GET /api/activity/updates: the update check's state (tagpup.deploy.updater.state, through the runtime), in a server
+  the host started, where the job `updates` is registered; elsewhere only that it does not check (its updates are
+  installed by hand). POST /api/activity/updates/check (Check now: that job started on the runner, one run at a time)
+  and /api/activity/updates/hold (Hold updates, or let them go on).
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
   watched folders, its snapshots, the server, and one timeline of what was done.
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
@@ -304,6 +308,71 @@ def run_job():
     why = recurring.said(outcome.why)
     return jsonify({"success": False, "started": False, "run_id": None, "why": why,
                     "error": "Not started: %s." % why})
+
+
+# ---- Updates (docs/plans/server-install-and-updates.md, U5c) -------------------------------------------------------
+
+#: What Status is told of the update check, picked by name from its state (tagpup.deploy.updater.state): what the file
+#: may come to hold besides reaches no page unlisted.
+UPDATE_FACTS = ("checked", "running", "found", "taking", "staged", "waits_for", "failure", "failures", "held", "said")
+#: Said to a write asked of a server that does not check for updates.
+BY_HAND = "Updates are installed by hand on this machine."
+
+
+def _updating():
+    """This process's recurring jobs when they check for updates (the job `updates` registered: a server the host
+    started, tagpup.runtime.host_jobs), else None: the owner's installed copy, a checkout, a test's server."""
+    runner = recurring_runner()
+    return runner if runner is not None and runner.registry.get(recurring.UPDATES) is not None else None
+
+
+def _updates_said(**more):
+    found = runtimes.update_state()
+    return jsonify(dict({name: found.get(name) for name in UPDATE_FACTS}, success=True, updates=True, **more))
+
+
+@routes.get("/api/activity/updates")
+def updates():
+    """The update check's state, read only; `updates` false, and nothing more, in a server that does not check. A state
+    not written yet, or not whole, is no check yet: `checked` null."""
+    if _updating() is None:
+        return jsonify({"success": True, "updates": False})
+    return _updates_said()
+
+
+@routes.post("/api/activity/updates/check")
+def check_updates_now():
+    """Check now: the job `updates` started on this process's runner, answered once it has started or been refused (a
+    check under way already: one run, whatever the clicks)."""
+    runner = _updating()
+    if runner is None:
+        return responses.error(409, BY_HAND)
+    outcome = runtimes.check_updates_now(runner)
+    if outcome is None:
+        return jsonify({"success": True, "started": None, "why": recurring.said("not yet")})
+    if outcome.ran:
+        return jsonify({"success": True, "started": True, "why": None})
+    why = recurring.said(outcome.why)
+    return jsonify({"success": False, "started": False, "why": why, "error": "Not started: %s." % why})
+
+
+@routes.post("/api/activity/updates/hold")
+def hold_updates():
+    """Hold updates (`held` true) or let them go on (false), read by the next check: the state as it is then, and
+    `changed` 1 when it was not so before."""
+    body = request.get_json(silent=True)
+    held = body.get("held") if isinstance(body, dict) else None
+    if not isinstance(held, bool):
+        return responses.error(400, "held must be true or false")
+    if _updating() is None:
+        return responses.error(409, BY_HAND)
+    before = bool(runtimes.update_state().get("held"))
+    try:
+        now = runtimes.hold_updates(held)
+    except OSError as e:
+        logger.warning("Could not %s updates: %s", "hold" if held else "resume", e)
+        return responses.error(503, "TagPup could not %s updates: try again." % ("hold" if held else "resume"))
+    return _updates_said(changed=int(now != before))
 
 
 # ---- Sync and the watcher -----------------------------------------------------------------
