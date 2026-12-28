@@ -3,9 +3,11 @@ docs/plans/server-install-and-updates.md, U3).
 
 Releases of a small repository of the test's own, made by scripts/build_release.py, are installed into an app folder of
 the test's own, against a home that is a data folder: each version is its zip's, named by its VERSION.txt; its
-environment is built from its own lock (uv a stand-in), once per lock; the launchers run that environment's Python
-against the home and update nothing at their start. A fourth release removes the oldest version and the environment no
-kept version uses. An install cut short after the unzip leaves current.txt and the launchers on the version before, and
+environment is built from its own lock (uv a stand-in), once per lock; its one launcher, the CLI's, runs that
+environment's Python against the home and updates nothing at its start; no server launcher is written and no running
+server handed over or spoken of (a release's server is U4's host's). A fourth release removes the oldest version and the
+environment no kept version uses. `latest` installs the release GitHub named, never an older attested zip served under
+its name, and needs room for the code alone when the lock's environment is ready. An install cut short after the unzip leaves current.txt and the launchers on the version before, and
 the next install finishes it. A disk without room, a home that is no data folder, GitHub not answering and another
 install holding the lock each install nothing, saying why. The installer runs on a bare Python.
 """
@@ -174,7 +176,8 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertEqual(environments.python_of(os.path.join(self.envs, digest(LOCK_A))), python)
         self.assertTrue(os.path.isfile(os.path.join(self.app, "versions", name, "tagpup_web.py")))
         self.assertEqual([self.releases[0][1]], self.attested, "its attestation checked")
-        for launcher, (script, args) in install_app.LAUNCHERS.items():
+        self.assertEqual(["TagPup CLI.cmd"], list(install_app.RELEASE_LAUNCHERS))
+        for launcher, (script, args) in install_app.RELEASE_LAUNCHERS.items():
             text = self.launcher(launcher)
             self.assertIn('set "TAGPUP_HOME=%s"' % self.home.root, text)
             self.assertIn('"%s" "%%~dp0versions\\%%TAGPUP_VERSION%%\\%s" %s' % (python, script, args), text)
@@ -182,7 +185,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
             self.assertNotIn("\n", text.replace("\r\n", ""), "cmd.exe wants CRLF throughout")
         for which in (1, 2):   # beside it: the second with a new lock, the third with the second's
             self.assertEqual([], self.install(which, uv)[1])
-        self.assertIn(environments.python_of(os.path.join(self.envs, digest(LOCK_B))), self.launcher("TagPup.cmd"))
+        self.assertIn(environments.python_of(os.path.join(self.envs, digest(LOCK_B))), self.launcher("TagPup CLI.cmd"))
         self.assertEqual([digest(LOCK_A), digest(LOCK_B)], uv.made, "one environment per lock")
         name, removed, _python = self.install(3, uv)
         self.assertEqual([versions[0]], removed, "KEEP versions kept")
@@ -217,6 +220,24 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertEqual(0, code, printed)
         self.assertEqual(versions[2], install_app.read_current(self.app))
 
+    def test_a_release_install_starts_no_server_and_leaves_the_running_one_alone(self):
+        """The owner's installed TagPup answers on its port while a staging home's release is installed: no TagPup.cmd
+        is written (it would share the owner's server records, port and doors, and make way for the owner's server), no
+        hand-over is run, and nothing is said of the owner's server as if the release replaced it."""
+        versions = [version for version, _zip in self.releases]
+        self.install(1)
+        owners = {"version": "20261201-000000-aaaaaaaaaaaa", "pid": 4242, "ports": {"tagpup": 8090}}
+        with mock.patch.object(install_app.launches, "running", return_value=[owners]), \
+                mock.patch.object(install_app.launches, "hand_over", self.hand_over):
+            code, printed = self.main("--release", self.releases[2][1], "--to", self.app, "--home", self.home.root,
+                                      "--apply", "--local-build")
+        self.assertEqual(0, code, printed)
+        self.assertEqual(versions[2], install_app.read_current(self.app))
+        self.assertEqual(["TagPup CLI.cmd"], sorted(n for n in os.listdir(self.app) if n.endswith(".cmd")))
+        self.hand_over.assert_not_called()
+        self.assertNotIn("running ", printed)
+        self.assertNotIn("4242", printed)
+
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump({"repo": "example-owner/TagPup", "channel": "prerelease", "variant": "cpu"}, handle)
@@ -228,11 +249,11 @@ class AServerInstalledFromARelease(unittest.TestCase):
 
     def test_an_install_cut_short_after_the_unzip_leaves_the_version_before(self):
         before = self.install(0)[0]
-        launcher = self.launcher("TagPup.cmd")
+        launcher = self.launcher("TagPup CLI.cmd")
         with self.assertRaises(environments.EnvironmentRefused):
             self.install(1, Uv(sync=1))   # the disk filled while the environment was built
         self.assertEqual(before, install_app.read_current(self.app))
-        self.assertEqual(launcher, self.launcher("TagPup.cmd"), "the launchers still run the version before")
+        self.assertEqual(launcher, self.launcher("TagPup CLI.cmd"), "the launcher still runs the version before")
         self.assertFalse(os.path.exists(os.path.join(self.envs, digest(LOCK_B), environments.READY)))
         name = self.install(1)[0]
         self.assertEqual(self.releases[1][0], name)
