@@ -5,8 +5,8 @@ A release of a small repository holding TagPup's own package and installer scrip
 and the installer it attached runs against a scratch home: with -WhatIf it prints each step and runs nothing; given the
 zip (-Release), it verifies it, asks the release's code whether ffmpeg runs and hands over to the release's own
 install_app.py, which writes the version, the CLI's launcher, the host and WinSW's XML, and installs no service; run
-again it repairs from the newest release, the home kept; two runs at once install one version; without ffmpeg it says
-what to install and installs nothing.
+again it repairs from the newest release, the home kept; an older attested build served under the newest release's name
+is refused; two runs at once install one version; without ffmpeg it says what to install and installs nothing.
 
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
 script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. The
@@ -267,6 +267,21 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(home_before, tree(self.root, leave=("app", "local", "roaming", "temp", "user", "logs")),
                          "the home is kept")
         self.assertEqual([], os.listdir(self.env["TEMP"]), "the download is removed")
+
+    def test_an_older_build_served_under_the_newest_releases_name_is_refused(self):
+        self.machine()
+        newer, served = "20271231-235959-0123456789ab", os.path.join(self.root, "served")
+        os.makedirs(served)
+        name = release.ZIP % newer
+        shutil.copyfile(self.zip, os.path.join(served, name))   # attested, its SHA256SUMS written to match
+        with open(os.path.join(served, release.SUMS), "w", encoding="utf-8") as handle:
+            handle.write("%s  %s\n" % (release.sha256(self.zip), name))
+        standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": newer, "assets": served})
+        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertIn("Nothing was installed: the zip GitHub served as release %s is version %s" % (newer, self.version),
+                      said)
+        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
 
     def test_two_runs_at_once_install_one_version(self):
         self.machine()

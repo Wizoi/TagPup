@@ -795,8 +795,8 @@ SCENARIOS = {
             "size, and a by-hand start for a desktop; a dry run writes nothing, the owner's own installed TagPup is "
             "refused, nothing is installed or downloaded by a test."),
     "I80": ("apps", "The owner runs the installer a release carries on the server, once: dry, it prints each step and "
-            "runs nothing; it refuses a home without machine.json or machine_roots.json, verifies the release (its hash "
-            "and attestation) before running any of it, says what to install when ffmpeg is missing, and hands over to "
+            "runs nothing; it refuses a home without machine.json or machine_roots.json, verifies the release (its hash, "
+            "its attestation, the version GitHub named) before running any of it, says what to install when ffmpeg is missing, and hands over to "
             "the release's own install_app.py for the version and the service's files, installing no service; run "
             "again it repairs from the newest release, the home kept; two runs at once install one version."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "

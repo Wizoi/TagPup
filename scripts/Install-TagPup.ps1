@@ -219,6 +219,9 @@ try {
         Say "release      $zip  (its SHA-256 and attestation checked)"
         $code = Join-Path $staging 'code'
         Expand-Archive -LiteralPath $zip -DestinationPath $code
+        # The release GitHub named, never an older attested build served under its name (as install_app's `latest`).
+        $named = "$(Get-Content -LiteralPath (Join-Path $code 'VERSION.txt') -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
+        if (-not $Release -and $named -ne $tag) { Stop-Install "the zip GitHub served as release $tag is version $named" }
 
         # 6. ffmpeg, as the release's own code says it.
         $done = Invoke-Program $python @('-E', '-s', '-c', $FfmpegAsk, $code)
