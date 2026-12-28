@@ -527,8 +527,8 @@ def _environment(home):
 
 
 def starts(python, code, home):
-    """Does the server of `code` start at all -- does its tagpup_web.py import every module
-    the server needs, and find ffmpeg running (its --check)? None when it does, else why not: the last line it
+    """Does the server of `code` start at all -- does its tagpup_web.py load its start-up
+    imports, and find ffmpeg running (its --check)? None when it does, else why not: the last line it
     printed, the sentence that says what to install when ffmpeg is missing."""
     try:
         done = processes.run([console_python(python), os.path.join(code, "tagpup_web.py"), "--check"],

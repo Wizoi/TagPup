@@ -6,6 +6,8 @@
 cbor2
 cryptography
 packaging
+# the release workflow's own test reads .github/workflows/*.yml as YAML (it arrives with mcp; named, so it stays)
+pyyaml
 # the tests' oracle only (tests/oracle.py, tools/metadata_check.py); nothing in tagpup/ imports it
 pyexiftool
 # Drives the real app in a real browser: screenshots, and the end-to-end
