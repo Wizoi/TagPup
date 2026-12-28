@@ -352,8 +352,10 @@ class TheServerInstaller(unittest.TestCase):
         code, said = self.run_installer(command=[POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                                                  "Bypass", "-Command", run])
         self.assertEqual(0, code, said)
-        self.assertIn("home         %s  " % self.root, said)
-        self.assertIn("tools        %s  " % self.tools, said)
+        # PowerShell's location spells an 8.3 name (a CI runner's TEMP) out; a path given whole is printed as given.
+        home, tools = (os.path.realpath(path) for path in (self.root, self.tools))
+        self.assertIn("home         %s  " % home, said)
+        self.assertIn("tools        %s  " % tools, said)
 
         os.remove(os.path.join(self.root, config.MACHINE_ROOTS_FILE))
         code, said = self.run_installer("-WhatIf")
