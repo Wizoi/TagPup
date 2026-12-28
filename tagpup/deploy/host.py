@@ -77,7 +77,7 @@ START_PY = '''"""TagPup's host as the service starts it: the host in the folder 
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(sys.argv[0]))
 with open(os.path.join(HERE, "code.txt"), encoding="utf-8") as handle:
     sys.path.insert(0, os.path.join(HERE, handle.read().strip()))
 from tagpup.deploy import host  # noqa: E402
