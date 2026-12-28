@@ -109,17 +109,18 @@ it, says what to install when ffmpeg is missing, and hands over to that release'
 install's service when it runs. `-WhatIf` prints each step and runs nothing. It installs no service: that is the
 owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its own; nothing of the installed TagPup,
 its libraries or its ports is touched):
-1. An empty folder outside the checkout as the home, say `D:\TagPupRehearsal`, holding `machine_roots.json` (`{}`) and
+1. An empty folder outside the checkout as the home (`<home>` below), holding `machine_roots.json` (`{}`) and
    a `machine.json` of the private repository's with `"variant": "cpu"` (the CUDA lock's environment is 5 GB) and no
    `doors`.
-2. A release's assets: `gh release download <tag> --repo <owner>/<repo> --dir D:\TagPupRelease`.
-3. Check the installer before running it: `gh attestation verify D:\TagPupRelease\Install-TagPup.ps1 --repo
+2. A release's assets into a folder of their own (`<assets>`): `gh release download <tag> --repo <owner>/<repo> --dir
+   <assets>`.
+3. Check the installer before running it: `gh attestation verify <assets>\Install-TagPup.ps1 --repo
    <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/heads/main
    --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
-4. `powershell -NoProfile -ExecutionPolicy Bypass -File D:\TagPupRelease\Install-TagPup.ps1 -TagPupHome
-   D:\TagPupRehearsal -Release D:\TagPupRelease\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without `-WhatIf`.
+4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Release
+   <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without `-WhatIf`.
    8190, not 8090: the installed TagPup answers there (the installer says when a port is held).
-5. `D:\TagPupRehearsal\app\service\TagPup.xml` names the host on `app\python`'s Python; `Start TagPup host.cmd` beside
+5. `<home>\app\service\TagPup.xml` names the host on `app\python`'s Python; `Start TagPup host.cmd` beside
    it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
 6. Run step 4 again with the host stopped: it repairs (delete `app\TagPup CLI.cmd` first to see it come back).
 7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with

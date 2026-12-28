@@ -154,7 +154,7 @@ def build(commit, out, repo=REPO_ROOT, say=print):
             copy_code(code, tree, launchers=True)
         except FileNotFoundError as missing:   # a launcher the commit does not hold
             raise ReleaseRefused("%s is missing from the commit" % os.path.basename(missing.filename)) from None
-        installer = os.path.join(tree, *INSTALLER.split("/"))
+        installer = os.path.join(tree, os.path.normpath(INSTALLER))
         if not os.path.isfile(installer):
             raise ReleaseRefused("%s is missing from the commit" % os.path.basename(INSTALLER))
         latest, baseline = schema_numbers(tree, os.path.join(work, "home"))

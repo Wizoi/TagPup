@@ -174,7 +174,8 @@ class TheServerInstaller(unittest.TestCase):
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
         standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": self.version, "assets": self.out})
-        self.env = dict(os.environ, **config.own_home_environment(root))
+        # No server is started here (the host would start one); one started would run no recurring job.
+        self.env = dict(os.environ, TAGPUP_NO_JOBS="1", **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
                              ("USERPROFILE", "user")):
             self.env[name] = os.path.join(root, folder)
