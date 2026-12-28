@@ -222,7 +222,7 @@ class Host:
         """The version current.txt names; None only when it names none (not there, or empty after READ_TRIES)."""
         for _ in range(READ_TRIES):
             name = serving.read_current(self.installed)
-            if name is not None or not os.path.exists(os.path.join(self.installed, "current.txt")):
+            if name is not None or not os.path.exists(os.path.join(self.installed, "current.txt")):  # unbounded: the installed folder, not a photo
                 return name
             self.sleep(LOOK_EVERY)
         return None
