@@ -19,6 +19,7 @@ import subprocess
 
 from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused
+from tagpup.deploy import folder_of, python_of
 
 #: The Python every environment is made with: the one GitHub tests with (.github/workflows/tests.yml), which
 #: `uv python install` put on this machine (U6).
@@ -41,11 +42,6 @@ class EnvironmentRefused(Refused):
     """An environment could not be built; the sentence says why. Its folder is left without its mark."""
 
 
-def python_of(folder):
-    """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
-    return os.path.join(folder, "Scripts", "python.exe")
-
-
 def _is_ready(folder, digest):
     """Is the environment at `folder` built: its mark there and naming it. Only a mark that is not there says not built;
     one there that cannot be read (a scanner's sharing violation, a permission) refuses, and nothing is removed: a
@@ -58,11 +54,6 @@ def _is_ready(folder, digest):
     except (OSError, ValueError) as e:
         raise EnvironmentRefused("the environment %s has a ready mark that cannot be read (%s); nothing was removed"
                                  % (os.path.basename(folder), type(e).__name__)) from None
-
-
-def folder_of(envs, lock):
-    """Where under `envs` the environment of the lock whose bytes are `lock` is: named by their SHA-256."""
-    return os.path.join(envs, hashlib.sha256(lock).hexdigest())
 
 
 def build_lock(folder):

@@ -42,15 +42,13 @@ import time
 from tagpup import config, deploy, launcher
 from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused, Result, Unavailable
-from tagpup.deploy import environments, release
+from tagpup.deploy import ENVS, LOCKS, VERSIONS, environments, release
 from tagpup.services import https_json, job_runs
 
 logger = logging.getLogger(__name__)
 #: In the installed folder: the downloads, the state, the hold; beside them the versions and the environments.
-UPDATES, VERSIONS, ENVS = "updates", "versions", "envs"
+UPDATES = "updates"
 STATE, HOLD, CHECK_LOCK = "state.json", "hold", "check.lock"
-#: Inside a version: the locks, one per variant (machine.json's `variant`).
-LOCKS = "locks"
 #: The job's name, spelt once (tagpup.services.job_runs): Check now starts it on the server's runner.
 JOB = job_runs.UPDATES
 #: How many checks in a row fail before the failure is said (`said` in the state; Admin says it, U5c).

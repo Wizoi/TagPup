@@ -337,6 +337,13 @@ def libraries_judged(manifest, home):
     return verdicts
 
 
+def refused_here(home):
+    """{library file: verdict} of `home`'s libraries this code would not open (refusing, by its own BASELINE and
+    LATEST): what its `tagpup_web.py --check` says, which the host asks of the version it would roll back to (U4).
+    ReleaseRefused when one cannot be read."""
+    return refusing(libraries_judged({"schema": {"baseline": schema.BASELINE, "latest": schema.LATEST}}, home))
+
+
 def _unpacked_from(folder, archive, digest):
     """Is the version's folder this zip's unpack: its MARK names the zip's hash and every member is there at its size?
     Unavailable when the folder cannot be read just now: neither answer is guessed."""

@@ -16,7 +16,9 @@ It says where it answers in a record of its own (tagpup.launcher), lets a launch
 install drain it before an update (tagpup.web.lifecycle), and exits PORTS_TAKEN when
 another server already answers on its ports (tagpup.core.serving's table of exits). Without ffmpeg (a prerequisite, tagpup.config.ffmpeg_problem) it
 starts nothing -- no making way, no ports, no migration -- says what to install and exits MISSING_PREREQUISITE;
-`--check` asks only that, for an install's check that a version starts. Beside its requests it runs the background tasks
+`--check` asks only that, for an install's check that a version starts, and prints whether this version opens every
+library of its home (tagpup.deploy.LIBRARIES_OPEN), which the host asks before it rolls back to it. `--stop` asks the
+server on its port to finish what it is doing and ends it: the host's stop (tagpup.deploy.host). Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
 each library's folders (tagpup.jobs.watching); and it watches its own tree, writing down what it used
 (tagpup.jobs.resource_watch, docs/plans/resource-health.md).
@@ -37,6 +39,7 @@ from tagpup.core import math_threads  # noqa: E402
 math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (tagpup.core.math_threads)
 
 from tagpup import config as tagpup_config  # noqa: E402
+from tagpup import deploy  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup import logs  # noqa: E402
 from tagpup import resource_records  # noqa: E402
@@ -45,6 +48,7 @@ from tagpup.core import library as libraries  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.deploy import release as releases  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -80,6 +84,18 @@ def page_url(port):
 def answering(port):
     """Is something already answering on `port` on this machine? (tagpup.core.serving's, which an install asks too.)"""
     return serving.answering(port)
+
+
+def libraries_line(home):
+    """What --check says of the libraries of `home` (tagpup.deploy.LIBRARIES): whether this version opens every one,
+    through schema.opens (tagpup.deploy.release.refused_here); one that cannot be read is said, never taken as open."""
+    try:
+        refused = releases.refused_here(home)
+    except releases.ReleaseRefused as e:
+        return deploy.LIBRARIES + str(e)
+    if not refused:
+        return deploy.LIBRARIES_OPEN
+    return deploy.LIBRARIES + ", ".join("%s is %s" % (name, why) for name, why in sorted(refused.items()))
 
 
 def open_page(url):
@@ -158,7 +174,11 @@ def main(argv=None):
                         help="the installed app's folder, which the launchers name (kept so they need no change)")
     parser.add_argument("--check", action="store_true",
                         help="only check that the server could start: its start-up imports load and ffmpeg runs; "
-                             "exits %d with what to install when ffmpeg does not run" % serving.MISSING_PREREQUISITE)
+                             "exits %d with what to install when ffmpeg does not run; prints whether this version "
+                             "opens every library of the home" % serving.MISSING_PREREQUISITE)
+    parser.add_argument("--stop", action="store_true",
+                        help="only ask the server on --tagpup-port (its record in this user's servers folder) to "
+                             "finish what it is doing, then end it: the host's stop")
     args = parser.parse_args(argv)
 
     if args.check:
@@ -166,6 +186,13 @@ def main(argv=None):
         if problem:
             print(problem, file=sys.stderr, flush=True)
             return serving.MISSING_PREREQUISITE
+        print(libraries_line(tagpup_config.home()), flush=True)
+        return 0
+    if args.stop:
+        found = launcher.record(args.tagpup_port)
+        if found is not None:
+            launcher.drain(args.tagpup_port, found.get("token"), quiet=0)
+            return 0 if launcher.end(found, args.tagpup_port, answering) else 1
         return 0
 
     # Without the reloader this process is the server, which is what the child flag
