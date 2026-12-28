@@ -223,9 +223,10 @@ def _manifest(archive, tag):
 
 
 def libraries_judged(manifest, home):
-    """{library file: schema.opens' verdict} for each library of `home`, by the release's schema numbers. A library
-    that cannot be read raises ReleaseRefused: an update is never judged on a guess. A home with no data folder yet
-    (a server installed before its libraries are copied, U7) has none."""
+    """{library file: schema.opens' verdict} for each library of `home`, by the release's schema numbers, as the server
+    would act on it (schema.judged_to_open: a file being made is MIGRATES, not TOO_OLD). A library that cannot be read
+    raises ReleaseRefused: an update is never judged on a guess. A home with no data folder yet (a server installed
+    before its libraries are copied, U7) has none."""
     data = os.path.join(home, config.DATA)
     try:
         files = os.listdir(data)   # unbounded: the home's own data folder, on this machine's disk
@@ -236,8 +237,8 @@ def libraries_judged(manifest, home):
         if name + ".db" not in files:
             continue
         try:
-            verdicts[name + ".db"] = schema.judged(os.path.join(data, name + ".db"),
-                                                   manifest["schema"]["baseline"], manifest["schema"]["latest"])[0]
+            verdicts[name + ".db"] = schema.judged_to_open(os.path.join(data, name + ".db"),
+                                                           manifest["schema"]["baseline"], manifest["schema"]["latest"])[0]
         except (OSError, sqlite3.Error) as e:   # a locked, damaged or unreadable file: said, never taken as fine
             raise ReleaseRefused("the library %s could not be read to judge the release (%s)"
                                  % (name, type(e).__name__)) from None

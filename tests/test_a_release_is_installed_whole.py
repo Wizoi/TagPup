@@ -112,6 +112,16 @@ class Releases(unittest.TestCase):
             self.take(*make_release(os.path.join(self.made, "fine")))
         self.assertEqual([], self.held())
 
+    def test_a_library_being_made_while_an_update_is_checked_does_not_refuse_it(self):
+        """New library pressed while the update is checked, or a create that stopped: an empty file, as the server
+        reads it (made when opened), not a library too old for every release."""
+        schema.ensure(self.home.library("photo_index.db"))
+        open(self.home.library("stray.db"), "wb").close()
+        self.assertIsNone(schema.newer_problem(self.home.library("stray.db")), "the server opens the home")
+        verdicts = self.take(*make_release(self.made))[2]
+        self.assertEqual({"photo_index.db": schema.OPENS, "stray.db": schema.MIGRATES}, verdicts)
+        self.assertEqual([TAG], self.held())
+
     def test_a_wrong_hash_is_refused_before_the_attestation_or_the_unzip(self):
         zip_path, sums = make_release(self.made)
         with open(zip_path, "r+b") as handle:
