@@ -41,11 +41,11 @@ TAG = "20261227-101112-0123456789ab"
 REPO = "example-owner/TagPup"
 
 
-def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, members=()):
+def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, members=(), form=None):
     """(zip, SHA256SUMS) of a release as build_release makes one; `inside` the version its own files name, `members`
-    more (ZipInfo, bytes) added before the sums are written."""
+    more (ZipInfo, bytes) added before the sums are written, `form` its release.json's format."""
     code = os.path.join(folder, "code")
-    manifest = {"format": build_release.FORMAT, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
+    manifest = {"format": build_release.FORMAT if form is None else form, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
                 "schema": {"latest": schema.LATEST if latest is None else latest,
                            "baseline": schema.BASELINE if baseline is None else baseline},
                 "locks": {}, "min_host": build_release.MIN_HOST}
@@ -194,6 +194,12 @@ class Releases(unittest.TestCase):
             os.makedirs(made, exist_ok=True)
             with self.assertRaisesRegex(release.ReleaseRefused, said):
                 self.take(*make_release(made, tag=tag, inside=inside), tag=tag)
+        self.assertEqual([], self.held())
+
+    def test_a_release_of_a_newer_format_is_refused_with_nothing_unpacked(self):
+        """A later TagPup publishes its release.json in a format this reader does not know."""
+        with self.assertRaisesRegex(release.ReleaseRefused, "of a format this TagPup does not read"):
+            self.take(*make_release(self.made, form=release.FORMAT + 1))
         self.assertEqual([], self.held())
 
     def test_an_unpack_cut_short_leaves_nothing_under_the_versions_name(self):
@@ -436,6 +442,16 @@ class Machine(unittest.TestCase):
         self.assertEqual(sorted([release.ZIP % TAG, release.MANIFEST, release.SUMS + ".part"]), sorted(os.listdir(folder)))
         with self.assertRaises(Unavailable):
             release.find(machine._replace(channel="latest"), get=lambda url, take, hosts=None: (403, None))
+
+    def test_a_download_larger_than_any_release_is_refused_and_leaves_only_its_part(self):
+        machine = deploy.Machine(REPO, "prerelease", "cpu", deploy.GITHUB_API, {})
+        found = release.Release(TAG, {n: "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, n)
+                                      for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS)})
+        folder = os.path.join(self.home.root, "updates")
+        with mock.patch.object(release, "MOST_ASSET", 8):
+            with self.assertRaisesRegex(release.ReleaseRefused, "larger than any release"):
+                release.fetch(found, folder, machine, get=lambda url, take, hosts=None: (200, take(_Stream(b"x" * 20))))
+        self.assertEqual([release.ZIP % TAG + ".part"], os.listdir(folder))
 
     def test_the_latest_channel_takes_only_a_release_the_owner_promoted(self):
         """channel "latest" in the server's machine.json: GitHub's latest alone, never a prerelease nor a draft; a
