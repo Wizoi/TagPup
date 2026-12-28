@@ -50,7 +50,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | Only `db.py` connects; SQL only in `tagpup/store` | `tests/test_db_access.py`, `tests/test_layers.py` |
 | Derived tables written only by their rebuild functions, in the writing transaction | `tests/test_derived_writers.py`, `tests/test_derived_follow_writes.py` |
 | A migration declares its kind; additive changes no row; destructive takes one backup; one transaction with checks; a library below the baseline is refused untouched | `tests/test_migrations.py` (the runner on synthetic steps, D8), `tests/test_schema.py` |
-| One migration in flight (CLAUDE.md) | none: review only (40 in flight from 2026-12-09: no other starts until it has run on the libraries) |
+| One migration in flight (CLAUDE.md) | none: review only (42 in flight from its install, 2026-12-27: no other starts until it has run on the libraries) |
 | Journal keys never reused; every cascade recorded, rebuilt or forbidden | `tests/test_journal_keys_and_cascades.py`, `tests/test_journal.py` |
 | A photo file written only through the journaled path; a changed file is a conflict | `tests/test_file_journal.py` |
 | An older app refuses a newer library, also when it cached the library as current | `tests/test_newer_library_guard_in_a_long_lived_process.py`, `tests/test_a_library_from_a_newer_tagpup.py` |

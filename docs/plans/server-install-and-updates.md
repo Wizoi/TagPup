@@ -246,7 +246,9 @@ an environment if the lock is new); two installs at once (today's `INSTALL_LOCK`
 
 **U4. The service and its host.** `tagpup/deploy/host.py`: read `current.txt`, run the version's `--check`, start its
 server (through `processes`), wait for it to answer, restart it after a crash with a growing wait, and after an update
-roll back when it does not come up (only when every library still opens with the previous version: D1). The installer writes WinSW's XML (the host as
+roll back when it does not come up (only when every library still opens with the previous version: D1,
+`schema.judged` with that release's baseline and `LATEST`; the rollback's sentence says History refuses the undo of the
+rows changes made before the update until it is installed again). The installer writes WinSW's XML (the host as
 the program, restart on failure, logs rolled by size into `app\service\`, the environment: TAGPUP_HOME and the
 `own_home_environment` variables pointed into the home, the door variables from `machine.json`) and installs the service
 under the account. `--open none`; the desktop routes answer "this server has no desktop" when the process has no
@@ -493,7 +495,8 @@ D1, settled with the Data owner:
   `schema.opens(found, reader, baseline, latest)` is the one judge: `problem_on`, `_ensure` (an allowed newer library
   returns before the migration runner takes its lock), the long-lived recheck, and U4/U5 with a manifest's numbers.
 - `Migration` gains `older_writes` (the writer that fills what the step adds when older code wrote the row; None: the
-  step raises the number) and `shipped` (a date). A step qualifies only when a static check passes (no new trigger, no
+  step raises the number; only an ADDITIVE step may name one), and `schema.SHIPPED` holds each step's date, kept when
+  the step is folded into the baseline. A step qualifies only when a static check passes (no new trigger, no
   `NOT NULL` column on a table that existed; tests/test_migrations.py) and it adds no row older code would misread (a new
   meaning in an existing table, 37's shape) and no derived value an older write leaves stale rather than NULL (40's).
 - The window (Q12): a raise of the baseline folds in only steps shipped at least 183 days before it. BASELINE 32
