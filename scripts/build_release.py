@@ -6,7 +6,8 @@ U2), and what the tests build to see it.
 From the commit's tree (`git archive`: an untracked or uncommitted file never comes), the code as
 `code_snapshot.copy_code` names it -- the folders, the launchers and the locks -- with `VERSION.txt` (the version's
 name, `<UTC stamp>-<commit>`, which `install_app.commit_of` reads) and `release.json` (the manifest) inside, zipped;
-then `release.json` again beside the zip and `SHA256SUMS` over both. The stamp is the commit's committer date, never
+then `release.json` again beside the zip, the commit's server installer (INSTALLER: run once on a server, and again to
+repair it, before any of TagPup is there to run) and `SHA256SUMS` over the three. The stamp is the commit's committer date, never
 the time of the build, and the zip's entries are sorted and dated by it: two builds of one commit are the same bytes.
 
 The release is good only once the zip, unpacked, holds exactly the code (the launchers, each folder, each lock, nothing
@@ -39,6 +40,9 @@ from tagpup.deploy.release import FORMAT, MANIFEST, SUMS, ZIP  # noqa: E402
 #: The oldest host (U4, the process the service starts) that may run this release. U4 owns it and moves it beside the
 #: host; until the host exists every release names 1.
 MIN_HOST = 1
+#: The one-time installer on a server (docs/plans/server-install-and-updates.md, U6), from the commit's tree: an asset
+#: of its own, attested with the zip, since it runs before any release is on the machine.
+INSTALLER = "scripts/Install-TagPup.ps1"
 #: Characters of the commit in a version's name: fixed, so the name never depends on the clone's other objects.
 SHORT = 12
 #: The longest the zip's own --check may take (the server's start-up imports, on a cold runner).
@@ -150,6 +154,9 @@ def build(commit, out, repo=REPO_ROOT, say=print):
             copy_code(code, tree, launchers=True)
         except FileNotFoundError as missing:   # a launcher the commit does not hold
             raise ReleaseRefused("%s is missing from the commit" % os.path.basename(missing.filename)) from None
+        installer = os.path.join(tree, *INSTALLER.split("/"))
+        if not os.path.isfile(installer):
+            raise ReleaseRefused("%s is missing from the commit" % os.path.basename(INSTALLER))
         latest, baseline = schema_numbers(tree, os.path.join(work, "home"))
         locks = os.path.join(code, LOCKS)
         manifest = {
@@ -172,8 +179,9 @@ def build(commit, out, repo=REPO_ROOT, say=print):
         check(os.path.join(staged, zip_name), expected_files(code), work)
         with open(os.path.join(staged, MANIFEST), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
+        shutil.copyfile(installer, os.path.join(staged, os.path.basename(INSTALLER)))
         sums = "".join("%s  %s\n" % (sha256(os.path.join(staged, name)), name)
-                       for name in sorted((zip_name, MANIFEST)))
+                       for name in sorted((zip_name, MANIFEST, os.path.basename(INSTALLER))))
         with open(os.path.join(staged, SUMS), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(sums)
         os.makedirs(out, exist_ok=True)
@@ -188,7 +196,7 @@ def build(commit, out, repo=REPO_ROOT, say=print):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("commit", help="the commit to release (a hash or a name git knows)")
-    parser.add_argument("out", help="an empty folder for the zip, release.json and SHA256SUMS")
+    parser.add_argument("out", help="an empty folder for the zip, release.json, the installer and SHA256SUMS")
     args = parser.parse_args(argv)
     try:
         build(args.commit, args.out)

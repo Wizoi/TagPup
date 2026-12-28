@@ -46,6 +46,7 @@ TREE = {
     "tagpup/store/__init__.py": "",
     "tagpup/store/schema.py": "LATEST = 7\nBASELINE = 3\n",
     "scripts/a_program.py": "print('a program')\n",
+    "scripts/Install-TagPup.ps1": "Write-Host 'the installer'\n",
     "web/index.html": "<p>a page</p>\n",
     "locks/cpu.txt": "flask==3.0.0 --hash=sha256:00\n",
     "locks/test.txt": "flask==3.0.0 --hash=sha256:00\nruff==0.1 --hash=sha256:11\n",
@@ -108,14 +109,14 @@ class AReleaseOfACommit(unittest.TestCase):
         stamp = datetime.datetime.fromisoformat(COMMITTED).strftime("%Y%m%d-%H%M%S")
         version = "%s-%s" % (stamp, repo.commit[:build_release.SHORT])
         zip_name = "TagPup-%s.zip" % version
-        self.assertEqual(sorted([zip_name, "release.json", "SHA256SUMS"]), sorted(os.listdir(out)))
+        self.assertEqual(sorted([zip_name, "release.json", "Install-TagPup.ps1", "SHA256SUMS"]), sorted(os.listdir(out)))
         unpacked = self.out()
         with zipfile.ZipFile(os.path.join(out, zip_name)) as archive:
             held = {name: archive.read(name) for name in archive.namelist()}
             archive.extractall(unpacked)
         self.assertEqual(sorted(["tagpup_web.py", "tagpup_cli.py", "tagpup/__init__.py", "tagpup/release_probe.py",
                                  "tagpup/store/__init__.py", "tagpup/store/schema.py", "scripts/a_program.py",
-                                 "web/index.html", "locks/cpu.txt", "locks/test.txt", "VERSION.txt", "release.json"]),
+                                 "scripts/Install-TagPup.ps1", "web/index.html", "locks/cpu.txt", "locks/test.txt", "VERSION.txt", "release.json"]),
                          sorted(held), "the programs, the locks, the version and the manifest; never tests/, docs/, "
                                        "a file of the repository's top or one left untracked")
 
@@ -134,7 +135,9 @@ class AReleaseOfACommit(unittest.TestCase):
 
         with open(os.path.join(out, "SHA256SUMS"), encoding="utf-8") as handle:
             sums = dict(reversed(line.split("  ", 1)) for line in handle.read().splitlines())
-        for name in (zip_name, "release.json"):
+        with open(os.path.join(out, "Install-TagPup.ps1"), "rb") as handle:
+            self.assertEqual(held["scripts/Install-TagPup.ps1"], handle.read(), "the installer is the commit's")
+        for name in (zip_name, "release.json", "Install-TagPup.ps1"):
             with open(os.path.join(out, name), "rb") as handle:
                 self.assertEqual(sha256(handle.read()), sums.pop(name), name)
         self.assertEqual({}, sums, "SHA256SUMS names every asset and nothing else")
@@ -145,7 +148,10 @@ class AReleaseOfACommit(unittest.TestCase):
                                      untracked=["tagpup/release_probe.py"])
         # A launcher was never committed: the zip's file list refuses it before anything runs.
         lacks_a_launcher = ARepository(self, {k: v for k, v in TREE.items() if k != "tagpup_cli.py"})
-        for repo, said in ((lacks_a_module, "--check exited"), (lacks_a_launcher, "tagpup_cli.py is missing")):
+        # The server's installer was never committed: a release a server cannot be installed or repaired from.
+        lacks_the_installer = ARepository(self, {k: v for k, v in TREE.items() if k != "scripts/Install-TagPup.ps1"})
+        for repo, said in ((lacks_a_module, "--check exited"), (lacks_a_launcher, "tagpup_cli.py is missing"),
+                           (lacks_the_installer, "Install-TagPup.ps1 is missing")):
             with self.subTest(said):
                 out = self.out()
                 with self.assertRaises(build_release.ReleaseRefused) as refused:
