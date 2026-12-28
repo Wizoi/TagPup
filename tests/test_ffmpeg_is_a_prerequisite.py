@@ -27,7 +27,7 @@ from view_library import ViewLibrary  # noqa: E402
 import install_app  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config, launcher  # noqa: E402
-from tagpup.core import processes  # noqa: E402
+from tagpup.core import processes, serving  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
 
 MISSING = config.FFMPEG_MISSING
@@ -74,14 +74,14 @@ class TheServer(unittest.TestCase):
         for problem in (MISSING, BROKEN):
             with self.subTest(problem=problem[:20]):
                 code, printed, began = self.start(problem, "--open", "tagpup")
-                self.assertEqual(launcher.MISSING_PREREQUISITE, code)
+                self.assertEqual(serving.MISSING_PREREQUISITE, code)
                 for each in began:
                     each.assert_not_called()
                 self.assertEqual(["TagPup: Not started: " + problem], printed)
 
     def test_with_ffmpeg_it_goes_on_to_bind_as_before(self):
         code, _printed, (make_way, retire, bind_all, *_rest) = self.start(None)
-        self.assertEqual(launcher.PORTS_TAKEN, code, "it went on to bind, and found the ports held")
+        self.assertEqual(serving.PORTS_TAKEN, code, "it went on to bind, and found the ports held")
         bind_all.assert_called_once()
         retire.assert_called_once()
 

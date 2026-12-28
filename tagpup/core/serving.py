@@ -1,0 +1,120 @@
+"""What a TagPup server and the program that started it say to each other, in the standard library alone: the launcher
+(tagpup.launcher) and the host (tagpup.deploy.host, which loads no tagpup layer: it runs across updates) both read it.
+
+- how a server exits (the table below), which its starter acts on;
+- current.txt, the version an installed folder starts (`read_current`, `write_current`), and the command line of its
+  server (`server_command`);
+- GET /api/server, which version answers on a port (`ask`, `answering`), and the wait for a server just started to
+  answer as its version (`wait_for`).
+"""
+import http.client
+import json
+import os
+import socket
+import time
+import urllib.request
+
+# ---- How a server exits: one table (docs/plans/server-install-and-updates.md, U4) ----------------------------------
+
+#: Another already answers on its ports: not a crash.
+PORTS_TAKEN = 3
+#: A prerequisite is missing (ffmpeg, config.ffmpeg_problem): it started nothing, and says what to install. The server
+#: launchers pause on it, so the sentence stays on the screen.
+MISSING_PREREQUISITE = 4
+#: The update switched current.txt to a newer version (U5b): the host starts that one, its rollback ready. Not a crash.
+START_NEW = 5
+#: The host's own: the version it is to start carries another host, copied into its place; the service starts it again.
+HOST_CHANGED = 6
+
+#: How long /api/server has to answer (closer together than a background process would: the owner is waiting at the
+#: window).
+HUNG_TIMEOUT = 20
+#: How long a server just started has to answer as its version, at least; how often a wait says it still waits.
+START_WAIT = 120
+SAY_WAITING = 30
+
+
+def read_current(installed):
+    """The version current.txt names in the installed app's folder, or None."""
+    try:
+        with open(os.path.join(installed, "current.txt"), encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
+def write_current(installed, name):
+    """Make `name` the version the installed app's launchers start: current.txt replaced whole, so a reader finds the
+    name before or the name after, never part of one. Written only once the version (and a release's environment) is
+    ready: scripts/install_app.py's two installs, and U4's host and U5b's switch."""
+    current = os.path.join(installed, "current.txt")
+    with open(current + ".writing", "w", encoding="utf-8") as handle:
+        handle.write(name)
+    os.replace(current + ".writing", current)
+
+
+def server_command(python, code, port):
+    """The command line of the server of the code in `code`, run by `python`, on `port`, opening no page."""
+    return [python, os.path.join(code, "tagpup_web.py"), "--open", "none", "--tagpup-port", str(int(port))]
+
+
+def name_of(version):
+    """A version as the owner reads it."""
+    return version or "from a checkout"
+
+
+def ask(port, timeout=None):
+    """GET /api/server on `port`: what it says, or None when nothing answers as a TagPup
+    server does within `timeout` (HUNG_TIMEOUT)."""
+    timeout = HUNG_TIMEOUT if timeout is None else timeout
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/server" % port, timeout=timeout) as reply:
+            value = json.loads(reply.read().decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        # Not HTTP is no answer too: a port reached as it is let go, or a connection to
+        # itself -- the request read back as the reply (http.client.BadStatusLine).
+        return None
+    return value if isinstance(value, dict) and "version" in value else None
+
+
+def answering(port):
+    """Is something already answering on `port` on this machine?"""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+class Failed(str):
+    """Why a wait ended unanswered. `answers` is the version that answers the port instead
+    when one does (a launch took the ports): not a server that failed to start."""
+    answers = None
+
+
+def wait_for(port, version, started, wait=START_WAIT, sleep=time.sleep, clock=time.monotonic, say=None):
+    """Wait for `version` to answer on `port`: the server `started` (the Popen of its start), or one a launch
+    started meanwhile. None once it answers, else why
+    not -- a `Failed` naming what answers instead, when the server started has exited and
+    another version answers: stop at once, nothing is wrong with it (#806). `say` tells the
+    owner every SAY_WAITING seconds that it still waits."""
+    began = clock()
+    deadline, said = began + wait, began
+    while True:
+        status = ask(port, timeout=5)
+        if status is not None and status.get("version") == version:
+            return None
+        if started.poll() is not None:
+            if status is not None:
+                why = Failed("it exited with %s, and TagPup %s answers on port %d instead"
+                             % (started.poll(), name_of(status.get("version")), port))
+                why.answers = name_of(status.get("version"))
+                return why
+            if not answering(port):
+                return "it exited with %s" % started.poll()
+        if clock() >= deadline:
+            return "it did not answer in %d s" % wait
+        if say is not None and clock() - said >= SAY_WAITING:
+            said = clock()
+            say("Still waiting for TagPup %s to import and start (%d of %d s)." % (name_of(version), clock() - began, wait))
+        sleep(0.5)

@@ -28,7 +28,7 @@ from free_port import free_port  # noqa: E402
 
 import tagpup_web  # noqa: E402
 from tagpup import launcher  # noqa: E402
-from tagpup.core import processes  # noqa: E402
+from tagpup.core import processes, serving  # noqa: E402
 
 OLD, NEW = "20261004-100000-aaaaaaa", "20261004-110000-bbbbbbb"
 TOKEN = "the-token-in-the-record"
@@ -440,7 +440,7 @@ class ForReal(unittest.TestCase):
         self.addCleanup(lambda: hung.poll() is None and processes.kill_tree(hung.pid))
         wait_until(lambda: launcher.record(port), 90, 0.2, "the hung server to say where it answers")
         said = []
-        with mock.patch.object(launcher, "HUNG_TIMEOUT", 0.5):
+        with mock.patch.object(serving, "HUNG_TIMEOUT", 0.5):
             way = launcher.make_way(port, NEW, say=said.append, open_page=lambda: None, answering=tagpup_web.answering)
         self.assertEqual(launcher.SERVE, way[0], said)
         self.assertIsNotNone(hung.wait(timeout=30), "the hung server still runs")
