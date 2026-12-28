@@ -253,9 +253,9 @@ class Choices(unittest.TestCase):
         self.assertIn("What answers is left running", self.said[-1])
 
     def test_the_wait_is_ten_times_the_check_between_a_floor_and_a_ceiling(self):
-        self.assertEqual(launcher.START_WAIT, launcher.start_wait(2))
-        self.assertEqual(400, launcher.start_wait(40))
-        self.assertEqual(launcher.START_CEILING, launcher.start_wait(5000))
+        self.assertEqual(serving.START_WAIT, serving.start_wait(2))
+        self.assertEqual(400, serving.start_wait(40))
+        self.assertEqual(serving.START_CEILING, serving.start_wait(5000))
 
     def test_it_says_it_waits_for_the_import_and_again_while_it_does(self):
         self.drains = [{"drained": True}]

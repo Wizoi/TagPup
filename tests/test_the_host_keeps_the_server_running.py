@@ -38,13 +38,16 @@ SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES"
         "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH")
 STAND_IN = '''import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
 if "--check" in sys.argv:
+    time.sleep({slow!r} and 0.5)
     print({libraries!r})
     sys.exit(0)
 if "--stop" in sys.argv:
     sys.exit(0)
 if {ends!r}:
     sys.exit(1)
+time.sleep({slow!r} and 2)
 ANSWER = json.dumps({{"version": os.path.basename(os.path.dirname(os.path.abspath(__file__))), "pid": os.getpid(),
                       "seen": {{name: os.environ.get(name) for name in {seen!r}}}}}).encode("utf-8")
 
@@ -80,13 +83,13 @@ class TheHost(unittest.TestCase):
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
         hosts.copy_host(ROOT, self.installed)   # as scripts/install_app.py --service puts it
 
-    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False):
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False):
         code = os.path.join(self.installed, deploy.VERSIONS, name)
         for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
             os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
-            handle.write(STAND_IN.format(libraries=libraries, ends=ends, seen=SEEN))
+            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, seen=SEEN))
 
     def updating(self, previous, new):
         """Mid-update, as the host keeps it: current.txt names `new`, the state `previous`."""
@@ -95,7 +98,7 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.installed, hosts.HOST, hosts.STATE), "w", encoding="utf-8") as handle:
             json.dump({"previous": previous, "running": None}, handle)
 
-    def host(self, until):
+    def host(self, until, clock=time.monotonic):
         """A host whose waits are short and which is left (Enough) once `until()` holds."""
         deadline = time.monotonic() + 60
 
@@ -105,7 +108,7 @@ class TheHost(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the host never got there: %s" % self.said)
             time.sleep(0.05)
         return hosts.Host(self.installed, self.home.root, self.port, python=lambda code: sys.executable,
-                          output=subprocess.DEVNULL, sleep=sleep, say=self.said.append)
+                          output=subprocess.DEVNULL, sleep=sleep, clock=clock, say=self.said.append)
 
     def answers(self, version):
         status = serving.ask(self.port, timeout=2)
@@ -140,6 +143,17 @@ class TheHost(unittest.TestCase):
         self.assertEqual((V2, V1), (state["rolled_back"]["from"], state["rolled_back"]["to"]))
         self.assertIn("History refuses to undo", state["rolled_back"]["why"])
         self.assertEqual((V1, None), (state["running"], state["previous"]))
+
+    def test_a_version_slow_to_start_under_load_is_waited_for_as_the_launcher_would(self):
+        """A loaded machine: the --check takes 50 s and the server answers at 200 s (the host's clock runs a hundred
+        times fast). The wait is serving.start_wait of the check, not START_WAIT, so nothing is ended or counted."""
+        self.version(V1, slow=True)
+        serving.write_current(self.installed, V1)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1) or any("did not start" in line for line in self.said),
+                      clock=lambda: 100 * time.monotonic()).run()
+        self.assertEqual([], [line for line in self.said if "did not start" in line])
+        self.assertTrue(self.answers(V1))
 
     def test_a_rollback_is_refused_when_the_version_before_does_not_open_every_library(self):
         for case, libraries, why in (("it says one is newer", NEWER, "photo_index.db is newer"),

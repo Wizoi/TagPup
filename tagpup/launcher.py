@@ -57,7 +57,8 @@ from tagpup.core import byte_lock
 from tagpup.core import dates
 from tagpup.core import library as libraries
 from tagpup.core import processes, serving
-from tagpup.core.serving import HUNG_TIMEOUT, START_WAIT, answering, ask, name_of, read_current, wait_for
+from tagpup.core.serving import (CHECK_WAIT, HUNG_TIMEOUT, answering, ask, name_of, read_current, start_wait,
+                                 wait_for)
 
 logger = logging.getLogger(__name__)
 
@@ -429,14 +430,6 @@ def make_way(port, version, say, open_page, answering, sleep=time.sleep, clock=t
 #: install leaves it to the first, which starts what current.txt names when it starts it.
 HANDOVER_LOCK = "handover.lock"
 
-#: How long the check that a version starts at all may take (its tagpup_web.py --check, about
-#: 2 s here, 36-41 s under another suite's load); how long a server an install started has
-#: to answer as its version: START_MULTIPLE times what that check took, never under
-#: serving.START_WAIT (a quiet machine's 2 s would give 20 s) nor over START_CEILING (#807).
-CHECK_WAIT = 120
-START_MULTIPLE = 10
-START_CEILING = 600
-
 #: What an install does with each server running (`kind_of`).
 SAME, CHECKOUT, ELSEWHERE, REPLACE = "same", "checkout", "elsewhere", "replace"
 
@@ -513,12 +506,6 @@ def start_server(python, code, home, ports):
     with open(log_path, "ab") as output:
         return processes.start(server_command(python, code, ports), own_group=True, cwd=home, env=_environment(home),
                                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
-
-
-def start_wait(checked):
-    """How long to wait for a server to answer, when the check that it starts took `checked`
-    seconds: START_MULTIPLE times that, between START_WAIT and START_CEILING."""
-    return max(START_WAIT, min(START_CEILING, int(START_MULTIPLE * checked)))
 
 
 def has_libraries(home):

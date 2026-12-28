@@ -12,7 +12,7 @@ __init__, never a tagpup layer.
   user's, so it never finds or drains another TagPup's server), "running under the host", the doors machine.json
   gives, and Windows' own; never PATH, PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
   (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
-  version (serving.wait_for).
+  version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
 - A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
   one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
 - When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
@@ -52,8 +52,8 @@ FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TE
 START_TRIES = 3
 #: The wait before a start after a failure, doubling up to MOST_WAIT; a server that ran STEADY starts the count again.
 FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
-#: How long a version's --check may take; how long its --stop has before its server is ended; how often the host looks.
-CHECK_WAIT, STOP_WAIT, LOOK_EVERY = 120, 60, 1.0
+#: How long a version's --stop has before its server is ended; how often the host looks.
+STOP_WAIT, LOOK_EVERY = 60, 1.0
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
 
 
@@ -154,7 +154,7 @@ class Host:
         try:
             done = processes.run([self.python(code), os.path.join(code, "tagpup_web.py")] + list(args), cwd=self.home,
                                  env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                 errors="replace", timeout=CHECK_WAIT if "--check" in args else STOP_WAIT)
+                                 errors="replace", timeout=serving.CHECK_WAIT if "--check" in args else STOP_WAIT)
         except (OSError, subprocess.SubprocessError) as e:
             return str(e) or type(e).__name__, ""
         if done.returncode == 0:
@@ -166,7 +166,9 @@ class Host:
         """Start version `name` and wait for it to answer: None once it does, else why not (a serving.Failed whose
         `answers` names the version answering instead, when another holds the port)."""
         self.server = None
+        checking = self.clock()
         why, _said = self._program(name, "--check")
+        checked = self.clock() - checking
         if why:
             return why
         code = self._code(name)
@@ -175,7 +177,8 @@ class Host:
                                       stderr=subprocess.STDOUT)
         self.found = {"pid": self.server.pid, "started": processes.started(self.server.pid), "version": name}
         self._write(SERVER, self.found)
-        why = serving.wait_for(self.port, name, self.server, sleep=self.sleep, clock=self.clock)
+        why = serving.wait_for(self.port, name, self.server, wait=serving.start_wait(checked), sleep=self.sleep,
+                               clock=self.clock)
         if why is not None and self.server.poll() is None:
             processes.kill_tree(self.server.pid)
         return why

@@ -109,7 +109,7 @@ class EveryLogIsBounded(unittest.TestCase):
     def test_the_output_of_a_server_an_install_starts_is_rotated_as_it_starts(self):
         with open(os.path.join(ROOT, "tagpup", "launcher.py"), encoding="utf-8") as handle:
             source = handle.read()
-        start = source[source.index("def start_server("):source.index("def start_wait(")]
+        start = source[source.index("def start_server("):source.index("def has_libraries(")]
         self.assertLess(start.index("CONSOLE_LOG_MAX"), start.index('open(log_path, "ab")'))
 
     def test_only_tagpup_logs_makes_a_file_handler_and_nothing_else_appends_for_ever(self):
