@@ -94,6 +94,8 @@ NOT_A_PATH = frozenset({
     "key",
     # which copy of a clip /api/video-file sends ("playable": the library's playable copy of an HEVC clip)
     "copy",
+    # Hold updates' true or false (POST /api/activity/updates/hold)
+    "held",
 })
 
 #: Read by a route and a path, resolved somewhere else, each with where.
