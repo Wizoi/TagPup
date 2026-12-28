@@ -34,6 +34,7 @@ from waiting import wait_until  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import deploy, runtime  # noqa: E402
+from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.deploy import environments, release, updater  # noqa: E402
@@ -139,8 +140,8 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump(values, handle)
 
-    def publish(self, tag, latest=None, baseline=None):
-        """A release of `tag` in the channel, its assets served."""
+    def publish(self, tag, latest=None, baseline=None, prerelease=True):
+        """A release of `tag` in the channel, its assets served: (its zip, its SHA256SUMS)."""
         made = os.path.join(self.home.root, "made", tag)
         os.makedirs(made)
         zip_path, sums = make_release(made, tag, latest=latest, baseline=baseline)
@@ -152,9 +153,22 @@ class TheServerStagesANewerRelease(unittest.TestCase):
             path = "/assets/%s/%s" % (tag, name)
             self.github.files[path] = body
             assets[name] = self.github.base + path
-        self.published.append({"tag_name": tag, "draft": False, "prerelease": True,
+        self.published.append({"tag_name": tag, "draft": False, "prerelease": prerelease,
                                "assets": [{"name": n, "browser_download_url": u} for n, u in assets.items()]})
-        self.github.files["/repos/%s/releases?per_page=30" % REPO] = json.dumps(self.published).encode()
+        self.serve()
+        return zip_path, sums
+
+    def serve(self):
+        """The release list as GitHub answers it, newest first: the first 30, each page of release.PAGE, the latest."""
+        newest = sorted(self.published, key=lambda r: r["tag_name"], reverse=True)
+        base = "/repos/%s/releases" % REPO
+        self.github.files[base + "?per_page=30"] = json.dumps(newest[:30]).encode()
+        for page in range(1, len(newest) // release.PAGE + 2):
+            self.github.files[base + "?per_page=%d&page=%d" % (release.PAGE, page)] = json.dumps(
+                newest[(page - 1) * release.PAGE:page * release.PAGE]).encode()
+        promoted = [r for r in newest if not r["prerelease"]]
+        if promoted:
+            self.github.files[base + "/latest"] = json.dumps(promoted[0]).encode()
 
     def check(self, running=RUNNING):
         return updater.check(self.installed, self.home.root, running, run=self.stand_ins.run,
@@ -274,6 +288,36 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.assertEqual(1, self.check().changed)
         state = updater.state(self.installed)
         self.assertEqual((V3, V2, V2, [V2]), (state["found"], state["taking"], state["staged"], self.versions()))
+
+    def test_on_the_latest_channel_a_stop_promoted_long_ago_is_found(self):
+        """Every push publishes a prerelease: on "latest" the newest 30 held no promoted release but the newest, so a
+        required stop promoted a month before was never found and every check failed."""
+        self.machine({"repo": REPO, "channel": "latest", "variant": "cpu", "api_base": self.github.base})
+        library_actions.create(self.home.library("photo_index.db"))
+        self.publish(V2, prerelease=False)
+        self.published += [{"tag_name": "20261215-%06d-%012x" % (i, i), "draft": False, "prerelease": True,
+                            "assets": []} for i in range(150)]
+        self.publish(V3, latest=schema.LATEST + 2, baseline=schema.LATEST + 1, prerelease=False)
+        self.assertEqual(1, self.check().changed)
+        state = updater.state(self.installed)
+        self.assertEqual((V3, V2, V2, [V2]), (state["found"], state["taking"], state["staged"], self.versions()))
+
+    def test_a_verdict_that_neither_opens_nor_migrates_refuses_the_release(self):
+        """Which verdicts let a release be taken is one rule (release.refusing), the updater's and take's: a verdict
+        schema.opens adds later is refused by both, never taken by one."""
+        library_actions.create(self.home.library("photo_index.db"))
+        zip_path, sums = self.publish(V2)
+        with mock.patch.object(schema, "judged_to_open", return_value=("a verdict not known yet", None)):
+            self.assertEqual(0, self.check().changed)
+            held = byte_lock.Lock(os.path.join(self.installed, deploy.INSTALL_LOCK))
+            self.assertTrue(held.acquire(wait=5))
+            try:
+                with self.assertRaises(release.ReleaseRefused):
+                    release.take(zip_path, sums, V2, os.path.join(self.installed, updater.VERSIONS), self.home.root,
+                                 verify=lambda path: None)
+            finally:
+                held.release()
+        self.assertEqual(([], None), (self.versions(), updater.state(self.installed)["staged"]))
 
     def test_a_held_updater_asks_nothing_and_stages_nothing(self):
         self.publish(V2)

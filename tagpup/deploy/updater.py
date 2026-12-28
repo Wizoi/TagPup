@@ -9,8 +9,10 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    is asked for its newest release (release.find); one no newer than the running version is never taken: a version's
    name begins with its commit's UTC time, so a release whose name sorts at or below the running one's is not newer;
 2. that release's release.json beside its zip says its schema; when a library of the home is below its baseline, the
-   newest release between the running one and it that every library opens is taken first, a required stop (D1). Which
-   opens is release.libraries_judged's (schema.opens): nothing here compares a schema number;
+   newest release between the running one and it that every library opens is taken first, a required stop (D1), looked
+   for among every release of the channel back to the running one (release.listed). Which opens is
+   release.libraries_judged's (schema.opens) and which verdicts take a release release.refusing's, take's too: nothing
+   here compares a schema number or a verdict;
 3. it is downloaded into `updates\\<version>.partial\\` (each file `.part` until whole: release.fetch), checked and
    unpacked into `versions\\` under the install lock (release.take, its attestation by gh: never skipped), its
    environment built when its lock is new (environments.environment), and the new version's own `--check` run
@@ -35,7 +37,6 @@ from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused, Result, Unavailable
 from tagpup.deploy import environments, release
 from tagpup.services import https_json, job_runs
-from tagpup.store import schema
 
 logger = logging.getLogger(__name__)
 #: In the installed folder: the downloads, the state, the hold; beside them the versions and the environments.
@@ -51,15 +52,6 @@ SAY_AFTER = 3
 INSTALL_WAIT = 60
 #: What a check waits for, as the state says it.
 WAITS_FOR_SWITCH, WAITS_FOR_HOLD = "the switch to it", "updates are held"
-OPENS = (schema.OPENS, schema.MIGRATES)
-#: A version's name begins with its commit's UTC time, this long (release.VERSION_NAME).
-STAMP = len("YYYYMMDD-HHMMSS")
-
-
-def _newer(tag, running):
-    """Is the release `tag` newer than the running version: its commit's time later (two commits of one second are
-    neither, as `is_ancestor` takes neither of two unrelated commits)?"""
-    return tag[:STAMP] > running[:STAMP]
 
 
 def installed_of(code_root=config.CODE_ROOT):
@@ -159,7 +151,7 @@ def _look(installed, home, running, stopping, get, run, starts, now):
     machine = deploy.machine(home)
     newest = release.find(machine, get)
     now["found"] = newest.tag if newest else None
-    if newest is None or not _newer(newest.tag, running):
+    if newest is None or not release.newer(newest.tag, running):
         now["staged"] = None
         return
     taking = _first_that_opens(newest, machine, home, running, get)
@@ -177,15 +169,14 @@ def _first_that_opens(newest, machine, home, running, get):
     forward by (a required stop when it is not `newest`). Refused when none does."""
     if _opens_every_library(newest, machine, home, get):
         return newest
-    for each in release.listed(machine, get):
-        if _newer(each.tag, running) and each.tag < newest.tag and _opens_every_library(each, machine, home, get):
+    for each in release.listed(machine, running, get):
+        if each.tag < newest.tag and _opens_every_library(each, machine, home, get):
             return each
     raise release.ReleaseRefused("no release newer than %s opens every library of this home" % running)
 
 
 def _opens_every_library(each, machine, home, get):
-    verdicts = release.libraries_judged(release.beside(each, machine, get), home)
-    return all(verdict in OPENS for verdict in verdicts.values())
+    return not release.refusing(release.libraries_judged(release.beside(each, machine, get), home))
 
 
 def _stage(taking, machine, installed, home, stopping, get, run, starts):
