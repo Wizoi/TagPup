@@ -247,6 +247,15 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertEqual(environments.python_of(os.path.join(self.envs, digest("flask==3.0.0 --hash=sha256:22\n"))),
                          python)
 
+    def test_a_change_of_variant_keeps_the_environment_the_earlier_version_runs_on(self):
+        """machine.json's variant changed from cpu to cu121 between two installs: the earlier version, which a server
+        may still run, keeps the cpu environment it was installed with."""
+        self.install(0, variant="cpu")
+        cpu = os.path.join(self.envs, digest("flask==3.0.0 --hash=sha256:22\n"))
+        self.install(1)
+        self.assertTrue(os.path.isfile(os.path.join(cpu, environments.READY)))
+        self.assertTrue(os.path.isdir(os.path.join(self.envs, digest(LOCK_B))))
+
     def test_an_install_cut_short_after_the_unzip_leaves_the_version_before(self):
         before = self.install(0)[0]
         launcher = self.launcher("TagPup CLI.cmd")

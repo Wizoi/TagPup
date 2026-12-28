@@ -74,7 +74,8 @@ from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
 from tagpup.core import byte_lock, paths, processes  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
-from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, MachineError, environments, machine, release  # noqa: E402
+from tagpup.deploy import (  # noqa: E402
+    INSTALL_LOCK, MACHINE_FILE, PARTIAL, VARIANTS, MachineError, environments, machine, release)
 
 #: Versions kept: the new one and the two before it.
 KEEP = 3
@@ -576,7 +577,10 @@ def install_release(destination, home, zip_path, variant, apply=False, say=print
     has_its_programs(destination, name, previous)
     removed = make_current(destination, home, python, name, removing, say, RELEASE_LAUNCHER,
                            launchers=RELEASE_LAUNCHERS)
-    kept = [os.path.join(versions_folder, kept, LOCKS, variant + ".txt") for kept in versions(destination)]
+    # Every variant's: machine.json's variant changed since (cpu to cu121) leaves a kept version, the running server's
+    # among them, on the environment of the variant it was installed with.
+    kept = [os.path.join(versions_folder, kept, LOCKS, each + ".txt") for kept in versions(destination)
+            for each in VARIANTS]
     for gone in environments.remove_unused(envs, kept):
         say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
     return name, removed, python
