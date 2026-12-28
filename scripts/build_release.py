@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _root  # noqa: E402,F401
 from code_snapshot import FOLDERS, LAUNCHERS, LOCKS, REPO_ROOT, copy_code  # noqa: E402
 from sandbox import environment  # noqa: E402
+from tagpup.config import VERSION_FILE  # noqa: E402  (the name config.code_version reads, spelled once)
 from tagpup.core import processes  # noqa: E402
 
 #: The manifest's own format: a reader refuses one newer than it knows.
@@ -39,7 +40,6 @@ FORMAT = 1
 #: host; until the host exists every release names 1.
 MIN_HOST = 1
 MANIFEST = "release.json"
-VERSION_FILE = "VERSION.txt"
 SUMS = "SHA256SUMS"
 #: Characters of the commit in a version's name: fixed, so the name never depends on the clone's other objects.
 SHORT = 12

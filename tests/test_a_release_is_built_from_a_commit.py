@@ -32,6 +32,7 @@ import build_release  # noqa: E402
 import install_app  # noqa: E402
 
 sys.path.insert(0, ROOT)
+from tagpup import config  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 
 COMMITTED = "2026-12-27T10:11:12+00:00"
@@ -108,8 +109,10 @@ class AReleaseOfACommit(unittest.TestCase):
         version = "%s-%s" % (stamp, repo.commit[:build_release.SHORT])
         zip_name = "TagPup-%s.zip" % version
         self.assertEqual(sorted([zip_name, "release.json", "SHA256SUMS"]), sorted(os.listdir(out)))
+        unpacked = self.out()
         with zipfile.ZipFile(os.path.join(out, zip_name)) as archive:
             held = {name: archive.read(name) for name in archive.namelist()}
+            archive.extractall(unpacked)
         self.assertEqual(sorted(["tagpup_web.py", "tagpup_cli.py", "tagpup/__init__.py", "tagpup/release_probe.py",
                                  "tagpup/store/__init__.py", "tagpup/store/schema.py", "scripts/a_program.py",
                                  "web/index.html", "locks/cpu.txt", "locks/test.txt", "VERSION.txt", "release.json"]),
@@ -127,7 +130,7 @@ class AReleaseOfACommit(unittest.TestCase):
                           "min_host": build_release.MIN_HOST}, manifest,
                          "the commit's own schema numbers, not this checkout's; each lock by the hash of its bytes")
         self.assertEqual(repo.commit[:build_release.SHORT], install_app.commit_of(version))
-        self.assertEqual(version, held["VERSION.txt"].decode("utf-8").splitlines()[0])
+        self.assertEqual(version, config.code_version(unpacked), "the name a server reads of the unpacked zip")
 
         with open(os.path.join(out, "SHA256SUMS"), encoding="utf-8") as handle:
             sums = dict(reversed(line.split("  ", 1)) for line in handle.read().splitlines())
