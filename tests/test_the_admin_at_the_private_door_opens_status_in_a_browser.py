@@ -18,6 +18,7 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SE
 from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
 from test_the_remote_door import HOST, PASSWORD, REMOTE, SIGNED  # noqa: E402
 
+from tagpup import launcher  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
@@ -33,6 +34,9 @@ class ThePrivateDoorInABrowser(unittest.TestCase):
         self.home = own_home.for_test(self)
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": HOST}))
         self.enterContext(accounts.cheap_hashing_for_tests())
+        # Status's version and install read the installed folder, which a home of its own does not move: never the owner's.
+        installed = os.path.join(self.home.root, "installed")
+        self.enterContext(mock.patch.object(launcher, "default_installed", lambda: installed))
         accounts.forget_limits()
         for name in ("library.db", "meadow.db"):
             library_actions.create(self.home.library(name))
