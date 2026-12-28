@@ -1129,7 +1129,9 @@ def schema_gap_blocker(version, current):
     moves no row a journaled change recorded.
     Every other migration blocks, and so does one that is not in the list: what cannot be classified is
     never exempt. A change made at a schema NEWER than the library's blocks too (an older version of the
-    app opened it), and so does one made BELOW the baseline (schema.BASELINE): its steps are gone."""
+    app opened it), and so does one made BELOW the baseline (schema.BASELINE): its steps are gone.
+    An older version opening a library a newer one only added to (schema.opens) has none of the steps it lacks in its
+    list, so a change made before them is refused ("not known"), and one made at the library's own version is not."""
     if version > current:
         return "migration %d is not applied here" % version
     if version < schema.BASELINE:

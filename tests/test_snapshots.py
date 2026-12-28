@@ -329,7 +329,8 @@ class Restoring(Base):
         daily = snapshots.listed(self.library.path, "daily")[0]
         conn = db.connect(daily.path)
         try:
-            conn.execute("UPDATE schema_version SET version = 99 WHERE version = (SELECT MAX(version) FROM schema_version)")
+            conn.execute("UPDATE schema_version SET version = 99, oldest_reader = 99 "
+                         "WHERE version = (SELECT MAX(version) FROM schema_version)")
             conn.commit()
             conn.execute("PRAGMA journal_mode=DELETE")
         finally:
@@ -573,7 +574,7 @@ class ASnapshotBelowTheBaseline(Base):
         conn = db.connect(self.daily.path)
         try:
             conn.execute("DELETE FROM schema_version")
-            conn.execute("INSERT INTO schema_version VALUES (31, 'an old step', '2026-09-01 00:00:00')")
+            conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (31, 'an old step', '2026-09-01 00:00:00')")
             conn.commit()
             conn.execute("PRAGMA journal_mode=DELETE")
         finally:
@@ -606,7 +607,7 @@ class ASnapshotBelowTheBaseline(Base):
         conn = db.connect(self.daily.path)
         try:
             conn.execute("DELETE FROM schema_version")
-            conn.execute("INSERT INTO schema_version VALUES (99, 'a later step', '2026-10-09 00:00:00')")
+            conn.execute("INSERT INTO schema_version VALUES (99, 'a later step', '2026-10-09 00:00:00', 99)")
             conn.commit()
             conn.execute("PRAGMA journal_mode=DELETE")
         finally:

@@ -48,11 +48,12 @@ def fingerprint(path):
 
 
 def make_newer(path, by=1):
-    """The library at `path` as a newer TagPup left it: one migration more than this version knows."""
+    """The library at `path` as a newer TagPup left it: one migration more than this version knows, which this version
+    cannot read (its oldest reader is itself)."""
     conn = db.connect(path)
     try:
-        conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'a later step', '2026-10-09')",
-                     (schema.LATEST + by,))
+        conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, 'a later step', "
+                     "'2026-10-09', ?)", (schema.LATEST + by, schema.LATEST + by))
         conn.commit()
     finally:
         conn.close()
@@ -275,8 +276,8 @@ class ASnapshotFromANewerVersion(unittest.TestCase):
         daily = snapshots.listed(library.path, "daily")[0]
         conn = db.connect(daily.path)
         try:
-            conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'later', '2026-10-09')",
-                         (schema.LATEST + 1,))
+            conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, 'later', "
+                         "'2026-10-09', ?)", (schema.LATEST + 1, schema.LATEST + 1))
             conn.commit()
             conn.execute("PRAGMA journal_mode=DELETE")
         finally:
@@ -287,6 +288,29 @@ class ASnapshotFromANewerVersion(unittest.TestCase):
                          result.refused)
         self.assertIn("Start the newest TagPup", result.refused)
         self.assertEqual((0, before), (result.changed, fingerprint(library.path)))
+
+    def test_one_a_newer_version_only_added_to_is_restored_and_opens(self):
+        """Judged by its own oldest reader (schema.opens): a step that named its writer left it at this version."""
+        from tagpup.services import snapshots as snapshot_service
+        from tagpup.store import snapshots
+        home = own_home.for_test(self)
+        library = Library(home.library("harbour.db"))
+        library_actions.create(library.path)
+        snapshots.take(library.path, now=1_800_000_000)
+        daily = snapshots.listed(library.path, "daily")[0]
+        conn = db.connect(daily.path)
+        try:
+            conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) VALUES (?, 'later', "
+                         "'2026-10-09', NULL)", (schema.LATEST + 1,))
+            conn.commit()
+            conn.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            conn.close()
+        result = snapshot_service.restore(library, daily.name, apply=True)
+        self.assertEqual((None, 1), (result.refused, result.changed))
+        self.assertEqual(schema.LATEST + 1, schema.version_of(library.path))
+        schema.forget()
+        self.assertEqual([], schema.ensure(library.path))
 
 
 if __name__ == "__main__":

@@ -32,17 +32,18 @@ class Clock:
 
 
 def newer_app_commits(home, path, version):
-    """What a newer TagPup does: another PROCESS commits a higher schema version to the library."""
+    """What a newer TagPup does: another PROCESS commits a higher schema version to the library, by a step this version
+    cannot read (its oldest reader is itself; one that only added is tests/test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to.py's)."""
     code = textwrap.dedent("""
         import sys
         sys.path.insert(0, %r)
         from tagpup.store import db
         conn = db.connect(%r)
-        conn.execute("INSERT INTO schema_version (version, name, applied_at) VALUES (?, 'a later step', '2026-10-09')",
-                     (%d,))
+        conn.execute("INSERT INTO schema_version (version, name, applied_at, oldest_reader) "
+                     "VALUES (?, 'a later step', '2026-10-09', ?)", (%d, %d))
         conn.commit()
         conn.close()
-        """) % (ROOT, path, version)
+        """) % (ROOT, path, version, version)
     child = processes.start([sys.executable, "-c", code], env=dict(os.environ, TAGPUP_HOME=home.root),
                             stdout=-1, stderr=-1, text=True)
     out, err = child.communicate(timeout=120)

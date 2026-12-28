@@ -34,10 +34,11 @@ old to restore". Migration 33 (each face's vector to `face_embeddings`, keyed by
 `change_files.patch` and `patch_before`; DECISIONS 2026-11-02, "VIDEO: THE OWNERS' PLANS AND THE OWNER'S ANSWERS", 4) and
 38 (`embedding_frames`; DECISIONS 2026-11-06, "MIGRATION 38") are additive. Migration 39 (`photos.width` and `height`; `idx_photo_people_name` dropped; `idx_photos_clips` made; DECISIONS
 2026-11-09, "MIGRATION 39") has run on every library there is, and the sizes of the photos there were are filled (0
-photos without one, counted 2026-12-09). **Migration 40** (`photos.camera` and `lens`, filled from each row's stored
-metadata by today's rule, and `idx_photos_camera`; DECISIONS 2026-12-09, "A DERIVED COLUMN'S MIGRATION FILLS IT BY
-TODAY'S RULE") is in the code and in flight: it has run on none of the six libraries (counted 2026-12-09), and no
-other starts until it has. What an install needs (one app first, no CLI index meanwhile): DATABASE.md, section 10.
+photos without one, counted 2026-12-09). **Migrations 40** (`photos.camera` and `lens`, filled from each row's stored
+metadata by today's rule; DECISIONS 2026-12-09, "A DERIVED COLUMN'S MIGRATION FILLS IT BY TODAY'S RULE") **and 41**
+(`changes.actor`, `job_runs.actor`) have run on every library (all eight at 41, counted 2026-12-27). **Migration 42**
+(`schema_version.oldest_reader`; DECISIONS 2026-12-27) is in flight from its install: no other starts until it has run on
+the libraries. What an install needs (one app first, no CLI index meanwhile): DATABASE.md, section 10.
 
 ## The contract other domains rely on
 

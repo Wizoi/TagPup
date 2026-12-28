@@ -11,7 +11,8 @@ made at the latest real schema. A test that needs one behind the code makes it: 
 
 `step` is the migration a test declares (version = the latest + 1 unless given). The steps are the test's; nothing here is a
 real schema change, so a test that holds a library at a version holds it with these. `up_to(32)` is the app before the real
-migration 33: a library it makes is at 32, as the owner's were, and it refuses one at 33.
+migration 33: a library it makes is at 32, as the owner's were, and it refuses one at 33. A step keeps `older_writes` None
+(it raises the library's oldest reader: the code before it refuses the library) unless the test declares the writer.
 """
 import contextlib
 import json
@@ -70,14 +71,16 @@ def _drop_tag_embeddings(conn):
     conn.execute("DROP TABLE tag_embeddings")
 
 
-def step(kind=schema.ADDITIVE, apply=None, touches=None, checks=None, version=None, name="a step"):
-    """A migration after the last, for a test: by default an additive one that adds a table of its own."""
+def step(kind=schema.ADDITIVE, apply=None, touches=None, checks=None, version=None, name="a step", older_writes=None):
+    """A migration after the last, for a test: by default an additive one that adds a table of its own, which raises the
+    library's oldest reader (`older_writes` None: the code before it refuses the library)."""
     if apply is None:
         apply = _add_the_step_table
         touches = (STEP_TABLE,) if touches is None else touches
     touches = tuple(touches or ())
     return schema.Migration(version or schema.LATEST + 1, name, apply, kind, "a test's", touches,
-                            (schema.RowsKept(but=touches),) + schema.STANDARD if checks is None else checks)
+                            (schema.RowsKept(but=touches),) + schema.STANDARD if checks is None else checks,
+                            older_writes=older_writes)
 
 
 def two_steps():
@@ -106,16 +109,19 @@ def ahead(*steps):
 @contextlib.contextmanager
 def up_to(version):
     """Within it the code knows the real migrations up to `version` and none after: the app as it was before the next one was
-    written, its journal keying none of the tables a later one made (JOURNALED_SINCE), and, before 40, dating a photo
-    without its camera (date_before_40). The libraries this process found current are forgotten on the way in and out."""
+    written, its journal keying none of the tables a later one made (JOURNALED_SINCE), before 40 dating a photo without its
+    camera (date_before_40), and before 42 judging a newer library by its version alone (schema.READER_SINCE). The libraries this process found current are forgotten on the way in and out."""
     kept = tuple(m for m in REAL if m.version <= version)
     later = {table for since, tables in JOURNALED_SINCE.items() if since > version for table in tables}
     keys = {table: key for table, key in journal.KEYS.items() if table not in later}
     cascades = {pair: how for pair, how in journal.CASCADES.items() if pair[1] not in later and pair[0] not in later}
     dating = (mock.patch.object(store_photos, "date_photos", date_before_40) if version < CAMERA_SINCE
               else contextlib.nullcontext())
+    # The app before READER_SINCE never read a library's oldest reader: it refused every newer library by its version.
+    reading = (mock.patch.object(schema, "oldest_reader", schema.version) if version < schema.READER_SINCE
+               else contextlib.nullcontext())
     with mock.patch.object(schema, "MIGRATIONS", kept), mock.patch.object(schema, "LATEST", kept[-1].version), \
-            mock.patch.object(journal, "KEYS", keys), mock.patch.object(journal, "CASCADES", cascades), dating:
+            mock.patch.object(journal, "KEYS", keys), mock.patch.object(journal, "CASCADES", cascades), dating, reading:
         schema.forget()
         try:
             yield kept
