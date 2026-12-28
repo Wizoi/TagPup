@@ -78,8 +78,14 @@ class Releases(unittest.TestCase):
         self.verified.append(zip_path)
 
     def take(self, zip_path, sums, tag=TAG, **kwargs):
+        """release.take as an install runs it: under the install lock, waiting for another's."""
         kwargs.setdefault("verify", self.verify)
-        return release.take(zip_path, sums, tag, self.versions, self.home.root, **kwargs)
+        held = byte_lock.Lock(os.path.join(os.path.dirname(self.versions), deploy.INSTALL_LOCK))
+        self.assertTrue(held.acquire(wait=20))
+        try:
+            return release.take(zip_path, sums, tag, self.versions, self.home.root, **kwargs)
+        finally:
+            held.release()
 
     def held(self):
         return sorted(os.listdir(self.versions)) if os.path.isdir(self.versions) else []
@@ -225,8 +231,11 @@ class Releases(unittest.TestCase):
             self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
                       verify=None, local_build=True)
 
-    def test_two_unpacks_at_once_take_turns_and_unpack_once(self):
+    def test_two_installs_at_once_take_turns_on_the_install_lock_and_unpack_once(self):
         zip_path, sums = make_release(self.made)
+        with self.assertRaisesRegex(release.ReleaseRefused, "only by an install holding install.lock"):
+            release.take(zip_path, sums, TAG, self.versions, self.home.root, verify=self.verify)
+        self.assertEqual(([], []), (self.verified, self.held()))
         started, go, waiting = threading.Event(), threading.Event(), threading.Event()
         real_extract, real_try = zipfile.ZipFile.extractall, byte_lock.try_lock
         extracted, results = [], []
@@ -239,7 +248,7 @@ class Releases(unittest.TestCase):
 
         def try_lock(path):
             fd = real_try(path)
-            if fd is None:
+            if fd is None and threading.current_thread().name == "second":
                 waiting.set()
             return fd
         with mock.patch.object(zipfile.ZipFile, "extractall", slow_extract), \
@@ -247,7 +256,7 @@ class Releases(unittest.TestCase):
             first = threading.Thread(target=lambda: results.append(self.take(zip_path, sums)[0]))
             first.start()
             wait_until(started.is_set, what="the first unpack under way")
-            second = threading.Thread(target=lambda: results.append(self.take(zip_path, sums)[0]))
+            second = threading.Thread(target=lambda: results.append(self.take(zip_path, sums)[0]), name="second")
             second.start()
             wait_until(waiting.is_set, what="the second waiting for the first")
             go.set()

@@ -57,13 +57,13 @@ from code_snapshot import REPO_ROOT, copy_code  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
 from tagpup.core import byte_lock, paths, processes  # noqa: E402
+from tagpup.deploy import INSTALL_LOCK, PARTIAL  # noqa: E402
 
 #: Versions kept: the new one and the two before it.
 KEEP = 3
 
-#: Held, in the installed folder, while a launcher's install looks and installs; and how
-#: long another waits for it.
-INSTALL_LOCK = "install.lock"
+#: How long an install waits for another's INSTALL_LOCK (held, in the installed folder, while an install looks and
+#: installs: a launcher's, a checkout's or a release's).
 INSTALL_WAIT = 600
 
 #: Launcher file -> the program it starts, and its arguments.
@@ -322,8 +322,8 @@ def versions(destination):
     folder = os.path.join(destination, "versions")
     if not os.path.isdir(folder):
         return []
-    return sorted(name for name in os.listdir(folder)
-                  if os.path.isdir(os.path.join(folder, name)))
+    return sorted(name for name in os.listdir(folder)   # a release's unpack under way, or cut short, is no version
+                  if os.path.isdir(os.path.join(folder, name)) and not name.endswith(PARTIAL))
 
 
 def to_remove(existing, new, previous, in_use=()):

@@ -18,8 +18,10 @@ then unpacks it to `versions/<version>.partial`, writes the zip's SHA-256 in it 
 `versions/<version>` only when whole. A version already there is used only when its mark is this zip's hash and every
 member of the zip is there at its size: a local build, or a folder cut short since, never answers for another zip. A
 `.partial` an
-interrupted unpack left is removed by the next `take`, under one lock (`versions.lock`), so two installs never unpack
-over each other; current.txt is the installer's to write, after `take` returns, so it never names a partial version.
+interrupted unpack left is removed by the next `take`. Its caller holds the installer's lock (tagpup.deploy.INSTALL_LOCK,
+scripts/install_app.py's) around it, as every write to the versions folder is, so two installs, a checkout's and a
+release's among them, never unpack or prune over each other; `take` refuses to run without it. current.txt is the
+installer's to write, after `take` returns, so it never names a partial version.
 
 The API and the downloads go through tagpup.services.https_json (https only, a redirect followed only to GitHub's
 asset hosts, an answer read within a size and a time); its Unavailable is "try again later", never a refusal.
@@ -39,7 +41,7 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import is_loopback
+from tagpup.deploy import INSTALL_LOCK, PARTIAL, is_loopback
 from tagpup.services import https_json
 from tagpup.store import schema
 
@@ -51,11 +53,8 @@ VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
 SIGNER_WORKFLOW = ".github/workflows/release.yml"
 SOURCE_REF = "refs/heads/main"
 GH_SECONDS = 120
-PARTIAL = ".partial"
 #: Inside a version's folder: the SHA-256 of the zip it was unpacked from, written before the folder takes its name.
 MARK = "release.sha256"
-#: How long a second install waits for another's unpack.
-UNPACK_WAIT = 600
 #: The most of an API answer read, and of an asset downloaded.
 MOST_ANSWER, MOST_ASSET = 4 << 20, 1 << 30
 
@@ -275,15 +274,26 @@ def _remove_partials(versions):
             shutil.rmtree(os.path.join(versions, name))   # one that will not go raises: never unpacked over
 
 
+def _under_the_install_lock(versions):
+    """Refused unless the installer's lock beside `versions` is held (by the caller, which is an install)."""
+    fd = byte_lock.try_lock(os.path.join(os.path.dirname(os.path.normpath(versions)), INSTALL_LOCK))
+    if fd is not None:
+        byte_lock.unlock(fd)
+        os.close(fd)
+        raise ReleaseRefused("a release is unpacked only by an install holding %s, and none holds it" % INSTALL_LOCK)
+
+
 def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=False):
     """Check the release `tag`'s zip (the module's checks, in order) and unpack it into `versions`: (the version's
-    folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails."""
+    folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails. The
+    caller holds the install lock (the module's docstring)."""
+    os.makedirs(versions, exist_ok=True)
+    _under_the_install_lock(versions)
     digest = check_hash(zip_path, sums_path)
     if verify is not None:
         verify(zip_path)
     elif not local_build:
         raise ReleaseRefused(LOCAL_BUILD)
-    os.makedirs(versions, exist_ok=True)
     try:
         archive = zipfile.ZipFile(zip_path)
     except (zipfile.BadZipFile, OSError) as e:
@@ -300,26 +310,20 @@ def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=Fals
         if stopped:
             raise ReleaseRefused("release %s cannot open %s" % (
                 tag, "; ".join("%s (%s)" % (name, why) for name, why in sorted(stopped.items()))))
-        held = byte_lock.Lock(os.path.normpath(versions) + ".lock")
-        if not held.acquire(wait=UNPACK_WAIT):
-            raise ReleaseRefused("another install has been unpacking for %d s" % UNPACK_WAIT)
-        try:
-            _remove_partials(versions)
-            folder = os.path.join(versions, manifest["version"])
-            if os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
-                if not _unpacked_from(folder, archive, digest):
-                    raise ReleaseRefused("versions/%s is there but is not this zip's unpack (another build of the same "
-                                         "name, or a folder cut short since): it is not used for this release"
-                                         % manifest["version"])
-            else:
-                try:
-                    archive.extractall(partial)
-                    with open(os.path.join(partial, MARK), "w", encoding="ascii") as handle:
-                        handle.write(digest)
-                except BaseException:
-                    shutil.rmtree(partial, ignore_errors=True)   # what is left, the next take removes
-                    raise
-                os.replace(partial, folder)
-        finally:
-            held.release()
+        _remove_partials(versions)
+        folder = os.path.join(versions, manifest["version"])
+        if os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
+            if not _unpacked_from(folder, archive, digest):
+                raise ReleaseRefused("versions/%s is there but is not this zip's unpack (another build of the same "
+                                     "name, or a folder cut short since): it is not used for this release"
+                                     % manifest["version"])
+        else:
+            try:
+                archive.extractall(partial)
+                with open(os.path.join(partial, MARK), "w", encoding="ascii") as handle:
+                    handle.write(digest)
+            except BaseException:
+                shutil.rmtree(partial, ignore_errors=True)   # what is left, the next take removes
+                raise
+            os.replace(partial, folder)
     return folder, manifest, verdicts
