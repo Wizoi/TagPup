@@ -2,18 +2,26 @@
 docs/plans/server-install-and-updates.md, U6), run by PowerShell in a home of its own.
 
 A release of a small repository holding TagPup's own package and installer scripts is built by scripts/build_release.py,
-and the installer it attached runs against a scratch home: with -WhatIf it prints each step and runs nothing; given the
-zip (-Release), it verifies it, asks the release's code whether ffmpeg runs and hands over to the release's own
-install_app.py, which writes the version, the CLI's launcher, the host and WinSW's XML, and installs no service; run
-again it repairs from the newest release, the home kept; an older attested build served under the newest release's name
-is refused; two runs at once install one version; without ffmpeg it says what to install and installs nothing.
+and the installer it attached runs against a scratch home: with -WhatIf it prints each step and runs nothing, a
+relative path read from where PowerShell stands; given the zip (-Release), it downloads uv and checks its zip, verifies
+the release, asks the release's code whether ffmpeg runs and hands over to the release's own install_app.py, which
+writes the version, the CLI's launcher, the host and WinSW's XML, and installs no service; run again it repairs from
+the newest release, the home kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a
+refused attestation or a changed uv zip stops it before any of the release runs; a machine.json naming another
+repository is refused; an older attested build served under the newest release's name is refused; two runs at once
+install one version; without ffmpeg it says what to install and installs nothing; on the staging home's prerelease
+channel it takes the greatest version's tag, and a server of this install that answers is handed over once its job
+ends, never ended while it works.
 
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
-script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. The
-base Python uv "installs" is one too: the real interpreter, which gives install_app.py the two things of a server a
-test cannot have, WinSW's pinned bytes (a download) and the free disk an environment needs. PATH, TEMP and the user's
+script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv
+is "downloaded" from a zip of the test's own: the installer the release carries is the real one with its pinned URL
+and SHA-256 pointed at that zip (`build`), so its download, hash check and unpacking all run. The base Python uv
+"installs" is a stand-in too: the real interpreter, which gives install_app.py the two things of a server a test
+cannot have, WinSW's pinned bytes (a download) and the free disk an environment needs. PATH, TEMP and the user's
 folders point into the home: nothing outside it is read for a program or written.
 """
+import hashlib
 import importlib.util
 import io
 import json
@@ -46,38 +54,57 @@ REPO = "example-owner/TagPup"
 #: The scripts install_app.py imports, and the installer: the rest of the tree is TagPup's package, copied whole.
 SCRIPTS = ("install_app.py", "_root.py", "code_snapshot.py", "Install-TagPup.ps1")
 RUN_SECONDS = 300
+#: The installer's pins of uv's zip, as it spells them; the release `build` makes points them at the test's own zip.
+UV_ZIP_LINE = '$UvZip = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"'
+UV_SHA_LINE = re.compile(r"^\$UvSha256 = '[0-9a-f]{64}'$", re.M)
+OLDER = "20200101-000000-0123456789ab"
 
-#: uv as the installer and install_app.py run it: its version, the Python it installs, an environment made.
+#: uv as the installer and install_app.py run it: its version, the Python it installs, an environment made. One zip
+#: serves every test, so where it logs and the Python it finds come from the test's variables.
 UV = '''import json, os, sys
 args = sys.argv[1:]
-with open(%(log)r, "a", encoding="utf-8") as log:
+with open(os.environ["TEST_UV_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args == ["--version"]:
-    print("uv %(version)s (a stand-in)")
+    print("uv 0.11.24 (a stand-in)")
 elif args[:2] == ["python", "find"]:
-    print(%(python)r)
+    print(os.environ["TEST_UV_PYTHON"])
 elif args[:1] == ["venv"]:
     os.makedirs(os.path.join(args[-1], "Scripts"), exist_ok=True)
     open(os.path.join(args[-1], "Scripts", "python.exe"), "w").close()
 '''
-#: gh as the installer and install_app.py run it: signed in, every attestation passing, the release GitHub names
-#: served from the build's folder.
+#: A uv.exe someone who may write the tools folder put there: it says the pinned version, and must never run.
+PLANTED = '''import sys
+open(%(log)r, "a").write("ran" + chr(10))
+print("uv 0.11.24")
+'''
+#: gh as the installer and install_app.py run it: signed in, the attestation as `attest` says (0 passes), the
+#: releases `tags` names listed newest first by GitHub's order, the one `tag` names GitHub's latest, served from
+#: `assets`.
 GH = '''import json, os, shutil, sys
 args = sys.argv[1:]
 with open(%(log)r, "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args[:2] == ["release", "view"]:
     print(%(tag)r)
+elif args[:2] == ["release", "list"]:
+    print(chr(10).join(%(tags)r))
 elif args[:2] == ["release", "download"]:
     wanted = [args[i + 1] for i, arg in enumerate(args) if arg == "--pattern"]
     for name in wanted:
         shutil.copyfile(os.path.join(%(assets)r, name), os.path.join(args[args.index("--dir") + 1], name))
+elif args[:1] == ["attestation"] and %(attest)d:
+    print("Error: verifying with issuer: no attestation matched")
+    sys.exit(%(attest)d)
 '''
 FFMPEG = "print('ffmpeg version a-stand-in')\n"
-#: The base Python: the real one, but for WinSW's pinned SHA-256 and the disk's room, for install_app.py alone.
+#: The base Python: the real one, but for WinSW's pinned SHA-256 and the disk's room, for install_app.py alone. Each run
+#: is logged: a release refused is one none of whose code ran.
 PYTHON = '''import os, runpy, sys
 args = sys.argv[1:]
-while args[0] in ("-E", "-s"):
+with open(os.environ["TEST_PY_LOG"], "a", encoding="utf-8") as log:
+    log.write(repr(args[:2]) + chr(10))
+while args[0] in ("-E", "-s", "-I"):
     args.pop(0)
 if args[0] == "-c":
     sys.argv = ["-c"] + args[2:]
@@ -91,6 +118,39 @@ if os.path.basename(args[0]) == "install_app.py":
     release.sha256 = lambda path: %(winsw)r if os.path.basename(path).startswith("TagPup.exe") else real(path)
     environments.free_bytes = lambda folder: 1 << 40
 runpy.run_path(args[0], run_name="__main__")
+'''
+#: A server of an earlier version of this install, as its host started it: its record where the host has its servers
+#: keep them (written by the launcher's own say_where), two hours into a job. The first drain is refused for the job;
+#: the next, once it has finished, is taken. Each drain is logged.
+SERVER = '''import http.server, json, os, sys
+sys.path.insert(0, %(root)r)
+from tagpup import launcher
+port, version, log = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+drains = []
+class Server(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def answer(self, value):
+        body = json.dumps(value).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        self.answer({"version": version, "requests": 0, "taking_work": True,
+                     "busy": [] if drains else ["Name faces from tags"]})
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        drains.append(self.path)
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(self.path + chr(10))
+        self.answer({"drained": True} if len(drains) > 1 else
+                    {"drained": False, "waiting_for": ["Name faces from tags"]})
+served = http.server.ThreadingHTTPServer(("127.0.0.1", port), Server)
+launcher.say_where({"web": port}, version, "a-token")
+print("ready", flush=True)
+served.serve_forever()
 '''
 
 
@@ -118,14 +178,39 @@ def git(repo, *args):
     return done.stdout.strip()
 
 
-def build(folder):
-    """(version, the build's output folder) of a release whose package and installer scripts are this checkout's."""
+def uv_zip(folder):
+    """(the zip uv's release would be, the uv.exe in it): the stand-in, at its release's file name."""
+    uv = os.path.join(folder, "uv.exe")
+    standin(uv, UV)
+    path = os.path.join(folder, "uv-x86_64-pc-windows-msvc.zip")
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in ("uv.exe", "uvx.exe"):
+            archive.write(uv, name)
+    return path, uv
+
+
+def pointed_at(script, zip_path):
+    """The installer's text with its uv pins -- the URL and the SHA-256 -- naming the test's zip instead."""
+    assert script.count(UV_ZIP_LINE) == 1 and len(UV_SHA_LINE.findall(script)) == 1, "the installer's uv pins moved"
+    with open(zip_path, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    script = script.replace(UV_ZIP_LINE, '$UvZip = "file:///%s"' % zip_path.replace("\\", "/"))
+    return UV_SHA_LINE.sub("$UvSha256 = '%s'" % digest, script)
+
+
+def build(folder, zip_path):
+    """(version, the build's output folder) of a release whose package and installer scripts are this checkout's, the
+    installer's uv pins naming `zip_path`."""
     repo = os.path.join(folder, "repo")
     shutil.copytree(os.path.join(ROOT, "tagpup"), os.path.join(repo, "tagpup"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     os.makedirs(os.path.join(repo, "scripts"))
     for name in SCRIPTS:
         shutil.copyfile(os.path.join(ROOT, "scripts", name), os.path.join(repo, "scripts", name))
+    with open(os.path.join(repo, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as handle:
+        script = handle.read()
+    with open(os.path.join(repo, "scripts", "Install-TagPup.ps1"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(pointed_at(script, zip_path))
     for name, text in {"tagpup_web.py": "import sys\nsys.exit(0 if '--check' in sys.argv else 3)\n",
                        "tagpup_cli.py": "print('the CLI')\n", "web/index.html": "<p>a page</p>\n",
                        "locks/cpu.txt": "flask==3.0.0 --hash=sha256:22\n",
@@ -151,31 +236,44 @@ def tree(folder, leave=()):
     return found
 
 
+def read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
 class TheServerInstaller(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.made = own_home.for_class(cls, prefix="installer_release_")
-        cls.version, cls.out = build(cls.made.root)
+        os.makedirs(os.path.join(cls.made.root, "uv"))
+        cls.uv_zip, cls.uv = uv_zip(os.path.join(cls.made.root, "uv"))
+        cls.version, cls.out = build(cls.made.root, cls.uv_zip)
         cls.zip = os.path.join(cls.out, release.ZIP % cls.version)
         cls.installer = os.path.join(cls.out, "Install-TagPup.ps1")
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
         root = self.root = self.home.root
-        self.app, self.bin = os.path.join(root, "app"), os.path.join(root, "bin")
-        self.python = os.path.join(root, "py", "python.exe")
-        self.uv_log, self.gh_log = os.path.join(root, "logs", "uv.jsonl"), os.path.join(root, "logs", "gh.jsonl")
-        os.makedirs(os.path.dirname(self.uv_log))
+        self.app, self.bin, self.tools = (os.path.join(root, name) for name in ("app", "bin", "tools"))
+        self.python = os.path.join(self.tools, "python", "cpython-3.11.9-windows-x86_64-none", "python.exe")
+        logs = os.path.join(root, "logs")
+        self.uv_log, self.gh_log, self.py_log = (os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt"))
+        os.makedirs(logs)
         with open(os.path.join(root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
-        with open(os.path.join(root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
-            json.dump({"repo": REPO, "channel": "latest", "variant": "cpu"}, handle)
+        self.machine_json()
         self.winsw = os.path.join(root, "WinSW-x64.exe")
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
-        standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": self.version, "assets": self.out})
+        self.gh()
         # No server is started here (the host would start one); one started would run no recurring job.
-        self.env = dict(os.environ, TAGPUP_NO_JOBS="1", **config.own_home_environment(root))
+        self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
+                        TEST_PY_LOG=self.py_log, **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
                              ("USERPROFILE", "user")):
             self.env[name] = os.path.join(root, folder)
@@ -184,10 +282,17 @@ class TheServerInstaller(unittest.TestCase):
         self.env["PATH"] = os.pathsep.join([self.bin, os.path.join(windows, "System32"), windows,
                                             os.path.dirname(POWERSHELL)])
 
+    def machine_json(self, repo=REPO, channel="latest"):
+        with open(os.path.join(self.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"repo": repo, "channel": channel, "variant": "cpu"}, handle)
+
+    def gh(self, tag=None, tags=(), assets=None, attest=0):
+        standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": tag or self.version,
+                                                        "tags": list(tags), "assets": assets or self.out,
+                                                        "attest": attest})
+
     def machine(self, ffmpeg=True):
-        """The rest of the server: uv in the installed folder's tools (as a run before put it), its Python, ffmpeg."""
-        standin(os.path.join(self.app, "tools", "uv.exe"),
-                UV % {"log": self.uv_log, "version": "0.11.24", "python": self.python})
+        """The rest of the server: the Python uv would put in the tools folder, ffmpeg."""
         standin(self.python, PYTHON % {"winsw": install_app.WINSW_SHA256})
         if ffmpeg:
             for name in ("ffmpeg.exe", "ffprobe.exe"):
@@ -195,12 +300,12 @@ class TheServerInstaller(unittest.TestCase):
 
     def command(self, *args):
         return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self.installer,
-                "-TagPupHome", self.root] + list(args)
+                "-TagPupHome", self.root, "-Repo", REPO, "-Tools", self.tools] + list(args)
 
-    def run_installer(self, *args):
+    def run_installer(self, *args, command=None):
         """(exit code, what it printed)."""
-        done = processes.run(self.command(*args), capture_output=True, text=True, errors="replace", env=self.env,
-                             cwd=self.root, stdin=subprocess.DEVNULL, timeout=RUN_SECONDS)
+        done = processes.run(command or self.command(*args), capture_output=True, text=True, errors="replace",
+                             env=self.env, cwd=self.root, stdin=subprocess.DEVNULL, timeout=RUN_SECONDS)
         return done.returncode, done.stdout + done.stderr
 
     def logged(self, path):
@@ -208,6 +313,15 @@ class TheServerInstaller(unittest.TestCase):
             return []
         with open(path, encoding="utf-8") as handle:
             return [json.loads(line) for line in handle]
+
+    def ran_python(self):
+        return os.path.exists(self.py_log)
+
+    def assert_refused_before_the_release_ran(self, code, said, why):
+        self.assertEqual(1, code, said)
+        self.assertRegex(said, "(Nothing|No version) was installed: %s" % re.escape(why))
+        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+        self.assertFalse(self.ran_python(), "none of the release's code ran, its config nor its install_app.py")
 
     def test_a_dry_run_prints_each_step_and_runs_and_writes_nothing(self):
         before = tree(self.root, leave=("local", "roaming", "temp", "user"))
@@ -219,10 +333,19 @@ class TheServerInstaller(unittest.TestCase):
                      "What if: download the newest release of %s's latest channel with gh" % REPO,
                      "What if: check its SHA-256 against SHA256SUMS and its attestation",
                      "install_app.py --release", "install_app.py --service", "--port %s " % port,
-                     "Dry run (-WhatIf). Nothing was changed."):
+                     "What if: hand over", "Dry run (-WhatIf). Nothing was changed."):
             self.assertIn(step, said, "each step printed; the port tagpup_web.PORT")
         self.assertEqual([], self.logged(self.gh_log), "a dry run runs no program: gh is found, never asked")
         self.assertEqual(before, tree(self.root, leave=("local", "roaming", "temp", "user")), "nothing written")
+
+        # Dot-run where PowerShell stands (`cd`), its process started elsewhere: a relative path is PowerShell's.
+        run = "Set-Location -LiteralPath '%s'; & '%s' -TagPupHome . -Repo %s -Tools .\\tools -WhatIf" % (
+            self.root, self.installer, REPO)
+        code, said = self.run_installer(command=[POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                                                 "Bypass", "-Command", run])
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  " % self.root, said)
+        self.assertIn("tools        %s  " % self.tools, said)
 
         os.remove(os.path.join(self.root, config.MACHINE_ROOTS_FILE))
         code, said = self.run_installer("-WhatIf")
@@ -239,9 +362,11 @@ class TheServerInstaller(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
         self.assertIn("To install the service (an administrator's, once)", said, "no service is installed")
         xml = ElementTree.parse(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
-        self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python uv put there")
+        self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python in the tools folder")
         self.assertIn('--home %s --port %d' % (self.root, port), xml.findtext("arguments"))
         self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.HOST_BY_HAND)))
+        self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
+                         "the uv of the zip whose SHA-256 is pinned, kept for the service")
 
         uv = self.logged(self.uv_log)
         self.assertEqual([["--version"], ["python", "install", environments.PYTHON],
@@ -256,18 +381,61 @@ class TheServerInstaller(unittest.TestCase):
                     self.assertTrue(arg.startswith((self.root, self.out)), "nothing outside the home: %s" % arg)
 
         # Run again: the newest release of the channel and the service's files again, the home as it was.
-        home_before = tree(self.root, leave=("app", "local", "roaming", "temp", "user", "logs"))
+        home_before = tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs"))
         os.remove(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
         os.remove(os.path.join(self.app, "TagPup CLI.cmd"))
         code, said = self.run_installer("-Port", str(port), "-WinSW", self.winsw)
         self.assertEqual(0, code, said)
         self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml")))
         self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
+        self.assertIn("the same bytes as the zip's", said, "uv downloaded again and checked, the copy kept")
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
-        self.assertEqual(home_before, tree(self.root, leave=("app", "local", "roaming", "temp", "user", "logs")),
+        self.assertEqual(home_before, tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs")),
                          "the home is kept")
         self.assertEqual([], os.listdir(self.env["TEMP"]), "the download is removed")
+
+    def test_a_uv_planted_in_the_tools_folder_is_replaced_and_never_run(self):
+        self.machine()
+        planted_log = os.path.join(self.root, "logs", "planted.txt")
+        for folder in (self.tools, os.path.join(self.app, "tools")):   # and where an earlier installer kept it
+            standin(os.path.join(folder, "uv.exe"), PLANTED % {"log": planted_log})
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(0, code, said)
+        self.assertFalse(os.path.exists(planted_log), "a uv.exe on the disk saying the pinned version never runs")
+        self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
+                         "replaced by the pinned zip's")
+        self.assertIn("uv           %s  (0.11.24, put there now)" % os.path.join(self.tools, "uv.exe"), said)
+
+    def test_a_changed_release_a_refused_attestation_or_a_changed_uv_runs_none_of_it(self):
+        self.machine()
+        changed = os.path.join(self.root, "changed")
+        os.makedirs(changed)
+        shutil.copyfile(self.zip, os.path.join(changed, os.path.basename(self.zip)))
+        with open(os.path.join(changed, os.path.basename(self.zip)), "ab") as handle:
+            handle.write(b"cut or changed")
+        shutil.copyfile(os.path.join(self.out, release.SUMS), os.path.join(changed, release.SUMS))
+        code, said = self.run_installer("-Release", os.path.join(changed, os.path.basename(self.zip)),
+                                        "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(
+            code, said, "%s is not the file its SHA256SUMS names" % os.path.basename(self.zip))
+
+        self.gh(attest=1)
+        code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "gh refused the release's attestation")
+
+        self.gh()
+        self.addCleanup(write_bytes, self.uv_zip, read_bytes(self.uv_zip))   # the class's zip, for the next test
+        with open(self.uv_zip, "ab") as handle:
+            handle.write(b"not uv's")
+        code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(
+            code, said, "the uv zip downloaded is not uv 0.11.24's: its SHA-256 is not the one pinned")
+
+        self.machine_json(repo="someone-else/TagPup")
+        code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertIn("says releases come from someone-else/TagPup, not %s (-Repo)" % REPO, said)
 
     def test_an_older_build_served_under_the_newest_releases_name_is_refused(self):
         self.machine()
@@ -277,10 +445,10 @@ class TheServerInstaller(unittest.TestCase):
         shutil.copyfile(self.zip, os.path.join(served, name))   # attested, its SHA256SUMS written to match
         with open(os.path.join(served, release.SUMS), "w", encoding="utf-8") as handle:
             handle.write("%s  %s\n" % (release.sha256(self.zip), name))
-        standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": newer, "assets": served})
+        self.gh(tag=newer, assets=served)
         code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
         self.assertEqual(1, code, said)
-        self.assertIn("Nothing was installed: the zip GitHub served as release %s is version %s" % (newer, self.version),
+        self.assertIn("No version was installed: the zip GitHub served as release %s is version %s" % (newer, self.version),
                       said)
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
 
@@ -295,14 +463,47 @@ class TheServerInstaller(unittest.TestCase):
             self.assertEqual(0, run.returncode, said.decode("utf-8", "replace"))
         self.assertEqual([self.version], os.listdir(os.path.join(self.app, deploy.VERSIONS)),
                          "one version, whole: the install lock had them take turns")
+        self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")))
+        self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith(".new")],
+                         "each run's own copy of uv moved into place, none left")
 
     def test_without_ffmpeg_it_says_what_to_install_and_installs_nothing(self):
         self.machine(ffmpeg=False)
         code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
         self.assertEqual(1, code, said)
-        self.assertIn("Nothing was installed: %s" % config.FFMPEG_MISSING, said)
+        self.assertIn("No version was installed: %s" % config.FFMPEG_MISSING, said)
+        self.assertIn("uv 0.11.24 and Python %s are in %s, for the next run." % (environments.PYTHON, self.tools), said,
+                      "what this run did put there is said")
         self.assertFalse(os.path.exists(os.path.join(self.app, "current.txt")))
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+
+    def test_a_repair_hands_a_busy_server_of_this_install_over_once_its_job_ends(self):
+        """The desktop staging home: the prerelease channel, its host running the version before in a window."""
+        with open(self.installer, encoding="utf-8") as handle:
+            self.assertIn("$VersionName = '%s'" % release.VERSION_NAME.pattern, handle.read(),
+                          "the tags release._of_channel keeps, spelled once more where nothing of a release runs yet")
+        self.machine()
+        self.machine_json(channel="prerelease")
+        # GitHub lists by creation: an older release published last, and a tag that is no version, come first.
+        self.gh(tags=["v1.0", OLDER, self.version])
+        port, drains = free_port(), os.path.join(self.root, "logs", "drains.txt")
+        server = processes.start([sys.executable, "-c", SERVER % {"root": ROOT}, str(port), OLDER, drains],
+                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, cwd=self.root,
+                                 env=dict(self.env, TAGPUP_SERVERS=os.path.join(self.app, "servers")))
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
+        self.assertEqual(b"ready", server.stdout.readline().strip())
+
+        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(port))
+        self.assertEqual(0, code, said)
+        downloaded = [args[2] for args in self.logged(self.gh_log) if args[:2] == ["release", "download"]]
+        self.assertEqual([self.version], downloaded, "the greatest version's tag, as release.find takes it")
+        self.assertIn("TagPup %s is busy (Name faces from tags)" % OLDER, said, "it waited for the job")
+        self.assertIn("TagPup %s finished what it was doing; ending it" % OLDER, said)
+        self.assertIn("TagPup %s is what current.txt names: the host starts it" % self.version, said)
+        with open(drains, encoding="utf-8") as handle:
+            self.assertEqual(2, len(handle.read().split()), "asked while busy, ended only once it had finished")
+        server.wait(timeout=30)
 
 
 if __name__ == "__main__":

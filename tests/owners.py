@@ -795,10 +795,15 @@ SCENARIOS = {
             "size, and a by-hand start for a desktop; a dry run writes nothing, the owner's own installed TagPup is "
             "refused, nothing is installed or downloaded by a test."),
     "I80": ("apps", "The owner runs the installer a release carries on the server, once: dry, it prints each step and "
-            "runs nothing; it refuses a home without machine.json or machine_roots.json, verifies the release (its hash, "
-            "its attestation, the version GitHub named) before running any of it, says what to install when ffmpeg is missing, and hands over to "
-            "the release's own install_app.py for the version and the service's files, installing no service; run "
-            "again it repairs from the newest release, the home kept; two runs at once install one version."),
+            "runs nothing, a relative path read from where PowerShell stands; it refuses a home without machine.json or "
+            "machine_roots.json, and a machine.json naming another repository than the one the administrator typed; it "
+            "downloads uv and checks its zip on every run, a uv.exe planted in its tools folder replaced and never run; "
+            "it verifies the release (its hash, its attestation, the version GitHub named) before running any of it, a "
+            "changed zip, a refused attestation or a changed uv zip running none of it; says what to install when "
+            "ffmpeg is missing, and hands over to the release's own install_app.py for the version and the service's "
+            "files, installing no service; run again it repairs from the newest release, the home kept; two runs at "
+            "once install one version; on the staging home's prerelease channel it takes the greatest version's tag, "
+            "and a busy server of this install is handed over once its job ends, never ended while it works."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
