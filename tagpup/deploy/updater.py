@@ -19,9 +19,9 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    (launcher.starts); only then is it staged. The download folder is removed whatever the end, and a `.partial` a
    restart left is removed by the next check.
 
-`updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all: when it last checked, the newest release it
-found, the one it is taking (a required stop, or that newest), the one staged, what it waits for, the last failure and
-how many checks in a row failed. A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
+`updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all:
+when it last checked, the newest release it found, the one it is taking (a required stop, or that newest), the one
+staged, what it waits for, the last failure and how many checks in a row failed. A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
 check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). A check that
 does not reach its end with nothing wrong (held, a drain asking it to stop, an install holding the lock) keeps the last
 failure and the count: only a check that ends well sets it back to 0. Two checks at once: the second finds the first's
@@ -375,6 +375,9 @@ class Switch:
             self._resume()
             self._failed(str(e) or type(e).__name__)
             return True
+        except BaseException:
+            self._resume()   # drained and not switched: never left closed
+            raise
         self.switched = staged
         logger.info("Switched to TagPup %s: current.txt names it; ending this server for the host to start it.", staged)
         try:
