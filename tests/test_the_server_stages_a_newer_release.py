@@ -40,7 +40,7 @@ from tagpup.deploy import environments, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import job_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.store import schema  # noqa: E402
+from tagpup.store import db, schema  # noqa: E402
 
 RUNNING = "20261201-090000-aaaaaaaaaaaa"
 V2, V3, V4 = "20261210-090000-bbbbbbbbbbbb", "20261220-090000-cccccccccccc", "20261227-090000-dddddddddddd"
@@ -305,10 +305,33 @@ class OnlyAServerTheHostStartedChecks(unittest.TestCase):
         self.assertNotIn(recurring.UPDATES, recurring.JOBS.names(), "this process is no host's: it never updates")
         self.assertIs(runtime.check_for_updates, runtime.recurring_jobs()._given[recurring.UPDATES])
 
-    def test_its_run_is_claimed_in_the_first_library_and_a_drain_waits_only_once_it_asks(self):
+    def test_it_runs_while_the_first_library_is_behind_or_unreadable_and_is_recorded_in_none(self):
+        """A release whose migration failed on the home's first library by name left that library behind; its run was
+        claimed there, so the check that would fetch the fix never ran, and said nothing."""
         cove, harbour = (Library(self.home.library(name)) for name in ("cove.db", "harbour.db"))
         for library in (harbour, cove):
             library_actions.create(library.path)
+        conn = db.connect(cove.path)
+        try:
+            conn.execute("DELETE FROM schema_version WHERE version = (SELECT MAX(version) FROM schema_version)")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual([schema.LATEST], [step.version for step in schema.pending(cove.path)])
+        registry = recurring.Registry()
+        recurring.register_updates(registry)
+        checks = []
+        runner = recurring.Runner(lambda: [harbour, cove], registry,
+                                  given={recurring.UPDATES: lambda stopping: checks.append(1) or Result(attempted=1)})
+        self.assertEqual([(True, None)], [(o.ran, o.why) for o in runner.run_due()])
+        with open(cove.path, "wb") as handle:
+            handle.write(b"not a database")
+        self.assertEqual([(True, None)], [(o.ran, o.why) for o in runner.run(recurring.UPDATES)])
+        self.assertEqual([1, 1], checks)
+        self.assertEqual([], job_runs.runs(harbour, recurring.UPDATES), "its record is the check's own state")
+        self.assertEqual([], recurring.status(harbour, registry), "no library's Jobs lists it")
+
+    def test_one_check_at_a_time_and_a_drain_waits_only_once_it_asks(self):
         registry = recurring.Registry()
         recurring.register_updates(registry)
         going, asked = threading.Event(), []
@@ -319,17 +342,13 @@ class OnlyAServerTheHostStartedChecks(unittest.TestCase):
             asked.append(True)
             return Result(attempted=1)
 
-        runner = recurring.Runner(lambda: [harbour, cove], registry, given={recurring.UPDATES: check})
-        outcome = runner.start_job(recurring.UPDATES)
-        self.assertIsNotNone(outcome.run_id)
+        runner = recurring.Runner(lambda: [], registry, given={recurring.UPDATES: check})
+        self.assertTrue(runner.start_job(recurring.UPDATES).ran)
         going.wait(20)
         self.assertFalse(runner.busy(), "a check under way does not hold a drain until it is asked to stop")
         self.assertEqual("running", runner.start_job(recurring.UPDATES).why, "one check at a time")
         self.assertTrue(runner.stop())
         wait_until(lambda: not runner.busy(), what="the check ends at its next step")
-        wait_until(lambda: job_runs.runs(cove, recurring.UPDATES)[0].outcome == job_runs.DONE, what="its run ends")
-        self.assertEqual([("updates", None)], [(r.job, r.library) for r in job_runs.runs(cove, recurring.UPDATES)])
-        self.assertEqual([], job_runs.runs(harbour, recurring.UPDATES))
         self.assertEqual([True], asked)
 
 

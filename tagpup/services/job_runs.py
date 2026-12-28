@@ -47,7 +47,7 @@ INDEX = job_runs.INDEX
 #: library (tagpup.jobs.recurring.sync_whole).
 SYNC = "sync"
 #: The server's check for a newer release (tagpup.jobs.recurring, run by tagpup.deploy.updater): a job not run per
-#: library, so its runs are recorded in the home's first library by name.
+#: library, recorded in none (its record is the check's own state in the installed folder); spelt here for both.
 UPDATES = "updates"
 Run = job_runs.Run
 stamp = job_runs.stamp

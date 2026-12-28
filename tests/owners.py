@@ -769,8 +769,8 @@ SCENARIOS = {
             "release's baseline takes the newest release it opens first; two checks at once are one; held, it asks "
             "nothing."),
     "I75": ("apps", "Only a server the host started checks for updates: the owner's installed copy, a checkout and a test "
-            "never register the job; its run is claimed in the home's first library, one at a time, and a drain waits "
-            "for it only once it asks it to stop."),
+            "never register the job; it runs while the home's first library is behind or unreadable, recorded in no "
+            "library, one at a time, and a drain waits for it only once it asks it to stop."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "

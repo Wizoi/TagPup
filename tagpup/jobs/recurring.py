@@ -10,10 +10,11 @@ do its work, how to tell (`failed`); registering one is one line:
         return sync.run(library, ...)          # a Result
 
 A job run per library is called with the Library and a Run (`now`, `forced`, and what
-the entry point `given` the runner, the process's Runtime); one not run per library with
-the list of libraries, and its runs are recorded in the first of them by name.
+the entry point `given` the runner, the process's Runtime); one not run per library (the server's update check alone)
+with the list of libraries, and its runs are recorded in none of them (Runner._run_for_the_home): it keeps its own
+record in the home, and no library's state can stop it.
 
-Its runs are recorded in the library (`job_runs`, tagpup.store.job_runs), so any
+A job run per library has its runs recorded in the library (`job_runs`, tagpup.store.job_runs), so any
 process knows what is due. A job is due when the last run that ended started a period
 ago or more (an hour less, SLACK, for a period of a day or more) -- or, when that run
 failed, RETRY_AFTER ago, if sooner -- so a missed
@@ -106,6 +107,8 @@ class Job:
     period: Period
     #: Why it is scheduled: one of REASONS.
     reason: str
+    #: False: a job of the home, not of a library (the update check): called with every library, recorded in none, one
+    #: run at a time in this process, due a period after its last start here (Runner._run_for_the_home).
     per_library: bool
     #: call(library, run) -> Result; for a job not run per library, call(libraries, run).
     call: Callable
@@ -219,9 +222,10 @@ def _updates(libraries, run):
     """A newer release of this server's channel found, downloaded, verified and staged (tagpup.deploy.updater.check,
     handed in by the runtime: jobs never import tagpup.deploy). Registered only in a server the host started
     (register_updates), so the owner's installed copy, a checkout and a test never update themselves. A catch-up: a
-    release published is an event this machine is never told of. Not run per library: its runs are recorded in the
-    home's first library by name (_record_library), one claim there, so two checks never run at once, and none in a home
-    with no library yet. It stops when asked (Job.stops) between its steps, a step under way (a download, uv) finishing
+    release published is an event this machine is never told of. Not run per library: recorded in no library, so a
+    library behind, damaged or not there yet never keeps the release that would bring it forward from being found; its
+    record is the check's own (`updates\\state.json`, Admin's), and the check's lock there keeps two checks, of any
+    process, from running at once. It stops when asked (Job.stops) between its steps, a step under way (a download, uv) finishing
     first, so it never holds a drain longer than that step; the switch to what it staged (U5b) is done after its run has
     ended, never inside it, so this run is not what that switch's drain waits for. A check logs only what it staged or
     why it failed (says_its_start): a line every ten minutes saying nothing was found would fill the server's log."""
@@ -259,26 +263,19 @@ def next_due(job, last):
     return None if last is None else last.started_at + wait_after(job, last)
 
 
-def _record_library(job, library, libraries):
-    """(where a run of `job` is recorded, the library name it is recorded for)."""
-    if job.per_library:
-        return library, library.name
-    return (sorted(libraries, key=lambda each: each.name)[0] if libraries else None), None
-
-
 def status(library, registry=JOBS, now=None):
     """Each job's last run in `library`, and when it is due next: [{"name", "period",
     "reason", "per_library", "about", "last": {"started", "finished", "outcome", "changed"} or None,
     "running", "next_due"}]. Counts only (job_runs.shown_counts: never the id of a sync's record): a run's note, which
     can name a path, is left out.
-    A job not run per library shows what `library` records of it: its runs are recorded
-    in the first library by name."""
+    A job not run per library is no library's, and is not listed (the update check's state is Admin's, from
+    tagpup.deploy.updater.state)."""
     now = time.time() if now is None else now
     # By name without case, as the library's runs are kept: `--db harbour` is Harbour.db.
     found = {(job, name.lower() if name else None): runs for (job, name), runs in job_runs.latest(library).items()}
     listed = []
-    for job in registry:
-        last, ended = found.get((job.name, library.name.lower() if job.per_library else None), (None, None))
+    for job in (each for each in registry if each.per_library):
+        last, ended = found.get((job.name, library.name.lower()), (None, None))
         due = next_due(job, ended)
         listed.append({
             "name": job.name, "period": job.period.name, "reason": job.reason, "per_library": job.per_library,
@@ -336,17 +333,18 @@ def said(why):
 class Outcome:
     """What became of one job for one library: `result` when it ran, else `why` not
     ("running", "not due", "behind", "no library", "unclaimed"); `error` when its service
-    raised."""
+    raised. A run of a job not run per library has no `run_id`: it is recorded in no library (`home`)."""
     job: str
     library: Optional[str]
     run_id: Optional[int] = None
     result: Optional[Result] = None
     why: Optional[str] = None
     error: Optional[BaseException] = None
+    home: bool = False
 
     @property
     def ran(self):
-        return self.run_id is not None
+        return self.run_id is not None or self.home
 
 
 #: {library key: Lock}: the walk of each library in this process, held by a run of the `sync` job and by the folder
@@ -420,7 +418,7 @@ def refresh_folder(library, folder, runner, sync):
 
 
 def run_claimed(job, where, run_for, call, clock=time.time, due=None, started=None):
-    """Run `job` once for `run_for` (a library's name; None for a job not run per library), its run recorded in the
+    """Run `job` once for `run_for` (a library's name: a job not run per library is not claimed), its run recorded in the
     library `where` (job_runs.run, which claims and ends it): refused while a live process holds a run of it, or when
     `due(last, now)`, asked with the last run that ended, says no; else `call(now)`, which returns the Result, and the
     run ended done, or failed when the call raised, its Result is not ok, or `job.failed` says why it did not do its
@@ -493,6 +491,9 @@ class Runner:
         self._running = 0
         self._stopping = 0
         self._running_lock = threading.Lock()
+        #: The jobs not run per library: {name: when its last run here started}, and the names running now.
+        self._home_started = {}
+        self._home_running = set()
 
     @property
     def registry(self):
@@ -508,12 +509,24 @@ class Runner:
         Outcome is so far: Run now's answer (start_job)."""
         told = claimed or (lambda outcome: None)
         libraries = self.libraries() if libraries is None else libraries
-        where, run_for = _record_library(job, library, libraries)
-        if where is None:
-            told(Outcome(job.name, run_for, why="no library"))
-            return Outcome(job.name, run_for, why="no library")
-        target = library if job.per_library else libraries
+        if not job.per_library:
+            return self._run_for_the_home(job, libraries, force, told)
+        if library is None:
+            told(Outcome(job.name, None, why="no library"))
+            return Outcome(job.name, None, why="no library")
+        outcome = run_claimed(job, library, library.name,
+                              lambda now: job.call(library, self._run_of(now, force)),
+                              self._clock, None if force else (lambda last, now: is_due(job, last, now)),
+                              self._under_way(job, told))
+        if not outcome.ran:
+            told(outcome)
+        return outcome
 
+    def _run_of(self, now, force):
+        return Run(now=now, forced=force, given=self._given, stopping=lambda: self._stop.is_set())
+
+    def _under_way(self, job, told):
+        """started(outcome, now) for a run of `job`: counted in busy() while it runs, `told` once it has started."""
         @contextlib.contextmanager
         def under_way(outcome, now):
             with self._running_lock:
@@ -526,12 +539,35 @@ class Runner:
                 with self._running_lock:
                     self._running -= 1
                     self._stopping -= job.stops
-        outcome = run_claimed(job, where, run_for,
-                              lambda now: job.call(target, Run(now=now, forced=force, given=self._given,
-                                                               stopping=lambda: self._stop.is_set())),
-                              self._clock, None if force else (lambda last, now: is_due(job, last, now)), under_way)
-        if not outcome.ran:
-            told(outcome)
+        return under_way
+
+    def _run_for_the_home(self, job, libraries, force, told):
+        """A run of `job`, not run per library, over `libraries` (none is fine), recorded in none of them: refused
+        "running" while this runner runs it, "not due" until a period after its last start here (a restart runs it at the
+        first look). What it did is its own record; between processes it serialises itself (the update check's lock)."""
+        now = self._clock()
+        with self._running_lock:
+            last = self._home_started.get(job.name)
+            why = ("running" if job.name in self._home_running else
+                   "not due" if not force and last is not None and now - last < job.period.seconds else None)
+            if why is None:
+                self._home_running.add(job.name)
+                self._home_started[job.name] = now
+        if why is not None:
+            told(Outcome(job.name, None, why=why))
+            return Outcome(job.name, None, why=why)
+        outcome = Outcome(job.name, None, home=True)
+        try:
+            with self._under_way(job, told)(outcome, now):
+                logger.log(logging.DEBUG if job.says_its_start else logging.INFO, "Running the job %s", job.name)
+                try:
+                    outcome.result = job.call(libraries, self._run_of(now, force))
+                except Exception as e:
+                    logger.exception("The job %s failed", job.name)
+                    outcome.error = e
+        finally:
+            with self._running_lock:
+                self._home_running.discard(job.name)
         return outcome
 
     def run(self, name, library=None, force=True):

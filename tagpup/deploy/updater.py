@@ -20,7 +20,7 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
 `updates\\state.json` is written by `check` alone, whole or not at all: when it last checked, the newest release it
 found, the one it is taking (a required stop, or that newest), the one staged, what it waits for, the last failure and
 how many checks in a row failed. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
-job's run ends failed and the state says so. Two checks at once: the second finds the first's lock and returns at once,
+check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). Two checks at once: the second finds the first's lock and returns at once,
 writing nothing. "Hold updates" is a file of its own (HOLD), written by `hold` only: a held check asks nothing and stages
 nothing.
 """
@@ -45,7 +45,7 @@ STATE, HOLD, CHECK_LOCK = "state.json", "hold", "check.lock"
 LOCKS = "locks"
 #: The job's name, spelt once (tagpup.services.job_runs): Check now starts it on the server's runner.
 JOB = job_runs.UPDATES
-#: How many checks in a row fail before the failure is said (the job's run ends failed; Admin says it, U5c).
+#: How many checks in a row fail before the failure is said (`said` in the state; Admin says it, U5c).
 SAY_AFTER = 3
 #: How long a check waits for an install that holds the install lock (scripts/install_app.py) before trying again later.
 INSTALL_WAIT = 60

@@ -155,7 +155,9 @@ class WhatIsDue(Base):
             recurring._sync(self.harbour, SimpleNamespace(given={"runtime": runtime}))
         self.assertIn("Names are being given from tags.", logged.output[0])
 
-    def test_a_job_not_run_per_library_is_called_with_them_all_and_recorded_in_the_first(self):
+    def test_a_job_not_run_per_library_is_called_with_them_all_and_recorded_in_none(self):
+        """The home's job (the update check) leaves no row in any library and is listed in no library's Jobs: a row every
+        ten minutes in one library pushed every other job out of its Activity timeline."""
         cove = made(self.home, "cove")
         seen = []
         registry = recurring.Registry()
@@ -164,9 +166,13 @@ class WhatIsDue(Base):
         runner = recurring.Runner(lambda: [self.harbour, cove], registry, clock=self.clock)
         self.assertEqual(1, len([o for o in runner.run_due() if o.ran]))
         self.assertEqual([["harbour", "cove"]], seen)
-        self.assertEqual([("everywhere", None)], [(r.job, r.library) for r in job_runs.runs(cove.path)])
-        self.assertEqual([], job_runs.runs(self.harbour.path))
-        self.assertEqual([], [o for o in runner.run_due() if o.ran])
+        self.assertEqual(([], []), (job_runs.runs(cove.path), job_runs.runs(self.harbour.path)))
+        self.assertEqual([], [o for o in runner.run_due() if o.ran], "not due again until a period after it started")
+        self.clock.now += recurring.WEEKLY.seconds
+        self.assertEqual(1, len([o for o in runner.run_due() if o.ran]))
+        self.assertEqual([], [entry["name"] for entry in recurring.status(cove, registry)])
+        self.assertEqual(1, len([o for o in recurring.Runner(lambda: [], registry, clock=self.clock).run_due() if o.ran]),
+                         "a home with no library yet runs it too")
 
     def test_registering_a_job_is_one_line_and_a_name_is_registered_once(self):
         registry = recurring.Registry()

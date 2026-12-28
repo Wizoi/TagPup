@@ -300,7 +300,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   keeps no history), Suggest runs, Name faces from tags, Identify caches. **Recurring jobs**
   (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops); `updates`, every
   ten minutes, registered only in a server the host started (`runtime.host_jobs`, `deploy.UNDER_HOST`): a newer release
-  found, verified and staged by `tagpup.deploy.updater`, its state in the installed folder's `updates\state.json`) are
+  found, verified and staged by `tagpup.deploy.updater`, its state in the installed folder's `updates\state.json`, a job
+  not run per library and so recorded in none) are
   run by the web server only; the
   folder **watcher** syncs a folder when it changes -- not when its notifications named only photos the library's rows
   already describe, TagPup's own writes from any process (`sync.followed`) -- and its whole sync is a run of the `sync` job
