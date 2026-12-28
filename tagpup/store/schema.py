@@ -242,8 +242,8 @@ def _sentence(name, verdict, found):
 def _refused(conn):
     """(verdict, found) when this version will not open the library on `conn`: NEWER, or TOO_OLD for one that is made (a
     file with no table but the record of migrations is being made, not old); else None."""
-    verdict, found = _judged_on(conn)
-    if verdict == NEWER or (verdict == TOO_OLD and _has_tables(conn)):
+    verdict, found = _to_open(conn)
+    if verdict in (NEWER, TOO_OLD):
         return verdict, found
     return None
 
@@ -1005,6 +1005,15 @@ def _judged_on(conn, baseline=None, latest=None):
     return opens(found, oldest_reader(conn) if found > latest else None, baseline, latest), found
 
 
+def _to_open(conn, baseline=None, latest=None):
+    """`_judged_on` as an open acts on it: a file with no table but the record of migrations is being made, not old (a
+    New library under way, or one whose create stopped), so the code that opens it makes it: MIGRATES, never TOO_OLD."""
+    verdict, found = _judged_on(conn, baseline, latest)
+    if verdict == TOO_OLD and not _has_tables(conn):
+        return MIGRATES, found
+    return verdict, found
+
+
 def judged(db_path, baseline=None, latest=None):
     """(`opens`' verdict, the version) of the library file at `db_path` (a snapshot, say), read only: by this version's
     numbers, or by a release's (`baseline`, `latest` of its manifest: what the updater asks before a rollback or a required
@@ -1012,6 +1021,16 @@ def judged(db_path, baseline=None, latest=None):
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
         return _judged_on(conn, baseline, latest)
+    finally:
+        conn.close()
+
+
+def judged_to_open(db_path, baseline, latest):
+    """`judged` as `ensure` acts on it (`_to_open`: a file being made is MIGRATES), by a release's numbers: what the updater
+    asks of each library before it installs that release (tagpup.deploy.release). Read only; a read that fails raises."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        return _to_open(conn, baseline, latest)
     finally:
         conn.close()
 
@@ -1162,8 +1181,8 @@ def _migrate(db_path, conn):
             # written to it (not even the table of migrations), under the lock, so a library another process has just made
             # is read as made.
             made = not _has_tables(conn)
-            verdict, found = _judged_on(conn)
-            if not made and verdict == TOO_OLD:
+            verdict, found = _to_open(conn)
+            if verdict == TOO_OLD:
                 raise TooOld(os.path.basename(db_path), found)
             conn.execute("CREATE TABLE IF NOT EXISTS schema_version ("
                          " version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)")

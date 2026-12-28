@@ -756,6 +756,11 @@ SCENARIOS = {
             "and nothing else (no tests, no data, no file left untracked), a manifest and sums that agree with the files, "
             "refused when the zip lacks a program, the same bytes built twice; only a push to main in this repository "
             "releases, and nothing but the owner's click marks a release latest."),
+    "I72": ("apps", "A server installs a release: the zip whose hash, attestation (this repository's release workflow on "
+            "main), members and inside manifest all hold, and whose schema opens every library, is unpacked whole under "
+            "its name, anything else refused before unzipping; a crash or a full disk mid-unpack or mid-build leaves no "
+            "version and no ready environment, removed at the next run; two at once take turns; a second version with "
+            "the same lock uses the first's environment."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -951,6 +956,7 @@ _SCENARIO_FILES = {
     "I57": "test_each_program_commits_only_the_math_threads_it_uses",
     "I70": "test_github_tests_what_a_server_installs",
     "I71": "test_a_release_is_built_from_a_commit",
+    "I72": "test_a_release_is_installed_whole",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1360,7 +1366,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_release_is_built_from_a_commit test_config "
+        "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole test_config "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

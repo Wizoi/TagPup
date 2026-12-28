@@ -1,0 +1,524 @@
+"""I72: a release is installed whole, or not at all (tagpup.deploy; docs/plans/server-install-and-updates.md, U3a).
+
+A release zip made as scripts/build_release.py makes one (its write_zip, its manifest's form) is checked and unpacked in
+a home of its own: a wrong hash is refused before anything else, and so is an attestation gh does not give (gh run with
+exactly the arguments that prove this repository's release workflow on main built it; missing, failing or past its time
+refuses), a zip given by hand unless it is a local build, a member that would land outside the version's folder, a
+manifest inside the zip that names another version, and a release that cannot open a library of the home. An unpack
+cut short (a crash, a full disk) leaves no version under its name, and the next one removes what it left; two at once
+take turns and unpack once. An environment is built once per lock's bytes, used by a second version with the same lock,
+rebuilt when an interrupted or failed build left it without its mark; two builds of one lock take turns. machine.json is
+read only as it may be written. Nothing here reaches the network: GitHub is a stand-in, uv installs a wheel made here.
+"""
+import base64
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import threading
+import unittest
+import zipfile
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS)
+sys.path.insert(0, TESTS)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build_release  # noqa: E402
+import own_home  # noqa: E402
+from waiting import wait_until  # noqa: E402
+
+sys.path.insert(0, ROOT)
+from tagpup import config, deploy  # noqa: E402
+from tagpup.core import byte_lock, processes  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
+from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.store import schema  # noqa: E402
+
+TAG = "20261227-101112-0123456789ab"
+REPO = "example-owner/TagPup"
+
+
+def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, members=(), form=None):
+    """(zip, SHA256SUMS) of a release as build_release makes one; `inside` the version its own files name, `members`
+    more (ZipInfo, bytes) added before the sums are written, `form` its release.json's format."""
+    code = os.path.join(folder, "code")
+    manifest = {"format": build_release.FORMAT if form is None else form, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
+                "schema": {"latest": schema.LATEST if latest is None else latest,
+                           "baseline": schema.BASELINE if baseline is None else baseline},
+                "locks": {}, "min_host": build_release.MIN_HOST}
+    files = {"tagpup_web.py": "print('serving')\n", "tagpup/__init__.py": "", "locks/cpu.txt": "flask==3.0.0\n",
+             build_release.MANIFEST: json.dumps(manifest), config.VERSION_FILE: "%s\nfrom commit x\n" % (inside or tag)}
+    for name, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(code, name)), exist_ok=True)
+        with open(os.path.join(code, name), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    zip_path = os.path.join(folder, release.ZIP % tag)
+    build_release.write_zip(code, zip_path, build_release.datetime.datetime(2026, 12, 27, 10, 11, 12))
+    with zipfile.ZipFile(zip_path, "a") as archive:
+        for info, data in members:
+            archive.writestr(info, data)
+    sums = os.path.join(folder, release.SUMS)
+    with open(sums, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("%s  %s\n" % (build_release.sha256(zip_path), os.path.basename(zip_path)))
+    return zip_path, sums
+
+
+class Releases(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self)
+        self.versions = os.path.join(self.home.root, "app", "versions")
+        self.made = os.path.join(self.home.root, "made")
+        os.makedirs(self.made)
+        self.verified = []
+
+    def verify(self, zip_path):
+        self.verified.append(zip_path)
+
+    def take(self, zip_path, sums, tag=TAG, **kwargs):
+        """release.take as an install runs it: under the install lock, waiting for another's."""
+        kwargs.setdefault("verify", self.verify)
+        held = byte_lock.Lock(os.path.join(os.path.dirname(self.versions), deploy.INSTALL_LOCK))
+        self.assertTrue(held.acquire(wait=20))
+        try:
+            return release.take(zip_path, sums, tag, self.versions, self.home.root, **kwargs)
+        finally:
+            held.release()
+
+    def held(self):
+        return sorted(os.listdir(self.versions)) if os.path.isdir(self.versions) else []
+
+    def test_a_good_release_is_unpacked_under_its_name_and_its_libraries_judged(self):
+        schema.ensure(self.home.library("photo_index.db"))
+        folder, manifest, verdicts = self.take(*make_release(self.made))
+        self.assertEqual(os.path.join(self.versions, TAG), folder)
+        self.assertEqual([TAG], self.held())
+        self.assertTrue(os.path.isfile(os.path.join(folder, "tagpup_web.py")))
+        self.assertEqual({"photo_index.db": schema.OPENS}, verdicts)
+        self.assertEqual(TAG, manifest["version"])
+        self.assertEqual(1, len(self.verified))
+        again = os.path.join(self.home.root, "again")
+        os.makedirs(again)
+        later = "20261228-101112-0123456789ab"
+        self.assertEqual(schema.MIGRATES, self.take(*make_release(again, tag=later, latest=schema.LATEST + 1),
+                                                    tag=later)[2]["photo_index.db"])
+
+    def test_a_release_that_cannot_open_a_library_is_refused(self):
+        schema.ensure(self.home.library("photo_index.db"))
+        for latest, baseline, said in ((schema.READER_SINCE - 1, schema.BASELINE, schema.NEWER),
+                                       (schema.LATEST + 2, schema.LATEST + 1, schema.TOO_OLD)):
+            made = os.path.join(self.made, said)
+            os.makedirs(made)
+            with self.assertRaisesRegex(release.ReleaseRefused, "photo_index.*%s" % said):
+                self.take(*make_release(made, latest=latest, baseline=baseline))
+        with open(self.home.library("broken.db"), "wb") as handle:
+            handle.write(b"not a library" * 100)
+        os.makedirs(os.path.join(self.made, "fine"))
+        with self.assertRaisesRegex(release.ReleaseRefused, "broken could not be read"):
+            self.take(*make_release(os.path.join(self.made, "fine")))
+        self.assertEqual([], self.held())
+
+    def test_a_library_being_made_while_an_update_is_checked_does_not_refuse_it(self):
+        """New library pressed while the update is checked, or a create that stopped: an empty file, as the server
+        reads it (made when opened), not a library too old for every release."""
+        schema.ensure(self.home.library("photo_index.db"))
+        open(self.home.library("stray.db"), "wb").close()
+        self.assertIsNone(schema.newer_problem(self.home.library("stray.db")), "the server opens the home")
+        verdicts = self.take(*make_release(self.made))[2]
+        self.assertEqual({"photo_index.db": schema.OPENS, "stray.db": schema.MIGRATES}, verdicts)
+        self.assertEqual([TAG], self.held())
+
+    def test_a_wrong_hash_is_refused_before_the_attestation_or_the_unzip(self):
+        zip_path, sums = make_release(self.made)
+        with open(zip_path, "r+b") as handle:
+            handle.seek(40)
+            handle.write(b"X")
+        with self.assertRaisesRegex(release.ReleaseRefused, "not the file its SHA256SUMS names"):
+            self.take(zip_path, sums)
+        self.assertEqual(([], []), (self.verified, self.held()))
+
+    def test_an_attestation_refused_or_missing_unpacks_nothing(self):
+        zip_path, sums = make_release(self.made)
+
+        def refuse(_zip):
+            raise release.ReleaseRefused("gh refused the release's attestation: no matching attestations")
+        with self.assertRaisesRegex(release.ReleaseRefused, "no matching"):
+            self.take(zip_path, sums, verify=refuse)
+        with self.assertRaisesRegex(release.ReleaseRefused, "no attestation.*local build"):
+            self.take(zip_path, sums, verify=None)
+        self.assertEqual([], self.held())
+        self.take(zip_path, sums, verify=None, local_build=True)
+        self.assertEqual([TAG], self.held())
+
+    def test_gh_is_asked_exactly_and_any_failure_of_it_refuses(self):
+        asked = []
+
+        def gh(returncode=0, raises=None, said=""):
+            def run(args, **kwargs):
+                asked.append((args, kwargs["timeout"]))
+                if raises:
+                    raise raises
+                return subprocess.CompletedProcess(args, returncode, "", said)
+            return run
+        release.attested_by(REPO, run=gh())("C:/app/updates/x.zip")
+        self.assertEqual((["gh", "attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
+                           REPO + "/.github/workflows/release.yml", "--source-ref", "refs/heads/main",
+                           "--deny-self-hosted-runners"], release.GH_SECONDS), asked[0])
+        for run, said in ((gh(1, said="x\nerror: no attestations found"), "no attestations found"),
+                          (gh(raises=FileNotFoundError()), "gh is not installed"),
+                          (gh(raises=subprocess.TimeoutExpired("gh", 1)), "TimeoutExpired")):
+            with self.assertRaisesRegex(release.ReleaseRefused, said):
+                release.attested_by(REPO, run=run)("x.zip")
+
+    def test_a_member_outside_the_versions_folder_refuses_the_whole_zip(self):
+        link = zipfile.ZipInfo("tagpup/elsewhere")
+        link.external_attr = 0o120777 << 16
+        for number, (info, data) in enumerate(((zipfile.ZipInfo("../escaped.py"), b"x"),
+                                               (zipfile.ZipInfo("C:/escaped.py"), b"x"),
+                                               (zipfile.ZipInfo("/escaped.py"), b"x"),
+                                               (zipfile.ZipInfo("\\\\server\\share\\escaped.py"), b"x"),
+                                               (link, b"C:/Windows"))):
+            made = os.path.join(self.made, str(number))
+            os.makedirs(made)
+            with self.assertRaisesRegex(release.ReleaseRefused, "outside the version's folder"):
+                self.take(*make_release(made, members=[(info, data)]))
+        self.assertEqual([], self.held())
+        self.assertFalse(os.path.exists(os.path.join(self.home.root, "app", "escaped.py")))
+
+    def test_the_version_is_the_one_named_inside_the_zip_and_must_be_the_tag(self):
+        for tag, inside, said in (("20261227-101112-ffffffffffff", TAG, "not of the release"),
+                                  ("1.0", "1.0", "no version as a release names one")):
+            made = os.path.join(self.made, inside)
+            os.makedirs(made, exist_ok=True)
+            with self.assertRaisesRegex(release.ReleaseRefused, said):
+                self.take(*make_release(made, tag=tag, inside=inside), tag=tag)
+        self.assertEqual([], self.held())
+
+    def test_a_release_of_a_newer_format_is_refused_with_nothing_unpacked(self):
+        """A later TagPup publishes its release.json in a format this reader does not know."""
+        with self.assertRaisesRegex(release.ReleaseRefused, "of a format this TagPup does not read"):
+            self.take(*make_release(self.made, form=release.FORMAT + 1))
+        self.assertEqual([], self.held())
+
+    def test_an_unpack_cut_short_leaves_nothing_under_the_versions_name(self):
+        zip_path, sums = make_release(self.made)
+        os.makedirs(os.path.join(self.versions, "20261201-000000-aaaaaaaaaaaa" + release.PARTIAL, "tagpup"))
+
+        def disk_full(archive, path):
+            os.makedirs(path)
+            with open(os.path.join(path, "tagpup_web.py"), "w") as handle:
+                handle.write("print(")
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(zipfile.ZipFile, "extractall", disk_full):
+            with self.assertRaises(OSError):
+                self.take(zip_path, sums)
+        self.assertEqual([], self.held(), "a crash's .partial is removed, a full disk's never named")
+        self.take(zip_path, sums)
+        self.assertEqual([TAG], self.held())
+
+    def test_a_version_folder_answers_only_for_the_zip_it_was_unpacked_from(self):
+        """A local build of a tag, then the attested zip of that tag; a version cut short since it was unpacked."""
+        planted = os.path.join(self.made, "planted")
+        os.makedirs(planted)
+        folder = self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
+                           verify=None, local_build=True)[0]
+        attested = os.path.join(self.made, "attested")
+        os.makedirs(attested)
+        with self.assertRaisesRegex(release.ReleaseRefused, "is not this zip's unpack"):
+            self.take(*make_release(attested))
+        self.assertEqual([os.path.join(attested, release.ZIP % TAG)], self.verified, "checked, then refused")
+        self.assertEqual(folder, self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"),
+                                                                             b"x")]), verify=None, local_build=True)[0],
+                         "the same zip again finds its own unpack")
+        os.remove(os.path.join(folder, "tagpup_web.py"))   # a clean-up cut short
+        with self.assertRaisesRegex(release.ReleaseRefused, "is not this zip's unpack"):
+            self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
+                      verify=None, local_build=True)
+
+    def test_a_version_folder_that_cannot_be_read_for_a_moment_is_tried_again(self):
+        """Another program holds the mark, then a member, of the version already there."""
+        zip_path, sums = make_release(self.made)
+        folder = self.take(zip_path, sums)[0]
+        real_open, real_size = open, os.path.getsize
+
+        def held_mark(path, mode="r", *args, **kwargs):
+            if os.path.basename(path) == release.MARK:
+                raise PermissionError(13, "held")
+            return real_open(path, mode, *args, **kwargs)
+
+        def held_member(path):
+            if os.path.basename(path) == "tagpup_web.py":
+                raise PermissionError(13, "held")
+            return real_size(path)
+
+        for held in (mock.patch.object(release, "open", held_mark, create=True),
+                     mock.patch.object(release.os.path, "getsize", held_member)):
+            with held, self.assertRaisesRegex(Unavailable, "could not be read"):
+                self.take(zip_path, sums)
+        self.assertEqual(folder, self.take(zip_path, sums)[0], "nothing was removed: the next try finds it whole")
+
+    def test_two_installs_at_once_take_turns_on_the_install_lock_and_unpack_once(self):
+        zip_path, sums = make_release(self.made)
+        with self.assertRaisesRegex(release.ReleaseRefused, "only by an install holding install.lock"):
+            release.take(zip_path, sums, TAG, self.versions, self.home.root, verify=self.verify)
+        self.assertEqual(([], []), (self.verified, self.held()))
+        started, go, waiting = threading.Event(), threading.Event(), threading.Event()
+        real_extract, real_try = zipfile.ZipFile.extractall, byte_lock.try_lock
+        extracted, results = [], []
+
+        def slow_extract(archive, path):
+            extracted.append(path)
+            started.set()
+            go.wait(20)
+            real_extract(archive, path)
+
+        def try_lock(path):
+            fd = real_try(path)
+            if fd is None and threading.current_thread().name == "second":
+                waiting.set()
+            return fd
+        with mock.patch.object(zipfile.ZipFile, "extractall", slow_extract), \
+                mock.patch.object(byte_lock, "try_lock", try_lock):
+            first = threading.Thread(target=lambda: results.append(self.take(zip_path, sums)[0]))
+            first.start()
+            wait_until(started.is_set, what="the first unpack under way")
+            second = threading.Thread(target=lambda: results.append(self.take(zip_path, sums)[0]), name="second")
+            second.start()
+            wait_until(waiting.is_set, what="the second waiting for the first")
+            go.set()
+            first.join(20)
+            second.join(20)
+        self.assertEqual([os.path.join(self.versions, TAG)] * 2, results)
+        self.assertEqual(1, len(extracted))
+
+
+class Uv:
+    """uv, as `environments` runs it: makes the environment's python on `venv`, answers `pip sync` with `sync`."""
+
+    def __init__(self, sync=0, said="", hold=None):
+        self.calls, self.sync, self.said, self.hold = [], sync, said, hold
+
+    def __call__(self, args, **kwargs):
+        self.calls.append(args)
+        if args[1] == "venv":
+            os.makedirs(os.path.dirname(environments.python_of(args[-1])))
+            open(environments.python_of(args[-1]), "w").close()
+            if self.hold:
+                self.hold()
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, self.sync, "", self.said)
+
+
+class Environments(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self)
+        self.envs = os.path.join(self.home.root, "app", "envs")
+        self.lock = os.path.join(self.home.root, "cpu.txt")
+        with open(self.lock, "wb") as handle:
+            handle.write(b"flask==3.0.0 --hash=sha256:00\n")
+        self.digest = hashlib.sha256(b"flask==3.0.0 --hash=sha256:00\n").hexdigest()
+
+    def test_one_environment_per_locks_bytes_reused_by_a_second_version(self):
+        uv = Uv()
+        folder = environments.environment(self.envs, self.lock, run=uv)
+        self.assertEqual(os.path.join(self.envs, self.digest), folder)
+        self.assertEqual(["venv", "pip"], [c[1] for c in uv.calls])
+        self.assertIn("--require-hashes", uv.calls[1])
+        second_version = os.path.join(self.home.root, "next", "cpu.txt")
+        os.makedirs(os.path.dirname(second_version))
+        with open(self.lock, "rb") as source, open(second_version, "wb") as handle:
+            handle.write(source.read())
+        self.assertEqual(folder, environments.environment(self.envs, second_version, run=uv))
+        self.assertEqual(2, len(uv.calls), "a lock of the same bytes builds nothing")
+
+    def test_a_build_cut_short_or_failed_is_removed_and_built_again(self):
+        left = os.path.join(self.envs, self.digest, "Lib")
+        os.makedirs(left)   # what a killed build leaves: no mark
+        with self.assertRaisesRegex(environments.EnvironmentRefused, "No space left"):
+            environments.environment(self.envs, self.lock, run=Uv(2, "error: No space left on device (os error 112)"))
+        self.assertFalse(os.path.exists(left))
+        self.assertFalse(os.path.exists(os.path.join(self.envs, self.digest, environments.READY)))
+        uv = Uv()
+        environments.environment(self.envs, self.lock, run=uv)
+        self.assertEqual(2, len(uv.calls))
+        with self.assertRaisesRegex(environments.EnvironmentRefused, "uv is not installed"):
+            environments.environment(os.path.join(self.home.root, "envs2"), self.lock,
+                                     run=mock.Mock(side_effect=FileNotFoundError()))
+
+    def test_a_ready_mark_that_cannot_be_read_removes_nothing(self):
+        """A version runs from the environment while its mark cannot be read for a moment: refused, its files kept."""
+        folder = os.path.join(self.envs, self.digest)
+        kept = os.path.join(folder, "Lib", "site-packages", "flask.py")
+        os.makedirs(os.path.dirname(kept))
+        open(kept, "w").close()
+        os.makedirs(os.path.join(folder, environments.READY))   # there, and no open reads it
+        uv = Uv()
+        with self.assertRaisesRegex(environments.EnvironmentRefused, "cannot be read.*nothing was removed"):
+            environments.environment(self.envs, self.lock, run=uv)
+        self.assertTrue(os.path.isfile(kept))
+        self.assertEqual([], uv.calls)
+
+    def test_two_builds_of_one_lock_take_turns_and_the_second_uses_the_first(self):
+        go, waiting, building = threading.Event(), threading.Event(), threading.Event()
+        real_try, results = byte_lock.try_lock, []
+
+        def try_lock(path):
+            fd = real_try(path)
+            if fd is None:
+                waiting.set()
+            return fd
+        uv = Uv(hold=lambda: (building.set(), go.wait(20)))
+        with mock.patch.object(byte_lock, "try_lock", try_lock):
+            first = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, run=uv)))
+            first.start()
+            wait_until(building.is_set, what="the first build under way")
+            second = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, run=uv)))
+            second.start()
+            wait_until(waiting.is_set, what="the second build waiting")
+            go.set()
+            first.join(20)
+            second.join(20)
+        self.assertEqual([os.path.join(self.envs, self.digest)] * 2, results)
+        self.assertEqual(2, len(uv.calls), "built once")
+
+    def test_uv_installs_a_lock_over_a_local_wheel_offline(self):
+        wheels = os.path.join(self.home.root, "wheels")
+        os.makedirs(wheels)
+        wheel = os.path.join(wheels, "tinypkg-1.0-py3-none-any.whl")
+        files = {"tinypkg/__init__.py": b"READY = 'yes'\n",
+                 "tinypkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: tinypkg\nVersion: 1.0\n",
+                 "tinypkg-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+                                                b"Tag: py3-none-any\n"}
+        record = "".join("%s,sha256=%s,%d\n" % (name, base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                                                .rstrip(b"=").decode(), len(data)) for name, data in files.items())
+        with zipfile.ZipFile(wheel, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+            archive.writestr("tinypkg-1.0.dist-info/RECORD", record + "tinypkg-1.0.dist-info/RECORD,,\n")
+        with open(wheel, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        with open(self.lock, "w", encoding="utf-8") as handle:
+            handle.write("--no-index\n--find-links %s\ntinypkg==1.0 --hash=sha256:%s\n" % (pathlib.Path(wheels).as_uri(), digest))
+        with mock.patch.dict(os.environ, {"UV_CACHE_DIR": os.path.join(self.home.root, "uv-cache"),
+                                          "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1"}):
+            folder = environments.environment(self.envs, self.lock, python=sys.executable)
+        done = processes.run([environments.python_of(folder), "-c", "import tinypkg; print(tinypkg.READY)"],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual("yes", done.stdout.strip(), done.stderr)
+
+
+class Machine(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self)
+
+    def write(self, values):
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump(values, handle)
+
+    def test_machine_json_is_read_only_as_it_may_be_written(self):
+        with self.assertRaisesRegex(deploy.MachineError, "holds no machine.json"):
+            deploy.machine(self.home.root)
+        good = {"repo": REPO, "channel": "prerelease", "variant": "cu121", "doors": {"TAGPUP_PUBLIC_HOST": "door.example"}}
+        self.write(good)
+        self.assertEqual(deploy.Machine(REPO, "prerelease", "cu121", deploy.GITHUB_API,
+                                        {"TAGPUP_PUBLIC_HOST": "door.example"}), deploy.machine(self.home.root))
+        self.write({**good, "api_base": "https://127.0.0.1:8765/"})
+        self.assertEqual("https://127.0.0.1:8765", deploy.machine(self.home.root).api_base)
+        for wrong, said in (({"chanel": "latest"}, "keys TagPup does not know"), ({"repo": "x"}, "repo"),
+                            ({"channel": "nightly"}, "channel"), ({"variant": "rocm"}, "variant"),
+                            ({"api_base": "https://api.example.com"}, "api_base"),
+                            ({"api_base": "http://127.0.0.1:8765"}, "api_base"),
+                            ({"doors": {"PATH": "C:/"}}, "doors")):
+            self.write({**good, **wrong})
+            with self.assertRaisesRegex(deploy.MachineError, said):
+                deploy.machine(self.home.root)
+        self.assertEqual(config.DOOR_VARIABLES, deploy.DOOR_VARIABLES)
+
+    def test_a_channels_release_is_found_and_fetched_only_from_githubs_hosts(self):
+        machine = deploy.Machine(REPO, "prerelease", "cpu", deploy.GITHUB_API, {})
+        assets = [{"name": n, "browser_download_url": "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, n)}
+                  for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS)]
+        listed = [{"tag_name": TAG, "prerelease": True, "assets": assets},
+                  {"tag_name": "20261101-000000-aaaaaaaaaaaa", "assets": []}, {"tag_name": "v-not-ours"}]
+        asked = []
+
+        def github(url, take, hosts=None):
+            asked.append((url, hosts))
+            if "/releases" in url and "/download/" not in url:
+                return 200, take(_Stream(json.dumps(listed).encode()))
+            if url.endswith(release.SUMS):
+                return 200, take(_Stream(b"cut sho", stop=True))
+            return 200, take(_Stream(b"bytes of " + url.encode()))
+        found = release.find(machine, get=github)
+        self.assertEqual(TAG, found.tag)
+        self.assertEqual("https://api.github.com/repos/%s/releases?per_page=30" % REPO, asked[0][0])
+        self.assertFalse(asked[0][1]("github.com"), "the API is asked at the API's host alone")
+        folder = os.path.join(self.home.root, "updates")
+        with self.assertRaises(Unavailable):
+            release.fetch(found, folder, machine, get=github)
+        hosts = asked[1][1]
+        self.assertTrue(hosts("github.com") and hosts("release-assets.githubusercontent.com"))
+        self.assertFalse(hosts("github.com.example") or hosts("127.0.0.1"))
+        self.assertEqual(sorted([release.ZIP % TAG, release.MANIFEST, release.SUMS + ".part"]), sorted(os.listdir(folder)))
+        with self.assertRaises(Unavailable):
+            release.find(machine._replace(channel="latest"), get=lambda url, take, hosts=None: (403, None))
+
+    def test_a_download_larger_than_any_release_is_refused_and_leaves_only_its_part(self):
+        machine = deploy.Machine(REPO, "prerelease", "cpu", deploy.GITHUB_API, {})
+        found = release.Release(TAG, {n: "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, n)
+                                      for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS)})
+        folder = os.path.join(self.home.root, "updates")
+        with mock.patch.object(release, "MOST_ASSET", 8):
+            with self.assertRaisesRegex(release.ReleaseRefused, "larger than any release"):
+                release.fetch(found, folder, machine, get=lambda url, take, hosts=None: (200, take(_Stream(b"x" * 20))))
+        self.assertEqual([release.ZIP % TAG + ".part"], os.listdir(folder))
+
+    def test_the_latest_channel_takes_only_a_release_the_owner_promoted(self):
+        """channel "latest" in the server's machine.json: GitHub's latest alone, never a prerelease nor a draft; a
+        repository with none yet is None, one GitHub does not show (a typo in `repo`) is said, not waited on for ever."""
+        machine = deploy.Machine(REPO, "latest", "cpu", deploy.GITHUB_API, {})
+        asked, answers = [], {}
+
+        def github(url, take, hosts=None):
+            asked.append(url)
+            status, body = answers["latest" if url.endswith("/latest") else "list"]
+            return status, take(_Stream(json.dumps(body).encode())) if status == 200 else None
+        promoted = {"tag_name": TAG, "prerelease": False, "draft": False, "assets": []}
+        answers["latest"] = (200, promoted)
+        self.assertEqual(TAG, release.find(machine, get=github).tag)
+        self.assertEqual(["https://api.github.com/repos/%s/releases/latest" % REPO], asked)
+        for marked in ({"prerelease": True}, {"draft": True}):
+            answers["latest"] = (200, {**promoted, **marked})
+            self.assertIsNone(release.find(machine, get=github), marked)
+        answers.update(latest=(404, None), list=(200, []))
+        self.assertIsNone(release.find(machine, get=github), "a repository with no release promoted yet")
+        answers["list"] = (404, None)
+        for channel in ("latest", "prerelease"):
+            with self.assertRaisesRegex(deploy.MachineError, "no repository %s.*machine.json" % REPO):
+                release.find(machine._replace(channel=channel), get=github)
+
+    def test_the_names_agree_with_what_the_release_workflow_builds(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as handle:
+            self.assertIn(release.VERSION_NAME.pattern, handle.read())
+        self.assertEqual((build_release.FORMAT, build_release.MANIFEST, build_release.SUMS, build_release.ZIP),
+                         (release.FORMAT, release.MANIFEST, release.SUMS, release.ZIP), "build_release imports them")
+        self.assertTrue(release.VERSION_NAME.match("20261227-101112-" + "a" * build_release.SHORT))
+        with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as handle:
+            self.assertIn('python-version: "%s"' % environments.PYTHON, handle.read())
+
+
+class _Stream:
+    def __init__(self, data, stop=False):
+        self.data, self.stop = data, stop
+
+    def read(self, size=-1):
+        if not self.data and self.stop:
+            raise Unavailable("github.com stopped answering part way through a file")
+        data, self.data = (self.data, b"") if size < 0 else (self.data[:size], self.data[size:])
+        return data
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -65,6 +65,7 @@ For new code, this document wins over [DEVELOPMENT.md](DEVELOPMENT.md) (how to w
 | The Folders tab's disk: a library with roots starts from them, a branch opened is read from the disk with each folder's mark (`/api/library/folder-children`, `tagpup/services/folder_marks.py`) and merged with the library's tree by `pathKey` (`web/tagpup/navigator-model.js` `mergeDisk`, `FOLDER_SAID`; `navigator.js` `readListing`); a library with no roots keeps the library's tree | `tagpup/services/folder_marks.py`, `web/tagpup/navigator-model.js`, `web/tagpup/navigator.js` | `tests/test_the_folders_tab_lists_the_disk.py` (V40), `tests/frontend/scenario-opening-folders-on-disk-in-the-folders-tab.test.mjs` (V41) |
 | A page's request, its DOM output | `web/common/api.js`, `web/common/dom.js` | `tests/frontend/` |
 | Updating a running server | `tagpup/launcher.py`, `tagpup/web/lifecycle.py` | `tests/test_launcher_hands_over.py`, `tests/test_install_hands_over.py` |
+| A release's checks and unpacking, an environment per lock, machine.json | `tagpup/deploy/` | `tests/test_a_release_is_installed_whole.py` |
 | Which files are checked by every guard | `tests/shipped_sources.py` | |
 
 ## Why change
@@ -132,7 +133,8 @@ Imports only go down:
 | ml | `tagpup.ml` | Models: CLIP embeddings, face detection and embeddings, the vector index; and the graphics card, one process at a time (`tagpup.ml.gpu`) | `core`, `files` |
 | services | `tagpup.services` | One function per user action. The only code that writes. Returns a `Result` | all of the above |
 | jobs | `tagpup.jobs` | Background work: queue, status, cancel, persistence, worker processes for GPU work | `core`, `services` |
-| runtime | `tagpup.runtime` | The composition root: turns the settings an entry point read into the process's long-lived objects -- CLIP and the face models, the per-library job runners -- builds each once, warms the models on a thread, and hands them down as arguments | every layer above but the entry points |
+| deploy | `tagpup.deploy` | Installing a version from a release and keeping it up to date (docs/plans/server-install-and-updates.md): a release found, fetched, checked (its SHA-256, its attestation through `gh`, its members, the manifest inside the zip, each library's schema by `schema.opens`) and unpacked whole (`release`); one Python environment per lock, `envs/<sha256 of the lock>/`, built by uv and marked ready last (`environments`); this machine's deployment values, `machine.json` in the home, read once and written by nothing, and the variable that says a process runs under the host (its `__init__`, the standard library alone, which the host imports) | `core`, `config`, `logs`, `launcher`, `store`, `services` |
+| runtime | `tagpup.runtime` | The composition root: turns the settings an entry point read into the process's long-lived objects -- CLIP and the face models, the per-library job runners -- builds each once, warms the models on a thread, and hands them down as arguments | every layer above but the entry points (`deploy` too: the server's update job is handed to the jobs from here) |
 | entry points | `tagpup.web` (`tagpup_web.py` its launcher), `tagpup_cli.py`, `tagpup.mcp`, `scripts/`, `tools/` | HTTP, the command line, the MCP server Claude works through, maintenance and development tools. Each reads the settings, builds one `Runtime`, and passes it on | `config`, `logs`, `runtime`, `services`, `jobs` (and `core` for formatting); `tagpup.web` also `launcher`, for the names it shares |
 
 Guard tests, each of which fails the build. The ones marked *exists* are in place; the rest arrive with their phase.
@@ -190,6 +192,8 @@ nothing of Flask's), and each mixed module splits along the layers (phase 5.5).
 ```
 tagpup/                config (where the libraries are), logs, runtime (composition root), launcher,
                        resource_records (the machine's records of what each tree used)
+  deploy/              a release found, checked and unpacked (release), an environment per lock (environments),
+                       machine.json's reader and the host's variable (__init__)
   core/                pure rules: paths, vocabulary, validation, clustering, dates, fields, renaming, library,
                        machine, result, per_library, processes, resources (a tree's sockets, the Tcpip events,
                        the ceilings, through netstat and wevtutil), byte_lock, idle, runs, gpu_turns, photo_meta, read_ahead,

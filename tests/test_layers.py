@@ -38,7 +38,11 @@ MAY_IMPORT = {
     "ml": {"core", "files"},
     "services": {"core", "store", "files", "ml", "launcher", "resource_records"},   # resource_health: the records
     "jobs": {"core", "services"},
-    "runtime": {"core", "config", "logs", "store", "files", "ml", "services", "jobs"},
+    # Installing from a release and updating (docs/plans/server-install-and-updates.md): its package's __init__ is the
+    # standard library alone, for the host (test_the_hosts_package_imports_the_standard_library_alone). Jobs never
+    # import it: the server's update job is handed to them by the runtime.
+    "deploy": {"core", "config", "logs", "launcher", "store", "services"},
+    "runtime": {"core", "config", "logs", "store", "files", "ml", "services", "jobs", "deploy"},
     "web": {"core", "config", "logs", "runtime", "services", "jobs", "launcher"},
     "cli": {"core", "config", "logs", "runtime", "services", "jobs"},
     "mcp": {"core", "config", "logs", "runtime", "services", "jobs"},
@@ -149,6 +153,18 @@ class ImportsGoDown(unittest.TestCase):
                 present.add(os.path.splitext(entry)[0])
         self.assertEqual(sorted(present - set(MAY_IMPORT)), [],
                          "in tagpup/ but not in the layer table here or in docs/ARCHITECTURE.md")
+
+    def test_the_hosts_package_imports_the_standard_library_alone(self):
+        """The host (U4) reads machine.json through tagpup/deploy/__init__.py and loads no tagpup layer: an import of
+        tagpup.config there, say, would bring the product's layers into it."""
+        with open(os.path.join(ROOT, "tagpup", "deploy", "__init__.py"), encoding="utf-8") as handle:
+            source = handle.read()
+
+        def outside(text):
+            return sorted(t for t in imported_names(text, "tagpup.deploy", True)
+                          if t.split(".")[0] not in sys.stdlib_module_names)
+        self.assertEqual([], outside(source), "tagpup/deploy/__init__.py imports beyond the standard library")
+        self.assertEqual(["tagpup.config"], outside("import json\nfrom tagpup import config\n"), "the guard sees one")
 
     def test_the_package_is_checked(self):
         """A guard that finds no files passes forever."""
