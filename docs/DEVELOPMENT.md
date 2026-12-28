@@ -106,13 +106,20 @@ refused: the service's account may write the home), it reads the home's `machine
 (refusing a home without either), finds `gh` signed in, downloads uv on every run (pinned, its zip's SHA-256 checked;
 a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, downloads the newest
 release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
-what to install when ffmpeg is missing, and hands over to that release's `install_app.py --release` and `--service`.
+what to install when ffmpeg is missing, stops before installing anything when `-Port` is answered by what is no
+server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
+the disk under uv's cache has no room for a new environment, and hands over to that release's `install_app.py
+--release` and `--service`. uv's cache is `<tools>\cache\uv`: on a server whose `<app>` is on another disk uv copies
+each environment's packages where it would link them (about 5 GB twice for the CUDA lock), so name `-Tools` on that
+disk, a folder only administrators may write, for one copy.
 `<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another,
 a folder only administrators may write, since an administrator's run of the installer runs what is there. The home's
 `data\` and its two json files are never written. Run again it repairs, and when a server of this install answers on
 `-Port` (under the service, in a window or from a logon task) it hands it over as an install does: it waits, saying for
 what, until the server's work is done, ends it, and the host starts the new version. Ctrl+C leaves it running on the
-version before; the host starts the new one when it next ends. `-WhatIf` prints each step and runs nothing. It
+version before; the host starts the new one when it next ends. It ends only a process Windows shows running a version
+of `<app>`: the server's record is a file the service's account writes, and a record naming any other process stops
+the run, nothing ended. `-WhatIf` prints each step and runs nothing. It
 installs no service: that is the owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its
 own; nothing of the installed TagPup, its libraries or its ports is touched):
 1. An empty folder outside the checkout as the home (`<home>` below), holding `machine_roots.json` (`{}`) and
@@ -125,7 +132,7 @@ own; nothing of the installed TagPup, its libraries or its ports is touched):
    --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
 4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo
    <owner>/<repo> -Tools <tools> -Release <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without
-   `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says when a port is held).
+   `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says so and installs nothing).
 5. `<home>\app\service\TagPup.xml` names the host on `<tools>`'s Python; `Start TagPup host.cmd` beside
    it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
 6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs (delete

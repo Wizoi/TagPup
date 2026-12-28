@@ -20,14 +20,18 @@ Attached to each release (scripts/build_release.py) and attested with it: check 
      beside it), and checks its SHA-256 and its attestation (this repository's release workflow, on main) before
      anything in it runs;
   6. asks the release's own code whether ffmpeg runs (tagpup.config.ffmpeg_problem), and stops saying what to install
-     when it does not;
+     when it does not; whether -Port is held by what is no server of this install (another install's TagPup, another
+     program), and stops saying so before a service file names that port; and whether the disk of uv's cache has room
+     for a new environment's packages (on another disk than the environments, uv copies them where it would link);
   7. hands over to the release's own scripts/install_app.py: --release (the version, its environment from its lock,
      the CLI's launcher), then --service (the host's files, WinSW's exe and XML). It installs no service and makes no
      account: that is an administrator's, by hand, once (install_app.py says how);
   8. when a server of this install answers on -Port (its host under the service, in a window or from a logon task),
      hands it over as an install does (tagpup.launcher.make_way): it waits, saying for what, until the server has
      finished its work, then ends it, and the host starts the version current.txt now names. Ctrl+C leaves it
-     running; the host starts the new version when it next ends.
+     running; the host starts the new version when it next ends. The process it ends is one Windows shows running a
+     version of <To>: the server's record is a file the service's account writes, and names no other process to an
+     administrator's run.
 
 Run again, it repairs: uv, Python, the newest release and the service's files again. The home's data folder and its
 two json files are never written; the installed folder (-To) is <home>\app unless named. Every program it runs is its
@@ -73,29 +77,71 @@ $SourceRef = 'refs/heads/main'
 $VersionName = '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$'
 $FfmpegAsk = 'import sys; sys.path.insert(0, sys.argv[1]); from tagpup import config; ' +
              'problem = config.ffmpeg_problem(); print(problem or ''ffmpeg runs''); sys.exit(1 if problem else 0)'
-# Step 8, in the release's own code: the launcher's wait for a server to finish, its drain and its end.
+# What answers on -Port, in the release's own code, before step 7 and as step 8. A server of this install has its
+# record in <To>\servers, written before it answers, and is a process Windows shows running a version of <To> (the
+# record is a file the service's account writes: what it names is ended only when it is that). Anything else is
+# never ended nor asked to drain: exit 3, said. Given the version installed (step 8), the launcher's wait for the
+# server to finish, its drain and its end, on a copy of the record in this run's own folder: checked once, and not
+# the service's account's to change afterwards.
 $HandOver = @'
-import sys
+import os, sys, time
 sys.path.insert(0, sys.argv[1])
-from tagpup import launcher
-from tagpup.core import serving
-port, new = int(sys.argv[2]), sys.argv[3]
+from tagpup import deploy, launcher
+from tagpup.core import processes, serving
+port, new, to, pinned = int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 say = lambda line: print(line, flush=True)
-if serving.answering(port):
-    way, _ = launcher.make_way(port, new, say=say, open_page=lambda: None, answering=serving.answering, page=False)
-    status = None if way == launcher.SERVE else serving.ask(port, timeout=5)
-    if way == launcher.SERVE:
-        say('TagPup %s is what current.txt names: the host starts it now that the server before has ended.' % new)
-    elif status is None:
-        say('Port %d is held by a program that is not a server of this install: the server of the service waits '
-            'until it is free. Run this again with -Port naming a free one.' % port)
-    elif status.get('version') == new:
-        say('TagPup %s answers on port %d: nothing to hand over.' % (new, port))
-    else:
-        say('TagPup %s is installed; the host starts it when TagPup %s, on port %d, ends.'
-            % (new, status.get('version'), port))
+os.environ[launcher.ENV] = os.path.join(to, 'servers')
+found, status, began = launcher.record(port), None, time.monotonic()
+if found is None and serving.answering(port):
+    say('Port %d answers: asking what it is (a server of this install still starting is waited for, up to %d s).'
+        % (port, launcher.STARTING_WAIT))
+while found is None and status is None and serving.answering(port) and time.monotonic() - began < launcher.STARTING_WAIT:
+    status = serving.ask(port, timeout=5)
+    found = launcher.record(port)
+    time.sleep(0 if found or status else 1)
+if found is None and serving.answering(port):
+    what = 'TagPup %s' % serving.name_of(status.get('version')) if status else 'A program that is not a TagPup server'
+    say('%s answers on port %d, and no record in %s names it: it is not a server of this install.'
+        % (what, port, launcher.folder()))
+    sys.exit(3)
+if found is not None:
+    line = os.path.normcase((processes.command_lines() or {}).get(found['pid'], ''))
+    if os.path.normcase(os.path.join(to, deploy.VERSIONS) + os.sep) not in line or 'tagpup_web.py' not in line:
+        say('The record of port %d in %s names process %s, which Windows does not show running a version of %s: '
+            'this run does not end it.' % (port, launcher.folder(), found['pid'], to))
+        sys.exit(3)
+if found is None or new == '-':
+    sys.exit(0)
+os.environ[launcher.ENV] = pinned
+launcher.write_json(launcher.record_path(port), found)
+way, _ = launcher.make_way(port, new, say=say, open_page=lambda: None, answering=serving.answering, page=False)
+status = serving.ask(port, timeout=5) if way == launcher.OPEN else None
+if way == launcher.SERVE:
+    say('TagPup %s is what current.txt names: the host starts it now that the server before has ended.' % new)
+elif status and status.get('version') == new:
+    say('TagPup %s answers on port %d: nothing to hand over.' % (new, port))
+else:
+    say('TagPup %s is installed; the host starts it when the server on port %d ends.' % (new, port))
 '@
-# Windows PowerShell passes an argument's double quotes to a program unescaped: $HandOver and $FfmpegAsk hold none.
+# Before step 7: uv's cache is in <Tools>, and on another disk than the environments uv copies an environment's
+# packages where it would link them, so that disk needs the room too (install_app.py checks the environments' own).
+$RoomAsk = @'
+import os, sys
+sys.path[:0] = [sys.argv[1], os.path.join(sys.argv[1], 'scripts')]
+import install_app
+from tagpup import deploy
+from tagpup.deploy import environments
+zip_path, home, to, cache = sys.argv[2:6]
+lock = install_app.zip_holds(zip_path, install_app.variant_of(home))[2]
+built = os.path.isfile(os.path.join(deploy.folder_of(os.path.join(to, deploy.ENVS), lock), environments.READY))
+free = environments.free_bytes(cache)
+if not built and free < environments.ENVIRONMENT_BYTES:
+    print('the disk of %s, where uv keeps the packages it downloads, has %.1f GB free and a new environment needs '
+          'about %.1f GB there: free some, or name a folder only administrators write on a larger disk (-Tools)'
+          % (cache, free / 2**30, environments.ENVIRONMENT_BYTES / 2**30))
+    sys.exit(1)
+'@
+# Windows PowerShell passes an argument's double quotes to a program unescaped: these hold none.
 
 function Say([string]$line) { Write-Host $line }
 function Get-Key($object, [string]$name) {
@@ -304,6 +350,14 @@ try {
         $done = Invoke-Program $python @('-I', '-c', $FfmpegAsk, $code)
         if ($done.Code -ne 0) { $why = ($done.Out -join ' ').TrimEnd('.'); Stop-Install $why }
         Say "ffmpeg       runs"
+        # Before anything is installed: what holds -Port ('-': no version to hand over to yet), and the cache's room.
+        $pinned = Join-Path $staging 'servers'
+        if ((Invoke-Shown $python @('-I', '-c', $HandOver, $code, "$Port", '-', $To, $pinned)) -ne 0) {
+            Stop-Install ("port $Port is held by what this install does not end (above): end it, or run this again " +
+                          "with -Port naming a free one")
+        }
+        $done = Invoke-Program $python @('-I', '-c', $RoomAsk, $code, $zip, $TagPupHome, $To, $env:UV_CACHE_DIR)
+        if ($done.Code -ne 0) { Stop-Install "$($done.Out | Select-Object -Last 1)" }
     }
 
     # 7. The release's own install_app.py: the version, then the service's files.
@@ -321,9 +375,12 @@ try {
     # handed over as an install does, never ended while it works.
     if ((Step "port $Port" ("hand over: a server of this install answering there finishes what it is doing and " +
                             "ends; its host starts the version installed"))) {
-        $env:TAGPUP_SERVERS = Join-Path $To 'servers'
         $new = "$(Get-Content -LiteralPath (Join-Path $To 'current.txt') -TotalCount 1)".Trim()
-        Invoke-Shown $python @('-I', '-c', $HandOver, $code, "$Port", $new) | Out-Null
+        if ((Invoke-Shown $python @('-I', '-c', $HandOver, $code, "$Port", $new, $To, $pinned)) -ne 0) {
+            Say ("TagPup $new is installed, but port $Port has been taken since by what this install does not end " +
+                 "(above): its host cannot start it there. End it, or run this again with -Port naming a free one.")
+            exit 1
+        }
     }
     if ($dry) { Say "`nDry run (-WhatIf). Nothing was changed." }
 } finally {

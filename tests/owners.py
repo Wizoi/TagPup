@@ -803,7 +803,9 @@ SCENARIOS = {
             "ffmpeg is missing, and hands over to the release's own install_app.py for the version and the service's "
             "files, installing no service; run again it repairs from the newest release, the home kept; two runs at "
             "once install one version; on the staging home's prerelease channel it takes the greatest version's tag, "
-            "and a busy server of this install is handed over once its job ends, never ended while it works."),
+            "and a busy server of this install is handed over once its job ends, never ended while it works; a port "
+            "another install's TagPup answers on, or a full disk under uv's cache, is said before anything is "
+            "installed, and a server's record naming a process that is no server of this install has nothing ended."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "

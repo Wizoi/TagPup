@@ -11,7 +11,8 @@ refused attestation or a changed uv zip stops it before any of the release runs;
 repository is refused; an older attested build served under the newest release's name is refused; two runs at once
 install one version; without ffmpeg it says what to install and installs nothing; on the staging home's prerelease
 channel it takes the greatest version's tag, and a server of this install that answers is handed over once its job
-ends, never ended while it works.
+ends, never ended while it works; a port another install's TagPup answers on is said before anything is installed;
+a record naming a process that is no server of this install has nothing ended; a full disk under uv's cache is said.
 
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
 script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv
@@ -45,7 +46,7 @@ from free_port import free_port  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
-from tagpup.core import processes  # noqa: E402
+from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 
 POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
@@ -98,34 +99,37 @@ elif args[:1] == ["attestation"] and %(attest)d:
     sys.exit(%(attest)d)
 '''
 FFMPEG = "print('ffmpeg version a-stand-in')\n"
-#: The base Python: the real one, but for WinSW's pinned SHA-256 and the disk's room, for install_app.py alone. Each run
-#: is logged: a release refused is one none of whose code ran.
+#: The base Python: the real one, but for WinSW's pinned SHA-256 and the disks' room (TEST_CACHE_FREE: the bytes free
+#: under uv's cache), for the release's code. Each run is logged: a release refused is one none of whose code ran.
 PYTHON = '''import os, runpy, sys
 args = sys.argv[1:]
 with open(os.environ["TEST_PY_LOG"], "a", encoding="utf-8") as log:
     log.write(repr(args[:2]) + chr(10))
 while args[0] in ("-E", "-s", "-I"):
     args.pop(0)
+sys.path.insert(0, args[2] if args[0] == "-c" else os.path.dirname(os.path.dirname(os.path.abspath(args[0]))))
+from tagpup.deploy import environments, release
+real = release.sha256
+release.sha256 = lambda path: %(winsw)r if os.path.basename(path).startswith("TagPup.exe") else real(path)
+environments.free_bytes = lambda folder: (int(os.environ.get("TEST_CACHE_FREE", 1 << 40))
+                                          if folder.endswith(os.path.join("cache", "uv")) else 1 << 40)
 if args[0] == "-c":
     sys.argv = ["-c"] + args[2:]
     exec(compile(args[1], "<string>", "exec"), {"__name__": "__main__"})
     sys.exit(0)
 sys.argv = args
-if os.path.basename(args[0]) == "install_app.py":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(args[0]))))
-    from tagpup.deploy import environments, release
-    real = release.sha256
-    release.sha256 = lambda path: %(winsw)r if os.path.basename(path).startswith("TagPup.exe") else real(path)
-    environments.free_bytes = lambda folder: 1 << 40
 runpy.run_path(args[0], run_name="__main__")
 '''
-#: A server of an earlier version of this install, as its host started it: its record where the host has its servers
-#: keep them (written by the launcher's own say_where), two hours into a job. The first drain is refused for the job;
-#: the next, once it has finished, is taken. Each drain is logged.
+#: A server of an earlier version, the tagpup_web.py of that version's folder run as a host runs it
+#: (serving.server_command), two hours into a job: the first drain is refused for the job; the next, once it has
+#: finished, is taken; each drain is logged. Its record goes where its host has its servers keep them (TAGPUP_SERVERS,
+#: by the launcher's own say_where) and names it, or the process TEST_NAMES gives: what whoever took the server would
+#: write to have an administrator's run end a process of theirs.
 SERVER = '''import http.server, json, os, sys
 sys.path.insert(0, %(root)r)
 from tagpup import launcher
-port, version, log = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+from tagpup.core import processes
+port, version = int(sys.argv[-1]), os.path.basename(os.path.dirname(os.path.abspath(__file__)))
 drains = []
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -143,12 +147,16 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
         drains.append(self.path)
-        with open(log, "a", encoding="utf-8") as handle:
+        with open(os.environ["TEST_DRAINS"], "a", encoding="utf-8") as handle:
             handle.write(self.path + chr(10))
         self.answer({"drained": True} if len(drains) > 1 else
                     {"drained": False, "waiting_for": ["Name faces from tags"]})
 served = http.server.ThreadingHTTPServer(("127.0.0.1", port), Server)
 launcher.say_where({"web": port}, version, "a-token")
+named = int(os.environ["TEST_NAMES"])
+if named:
+    launcher.write_json(launcher.record_path(port), dict(launcher.read_json(launcher.record_path(port)), pid=named,
+                                                         started=processes.started(named)))
 print("ready", flush=True)
 served.serve_forever()
 '''
@@ -486,13 +494,8 @@ class TheServerInstaller(unittest.TestCase):
         self.machine_json(channel="prerelease")
         # GitHub lists by creation: an older release published last, and a tag that is no version, come first.
         self.gh(tags=["v1.0", OLDER, self.version])
-        port, drains = free_port(), os.path.join(self.root, "logs", "drains.txt")
-        server = processes.start([sys.executable, "-c", SERVER % {"root": ROOT}, str(port), OLDER, drains],
-                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, cwd=self.root,
-                                 env=dict(self.env, TAGPUP_SERVERS=os.path.join(self.app, "servers")))
-        self.addCleanup(server.stdout.close)
-        self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
-        self.assertEqual(b"ready", server.stdout.readline().strip())
+        port = free_port()
+        server, drains = self.serve(port, self.app)
 
         code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(port))
         self.assertEqual(0, code, said)
@@ -504,6 +507,65 @@ class TheServerInstaller(unittest.TestCase):
         with open(drains, encoding="utf-8") as handle:
             self.assertEqual(2, len(handle.read().split()), "asked while busy, ended only once it had finished")
         server.wait(timeout=30)
+
+    def serve(self, port, installed, names=0):
+        """(the server of OLDER answering on `port`, of the installed folder `installed`; where its drains are logged).
+        `names`: the process its record names instead of itself."""
+        code, drains = os.path.join(installed, deploy.VERSIONS, OLDER), os.path.join(self.root, "logs", "drains.txt")
+        os.makedirs(code)
+        with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
+            handle.write(SERVER % {"root": ROOT})
+        server = processes.start(serving.server_command(sys.executable, code, port), stdout=subprocess.PIPE,
+                                 stdin=subprocess.DEVNULL, cwd=self.root,
+                                 env=dict(self.env, TAGPUP_SERVERS=os.path.join(installed, "servers"),
+                                          TEST_DRAINS=drains, TEST_NAMES=str(names)))
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
+        self.assertEqual(b"ready", server.stdout.readline().strip())
+        return server, drains
+
+    def assert_held_and_nothing_ended(self, code, said, server, drains):
+        self.assertEqual(1, code, said)
+        self.assertIn("No version was installed: port", said)
+        self.assertIn("end it, or run this again with -Port naming a free one", said)
+        self.assertNotIn("Task Manager", said, "never the launcher's sentence for a server it cannot ask")
+        self.assertFalse(os.path.exists(os.path.join(self.app, install_app.SERVICE)), "no service file names the port")
+        self.assertFalse(os.path.exists(os.path.join(self.app, "current.txt")))
+        self.assertFalse(os.path.exists(drains), "what answers was never asked to finish")
+        self.assertIsNone(server.poll(), "and still runs")
+
+    def test_a_port_another_installs_tagpup_answers_on_is_said_before_anything_is_installed(self):
+        """The rehearsal run with -Port left at the installed TagPup's: a TagPup server, but no record of this install."""
+        self.machine()
+        port = free_port()
+        server, drains = self.serve(port, os.path.join(self.root, "another"))
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
+        self.assert_held_and_nothing_ended(code, said, server, drains)
+        self.assertIn("TagPup %s answers on port %d, and no record in %s names it: it is not a server of this install."
+                      % (OLDER, port, os.path.join(self.app, "servers")), said)
+
+    def test_a_record_naming_a_process_that_is_no_server_of_this_install_has_nothing_ended(self):
+        """Whoever took the server writes its record: an administrator's run ends no process that file alone names."""
+        self.machine()
+        bystander = processes.start([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+        self.addCleanup(lambda: (processes.kill_tree(bystander.pid), bystander.stdin.close(), bystander.wait(30)))
+        port = free_port()
+        server, drains = self.serve(port, self.app, names=bystander.pid)
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
+        self.assertIsNone(bystander.poll(), "the process the record named still runs: " + said)
+        self.assert_held_and_nothing_ended(code, said, server, drains)
+        self.assertIn("names process %d, which Windows does not show running a version of %s" % (bystander.pid, self.app),
+                      said)
+
+    def test_a_full_disk_under_uvs_cache_is_said_before_anything_is_installed(self):
+        """The server: the tools on the system disk, the installed folder on another, so uv copies where it would link."""
+        self.machine()
+        self.env["TEST_CACHE_FREE"] = str(1 << 30)
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertIn("No version was installed: the disk of %s, where uv keeps the packages it downloads, has 1.0 GB "
+                      "free and a new environment needs about 8.0 GB there" % os.path.join(self.tools, "cache", "uv"), said)
+        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
 
 
 if __name__ == "__main__":
