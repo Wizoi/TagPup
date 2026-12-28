@@ -99,32 +99,68 @@ def _answer(url, machine, get):
         raise Unavailable("GitHub's answer about the releases could not be read") from None
 
 
+def _releases(machine, path, get):
+    """The releases GitHub answers at `path` under the repository's, of `machine`'s channel (never a draft; for
+    "latest" never a prerelease), newest first; None when it answers 404."""
+    status, answer = _answer("%s/repos/%s/releases%s" % (machine.api_base, machine.repo, path), machine, get)
+    if status == 404:
+        return None
+    if status != 200:
+        raise Unavailable("GitHub answered %d about the releases" % status)
+    latest = machine.channel == "latest"
+    answered = [answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else []
+    named = [r for r in answered if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))
+             and not r.get("draft") and not (latest and r.get("prerelease"))]
+    return [Release(r["tag_name"], {a.get("name"): a.get("browser_download_url")
+                                    for a in r.get("assets") or [] if isinstance(a, dict)})
+            for r in sorted(named, key=lambda r: r["tag_name"], reverse=True)]
+
+
+def _no_repository(machine):
+    return MachineError("GitHub shows no repository %s: is the repo in %s spelt right, and public?"
+                        % (machine.repo, MACHINE_FILE))
+
+
 def find(machine, get=https_json.download):
     """The newest release of `machine`'s channel (tagpup.deploy.machine): the latest the owner promoted (never a
     prerelease nor a draft), or for "prerelease" the newest published; None when the repository has none yet.
     MachineError when GitHub shows no such repository (machine.json's `repo` misspelt, or private): GitHub answers 404
     at /releases/latest for both, so the list, which a repository with none answers [], tells them apart.
     Unavailable when GitHub does not answer."""
-    base = "%s/repos/%s/releases" % (machine.api_base, machine.repo)
-    latest = machine.channel == "latest"
-    status, answer = _answer(base + ("/latest" if latest else "?per_page=30"), machine, get)
-    if status == 404 and latest:
-        status, answer = _answer(base + "?per_page=1", machine, get)
-        if status == 200:
-            return None
-    if status == 404:
-        raise MachineError("GitHub shows no repository %s: is the repo in %s spelt right, and public?"
-                           % (machine.repo, MACHINE_FILE))
-    if status != 200:
-        raise Unavailable("GitHub answered %d about the releases" % status)
-    listed = [answer] if isinstance(answer, dict) else answer if isinstance(answer, list) else []
-    named = [r for r in listed if isinstance(r, dict) and VERSION_NAME.match(str(r.get("tag_name", "")))
-             and not r.get("draft") and not (latest and r.get("prerelease"))]
-    if not named:
+    found = _releases(machine, "/latest" if machine.channel == "latest" else "?per_page=30", get)
+    if found is None and machine.channel == "latest" and _releases(machine, "?per_page=1", get) is not None:
         return None
-    newest = max(named, key=lambda r: r["tag_name"])
-    return Release(newest["tag_name"], {a.get("name"): a.get("browser_download_url")
-                                        for a in newest.get("assets") or [] if isinstance(a, dict)})
+    if found is None:
+        raise _no_repository(machine)
+    return found[0] if found else None
+
+
+def listed(machine, get=https_json.download):
+    """Every release of `machine`'s channel among the newest 30 GitHub lists, newest first: where the updater looks for a
+    required stop (tagpup.deploy.updater). MachineError and Unavailable as find's."""
+    found = _releases(machine, "?per_page=30", get)
+    if found is None:
+        raise _no_repository(machine)
+    return found
+
+
+def beside(release, machine, get=https_json.download):
+    """The release.json beside the release's zip: it only chooses what to download (the one inside the verified zip is
+    what `take` acts on). ReleaseRefused when it is missing or names no schema; Unavailable when it cannot be fetched."""
+    address = release.assets.get(MANIFEST)
+    if not address:
+        raise ReleaseRefused("release %s has no %s" % (release.tag, MANIFEST))
+    status, body = get(address, lambda stream: stream.read(MOST_ANSWER + 1), hosts=_asset_host(machine))
+    if status != 200:
+        raise Unavailable("GitHub answered %d for %s" % (status, MANIFEST))
+    try:
+        manifest = json.loads(body) if len(body) <= MOST_ANSWER else None
+    except ValueError:
+        manifest = None
+    numbers = manifest.get("schema") if isinstance(manifest, dict) else None
+    if not (isinstance(numbers, dict) and all(isinstance(numbers.get(k), int) for k in ("latest", "baseline"))):
+        raise ReleaseRefused("the %s beside release %s names no schema" % (MANIFEST, release.tag))
+    return manifest
 
 
 def fetch(release, folder, machine, get=https_json.download):
