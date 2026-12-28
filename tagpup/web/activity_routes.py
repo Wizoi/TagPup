@@ -29,7 +29,7 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/updates: the update check's state (tagpup.deploy.updater.state, through the runtime), in a server
   the host started, where the job `updates` is registered; elsewhere only that it does not check (its updates are
   installed by hand). POST /api/activity/updates/check (Check now: that job started on the runner, one run at a time)
-  and /api/activity/updates/hold (Hold updates, or let them go on).
+  and /api/activity/updates/hold (Hold updates, or let them go on: who did, at which door, is logged).
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
   watched folders, its snapshots, the server, and one timeline of what was done.
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
@@ -72,7 +72,7 @@ from tagpup.services import accounts, activity, batches, home_status, resource_h
 from tagpup.services import indexing
 from tagpup.services import job_runs, usage
 from tagpup.services import journal
-from tagpup.web import history_routes
+from tagpup.web import auth, history_routes
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import responses, security
 from tagpup.web.libraries import NO_CACHE, page_blueprint
@@ -358,7 +358,7 @@ def check_updates_now():
 
 @routes.post("/api/activity/updates/hold")
 def hold_updates():
-    """Hold updates (`held` true) or let them go on (false), read by the next check: the state as it is then, and
+    """Hold updates (`held` true) or let them go on (false), read by the check: the state as it is then, and
     `changed` 1 when it was not so before."""
     body = request.get_json(silent=True)
     held = body.get("held") if isinstance(body, dict) else None
@@ -372,6 +372,10 @@ def hold_updates():
     except OSError as e:
         logger.warning("Could not %s updates: %s", "hold" if held else "resume", e)
         return responses.error(503, "TagPup could not %s updates: try again." % ("hold" if held else "resume"))
+    if now != before:
+        who = auth.acting()
+        logger.info("Updates %s by %s at the %s door.", "held" if now else "resumed",
+                    who.login if who else "this PC", security.door())
     return _updates_said(changed=int(now != before))
 
 

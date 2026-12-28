@@ -338,6 +338,45 @@ class TheServerStagesANewerRelease(unittest.TestCase):
                          (result.ok, result.changed, self.versions(), self.github.asked,
                           updater.state(self.installed)["waits_for"], updater.state(self.installed)["held"]))
 
+    def test_hold_pressed_while_a_check_is_under_way_stages_nothing(self):
+        self.publish(V2)
+        run, starts = self.stand_ins.run, self.stand_ins.starts
+
+        def held_as_the_environment_is_built(args, **kwargs):
+            if args[:2] == ["uv", "venv"]:
+                updater.hold(self.installed, True)
+            return run(args, **kwargs)
+
+        def held_as_its_check_runs(*args):
+            updater.hold(self.installed, True)
+            return starts(*args)
+
+        for when, stand_ins in (("building", {"run": held_as_the_environment_is_built, "starts": starts}),
+                                ("checking", {"run": run, "starts": held_as_its_check_runs})):
+            with self.subTest(when=when):
+                updater.hold(self.installed, False)
+                result = updater.check(self.installed, self.home.root, RUNNING, **stand_ins)
+                self.assertEqual((True, 0), (result.ok, result.changed))
+                self.assertEqual((None, updater.WAITS_FOR_HOLD, 0), self.state("staged", "waits_for", "failures"))
+        updater.hold(self.installed, False)
+        self.assertEqual(1, self.check().changed, "resumed, the next check stages it")
+
+    def test_a_failure_names_no_folder(self):
+        os.remove(os.path.join(self.home.root, deploy.MACHINE_FILE))
+        self.check()
+        said = self.state("failure")[0]
+        self.assertIn(deploy.MACHINE_FILE, said)
+        self.assertNotIn(os.path.basename(self.home.root), said)
+        self.machine({"repo": REPO, "channel": "prerelease", "variant": "cpu", "api_base": self.github.base})
+        self.publish(V2)
+        blocked = os.path.join(self.installed, updater.UPDATES, V2 + deploy.PARTIAL)
+        with mock.patch.object(release, "fetch",
+                               side_effect=PermissionError(13, "Permission denied", os.path.join(blocked, "a.zip"))):
+            self.check()
+        said = self.state("failure")[0]
+        self.assertIn("Permission denied", said)
+        self.assertNotIn(os.path.basename(self.home.root), said)
+
     def test_a_release_whose_check_fails_here_is_not_staged_and_the_one_staged_before_stays(self):
         self.publish(V2)
         self.check()

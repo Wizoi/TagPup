@@ -71,6 +71,22 @@ test("a staged release, what it waits for and a failure are the server's words, 
   assert.equal(body(document).querySelector("dd .error").textContent.includes("3 checks in a row"), true, "said after three");
 });
 
+test("a first check that failed does not say no release is published, and held no next check is promised", async (t) => {
+  const failed = { ...REPLIES.failing, found: null, taking: null, failures: 1, said: false };
+  let reply = failed;
+  const { document, window } = await open(t, server(() => reply));
+  const text = () => body(document).textContent;
+  assert.match(text(), /Newest releaseNot known: the last check failed/);
+  assert.match(text(), /\(tried again at the next check\)/);
+  reply = { ...failed, held: true };
+  click(window, document.getElementById("tab-jobs"));
+  await flush(window, 4);
+  click(window, document.getElementById("tab-now"));
+  await flush(window, 6);
+  assert.match(text(), /\(tried again once updates go on\)/);
+  assert.doesNotMatch(text(), /next check/);
+});
+
 test("rapid clicks on Check now send one request, and a check under way already is said", async (t) => {
   let answer = REPLIES.check_started;
   const fake = server(REPLIES.staged, { check: () => answer });

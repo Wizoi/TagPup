@@ -42,7 +42,7 @@
   "success": true,
   "taking": "20261224-090000-bbbbbbbb",
   "updates": true,
-  "waits_for": "the switch to it"
+  "waits_for": "updates are held"
  },
  "no_check_yet": {
   "checked": null,
@@ -69,7 +69,7 @@
   "said": false,
   "staged": "20261224-090000-bbbbbbbb",
   "success": true,
-  "taking": "20261224-090000-bbbbbbbb",
+  "taking": null,
   "updates": true,
   "waits_for": "the switch to it"
  },

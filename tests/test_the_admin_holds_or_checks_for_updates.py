@@ -148,7 +148,25 @@ class TheAdminHoldsUpdates(AServerThatUpdatesItself):
 
         said = self.post(HOLD, {"held": False}).get_json()
         self.assertEqual((False, 1, V2), (said["held"], said["changed"], said["staged"]))
+        self.assertEqual(updater.WAITS_FOR_SWITCH, said["waits_for"],
+                         "after Resume, before any check, the card does not go on saying the hold it lifted")
+        self.assertEqual("2026-12-27T10:00:00", said["checked"], "a held check looked for nothing: not a last check")
         self.assertFalse(self.held())
+
+    def test_hold_pressed_while_a_release_is_staged_says_at_once_what_it_waits_for(self):
+        write_state(self.installed, checked="2026-12-27T10:00:00", running=V1, found=V2, taking=V2, staged=V2,
+                    waits_for=updater.WAITS_FOR_SWITCH, failure=None, failures=0)
+        said = self.post(HOLD, {"held": True}).get_json()
+        self.assertEqual(updater.WAITS_FOR_HOLD, said["waits_for"], "no check has run since the press")
+
+    def test_who_held_or_resumed_and_at_which_door_is_logged_once_for_each_change(self):
+        with self.assertLogs("tagpup.web.activity_routes", "INFO") as logged:
+            self.post(HOLD, {"held": True})
+            self.post(HOLD, {"held": True})   # held already: nobody changed anything
+            self.post(HOLD, {"held": False})
+        self.assertEqual(["Updates held by warden at the %s door." % security.REMOTE_DOOR,
+                          "Updates resumed by warden at the %s door." % security.REMOTE_DOOR],
+                         [record.getMessage() for record in logged.records])
 
     def test_hold_takes_true_or_false_only(self):
         for body in ({"held": "yes"}, {"held": 1}, {"held": None}, {}, [True], None):
@@ -188,6 +206,7 @@ class RepliesForThePage(AServerThatUpdatesItself):
         self.gate.set()
         self.ended()
         replies["held"] = self.post(HOLD, {"held": True}).get_json()
+        updater.check(self.installed, self.home.root, V1)   # the ten-minute check, held
         replies["resumed"] = self.post(HOLD, {"held": False}).get_json()
         page_fixtures.hold_to(self, REPLIES, json.dumps(replies, indent=1, sort_keys=True) + "\n",
                               "tests.test_the_admin_holds_or_checks_for_updates", "Status's Updates")

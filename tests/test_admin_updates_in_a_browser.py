@@ -20,7 +20,6 @@ from test_the_admin_at_the_private_door_opens_status_in_a_browser import ThePriv
 from test_the_admin_holds_or_checks_for_updates import ENDS_WITHIN, V1, V2, write_state  # noqa: E402
 from test_the_remote_door import REMOTE  # noqa: E402
 
-from tagpup import launcher  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.deploy import updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -37,8 +36,6 @@ class UpdatesOnStatusInABrowser(ThePrivateDoorInABrowser):
         self.installed = os.path.join(self.home.root, "installed")
         os.makedirs(os.path.join(self.installed, updater.VERSIONS, V2))
         self.enterContext(mock.patch.object(updater, "installed_of", lambda code_root=None: self.installed))
-        # Version and install, on Now beside Updates, reads the installed folder too: the test's, never the owner's.
-        self.enterContext(mock.patch.object(launcher, "default_installed", lambda: self.installed))
         self.checks, self.posted = [], []
         registry = recurring.Registry()
         recurring.register_updates(registry)
@@ -81,6 +78,8 @@ class UpdatesOnStatusInABrowser(ThePrivateDoorInABrowser):
         self.assertTrue(page.locator("#updates-check").is_disabled(), "Check now offered while updates are held")
         self.assertTrue(updater.state(self.installed)["held"])
         self.assertIn(V2, body.inner_text(), "held, the staged release stays")
+        self.assertIn(updater.WAITS_FOR_HOLD, body.inner_text())
+        self.assertNotIn(updater.WAITS_FOR_SWITCH, body.inner_text(), "Held beside: waits for the switch")
         self.saved(page, "updates-held-desktop.png")
         page.locator("#updates-hold").click()
         page.locator("#updates-hold", has_text="Hold updates").wait_for(timeout=SETTLED_MS)

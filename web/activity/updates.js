@@ -31,7 +31,7 @@ function facts(data) {
     if (!data.checked) return [...fact('Last check', 'No check yet'), ...held(data)];
     return [
         ...fact('Last check', `${data.checked} (${ago(data.checked)})`),
-        ...fact('Newest release', data.found || 'None published yet'),
+        ...fact('Newest release', data.found || (data.failure ? 'Not known: the last check failed' : 'None published yet')),
         ...(data.taking && data.found && data.taking !== data.found
             ? fact('Taken first', `${data.taking}, which every library opens, before ${data.found}`, 'warn') : []),
         ...fact('Staged', data.staged || 'Nothing'),
@@ -39,7 +39,7 @@ function facts(data) {
         ...held(data),
         ...(data.failure ? fact('Last failure', data.said
             ? `${data.failure} (${data.failures} checks in a row failed)`
-            : `${data.failure} (tried again at the next check)`, data.said ? 'error' : 'warn') : []),
+            : `${data.failure} (tried again ${data.held ? 'once updates go on' : 'at the next check'})`, data.said ? 'error' : 'warn') : []),
     ];
 }
 
