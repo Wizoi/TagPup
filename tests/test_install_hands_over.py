@@ -37,7 +37,7 @@ from free_port import free_port  # noqa: E402
 import install_app  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import launcher  # noqa: E402
-from tagpup.core import byte_lock, processes  # noqa: E402
+from tagpup.core import byte_lock, processes, serving  # noqa: E402
 
 OLD, NEW = "20261006-093740-aaaaaaa", "20261006-103400-bbbbbbb"
 
@@ -101,6 +101,12 @@ class Choices(unittest.TestCase):
                             ("running", lambda: self.records), ("record", lambda port: self.records[0]),
                             ("answering", lambda port: self.port_held), ("starts", lambda *a: None)):
             patcher = mock.patch.object(launcher, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # the wait for the started server (serving.wait_for) asks through serving's own names
+        for name, value in (("ask", lambda port, timeout=None: launcher.ask(port, timeout)),
+                            ("answering", lambda port: launcher.answering(port))):
+            patcher = mock.patch.object(serving, name, side_effect=value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -356,7 +362,7 @@ class TheServerBindsFirst(unittest.TestCase):
                 mock.patch.object(tagpup_web.web, "create_app") as create_app, \
                 mock.patch.object(tagpup_web.web, "serve") as serve:
             code = tagpup_web.main(["--tagpup-port", "7"])
-        self.assertEqual(launcher.PORTS_TAKEN, code)
+        self.assertEqual(serving.PORTS_TAKEN, code)
         for began in (migrating, background, runtime, create_app, serve):
             began.assert_not_called()
 
@@ -378,7 +384,7 @@ class TheServerBindsFirst(unittest.TestCase):
                                  env=env, cwd=self.home.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
-        self.assertEqual(launcher.PORTS_TAKEN, server.wait(timeout=120))
+        self.assertEqual(serving.PORTS_TAKEN, server.wait(timeout=120))
         log = os.path.join(self.home.data, "logs", "tagpup_web.log")
         with open(log, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
@@ -393,7 +399,7 @@ class TheReloadersChild(unittest.TestCase):
 
     def test_a_lost_bind_is_not_the_code_that_restarts_the_reloader(self):
         import reloader
-        self.assertNotEqual(launcher.PORTS_TAKEN, reloader.RELOAD_EXIT_CODE)
+        self.assertNotEqual(serving.PORTS_TAKEN, reloader.RELOAD_EXIT_CODE)
 
     def test_the_reloaders_child_binds_first_and_a_lost_bind_begins_nothing(self):
         home = own_home.for_test(self, prefix="reload_bind_")
@@ -405,7 +411,7 @@ class TheReloadersChild(unittest.TestCase):
                 mock.patch.object(tagpup_web.runtimes, "background") as background, \
                 mock.patch.object(tagpup_web.web, "serve") as serve:
             code = tagpup_web.main(["--reload", "--tagpup-port", "7"])
-        self.assertEqual(launcher.PORTS_TAKEN, code)
+        self.assertEqual(serving.PORTS_TAKEN, code)
         for began in (migrating, background, serve):
             began.assert_not_called()
 

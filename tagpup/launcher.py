@@ -45,7 +45,6 @@ import http.client
 import json
 import logging
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -57,7 +56,8 @@ from tagpup import logs
 from tagpup.core import byte_lock
 from tagpup.core import dates
 from tagpup.core import library as libraries
-from tagpup.core import processes
+from tagpup.core import processes, serving
+from tagpup.core.serving import HUNG_TIMEOUT, START_WAIT, answering, ask, name_of, read_current, wait_for
 
 logger = logging.getLogger(__name__)
 
@@ -76,9 +76,7 @@ FROM_A_CHECKOUT = "checkout"
 #: What make_way decides: open the page of the server that answers, or serve.
 OPEN, SERVE = "open", "serve"
 
-#: How long /api/server has to answer, and how many unanswered in a row mean it hangs
-#: (closer together than a background process would: the owner is waiting at the window).
-HUNG_TIMEOUT = 20
+#: How many /api/server unanswered in a row (serving.HUNG_TIMEOUT each) mean it hangs.
 HUNG_TRIES = 3
 
 #: How long a drain may wait for the requests in flight; how soon a busy server is asked
@@ -108,14 +106,6 @@ LEASE = 20
 #: the port without a record (a server starting, before its record) is waited for.
 END_WAIT = 30
 STARTING_WAIT = 60
-
-
-#: How the server exits when another already answers on its ports: not a crash.
-PORTS_TAKEN = 3
-
-#: How the server exits when a prerequisite is missing (ffmpeg, config.ffmpeg_problem): it started nothing, and
-#: says what to install. The server launchers pause on it, so the sentence stays on the screen.
-MISSING_PREREQUISITE = 4
 
 #: The size at which a server's console output (an install's logs.STARTED_LOG) is rotated as the
 #: next server starts.
@@ -147,25 +137,6 @@ def _handed_over(installed, old, new, seconds):
                    {"at": dates.recorded(), "seconds": round(seconds, 1), "old": old, "new": new})
     except OSError as e:
         logger.warning("Could not keep how long the hand-over took: %s", e)
-
-
-def read_current(installed):
-    """The version current.txt names in the installed app's folder, or None."""
-    try:
-        with open(os.path.join(installed, "current.txt"), encoding="utf-8") as handle:
-            return handle.read().strip() or None
-    except OSError:
-        return None
-
-
-def write_current(installed, name):
-    """Make `name` the version the installed app's launchers start: current.txt replaced whole, so a reader finds the
-    name before or the name after, never part of one. Written only once the version (and a release's environment) is
-    ready: scripts/install_app.py's two installs, and U4's host and U5b's switch."""
-    current = os.path.join(installed, "current.txt")
-    with open(current + ".writing", "w", encoding="utf-8") as handle:
-        handle.write(name)
-    os.replace(current + ".writing", current)
 
 
 def console_python(python=None):
@@ -308,20 +279,6 @@ def versions_running():
 
 # ---- Asking the server ------------------------------------------------------------------------
 
-def ask(port, timeout=None):
-    """GET /api/server on `port`: what it says, or None when nothing answers as a TagPup
-    server does within `timeout` (HUNG_TIMEOUT)."""
-    timeout = HUNG_TIMEOUT if timeout is None else timeout
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/server" % port, timeout=timeout) as reply:
-            value = json.loads(reply.read().decode("utf-8"))
-    except (OSError, ValueError, http.client.HTTPException):
-        # Not HTTP is no answer too: a port reached as it is let go, or a connection to
-        # itself -- the request read back as the reply (http.client.BadStatusLine).
-        return None
-    return value if isinstance(value, dict) and "version" in value else None
-
-
 def drain(port, token, quiet=QUIET, seconds=None):
     """POST /api/server/drain with the record's token, after `quiet` seconds with no request,
     for LEASE: {"drained": bool, "waiting_for": [...]}, "refused": the status when the server
@@ -357,19 +314,6 @@ def end(found, port, answering, wait=END_WAIT, sleep=time.sleep):
         if left and left.get("pid") == found.get("pid"):
             remove(record_path(each))
     return True
-
-
-def _name(version):
-    return version or "from a checkout"
-
-
-def answering(port):
-    """Is something already answering on `port` on this machine?"""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
 
 
 #: Said where a drain starts (owner, 2026-10-15): a drain sees only this server's own work, never a CLI write (an index, a
@@ -412,10 +356,10 @@ def make_way(port, version, say, open_page, answering, sleep=time.sleep, clock=t
             unanswered += 1
             if unanswered < HUNG_TRIES:
                 say("TagPup %s (process %s) is not answering; asking again (%d of %d)."
-                    % (_name(theirs.get("version")), theirs.get("pid"), unanswered, HUNG_TRIES))
+                    % (name_of(theirs.get("version")), theirs.get("pid"), unanswered, HUNG_TRIES))
                 continue
             say("TagPup %s (process %s) has not answered for %d tries of %d s; ending it."
-                % (_name(theirs.get("version")), theirs.get("pid"), HUNG_TRIES, HUNG_TIMEOUT))
+                % (name_of(theirs.get("version")), theirs.get("pid"), HUNG_TRIES, HUNG_TIMEOUT))
             if not end(theirs, port, answering, sleep=sleep):
                 say("It did not end; %s, on port %d." % (then, port))
                 return OPEN, opened
@@ -428,24 +372,24 @@ def make_way(port, version, say, open_page, answering, sleep=time.sleep, clock=t
         if theirs is None or theirs.get("version") != running_version:
             say("TagPup %s answers on port %d and cannot be asked to make way for %s: it was started before "
                 "a launch could replace it, or by another user. Close its window (or end it in Task Manager) "
-                "and launch again; %s now." % (_name(running_version), port, _name(version), then))
+                "and launch again; %s now." % (name_of(running_version), port, name_of(version), then))
             return OPEN, opened
         if said is None:
             say("TagPup %s is running (process %s); handing over to %s."
-                % (_name(running_version), theirs.get("pid"), _name(version)))
+                % (name_of(running_version), theirs.get("pid"), name_of(version)))
             say(BEFORE_UPDATING)
             said, said_at = "", clock()
         patient = quiet_since is not None and clock() - quiet_since >= QUIET_PATIENCE
         answer = drain(port, theirs.get("token"), quiet=0 if patient else QUIET)
         if answer.get("drained"):
             say("TagPup %s finished what it was doing; ending it and starting %s."
-                % (_name(running_version), _name(version)))
+                % (name_of(running_version), name_of(version)))
             if not end(theirs, port, answering, sleep=sleep):
                 say("It did not end; %s, on port %d." % (then, port))
                 return OPEN, opened
             continue
         if answer.get("refused"):
-            say("TagPup %s refused to make way (%s); %s." % (_name(running_version), answer["refused"], then))
+            say("TagPup %s refused to make way (%s); %s." % (name_of(running_version), answer["refused"], then))
             return OPEN, opened
         reasons = answer.get("waiting_for") or ["the server"]
         in_use = not answer.get("no_answer") and all(reason.startswith("a request ") for reason in reasons)
@@ -454,7 +398,7 @@ def make_way(port, version, say, open_page, answering, sleep=time.sleep, clock=t
             now = ask(port)
             if (now is not None and now.get("taking_work") is False and now.get("requests") == 0
                     and "busy" in now and not now["busy"]):
-                say("TagPup %s is idle but would not let go; ending it." % _name(running_version))
+                say("TagPup %s is idle but would not let go; ending it." % name_of(running_version))
                 if not end(theirs, port, answering, sleep=sleep):
                     say("It did not end; %s, on port %d." % (then, port))
                     return OPEN, opened
@@ -471,7 +415,7 @@ def make_way(port, version, say, open_page, answering, sleep=time.sleep, clock=t
         waiting = ", ".join(reasons)
         if waiting != said or clock() - said_at >= SAY_AGAIN:
             say("TagPup %s is busy (%s): %s takes over when that ends. It answers meanwhile; %s leaves the "
-                "update to the next launch." % (_name(running_version), waiting, _name(version), stopping))
+                "update to the next launch." % (name_of(running_version), waiting, name_of(version), stopping))
             said, said_at = waiting, clock()
         if not opened:
             open_page()
@@ -488,12 +432,10 @@ HANDOVER_LOCK = "handover.lock"
 #: How long the check that a version starts at all may take (its tagpup_web.py --check, about
 #: 2 s here, 36-41 s under another suite's load); how long a server an install started has
 #: to answer as its version: START_MULTIPLE times what that check took, never under
-#: START_WAIT (a quiet machine's 2 s would give 20 s) nor over START_CEILING (#807).
+#: serving.START_WAIT (a quiet machine's 2 s would give 20 s) nor over START_CEILING (#807).
 CHECK_WAIT = 120
-START_WAIT = 120
 START_MULTIPLE = 10
 START_CEILING = 600
-SAY_WAITING = 30
 
 #: What an install does with each server running (`kind_of`).
 SAME, CHECKOUT, ELSEWHERE, REPLACE = "same", "checkout", "elsewhere", "replace"
@@ -528,8 +470,7 @@ def server_command(python, code, ports):
     """The command line of the server of the code in `code` on the port of `ports` (a record's, {"tagpup": port}),
     opening no page. A record of a server from before the Faces page joined TagPup's also names TagTuner's port,
     "tuner", which the new server does not answer (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP)."""
-    return [console_python(python), os.path.join(code, "tagpup_web.py"), "--open", "none",
-            "--tagpup-port", str(int(ports["tagpup"]))]
+    return serving.server_command(console_python(python), code, ports["tagpup"])
 
 
 def _environment(home):
@@ -580,40 +521,6 @@ def start_wait(checked):
     return max(START_WAIT, min(START_CEILING, int(START_MULTIPLE * checked)))
 
 
-class Failed(str):
-    """Why a wait ended unanswered. `answers` is the version that answers the port instead
-    when one does (a launch took the ports): not a server that failed to start."""
-    answers = None
-
-
-def wait_for(port, version, started, wait=START_WAIT, sleep=time.sleep, clock=time.monotonic, say=None):
-    """Wait for `version` to answer on `port`: the server `started` (the Popen of start_server), or one a launch
-    started meanwhile. None once it answers, else why
-    not -- a `Failed` naming what answers instead, when the server started has exited and
-    another version answers: stop at once, nothing is wrong with it (#806). `say` tells the
-    owner every SAY_WAITING seconds that it still waits."""
-    began = clock()
-    deadline, said = began + wait, began
-    while True:
-        status = ask(port, timeout=5)
-        if status is not None and status.get("version") == version:
-            return None
-        if started.poll() is not None:
-            if status is not None:
-                why = Failed("it exited with %s, and TagPup %s answers on port %d instead"
-                             % (started.poll(), _name(status.get("version")), port))
-                why.answers = _name(status.get("version"))
-                return why
-            if not answering(port):
-                return "it exited with %s" % started.poll()
-        if clock() >= deadline:
-            return "it did not answer in %d s" % wait
-        if say is not None and clock() - said >= SAY_WAITING:
-            said = clock()
-            say("Still waiting for TagPup %s to import and start (%d of %d s)." % (_name(version), clock() - began, wait))
-        sleep(0.5)
-
-
 def has_libraries(home):
     """Does the data folder of `home` hold a library the picker offers (core.library.picker_names,
     the one rule: a .db file without the test prefix)? picker_names offers the default name for
@@ -648,7 +555,7 @@ def hand_over(installed, python, home, say, sleep=time.sleep, clock=time.monoton
         if replacing and not has_libraries(home):
             # --home defaults to the installer's own folder, a worktree's when an agent runs it:
             # a server started there would show an empty picker where the owner's has libraries.
-            say("TagPup %s was left running: %s" % (", ".join(_name(found.get("version")) for found in replacing),
+            say("TagPup %s was left running: %s" % (", ".join(name_of(found.get("version")) for found in replacing),
                                                       no_library_said(home)))
             return False
         return all([_hand_over(found, installed, python, home, say, sleep, clock) for found in replacing])
@@ -707,10 +614,10 @@ def _hand_over(found, installed, python, home, say, sleep, clock):
             say("Stopped: TagPup %s was started (process %s) and goes on without this window." % (new, started.pid))
         elif answering(port):
             say("Stopped: TagPup %s still answers on port %s; the next launch of TagPup replaces it."
-                % (_name(old), ports_of(found)))
+                % (name_of(old), ports_of(found)))
         else:
             say("Stopped: TagPup %s was ended and nothing answers on port %s; start TagPup."
-                % (_name(old), ports_of(found)))
+                % (name_of(old), ports_of(found)))
         raise
 
 

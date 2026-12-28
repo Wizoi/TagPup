@@ -2,8 +2,9 @@
 
 `release` reads and checks a release and unpacks it into a version's folder; `environments` builds the Python
 environment of a version's lock. This module holds only what the host (U4) also reads, so it imports the standard
-library alone: the variable that says a process runs under the host, and the one reader of this machine's deployment
-values, `machine.json` in the home.
+library alone: the variable that says a process runs under the host, the one reader of this machine's deployment
+values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), and
+the line a version's `--check` prints of the libraries.
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
 writes it, no route and no job. Its keys:
@@ -17,6 +18,7 @@ writes it, no route and no job. Its keys:
 
 A key it does not know is refused (a misspelt key would otherwise be a value silently left at nothing).
 """
+import hashlib
 import ipaddress
 import json
 import os
@@ -46,6 +48,16 @@ _KEYS = {"repo", "channel", "variant", "api_base", "doors"}
 
 Machine = namedtuple("Machine", "repo channel variant api_base doors")
 
+#: In the installed folder: the versions, and one Python environment per lock; inside a version, its locks, one per
+#: variant (machine.json's `variant`).
+VERSIONS, ENVS, LOCKS = "versions", "envs", "locks"
+
+#: The line a version's `tagpup_web.py --check` prints of its home's libraries (U4): LIBRARIES_OPEN when that version
+#: opens every one (tagpup.deploy.release.refused_here, through schema.opens), else LIBRARIES and why not. The host
+#: rolls back to a version only on LIBRARIES_OPEN: one from before it prints neither, and does not open a library at 42.
+LIBRARIES = "libraries: "
+LIBRARIES_OPEN = LIBRARIES + "every library opens"
+
 
 class MachineError(ValueError):
     """machine.json is missing, unreadable or says something it may not; the sentence names which."""
@@ -60,6 +72,16 @@ def is_loopback(url):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def folder_of(envs, lock):
+    """Where under `envs` the environment of the lock whose bytes are `lock` is: named by their SHA-256."""
+    return os.path.join(envs, hashlib.sha256(lock).hexdigest())
+
+
+def python_of(folder):
+    """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
+    return os.path.join(folder, "Scripts", "python.exe")
 
 
 def machine(home):

@@ -72,7 +72,7 @@ import _root  # noqa: E402,F401
 from code_snapshot import LOCKS, REPO_ROOT, copy_code  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
-from tagpup.core import byte_lock, paths, processes  # noqa: E402
+from tagpup.core import byte_lock, paths, processes, serving  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
     INSTALL_LOCK, MACHINE_FILE, PARTIAL, VARIANTS, MachineError, environments, machine, release)
@@ -127,7 +127,7 @@ RELEASE_LAUNCHERS = {name: LAUNCHERS[name] for name in ("TagPup CLI.cmd",)}
 #: What a server launcher does after its server exits: when it did not start for want of a prerequisite (ffmpeg),
 #: it waits for a key, so the sentence saying what to install does not flash and vanish. Only on that exit: a
 #: server a hand-over ended leaves no window waiting.
-SERVER_AFTER = "if %%ERRORLEVEL%% EQU %d pause\r\n" % launches.MISSING_PREREQUISITE
+SERVER_AFTER = "if %%ERRORLEVEL%% EQU %d pause\r\n" % serving.MISSING_PREREQUISITE
 
 
 def launcher_text(home, python, script, args, template=LAUNCHER):
@@ -479,7 +479,7 @@ def make_current(destination, home, python, name, removing, say, template, short
         # newline="" keeps the CRLFs the template already has: cmd.exe wants them.
         with open(os.path.join(destination, launcher), "w", encoding="utf-8", newline="") as handle:
             handle.write(launcher_text(home, python, script, args, template))
-    launches.write_current(destination, name)
+    serving.write_current(destination, name)
     if shortcuts_in:
         make_shortcuts(destination, shortcuts_in, say)
 
