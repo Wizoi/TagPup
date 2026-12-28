@@ -454,11 +454,15 @@ Split by whether it needs the server. None of it starts until the owner says so.
 - P2. GitHub: two-factor sign-in on the account, branch protection on `main`, immutable releases turned on. Done
   2026-12-27 (owner: "Add the rule (Recommended)"): a ruleset on `main` refuses a force-push and deleting it, no
   pull request required. Immutable releases wait until U2's workflow has published.
+  2026-12-28 (owner): two-factor sign-in was already on ("2-factor signon is already setup for github");
+  "nobody else can push.", so no ruleset on tags is needed and immutable releases are optional.
 - P3. The private repo: a `machine.json` for the desktop staging home and one for the server (the doors' names, the
   channel: `prerelease` for staging, `latest` for the server).
 - P10. The private door's alias (Q5), on the desktop: the node made and started at logon, the alias added first to
   `TAGPUP_REMOTE_HOSTS`, the admin's private-door passkey made again at it, then the machine's name taken out. No code;
-  the private repo's runbook (family-deploy) records it.
+  the private repo's runbook (family-deploy) records it. Done 2026-12-28 (owner): the `tagpup-admin` node is live and
+  the machine's-name door is retired (the runbook, family-deploy 32be4bc). The family's own web address is a
+  redirect at its registrar to the public door: no TagPup change.
 
 **Code, proven on the desktop staging home first** (each a unit as above; the staging home is each one's instance):
 - P4 = U1, the runtime list and its locks. It also ends today's fragility: the installed copy runs the checkout's
