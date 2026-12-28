@@ -11,7 +11,9 @@ two switches at once are one; a hold pressed while it drains, an install by hand
 library the release cannot open switch nothing and the server takes work again; a release it cannot take costs no
 drain, a failure waits for the next check rather than draining once a minute, and is said after three in a row
 across the checks between; drained longer than its lease, it switches nothing. A release the host rolled back from
-is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch; tagpup_web.main returns serving.START_NEW once it has switched, and the host (U4's stand-in servers) starts the
+is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch;
+tagpup_web.main returns serving.START_NEW once it has switched, a server that switched ends whatever its way out waits
+for, and the host (U4's stand-in servers) starts the
 new version at once, the one before kept to roll back to.
 """
 import os
@@ -33,7 +35,7 @@ from free_port import free_port  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import deploy, launcher, runtime as runtimes  # noqa: E402
-from tagpup.core import serving  # noqa: E402
+from tagpup.core import processes, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, host as hosts, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -351,6 +353,24 @@ class TheServerEnds(unittest.TestCase):
         self.assertEqual((serving.START_NEW, V2), (code, serving.read_current(self.installed)))
         with socket.socket() as again:
             again.bind(("127.0.0.1", port))   # its ports let go, for the version the host starts
+
+
+    def test_a_server_that_switched_ends_whatever_its_way_out_waits_for(self):
+        started = time.monotonic()
+        ended = processes.run([sys.executable, "-c", HUNG_ON_ITS_WAY_OUT, ROOT], capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(serving.START_NEW, ended.returncode, ended.stderr)
+        self.assertLess(time.monotonic() - started, 30, "the host would wait for it, no version serving")
+
+
+HUNG_ON_ITS_WAY_OUT = '''import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import tagpup_web
+from tagpup.core import serving
+# A run's end still being written to a library that does not answer: a thread that is not a daemon (job_runs.RunEnd).
+threading.Thread(target=time.sleep, args=(50,), daemon=False).start()
+tagpup_web.ended(serving.START_NEW, wait=1)
+'''
 
 
 SWITCHES = '''import os, sys, threading, time

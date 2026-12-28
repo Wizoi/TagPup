@@ -19,7 +19,8 @@ starts nothing -- no making way, no ports, no migration -- says what to install 
 `--check` asks only that, for an install's check that a version starts, and prints whether this version opens every
 library of its home (tagpup.deploy.LIBRARIES_OPEN), which the host asks before it rolls back to it. Started by the host
 (the job `updates` registered), it switches to a version the update check staged once it is idle
-(tagpup.deploy.updater.Switch) and exits START_NEW, for the host to start that one. `--stop` asks the
+(tagpup.deploy.updater.Switch) and exits START_NEW, for the host to start that one, within serving.STOP_WAIT
+whatever its way out waits for (`ended`). `--stop` asks the
 server on its port to finish what it is doing until it has or launcher.STOP_DRAIN passes, ends it and says which: the
 host's stop (tagpup.deploy.host). Beside its requests it runs the background tasks
 (tagpup.runtime.BACKGROUND): the recurring jobs, letting idle models go, and watching
@@ -32,6 +33,7 @@ import logging
 import os
 import secrets
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -378,5 +380,16 @@ def main(argv=None):
     return serving.START_NEW if switch is not None and switch.switched else 0
 
 
+def ended(code, wait=serving.STOP_WAIT):
+    """Exit with `code`. A server that switched (START_NEW) ends within `wait` seconds whatever its way out waits for:
+    the interpreter's exit waits for every thread that is not a daemon (a run's end still being written to a library
+    that does not answer, job_runs.RunEnd), and the host only waits for the process, no version serving meanwhile."""
+    if code == serving.START_NEW:
+        timer = threading.Timer(wait, os._exit, (code,))
+        timer.daemon = True
+        timer.start()
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    ended(main())
