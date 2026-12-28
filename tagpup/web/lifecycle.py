@@ -105,6 +105,8 @@ INDEX, SUGGEST, NAMING, BATCH, MIGRATING, SYNC = "index", "suggest", "naming", "
 MAKING = "making"
 #: The kinds a drain asks to stop rather than refuses beside.
 STOPPED_BY_A_DRAIN = (BATCH, MAKING)
+#: The kinds an unattended update's drain asks to stop (drain_unattended): a bulk edit the owner began is waited for.
+STOPPED_BY_AN_UPDATE = (MAKING,)
 
 
 class Work(NamedTuple):
@@ -276,14 +278,20 @@ class Lifecycle:
 
     # ---- Draining ---------------------------------------------------------------------
 
-    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease):
+    def drain_unattended(self, quiet):
+        """The drain of an update nobody started (tagpup.deploy.updater.Switch): refused beside a bulk edit too
+        (STOPPED_BY_AN_UPDATE), and drained for the switch's own end, within the launcher's LEASE."""
+        return self.drain(DRAIN_SECONDS, quiet, lease=launcher.LEASE, stops=STOPPED_BY_AN_UPDATE)
+
+    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN):
         """Stop taking new work and wait up to `seconds` for what is under way to finish.
         {"drained": True}, or {"drained": False, "waiting_for": [...]}: refused at once,
         nothing turned away, while work runs beside the requests or a request came in
         the last `quiet` seconds (someone is using the app); or the deadline passed, and
         the server takes work again. Drained and not stopped within `lease` seconds
         (the launcher always says), it takes work again: a launcher's window closed
-        between its drain and the end it would have made (tagpup.launcher)."""
+        between its drain and the end it would have made (tagpup.launcher). The kinds `stops` are asked to stop once
+        it is closed rather than refused beside."""
         deadline = self._clock() + seconds
         with self._changed:
             if self._draining:
@@ -298,7 +306,7 @@ class Lifecycle:
                 if quiet and since is not None and since < quiet:
                     return {"drained": False, "waiting_for": ["a request %ds ago" % since]}
                 # A batch and a video's making are asked to stop once the server is closed, not refused beside.
-                busy = self.busy(but=STOPPED_BY_A_DRAIN)
+                busy = self.busy(but=stops)
                 if busy:
                     logger.info("An update waits: %s under way.", ", ".join(busy))
                     return {"drained": False, "waiting_for": busy}

@@ -1,6 +1,6 @@
-"""The server's update check: find, download, verify and stage a newer release (docs/plans/server-install-and-updates.md,
-U5a). The switch to a staged version is U5b's; Admin's Status, "Check now" and "Hold updates" are U5c's, through
-`state`, `check_now` and `hold` alone.
+"""The server's update check: find, download, verify and stage a newer release, and the switch to it when the server is
+idle (docs/plans/server-install-and-updates.md, U5a and U5b). Admin's Status, "Check now" and "Hold updates" are U5c's,
+through `state`, `check_now` and `hold` alone.
 
 `check` is what the recurring job `updates` runs (tagpup.jobs.recurring, registered only in a server the host started,
 tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version was installed in:
@@ -19,7 +19,7 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    (launcher.starts); only then is it staged. The download folder is removed whatever the end, and a `.partial` a
    restart left is removed by the next check.
 
-`updates\\state.json` is written by `check` alone, whole or not at all: when it last checked, the newest release it
+`updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all: when it last checked, the newest release it
 found, the one it is taking (a required stop, or that newest), the one staged, what it waits for, the last failure and
 how many checks in a row failed. A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
 check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). A check that
@@ -32,17 +32,31 @@ What a held server waits for is `state`'s answer, from the file as it is now, no
 `staged` names a version only while it is a candidate: it is cleared when nothing newer than the running version is
 published, when this check judged it and took an older one or none (a library restored or copied in since), and when
 it is no longer among the channel's releases (withdrawn by the owner), so a withdrawn or refused release never waits
-for the switch. A candidate only: the switch (U5b) judges the libraries again, under the install lock, as it switches,
+for the switch. A candidate only: the switch judges the libraries again, under the install lock, as it switches,
 and reads the hold itself (`state`'s `held`).
+
+The switch (`Switch`, in the server the host started: tagpup_web.main starts it once the server serves) runs on a thread
+of its own, woken by a check that ends with a version staged (STAGED) and, after a restart, once FIRST_SWITCH_AFTER the
+start, so a version staged before is never lost. Never in the job's run: a drain stops the jobs and waits for them, so
+a switch inside the run would wait for itself. Holding the check's lock (one check or one switch at a time, of any
+process), the install lock and the hand-over lock (an install, or its hand-over of this server, goes first), it asks the
+server's drain for an unattended update (tagpup.web.lifecycle: no Suggest, index, bulk write or migration under way, and
+a moment with no request); while that is refused it says what it waits for (`waits_for`: "1 photo batch ...") and asks
+again every SWITCH_EVERY. Drained, it reads the hold again, judges every library with the staged release's own
+release.json (release.libraries_judged: a migrating release is taken like any other, its migration backing each library
+up first as the new version opens it), writes current.txt (serving.write_current: whole, so a restart finds the old
+version or the new, never half of one), then the state, and ends the serve: tagpup_web.main returns serving.START_NEW
+and the host starts the new version, its rollback ready. Refused or failed after the drain, it takes work again first.
 """
 import datetime
 import logging
 import os
 import shutil
+import threading
 import time
 
 from tagpup import config, deploy, launcher
-from tagpup.core import byte_lock, processes
+from tagpup.core import byte_lock, processes, serving
 from tagpup.core.result import Refused, Result, Unavailable
 from tagpup.deploy import ENVS, LOCKS, VERSIONS, environments, release
 from tagpup.services import https_json, job_runs
@@ -59,6 +73,11 @@ SAY_AFTER = 3
 INSTALL_WAIT = 60
 #: What a check waits for, as the state says it.
 WAITS_FOR_SWITCH, WAITS_FOR_HOLD, WAITS_FOR_INSTALL = "the switch to it", "updates are held", "an install to end"
+#: How long after the server starts the switch first looks for a version staged before a restart, and how often it asks
+#: the drain again while the server is busy (seconds).
+FIRST_SWITCH_AFTER, SWITCH_EVERY = 30, 60
+#: Set by a check that ends with a version staged, its lock let go: the process's switch wakes (Switch).
+STAGED = threading.Event()
 
 
 def installed_of(code_root=config.CODE_ROOT):
@@ -125,10 +144,13 @@ def check(installed, home, running, stopping=None, get=https_json.download, run=
     if fd is None:
         return Result(skipped=[("update", "a check is under way")])
     try:
-        return _check(installed, home, running, stopping or (lambda: False), get, run, starts, clock)
+        result = _check(installed, home, running, stopping or (lambda: False), get, run, starts, clock)
     finally:
         byte_lock.unlock(fd)
         os.close(fd)
+    if result.details["state"]["staged"] and not _held(installed):
+        STAGED.set()
+    return result
 
 
 def _check(installed, home, running, stopping, get, run, starts, clock):
@@ -249,3 +271,122 @@ def _stage(taking, machine, installed, home, go_on, get, run, starts):
     if why:
         raise release.ReleaseRefused("version %s does not start here: %s" % (taking.tag, why))
     go_on()
+
+
+# --- the switch ----------------------------------------------------------------------------------------------------
+
+class Switch:
+    """The switch of the server running version `running` from `installed`, for the home `home` (the module's doc).
+    `drain(quiet)` is the server's drain for an unattended update (Lifecycle.drain_unattended), `resume()` takes work
+    again (Lifecycle.resume), `end()` ends the serve; `switched` names the version once current.txt names it."""
+
+    def __init__(self, installed, home, running, drain, resume, end, asked=STAGED):
+        self.installed, self.home, self.running = installed, home, running
+        self._drain, self._resume, self._end, self._asked = drain, resume, end, asked
+        self._stop = threading.Event()
+        self.switched = None
+
+    def start(self):
+        threading.Thread(target=self._loop, name="UpdateSwitchThread", daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+        self._asked.set()
+
+    def _loop(self):
+        wait = FIRST_SWITCH_AFTER
+        while not self._stop.is_set():
+            self._asked.wait(wait)   # a check that staged, or the next ask while the server is busy
+            if self._stop.is_set():
+                return
+            self._asked.clear()
+            try:
+                again = self.once()
+            except Exception:
+                logger.exception("The switch to a staged version failed")
+                again = True
+            if self.switched:
+                return
+            wait = SWITCH_EVERY if again else None
+
+    def once(self):
+        """One try: True when it is to be tried again soon (the server busy, a check or an install under way)."""
+        folder = os.path.join(self.installed, UPDATES)
+        os.makedirs(folder, exist_ok=True)
+        fd = byte_lock.try_lock(os.path.join(folder, CHECK_LOCK))
+        if fd is None:
+            return True   # a check: it wakes the switch again when it stages
+        locks = [byte_lock.Lock(os.path.join(self.installed, name)) for name in (deploy.INSTALL_LOCK,
+                                                                                 launcher.HANDOVER_LOCK)]
+        taken = []
+        try:
+            for lock in locks:
+                if not lock.acquire():
+                    self._keep(waits_for=WAITS_FOR_INSTALL)
+                    return True
+                taken.append(lock)
+            return self._once()
+        finally:
+            for lock in taken:
+                lock.release()
+            byte_lock.unlock(fd)
+            os.close(fd)
+
+    def _keep(self, **changes):
+        """The state as it is, with `changes`: written only when they change it."""
+        path = os.path.join(self.installed, UPDATES, STATE)
+        before = launcher.read_json(path) or {}
+        if any(before.get(key) != value for key, value in changes.items()):
+            launcher.write_json(path, dict(before, **changes))
+
+    def _staged(self):
+        """The version staged when it is one this server may switch to now, else None."""
+        staged = (launcher.read_json(os.path.join(self.installed, UPDATES, STATE)) or {}).get("staged")
+        if not staged or _held(self.installed) or not release.newer(staged, self.running or ""):
+            return None
+        if serving.read_current(self.installed) != self.running:
+            return None   # installed by hand since this server started: the host starts that one
+        return staged if os.path.isdir(os.path.join(self.installed, VERSIONS, staged)) else None   # unbounded: own
+
+    def _once(self):
+        staged = self._staged()
+        if staged is None:
+            return False
+        answer = self._drain(launcher.QUIET)
+        if not answer.get("drained"):
+            self._keep(waits_for=", ".join(answer.get("waiting_for") or []) or WAITS_FOR_SWITCH)
+            return True
+        try:
+            if _held(self.installed):   # Hold pressed while it drained
+                self._resume()
+                self._keep(waits_for=WAITS_FOR_HOLD)
+                return False
+            manifest = launcher.read_json(os.path.join(self.installed, VERSIONS, staged, release.MANIFEST))
+            if not manifest:
+                raise release.ReleaseRefused("versions\\%s holds no %s" % (staged, release.MANIFEST))
+            refused = release.refusing(release.libraries_judged(manifest, self.home))
+            if refused:
+                self._resume()
+                self._failed("release %s cannot open %s" % (staged, "; ".join(
+                    "%s (%s)" % (name, why) for name, why in sorted(refused.items()))), staged=None)
+                return False
+            serving.write_current(self.installed, staged)
+        except (Refused, Unavailable, OSError) as e:
+            self._resume()
+            self._failed(str(e) or type(e).__name__)
+            return True
+        self.switched = staged
+        logger.info("Switched to TagPup %s: current.txt names it; ending this server for the host to start it.", staged)
+        try:
+            self._keep(staged=None, taking=None, waits_for=None, failure=None, failures=0)
+        except OSError:
+            logger.warning("The update's state was not written; the next check writes it.", exc_info=True)
+        self._end()
+        return False
+
+    def _failed(self, why, **changes):
+        before = launcher.read_json(os.path.join(self.installed, UPDATES, STATE)) or {}
+        failure = _without_folders(why, installed=self.installed, home=self.home)
+        logger.warning("The switch to a staged version failed: %s", failure)
+        changes.setdefault("waits_for", None if "staged" in changes else WAITS_FOR_SWITCH)   # tried again later
+        self._keep(failure=failure, failures=int(before.get("failures") or 0) + 1, **changes)

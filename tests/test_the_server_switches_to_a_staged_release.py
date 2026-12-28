@@ -1,0 +1,304 @@
+"""I78: the server switches to the release its update check staged once it is idle, and the host starts it
+(tagpup.deploy.updater.Switch, tagpup_web.main; docs/plans/server-install-and-updates.md, U5b).
+
+A release is published to the update check's own GitHub (the stand-ins of
+tests/test_the_server_stages_a_newer_release.py, in a home of their own) and staged by the real check; the server is a
+real Lifecycle whose work under way the test says. An update arriving while a bulk edit runs waits for it, saying so in
+the state, and switches when it ends; the machine restarting after any step of an update leaves the old version or the
+new one, never half of one, and the staged one is not lost; a release that migrates is taken when idle like any other;
+two switches at once are one; a hold pressed while it drains, an install by hand since the server started and a
+library the release cannot open switch nothing and the server takes work again. The job's own run never holds off its
+switch; tagpup_web.main returns serving.START_NEW once it has switched, and the host (U4's stand-in servers) starts the
+new version at once, the one before kept to roll back to.
+"""
+import os
+import socket
+import sys
+import threading
+import types
+import unittest
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS)
+sys.path.insert(0, TESTS)
+sys.path.insert(0, ROOT)
+import test_the_host_keeps_the_server_running as hosting  # noqa: E402
+import test_the_server_stages_a_newer_release as staging  # noqa: E402
+from free_port import free_port  # noqa: E402
+from waiting import wait_until  # noqa: E402
+
+from tagpup import runtime as runtimes  # noqa: E402
+from tagpup.core import serving  # noqa: E402
+from tagpup.deploy import environments, release, updater  # noqa: E402
+from tagpup.jobs import recurring  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.store import db, schema  # noqa: E402
+from tagpup.web import lifecycle as lifecycles  # noqa: E402
+import tagpup_web  # noqa: E402
+
+RUNNING, V2 = staging.RUNNING, staging.V2
+BULK_EDIT = lifecycles.Work(lifecycles.BATCH, None, "1 photo batch (300 photos in all, 0 waiting)")
+
+
+class PowerCut(BaseException):
+    """The machine stops here: nothing after it runs, as after a kill."""
+
+
+def then_cut(real):
+    def cut(*args, **kwargs):
+        real(*args, **kwargs)
+        raise PowerCut
+    return cut
+
+
+class Updating(unittest.TestCase):
+    def setUp(self):
+        self.github = staging.TheServerStagesANewerRelease()   # its GitHub, gh, uv and --check, in a home of its own
+        self.github.setUp()
+        self.addCleanup(self.github.doCleanups)
+        self.home, self.installed = self.github.home, self.github.installed
+        os.makedirs(self.installed)
+        serving.write_current(self.installed, RUNNING)   # as the host started it
+        updater.STAGED.clear()
+        self.addCleanup(updater.STAGED.clear)
+        self.work, self.ended = [], []
+        self.server = self.restarted()
+
+    def restarted(self, background=None):
+        """The server, as it starts: taking work, nothing under way."""
+        self.server = lifecycles.Lifecycle(version=RUNNING, background=background, work=lambda: list(self.work),
+                                           runtime=types.SimpleNamespace(index_queues={}))
+        return self.server
+
+    def switch(self, running=RUNNING, drain=None, asked=None):
+        return updater.Switch(self.installed, self.home.root, running, drain or self.server.drain_unattended,
+                              self.server.resume, lambda: self.ended.append(running), asked or threading.Event())
+
+    def current(self):
+        return serving.read_current(self.installed)
+
+    def state(self, *keys):
+        found = updater.state(self.installed)
+        return tuple(found.get(key) for key in keys)
+
+    def whole(self, version):
+        """Is `version` there as release.take leaves one: its release.json and the zip's hash beside it?"""
+        folder = os.path.join(self.installed, updater.VERSIONS, version)
+        return all(os.path.isfile(os.path.join(folder, name)) for name in (release.MANIFEST, release.MARK))
+
+    def test_an_update_arriving_while_a_bulk_edit_runs_waits_for_it_then_switches(self):
+        self.github.publish(V2)
+        self.assertEqual(1, self.github.check().changed)
+        self.assertTrue(updater.STAGED.is_set(), "the check wakes the switch")
+        self.work = [BULK_EDIT]
+        switch = self.switch()
+        self.assertTrue(switch.once(), "asked again while the bulk edit runs")
+        self.assertEqual((RUNNING, [], True), (self.current(), self.ended, self.server.status()["taking_work"]),
+                         "nothing switched, nothing turned away, the bulk edit never cut")
+        self.assertEqual((V2, BULK_EDIT.sentence), self.state("staged", "waits_for"))
+        self.work = []
+        self.assertFalse(switch.once())
+        self.assertEqual((V2, [RUNNING], V2, False), (self.current(), self.ended, switch.switched,
+                                                      self.server.status()["taking_work"]))
+        self.assertEqual((None, None, None), self.state("staged", "waits_for", "failure"))
+
+    def test_the_machine_restarting_after_any_step_leaves_one_whole_version_and_loses_no_staged_one(self):
+        steps = (("the download", release, "fetch"), ("the unpack", release, "take"),
+                 ("the environment", environments, "environment"), ("the check that it starts", None, "starts"),
+                 ("the staging", None, None), ("the drain", None, "drain"),
+                 ("current.txt", serving, "write_current"))
+        for step, owner, name in steps:
+            with self.subTest(step):
+                if step != steps[0][0]:
+                    self.setUp()   # a home of its own for each
+                self.github.publish(V2)
+                drain = None
+                if owner is not None:
+                    with mock.patch.object(owner, name, then_cut(getattr(owner, name))), \
+                            self.assertRaises(PowerCut):
+                        self.github.check()
+                        self.switch().once()
+                elif name == "starts":
+                    with mock.patch.object(self.github.stand_ins, "starts",
+                                           then_cut(self.github.stand_ins.starts)), self.assertRaises(PowerCut):
+                        self.github.check()
+                elif name == "drain":
+                    self.github.check()
+                    drain = then_cut(self.server.drain_unattended)
+                    with self.assertRaises(PowerCut):
+                        self.switch(drain=drain).once()
+                else:
+                    self.github.check()
+                self.assertIn(self.current(), (RUNNING, V2))
+                self.assertTrue(self.current() == RUNNING or self.whole(V2), "current.txt never names half a version")
+                running = self.current()   # what the host starts again
+                self.restarted()
+                self.github.check(running=running)
+                self.switch(running).once()
+                self.assertEqual(V2, self.current(), "the staged version was lost")
+                self.assertTrue(self.whole(V2))
+                self.assertEqual((None, None), self.state("staged", "failure"))
+
+    def test_a_release_that_migrates_is_switched_to_when_idle_and_the_switch_copies_nothing(self):
+        harbour = self.home.library("harbour.db")
+        library_actions.create(harbour)
+        self.github.publish(V2, latest=schema.LATEST + 1)
+        self.github.check()
+        self.assertEqual({"harbour.db": schema.MIGRATES}, release.libraries_judged(
+            {"schema": {"latest": schema.LATEST + 1, "baseline": schema.BASELINE}}, self.home.root))
+        before = sorted(os.listdir(os.path.dirname(harbour)))
+        self.assertFalse(self.switch().once())
+        self.assertEqual(V2, self.current(), "taken like any other: its migration backs each library up as V2 opens it")
+        self.assertEqual(before, sorted(os.listdir(os.path.dirname(harbour))), "the switch itself copies nothing")
+        self.assertEqual(schema.LATEST, schema.judged(harbour)[1], "nothing migrated by the switch")
+
+    def test_two_switches_at_once_are_one(self):
+        self.github.publish(V2)
+        self.github.check()
+        draining, go, drains = threading.Event(), threading.Event(), []
+
+        def slow_drain(quiet):
+            drains.append(quiet)
+            draining.set()
+            go.wait(20)
+            return self.server.drain_unattended(quiet)
+        first = threading.Thread(target=self.switch(drain=slow_drain).once)
+        first.start()
+        self.addCleanup(first.join, 20)
+        draining.wait(20)
+        self.assertTrue(self.switch(drain=slow_drain).once(), "the second finds the first under way and asks later")
+        go.set()
+        first.join(20)
+        self.assertEqual((1, [RUNNING], V2), (len(drains), self.ended, self.current()))
+
+    def test_a_hold_an_install_by_hand_or_a_library_it_cannot_open_switches_nothing_and_work_goes_on(self):
+        self.github.publish(V2, baseline=schema.LATEST)
+        self.github.check()
+        on_hold = self.server.drain_unattended
+
+        def held_as_it_drains(quiet):
+            updater.hold(self.installed, True)
+            return on_hold(quiet)
+        self.assertFalse(self.switch(drain=held_as_it_drains).once())
+        self.assertEqual((RUNNING, True, True), (self.current(), self.server.status()["taking_work"],
+                                                 self.state("held")[0]))
+        updater.hold(self.installed, False)
+
+        serving.write_current(self.installed, "20261205-090000-eeeeeeeeeeee")   # installed by hand since it started
+        self.assertFalse(self.switch().once())
+        self.assertEqual("20261205-090000-eeeeeeeeeeee", self.current())
+        serving.write_current(self.installed, RUNNING)
+
+        harbour = self.home.library("harbour.db")   # restored from before the release's baseline
+        library_actions.create(harbour)
+        conn = db.connect(harbour)
+        try:
+            conn.execute("DELETE FROM schema_version WHERE version = (SELECT MAX(version) FROM schema_version)")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertFalse(self.switch().once())
+        self.assertEqual((RUNNING, [], True), (self.current(), self.ended, self.server.status()["taking_work"]))
+        staged, failure = self.state("staged", "failure")
+        self.assertIsNone(staged, "a release no library opens never waits for the switch")
+        self.assertIn("cannot open harbour.db (%s)" % schema.TOO_OLD, failure)
+        self.assertNotIn(self.home.root, failure)
+
+    def test_the_job_s_own_run_never_holds_off_its_switch(self):
+        registry = recurring.Registry()
+        recurring.register_updates(registry)
+        runner = recurring.Runner(lambda: [], registry,
+                                  given={recurring.UPDATES: lambda stopping: self.github.check(stopping=stopping)})
+        self.restarted(background=runtimes.Background([(runtimes.RECURRING_JOBS, runner)]))
+        self.github.publish(V2)
+        switch = self.switch(asked=updater.STAGED)
+        switch.start()   # its first look is FIRST_SWITCH_AFTER away: the check wakes it
+        self.addCleanup(switch.stop)
+        self.assertTrue(runner.start_job(recurring.UPDATES).ran)
+        wait_until(lambda: self.ended, 30, what="the switch after the check staged")
+        self.assertEqual(V2, self.current())
+
+
+class TheServerEnds(unittest.TestCase):
+    """tagpup_web.main, under the host, returns START_NEW once its switch has switched."""
+
+    def setUp(self):
+        self.github = staging.TheServerStagesANewerRelease()
+        self.github.setUp()
+        self.addCleanup(self.github.doCleanups)
+        self.installed = self.github.installed
+        os.makedirs(self.installed)
+        serving.write_current(self.installed, RUNNING)
+        for patch in (mock.patch.dict(os.environ, {"TAGPUP_WEB_NO_WARMUP": "1", "TAGPUP_WEB_RELOADED": "1"}),
+                      mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_main_returns_start_new_once_it_has_switched(self):
+        self.github.publish(V2)
+        self.github.check()
+        registry = recurring.Registry()
+        recurring.register_updates(registry)   # as under the host (tagpup.runtime.host_jobs)
+        runner = recurring.Runner(lambda: [], registry)
+        port = free_port()
+        with mock.patch.object(tagpup_web.runtimes, "background",
+                               lambda runtime: runtimes.Background([(runtimes.RECURRING_JOBS, runner)])), \
+                mock.patch.object(tagpup_web.updater, "installed_of", lambda: self.installed), \
+                mock.patch.object(tagpup_web.tagpup_config, "code_version", lambda: RUNNING), \
+                mock.patch.object(updater, "FIRST_SWITCH_AFTER", 0.5):
+            code = tagpup_web.main(["--tagpup-port", str(port)])
+        self.assertEqual((serving.START_NEW, V2), (code, serving.read_current(self.installed)))
+        with socket.socket() as again:
+            again.bind(("127.0.0.1", port))   # its ports let go, for the version the host starts
+
+
+SWITCHES = '''import os, sys, threading, time
+def switch():
+    while not os.path.exists({go!r}):
+        time.sleep(0.05)
+    with open({current!r} + ".writing", "w", encoding="utf-8") as handle:
+        handle.write({new!r})
+    os.replace({current!r} + ".writing", {current!r})
+    os._exit({code!r})
+if "--check" not in sys.argv and "--stop" not in sys.argv:
+    threading.Thread(target=switch, daemon=True).start()
+'''
+
+
+class TheHostStartsTheNewVersion(unittest.TestCase):
+    """U4's host and stand-in servers: the old one switches current.txt and exits START_NEW, as tagpup_web.main does."""
+
+    def setUp(self):
+        self.host = hosting.TheHost()
+        self.host.setUp()
+        self.addCleanup(self.host.doCleanups)
+
+    def test_the_host_starts_the_version_switched_to_at_once_keeping_the_one_before(self):
+        host, old, new = self.host, hosting.V1, hosting.V2
+        host.version(old)
+        host.version(new)
+        go = os.path.join(host.home.root, "switch-now")
+        script = os.path.join(host.installed, updater.VERSIONS, old, "tagpup_web.py")
+        with open(script, encoding="utf-8") as handle:
+            stand_in = handle.read()
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(SWITCHES.format(go=go, current=os.path.join(host.installed, "current.txt"), new=new,
+                                         code=serving.START_NEW) + stand_in)
+        serving.write_current(host.installed, old)
+
+        def until():
+            if host.answers(old) and not os.path.exists(go):
+                open(go, "w").close()   # the switch: idle
+            return host.answers(new)
+        with self.assertRaises(hosting.Enough):
+            host.host(until=until).run()
+        state = hosting.hosts.Host(host.installed, host.home.root, host.port).state()
+        self.assertEqual((new, old), (state["running"], state["previous"]), "the one before kept to roll back to")
+        self.assertIn("TagPup %s ended; current.txt names %s: starting it." % (old, new), host.said)
+        self.assertEqual([], [line for line in host.said if "did not start" in line or "starting it again" in line])
+        self.assertEqual(new, serving.read_current(host.installed))
+
+
+if __name__ == "__main__":
+    unittest.main()
