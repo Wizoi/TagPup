@@ -107,7 +107,9 @@ def state(installed):
     found = launcher.read_json(os.path.join(installed, UPDATES, STATE)) or {}
     held, waits_for, switch = _held(installed), found.get("waits_for"), found.get("switch") or {}
     failure, failures = found.get("failure"), found.get("failures")
-    if switch.get("failure"):   # the switch's own failures in a row, of the version it was to switch to
+    # The switch's own failures in a row, of the version it was to switch to; but not over a check's that is said
+    # while the switch's is not yet.
+    if switch.get("failure") and (int(switch.get("failures") or 0) >= SAY_AFTER or int(failures or 0) < SAY_AFTER):
         failure, failures = switch["failure"], switch.get("failures")
     if held:
         waits_for = WAITS_FOR_HOLD
