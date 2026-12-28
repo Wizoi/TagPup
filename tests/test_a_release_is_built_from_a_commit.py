@@ -10,7 +10,8 @@ the same bytes. The workflow itself cannot run before it is merged; its file is 
 run of a push to main in this repository releases, and only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
 nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
-marks a release latest. tests.yml has no pull_request_target.
+marks a release latest. The prune deletes only an old prerelease named as a version, never the latest.
+tests.yml has no pull_request_target.
 """
 import datetime
 import hashlib
@@ -238,6 +239,35 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertEqual(1, len(create))
         self.assertIn("--draft", create[0], "drafted first: immutable releases lock what was published")
         self.assertIn("--prerelease", create[0])
+
+    def test_the_prune_deletes_only_old_prereleases_of_this_workflow_and_never_the_latest(self):
+        # The step holds contents: write: a promoted release (no longer a prerelease) and the latest stay, and only a
+        # tag spelled as a version is ever looked at.
+        prune = [step for job, step in self.steps
+                 if job == "publish" and step.get("name") == "Delete prereleases older than 30 days"]
+        self.assertEqual(1, len(prune))
+        script = prune[0]["run"]
+        selected = re.search(r"select\((.*)\)\s*\|\s*\[\.tag_name", script, re.S)
+        self.assertTrue(selected, script)
+        self.assertTrue(selected.group(1).startswith(".prerelease and (.draft | not) and (.tag_name | test("),
+                        selected.group(1))
+        pattern = re.search(r'test\("([^"]+)"\)', selected.group(1)).group(1)
+        version = "20261227-101112-" + "0123456789abcdef"[:build_release.SHORT]
+        self.assertRegex(version, pattern, "a version's name is a tag the prune may delete")
+        for other in ("v1.0", version + "-extra", "x" + version):
+            self.assertNotRegex(other, pattern)
+        self.assertIn('[ "$tag" != "$latest" ] || continue', script)
+        self.assertIn("releases/latest", script)
+        deletes = [(job, step.get("name")) for job, step in self.steps
+                   for line in step.get("run", "").splitlines() if "gh release delete" in line]
+        self.assertEqual([("publish", "Publish as a prerelease, drafted first"),
+                          ("publish", "Delete prereleases older than 30 days")], deletes,
+                         "a release is deleted only by the prune, or as a draft an interrupted run left")
+        publish = [step["run"] for _job, step in self.steps
+                   if step.get("name") == "Publish as a prerelease, drafted first"][0].splitlines()
+        at = [n for n, line in enumerate(publish) if "gh release delete" in line][0]
+        self.assertIn('--json isDraft --jq .isDraft 2> /dev/null)" = "true" ]', publish[at - 1],
+                      "the publish step deletes only a draft")
 
     def test_tests_has_no_pull_request_target(self):
         self.assertNotIn("pull_request_target", workflow("tests.yml")["on"])
