@@ -279,11 +279,12 @@ class Lifecycle:
     # ---- Draining ---------------------------------------------------------------------
 
     def drain_unattended(self, quiet):
-        """The drain of an update nobody started (tagpup.deploy.updater.Switch): refused beside a bulk edit too
-        (STOPPED_BY_AN_UPDATE), and drained for the switch's own end, within the launcher's LEASE."""
-        return self.drain(DRAIN_SECONDS, quiet, lease=launcher.LEASE, stops=STOPPED_BY_AN_UPDATE)
+        """The drain of an update nobody started (tagpup.deploy.updater.Switch): refused at once beside a bulk edit too
+        (STOPPED_BY_AN_UPDATE) and beside a request in flight (a long download, which may be a link's visitor who never
+        resets the quiet moment), nothing turned away; drained for the switch's own end, within the launcher's LEASE."""
+        return self.drain(DRAIN_SECONDS, quiet, lease=launcher.LEASE, stops=STOPPED_BY_AN_UPDATE, idle=True)
 
-    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN):
+    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN, idle=False):
         """Stop taking new work and wait up to `seconds` for what is under way to finish.
         {"drained": True}, or {"drained": False, "waiting_for": [...]}: refused at once,
         nothing turned away, while work runs beside the requests or a request came in
@@ -291,7 +292,8 @@ class Lifecycle:
         the server takes work again. Drained and not stopped within `lease` seconds
         (the launcher always says), it takes work again: a launcher's window closed
         between its drain and the end it would have made (tagpup.launcher). The kinds `stops` are asked to stop once
-        it is closed rather than refused beside."""
+        it is closed rather than refused beside. `idle`: refused at once beside a request in flight too, rather than
+        closed to wait for it."""
         deadline = self._clock() + seconds
         with self._changed:
             if self._draining:
@@ -305,6 +307,8 @@ class Lifecycle:
                 since = None if self._last_request is None else self._clock() - self._last_request
                 if quiet and since is not None and since < quiet:
                     return {"drained": False, "waiting_for": ["a request %ds ago" % since]}
+                if idle and self._in_flight:
+                    return {"drained": False, "waiting_for": ["%d request(s) in flight" % self._in_flight]}
                 # A batch and a video's making are asked to stop once the server is closed, not refused beside.
                 busy = self.busy(but=stops)
                 if busy:

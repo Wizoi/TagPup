@@ -4,7 +4,8 @@
 A release is published to the update check's own GitHub (the stand-ins of
 tests/test_the_server_stages_a_newer_release.py, in a home of their own) and staged by the real check; the server is a
 real Lifecycle whose work under way the test says. An update arriving while a bulk edit runs waits for it, saying so in
-the state, and switches when it ends; the machine restarting after any step of an update leaves the old version or the
+the state, and switches when it ends; one arriving while a long download streams is refused at once, the server never
+closed, and switches once it has ended; the machine restarting after any step of an update leaves the old version or the
 new one, never half of one, and the staged one is not lost; a release that migrates is taken when idle like any other;
 two switches at once are one; a hold pressed while it drains, an install by hand since the server started and a
 library the release cannot open switch nothing and the server takes work again. A release the host rolled back from
@@ -15,6 +16,7 @@ import os
 import socket
 import sys
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -28,7 +30,7 @@ import test_the_server_stages_a_newer_release as staging  # noqa: E402
 from free_port import free_port  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-from tagpup import deploy, runtime as runtimes  # noqa: E402
+from tagpup import deploy, launcher, runtime as runtimes  # noqa: E402
 from tagpup.core import serving  # noqa: E402
 from tagpup.deploy import environments, host as hosts, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -65,10 +67,10 @@ class Updating(unittest.TestCase):
         self.work, self.ended = [], []
         self.server = self.restarted()
 
-    def restarted(self, background=None):
+    def restarted(self, background=None, clock=time.monotonic):
         """The server, as it starts: taking work, nothing under way."""
         self.server = lifecycles.Lifecycle(version=RUNNING, background=background, work=lambda: list(self.work),
-                                           runtime=types.SimpleNamespace(index_queues={}))
+                                           clock=clock, runtime=types.SimpleNamespace(index_queues={}))
         return self.server
 
     def switch(self, running=RUNNING, drain=None, asked=None):
@@ -102,6 +104,29 @@ class Updating(unittest.TestCase):
         self.assertEqual((V2, [RUNNING], V2, False), (self.current(), self.ended, switch.switched,
                                                       self.server.status()["taking_work"]))
         self.assertEqual((None, None, None), self.state("staged", "waits_for", "failure"))
+
+    def test_an_update_arriving_while_a_long_download_streams_closes_nothing_until_it_ends(self):
+        later, stops = [0.0], []
+        background = types.SimpleNamespace(stop=lambda timeout=None: stops.append(timeout) or [], start=lambda: None,
+                                           busy=lambda: [], task=lambda name: None)
+        self.restarted(background=background, clock=lambda: time.monotonic() + later[0])
+        self.github.publish(V2)
+        self.github.check()
+
+        def album_zip(environ, start_response):
+            start_response("200 OK", [("Content-Type", "application/zip")])
+            return iter([b"PK"])
+        download = self.server.wrap(album_zip)({"PATH_INFO": "/api/albums/7/originals", "REQUEST_METHOD": "GET"},
+                                               lambda status, headers, exc_info=None: None)
+        later[0] = launcher.QUIET + 1   # the download has streamed past the quiet moment
+        with mock.patch.object(lifecycles, "DRAIN_SECONDS", 1):   # the old drain's wait, kept short
+            self.assertTrue(self.switch().once(), "asked again once the download has ended")
+        self.assertEqual(([], RUNNING, True), (stops, self.current(), self.server.status()["taking_work"]),
+                         "the server never closed: nothing stopped, nobody turned away")
+        self.assertEqual("1 request(s) in flight", self.state("waits_for")[0])
+        download.close()
+        self.assertFalse(self.switch().once())
+        self.assertEqual(V2, self.current())
 
     def test_the_machine_restarting_after_any_step_leaves_one_whole_version_and_loses_no_staged_one(self):
         steps = (("the download", release, "fetch"), ("the unpack", release, "take"),
