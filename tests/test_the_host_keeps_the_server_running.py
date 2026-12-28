@@ -100,15 +100,19 @@ class TheHost(unittest.TestCase):
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
             handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN))
-        if host is not None:   # another host: (what its host.py has instead of this one's imports, a module it adds)
-            imports, added = host
+        if host is not None:   # another host: (what its host.py has instead of this one's imports, a module it adds
+            imports, added = host[:2]   # and, False, that its HOST_FILES leaves the module out)
+            listed = host[2] if len(host) > 2 else True
             path = os.path.join(code, "tagpup", "deploy", "host.py")
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
             self.assertIn(OUR_IMPORTS, text)
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write(text.replace(OUR_IMPORTS, imports).replace(
-                    'HOST_FILES = ("tagpup/__init__.py",', 'HOST_FILES = (%r, "tagpup/__init__.py",' % added))
+                text = text.replace(OUR_IMPORTS, imports)
+                if listed:
+                    text = text.replace('HOST_FILES = ("tagpup/__init__.py",',
+                                        'HOST_FILES = (%r, "tagpup/__init__.py",' % added)
+                handle.write(text)
             with open(os.path.join(code, added), "w", encoding="utf-8") as handle:
                 handle.write("# A module a later host imports.\n")
 
@@ -309,6 +313,16 @@ class TheHost(unittest.TestCase):
         self.assertTrue(self.answers(V2))
         self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
         self.assertIn("nothing_such", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
+
+    def test_a_host_that_imports_a_file_its_list_leaves_out_is_not_taken(self):
+        """It runs from its release, which holds the whole package, and would not from the files copied."""
+        self.version(V2, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py",
+                               False))
+        serving.write_current(self.installed, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: any("was not taken" in line for line in self.said)).run()
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
+        self.assertIn("extra", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
 
     def test_the_service_run_as_the_system_account_starts_nothing_and_says_so(self):
         self.version(V1)

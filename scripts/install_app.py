@@ -760,7 +760,11 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     except (Refused, Unavailable) as e:
         say("Nothing was written: %s." % e)
         return 1
-    hosts.put_host(os.path.join(destination, "versions", name), destination, name)
+    try:
+        hosts.put_host(os.path.join(destination, "versions", name), destination, name)
+    except OSError as e:
+        say("The host was not put in place, and the service's XML not written: %s." % e)
+        return 1
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
         handle.write(service_xml(python, destination, home, port))
     with open(os.path.join(folder, HOST_BY_HAND), "w", encoding="utf-8", newline="\r\n") as handle:

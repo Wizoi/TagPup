@@ -151,12 +151,15 @@ def put_host(code, installed, name, files=HOST_FILES):
     """Make the host files `files` of the version `name` at `code` the host the service starts: copied into HOST's
     folder `name`, each replaced whole, then CODE naming it, replaced whole (and START written when it is not START_PY):
     the installer's (--service) and the host's own when a version brings another. OSError, CODE unchanged, when one
-    cannot be copied."""
+    cannot be copied, or the copy does not run (asked from its own folder, which holds only these files)."""
     for each in files:
         target = os.path.join(installed, HOST, name, each)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(code, each), target + ".writing")
         os.replace(target + ".writing", target)
+    why, _files = host_files(os.path.join(installed, HOST, name))
+    if why is not None:
+        raise OSError("the copy of its files does not run: %s" % why)
     start = os.path.join(installed, HOST, START)
     try:
         with open(start, encoding="utf-8") as handle:
