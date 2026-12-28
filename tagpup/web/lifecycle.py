@@ -318,9 +318,9 @@ class Lifecycle:
                 self._drained_at = None
                 self._lease = lease
                 # Under the lock a resume takes: a resume cannot reopen before the batches are told to stop.
-                if batches.stop_all():
+                if BATCH in stops and batches.stop_all():
                     logger.info("Asked the batches of photo files to stop at their chunk.")
-                if clip_makings.stop_all():
+                if MAKING in stops and clip_makings.stop_all():
                     logger.info("Asked the videos being made ready to play to stop.")
             in_flight = self._in_flight
             self._draining = True
