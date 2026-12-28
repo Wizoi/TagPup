@@ -263,7 +263,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
         building = os.path.join(self.envs, digest(LOCK_B))
         os.makedirs(os.path.join(building, "Lib"))
         kept = [os.path.join(self.app, "versions", self.releases[0][0], "locks", "cu121.txt")]
-        held = byte_lock.Lock(building + ".lock")
+        held = environments.build_lock(building)
         self.assertTrue(held.acquire(wait=20))
         try:
             self.assertEqual([], environments.remove_unused(self.envs, kept))

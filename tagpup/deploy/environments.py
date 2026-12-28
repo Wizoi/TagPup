@@ -65,6 +65,11 @@ def folder_of(envs, lock):
     return os.path.join(envs, hashlib.sha256(lock).hexdigest())
 
 
+def build_lock(folder):
+    """The lock a build of the environment at `folder` holds, and a removal of it takes."""
+    return byte_lock.Lock(folder + ".lock")
+
+
 def free_bytes(folder):
     """The bytes free on the disk `folder` is on (or would be made on: its nearest folder there)."""
     while not os.path.isdir(folder) and os.path.dirname(folder) != folder:   # unbounded: the installed copy's own disk
@@ -106,7 +111,7 @@ def remove_unused(envs, locks):
         folder = os.path.join(envs, name)
         if not os.path.isdir(folder):   # unbounded: the installed copy's own; a build's lock file is no folder
             continue
-        build = byte_lock.Lock(folder + ".lock")
+        build = build_lock(folder)
         if not build.acquire(0):   # being built: kept
             continue
         try:
@@ -144,7 +149,7 @@ def environment(envs, lock_path, python=PYTHON, run=processes.run):
     digest = os.path.basename(folder)
     if _is_ready(folder, digest):
         return folder
-    held = byte_lock.Lock(folder + ".lock")
+    held = build_lock(folder)
     if not held.acquire(wait=WAIT):
         raise EnvironmentRefused("another install has been building this environment for %d s" % WAIT)
     try:
