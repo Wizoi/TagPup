@@ -35,6 +35,12 @@ export const state = {
     //: Unload models now under way (its button disabled), and what it last answered: { text, ok } or null.
     unloading: false,
     unloaded: null,
+    //: What Updates last read (/api/activity/updates) or null; the press whose POST is on its way ('check' or 'hold',
+    //: its buttons disabled meanwhile, so a second click sends nothing) or ''; what the last press answered:
+    //: { text, ok } or null.
+    updates: null,
+    updatesAsking: '',
+    updatesSaid: null,
     //: What ran, as far back as asked, and the libraries whose runs could not be read: [{ library, error }].
     runs: { limit: 50, entries: [], more: false, unreadable: [] },
     //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section

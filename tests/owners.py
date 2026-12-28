@@ -978,7 +978,7 @@ _SCENARIO_FILES = {
     "I72": "test_a_release_is_installed_whole",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
-    "I79": "test_the_admin_holds_or_checks_for_updates",
+    "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1390,6 +1390,7 @@ _SIZES = {
     "subprocess": (
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
+        "test_admin_updates_in_a_browser "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "

@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import page_fixtures  # noqa: E402
 import test_the_remote_door as doors  # noqa: E402
 
 from tagpup import launcher  # noqa: E402
@@ -29,6 +30,8 @@ V1, V2 = "20261220-120000-aaaaaaaa", "20261224-090000-bbbbbbbb"
 LOCAL = "http://localhost:8090"
 #: How long a test waits for the stand-in check's thread, at most (seconds): it ends as soon as it is let go.
 ENDS_WITHIN = 10
+#: The replies Status's Updates reads, as these routes make them: its page test answers from them.
+REPLIES = page_fixtures.path_of("update_replies.json")
 
 
 def write_state(installed, **state):
@@ -162,6 +165,32 @@ class TheAdminHoldsUpdates(AServerThatUpdatesItself):
         self.assertEqual(503, reply.status_code)
         self.assertNotIn(self.home.root, reply.get_data(as_text=True))
         self.assertNotIn("installed", reply.get_data(as_text=True))
+
+
+class RepliesForThePage(AServerThatUpdatesItself):
+    def test_the_replies_status_reads_as_the_routes_make_them(self):
+        """tests/frontend/status-updates.test.mjs answers from these: no field of a reply is spelt by hand there."""
+        replies = {}
+        with mock.patch.object(activity_routes, "recurring_runner", lambda: None):
+            replies["by_hand"] = self.asked()
+        replies["no_check_yet"] = self.asked()
+        staged = dict(checked="2026-12-27T10:00:00", running=V1, found=V2, taking=V2, staged=V2,
+                      waits_for=updater.WAITS_FOR_SWITCH, failure=None, failures=0)
+        write_state(self.installed, **staged)
+        replies["staged"] = self.asked()
+        write_state(self.installed, **dict(staged, staged=None, waits_for=None, failures=updater.SAY_AFTER,
+                                           failure="the release source did not answer: timed out"))
+        replies["failing"] = self.asked()
+        write_state(self.installed, **staged)
+        self.gate.clear()
+        replies["check_started"] = self.post(CHECK).get_json()
+        replies["check_running"] = self.post(CHECK).get_json()
+        self.gate.set()
+        self.ended()
+        replies["held"] = self.post(HOLD, {"held": True}).get_json()
+        replies["resumed"] = self.post(HOLD, {"held": False}).get_json()
+        page_fixtures.hold_to(self, REPLIES, json.dumps(replies, indent=1, sort_keys=True) + "\n",
+                              "tests.test_the_admin_holds_or_checks_for_updates", "Status's Updates")
 
 
 class OnlyTheAdminAtThisPCOrThePrivateDoor(AServerThatUpdatesItself):
