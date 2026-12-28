@@ -318,7 +318,9 @@ class Lifecycle:
                 self._drained_at = None
                 self._lease = lease
                 # Under the lock a resume takes: a resume cannot reopen before the batches are told to stop.
-                if BATCH in stops and batches.stop_all():
+                # Every drain closes the batches, so one claimed from here (the settle thread's) never begins and is
+                # not cut by the end; one already running is a reason to refuse above unless BATCH is in `stops`.
+                if batches.stop_all():
                     logger.info("Asked the batches of photo files to stop at their chunk.")
                 if MAKING in stops and clip_makings.stop_all():
                     logger.info("Asked the videos being made ready to play to stop.")

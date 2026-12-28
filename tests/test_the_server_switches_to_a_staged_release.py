@@ -39,6 +39,7 @@ from tagpup.core import processes, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, host as hosts, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
+from tagpup.services import batches  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db, schema  # noqa: E402
 from tagpup.web import lifecycle as lifecycles  # noqa: E402
@@ -213,6 +214,29 @@ class Updating(unittest.TestCase):
         self.assertIn("current.txt is held", self.state("failure")[0])
         self.assertFalse(self.switch().once())
         self.assertEqual((V2, None, False), (self.current(),) + self.state("failure", "said"))
+
+    def test_a_batch_claimed_once_the_unattended_drain_closed_the_server_never_begins(self):
+        """The settle thread reads the journal before it claims: its batch may arrive after the server closed."""
+        library = types.SimpleNamespace(key="harbour")
+        self.addCleanup(self.server.resume)
+        self.assertTrue(self.server.drain_unattended(0)["drained"])
+        with self.assertRaises(batches.Refused):
+            with batches.claim(library, "settle", 3, wait=False):
+                self.fail("begun beside the switch, to be cut by its end")
+        self.server.resume()
+        with batches.claim(library, "settle", 3, wait=False) as batch:
+            self.assertFalse(batch.stop.is_set(), "work taken again: batches begin as usual")
+
+    def test_github_unreachable_after_a_switch_failed_once_is_still_said(self):
+        self.github.publish(V2)
+        self.github.check()
+        with mock.patch.object(serving, "write_current", side_effect=PermissionError("current.txt is held")):
+            self.assertFalse(self.switch().once())
+        with mock.patch.object(release, "find", side_effect=Unavailable("GitHub did not answer")):
+            for _ in range(updater.SAY_AFTER):
+                self.github.check()
+        self.assertEqual(("GitHub did not answer", updater.SAY_AFTER, True, V2),
+                         self.state("failure", "failures", "said", "staged"))
 
     def test_a_switch_drained_longer_than_its_lease_switches_nothing_and_work_goes_on(self):
         later = [0.0]
