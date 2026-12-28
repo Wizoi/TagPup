@@ -289,6 +289,19 @@ class Environments(unittest.TestCase):
             environments.environment(os.path.join(self.home.root, "envs2"), self.lock,
                                      run=mock.Mock(side_effect=FileNotFoundError()))
 
+    def test_a_ready_mark_that_cannot_be_read_removes_nothing(self):
+        """A version runs from the environment while its mark cannot be read for a moment: refused, its files kept."""
+        folder = os.path.join(self.envs, self.digest)
+        kept = os.path.join(folder, "Lib", "site-packages", "flask.py")
+        os.makedirs(os.path.dirname(kept))
+        open(kept, "w").close()
+        os.makedirs(os.path.join(folder, environments.READY))   # there, and no open reads it
+        uv = Uv()
+        with self.assertRaisesRegex(environments.EnvironmentRefused, "cannot be read.*nothing was removed"):
+            environments.environment(self.envs, self.lock, run=uv)
+        self.assertTrue(os.path.isfile(kept))
+        self.assertEqual([], uv.calls)
+
     def test_two_builds_of_one_lock_take_turns_and_the_second_uses_the_first(self):
         go, waiting, building = threading.Event(), threading.Event(), threading.Event()
         real_try, results = byte_lock.try_lock, []

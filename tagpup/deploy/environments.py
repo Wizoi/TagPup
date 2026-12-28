@@ -40,11 +40,17 @@ def python_of(folder):
 
 
 def _is_ready(folder, digest):
+    """Is the environment at `folder` built: its mark there and naming it. Only a mark that is not there says not built;
+    one there that cannot be read (a scanner's sharing violation, a permission) refuses, and nothing is removed: a
+    running version may be using that environment."""
     try:
         with open(os.path.join(folder, READY), encoding="ascii") as handle:
             return handle.read().strip() == digest
-    except OSError:
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError) as e:
+        raise EnvironmentRefused("the environment %s has a ready mark that cannot be read (%s); nothing was removed"
+                                 % (os.path.basename(folder), type(e).__name__)) from None
 
 
 def _uv(run, args):
