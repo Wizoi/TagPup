@@ -435,10 +435,7 @@ def install(destination, home, python, name=None, apply=False, say=print, shortc
         # newline="" keeps the CRLFs the template already has: cmd.exe wants them.
         with open(os.path.join(destination, launcher), "w", encoding="utf-8", newline="") as handle:
             handle.write(launcher_text(home, python, script, args))
-    current = os.path.join(destination, "current.txt")
-    with open(current + ".writing", "w", encoding="utf-8") as handle:
-        handle.write(name)
-    os.replace(current + ".writing", current)
+    launches.write_current(destination, name)
     if shortcuts_in:
         make_shortcuts(destination, shortcuts_in, say)
 
