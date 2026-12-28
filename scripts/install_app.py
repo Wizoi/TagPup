@@ -707,7 +707,10 @@ def service_xml(python, destination, home, port):
 
 def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
     """Put WinSW's exe at `target`: the file `given`, else the pinned release downloaded, only when its SHA-256 is the
-    pinned one. Refused or Unavailable, nothing at `target`, when not."""
+    pinned one. Refused or Unavailable, nothing at `target`, when not. One there already with the pinned SHA-256 is
+    left: it is the running service's own image when --service is run again, which Windows will not replace."""
+    if os.path.isfile(target) and release.sha256(target) == sha256:
+        return
     part = target + ".part"
     os.makedirs(os.path.dirname(target), exist_ok=True)
     if given:

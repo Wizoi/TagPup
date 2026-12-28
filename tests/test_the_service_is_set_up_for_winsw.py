@@ -5,7 +5,7 @@ Into an installed folder of the test's own home holding a version: a dry run wri
 files, puts WinSW's exe in place only when its SHA-256 is the pinned one (other bytes refused, nothing written), and
 writes WinSW's XML -- the host as the program on the base Python, restarted on failure, its logs rolled by size in the
 installed folder, a stop given time for the host to have its server finish -- naming only the paths it was given, and a
-by-hand start for a desktop. The host's copy runs on the base Python, isolated, from where the XML says. The owner's own
+by-hand start for a desktop; run again beside the running service, it leaves WinSW's exe there. The host's copy runs on the base Python, isolated, from where the XML says. The owner's own
 installed TagPup is refused. No service is installed, no account made, nothing downloaded.
 """
 import hashlib
@@ -107,6 +107,16 @@ class TheService(unittest.TestCase):
         with open(os.path.join(self.folder(), install_app.HOST_BY_HAND), encoding="utf-8") as handle:
             self.assertIn(subprocess.list2cmdline(install_app.host_command(sys.executable, self.installed,
                                                                            self.home.root, 8095)), handle.read())
+
+    def test_set_up_again_beside_the_running_service_it_leaves_winsws_exe(self):
+        """The exe there is the running service's own image, which Windows will not replace: its pinned bytes are left,
+        nothing fetched, and the rest written."""
+        self.assertEqual(0, self.service())
+        os.remove(os.path.join(self.installed, hosts.HOST, hosts.CODE))
+        self.assertEqual(0, install_app.install_service(self.installed, self.home.root, sys.executable, 8095, apply=True,
+                                                        say=self.said.append, winsw=None, sha256=FAKE_SHA256,
+                                                        get=never_download))
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, VERSION), hosts.host_code(self.installed))
 
     def test_the_hosts_copy_runs_on_the_base_python_from_where_the_xml_says(self):
         self.assertEqual(0, self.service())
