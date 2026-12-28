@@ -190,7 +190,7 @@ def attested_by(repo, run=processes.run):
 def _unsafe(info, partial):
     """Why a zip member would land outside `partial`, or None."""
     name = info.filename
-    parts = name.rstrip("/").split("/")
+    parts = name.rstrip("/").split("/")   # not a tag: a zip member's name, "/" its separator
     if stat.S_ISLNK(info.external_attr >> 16):
         return "a link"
     if name.startswith("/") or "\\" in name or ":" in name or ".." in parts or "" in parts or "." in parts:
