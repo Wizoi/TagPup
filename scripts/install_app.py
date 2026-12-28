@@ -55,7 +55,6 @@ environment exists: what it imports is the standard library's and TagPup's own.
 """
 import argparse
 import datetime
-import hashlib
 import os
 import shutil
 import stat
@@ -546,7 +545,7 @@ def install_release(destination, home, zip_path, variant, apply=False, say=print
     previous = read_current(destination)
     removing = leave_what_is_open(destination, to_remove(versions(destination), name, previous,
                                                          launches.versions_running()), say)
-    python = environments.python_of(os.path.join(envs, hashlib.sha256(lock).hexdigest()))
+    python = environments.python_of(environments.folder_of(envs, lock))
     say("install      %s  (release %s)" % (os.path.join(versions_folder, name), os.path.basename(zip_path)))
     say("home         %s  (data/)" % home)
     say("python       %s  (the %s lock's environment)" % (python, variant))

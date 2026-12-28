@@ -59,6 +59,11 @@ def _is_ready(folder, digest):
                                  % (os.path.basename(folder), type(e).__name__)) from None
 
 
+def folder_of(envs, lock):
+    """Where under `envs` the environment of the lock whose bytes are `lock` is: named by their SHA-256."""
+    return os.path.join(envs, hashlib.sha256(lock).hexdigest())
+
+
 def free_bytes(folder):
     """The bytes free on the disk `folder` is on (or would be made on: its nearest folder there)."""
     while not os.path.isdir(folder) and os.path.dirname(folder) != folder:   # unbounded: the installed copy's own disk
@@ -69,8 +74,8 @@ def free_bytes(folder):
 def room(envs, code_bytes, lock=None):
     """Refused unless the disk of `envs` has room for `code_bytes` (a version's zip and code) and an environment, when
     the bytes of the lock (`lock`) name none ready there or are not known yet (None, before a download)."""
-    digest = None if lock is None else hashlib.sha256(lock).hexdigest()
-    needed = code_bytes + (ENVIRONMENT_BYTES if digest is None or not _is_ready(os.path.join(envs, digest), digest)
+    folder = None if lock is None else folder_of(envs, lock)
+    needed = code_bytes + (ENVIRONMENT_BYTES if folder is None or not _is_ready(folder, os.path.basename(folder))
                            else 0)
     free = free_bytes(envs)
     if free < needed:
@@ -124,8 +129,8 @@ def environment(envs, lock_path, python=PYTHON, run=processes.run):
     EnvironmentRefused when uv fails (a full disk, no network, a hash that does not match)."""
     with open(lock_path, "rb") as handle:
         lock = handle.read()
-    digest = hashlib.sha256(lock).hexdigest()
-    folder = os.path.join(envs, digest)
+    folder = folder_of(envs, lock)
+    digest = os.path.basename(folder)
     if _is_ready(folder, digest):
         return folder
     held = byte_lock.Lock(folder + ".lock")
