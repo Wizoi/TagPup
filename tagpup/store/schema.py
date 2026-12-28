@@ -71,16 +71,29 @@ KINDS = (ADDITIVE, DESTRUCTIVE)
 #: sentence naming the writer that fills what the step adds when older code wrote the row (the indexer, a sync, a derived
 #: refill), or None (the default): the step raises the library's oldest reader to itself, and the code before it refuses
 #: the library. A sentence is only for what older code's writes leave NULL, meaning "not filled": a nullable column, a new
-#: table nothing older keys, an index. It does not qualify (tests/test_migrations.py refuses the first five for a step
-#: declared with one; review asks the rest): a trigger; a NOT NULL column on a table that was there; a new table the journal
+#: table nothing older keys, an index. It does not qualify (tests/test_migrations.py refuses the first five, an index
+#: dropped and a column with a DEFAULT for a step declared with one; review asks the rest): a trigger; a NOT NULL column on a table that was there; a new table the journal
 #: keys or cascades to (journal.KEYS, CASCADES); a new table with a foreign key to one that was there (38's shape: older
 #: code deletes a photo and its clip's frames stay); a UNIQUE index on a table that was there; a new meaning in a table that
 #: was there (37's shape: older code reads a `kind = 'video'` row as a photo); a derived value an older write leaves stale
-#: rather than NULL (40's shape: older code writes a photo's metadata and leaves the camera it had). A DESTRUCTIVE step is
-#: always None.
-#: `shipped` is the date the step was released (YYYY-MM-DD): what the baseline's window counts from (SUPPORT_DAYS).
-Migration = collections.namedtuple("Migration", "version name apply kind why touches checks older_writes shipped",
-                                   defaults=(None, None))
+#: rather than NULL (40's shape: older code writes a photo's metadata and leaves the camera it had); an index dropped;
+#: a column with a DEFAULT (older code's rows carry it as if filled); a release that brings a change kind with its own way
+#: back or a check before its undo (journal.OWN_UNDO, LATER_OWN, UNDO_CHECKS: the older code has none of them, and would
+#: undo such a change, stamped with the library's version as its own are, by the inverse of its rows). A step that is not
+#: ADDITIVE cannot name a writer (Migration).
+class Migration(collections.namedtuple("Migration", "version name apply kind why touches checks older_writes",
+                                       defaults=(None,))):
+    """One step, as described above. A step that is not ADDITIVE cannot name a writer for older code: it raises the oldest
+    reader, so it is refused where it is declared."""
+
+    __slots__ = ()
+
+    def __new__(cls, *args, **kwargs):
+        declared = super().__new__(cls, *args, **kwargs)
+        if declared.older_writes is not None and declared.kind != ADDITIVE:
+            raise ValueError("migration %d, %s, is %s: only an additive step may let older code open the library"
+                             % (declared.version, declared.name, declared.kind))
+        return declared
 
 
 def table_columns(conn, table):
@@ -93,11 +106,18 @@ def table_columns(conn, table):
 BASELINE = 32
 
 #: The day BASELINE was last raised. A raise folds in only steps shipped at least SUPPORT_DAYS before it (owner, 2026-12-26,
-#: Q12: a release six months old still brings a library forward), so the baseline step's `shipped` is that of the newest step
-#: it folds in. 32, raised before the window existed, is its one dated exception (owner, 2026-12-27: "Record the exception";
+#: Q12: a release six months old still brings a library forward): the date in SHIPPED of the newest step folded in, which is
+#: the baseline's own version. 32, raised before the window existed, is its one dated exception (owner, 2026-12-27: "Record the exception";
 #: tests/test_migrations.py).
 BASELINE_RAISED = "2026-10-15"
 SUPPORT_DAYS = 183
+
+#: The date each step was released (YYYY-MM-DD), by its version: what the window above counts from. Its own map, not a field
+#: of the step: a raise of BASELINE deletes the folded steps and leaves their dates here, so the window is judged against a
+#: date written when the step shipped, not one typed at the raise. A new step adds a line; no line is ever removed
+#: (tests/test_migrations.py).
+SHIPPED = {32: "2026-10-15", 33: "2026-10-18", 34: "2026-10-24", 35: "2026-10-27", 36: "2026-10-28", 37: "2026-11-02",
+           38: "2026-11-06", 39: "2026-11-09", 40: "2026-12-09", 41: "2026-12-11", 42: "2026-12-27"}
 
 
 class NewerLibrary(Exception):
@@ -841,33 +861,33 @@ MIGRATIONS = (
               "makes every table, index and trigger of a new library in one transaction; a library below it is refused, not "
               "converted (steps 1 to 32 were deleted on 2026-10-15)",
               (),
-              (RowsKept(),) + STANDARD, shipped="2026-10-15"),
+              (RowsKept(),) + STANDARD),
     # Among what it touches, `faces` (rewritten without its vectors) and `face_embeddings`: the foreign keys of each and of
     # every table naming them, and their integrity. Every table's rows are counted (RowsKept), and every vector (its own check).
     Migration(33, "face vectors in face_embeddings", _face_vectors_in_a_table_of_their_own, DESTRUCTIVE,
               "drops faces.embedding once each vector is copied under FaceNet's key, and drops faces_pending (empty in every "
               "live library) and a redundant index; one backup first, no undo",
               ("faces_pending", "faces", "face_embeddings"),
-              (RowsKept(but=("faces_pending",)), FaceVectorsCopied()) + STANDARD, shipped="2026-10-18"),
+              (RowsKept(but=("faces_pending",)), FaceVectorsCopied()) + STANDARD),
     Migration(34, "photo fingerprints", _photo_fingerprints, ADDITIVE,
               "adds the empty table photo_fingerprints, one row a photo, no foreign key; nothing that was there changes, so "
               "no backup",
               ("photo_fingerprints",),
-              (RowsKept(but=("photo_fingerprints",)),) + STANDARD, shipped="2026-10-24"),
+              (RowsKept(but=("photo_fingerprints",)),) + STANDARD),
     # It touches no table (Migration, `touches`): an index moves no row. The watch holds every row as it was, and
     # `embeddings` is counted by name.
     Migration(35, "the vector stamps in an index", _vector_stamps_covered, ADDITIVE,
               "adds idx_embeddings_stamp on embeddings (photo_id, model, mtime, size), so a sync reads no vector; nothing "
               "that was there changes, so no backup",
               (),
-              (RowsKept("embeddings"),) + STANDARD, shipped="2026-10-27"),
+              (RowsKept("embeddings"),) + STANDARD),
     # It names `job_runs`, which the journal does not key: a change made at 35 stays undoable. The watch holds every row as
     # it was (an added column is NULL in each, which the watch's triggers, made on the columns there were, do not see).
     Migration(36, "runs nest and say how far they got", _runs_nest_and_say_how_far, ADDITIVE,
               "adds job_runs.parent, heartbeat and progress (NULL in every row there was) and an index by parent; nothing "
               "that was there changes, so no backup",
               ("job_runs",),
-              (RowsKept(),) + STANDARD, shipped="2026-10-28"),
+              (RowsKept(),) + STANDARD),
     # It names `change_files`, which the journal does not key, and not `photos` (Migration, `touches`), whose rows it does
     # not move: every photo row there was is a photo (no path of the three libraries had a video's extension, counted
     # 2026-11-02), so a row an undo puts back without the column is one, as the default says. The watch holds every row as
@@ -877,7 +897,7 @@ MIGRATIONS = (
               "adds photos.kind ('photo' in every row there was) and change_files.patch and patch_before (NULL in every row "
               "there was); nothing that was there changes, so no backup",
               ("change_files",),
-              (RowsKept("photos", "change_files"),) + STANDARD, shipped="2026-11-02"),
+              (RowsKept("photos", "change_files"),) + STANDARD),
     # It touches no table (Migration, `touches`): `embedding_frames` is new and empty, and its triggers move no row; a
     # change made at 37 that put back a clip's vector puts it back with no frames, as it was. The watch holds every row as
     # it was, and `embeddings` is counted by name.
@@ -885,7 +905,7 @@ MIGRATIONS = (
               "adds the empty table embedding_frames, a clip's frames 1 to 4 beside its vector, and the triggers that take "
               "them with the photo or the vector; nothing that was there changes, so no backup",
               (),
-              (RowsKept("embeddings"),) + STANDARD, shipped="2026-11-06"),
+              (RowsKept("embeddings"),) + STANDARD),
     # It touches no table (Migration, `touches`): two columns NULL in every row there was, which is what a row put back by
     # the undo of a change made at 38 means (a size not read), and an index dropped and one made, which move no row. The
     # watch holds every row as it was; `photos` and `photo_people` are counted by name.
@@ -893,7 +913,7 @@ MIGRATIONS = (
               "adds photos.width and height (NULL in every row there was), drops idx_photo_people_name, which no "
               "statement needs, and makes idx_photos_clips, the clips' ids; nothing that was there changes, so no backup",
               (),
-              (RowsKept("photos", "photo_people"),) + STANDARD, shipped="2026-11-09"),
+              (RowsKept("photos", "photo_people"),) + STANDARD),
     # It touches no table (Migration, `touches`): the two columns it fills are derived, and a row put back by the undo of a
     # change made at 39 (without them) is filled again in that undo's transaction (journal._derive, store.photos.date_photos;
     # journal.DERIVED_COLUMNS), so a change made at 39 stays undoable. The watch holds every row as it was in the columns
@@ -902,7 +922,7 @@ MIGRATIONS = (
               "adds photos.camera and lens and idx_photos_camera, and fills the two from each row's stored metadata by "
               "today's photo_meta.gear (no file opened); nothing that was there changes, so no backup",
               (),
-              (RowsKept("photos"),) + STANDARD, shipped="2026-12-09"),
+              (RowsKept("photos"),) + STANDARD),
     # It touches no table (Migration, `touches`): a column NULL in every row there was, which is what the journal's own
     # record and a run's mean for this PC; neither `changes` nor `job_runs` is keyed by the journal. The watch holds every
     # row as it was; both are counted by name.
@@ -910,7 +930,7 @@ MIGRATIONS = (
               "adds changes.actor and job_runs.actor (NULL in every row there was: this PC, or before accounts); nothing "
               "that was there changes, so no backup",
               (),
-              (RowsKept("changes", "job_runs"),) + STANDARD, shipped="2026-12-11"),
+              (RowsKept("changes", "job_runs"),) + STANDARD),
     # It touches no table (Migration, `touches`): a column on the runner's own table, NULL in every row there was. Its own
     # record writes 42, so every library reads 42, and the code before it refuses a library at 42 by its version, as that
     # code refuses any newer library (the one-way step; owner, 2026-12-27). `schema_version` is counted by name.
@@ -919,7 +939,7 @@ MIGRATIONS = (
               "adds schema_version.oldest_reader (NULL in every row there was), which the runner writes for each step the "
               "code before it cannot read; nothing that was there changes, so no backup",
               (),
-              (RowsKept("schema_version"),) + STANDARD, shipped="2026-12-27"),
+              (RowsKept("schema_version"),) + STANDARD),
 )
 
 LATEST = MIGRATIONS[-1].version
@@ -946,7 +966,8 @@ READER_SINCE = 42
 
 def oldest_reader(conn):
     """The oldest code (by its LATEST) that may open the library on `conn`: the largest number its steps recorded. Asked
-    only of a library above this version's LATEST (`_judged_on`), which went through READER_SINCE; a read that fails raises."""
+    only of a library above the judging code's LATEST (`_judged_on`), which went through READER_SINCE; a read that fails
+    raises."""
     return conn.execute("SELECT MAX(oldest_reader) FROM schema_version").fetchone()[0]
 
 
@@ -975,18 +996,22 @@ def opens(found, reader, baseline, latest):
     return NEWER
 
 
-def _judged_on(conn):
-    """(`opens`' verdict, the version) of the library on `conn`, by this version's numbers."""
+def _judged_on(conn, baseline=None, latest=None):
+    """(`opens`' verdict, the version) of the library on `conn`, for code from `baseline` to `latest`: this version's
+    numbers unless given (read at the call: a test gives the code more steps)."""
+    baseline = BASELINE if baseline is None else baseline
+    latest = LATEST if latest is None else latest
     found = version(conn)
-    return opens(found, oldest_reader(conn) if found > LATEST else None, BASELINE, LATEST), found
+    return opens(found, oldest_reader(conn) if found > latest else None, baseline, latest), found
 
 
-def judged(db_path):
-    """(`opens`' verdict, the version) of the library file at `db_path` (a snapshot, say), read only. A read that fails
-    raises."""
+def judged(db_path, baseline=None, latest=None):
+    """(`opens`' verdict, the version) of the library file at `db_path` (a snapshot, say), read only: by this version's
+    numbers, or by a release's (`baseline`, `latest` of its manifest: what the updater asks before a rollback or a required
+    stop; a release since D1, whose `latest` is at least READER_SINCE). A read that fails raises."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
-        return _judged_on(conn)
+        return _judged_on(conn, baseline, latest)
     finally:
         conn.close()
 

@@ -307,6 +307,15 @@ class AFailedCheck(Migrated):
 
 # ---- What a migration is -------------------------------------------------------------------
 
+def window_held():
+    """Were the steps BASELINE folds in shipped SUPPORT_DAYS before it was raised? 32 raised on 2026-10-15 is the one dated
+    exception (owner, 2026-12-27: "Record the exception (Recommended)"): raised before the window existed."""
+    if (schema.BASELINE, schema.BASELINE_RAISED) == (32, "2026-10-15"):
+        return True
+    raised, folded = (datetime.date.fromisoformat(day) for day in (schema.BASELINE_RAISED, schema.SHIPPED[schema.BASELINE]))
+    return (raised - folded).days >= schema.SUPPORT_DAYS
+
+
 class TheRealMigrations(unittest.TestCase):
     def test_each_says_what_it_is_and_names_its_checks(self):
         baseline, dropping, fingerprints, stamps, nesting, kinds, frames, sizes, cameras, actors, readers = schema.MIGRATIONS
@@ -381,19 +390,24 @@ class TheRealMigrations(unittest.TestCase):
     def test_each_says_when_it_shipped_and_none_of_them_lets_older_code_in(self):
         # Every library reads 42 after D1 (docs/plans/server-install-and-updates.md, "The prep's merges"): 32 to 42 each
         # raise the oldest reader. A destructive step never names a writer for older code.
-        days = [datetime.date.fromisoformat(migration.shipped) for migration in schema.MIGRATIONS]
+        # From 32, where the window began: a raise of the baseline deletes steps and keeps their dates.
+        self.assertEqual(list(range(32, schema.LATEST + 1)), list(schema.SHIPPED))
+        self.assertLessEqual({migration.version for migration in schema.MIGRATIONS}, set(schema.SHIPPED))
+        days = [datetime.date.fromisoformat(day) for day in schema.SHIPPED.values()]
         self.assertEqual(sorted(days), days)
         self.assertEqual([None] * len(schema.MIGRATIONS), [migration.older_writes for migration in schema.MIGRATIONS])
 
     def test_the_baseline_folds_in_only_steps_shipped_a_support_window_before_it_was_raised(self):
-        """Clockless: the baseline step's `shipped` is the newest step it folds in, and the day it was raised is a constant."""
-        raised, folded = datetime.date.fromisoformat(schema.BASELINE_RAISED), schema.MIGRATIONS[0]
-        self.assertEqual(schema.BASELINE, folded.version)
-        if (schema.BASELINE, schema.BASELINE_RAISED) == (32, "2026-10-15"):
-            # The one dated exception (owner, 2026-12-27: "Record the exception (Recommended)"): raised before the window
-            # existed. Every later raise meets the window.
-            return
-        self.assertGreaterEqual((raised - datetime.date.fromisoformat(folded.shipped)).days, schema.SUPPORT_DAYS)
+        """Clockless: the newest step folded in is the baseline's version, its date written when it shipped (SHIPPED), and
+        the day of the raise is a constant."""
+        self.assertEqual(schema.BASELINE, schema.MIGRATIONS[0].version)
+        self.assertTrue(window_held())
+
+    def test_a_raise_that_folds_in_a_step_younger_than_the_window_is_refused(self):
+        # 41 shipped 2026-12-11: a raise to it on 2027-05-01 is 141 days later, whatever date was on the line before.
+        for raised, held in (("2027-05-01", False), ("2027-06-12", True)):
+            with self.subTest(raised=raised), unittest.mock.patch.multiple(schema, BASELINE=41, BASELINE_RAISED=raised):
+                self.assertEqual(held, window_held())
 
     def test_a_migration_that_does_not_say_what_it_is_cannot_be_declared(self):
         with self.assertRaises(TypeError):
@@ -1722,8 +1736,8 @@ def knowing(steps):
 
 
 def structure(path):
-    """(the triggers, {table: {"columns": {name: notnull}, "parents": tables its foreign keys name, "unique": its unique
-    indexes}}) of the library at `path`."""
+    """(the triggers, {table: {"columns": {name: (notnull, default)}, "parents": tables its foreign keys name,
+    "indexes": {name: unique}}}) of the library at `path`."""
     conn = db.connect(db.readonly_uri(path), uri=True)
     try:
         triggers = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
@@ -1731,9 +1745,10 @@ def structure(path):
         for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
             if table.startswith("sqlite_"):
                 continue
-            tables[table] = {"columns": {row[1]: row[3] for row in conn.execute('PRAGMA table_info("%s")' % table)},
+            tables[table] = {"columns": {row[1]: (row[3], row[4])
+                                         for row in conn.execute('PRAGMA table_info("%s")' % table)},
                              "parents": {row[2] for row in conn.execute('PRAGMA foreign_key_list("%s")' % table)},
-                             "unique": {row[1] for row in conn.execute('PRAGMA index_list("%s")' % table) if row[2]}}
+                             "indexes": {row[1]: row[2] for row in conn.execute('PRAGMA index_list("%s")' % table)}}
         return triggers, tables
     finally:
         conn.close()
@@ -1755,9 +1770,17 @@ def what_older_code_trips_on(test, migration):
     cascaded = {table for pair in journal.CASCADES for table in pair}
     for table, shape in sorted(now.items()):
         if table in was:
-            problems += ["a NOT NULL column %s.%s" % (table, column) for column, notnull in sorted(shape["columns"].items())
-                         if notnull and column not in was[table]["columns"]]
-            problems += ["a UNIQUE index %s on %s" % (index, table) for index in sorted(shape["unique"] - was[table]["unique"])]
+            added = {column: given for column, given in shape["columns"].items() if column not in was[table]["columns"]}
+            problems += ["a NOT NULL column %s.%s" % (table, column)
+                         for column, (notnull, _) in sorted(added.items()) if notnull]
+            problems += ["a column with a DEFAULT %s.%s" % (table, column)
+                         for column, (notnull, default) in sorted(added.items())
+                         if not notnull and default is not None and default.upper() != "NULL"]
+            problems += ["a UNIQUE index %s on %s" % (index, table)
+                         for index, unique in sorted(shape["indexes"].items()) if unique and index not in was[table]["indexes"]]
+            # A table or column gone is refused by the runner itself (schema._dropped); an index is not.
+            problems += ["a dropped index %s on %s" % (index, table)
+                         for index in sorted(set(was[table]["indexes"]) - set(shape["indexes"]))]
             continue
         if table in journal.KEYS or table in cascaded:
             problems.append("a new table %s the journal keys or cascades to" % table)
@@ -1767,7 +1790,7 @@ def what_older_code_trips_on(test, migration):
 
 class WhatTheCodeBeforeAStepMeets(unittest.TestCase):
     """A step declared with `older_writes` lets the code before it open the library (schema.opens); it qualifies only if
-    that code's writes leave what it adds NULL. None of 32 to 42 is declared with one, so the check is held to its word by
+    it is additive (refused where declared otherwise), it takes nothing away and that code's writes leave what it adds NULL. None of 32 to 42 is declared with one, so the check is held to its word by
     synthetic steps, each adding to `tag_taxonomy` or a table of its own."""
 
     WRITER = "the test's refill"
@@ -1805,6 +1828,9 @@ class WhatTheCodeBeforeAStepMeets(unittest.TestCase):
                 "CREATE TABLE %s (id INTEGER PRIMARY KEY, photo_id INTEGER REFERENCES photos(id))" % table,),
             "a UNIQUE index tagpup_test_once on tag_taxonomy": (
                 "CREATE UNIQUE INDEX tagpup_test_once ON tag_taxonomy(tag, name)",),
+            "a column with a DEFAULT tag_taxonomy.tagpup_test_shape": (
+                "ALTER TABLE tag_taxonomy ADD COLUMN tagpup_test_shape TEXT DEFAULT 'still'",),
+            "a dropped index idx_embeddings_stamp on embeddings": ("DROP INDEX idx_embeddings_stamp",),
         }
         for problem, statements in shapes.items():
             with self.subTest(problem):
@@ -1812,6 +1838,12 @@ class WhatTheCodeBeforeAStepMeets(unittest.TestCase):
         with self.subTest("keyed"):
             self.assertEqual(["a new table %s the journal keys or cascades to" % table],
                              self.tripped("CREATE TABLE %s (id INTEGER PRIMARY KEY)" % table, keyed=True))
+
+
+class OnlyAStepThatAddsMayLetOlderCodeIn(unittest.TestCase):
+    def test_a_destructive_step_that_names_a_writer_cannot_be_declared(self):
+        with self.assertRaisesRegex(ValueError, "only an additive step"):
+            step(schema.DESTRUCTIVE, migration_names._drop_tag_embeddings, (), older_writes="a writer")
 
 
 def db_rows(path, sql):

@@ -114,6 +114,18 @@ class AnUpdateRolledBackAndForwardWithTheLibraryOpen(OneLibrary):
                          self.notes())
         self.assertEqual(((schema.LATEST + 1, schema.LATEST), []), (self.numbers(), self.backups()))
 
+    def test_the_updater_judges_a_library_by_a_releases_numbers_before_a_rollback(self):
+        added = noting()
+        with migration_names.ahead(added):
+            schema.ensure(self.path)
+            # Asked by the newer code, of the release before it, and of one two steps older than the step's reader.
+            self.assertEqual((schema.OPENS, added.version),
+                             schema.judged(self.path, schema.BASELINE, added.version - 1))
+            self.assertEqual((schema.NEWER, added.version),
+                             schema.judged(self.path, schema.BASELINE, added.version - 2))
+            self.assertEqual((schema.TOO_OLD, added.version),
+                             schema.judged(self.path, added.version + 1, added.version + 1))
+
     def test_a_step_that_destroys_refuses_the_older_code_with_its_sentence(self):
         added = noting()
         destroying = migration_names.two_steps()[1]._replace(version=added.version + 1)
