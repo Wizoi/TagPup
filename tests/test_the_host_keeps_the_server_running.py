@@ -9,7 +9,8 @@ before is started again, the reason kept for Admin, when its own --check says it
 says nothing of them (a version from before it could). The host ended and started again finds the server it started
 and starts no second one; stopped, it ends that server. A version bringing another host is started by this one, and
 its host -- the files that host says it is -- taken once it answers, the server left running; one whose host does not
-run is served by this host, its host not taken. The service stopped while an index runs: the server is asked
+run is served by this host, its host not taken. Run as the system account (a service given no account yet), it starts
+nothing and stops, saying so. The service stopped while an index runs: the server is asked
 to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
 """
 import ast
@@ -308,6 +309,16 @@ class TheHost(unittest.TestCase):
         self.assertTrue(self.answers(V2))
         self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
         self.assertIn("nothing_such", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
+
+    def test_the_service_run_as_the_system_account_starts_nothing_and_says_so(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.assertTrue(hosts.account_sid().startswith("S-1-5-"), "whoami read")
+        self.assertNotEqual(hosts.SYSTEM_SID, hosts.account_sid())
+        with mock.patch.object(hosts, "account_sid", return_value=hosts.SYSTEM_SID):
+            self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
+        self.assertIn("system account", hosts.Host(self.installed, self.home.root, self.port).state()["stopped"])
+        self.assertFalse(serving.answering(self.port))
 
     def test_the_host_is_the_files_it_copies(self):
         """What the host imports is in HOST_FILES, or the standard library: a copy of them runs on the base Python."""

@@ -7,6 +7,8 @@ WinSW runs it on the base Python from its own copy in the installed folder: `pyt
 host is replaced whole by the one write of code.txt. It is the one piece that runs across updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's
 __init__, never a tagpup layer.
 
+- Run as the system account (LocalSystem: a WinSW service given no account yet), it starts nothing and stops for the
+  owner, the reason kept: a server with machine.json's doors would read every file as SYSTEM.
 - It starts a version with that version's own --check first, then its server on its port, with an allow-list of
   variables (`environment`): the home, the servers' records and resource records in the installed folder (never the
   user's, so it never finds or drains another TagPup's server), "running under the host", the doors machine.json
@@ -64,6 +66,8 @@ FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
 #: How often the host looks; how many times a current.txt that is there but cannot be read is tried.
 LOOK_EVERY, READ_TRIES = 1.0, 10
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
+#: The account the host never runs a server as: LocalSystem, a WinSW service's until it is given one.
+SYSTEM_SID = "S-1-5-18"
 #: START, which the service runs and nothing rewrites but --service: the host in the folder CODE names.
 START_PY = '''"""TagPup's host as the service starts it: the host in the folder code.txt beside this names (tagpup.deploy.host)."""
 import os
@@ -86,6 +90,13 @@ def environment(installed, home, machine, environ=None):
                   "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1"})
     given.update(machine.doors)
     return given
+
+
+def account_sid():
+    """The security identifier of the account this process runs as, as whoami says it."""
+    done = processes.run(["whoami", "/user", "/fo", "csv", "/nh"], stdin=subprocess.DEVNULL, capture_output=True,
+                         text=True, errors="replace", timeout=30)
+    return (done.stdout or "").strip().rsplit(",", 1)[-1].strip().strip('"')
 
 
 def _replace(path, text):
@@ -319,6 +330,9 @@ class Host:
 
     def run(self):
         """Start and watch the version current.txt names until stopped: the host's exit code."""
+        if account_sid() == SYSTEM_SID:
+            return self._stop("the service runs as the system account (LocalSystem), which TagPup's server never runs "
+                              "as: give it its own account in Services (the service's Log On), then start it again")
         try:
             machine = deploy.machine(self.home)
         except deploy.MachineError as e:
