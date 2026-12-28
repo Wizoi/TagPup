@@ -315,7 +315,7 @@ def run_job():
 #: What Status is told of the update check, picked by name from its state (tagpup.deploy.updater.state): what the file
 #: may come to hold besides reaches no page unlisted.
 UPDATE_FACTS = ("checked", "running", "found", "taking", "staged", "waits_for", "failure", "failures", "held", "said")
-#: Said to a write asked of a server that does not check for updates.
+#: What a server that does not check for updates says of them, and to a write asked of it.
 BY_HAND = "Updates are installed by hand on this machine."
 
 
@@ -333,10 +333,10 @@ def _updates_said(**more):
 
 @routes.get("/api/activity/updates")
 def updates():
-    """The update check's state, read only; `updates` false, and nothing more, in a server that does not check. A state
-    not written yet, or not whole, is no check yet: `checked` null."""
+    """The update check's state, read only; `updates` false and BY_HAND, nothing more, in a server that does not check. A
+    state not written yet, or not whole, is no check yet: `checked` null."""
     if _updating() is None:
-        return jsonify({"success": True, "updates": False})
+        return jsonify({"success": True, "updates": False, "message": BY_HAND})
     return _updates_said()
 
 

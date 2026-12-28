@@ -47,7 +47,7 @@ test("a server that does not check says its updates are installed by hand, with 
 test("before its first check, or with its state not whole, it says no check yet and offers both buttons", async (t) => {
   const { document } = await open(t, server(REPLIES.no_check_yet));
   assert.match(body(document).textContent, /Last checkNo check yet/);
-  assert.match(body(document).textContent, /UpdatesOn: checked every ten minutes/);
+  assert.match(body(document).textContent, /UpdatesOn: the server checks by itself/);
   assert.deepEqual([...body(document).querySelectorAll("button")].map((b) => [b.textContent, b.disabled]),
                    [["Check now", false], ["Hold updates", false]]);
 });

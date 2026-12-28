@@ -1,5 +1,6 @@
 {
  "by_hand": {
+  "message": "Updates are installed by hand on this machine.",
   "success": true,
   "updates": false
  },

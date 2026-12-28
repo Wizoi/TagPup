@@ -44,7 +44,7 @@ function facts(data) {
 }
 
 function held(data) {
-    return fact('Updates', data.held ? 'Held: no check looks for a release until they go on' : 'On: checked every ten minutes',
+    return fact('Updates', data.held ? 'Held: no check looks for a release until they go on' : 'On: the server checks by itself',
                 data.held ? 'warn' : '');
 }
 
@@ -60,7 +60,7 @@ export function renderUpdates() {
     if (!data) return;
     const body = document.getElementById('updates-body');
     if (!data.updates) {
-        fill(body, buildElement('p', { className: 'detail', text: 'Updates are installed by hand on this machine.' }));
+        fill(body, buildElement('p', { className: 'detail', text: data.message }));
         return;
     }
     const focused = document.activeElement && document.activeElement.id;

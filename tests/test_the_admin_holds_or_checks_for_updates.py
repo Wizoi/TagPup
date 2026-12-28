@@ -105,7 +105,7 @@ class TheAdminReadsTheUpdateState(AServerThatUpdatesItself):
         others = recurring.Registry()   # the owner's installed copy and a checkout: their runner has no job `updates`
         for runner in (None, recurring.Runner(lambda: [], registry=others)):
             with self.subTest(runner=runner), mock.patch.object(activity_routes, "recurring_runner", lambda: runner):
-                self.assertEqual({"success": True, "updates": False}, self.asked())
+                self.assertEqual({"success": True, "updates": False, "message": activity_routes.BY_HAND}, self.asked())
                 for path, body in ((CHECK, None), (HOLD, {"held": True})):
                     reply = self.post(path, body)
                     self.assertEqual((409, activity_routes.BY_HAND), (reply.status_code, reply.get_json()["error"]), path)
