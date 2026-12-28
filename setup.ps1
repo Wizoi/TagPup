@@ -28,7 +28,7 @@ function Invoke-Step {
     }
 }
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+if (-not $DryRun -and -not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host "Setup stopped: uv is not on PATH. Install it with" -ForegroundColor Red
     Write-Host "    winget install --id astral-sh.uv"
     Write-Host "then open a new terminal and run setup.ps1 again."
@@ -44,6 +44,18 @@ try {
     $locked = @("--python", $python, "--require-hashes", "--index-strategy", "unsafe-best-match")
 
     if (Test-Path ".venv") {
+        # The locks are resolved for Python 3.11 alone, and `uv pip sync` installs pins without resolving.
+        # pyvenv.cfg says `version` (python -m venv) or `version_info` (uv).
+        $found = "unknown"
+        if ((Test-Path ".venv/pyvenv.cfg") -and
+            ((Get-Content ".venv/pyvenv.cfg" -Raw) -match "(?m)^version(_info)?\s*=\s*(\d+\.\d+[\.\d]*)")) {
+            $found = $Matches[2]
+        }
+        if ($found -notmatch "^3\.11(\.|$)") {
+            Write-Host "Setup stopped: the .venv already here is Python $found, and the locks are for Python 3.11." -ForegroundColor Red
+            Write-Host "Remove the .venv folder and run setup.ps1 again."
+            exit 1
+        }
         Write-Host "Keeping the .venv already here. It is synced to the locks: any package they do not list is removed." -ForegroundColor Yellow
     } else {
         Write-Host "Creating the virtual environment..." -ForegroundColor Cyan
@@ -53,20 +65,27 @@ try {
     Write-Host "Installing locks/$Variant.txt..." -ForegroundColor Cyan
     Invoke-Step "installing locks/$Variant.txt" (@("uv", "pip", "sync") + $locked + @("locks/$Variant.txt"))
 
-    # locks/test.txt pins the CPU torch and torchvision (it is locked over locks/cpu.txt), so over another
-    # variant it would replace the CUDA builds. There it is installed without those two; --no-deps because the
-    # lock already lists every dependency.
+    # locks/test.txt repeats every pin of locks/cpu.txt, its CPU builds among them, so over another variant it
+    # would replace that variant's builds. There it is installed without any package locks/$Variant.txt holds;
+    # --no-deps because the lock already lists every dependency.
     $extra = @()
     if ($Variant -ne "cpu") {
-        $testList = "locks/test.txt without torch and torchvision"
+        $testList = "locks/test.txt without what locks/$Variant.txt holds"
+        $pin = '^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?=='
+        $held = @(Get-Content "locks/$Variant.txt" | ForEach-Object { if ($_ -match $pin) { $Matches[1] } })
+        $left = 0
         $withoutTorch = Join-Path ([IO.Path]::GetTempPath()) "tagpup-test-lock-$PID.txt"
         $skipping = $false
         $kept = foreach ($line in Get-Content "locks/test.txt") {
-            if ($line -match "^\S") { $skipping = $line -match "^(torch|torchvision)==" }
+            if ($line -match "^\S") {
+                $skipping = ($line -match $pin) -and ($held -contains $Matches[1])
+                if ($skipping) { $left++ }
+            }
             if (-not $skipping) { $line }
         }
         if (-not $DryRun) { Set-Content -Path $withoutTorch -Value $kept -Encoding ascii }
         $extra = @("--no-deps")
+        Write-Host "Leaving $left pins of locks/test.txt to locks/$Variant.txt."
     }
     $testFile = if ($withoutTorch) { $withoutTorch } else { "locks/test.txt" }
     Write-Host "Installing $testList..." -ForegroundColor Cyan

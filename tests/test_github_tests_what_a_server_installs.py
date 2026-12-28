@@ -5,12 +5,15 @@ bounds, nothing in a lock its list does not reach, the CPU and CUDA locks the sa
 holding every one of locks/cpu.txt's pins and hashes. Every third-party module tagpup/ imports is on the runtime list,
 and nothing only
 tests/, tools/ or scripts/ import is; what those three import is named on one of the two lists, not left to arrive as
-another package's dependency (tools/lock_packages.py makes the locks)."""
+another package's dependency (tools/lock_packages.py makes the locks). A developer's setup.ps1 installs them the same
+way: its dry run is held to GitHub's commands."""
 import ast
 import importlib.metadata
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 from packaging.requirements import Requirement
@@ -18,7 +21,9 @@ from packaging.utils import canonicalize_name
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, ROOT)
 import lock_packages  # noqa: E402
+from tagpup.core import processes  # noqa: E402
 
 RUNTIME, TEST = "requirements.txt", "requirements-test.txt"
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)(?:\[[^\]]*\])?==(\S+)")
@@ -169,6 +174,99 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
         self.assertIn("uv pip sync --python $py --require-hashes %s locks/cpu.txt" % strategy, workflow)
         self.assertIn("uv pip install --python $py --require-hashes %s -r locks/test.txt" % strategy, workflow)
         self.assertNotIn("pip install", workflow.replace("uv pip install", ""), "a package not from a lock")
+
+
+@unittest.skipUnless(shutil.which("powershell"), "setup.ps1 needs Windows PowerShell")
+class ADevelopersSetupInstallsWhatGithubInstalls(unittest.TestCase):
+    """setup.ps1 and setup.bat, run in a folder of their own holding only them and the locks. PATH holds Windows and
+    nothing else: no uv and no python, so a script that did not stop at -DryRun could install nothing."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = temporary.name
+        for name in ("setup.ps1", "setup.bat"):
+            shutil.copy(os.path.join(ROOT, name), self.folder)
+        shutil.copytree(os.path.join(ROOT, "locks"), os.path.join(self.folder, "locks"))
+        system = os.path.join(os.environ["SystemRoot"], "System32")
+        self.environment = dict(os.environ, PATH=os.pathsep.join(
+            [system, os.path.join(system, "WindowsPowerShell", "v1.0")]))
+
+    def run_here(self, *command):
+        return processes.run(list(command), cwd=self.folder, env=self.environment, input="\n",
+                             capture_output=True, text=True, timeout=120)
+
+    def dry_run(self, variant):
+        return self.run_here(shutil.which("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                             "-File", "setup.ps1", "-Variant", variant, "-DryRun")
+
+    def keep_a_venv_of(self, line):
+        os.mkdir(os.path.join(self.folder, ".venv"))
+        with open(os.path.join(self.folder, ".venv", "pyvenv.cfg"), "w", encoding="ascii") as handle:
+            handle.write("home = C:\\Python\n%s\n" % line)
+
+    def test_the_dry_run_prints_githubs_commands_for_each_variant_and_writes_nothing(self):
+        workflow = read(".github/workflows/tests.yml")
+        python = lock_packages.PLATFORM[lock_packages.PLATFORM.index("--python-version") + 1]
+        self.assertIn('python-version: "%s"' % python, workflow)
+        github = [line.strip().replace("$py", ".venv/Scripts/python.exe")
+                  for line in workflow.splitlines() if line.strip().startswith("uv pip ")]
+        self.assertEqual(2, len(github))
+        sync, install = github
+        before = sorted(os.listdir(self.folder))
+        for variant in ("cpu", "cu121"):
+            with self.subTest(variant=variant):
+                result = self.dry_run(variant)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                printed = [line for line in result.stdout.splitlines() if line.startswith("uv ")]
+                self.assertEqual(3, len(printed), result.stdout)
+                self.assertEqual("uv venv --python %s .venv" % python, printed[0])
+                self.assertEqual(sync.replace("locks/cpu.txt", "locks/%s.txt" % variant), printed[1])
+                if variant == "cpu":
+                    self.assertEqual(install, printed[2])
+                else:
+                    start = install.replace("-r locks/test.txt", "--no-deps -r ")
+                    self.assertTrue(printed[2].startswith(start), printed[2])
+                    self.assertRegex(printed[2], r"tagpup-test-lock-\d+\.txt$")
+                for command in printed[1:]:
+                    self.assertIn(" ".join(lock_packages.INDEX_STRATEGY), command)
+        self.assertEqual(before, sorted(os.listdir(self.folder)))
+
+    def test_over_cuda_the_test_lock_leaves_every_package_the_cuda_lock_holds(self):
+        test, _ = read_lock("locks/test.txt")
+        # a third package with a build per variant: one only the test lock holds, added to the CUDA lock
+        cuda, _ = read_lock("locks/cu121.txt")
+        another = sorted(set(test) - set(cuda))[0]
+        with open(os.path.join(self.folder, "locks", "cu121.txt"), "a", encoding="ascii") as handle:
+            handle.write("%s==%s+cu121 \\\n    --hash=sha256:0\n" % (another, test[another][0]))
+        result = self.dry_run("cu121")
+        self.assertIn("Leaving %d pins of locks/test.txt to locks/cu121.txt." % (len(set(test) & set(cuda)) + 1),
+                      result.stdout)
+
+    def test_a_kept_venv_of_another_python_stops_it_saying_to_remove_it(self):
+        self.keep_a_venv_of("version = 3.12.4")
+        result = self.dry_run("cu121")
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("is Python 3.12.4", result.stdout)
+        self.assertIn("Remove the .venv folder", result.stdout)
+        self.assertNotIn("uv pip", result.stdout)
+
+    def test_a_kept_venv_of_python_3_11_is_synced(self):
+        self.keep_a_venv_of("version_info = 3.11.9")
+        result = self.dry_run("cpu")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertNotIn("uv venv", result.stdout)
+        self.assertIn("uv pip sync", result.stdout)
+
+    def test_setup_bat_passes_its_arguments_on_and_ends_as_setup_did(self):
+        bat = os.path.join(self.folder, "setup.bat")
+        result = self.run_here("cmd", "/c", bat, "-Variant", "cpu", "-DryRun")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("locks/cpu.txt", result.stdout)
+        self.assertNotIn("cu121", result.stdout)
+        self.keep_a_venv_of("version = 3.12.4")
+        result = self.run_here("cmd", "/c", bat, "-DryRun")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
 
 
 class TheListsAreWhatTheCodeImports(unittest.TestCase):
