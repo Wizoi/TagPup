@@ -16,10 +16,14 @@ __init__, never a tagpup layer.
 - A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
   one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
 - When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
-  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it. A new
-  version that does not come up START_TRIES times in a row is rolled back -- current.txt names `previous` again and it
-  is started -- only when that version's own --check says it opens every library (deploy.LIBRARIES_OPEN, D1); else
-  the host stops with the reason kept. Every reason is kept in the state (STATE), which Admin reads (U5c).
+  install by hand), the version before is kept in the state as `previous`, so a reboot mid-update still knows it,
+  until the new version has run STEADY: one that answers and then ends in its start-up work has not come up. A new
+  version that does not come up START_TRIES times in a row (no answer, or an end before STEADY) is rolled back --
+  current.txt names `previous` again and it is started -- only when that version's own --check says it opens every
+  library (deploy.LIBRARIES_OPEN, D1); else the host stops with the reason kept. Every reason is kept in the state
+  (STATE), for Admin; a rollback is said there until a later update has run STEADY.
+- current.txt is read only when nothing runs or the server has ended; a read that fails while the file is there (a
+  switch replacing it, a scanner holding it) is tried again, never taken as naming no version.
 - Started again after it was killed (WinSW restarts it), it finds the server it started (SERVER: its process id and
   start time) still running and watches it, rather than start another.
 - Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop,
@@ -53,8 +57,8 @@ FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TE
 START_TRIES = 3
 #: The wait before a start after a failure, doubling up to MOST_WAIT; a server that ran STEADY starts the count again.
 FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
-#: How often the host looks.
-LOOK_EVERY = 1.0
+#: How often the host looks; how many times a current.txt that is there but cannot be read is tried.
+LOOK_EVERY, READ_TRIES = 1.0, 10
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
 
 
@@ -140,6 +144,15 @@ class Host:
         return 0
 
     # ---- a version ------------------------------------------------------------------------------------------------
+
+    def _current(self):
+        """The version current.txt names; None only when it names none (not there, or empty after READ_TRIES)."""
+        for _ in range(READ_TRIES):
+            name = serving.read_current(self.installed)
+            if name is not None or not os.path.exists(os.path.join(self.installed, "current.txt")):
+                return name
+            self.sleep(LOOK_EVERY)
+        return None
 
     def _code(self, name):
         return os.path.join(self.installed, deploy.VERSIONS, name)
@@ -230,51 +243,62 @@ class Host:
         running = self._adopted()
         previous = self.state().get("previous")
         tries = failures = 0
-        up_since = self.clock()
+        up_since, why = self.clock(), None
         try:
             while True:
-                current = serving.read_current(self.installed)
-                if current is None:
-                    return self._stop("%s names no version" % os.path.join(self.installed, "current.txt"))
                 if running is None:
-                    if host_differs(self._code(current), self.installed):
-                        copy_host(self._code(current), self.installed)
-                        self.say("TagPup %s brings a host of its own; starting it." % current)
-                        return serving.HOST_CHANGED
-                    why = self._start(current)
-                    if why is None:
-                        running, tries, up_since = current, 0, self.clock()
-                        self.say("TagPup %s answers on port %d." % (current, self.port))
-                        self._keep(running=current, previous=None, stopped=None)
-                        previous = None
-                        continue
-                    failures += 1
-                    taken = getattr(why, "answers", None) or (self.server is not None
-                                                             and self.server.poll() == serving.PORTS_TAKEN)
-                    tries += 0 if taken else 1
-                    self.say("TagPup %s did not start (%s)." % (current, why))
+                    current = self._current()
+                    if current is None:
+                        return self._stop("%s names no version" % os.path.join(self.installed, "current.txt"))
                     if previous and tries >= START_TRIES:
                         stopped = self._roll_back(current, previous, why)
                         if stopped is not None:
                             return stopped
                         previous, tries, failures = None, 0, 0
                         continue
-                    self.sleep(min(MOST_WAIT, FIRST_WAIT * 2 ** (failures - 1)))
+                    if host_differs(self._code(current), self.installed):
+                        copy_host(self._code(current), self.installed)
+                        self.say("TagPup %s brings a host of its own; starting it." % current)
+                        return serving.HOST_CHANGED
+                    why = self._start(current)
+                    if why is None:
+                        running, up_since = current, self.clock()
+                        self.say("TagPup %s answers on port %d." % (current, self.port))
+                        self._keep(running=current, stopped=None)
+                        continue
+                    failures += 1
+                    taken = getattr(why, "answers", None) or (self.server is not None
+                                                             and self.server.poll() == serving.PORTS_TAKEN)
+                    tries += 0 if taken else 1
+                    self.say("TagPup %s did not start (%s)." % (current, why))
+                    self._keep(running=None)
+                    if not (previous and tries >= START_TRIES):
+                        self.sleep(min(MOST_WAIT, FIRST_WAIT * 2 ** (failures - 1)))
                     continue
                 ended, code = self._ended()
                 if not ended:
+                    if previous and self.clock() - up_since >= STEADY:   # the update has come up
+                        previous, tries = None, 0
+                        self._keep(previous=None, rolled_back=None)
                     self.sleep(LOOK_EVERY)
                     continue
-                now = serving.read_current(self.installed)
+                now = self._current()
+                if now is None:
+                    return self._stop("%s names no version" % os.path.join(self.installed, "current.txt"))
                 if now != running:   # an update's switch (START_NEW), or an install by hand
                     self.say("TagPup %s ended; current.txt names %s: starting it." % (running, now))
-                    previous, running, tries, failures = running, None, 0, 0
+                    # The version to go back to is the last one that came up: an update not yet STEADY is not.
+                    previous, running, tries, failures = previous or running, None, 0, 0
                     self._keep(previous=previous, running=None)
                     continue
-                failures = 1 if self.clock() - up_since >= STEADY else failures + 1
-                self.say("TagPup %s ended (%s); starting it again." % (running, code))
+                steady = self.clock() - up_since >= STEADY
+                failures = 1 if steady else failures + 1
+                why = "it ended with %s, %d s after it answered" % (code, self.clock() - up_since)
+                tries += 1 if previous else 0
+                self.say("TagPup %s %s; starting it again." % (running, why))
                 running, self.server = None, None
-                if code != serving.START_NEW:
+                self._keep(running=None)
+                if code != serving.START_NEW and not (previous and tries >= START_TRIES):
                     self.sleep(min(MOST_WAIT, FIRST_WAIT * 2 ** (failures - 1)))
         except KeyboardInterrupt:
             self.stop()

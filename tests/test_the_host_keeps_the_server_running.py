@@ -4,8 +4,8 @@ start (tagpup.deploy.host; docs/plans/server-install-and-updates.md, U4).
 Versions of a stand-in server -- a tagpup_web.py of a few lines answering /api/server as its folder's name, or ending at
 once -- in an installed folder of the test's own home, on a free port, with the host's files as the installer copies
 them. The machine restarted mid-update: the host starts what current.txt names, with only the variables it allows. A
-new version that ends three times at start: the version before is started again, the reason kept for Admin, when its
-own --check says it opens every library; refused, and the host stopped with the reason, when it says one does not or
+new version that ends three times at start, or answers and then ends three times before it has run steady: the version
+before is started again, the reason kept for Admin, when its own --check says it opens every library; refused, and the host stopped with the reason, when it says one does not or
 says nothing of them (a version from before it could). The host ended and started again finds the server it started
 and starts no second one; stopped, it ends that server. The service stopped while an index runs: the server is asked
 to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
@@ -49,6 +49,9 @@ if "--stop" in sys.argv:
 if {ends!r}:
     sys.exit(1)
 time.sleep({slow!r} and 2)
+if {dies!r}:   # answers, then ends in its start-up work
+    import threading
+    threading.Timer(0.5, os._exit, (1,)).start()
 ANSWER = json.dumps({{"version": os.path.basename(os.path.dirname(os.path.abspath(__file__))), "pid": os.getpid(),
                       "seen": {{name: os.environ.get(name) for name in {seen!r}}}}}).encode("utf-8")
 
@@ -84,13 +87,13 @@ class TheHost(unittest.TestCase):
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
         hosts.copy_host(ROOT, self.installed)   # as scripts/install_app.py --service puts it
 
-    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False):
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False):
         code = os.path.join(self.installed, deploy.VERSIONS, name)
         for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
             os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
-            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, seen=SEEN))
+            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN))
 
     def updating(self, previous, new):
         """Mid-update, as the host keeps it: current.txt names `new`, the state `previous`."""
@@ -129,7 +132,7 @@ class TheHost(unittest.TestCase):
                           "TAGPUP_PUBLIC_HOST": "tagpup.example.invalid", "PATH": None, "PYTHONPATH": None}, seen,
                          "only the variables the host allows; a test's own-home ones never")
         state = hosts.Host(self.installed, self.home.root, self.port).state()
-        self.assertEqual((V2, None), (state["running"], state["previous"]))
+        self.assertEqual((V2, V1), (state["running"], state["previous"]), "V1 kept until V2 has run steady")
 
     def test_a_version_that_ends_three_times_at_start_is_rolled_back_with_the_reason_kept(self):
         self.version(V1)
@@ -155,6 +158,47 @@ class TheHost(unittest.TestCase):
                       clock=lambda: 100 * time.monotonic()).run()
         self.assertEqual([], [line for line in self.said if "did not start" in line])
         self.assertTrue(self.answers(V1))
+
+    def test_a_version_that_answers_and_then_ends_in_its_start_up_is_rolled_back(self):
+        self.version(V1)
+        self.version(V2, dies=True)
+        self.updating(V1, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1) or len([line for line in self.said if " ended with " in line])
+                      > hosts.START_TRIES).run()
+        self.assertEqual(V1, serving.read_current(self.installed), self.said)
+        state = hosts.Host(self.installed, self.home.root, self.port).state()
+        self.assertIn("after it answered", state["rolled_back"]["why"])
+
+    def test_an_update_that_has_run_steady_is_no_longer_rolled_back_nor_an_earlier_rollback_said(self):
+        self.version(V2)
+        self.updating(V1, V2)
+        hosts.Host(self.installed, self.home.root, self.port)._keep(rolled_back={"from": "x", "to": V1, "why": "..."})
+        later = {"by": 0}
+
+        def steady():
+            if self.answers(V2):
+                later["by"] += hosts.STEADY + 1
+            return hosts.Host(self.installed, self.home.root, self.port).state().get("previous") is None
+        with self.assertRaises(Enough):
+            self.host(until=steady, clock=lambda: time.monotonic() + later["by"]).run()
+        state = hosts.Host(self.installed, self.home.root, self.port).state()
+        self.assertEqual((V2, None, None), (state["running"], state["previous"], state["rolled_back"]))
+
+    def test_a_current_txt_that_cannot_be_read_for_a_moment_is_read_again(self):
+        """An update's switch replacing it, or a scanner holding it, as the host reads: not "names no version"."""
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        real, failed = serving.read_current, []
+
+        def read_current(installed):
+            if not failed:
+                failed.append(True)
+                return None
+            return real(installed)
+        with mock.patch.object(serving, "read_current", side_effect=read_current), self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        self.assertIsNone(hosts.Host(self.installed, self.home.root, self.port).state().get("stopped"))
 
     def test_a_rollback_is_refused_when_the_version_before_does_not_open_every_library(self):
         for case, libraries, why in (("it says one is newer", NEWER, "photo_index.db is newer"),
