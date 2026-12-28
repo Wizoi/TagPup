@@ -70,7 +70,7 @@ class TheService(unittest.TestCase):
 
     def test_winsw_of_other_bytes_is_refused_and_nothing_written(self):
         self.assertEqual(1, self.service(sha256=install_app.WINSW_SHA256))
-        self.assertIn("is not WinSW", self.said[-1])
+        self.assertIn("is not WinSW v2.15.0", self.said[-1])
         self.assertEqual([], os.listdir(self.folder()), "not even the part downloaded")
         self.assertFalse(os.path.exists(os.path.join(self.installed, hosts.HOST)))
 

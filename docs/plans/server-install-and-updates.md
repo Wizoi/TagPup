@@ -126,7 +126,7 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    rollback has no packages to go back to); a wheelhouse built in CI (the CUDA torch wheels are about 2.5 GB a release);
    embeddable Python (no venv or pip without work, and DLL search quirks with torch).
    The test-only packages (`playwright`, `pyexiftool`, `py-spy`) leave the runtime list.
-3. **The service: WinSW v3, running the host, under a dedicated local account.** WinSW is MIT, one exe and one XML
+3. **The service: WinSW v2.15.0, running the host, under a dedicated local account.** WinSW is MIT, one exe and one XML
    file, restarts on failure (`onfailure`), rolls its logs by size, and the installer can write both files. The account
    is a local user (for example `tagpup-svc`) given Modify on `D:\TagPup` and on the picture folders, and "log on as a
    service"; its own profile holds nothing TagPup needs, because the home holds it all (the variables of
@@ -597,8 +597,8 @@ through SSH, because the files are no longer on the desktop. Recommended: record
 - GitHub, REST rate limits (60 an hour without a token): https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
 - uv, sync and lock: https://docs.astral.sh/uv/concepts/projects/sync/ ; `uv pip compile`: https://docs.astral.sh/uv/pip/compile/ ;
   environment variables: https://docs.astral.sh/uv/reference/environment/ ; PyTorch indexes: https://docs.astral.sh/uv/guides/integration/pytorch/
-- WinSW: https://github.com/winsw/winsw ; its XML: https://github.com/winsw/winsw/blob/v3/docs/xml-config-file.md ; logs:
-  https://github.com/winsw/winsw/blob/v3/docs/logging-and-error-reporting.md
+- WinSW: https://github.com/winsw/winsw ; its XML: https://github.com/winsw/winsw/blob/v2/doc/xmlConfigFile.md ; logs:
+  https://github.com/winsw/winsw/blob/v2/doc/loggingAndErrorReporting.md
 - Servy, NSSM and WinSW compared (by Servy's author): https://dev.to/aelassas/servy-vs-nssm-vs-winsw-2k46
 - A scheduled task "whether logged on or not" runs in session 0: https://techcommunity.microsoft.com/blog/askperf/help-my-scheduled-task-does-not-run8230/375528
 - CUDA in a Windows service: https://forums.developer.nvidia.com/t/cudagetdevicecount-fails-to-detect-device-in-windows-service/273671 ;
