@@ -89,10 +89,20 @@ jobs:
           python -m venv .venv
           uv pip sync --python .venv/Scripts/python.exe --require-hashes --index-strategy unsafe-best-match locks/cpu.txt
 
-      - name: ffmpeg, which the zip's --check asks for
+      # One named ffmpeg build, refused unless its SHA-256 is this one (as tests.yml takes ExifTool): this job writes the
+      # zip, so nothing runs in it that is not pinned. No installer runs; the build's bin/ goes on the PATH.
+      - name: ffmpeg ${{ env.FFMPEG_VERSION }}, which the zip's --check asks for
+        env:
+          FFMPEG_VERSION: "9.1"
+          FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
         run: |
-          choco install ffmpeg -y --no-progress > /dev/null
-          ffmpeg -version | head -1
+          zip="$RUNNER_TEMP/ffmpeg.zip"
+          curl -sSfL -o "$zip" "https://github.com/GyanD/codexffmpeg/releases/download/${FFMPEG_VERSION}/ffmpeg-${FFMPEG_VERSION}-essentials_build.zip"
+          echo "$FFMPEG_SHA256  $zip" | sha256sum -c -
+          python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
+          bin="$RUNNER_TEMP/ffmpeg-${FFMPEG_VERSION}-essentials_build/bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/ffmpeg.exe" -version | head -1
 
       - name: Build and check the release
         id: build

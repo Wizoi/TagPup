@@ -9,7 +9,8 @@ names the commit as install_app.commit_of reads it. A commit whose zip lacks a p
 the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a successful `tests`
 run of a push to main in this repository releases, and only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
-nothing is taken from the tests run, and no step marks a release latest. tests.yml has no pull_request_target.
+nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
+marks a release latest. tests.yml has no pull_request_target.
 """
 import datetime
 import hashlib
@@ -210,6 +211,21 @@ class TheReleaseWorkflow(unittest.TestCase):
                 self.assertRegex(uses, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", "pinned by its commit")
                 self.assertFalse(uses.startswith("actions/cache"), "nothing taken from another run")
                 self.assertNotIn("run-id", step.get("with", {}), "no artifact of the tests run")
+
+    def test_nothing_unpinned_is_installed_in_the_job_that_writes_the_zip(self):
+        # A package manager's install script runs as administrator on the runner that then writes dist/.
+        for job, step in self.steps:
+            script = step.get("run", "")
+            self.assertNotRegex(script, r"\b(choco|winget|scoop)\b|\bnpm (install|ci)\b|\bpip install\b",
+                                "%s: %s" % (job, step.get("name")))
+            for line in script.splitlines():
+                if "uv pip" in line:
+                    self.assertIn("--require-hashes", line, "the packages only by the lock's hashes")
+            if re.search(r"\b(curl|wget|Invoke-WebRequest)\b", script):
+                self.assertIn("sha256sum -c", script, "a download is refused unless its SHA-256 is the pinned one")
+                pinned = [value for name, value in step.get("env", {}).items() if name.endswith("_SHA256")]
+                self.assertEqual(1, len(pinned), step.get("name"))
+                self.assertRegex(pinned[0], r"^[0-9a-f]{64}$")
 
     def test_every_asset_is_attested_and_no_step_marks_a_release_latest(self):
         attest = [step for _job, step in self.steps if "attest-build-provenance" in step.get("uses", "")]
