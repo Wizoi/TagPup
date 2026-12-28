@@ -768,8 +768,9 @@ def install_service(destination, home, python, port, apply=False, say=print, win
                      "it and its server.\ncd /d \"%s\"\n%s\n" % (WRITTEN_BY, os.path.join(destination, hosts.HOST),
                                                             subprocess.list2cmdline(host_command(python, destination,
                                                                                                  home, port))))
-    say("To install the service (an administrator's, once): %s install, then give it its account in Services."
-        % os.path.join(folder, SERVICE_ID + ".exe"))
+    say("To install the service (an administrator's, once): %s install, then give it its account in Services. "
+        "Only administrators and that account may write %s and %s: whoever can write there runs code as the service."
+        % (os.path.join(folder, SERVICE_ID + ".exe"), destination, python))
     return 0
 
 
