@@ -9,7 +9,8 @@ uses an environment only when it is there, and a folder without it, an interrupt
 stopped, is removed and built again. Two builds of one lock take turns on `<sha256>.lock` (tagpup.core.byte_lock,
 let go when its process ends however it ends): the second finds the first's ready and uses it. `room` says, before a
 download or an unpack, whether the disk holds what an install needs; `remove_unused` removes the environments no kept
-version's lock names. Both run under the installer's lock (scripts/install_app.py).
+version's lock names, each under its `<sha256>.lock`, so a build that is not the install's (an update's) is never
+removed under it. Both run under the installer's lock (scripts/install_app.py).
 """
 import hashlib
 import os
@@ -88,8 +89,10 @@ def room(envs, code_bytes, lock=None):
 
 def remove_unused(envs, locks):
     """Remove each environment under `envs` that none of `locks` (the lock files of the versions kept) is the bytes of:
-    the names removed. A lock that cannot be read removes nothing. An environment's ready mark goes first, so one only
-    partly removed (a file held, a crash) is never used: the next build of its lock removes it and builds it again."""
+    the names removed. A lock that cannot be read removes nothing. One a build holds (`<sha256>.lock`: an update's,
+    beside the install) is kept, and tried again at the next install. An environment's ready mark goes first, so one
+    only partly removed (a file held, a crash) is never used: the next build of its lock removes it and builds it
+    again."""
     try:
         keep = set()
         for path in locks:
@@ -103,14 +106,20 @@ def remove_unused(envs, locks):
         folder = os.path.join(envs, name)
         if not os.path.isdir(folder):   # unbounded: the installed copy's own; a build's lock file is no folder
             continue
-        try:
-            os.remove(os.path.join(folder, READY))
-        except FileNotFoundError:   # a build cut short: removed all the same
-            pass
-        except OSError:   # held just now: kept, and tried again at the next install
+        build = byte_lock.Lock(folder + ".lock")
+        if not build.acquire(0):   # being built: kept
             continue
-        shutil.rmtree(folder, ignore_errors=True)
-        removed.append(name)
+        try:
+            try:
+                os.remove(os.path.join(folder, READY))
+            except FileNotFoundError:   # a build cut short (its lock let go): removed all the same
+                pass
+            except OSError:   # held just now: kept, and tried again at the next install
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            removed.append(name)
+        finally:
+            build.release()
     return removed
 
 

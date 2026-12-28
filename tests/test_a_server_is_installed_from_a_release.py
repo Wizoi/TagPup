@@ -256,6 +256,23 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(cpu, environments.READY)))
         self.assertTrue(os.path.isdir(os.path.join(self.envs, digest(LOCK_B))))
 
+    def test_an_environment_being_built_is_never_removed_under_its_build(self):
+        """An update builds a new lock's environment (its folder there, no ready mark yet) while an install removes the
+        environments no kept version uses: the one under its build's lock is kept, and removed once let go."""
+        self.install(0)
+        building = os.path.join(self.envs, digest(LOCK_B))
+        os.makedirs(os.path.join(building, "Lib"))
+        kept = [os.path.join(self.app, "versions", self.releases[0][0], "locks", "cu121.txt")]
+        held = byte_lock.Lock(building + ".lock")
+        self.assertTrue(held.acquire(wait=20))
+        try:
+            self.assertEqual([], environments.remove_unused(self.envs, kept))
+            self.assertTrue(os.path.isdir(os.path.join(building, "Lib")))
+        finally:
+            held.release()
+        self.assertEqual([digest(LOCK_B)], environments.remove_unused(self.envs, kept))
+        self.assertFalse(os.path.exists(building))
+
     def test_an_install_cut_short_after_the_unzip_leaves_the_version_before(self):
         before = self.install(0)[0]
         launcher = self.launcher("TagPup CLI.cmd")
