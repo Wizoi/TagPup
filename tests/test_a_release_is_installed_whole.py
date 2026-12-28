@@ -237,6 +237,28 @@ class Releases(unittest.TestCase):
             self.take(*make_release(planted, members=[(zipfile.ZipInfo("tagpup/planted.py"), b"x")]),
                       verify=None, local_build=True)
 
+    def test_a_version_folder_that_cannot_be_read_for_a_moment_is_tried_again(self):
+        """Another program holds the mark, then a member, of the version already there."""
+        zip_path, sums = make_release(self.made)
+        folder = self.take(zip_path, sums)[0]
+        real_open, real_size = open, os.path.getsize
+
+        def held_mark(path, mode="r", *args, **kwargs):
+            if os.path.basename(path) == release.MARK:
+                raise PermissionError(13, "held")
+            return real_open(path, mode, *args, **kwargs)
+
+        def held_member(path):
+            if os.path.basename(path) == "tagpup_web.py":
+                raise PermissionError(13, "held")
+            return real_size(path)
+
+        for held in (mock.patch.object(release, "open", held_mark, create=True),
+                     mock.patch.object(release.os.path, "getsize", held_member)):
+            with held, self.assertRaisesRegex(Unavailable, "could not be read"):
+                self.take(zip_path, sums)
+        self.assertEqual(folder, self.take(zip_path, sums)[0], "nothing was removed: the next try finds it whole")
+
     def test_two_installs_at_once_take_turns_on_the_install_lock_and_unpack_once(self):
         zip_path, sums = make_release(self.made)
         with self.assertRaisesRegex(release.ReleaseRefused, "only by an install holding install.lock"):

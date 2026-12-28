@@ -262,7 +262,8 @@ def libraries_judged(manifest, home):
 
 
 def _unpacked_from(folder, archive, digest):
-    """Is the version's folder this zip's unpack: its MARK names the zip's hash and every member is there at its size?"""
+    """Is the version's folder this zip's unpack: its MARK names the zip's hash and every member is there at its size?
+    Unavailable when the folder cannot be read just now: neither answer is guessed."""
     try:
         with open(os.path.join(folder, MARK), encoding="ascii") as handle:
             if handle.read().strip() != digest:
@@ -276,6 +277,9 @@ def _unpacked_from(folder, archive, digest):
         return True
     except FileNotFoundError:
         return False
+    except OSError as e:   # another program holds a file, or a permission: try again, nothing is used or removed
+        raise Unavailable("versions/%s could not be read (%s)"
+                          % (os.path.basename(folder), type(e).__name__)) from None
 
 
 def _remove_partials(versions):
@@ -295,7 +299,8 @@ def _under_the_install_lock(versions):
 
 def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=False):
     """Check the release `tag`'s zip (the module's checks, in order) and unpack it into `versions`: (the version's
-    folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails. The
+    folder, the zip's manifest, libraries_judged). ReleaseRefused, nothing unpacked, at the first check it fails;
+    Unavailable when a version already there cannot be read just now. The
     caller holds the install lock (the module's docstring)."""
     os.makedirs(versions, exist_ok=True)
     _under_the_install_lock(versions)
