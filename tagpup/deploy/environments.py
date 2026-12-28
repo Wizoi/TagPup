@@ -1,6 +1,10 @@
 """One Python environment per lock file, shared by every version whose lock is the same bytes
 (docs/plans/server-install-and-updates.md, U3).
 
+No program inside the folder being built is ever run: the installer is elevated and the service's account may write
+there, so uv is given the base interpreter (`uv python find`) and installs with `--prefix` (the entry-point launchers
+in its `Scripts` therefore start the base Python: run a package as `-m`).
+
 `envs/<sha256 of the lock's bytes>/` is built with `uv venv` and `uv pip sync --require-hashes` from a copy of the
 lock taken in the same read the name was computed from: the name is never taken from a manifest, and a lock changed
 while it is read cannot be installed under another's name. The index the packages come from is the lock's own
@@ -19,7 +23,7 @@ import subprocess
 
 from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused
-from tagpup.deploy import folder_of, python_of
+from tagpup.deploy import folder_of, python_of  # noqa: F401 -- callers use environments.python_of
 
 #: The Python every environment is made with: the one GitHub tests with (.github/workflows/tests.yml), which
 #: `uv python install` put on this machine (U6).
@@ -129,6 +133,7 @@ def _uv(run, args):
     if done.returncode:
         said = (done.stderr or done.stdout or "").strip().splitlines()
         raise EnvironmentRefused("uv %s failed%s" % (" ".join(args[:2]), ": " + said[-1] if said else ""))
+    return done
 
 
 def environment(envs, lock_path, python=PYTHON, run=processes.run):
@@ -150,10 +155,12 @@ def environment(envs, lock_path, python=PYTHON, run=processes.run):
             shutil.rmtree(folder)   # an interrupted build's; one that will not go raises: never built over
         except FileNotFoundError:
             pass
-        _uv(run, ["venv", "--python", python, folder])
+        # --system: never a .venv found from the working folder.
+        base = _uv(run, ["python", "find", "--system", "--no-project", python]).stdout.strip()
+        _uv(run, ["venv", "--python", base, folder])
         with open(os.path.join(folder, LOCK_COPY), "wb") as handle:
             handle.write(lock)
-        _uv(run, ["pip", "sync", "--python", python_of(folder), "--require-hashes",
+        _uv(run, ["pip", "sync", "--python", base, "--prefix", folder, "--require-hashes",
                   "--index-strategy", "unsafe-best-match", os.path.join(folder, LOCK_COPY)])
         with open(os.path.join(folder, READY + ".writing"), "w", encoding="ascii") as handle:
             handle.write(digest)

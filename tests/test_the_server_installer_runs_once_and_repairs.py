@@ -379,7 +379,7 @@ class TheServerInstaller(unittest.TestCase):
         uv = self.logged(self.uv_log)
         self.assertEqual([["--version"], ["python", "install", environments.PYTHON],
                           ["python", "find", environments.PYTHON]], uv[:3], "uv's pinned version, then its Python")
-        self.assertEqual(["venv", "pip"], [args[0] for args in uv[3:]], "install_app.py found the same uv by name")
+        self.assertEqual(["python", "venv", "pip"], [args[0] for args in uv[3:]], "install_app.py found the same uv by name")
         attested = [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]]
         self.assertEqual([release.attestation_command(self.zip, REPO)[1:]] * 2, attested,
                          "the installer checks the attestation as install_app.py does, before running its code")
