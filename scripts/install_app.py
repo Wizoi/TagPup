@@ -677,10 +677,10 @@ LOG_KB, LOGS_KEPT = 10240, 8
 
 
 def host_command(python, destination, home, port):
-    """The host's command line, run in its copy's folder (`destination`'s HOST): `python` ignoring every PYTHON*
-    variable and the user's site packages (-E -s)."""
-    return [python, "-E", "-s", "-m", "tagpup.deploy.host", "--installed", destination, "--home", home,
-            "--port", str(int(port))]
+    """The host's command line, run in `destination`'s HOST: its START, which runs the host's copy CODE names,
+    `python` ignoring every PYTHON* variable and the user's site packages (-E -s)."""
+    return [python, "-E", "-s", os.path.join(destination, hosts.HOST, hosts.START), "--installed", destination,
+            "--home", home, "--port", str(int(port))]
 
 
 def service_xml(python, destination, home, port):
@@ -757,7 +757,7 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     except (Refused, Unavailable) as e:
         say("Nothing was written: %s." % e)
         return 1
-    hosts.copy_host(os.path.join(destination, "versions", name), destination)
+    hosts.put_host(os.path.join(destination, "versions", name), destination, name)
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
         handle.write(service_xml(python, destination, home, port))
     with open(os.path.join(folder, HOST_BY_HAND), "w", encoding="utf-8", newline="\r\n") as handle:

@@ -7,7 +7,9 @@ them. The machine restarted mid-update: the host starts what current.txt names, 
 new version that ends three times at start, or answers and then ends three times before it has run steady: the version
 before is started again, the reason kept for Admin, when its own --check says it opens every library; refused, and the host stopped with the reason, when it says one does not or
 says nothing of them (a version from before it could). The host ended and started again finds the server it started
-and starts no second one; stopped, it ends that server. The service stopped while an index runs: the server is asked
+and starts no second one; stopped, it ends that server. A version bringing another host is started by this one, and
+its host -- the files that host says it is -- taken once it answers, the server left running; one whose host does not
+run is served by this host, its host not taken. The service stopped while an index runs: the server is asked
 to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
 """
 import ast
@@ -29,7 +31,7 @@ from free_port import free_port  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import deploy  # noqa: E402
-from tagpup.core import serving  # noqa: E402
+from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 
 V1, V2 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb"
@@ -71,6 +73,9 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--tagpup-port") + 1])), An
 '''
 
 
+OUR_IMPORTS = "from tagpup.core import dates, processes, serving\n"
+
+
 class Enough(Exception):
     """What the test's sleep raises once what it waits for has happened: the host's loop is left there."""
 
@@ -85,15 +90,26 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump({"repo": "example-owner/tagpup", "channel": "prerelease", "variant": "cpu",
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
-        hosts.copy_host(ROOT, self.installed)   # as scripts/install_app.py --service puts it
+        hosts.put_host(ROOT, self.installed, "build")   # as scripts/install_app.py --service puts it
 
-    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False):
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False, host=None):
         code = os.path.join(self.installed, deploy.VERSIONS, name)
         for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
             os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
             handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN))
+        if host is not None:   # another host: (what its host.py has instead of this one's imports, a module it adds)
+            imports, added = host
+            path = os.path.join(code, "tagpup", "deploy", "host.py")
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(OUR_IMPORTS, text)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text.replace(OUR_IMPORTS, imports).replace(
+                    'HOST_FILES = ("tagpup/__init__.py",', 'HOST_FILES = (%r, "tagpup/__init__.py",' % added))
+            with open(os.path.join(code, added), "w", encoding="utf-8") as handle:
+                handle.write("# A module a later host imports.\n")
 
     def updating(self, previous, new):
         """Mid-update, as the host keeps it: current.txt names `new`, the state `previous`."""
@@ -265,6 +281,33 @@ class TheHost(unittest.TestCase):
                 self.assertGreater(drain.call_count, 1, "a refusal is not the end of the asking")
                 end.assert_called_once()
                 self.assertIn(said, out.getvalue())
+
+    def test_a_version_bringing_another_host_is_started_first_and_its_host_taken_once_it_answers(self):
+        """Its host imports a module this one's list does not hold: the files it says it is are taken, beside this
+        host's, and the service's start.py runs it."""
+        self.version(V2, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py"))
+        serving.write_current(self.installed, V2)
+        self.assertEqual(serving.HOST_CHANGED, self.host(until=lambda: False).run())
+        self.assertTrue(self.answers(V2), "the server is left running for the new host")
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, V2), hosts.host_code(self.installed))
+        done = processes.run([sys.executable, "-E", "-s", os.path.join(self.installed, hosts.HOST, hosts.START),
+                              "--files"], cwd=os.path.join(self.installed, hosts.HOST), capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("tagpup/core/extra.py", done.stdout.split())
+        again = self.host(until=lambda: True)
+        with self.assertRaises(Enough):
+            again.run()
+        self.assertIsNone(again.server, "the next host watches the server it finds")
+
+    def test_a_version_whose_host_does_not_run_is_served_by_this_host(self):
+        self.version(V2, host=("import tagpup.core.nothing_such\n", "tagpup/core/extra.py"))
+        serving.write_current(self.installed, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: any("was not taken" in line for line in self.said)).run()
+        self.assertTrue(self.answers(V2))
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
+        self.assertIn("nothing_such", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
 
     def test_the_host_is_the_files_it_copies(self):
         """What the host imports is in HOST_FILES, or the standard library: a copy of them runs on the base Python."""

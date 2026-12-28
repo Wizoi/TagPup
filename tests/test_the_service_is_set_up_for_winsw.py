@@ -90,6 +90,7 @@ class TheService(unittest.TestCase):
         self.assertEqual("TagPup", service.findtext("id"))
         self.assertEqual(sys.executable, service.findtext("executable"))
         self.assertEqual(os.path.join(self.installed, hosts.HOST), service.findtext("workingdirectory"))
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, VERSION), hosts.host_code(self.installed))
         self.assertEqual(self.folder(), service.findtext("logpath"))
         self.assertEqual({"action": "restart", "delay": "10 sec"}, service.find("onfailure").attrib)
         log = service.find("log")
