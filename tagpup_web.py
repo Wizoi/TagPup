@@ -157,8 +157,8 @@ def main(argv=None):
     parser.add_argument("--installed", default=None,
                         help="the installed app's folder, which the launchers name (kept so they need no change)")
     parser.add_argument("--check", action="store_true",
-                        help="only check that the server could start: every module imports and ffmpeg runs; "
-                             "exits %d with what to install when it does not" % launcher.MISSING_PREREQUISITE)
+                        help="only check that the server could start: its start-up imports load and ffmpeg runs; "
+                             "exits %d with what to install when ffmpeg does not run" % launcher.MISSING_PREREQUISITE)
     args = parser.parse_args(argv)
 
     if args.check:

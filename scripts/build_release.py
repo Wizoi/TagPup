@@ -43,7 +43,7 @@ MANIFEST = "release.json"
 SUMS = "SHA256SUMS"
 #: Characters of the commit in a version's name: fixed, so the name never depends on the clone's other objects.
 SHORT = 12
-#: The longest the zip's own --check may take (imports of torch and the rest, on a cold runner).
+#: The longest the zip's own --check may take (the server's start-up imports, on a cold runner).
 CHECK_SECONDS = 600
 
 
