@@ -1,0 +1,203 @@
+"""I76: the host starts the version current.txt names and keeps it running, and rolls an update back that does not
+start (tagpup.deploy.host; docs/plans/server-install-and-updates.md, U4).
+
+Versions of a stand-in server -- a tagpup_web.py of a few lines answering /api/server as its folder's name, or ending at
+once -- in an installed folder of the test's own home, on a free port, with the host's files as the installer copies
+them. The machine restarted mid-update: the host starts what current.txt names, with only the variables it allows. A
+new version that ends three times at start: the version before is started again, the reason kept for Admin, when its
+own --check says it opens every library; refused, and the host stopped with the reason, when it says one does not or
+says nothing of them (a version from before it could). The host ended and started again finds the server it started
+and starts no second one; stopped, it ends that server.
+"""
+import ast
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS)
+sys.path.insert(0, TESTS)
+sys.path.insert(0, ROOT)
+import own_home  # noqa: E402
+from free_port import free_port  # noqa: E402
+from waiting import wait_until  # noqa: E402
+
+from tagpup import deploy  # noqa: E402
+from tagpup.core import serving  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
+
+V1, V2 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb"
+NEWER = deploy.LIBRARIES + "photo_index.db is newer"
+#: The variables the stand-in says it was given.
+SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
+        "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH")
+STAND_IN = '''import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+if "--check" in sys.argv:
+    print({libraries!r})
+    sys.exit(0)
+if "--stop" in sys.argv:
+    sys.exit(0)
+if {ends!r}:
+    sys.exit(1)
+ANSWER = json.dumps({{"version": os.path.basename(os.path.dirname(os.path.abspath(__file__))), "pid": os.getpid(),
+                      "seen": {{name: os.environ.get(name) for name in {seen!r}}}}}).encode("utf-8")
+
+
+class Answer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(ANSWER)
+
+    def log_message(self, *args):
+        pass
+
+
+HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--tagpup-port") + 1])), Answer).serve_forever()
+'''
+
+
+class Enough(Exception):
+    """What the test's sleep raises once what it waits for has happened: the host's loop is left there."""
+
+
+class TheHost(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="host_")
+        self.addCleanup(own_home.end_processes, self.home.root)
+        self.installed = os.path.join(self.home.root, "app")
+        self.port = free_port()
+        self.said = []
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"repo": "example-owner/tagpup", "channel": "prerelease", "variant": "cpu",
+                       "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
+        hosts.copy_host(ROOT, self.installed)   # as scripts/install_app.py --service puts it
+
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False):
+        code = os.path.join(self.installed, deploy.VERSIONS, name)
+        for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
+            os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
+            shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
+        with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
+            handle.write(STAND_IN.format(libraries=libraries, ends=ends, seen=SEEN))
+
+    def updating(self, previous, new):
+        """Mid-update, as the host keeps it: current.txt names `new`, the state `previous`."""
+        serving.write_current(self.installed, new)
+        os.makedirs(os.path.join(self.installed, hosts.HOST), exist_ok=True)
+        with open(os.path.join(self.installed, hosts.HOST, hosts.STATE), "w", encoding="utf-8") as handle:
+            json.dump({"previous": previous, "running": None}, handle)
+
+    def host(self, until):
+        """A host whose waits are short and which is left (Enough) once `until()` holds."""
+        deadline = time.monotonic() + 60
+
+        def sleep(_seconds):
+            if until():
+                raise Enough
+            self.assertLess(time.monotonic(), deadline, "the host never got there: %s" % self.said)
+            time.sleep(0.05)
+        return hosts.Host(self.installed, self.home.root, self.port, python=lambda code: sys.executable,
+                          output=subprocess.DEVNULL, sleep=sleep, say=self.said.append)
+
+    def answers(self, version):
+        status = serving.ask(self.port, timeout=2)
+        return status if status is not None and status.get("version") == version else None
+
+    def test_the_machine_restarted_mid_update_starts_what_current_txt_names(self):
+        self.version(V1)
+        self.version(V2)
+        self.updating(V1, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V2)).run()
+        seen = self.answers(V2)["seen"]
+        self.assertEqual({"TAGPUP_UNDER_HOST": "1", "TAGPUP_HOME": self.home.root,
+                          "TAGPUP_SERVERS": os.path.join(self.installed, "servers"),
+                          "TAGPUP_RESOURCES": os.path.join(self.installed, "resources"), "TAGPUP_GPU_LOCK": None,
+                          "TAGPUP_DOWNLOADS": None, "TAGPUP_RECYCLE_BIN": None,
+                          "TAGPUP_PUBLIC_HOST": "tagpup.example.invalid", "PATH": None, "PYTHONPATH": None}, seen,
+                         "only the variables the host allows; a test's own-home ones never")
+        state = hosts.Host(self.installed, self.home.root, self.port).state()
+        self.assertEqual((V2, None), (state["running"], state["previous"]))
+
+    def test_a_version_that_ends_three_times_at_start_is_rolled_back_with_the_reason_kept(self):
+        self.version(V1)
+        self.version(V2, ends=True)
+        self.updating(V1, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        self.assertEqual(V1, serving.read_current(self.installed))
+        tries = [line for line in self.said if line.startswith("TagPup %s did not start" % V2) and "before" not in line]
+        self.assertEqual(hosts.START_TRIES, len(tries), self.said)
+        state = hosts.Host(self.installed, self.home.root, self.port).state()
+        self.assertEqual((V2, V1), (state["rolled_back"]["from"], state["rolled_back"]["to"]))
+        self.assertIn("History refuses to undo", state["rolled_back"]["why"])
+        self.assertEqual((V1, None), (state["running"], state["previous"]))
+
+    def test_a_rollback_is_refused_when_the_version_before_does_not_open_every_library(self):
+        for case, libraries, why in (("it says one is newer", NEWER, "photo_index.db is newer"),
+                                     ("it says nothing of them", "", hosts.NO_LIBRARY_LINE)):
+            with self.subTest(case):
+                self.setUp()
+                self.version(V1, libraries=libraries)
+                self.version(V2, ends=True)
+                self.updating(V1, V2)
+                self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
+                self.assertEqual(V2, serving.read_current(self.installed), "current.txt left as the update wrote it")
+                state = hosts.Host(self.installed, self.home.root, self.port).state()
+                self.assertIn(why, state["stopped"])
+                self.assertEqual(V1, state["previous"], "a restart of the machine judges it again")
+                self.assertFalse(serving.answering(self.port))
+
+    def test_a_versions_own_check_says_whether_it_opens_every_library(self):
+        """What the host rolls back on: tagpup_web.py --check's line, through schema.opens by its own numbers."""
+        import tagpup_web
+        from tagpup.store import schema
+        schema.ensure(self.home.library("photo_index.db"))
+        self.assertEqual(deploy.LIBRARIES_OPEN, tagpup_web.libraries_line(self.home.root))
+        with mock.patch.object(schema, "LATEST", schema.READER_SINCE - 1):   # code from before the step it records
+            self.assertEqual(deploy.LIBRARIES + "photo_index.db is " + schema.NEWER,
+                             tagpup_web.libraries_line(self.home.root))
+
+    def test_the_host_ended_and_started_again_finds_the_server_it_started(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        first = self.answers(V1)["pid"]
+        again = self.host(until=lambda: True)   # its first look at the server it found
+        with self.assertRaises(Enough):
+            again.run()
+        self.assertIsNone(again.server, "no second server started")
+        self.assertEqual(first, self.answers(V1)["pid"])
+        self.assertTrue(any("still running; watching it" in line for line in self.said), self.said)
+        again.stop()   # the stand-in's --stop ends nothing: the host ends it
+        wait_until(lambda: not serving.answering(self.port), what="the server ended")
+        self.assertIsNone(again.state()["running"])
+
+    def test_the_host_is_the_files_it_copies(self):
+        """What the host imports is in HOST_FILES, or the standard library: a copy of them runs on the base Python."""
+        modules = {name[:-3].replace("/", ".").replace(".__init__", ""): name for name in hosts.HOST_FILES}
+        for name in hosts.HOST_FILES:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+            for node in ast.walk(tree):
+                found = ([a.name for a in node.names] if isinstance(node, ast.Import) else
+                         ["%s.%s" % (node.module, a.name) for a in node.names] if isinstance(node, ast.ImportFrom)
+                         else [])
+                for each in found:
+                    if each.split(".")[0] in sys.stdlib_module_names:
+                        continue
+                    self.assertTrue(each in modules or each.rsplit(".", 1)[0] in modules,
+                                    "%s imports %s, which the host's copy does not hold" % (name, each))
+
+
+if __name__ == "__main__":
+    unittest.main()

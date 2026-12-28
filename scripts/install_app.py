@@ -56,6 +56,12 @@ machine.json); a TagPup.cmd setting TAGPUP_HOME alone would share the servers' r
 installed TagPup on this machine, and make way for its server (tagpup.launcher.make_way) with a staging home's. The
 environments no kept version's locks name are removed. --release runs on a bare Python, before any environment exists:
 what it imports is the standard library's and TagPup's own.
+
+--service, after a release install into --to, sets up the service that runs its server (the plan's U4): the host's
+files copied into `host\\` (tagpup.deploy.host), WinSW's exe (a pinned release, its SHA-256 checked; --winsw names one
+downloaded already) and its XML in `service\\`, naming the host as the program on --host-python (the base Python), and
+`Start TagPup host.cmd`, the host in a window, for a rehearsal on a desktop. It installs no service and makes no account:
+that is an administrator's, by hand (`service\\TagPup.exe install`, then the account in Services).
 """
 import argparse
 import datetime
@@ -65,6 +71,7 @@ import stat
 import subprocess
 import sys
 import zipfile
+from xml.etree import ElementTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -74,8 +81,10 @@ from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
 from tagpup.core import byte_lock, paths, processes, serving  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
+from tagpup.services import https_json  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
-    INSTALL_LOCK, MACHINE_FILE, PARTIAL, VARIANTS, MachineError, environments, machine, release)
+    ENVS, INSTALL_LOCK, MACHINE_FILE, PARTIAL, VARIANTS, MachineError, environments, machine, release)
 
 #: Versions kept: the new one and the two before it.
 KEEP = 3
@@ -86,7 +95,7 @@ INSTALL_WAIT = 600
 
 #: In the installed folder: a release install's environments, one per lock (tagpup.deploy.environments), and the
 #: release `--release latest` downloads, removed once it is installed.
-ENVS, UPDATES = "envs", "updates"
+UPDATES = "updates"
 #: The lock a release's environment is built from when machine.json names none: torch's CUDA build, which runs on the
 #: processor until a card is there (the plan's Q4, owner 2026-12-26: "Always CUDA build").
 DEFAULT_VARIANT = "cu121"
@@ -654,6 +663,131 @@ def main_release(args, say=print):
     return 0   # no server of a release install runs to hand over: the host's (the module's docstring)
 
 
+# ---- The service (docs/plans/server-install-and-updates.md, U4) -----------------------------------------------------
+
+#: The service's name, and its folder in the installed one: WinSW's exe and its XML (named alike: WinSW reads the XML
+#: beside it), its logs, and the host started by hand.
+SERVICE_ID, SERVICE, HOST_BY_HAND = "TagPup", "service", "Start TagPup host.cmd"
+#: WinSW v3, pinned: the release's x64 exe and its SHA-256, taken from its download on 2026-12-27 (GitHub lists no
+#: digest for it; its size, 18,286,774 bytes, is the one GitHub lists). Other bytes are refused.
+WINSW_URL = "https://github.com/winsw/winsw/releases/download/v3.0.0-alpha.11/WinSW-x64.exe"
+WINSW_SHA256 = "a2daa6a33a9c2b791ae31d9092e7935c339d1e03e89bfb747618ce2f4e819e20"
+#: WinSW's log of the host and its server's output, rolled by size (KB), and how many rolled files are kept.
+LOG_KB, LOGS_KEPT = 10240, 8
+
+
+def host_command(python, destination, home, port):
+    """The host's command line, run in its copy's folder (`destination`'s HOST): `python` ignoring every PYTHON*
+    variable and the user's site packages (-E -s)."""
+    return [python, "-E", "-s", "-m", "tagpup.deploy.host", "--installed", destination, "--home", home,
+            "--port", str(int(port))]
+
+
+def service_xml(python, destination, home, port):
+    """WinSW's XML for the service: the host as its program, started again when it fails, its output rolled by size
+    into SERVICE; a stop sends it Ctrl+C and gives it time to have its server finish (host.STOP_WAIT). No account:
+    the administrator gives it one."""
+    command = host_command(python, destination, home, port)
+    service = ElementTree.Element("service")
+    for tag, text in (("id", SERVICE_ID), ("name", "TagPup"),
+                      ("description", "TagPup's server, started and watched by its host"),
+                      ("executable", command[0]), ("arguments", subprocess.list2cmdline(command[1:])),
+                      ("workingdirectory", os.path.join(destination, hosts.HOST)),
+                      ("logpath", os.path.join(destination, SERVICE)),
+                      ("startmode", "Automatic"), ("delayedAutoStart", "true"),
+                      ("stoptimeout", "%d sec" % (hosts.STOP_WAIT + 30)), ("resetfailure", "1 hour")):
+        ElementTree.SubElement(service, tag).text = text
+    ElementTree.SubElement(service, "onfailure", action="restart", delay="10 sec")
+    log = ElementTree.SubElement(service, "log", mode="roll-by-size")
+    ElementTree.SubElement(log, "sizeThreshold").text = str(LOG_KB)
+    ElementTree.SubElement(log, "keepFiles").text = str(LOGS_KEPT)
+    ElementTree.indent(service)
+    return ElementTree.tostring(service, encoding="unicode") + "\n"
+
+
+def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
+    """Put WinSW's exe at `target`: the file `given`, else the pinned release downloaded, only when its SHA-256 is the
+    pinned one. Refused or Unavailable, nothing at `target`, when not."""
+    part = target + ".part"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if given:
+        shutil.copyfile(given, part)
+    else:
+        def write(stream):
+            with open(part, "wb") as handle:
+                shutil.copyfileobj(stream, handle)
+        status, _ = get(WINSW_URL, write, hosts=lambda host: host == "github.com" or host.endswith(".githubusercontent.com"))
+        if status != 200:
+            raise Unavailable("GitHub answered %d for WinSW" % status)
+    if release.sha256(part) != sha256:
+        os.remove(part)
+        raise release.ReleaseRefused("%s is not WinSW v3.0.0-alpha.11: its SHA-256 is not the one pinned"
+                                     % (given or WINSW_URL))
+    os.replace(part, target)
+
+
+def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
+                    get=https_json.download):
+    """`install_app.py --service` into the release install `destination` (the module's doc): the exit code."""
+    name = read_current(destination)
+    if paths.same(destination, default_destination()):
+        say("Nothing was written: %s is this user's installed TagPup, whose servers' records a service's server would "
+            "share; the service is a release install's, in a folder of its own (--to)." % destination)
+        return 1
+    if name is None or not os.path.isdir(os.path.join(destination, "versions", name)):
+        say("Nothing was written: %s names no installed version; install a release into it first (--release)."
+            % destination)
+        return 1
+    try:
+        machine(home)
+    except MachineError as e:
+        say("Nothing was written: the host reads this machine's machine.json: %s." % e)
+        return 1
+    folder = os.path.join(destination, SERVICE)
+    say("host         %s  (TagPup %s's)" % (os.path.join(destination, hosts.HOST), name))
+    say("service      %s, %s  (WinSW, from %s)" % (os.path.join(folder, SERVICE_ID + ".exe"),
+                                                    os.path.join(folder, SERVICE_ID + ".xml"), winsw or WINSW_URL))
+    say("by hand      %s" % os.path.join(folder, HOST_BY_HAND))
+    say("runs         %s" % subprocess.list2cmdline(host_command(python, destination, home, port)))
+    if not apply:
+        say("\nDry run. Nothing was changed. Re-run with --apply to write them.")
+        return 0
+    try:
+        winsw_exe(os.path.join(folder, SERVICE_ID + ".exe"), winsw, sha256, get)
+    except (Refused, Unavailable) as e:
+        say("Nothing was written: %s." % e)
+        return 1
+    hosts.copy_host(os.path.join(destination, "versions", name), destination)
+    with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
+        handle.write(service_xml(python, destination, home, port))
+    with open(os.path.join(folder, HOST_BY_HAND), "w", encoding="utf-8", newline="\r\n") as handle:
+        handle.write("@echo off\nrem %s --service. The host in this window, for a rehearsal on a desktop: Ctrl+C stops "
+                     "it and its server.\ncd /d \"%s\"\n%s\n" % (WRITTEN_BY, os.path.join(destination, hosts.HOST),
+                                                            subprocess.list2cmdline(host_command(python, destination,
+                                                                                                 home, port))))
+    say("To install the service (an administrator's, once): %s install, then give it its account in Services."
+        % os.path.join(folder, SERVICE_ID + ".exe"))
+    return 0
+
+
+def main_service(args, say=print):
+    """`install_app.py --service`: the exit code, under the install lock (an install or an update writes the host too)."""
+    if args.to is None or args.port is None:
+        say("Nothing was written: --service needs --to, the folder a release was installed into, and --port, the one "
+            "its server answers on.")
+        return 1
+    destination = os.path.abspath(args.to)
+    lock = take_install_lock(destination, say) if args.apply else None
+    if args.apply and lock is None:
+        return 1
+    try:
+        return install_service(destination, os.path.abspath(args.home), args.host_python, args.port, apply=args.apply,
+                               say=say, winsw=args.winsw)
+    finally:
+        if lock is not None:
+            lock.release()
+
+
 def still_running(name, destination=None, hand_over=False):
     """What to say of each server running another version than `name`, just installed into
     `destination`: the hand-over that follows replaces it (`hand_over`), or else the next
@@ -702,9 +836,19 @@ def main(argv=None):
                              "newest of machine.json's channel; needs --to")
     parser.add_argument("--local-build", action="store_true",
                         help="with --release <zip>: a zip built on this machine, which has no attestation")
+    parser.add_argument("--service", action="store_true",
+                        help="set up the service of the release install --to names: the host, WinSW's exe and XML")
+    parser.add_argument("--port", type=int, default=None,
+                        help="with --service: the port its server answers on (TagPup's own is tagpup_web.PORT)")
+    parser.add_argument("--host-python", default=getattr(sys, "_base_executable", sys.executable),
+                        help="with --service: the base Python the host runs on (default: %(default)s)")
+    parser.add_argument("--winsw", default=None,
+                        help="with --service: WinSW-x64.exe v3.0.0-alpha.11, downloaded already (else it is fetched)")
     args = parser.parse_args(argv)
     if args.release:
         return main_release(args, say=lambda line: print(line, flush=True))
+    if args.service:
+        return main_service(args, say=lambda line: print(line, flush=True))
     destination, home = os.path.abspath(args.to or default_destination()), os.path.abspath(args.home)
     if args.if_changed and args.apply:
         update(destination, home, args.python)

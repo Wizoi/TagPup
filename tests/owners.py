@@ -780,6 +780,14 @@ SCENARIOS = {
     "I75": ("apps", "Only a server the host started checks for updates: the owner's installed copy, a checkout and a test "
             "never register the job; it runs while the home's first library is behind or unreadable, recorded in no "
             "library, one at a time, and a drain waits for it only once it asks it to stop."),
+    "I76": ("apps", "The server's machine restarts mid-update and the host starts what current.txt names, with only the "
+            "variables it allows; a new version that ends three times at start is rolled back to the one before, the "
+            "reason kept for Admin, only when that version's own check says it opens every library, else the host "
+            "stops saying why; the host ended and started again watches the server it started, and stopped, ends it."),
+    "I77": ("apps", "The owner sets up the service of a release install: the host's files copied, WinSW's exe taken only "
+            "with its pinned SHA-256, its XML naming the host on the base Python, restart on failure and logs rolled by "
+            "size, and a by-hand start for a desktop; a dry run writes nothing, the owner's own installed TagPup is "
+            "refused, nothing is installed or downloaded by a test."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -979,6 +987,8 @@ _SCENARIO_FILES = {
     "I73": "test_a_server_is_installed_from_a_release",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
+    "I76": "test_the_host_keeps_the_server_running",
+    "I77": "test_the_service_is_set_up_for_winsw",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",
@@ -1390,7 +1400,8 @@ _SIZES = {
     "subprocess": (
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
-        "test_the_server_stages_a_newer_release "
+        "test_the_server_stages_a_newer_release test_the_host_keeps_the_server_running "
+        "test_the_service_is_set_up_for_winsw "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
