@@ -14,6 +14,10 @@ channel it takes the greatest version's tag, and a server of this install that a
 ends, never ended while it works; a port another install's TagPup answers on is said before anything is installed;
 a record naming a process that is no server of this install has nothing ended; a full disk under uv's cache is said.
 
+I81: the tools folder is set administrators-only on every run, a second run changing nothing and a right added there
+since taken away; one the installer did not make is refused before anything runs, an empty one made by hand taken; gh
+and ffmpeg (with the DLLs beside it) are copied into it from a folder anyone may write, and the copies are what run.
+
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
 script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv
 is "downloaded" from a zip of the test's own: the installer the release carries is the real one with its pinned URL
@@ -48,6 +52,7 @@ sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
 
 POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
@@ -68,6 +73,13 @@ with open(os.environ["TEST_UV_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args == ["--version"]:
     print("uv 0.11.24 (a stand-in)")
+elif args[:2] == ["python", "install"] and not os.path.exists(os.environ["TEST_UV_PYTHON"]):
+    import shutil
+    os.makedirs(os.path.dirname(os.environ["TEST_UV_PYTHON"]), exist_ok=True)
+    try:
+        shutil.copyfile(os.environ["TEST_UV_PYTHON_FROM"], os.environ["TEST_UV_PYTHON"])
+    except OSError:   # another run's copy, at once
+        pass
 elif args[:2] == ["python", "find"]:
     print(os.environ["TEST_UV_PYTHON"])
 elif args[:1] == ["venv"]:
@@ -84,6 +96,7 @@ print("uv 0.11.24")
 #: `assets`.
 GH = '''import json, os, shutil, sys
 args = sys.argv[1:]
+open(os.environ["TEST_RAN_LOG"], "a").write(sys.argv[0] + chr(10))
 with open(%(log)r, "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args[:2] == ["release", "view"]:
@@ -98,7 +111,12 @@ elif args[:1] == ["attestation"] and %(attest)d:
     print("Error: verifying with issuer: no attestation matched")
     sys.exit(%(attest)d)
 '''
-FFMPEG = "print('ffmpeg version a-stand-in')\n"
+FFMPEG = "import os, sys\nopen(os.environ['TEST_RAN_LOG'], 'a').write(sys.argv[0] + chr(10))\nprint('ffmpeg a-stand-in')\n"
+#: Each item under a folder: its path there, its owner and its rights (SDDL), as Windows reads them.
+RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -Force) + "
+          r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
+          r"'{0}|{1}|{2}' -f $item.FullName.Substring($root.Length), $acl.Owner, "
+          r"$acl.GetSecurityDescriptorSddlForm('Access') }")
 #: The base Python: the real one, but for WinSW's pinned SHA-256 and the disks' room (TEST_CACHE_FREE: the bytes free
 #: under uv's cache), for the release's code. Each run is logged: a release refused is one none of whose code ran.
 PYTHON = '''import os, runpy, sys
@@ -270,7 +288,8 @@ class TheServerInstaller(unittest.TestCase):
         self.app, self.bin, self.tools = (os.path.join(root, name) for name in ("app", "bin", "tools"))
         self.python = os.path.join(self.tools, "python", "cpython-3.11.9-windows-x86_64-none", "python.exe")
         logs = os.path.join(root, "logs")
-        self.uv_log, self.gh_log, self.py_log = (os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt"))
+        self.uv_log, self.gh_log, self.py_log, self.ran_log = (
+            os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt"))
         os.makedirs(logs)
         with open(os.path.join(root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
@@ -281,6 +300,7 @@ class TheServerInstaller(unittest.TestCase):
         self.gh()
         # No server is started here (the host would start one); one started would run no recurring job.
         self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
+                        TEST_UV_PYTHON_FROM=os.path.join(root, "base", "python.exe"), TEST_RAN_LOG=self.ran_log,
                         TEST_PY_LOG=self.py_log, **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
                              ("USERPROFILE", "user")):
@@ -300,8 +320,8 @@ class TheServerInstaller(unittest.TestCase):
                                                         "attest": attest})
 
     def machine(self, ffmpeg=True):
-        """The rest of the server: the Python uv would put in the tools folder, ffmpeg."""
-        standin(self.python, PYTHON % {"winsw": install_app.WINSW_SHA256})
+        """The rest of the server: the Python uv puts in the tools folder, ffmpeg."""
+        standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
         if ffmpeg:
             for name in ("ffmpeg.exe", "ffprobe.exe"):
                 standin(os.path.join(self.bin, name), FFMPEG)
@@ -398,7 +418,7 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml")))
         self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
-        self.assertIn("the same bytes as the zip's", said, "uv downloaded again and checked, the copy kept")
+        self.assertNotIn("put there now", said, "uv downloaded again and checked, gh's and ffmpeg's copies kept")
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
         self.assertEqual(home_before, tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs")),
@@ -407,6 +427,7 @@ class TheServerInstaller(unittest.TestCase):
 
     def test_a_uv_planted_in_the_tools_folder_is_replaced_and_never_run(self):
         self.machine()
+        self.assertEqual(0, self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))[0])
         planted_log = os.path.join(self.root, "logs", "planted.txt")
         for folder in (self.tools, os.path.join(self.app, "tools")):   # and where an earlier installer kept it
             standin(os.path.join(folder, "uv.exe"), PLANTED % {"log": planted_log})
@@ -415,7 +436,93 @@ class TheServerInstaller(unittest.TestCase):
         self.assertFalse(os.path.exists(planted_log), "a uv.exe on the disk saying the pinned version never runs")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
                          "replaced by the pinned zip's")
-        self.assertIn("uv           %s  (0.11.24, put there now)" % os.path.join(self.tools, "uv.exe"), said)
+        self.assertIn("uv           %s  (put there now)" % os.path.join(self.tools, "uv.exe"), said)
+
+    def rights(self, folder):
+        """{path under `folder`: its owner|its rights as SDDL} of `folder` and everything beneath it; the flag saying
+        Windows propagated them (AI, which icacls /reset sets) left out: it is no right."""
+        done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "& {%s} '%s'" % (RIGHTS, folder)],
+                             capture_output=True, text=True, timeout=RUN_SECONDS, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return {path: re.sub(r"\|D:(P?)AI\(", r"|D:\1(", rest)
+                for path, _, rest in (line.partition("|") for line in done.stdout.splitlines() if line)}
+
+    def files(self, folder):
+        return {path: read_bytes(os.path.join(folder, path)) for path in tree(folder)}
+
+    def test_the_tools_folder_is_set_administrators_only_on_every_run_and_a_second_run_changes_nothing(self):
+        """I81: the owner an administrator's PowerShell gives (Administrators; the test's own account here), its root
+        protected; run again nothing changes; a right someone added beneath it since is taken away."""
+        self.machine()
+        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(0, self.run_installer(*args)[0])
+        first, files = self.rights(self.tools), self.files(self.tools)
+        owner, sddl = first[""].split("|")
+        self.assertRegex(sddl, r"^D:P(\(A;OICI;(FA|0x1200a9);;;[^)]+\)){3,4}$", "protected: its own rights alone")
+        for who, what in (("SY", "FA"), ("BA", "FA"), ("BU", "0x1200a9")):
+            self.assertIn("(A;OICI;%s;;;%s)" % (what, who), sddl)
+        for path in (os.path.join("gh", "gh.exe"), "uv.exe", os.path.join("ffmpeg", "ffmpeg.exe"),
+                     os.path.relpath(self.python, self.tools)):
+            self.assertRegex(first[os.sep + path], r"^%s\|D:(\(A;[A-Z]*ID;[^)]+\)){3,4}$" % re.escape(owner),
+                             "%s: the owner's, inheriting the root's rights alone, none of its own" % path)
+        code, said = self.run_installer(*args)
+        self.assertEqual(0, code, said)
+        again = self.rights(self.tools)
+        self.assertEqual(first, again, "run again, no right changed: %s" % sorted(
+            (path, first.get(path), again.get(path)) for path in set(first) | set(again) if first.get(path) != again.get(path)))
+        self.assertEqual(files, self.files(self.tools), "nor a file")
+        added = processes.run(["icacls", os.path.join(self.tools, "uv.exe"), "/grant", "*S-1-5-11:(M)"],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, added.returncode, added.stdout)
+        self.assertNotEqual(first, self.rights(self.tools))
+        self.assertEqual(0, self.run_installer(*args)[0])
+        self.assertEqual(first, self.rights(self.tools), "the right added is taken away")
+
+    def test_a_tools_folder_the_installer_did_not_make_is_refused_and_an_empty_one_taken(self):
+        self.machine()
+        os.makedirs(self.tools)
+        write_bytes(os.path.join(self.tools, "python311.dll"), b"put there by another account")
+        before = self.rights(self.tools)
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "%s holds files and was not made by this installer"
+                                                   % self.tools)
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        self.assertEqual(before, self.rights(self.tools), "its rights unchanged")
+        os.remove(os.path.join(self.tools, "python311.dll"))
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(0, code, said)
+        self.assertIn("tools        %s  (made now, administrators-only)" % self.tools, said)
+
+    def test_gh_and_ffmpeg_given_from_a_folder_anyone_may_write_are_copied_and_the_copies_run(self):
+        """I81: gh from PATH and the folder -Ffmpeg names, a shared build's DLL beside it: copied into the tools folder,
+        and only the copies run, as the administrator and under the service (the host's record names them)."""
+        self.machine(ffmpeg=False)
+        given = os.path.join(self.root, "anyone", "ffmpeg")
+        for name in ("ffmpeg.exe", "ffprobe.exe"):
+            standin(os.path.join(given, name), FFMPEG)
+        write_bytes(os.path.join(given, "avcodec-61.dll"), b"a shared build's")
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()),
+                                        "-Ffmpeg", given)
+        self.assertEqual(0, code, said)
+        copies = os.path.join(self.tools, "ffmpeg")
+        self.assertEqual(self.files(given), self.files(copies), "ffmpeg, ffprobe and the DLL beside them")
+        self.assertEqual(read_bytes(os.path.join(self.bin, "gh.exe")), read_bytes(os.path.join(self.tools, "gh", "gh.exe")))
+        with open(self.ran_log, encoding="utf-8") as handle:
+            ran = sorted(set(os.path.dirname(line.strip()) for line in handle if line.strip()))
+        self.assertEqual(sorted([copies, os.path.join(self.tools, "gh")]), ran, "only the copies ran")
+        self.assertEqual((None, self.tools), hosts.read_tools(self.app), "the host's server runs them too")
+
+    def test_the_installer_spells_the_tools_folder_as_the_host_does(self):
+        """The one owner of the tools folder's layout and of uv's only-managed is tagpup.deploy.host; the installer,
+        which runs before any of the release's code, spells them as it does."""
+        with open(os.path.join(ROOT, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as handle:
+            script = handle.read()
+        folders = dict(hosts.PROGRAMS)
+        self.assertIn("$GhIn, $FfmpegIn, $PythonIn = '%s', '%s', '%s'" % (folders["gh"], folders["ffmpeg"],
+                                                                          hosts.UV_PYTHON), script)
+        self.assertEqual(folders["ffmpeg"], folders["ffprobe"])
+        self.assertEqual("", folders["uv"], "uv.exe at the tools folder's root")
+        self.assertIn("$env:UV_PYTHON_PREFERENCE = '%s'" % hosts.UV_PYTHON_PREFERENCE, script)
 
     def test_a_changed_release_a_refused_attestation_or_a_changed_uv_runs_none_of_it(self):
         self.machine()
