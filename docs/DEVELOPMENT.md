@@ -103,8 +103,15 @@ output; if it fails twice it fails.
 every release beside the zip, in its `SHA256SUMS` and attested with it. Run once on a server in an administrator's
 PowerShell, with `-Repo <owner>/<repo>` typed by the administrator (a `machine.json` naming another repository is
 refused: the service's account may write the home), it reads the home's `machine.json` and `machine_roots.json`
-(refusing a home without either), finds `gh` signed in, downloads uv on every run (pinned, its zip's SHA-256 checked;
-a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, downloads the newest
+(refusing a home without either), sets `<tools>` administrators-only on every run (owner Administrators, a protected
+root, everything beneath reset by `icacls /T`; never asked file by file; one it did not make is made again when empty
+and refused when not, since `icacls /T` follows a junction and setting rights takes out no file another account put
+there), copies `gh` into it and asks the copy whether it is signed in, downloads uv on every run (pinned, its zip's
+SHA-256 checked; a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, copies
+`ffmpeg` and `ffprobe` (from `-Ffmpeg <folder>`, else where the release's `config.locate_ffmpeg` finds them, which runs
+neither), with the DLLs beside each, into `<tools>\ffmpeg`: only the copies run, as the administrator and under the
+service, whose host records `<tools>` in `app\host\tools.json` and gives its server a PATH of those folders and
+System32 alone (I81). It downloads the newest
 release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
 what to install when ffmpeg is missing, stops before installing anything when `-Port` is answered by what is no
 server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
@@ -112,8 +119,9 @@ the disk under uv's cache has no room for a new environment, and hands over to t
 --release` and `--service`. uv's cache is `<tools>\cache\uv`: on a server whose `<app>` is on another disk uv copies
 each environment's packages where it would link them (about 5 GB twice for the CUDA lock), so name `-Tools` on that
 disk, a folder only administrators may write, for one copy.
-`<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another,
-a folder only administrators may write, since an administrator's run of the installer runs what is there. The home's
+`<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another, a
+new or empty folder on this machine's own disk (not a `subst` or mapped drive) in a folder only administrators may
+write: an administrator's run of the installer runs what is there. The home's
 `data\` and its two json files are never written. Run again it repairs, and when a server of this install answers on
 `-Port` (under the service, in a window or from a logon task) it hands it over as an install does: it waits, saying for
 what, until the server's work is done, ends it, and the host starts the new version. Ctrl+C leaves it running on the
@@ -139,8 +147,12 @@ own; nothing of the installed TagPup, its libraries or its ports is touched):
    `app\TagPup CLI.cmd` first to see it come back) and hands the server over, which the host's window shows.
 7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with
    "log on as a service" and Modify on the home, `app` included: the server writes the libraries, the host its state,
-   an update its versions; read alone on `<tools>`), `Start-Service TagPup`; run step 4 again and the service's server
-   is handed over to the new version. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
+   an update its versions; read alone on `<tools>`), and gh signed in once as that account (`runas /user:<account>
+   "<tools>\gh\gh.exe auth login"`, with a fine-grained token that reads the repository; set its expiry a year out:
+   once it passes, Admin says `HTTP 401: Bad credentials` for every release, and signing in again the same way mends
+   it), `Start-Service TagPup`; run step 4 again and the service's server is handed over to the new version. From then
+   on an administrator runs nothing from `<app>` (an environment's Python, `TagPup CLI.cmd`): the service's account may
+   write there. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the
