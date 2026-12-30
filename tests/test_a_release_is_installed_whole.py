@@ -49,12 +49,15 @@ def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, membe
     """(zip, SHA256SUMS) of a release as build_release makes one; `inside` the version its own files name, `members`
     more (ZipInfo, bytes) added before the sums are written, `form` its release.json's format."""
     code = os.path.join(folder, "code")
-    lock = "flask==3.0.0\n"
+    lock, cuda = "flask==3.0.0\n", "flask==3.0.0 --index-url cu121\n"
     manifest = {"format": build_release.FORMAT if form is None else form, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
                 "schema": {"latest": schema.LATEST if latest is None else latest,
                            "baseline": schema.BASELINE if baseline is None else baseline},
-                "locks": {"cpu.txt": hashlib.sha256(lock.encode("utf-8")).hexdigest()}, "min_host": build_release.MIN_HOST}
+                "locks": {"cpu.txt": hashlib.sha256(lock.encode("utf-8")).hexdigest(),
+                          "cu121.txt": hashlib.sha256(cuda.encode("utf-8")).hexdigest()},
+                "min_host": build_release.MIN_HOST}
     files = {"tagpup_web.py": "print('serving')\n", "tagpup/__init__.py": "", "locks/cpu.txt": lock,
+             "locks/cu121.txt": cuda,
              build_release.MANIFEST: json.dumps(manifest), config.VERSION_FILE: "%s\nfrom commit x\n" % (inside or tag)}
     for name, text in files.items():
         os.makedirs(os.path.dirname(os.path.join(code, name)), exist_ok=True)

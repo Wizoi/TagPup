@@ -5,7 +5,7 @@ A release of a small repository holding TagPup's own package and installer scrip
 and the installer it attached runs against a scratch home: with -WhatIf it prints each step and runs nothing, a
 relative path read from where PowerShell stands; given the zip (-Release), it downloads uv and checks its zip, verifies
 the release, asks the release's code whether ffmpeg runs and hands over to the release's own install_app.py, which
-writes the version, the CLI's launcher, the host and WinSW's XML, and installs no service; run again it repairs from
+installs the version as an update does (no launcher) and writes the host and WinSW's XML, and installs no service; run again it repairs from
 the newest release, the home kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a
 refused attestation or a changed uv zip stops it before any of the release runs; a machine.json naming another
 repository is refused; an older attested build served under the newest release's name is refused; two runs at once
@@ -100,7 +100,12 @@ elif args[:2] == ["python", "find"]:
     print(os.environ["TEST_UV_PYTHON"])
 elif args[:1] == ["venv"]:
     os.makedirs(os.path.join(args[-1], "Scripts"), exist_ok=True)
-    open(os.path.join(args[-1], "Scripts", "python.exe"), "w").close()
+    made = os.path.join(args[-1], "Scripts", "python.exe")
+    if os.path.exists(os.environ["TEST_UV_PYTHON"]):   # the base Python's stand-in: the version's --check runs on it
+        import shutil
+        shutil.copyfile(os.environ["TEST_UV_PYTHON"], made)
+    else:
+        open(made, "w").close()
 '''
 #: A uv.exe someone who may write the tools folder put there: it says the pinned version, and must never run.
 PLANTED = '''import sys
@@ -142,7 +147,9 @@ with open(os.environ["TEST_PY_LOG"], "a", encoding="utf-8") as log:
     log.write(repr(args[:2]) + chr(10))
 while args[0] in ("-E", "-s", "-I"):
     args.pop(0)
-sys.path.insert(0, args[2] if args[0] == "-c" else os.path.dirname(os.path.dirname(os.path.abspath(args[0]))))
+# A program's own folder, and the one above it: a version's tagpup_web.py and the release's scripts/install_app.py.
+sys.path[:0] = [args[2]] if args[0] == "-c" else [os.path.dirname(os.path.abspath(args[0])),
+                                                  os.path.dirname(os.path.dirname(os.path.abspath(args[0])))]
 from tagpup.deploy import environments, release
 real = release.sha256
 release.sha256 = lambda path: %(winsw)r if os.path.basename(path).startswith("TagPup.exe") else real(path)
@@ -473,7 +480,11 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         with open(os.path.join(self.app, "current.txt"), encoding="utf-8") as handle:
             self.assertEqual(self.version, handle.read().strip())
-        self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
+        self.assertEqual([], [name for name in os.listdir(self.app) if name.endswith(".cmd")],
+                         "a release install writes no launcher an administrator would double-click")
+        with open(self.py_log, encoding="utf-8") as handle:
+            self.assertTrue(any("tagpup_web.py" in line and "'--check'" in line for line in handle),
+                            "the version's own --check ran before current.txt named it")
         self.assertIn("To install the service (an administrator's, once)", said, "no service is installed")
         xml = ElementTree.parse(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
         self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python in the tools folder")
@@ -501,11 +512,9 @@ class TheServerInstaller(unittest.TestCase):
         # Run again: the newest release of the channel and the service's files again, the home as it was.
         home_before = tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs"))
         os.remove(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
-        os.remove(os.path.join(self.app, "TagPup CLI.cmd"))
         code, said = self.run_installer("-Port", str(port), "-WinSW", self.winsw)
         self.assertEqual(0, code, said)
         self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml")))
-        self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
         self.assertNotIn("put there now", said, "uv downloaded again and checked, gh's and ffmpeg's copies kept")
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
@@ -877,7 +886,7 @@ class TheServerInstaller(unittest.TestCase):
         self.env["TEST_CACHE_FREE"] = str(1 << 30)
         code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
         self.assertEqual(1, code, said)
-        self.assertIn("No version was installed: the disk of %s, where uv keeps the packages it downloads, has 1.0 GB "
+        self.assertIn("Nothing was installed: the disk of %s, where uv keeps the packages it downloads, has 1.0 GB "
                       "free and a new environment needs about 8.0 GB there" % os.path.join(self.tools, "cache", "uv"), said)
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
 

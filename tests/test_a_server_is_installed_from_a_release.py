@@ -1,18 +1,21 @@
-"""I73: a server is installed from a release, with no checkout (scripts/install_app.py --release;
-docs/plans/server-install-and-updates.md, U3).
+"""I73, I82: a server is installed from a release, with no checkout, through the one install path the update takes too
+(tagpup.deploy.install; scripts/install_app.py --release; docs/plans/server-install-and-updates.md, U3 and "The service
+installs itself").
 
 Releases of a small repository of the test's own, made by scripts/build_release.py, are installed into an app folder of
 the test's own, against a home that is a data folder: each version is its zip's, named by its VERSION.txt; its
-environment is built from its own lock (uv a stand-in), once per lock; its one launcher, the CLI's, runs that
-environment's Python against the home and updates nothing at its start; no server launcher is written and no running
-server handed over or spoken of (a release's server is U4's host's). A fourth release removes the oldest version and the
-environment no kept version uses. `latest` installs the release GitHub named, never an older attested zip served under
-its name, and needs room for the code alone when the lock's environment is ready. An install cut short after the unzip leaves current.txt and the launchers on the version before, and
-the next install finishes it. A disk without room, a home that is no data folder, GitHub not answering and another
-install holding the lock each install nothing, saying why. The installer runs on a bare Python.
+environment is built from its own lock (uv a stand-in, found by its full path on PATH), once per lock, its --check run
+(a stand-in) before current.txt names it; no launcher is written and no running server handed over or spoken of (a
+release's server is U4's host's). A fourth release removes the oldest version and the environment no kept version uses,
+but never the version the host's state would roll back to or rolled back to. `latest` installs the release GitHub
+named, never an older attested zip served under its name, and needs room for the code alone when the lock's environment
+is ready. An install cut short after the unzip, or stopped there, leaves current.txt on the version before, and the next
+install finishes it; a lock changed in the version's folder after the unzip builds nothing. Two installs at once take
+turns at the unzip and the prune only: one is never kept waiting by the other's build. A disk without room, a home that
+is no data folder, GitHub not answering and another install holding the lock each install nothing, saying why. The
+installer runs on a bare Python.
 """
 import contextlib
-import functools
 import hashlib
 import io
 import json
@@ -20,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -30,12 +34,14 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
 import install_app  # noqa: E402
 import own_home  # noqa: E402
+from waiting import wait_until  # noqa: E402
 
 sys.path.insert(0, ROOT)
-from tagpup import config, deploy  # noqa: E402
-from tagpup.core import byte_lock, processes  # noqa: E402
+from tagpup import config, deploy, launcher  # noqa: E402
+from tagpup.core import byte_lock, processes, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
-from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.deploy import environments, host, release  # noqa: E402
+from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.store import schema  # noqa: E402
 
 LOCK_A = "flask==3.0.0 --hash=sha256:00\n"
@@ -94,13 +100,17 @@ def build_releases(folder):
 
 
 class Uv:
-    """uv as tagpup.deploy.environments runs it: `venv` makes the environment's python; `pip sync` answers `sync`."""
+    """uv as tagpup.deploy.environments runs it: `venv` makes the environment's python (after `hold`, when given);
+    `pip sync` answers `sync`."""
 
-    def __init__(self, sync=0):
-        self.made, self.sync = [], sync
+    def __init__(self, sync=0, hold=None):
+        self.made, self.sync, self.hold, self.argv = [], sync, hold, []
 
     def __call__(self, args, **kwargs):
+        self.argv.append(list(args))
         if args[1] == "venv":
+            if self.hold:
+                self.hold()
             self.made.append(os.path.basename(args[-1]))
             os.makedirs(os.path.dirname(environments.python_of(args[-1])))
             open(environments.python_of(args[-1]), "w").close()
@@ -119,20 +129,31 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.app = os.path.join(self.home.root, "app")
         with open(os.path.join(self.home.root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
-        self.envs = os.path.join(self.app, install_app.ENVS)
-        self.attested, self.said = [], []
+        self.envs = os.path.join(self.app, deploy.ENVS)
+        self.attested, self.said, self.checked = [], [], []
         self.hand_over = mock.Mock(return_value=True)   # no server is started in a test's home
+        # gh and uv where a server's PATH has them, stand-ins: what runs them is a stand-in too (Uv, attested).
+        tools = os.path.join(self.home.root, "tools")
+        os.makedirs(tools)
+        for name in ("gh.exe", "uv.exe"):
+            open(os.path.join(tools, name), "w").close()
+        for patched in (mock.patch.dict(os.environ, {"PATH": tools + os.pathsep + os.environ.get("PATH", "")}),
+                        mock.patch.object(launcher, "starts", side_effect=self.starts)):
+            patched.start()
+            self.addCleanup(patched.stop)
 
-    def install(self, which, uv=None, variant=install_app.DEFAULT_VARIANT):
-        """Install release `which` (0-3) as `--release <zip> --apply` does: under the install lock, attested."""
-        uv = uv or Uv()
-        held = install_app.take_install_lock(self.app, self.said.append)
-        try:
-            return install_app.install_release(self.app, self.home.root, self.releases[which][1], variant, apply=True,
-                                               say=self.said.append, verify=self.attested.append,
-                                               build=functools.partial(environments.environment, run=uv))
-        finally:
-            held.release()
+    def starts(self, python, code, home):
+        """The version's --check: it starts."""
+        self.checked.append((python, code, home))
+
+    def install(self, which, uv=None, variant=install_app.DEFAULT_VARIANT, app=None, **kwargs):
+        """Install release `which` (0-3) as `--release <zip> --apply` does: tagpup.deploy.install, attested, then
+        current.txt."""
+        app = app or self.app
+        done = installs.install(app, self.home.root, self.releases[which][1], variant, say=self.said.append,
+                                verify=self.attested.append, run=uv or Uv(), **kwargs)
+        serving.write_current(app, done.name)
+        return done
 
     def main(self, *args):
         """install_app.main's exit code and what it printed."""
@@ -164,32 +185,28 @@ class AServerInstalledFromARelease(unittest.TestCase):
                 mock.patch.object(install_app.launches, "hand_over", self.hand_over):
             return self.main("--release", "latest", "--to", self.app, "--home", self.home.root, "--apply")
 
-    def launcher(self, name):
-        with open(os.path.join(self.app, name), encoding="utf-8", newline="") as handle:
-            return handle.read()
+    def launchers(self):
+        return sorted(name for name in os.listdir(self.app) if name.endswith(".cmd"))
 
     def test_each_release_runs_its_own_environment_and_a_fourth_removes_the_oldest(self):
         uv = Uv()
         versions = [version for version, _zip in self.releases]
-        name, removed, python = self.install(0, uv)
-        self.assertEqual((versions[0], []), (name, removed))
+        done = self.install(0, uv)
+        self.assertEqual((versions[0], []), (done.name, done.removed))
         self.assertEqual(versions[0], install_app.read_current(self.app))
-        self.assertEqual(environments.python_of(os.path.join(self.envs, digest(LOCK_A))), python)
-        self.assertTrue(os.path.isfile(os.path.join(self.app, "versions", name, "tagpup_web.py")))
+        self.assertEqual(environments.python_of(os.path.join(self.envs, digest(LOCK_A))), done.python)
+        self.assertTrue(os.path.isfile(os.path.join(self.app, "versions", done.name, "tagpup_web.py")))
         self.assertEqual([self.releases[0][1]], self.attested, "its attestation checked")
-        self.assertEqual(["TagPup CLI.cmd"], list(install_app.RELEASE_LAUNCHERS))
-        for launcher, (script, args) in install_app.RELEASE_LAUNCHERS.items():
-            text = self.launcher(launcher)
-            self.assertIn('set "TAGPUP_HOME=%s"' % self.home.root, text)
-            self.assertIn('"%s" "%%~dp0versions\\%%TAGPUP_VERSION%%\\%s" %s' % (python, script, args), text)
-            self.assertNotIn("--if-changed", text, "a release's launcher updates nothing at its start")
-            self.assertNotIn("\n", text.replace("\r\n", ""), "cmd.exe wants CRLF throughout")
+        self.assertEqual([(done.python, done.folder, self.home.root)], self.checked, "its --check, on its environment")
+        self.assertEqual([], self.launchers(), "a release install writes no launcher: its server is the host's")
+        sync = uv.argv[-1]
+        self.assertTrue(os.path.isabs(sync[0]) and sync[1:3] == ["pip", "sync"], sync)
+        self.assertTrue({"--no-build", "--require-hashes"} <= set(sync), "from wheels alone, every hash checked")
         for which in (1, 2):   # beside it: the second with a new lock, the third with the second's
-            self.assertEqual([], self.install(which, uv)[1])
-        self.assertIn(environments.python_of(os.path.join(self.envs, digest(LOCK_B))), self.launcher("TagPup CLI.cmd"))
+            self.assertEqual([], self.install(which, uv).removed)
         self.assertEqual([digest(LOCK_A), digest(LOCK_B)], uv.made, "one environment per lock")
-        name, removed, _python = self.install(3, uv)
-        self.assertEqual([versions[0]], removed, "KEEP versions kept")
+        done = self.install(3, uv)
+        self.assertEqual([versions[0]], done.removed, "KEEP versions kept")
         self.assertEqual(versions[1:], install_app.versions(self.app))
         self.assertEqual([digest(LOCK_B)], sorted(n for n in os.listdir(self.envs)
                                                   if os.path.isdir(os.path.join(self.envs, n))),
@@ -209,7 +226,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertNotIn(versions[2], install_app.versions(self.app), "nothing unpacked")
         code, printed = self.latest(versions[2], 2)
         self.assertEqual(0, code, printed)
-        self.assertIn("Installed %s." % versions[2], printed)
+        self.assertIn("\nInstalled %s.\n" % versions[2], printed)
         self.assertEqual(versions[2], install_app.read_current(self.app))
         self.assertFalse(os.path.exists(os.path.join(self.app, install_app.UPDATES, versions[2])),
                          "the download is removed once it is installed")
@@ -234,7 +251,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
                                       "--apply", "--local-build")
         self.assertEqual(0, code, printed)
         self.assertEqual(versions[2], install_app.read_current(self.app))
-        self.assertEqual(["TagPup CLI.cmd"], sorted(n for n in os.listdir(self.app) if n.endswith(".cmd")))
+        self.assertEqual([], self.launchers())
         self.hand_over.assert_not_called()
         self.assertNotIn("running ", printed)
         self.assertNotIn("4242", printed)
@@ -244,7 +261,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
             json.dump({"repo": "example-owner/TagPup", "channel": "prerelease", "variant": "cpu"}, handle)
         variant = install_app.variant_of(self.home.root)
         self.assertEqual("cpu", variant)
-        python = self.install(0, variant=variant)[2]
+        python = self.install(0, variant=variant).python
         self.assertEqual(environments.python_of(os.path.join(self.envs, digest("flask==3.0.0 --hash=sha256:22\n"))),
                          python)
 
@@ -275,16 +292,100 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertFalse(os.path.exists(building))
 
     def test_an_install_cut_short_after_the_unzip_leaves_the_version_before(self):
-        before = self.install(0)[0]
-        launcher = self.launcher("TagPup CLI.cmd")
+        before = self.install(0).name
         with self.assertRaises(environments.EnvironmentRefused):
             self.install(1, Uv(sync=1))   # the disk filled while the environment was built
         self.assertEqual(before, install_app.read_current(self.app))
-        self.assertEqual(launcher, self.launcher("TagPup CLI.cmd"), "the launcher still runs the version before")
         self.assertFalse(os.path.exists(os.path.join(self.envs, digest(LOCK_B), environments.READY)))
-        name = self.install(1)[0]
+        name = self.install(1).name
         self.assertEqual(self.releases[1][0], name)
         self.assertEqual(name, install_app.read_current(self.app), "the next install finishes it")
+
+    def test_an_install_stopped_once_it_has_unzipped_leaves_current_txt_and_the_next_finishes_it(self):
+        """I82: the service stopped (or the machine lost power) between the unzip and the environment's build: the
+        version is there, unpacked whole, with no environment and nothing naming it; the next install takes it again
+        and finishes."""
+        before = self.install(0).name
+
+        class Stopped(BaseException):
+            pass
+
+        def stop():
+            raise Stopped()
+        uv = Uv()
+        with self.assertRaises(Stopped):
+            installs.install(self.app, self.home.root, self.releases[1][1], install_app.DEFAULT_VARIANT,
+                             say=self.said.append, verify=self.attested.append, run=uv, go_on=stop)
+        self.assertEqual(before, install_app.read_current(self.app))
+        self.assertIn(self.releases[1][0], installs.versions(self.app), "unpacked whole")
+        self.assertEqual([], uv.argv, "no environment was begun")
+        done = self.install(1, uv)
+        self.assertEqual(self.releases[1][0], install_app.read_current(self.app))
+        self.assertEqual([digest(LOCK_B)], uv.made)
+        self.assertEqual([], done.removed)
+
+    def test_a_lock_changed_in_the_versions_folder_after_the_unzip_builds_nothing(self):
+        """I82: the version's folder is the service account's to write: a lock changed there between `take` and the
+        build is not the one release.json names, so nothing is built and current.txt stays."""
+        before = self.install(0).name
+        lock = os.path.join(self.app, deploy.VERSIONS, self.releases[1][0], deploy.LOCKS, "cu121.txt")
+
+        def changed():
+            if os.path.isfile(lock):
+                with open(lock, "w", encoding="utf-8") as handle:
+                    handle.write("evil==1.0 --hash=sha256:66\n")
+        uv = Uv()
+        with self.assertRaisesRegex(environments.EnvironmentRefused, "not the one its release's release.json names"):
+            installs.install(self.app, self.home.root, self.releases[1][1], install_app.DEFAULT_VARIANT,
+                             say=self.said.append, verify=self.attested.append, run=uv, go_on=changed)
+        self.assertEqual([], uv.argv, "nothing was built")
+        self.assertEqual(before, install_app.read_current(self.app))
+        self.assertFalse(os.path.exists(os.path.join(self.envs, digest("evil==1.0 --hash=sha256:66\n"))))
+
+    def test_the_prune_never_removes_the_version_the_host_rolls_back_to_or_rolled_back_to(self):
+        """I82: an update arrived (the host's state keeps `previous` until it has come up), or the host rolled back
+        (`rolled_back.to`, which current.txt names until a later update): a fourth install keeps that version, which
+        would otherwise be the oldest and removed, and its environment."""
+        versions = [version for version, _zip in self.releases]
+        for kept in ({"previous": versions[0]}, {"rolled_back": {"from": versions[2], "to": versions[0], "why": "x"}}):
+            app = os.path.join(self.home.root, "app-%s" % sorted(kept)[0])
+            with self.subTest(kept=sorted(kept)[0]):
+                for which in (0, 1, 2):
+                    self.install(which, app=app)
+                os.makedirs(os.path.join(app, host.HOST))
+                with open(os.path.join(app, host.HOST, host.STATE), "w", encoding="utf-8") as handle:
+                    json.dump(dict(kept, running=versions[2]), handle)
+                done = self.install(3, app=app)
+                self.assertEqual([], done.removed)
+                self.assertEqual(versions, installs.versions(app))
+                self.assertTrue(os.path.isfile(os.path.join(app, deploy.ENVS, digest(LOCK_A), environments.READY)),
+                                "the environment it runs on is kept")
+
+    def test_two_installs_at_once_wait_for_each_other_only_at_the_unzip_and_the_prune(self):
+        """I82: the update's stage builds a new lock's environment (an hour, at most) while the owner installs a release
+        by hand: the by-hand one unzips, checks and prunes at once (the lock waited for 0 s), the build goes on, and
+        then the update's own prune runs; nothing either needs is removed."""
+        versions = [version for version, _zip in self.releases]
+        self.install(1)   # LOCK_B's environment built
+        building, go, results = threading.Event(), threading.Event(), []
+        uv = Uv(hold=lambda: (building.set(), go.wait(30)))
+        update = threading.Thread(target=lambda: results.append(installs.install(
+            self.app, self.home.root, self.releases[0][1], install_app.DEFAULT_VARIANT, say=self.said.append,
+            verify=self.attested.append, run=uv)))
+        update.start()
+        try:
+            wait_until(building.is_set, what="the update's build of LOCK_A's environment")
+            by_hand = installs.install(self.app, self.home.root, self.releases[2][1], install_app.DEFAULT_VARIANT,
+                                       say=self.said.append, verify=self.attested.append, run=Uv(), wait=0)
+            self.assertTrue(update.is_alive(), "the by-hand install did not wait for the build")
+        finally:
+            go.set()
+            update.join(30)
+        self.assertEqual((versions[2], []), (by_hand.name, by_hand.removed))
+        self.assertEqual([versions[0]], [done.name for done in results], "the update finished too")
+        self.assertEqual(versions[:3], installs.versions(self.app))
+        for lock in (LOCK_A, LOCK_B):
+            self.assertTrue(os.path.isfile(os.path.join(self.envs, digest(lock), environments.READY)))
 
     def test_what_stops_an_install_installs_nothing_and_says_why(self):
         zip_path = self.releases[0][1]
@@ -303,7 +404,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
         finally:
             held.release()
         self.assertEqual(1, code)
-        self.assertIn("another install has not finished in 0 s; nothing was installed.", printed)
+        self.assertIn("Nothing was installed: another install has not finished in 0 s. Try again later.", printed)
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump({"repo": "example-owner/TagPup", "channel": "latest", "variant": "cu121"}, handle)
         with mock.patch.object(release, "find", side_effect=Unavailable("GitHub did not answer")):

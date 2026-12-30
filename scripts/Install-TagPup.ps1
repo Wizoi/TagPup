@@ -31,11 +31,10 @@ rights through .NET Framework), it
      between two reads: each is copied first into this run's own folder, which only administrators may change, and
      only the copy is read after: hashed, attested, unpacked and given to install_app.py;
   6. asks the release's own code whether -Port is held by what is no server of this install (another install's
-     TagPup, another program), and stops saying so before a service file names that port; and whether the disk of uv's
-     cache has room for a new environment's packages (on another disk than the environments, uv copies them where it
-     would link);
-  7. hands over to the release's own scripts/install_app.py: --release (the version, its environment from its lock,
-     the CLI's launcher), then --service (the host's files, WinSW's exe and XML, and the host's record of <Tools>, whose
+     TagPup, another program), and stops saying so before a service file names that port;
+  7. hands over to the release's own scripts/install_app.py: --release (the version, installed as every release is,
+     tagpup.deploy.install: the disks' room, uv's cache's among them, then its environment from its lock), then
+     --service (the host's files, WinSW's exe and XML, and the host's record of <Tools>, whose
      programs are the one PATH its server is given: tagpup.deploy.host.put_tools). It installs no service and makes no
      account: that is an administrator's, by hand, once (install_app.py says how);
   8. when a server of this install answers on -Port (its host under the service, in a window or from a logon task),
@@ -150,24 +149,6 @@ elif status and status.get('version') == new:
     say('TagPup %s answers on port %d: nothing to hand over.' % (new, port))
 else:
     say('TagPup %s is installed; the host starts it when the server on port %d ends.' % (new, port))
-'@
-# Before step 7: uv's cache is in <Tools>, and on another disk than the environments uv copies an environment's
-# packages where it would link them, so that disk needs the room too (install_app.py checks the environments' own).
-$RoomAsk = @'
-import os, sys
-sys.path[:0] = [sys.argv[1], os.path.join(sys.argv[1], 'scripts')]
-import install_app
-from tagpup import deploy
-from tagpup.deploy import environments
-zip_path, home, to, cache = sys.argv[2:6]
-lock = install_app.zip_holds(zip_path, install_app.variant_of(home))[2]
-built = os.path.isfile(os.path.join(deploy.folder_of(os.path.join(to, deploy.ENVS), lock), environments.READY))
-free = environments.free_bytes(cache)
-if not built and free < environments.ENVIRONMENT_BYTES:
-    print('the disk of %s, where uv keeps the packages it downloads, has %.1f GB free and a new environment needs '
-          'about %.1f GB there: free some, or name a folder only administrators write on a larger disk (-Tools)'
-          % (cache, free / 2**30, environments.ENVIRONMENT_BYTES / 2**30))
-    sys.exit(1)
 '@
 # Windows PowerShell passes an argument's double quotes to a program unescaped: these hold none.
 
@@ -616,14 +597,12 @@ try {
         $named = "$(Get-Content -LiteralPath (Join-Path $code 'VERSION.txt') -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
         if (-not $Release -and $named -ne $tag) { Stop-Install "the zip GitHub served as release $tag is version $named" }
 
-        # 6. Before anything is installed: what holds -Port ('-': no version to hand over to yet), and the cache's room.
+        # 6. Before anything is installed: what holds -Port ('-': no version to hand over to yet).
         $pinned = Join-Path $staging 'servers'
         if ((Invoke-Shown $python @('-I', '-c', $HandOver, $code, "$Port", '-', $To, $pinned)) -ne 0) {
             Stop-Install ("port $Port is held by what this install does not end (above): end it, or run this again " +
                           "with -Port naming a free one")
         }
-        $done = Invoke-Program $python @('-I', '-c', $RoomAsk, $code, $zip, $TagPupHome, $To, $env:UV_CACHE_DIR)
-        if ($done.Code -ne 0) { Stop-Install "$($done.Out | Select-Object -Last 1)" }
     }
 
     # 7. The release's own install_app.py: the version, then the service's files.

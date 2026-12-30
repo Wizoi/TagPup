@@ -1,0 +1,227 @@
+"""A release installed into an installed folder: the one way it is done (docs/plans/server-install-and-updates.md, "The
+service installs itself"). `install` is called by the update (tagpup.deploy.updater, a release it downloaded) and by
+`install_app.py --release` (the host's first start from the drop, a desktop sandbox); nothing else installs a release.
+
+In order, each step refusing with none of the later ones done:
+
+1. room: the disk of the environments holds the version's code, and an environment when the lock's is not ready there,
+   and the disk of uv's cache (UV_CACHE_DIR) that environment's packages (environments.room);
+2. `release.take` under INSTALL_LOCK: the zip checked (its hash, its attestation, its members, the manifest inside it,
+   each library of the home) and unpacked into `versions/<version>`;
+3. the environment of the version's lock of `variant`, from wheels alone and only from the bytes the checked
+   release.json names (environments.environment), outside the lock: a build may take an hour, and the lock held over it
+   would keep a by-hand install (600 s) and the switch waiting for it;
+4. the version's own `--check`, on that environment (launcher.starts);
+5. the prune, under INSTALL_LOCK again: the versions but the newest KEEP, never the new one, the one current.txt names,
+   the host's `previous` (what it rolls back to while an update has not come up) and `rolled_back.to` (what it rolled
+   back to), one a server's record names or a running Python has open; then the environments no kept version's lock
+   names (environments.remove_unused). Another install holding the lock longer than this one waits leaves the prune to
+   the next install.
+
+It never writes current.txt: `install_app.py --release` does after it, and the switch at an update's end
+(serving.write_current), so current.txt never names a version whose environment is not ready or whose --check failed.
+A stop anywhere leaves current.txt as it was: the next install takes the same version again (`take` finds it whole) and
+builds an environment cut short again; a version being removed is renamed `<name>.partial` first, so one a stop cut
+short is no version (`versions`) and the next `take` removes it. The standard library and TagPup's own modules alone: it
+runs on the base Python before any environment exists, and imports no job's module.
+"""
+import contextlib
+import os
+import shutil
+import stat
+import zipfile
+from collections import namedtuple
+
+from tagpup import config, launcher
+from tagpup.core import byte_lock, paths, processes, serving
+from tagpup.core.result import Unavailable
+from tagpup.deploy import ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VARIANTS, VERSIONS, environments, host, release
+
+#: Versions kept by a prune: the newest three (and those `to_remove` never removes).
+KEEP = 3
+
+#: What `install` did: the version's name, its folder, its environment's Python, the versions the prune removed.
+Installed = namedtuple("Installed", "name folder python removed")
+
+
+class Busy(Unavailable):
+    """Another install held INSTALL_LOCK as long as this one waits: this step did nothing (try again later)."""
+
+
+@contextlib.contextmanager
+def held(installed, wait):
+    """INSTALL_LOCK of `installed` held, waiting for another install as long as `wait` seconds; Busy when it did not
+    finish."""
+    lock = byte_lock.Lock(os.path.join(installed, INSTALL_LOCK))
+    if not lock.acquire(wait=wait):
+        raise Busy("another install has not finished in %d s" % wait)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def versions(installed):
+    """The versions in `installed`, by name: a release's unpack under way, or cut short, or a version being removed
+    (`<name>.partial`) is none."""
+    folder = os.path.join(installed, VERSIONS)
+    if not os.path.isdir(folder):   # unbounded: the installed copy's own folder
+        return []
+    return sorted(name for name in os.listdir(folder)   # unbounded: the installed copy's own versions folder
+                  if os.path.isdir(os.path.join(folder, name)) and not name.endswith(PARTIAL))   # unbounded: own
+
+
+def to_remove(existing, new, current, in_use=(), kept=()):
+    """The versions to delete: all but the newest KEEP, never the new one, the `current` one (current.txt's), one a
+    running server runs from (`in_use`), nor one of `kept` (the host's rollback's, `kept_for_a_rollback`)."""
+    ordered = sorted(set(existing) | {new})
+    keep = {new, current} | set(in_use) | set(kept)
+    return [name for name in ordered[:-KEEP] if name not in keep]
+
+
+def kept_for_a_rollback(installed):
+    """The versions the host of `installed` may start again: its state's `previous` (an update that has not come up yet
+    rolls back to it) and `rolled_back.to` (the one it rolled back to)."""
+    state = host.Host(installed, None, None).state()
+    return {name for name in (state.get("previous"), (state.get("rolled_back") or {}).get("to"))
+            if isinstance(name, str)}
+
+
+def open_by_running_pythons(installed, names, lines):
+    """The versions among `names` that a running python has open: the version's folder is in the command line of a
+    python process (`lines`, processes.python_command_lines), however it was started. A server that began before
+    records existed, or by hand, has none to be found by (docs/findings.md, #756)."""
+    text = [paths.name_key(line) for line in lines]
+    return {name for name in names
+            if any(paths.key(os.path.join(installed, VERSIONS, name)) + os.sep in line for line in text)}
+
+
+def leave_what_is_open(installed, removing, say):
+    """`removing` without the versions a running python has open. When the running programs cannot be
+    listed nothing can be shown not to be open, and no old version is removed this time."""
+    if not removing:
+        return removing
+    lines = processes.python_command_lines()
+    if lines is None:
+        say("keeping      %s (the running programs could not be listed to see whether one has them open)"
+            % ", ".join(removing))
+        return []
+    found = open_by_running_pythons(installed, removing, lines)
+    for name in removing:
+        if name in found:
+            say("keeping      %s (a running program has it open)" % os.path.join(installed, VERSIONS, name))
+    return [name for name in removing if name not in found]
+
+
+def is_link(path):
+    """A symlink or an NTFS junction. A recursive delete must never go through either."""
+    try:
+        info = os.lstat(path)   # unbounded: a version's folder in the installed copy
+    except OSError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+
+
+def remove_versions(installed, names, say):
+    """Remove the versions `names` of `installed`: the names removed. Each is renamed `<name>.partial` first, so one a
+    stop cuts short is no version and the next `take` removes it; one that will not be renamed (a program holds a file
+    of it) is kept, said. A link is left alone. The caller holds INSTALL_LOCK."""
+    removed = []
+    for name in names:
+        path = os.path.join(installed, VERSIONS, name)
+        if is_link(path):
+            say("left alone   %s (a link, not a version this made)" % path)
+            continue
+        try:
+            os.rename(path, path + PARTIAL)
+        except OSError:
+            say("could not remove %s; a program started from it may still be running" % path)
+            continue
+        shutil.rmtree(path + PARTIAL, ignore_errors=True)   # what a held file leaves, the next take removes
+        removed.append(name)
+    return removed
+
+
+def _removing(installed, new, say):
+    """The versions a prune after installing `new` removes (to_remove, then leave_what_is_open)."""
+    return leave_what_is_open(installed, to_remove(versions(installed), new, serving.read_current(installed),
+                                                   launcher.versions_running(), kept_for_a_rollback(installed)), say)
+
+
+def prune(installed, new, say=print, wait=0):
+    """Under INSTALL_LOCK (Busy when another install holds it longer than `wait`): remove the versions `_removing`
+    names, then the environments no kept version's locks name, every variant's (machine.json's variant changed since
+    leaves a kept version, a running server's among them, on the environment it was installed with). The versions
+    removed."""
+    envs = os.path.join(installed, ENVS)
+    with held(installed, wait):
+        removed = remove_versions(installed, _removing(installed, new, say), say)
+        for name in removed:
+            say("removed      %s" % os.path.join(installed, VERSIONS, name))
+        kept = [os.path.join(installed, VERSIONS, name, LOCKS, each + ".txt") for name in versions(installed)
+                for each in VARIANTS]
+        for gone in environments.remove_unused(envs, kept):
+            say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
+    return removed
+
+
+def _holds(zip_path, variant):
+    """(the version the zip's VERSION.txt names, the bytes of its code, its lock of `variant`): what it is installed as
+    and the room it needs, read before `take` checks the zip whole."""
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            name = archive.read(config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
+            lock = archive.read("%s/%s.txt" % (LOCKS, variant))
+            return name, sum(info.file_size for info in archive.infolist()), lock
+    except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile) as e:
+        raise release.ReleaseRefused("%s is not a release's zip holding a %s and a %s lock (%s)" % (
+            os.path.basename(zip_path), config.VERSION_FILE, variant, type(e).__name__)) from None
+
+
+def install(installed, home, zip_path, variant, tag=None, verify=None, local_build=False, apply=True, say=print,
+            wait=0, run=processes.run, starts=None, go_on=None):
+    """Install the release whose zip is `zip_path` (SHA256SUMS beside it) into `installed` for the home `home`, its
+    environment of the lock of `variant` (the module's steps). `tag`: the release GitHub named, which `take` refuses a
+    zip of another version for; else the version its VERSION.txt names. `verify` its attestation (release.take;
+    `local_build` a zip built here, which has none). `wait`: how long INSTALL_LOCK is waited for, at each of its two
+    holds. `run` runs gh and uv, `starts` the version's --check (launcher.starts), `go_on` between the steps (raising
+    stops it). Not `apply`: what it would do, said, nothing written. An Installed; ReleaseRefused, EnvironmentRefused,
+    Busy (at `take`) or Unavailable with current.txt as it was."""
+    named, code_bytes, lock = _holds(zip_path, variant)
+    name = tag or named
+    envs = os.path.join(installed, ENVS)
+    python = environments.python_of(environments.folder_of(envs, lock))
+    say("install      %s  (release %s)" % (os.path.join(installed, VERSIONS, name), os.path.basename(zip_path)))
+    say("home         %s  (data/)" % home)
+    say("python       %s  (the %s lock's environment)" % (python, variant))
+    current = serving.read_current(installed)
+    if current:
+        say("replacing    %s" % current)
+    if not apply:
+        for old in _removing(installed, name, say):
+            say("removing     %s" % os.path.join(installed, VERSIONS, old))
+        say("\nDry run. Nothing was changed. Re-run with --apply to install.")
+        return Installed(name, None, python, [])
+    go_on = go_on or (lambda: None)
+    environments.room(envs, code_bytes, lock, cache=os.environ.get("UV_CACHE_DIR"))
+    with held(installed, wait):
+        folder, manifest, _verdicts = release.take(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS),
+                                                   name, os.path.join(installed, VERSIONS), home, verify=verify,
+                                                   local_build=local_build)
+    go_on()
+    python = environments.python_of(environments.environment(
+        envs, os.path.join(folder, LOCKS, variant + ".txt"), sha256=(manifest.get("locks") or {}).get(variant + ".txt"),
+        run=run))
+    go_on()
+    why = (starts or launcher.starts)(python, folder, home)
+    if why:
+        raise release.ReleaseRefused("version %s does not start here: %s" % (name, why))
+    go_on()
+    try:
+        removed = prune(installed, name, say, wait)
+    except Busy:
+        say("kept         every version: another install holds %s, and the next install removes what none uses"
+            % INSTALL_LOCK)
+        removed = []
+    return Installed(name, folder, python, removed)

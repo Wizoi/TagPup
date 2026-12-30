@@ -762,11 +762,10 @@ SCENARIOS = {
             "version and no ready environment, removed at the next run; two at once take turns; a second version with "
             "the same lock uses the first's environment."),
     "I73": ("apps", "The server is installed from a release, with no checkout: the zip's own version, its environment built "
-            "from its own lock once per lock, launchers that run that environment's Python against a data folder and "
-            "update nothing at their start; a fourth release removes the oldest version and the environment no kept "
-            "version uses; an install cut short after the unzip leaves the version before; a full disk, a home that is "
-            "no data folder, GitHub not answering or another install install nothing and say why; it runs on a bare "
-            "Python."),
+            "from its own lock once per lock and its --check passed before current.txt names it, against a data folder, "
+            "no launcher written; a fourth release removes the oldest version and the environment no kept version "
+            "uses; an install cut short after the unzip leaves the version before; a full disk, a home that is no data "
+            "folder, GitHub not answering or another install install nothing and say why; it runs on a bare Python."),
     "I74": ("apps", "A newer release is published while the owner works: within ten minutes the server downloads, "
             "verifies and unpacks it, builds its environment and runs its check, and it waits staged, nothing switched; a "
             "download cut half way, a restart mid-download or a wrong hash leaves nothing and is tried again, said after "
@@ -821,6 +820,13 @@ SCENARIOS = {
             "did not make, or under a folder another account may change, a junction or a subst drive, is refused "
             "before anything runs; a program gone from its folder is said, never looked for on the host's PATH; a "
             "host with no record starts nothing and stops, saying why."),
+    "I82": ("apps", "An update arrives while the owner works, and later the host rolls back to the version before it: the "
+            "update and a release installed by hand take one path, room asked first, the release checked and "
+            "unpacked, its environment built from wheels alone and only from the lock its checked release.json names, "
+            "its --check passed, then the versions but the newest three and the environments no kept version uses "
+            "removed, never the version current.txt names, the one the host would roll back to or rolled back to; "
+            "two at once wait for each other only at the unpack and the removal, never for the other's build; one "
+            "stopped after the unpack leaves current.txt as it was and the next finishes it."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1018,6 +1024,7 @@ _SCENARIO_FILES = {
     "I71": "test_a_release_is_built_from_a_commit",
     "I72": "test_a_release_is_installed_whole",
     "I73": "test_a_server_is_installed_from_a_release",
+    "I82": "test_a_server_is_installed_from_a_release test_the_server_stages_a_newer_release",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
     "I76": "test_the_host_keeps_the_server_running",

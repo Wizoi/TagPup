@@ -13,11 +13,11 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    for among every release of the channel back to the running one (release.listed). Which opens is
    release.libraries_judged's (schema.opens) and which verdicts take a release release.refusing's, take's too: nothing
    here compares a schema number or a verdict;
-3. it is downloaded into `updates\\<version>.partial\\` (each file `.part` until whole: release.fetch), checked and
-   unpacked into `versions\\` under the install lock (release.take, its attestation by gh: never skipped), its
-   environment built when its lock is new (environments.environment), and the new version's own `--check` run
-   (launcher.starts); only then is it staged. The download folder is removed whatever the end, and a `.partial` a
-   restart left is removed by the next check.
+3. it is downloaded into `updates\\<version>.partial\\` (each file `.part` until whole: release.fetch) and installed
+   as every release is (tagpup.deploy.install: room asked; checked and unpacked into `versions\\` under the install
+   lock, its attestation by gh never skipped; its environment built when its lock is new; the new version's own
+   `--check` run; then the versions and environments no kept version uses removed); only then is it staged. The
+   download folder is removed whatever the end, and a `.partial` a restart left is removed by the next check.
 
 `updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all:
 when it last checked, the newest release it found, the one it is taking (a required stop, or that newest), the one
@@ -69,7 +69,7 @@ import time
 from tagpup import config, deploy, launcher
 from tagpup.core import byte_lock, processes, serving
 from tagpup.core.result import Refused, Result, Unavailable
-from tagpup.deploy import ENVS, LOCKS, VERSIONS, environments, host, release
+from tagpup.deploy import VERSIONS, host, install, release
 from tagpup.services import https_json, job_runs
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,8 @@ STATE, HOLD, CHECK_LOCK = "state.json", "hold", "check.lock"
 JOB = job_runs.UPDATES
 #: How many checks in a row fail before the failure is said (`said` in the state; Admin says it, U5c).
 SAY_AFTER = 3
-#: How long a check waits for an install that holds the install lock (scripts/install_app.py) before trying again later.
+#: How long a check waits for an install that holds the install lock (scripts/install_app.py) before trying again later:
+#: at the unpack and at the prune, never over another's build (tagpup.deploy.install).
 INSTALL_WAIT = 60
 #: What a check waits for, as the state says it.
 WAITS_FOR_SWITCH, WAITS_FOR_HOLD, WAITS_FOR_INSTALL = "the switch to it", "updates are held", "an install to end"
@@ -281,31 +282,18 @@ def _opens_every_library(each, machine, home, get):
 
 
 def _stage(taking, machine, installed, home, go_on, get, run, starts):
-    """Download, check and unpack `taking`, build its environment and run its --check."""
+    """Download `taking` and install it (tagpup.deploy.install: room, take, its environment, its --check, the prune)."""
     download = os.path.join(installed, UPDATES, taking.tag + deploy.PARTIAL)
     try:
         paths = release.fetch(taking, download, machine, get)
         go_on()
-        held = byte_lock.Lock(os.path.join(installed, deploy.INSTALL_LOCK))
-        if not held.acquire(wait=INSTALL_WAIT):   # an install under way: nothing wrong, the next check goes on
-            raise _NotNow(WAITS_FOR_INSTALL)
-        try:
-            version, manifest, _verdicts = release.take(
-                paths[release.ZIP % taking.tag], paths[release.SUMS], taking.tag, os.path.join(installed, VERSIONS),
-                home, verify=release.attested_by(machine.repo, run))
-        finally:
-            held.release()
+        install.install(installed, home, paths[release.ZIP % taking.tag], machine.variant, tag=taking.tag,
+                        verify=release.attested_by(machine.repo, run), say=lambda line: logger.info("Update: %s", line),
+                        wait=INSTALL_WAIT, run=run, starts=starts, go_on=go_on)
+    except install.Busy:   # an install under way: nothing wrong, the next check goes on
+        raise _NotNow(WAITS_FOR_INSTALL) from None
     finally:
         shutil.rmtree(download, ignore_errors=True)   # what is left, the next check removes
-    go_on()
-    environment = environments.environment(os.path.join(installed, ENVS),
-                                           os.path.join(version, LOCKS, machine.variant + ".txt"),
-                                           sha256=(manifest.get("locks") or {}).get(machine.variant + ".txt"), run=run)
-    go_on()
-    why = starts(environments.python_of(environment), version, home)
-    if why:
-        raise release.ReleaseRefused("version %s does not start here: %s" % (taking.tag, why))
-    go_on()
 
 
 # --- the switch ----------------------------------------------------------------------------------------------------

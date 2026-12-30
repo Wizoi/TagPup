@@ -32,8 +32,9 @@ from collections import namedtuple
 UNDER_HOST = "TAGPUP_UNDER_HOST"
 
 MACHINE_FILE = "machine.json"
-#: In the installed folder: held by every install while it writes the versions folder (scripts/install_app.py, a
-#: checkout's install or a release's; tagpup.deploy.release.take runs only under it).
+#: In the installed folder: held by every install while it writes the versions folder (a checkout's install,
+#: scripts/install_app.py; a release's, tagpup.deploy.install, at `release.take` and at the prune, never over an
+#: environment's build; tagpup.deploy.release.take runs only under it).
 INSTALL_LOCK = "install.lock"
 #: A version's folder while a release is unpacked into it (`versions/<version>.partial`): no version yet, named by
 #: nothing, removed by the next unpack.

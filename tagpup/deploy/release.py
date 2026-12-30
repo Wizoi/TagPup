@@ -18,10 +18,11 @@ then unpacks it to `versions/<version>.partial`, writes the zip's SHA-256 in it 
 `versions/<version>` only when whole. A version already there is used only when its mark is this zip's hash and every
 member of the zip is there at its size: a local build, or a folder cut short since, never answers for another zip. A
 `.partial` an
-interrupted unpack left is removed by the next `take`. Its caller holds the installer's lock (tagpup.deploy.INSTALL_LOCK,
-scripts/install_app.py's) around it, as every write to the versions folder is, so two installs, a checkout's and a
-release's among them, never unpack or prune over each other; `take` refuses to run without it. current.txt is the
-installer's to write, after `take` returns, so it never names a partial version.
+interrupted unpack left is removed by the next `take`. Its one caller, tagpup.deploy.install, holds the installer's
+lock (tagpup.deploy.INSTALL_LOCK) around it, as every write to the versions folder is, so two installs, a checkout's and
+a release's among them, never unpack or prune over each other; `take` refuses to run without it. current.txt is written
+by install's callers once the version's environment is ready and its --check passed, so it never names a partial
+version.
 
 The API and the downloads go through tagpup.services.https_json (https only, a redirect followed only to GitHub's
 asset hosts, an answer read within a size and a time); its Unavailable is "try again later", never a refusal.

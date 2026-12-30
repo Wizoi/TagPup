@@ -1,5 +1,7 @@
-"""I74, I75: the server finds, downloads, verifies and stages a newer release by itself, and only a server the host
-started does (tagpup.deploy.updater, the recurring job `updates`; docs/plans/server-install-and-updates.md, U5a).
+"""I74, I75, I82: the server finds, downloads, verifies and stages a newer release by itself, and only a server the host
+started does (tagpup.deploy.updater, the recurring job `updates`; docs/plans/server-install-and-updates.md, U5a); it
+installs it as every release is installed (tagpup.deploy.install): room asked first, and once staged the versions and
+environments no kept version uses removed.
 
 GitHub is a small HTTPS server of the test's own on a free port of this machine (a certificate made here, trusted
 through SSL_CERT_FILE), serving releases made as scripts/build_release.py makes one; gh and uv are stand-ins that
@@ -34,7 +36,7 @@ from waiting import wait_until  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import deploy, runtime  # noqa: E402
-from tagpup.core import byte_lock  # noqa: E402
+from tagpup.core import byte_lock, serving  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.deploy import environments, release, updater  # noqa: E402
@@ -131,7 +133,12 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         threading.Thread(target=self.github.serve_forever, daemon=True).start()
         self.addCleanup(self.github.server_close)
         self.addCleanup(self.github.shutdown)
-        environ = mock.patch.dict(os.environ, {"SSL_CERT_FILE": os.path.join(self.home.root, "cert.pem")})
+        tools = os.path.join(self.home.root, "tools")   # gh and uv where a server's PATH has them: run by stand-ins
+        os.makedirs(tools)
+        for name in ("gh.exe", "uv.exe"):
+            open(os.path.join(tools, name), "w").close()
+        environ = mock.patch.dict(os.environ, {"SSL_CERT_FILE": os.path.join(self.home.root, "cert.pem"),
+                                               "PATH": tools + os.pathsep + os.environ.get("PATH", "")})
         environ.start()
         self.addCleanup(environ.stop)
         self.machine({"repo": REPO, "channel": "prerelease", "variant": "cpu", "api_base": self.github.base})
@@ -211,8 +218,8 @@ class TheServerStagesANewerRelease(unittest.TestCase):
                                                                    release.ZIP % V2), REPO)], gh)
         (python, code, home), = self.stand_ins.checked
         self.assertEqual((version, self.home.root), (code, home))
-        envs = os.listdir(os.path.join(self.installed, updater.ENVS))
-        self.assertEqual(environments.python_of(os.path.join(self.installed, updater.ENVS, sorted(envs)[0])), python)
+        envs = os.listdir(os.path.join(self.installed, deploy.ENVS))
+        self.assertEqual(environments.python_of(os.path.join(self.installed, deploy.ENVS, sorted(envs)[0])), python)
         self.assertEqual([], self.downloads())
         self.assertFalse(os.path.exists(os.path.join(self.installed, "current.txt")), "a check never switches")
         again = self.check()
@@ -389,6 +396,43 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.stand_ins.why_not = {}
         self.assertEqual(1, self.check().changed, "a machine fixed since takes it with no command")
         self.assertEqual((V3, 0), self.state("staged", "failures"))
+
+    def installed_before(self, *names):
+        """Versions installed before this check, each with its locks, the one environment they name ready, and an
+        environment no version names any more; current.txt names the running one."""
+        envs = os.path.join(self.installed, deploy.ENVS)
+        for name in names:
+            for variant in ("cpu", "cu121"):
+                lock = os.path.join(self.installed, updater.VERSIONS, name, deploy.LOCKS, variant + ".txt")
+                os.makedirs(os.path.dirname(lock), exist_ok=True)
+                with open(lock, "wb") as handle:
+                    handle.write(b"flask==2.0.0 --hash=sha256:00\n")
+        for lock in (b"flask==2.0.0 --hash=sha256:00\n", b"flask==1.0.0 --hash=sha256:00\n"):
+            folder = deploy.folder_of(envs, lock)
+            os.makedirs(folder)
+            with open(os.path.join(folder, environments.READY), "w", encoding="ascii") as handle:
+                handle.write(os.path.basename(folder))
+        serving.write_current(self.installed, RUNNING)
+        return envs
+
+    def test_an_update_with_a_new_lock_asks_room_first_then_prunes_what_no_kept_version_uses(self):
+        """I82: each update with a new lock would keep about 5 GB more: the update asks the disk for room before it
+        unpacks, and once staged it removes the versions but the newest three (never the running one) and the
+        environments none of them uses."""
+        old = ["20261101-090000-111111111111", "20261102-090000-222222222222"]
+        envs = self.installed_before(*(old + [RUNNING]))
+        unused = deploy.folder_of(envs, b"flask==1.0.0 --hash=sha256:00\n")
+        self.publish(V2)
+        with mock.patch.object(environments, "free_bytes", return_value=1 << 30):
+            result = self.check()
+        self.assertEqual((True, 0, None), (result.ok, result.changed, self.state("staged")[0]))
+        self.assertIn("the disk of <installed>\\envs has 1.0 GB free", self.state("failure")[0])
+        self.assertEqual(old + [RUNNING], self.versions(), "nothing unpacked")
+        self.assertEqual(1, self.check().changed)
+        self.assertEqual([old[1], RUNNING, V2], self.versions(), "the oldest removed, the running one kept")
+        self.assertFalse(os.path.exists(unused), "the environment no kept version uses removed")
+        self.assertTrue(os.path.isdir(deploy.folder_of(envs, b"flask==2.0.0 --hash=sha256:00\n")))
+        self.assertEqual(RUNNING, serving.read_current(self.installed), "the switch's to write, not the update's")
 
     def test_a_drain_mid_check_stages_nothing_unchecked_and_keeps_the_failures_in_a_row(self):
         self.publish(V2)

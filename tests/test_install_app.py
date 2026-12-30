@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(WORKSPACE_DIR, "tests"))
 from waiting import wait_until  # noqa: E402
 from tagpup import deploy  # noqa: E402
 from tagpup.core import byte_lock, processes  # noqa: E402
+from tagpup.deploy import install as installs  # noqa: E402
 from measure_identify_faces import free_port, remove_sandbox  # noqa: E402
 
 
@@ -316,12 +317,12 @@ class AVersionARunningPythonHasOpen(InstallCase):
 
     def test_the_spelling_of_the_path_does_not_matter(self):
         lines = ['python "%s"' % os.path.join(self.dest, "versions", "20260101-000000-A", "x.py").replace("\\", "/")]
-        self.assertEqual({"20260101-000000-a"}, install_app.open_by_running_pythons(
+        self.assertEqual({"20260101-000000-a"}, installs.open_by_running_pythons(
             self.dest, ["20260101-000000-a", "20260102-000000-b"], lines))
 
     def test_a_version_whose_name_only_starts_alike_is_not_kept(self):
         lines = [self.command_line("20260101-000000-a+")]
-        self.assertEqual(set(), install_app.open_by_running_pythons(self.dest, ["20260101-000000-a"], lines))
+        self.assertEqual(set(), installs.open_by_running_pythons(self.dest, ["20260101-000000-a"], lines))
 
     def test_when_the_running_programs_cannot_be_listed_nothing_is_removed(self):
         self.installed()

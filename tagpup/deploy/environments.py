@@ -17,7 +17,8 @@ stopped, is removed and built again. Two builds of one lock take turns on `<sha2
 let go when its process ends however it ends): the second finds the first's ready and uses it. `room` says, before a
 download or an unpack, whether the disk holds what an install needs; `remove_unused` removes the environments no kept
 version's lock names, each under its `<sha256>.lock`, so a build that is not the install's (an update's) is never
-removed under it. Both run under the installer's lock (scripts/install_app.py).
+removed under it. Both are asked by tagpup.deploy.install, the one install of a release, `remove_unused` under the
+installer's lock.
 """
 import hashlib
 import os
@@ -75,19 +76,26 @@ def free_bytes(folder):
     return shutil.disk_usage(folder).free
 
 
-def room(envs, code_bytes, lock=None):
+def room(envs, code_bytes, lock=None, cache=None):
     """Refused unless the disk of `envs` has room for `code_bytes` (a version's zip and code) and an environment, when
-    the bytes of the lock (`lock`) name none ready there. None, before a download, when the lock is not known yet: the
-    code alone, and the install checks again with the lock before it unpacks (the plan's U3: "an environment if the
-    lock is new")."""
+    the bytes of the lock (`lock`) name none ready there; and then the disk of `cache` (uv's, UV_CACHE_DIR) room for
+    that environment's packages too: on another disk than the environments (an installer's run, its cache in the tools
+    folder on the system disk) uv copies them where it would link them. `lock` None, before a download, when the lock
+    is not known yet: the code alone, and the install checks again with the lock before it unpacks (the plan's U3: "an
+    environment if the lock is new")."""
     folder = None if lock is None else folder_of(envs, lock)
-    needed = code_bytes + (ENVIRONMENT_BYTES if folder is not None and not _is_ready(folder, os.path.basename(folder))
-                           else 0)
+    new = folder is not None and not _is_ready(folder, os.path.basename(folder))
+    needed = code_bytes + (ENVIRONMENT_BYTES if new else 0)
     free = free_bytes(envs)
     if free < needed:
         raise EnvironmentRefused("the disk of %s has %.1f GB free and the install needs about %.1f GB%s; nothing was "
                                  "installed" % (envs, free / 2**30, needed / 2**30,
                                                 ", a new environment among it" if needed > code_bytes else ""))
+    free = free_bytes(cache) if new and cache else ENVIRONMENT_BYTES
+    if free < ENVIRONMENT_BYTES:
+        raise EnvironmentRefused("the disk of %s, where uv keeps the packages it downloads, has %.1f GB free and a new "
+                                 "environment needs about %.1f GB there; nothing was installed"
+                                 % (cache, free / 2**30, ENVIRONMENT_BYTES / 2**30))
 
 
 def remove_unused(envs, locks):
