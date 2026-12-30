@@ -34,6 +34,7 @@ SCENARIO = frozenset({
     # The host: versions of a stand-in server started, ended three times, rolled back (real processes, about 30 s).
     "test_the_host_keeps_the_server_running",
     # The server's installer: PowerShell runs it five times over a release it built (real processes, about 40 s).
+    "test_the_server_installer_runs_once_from_a_verified_release",
     "test_the_server_installer_runs_once_and_repairs",
     # Its home and service: the same installer, made home and registered service read back (#6185: one file was past
     # the wall time on GitHub).

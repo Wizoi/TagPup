@@ -10,7 +10,7 @@ is completed, never set automatic first; one changed to LocalSystem, or automati
 changing nothing of it. On GitHub's elevated runner alone, the real service manager holds the account, the quoted
 program and the one privilege, and the service is removed.
 
-The installer, its release and its stand-ins are test_the_server_installer_runs_once_and_repairs's (`Installer`): the
+The installer, its release and its stand-ins are server_installer's (`Installer`): the
 service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's elevated runner alone.
 """
 import ctypes
@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS)
-from test_the_server_installer_runs_once_and_repairs import (POWERSHELL, Installer, junction, kernel32,  # noqa: E402
+from server_installer import (POWERSHELL, Installer, junction, kernel32,  # noqa: E402
                                                              owned_by_administrators, stamps, write_bytes)
 import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
 
