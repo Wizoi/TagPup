@@ -15,20 +15,25 @@ flight and turns it away while the server moves onto a new version.
 The app is made once for each door (`door`; docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door
 on this PC's port; the remote door on a port of its own (tagpup_web.REMOTE_PORT), bound on loopback for a proxy on this
 PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to its
-port's app, so no route asks which door it is on.
+port's app, so no route asks which door it is on, and counts what each remote door and each person there has in
+flight, so this PC's pages keep their share of the threads whatever arrives at the private and public addresses.
 """
+import collections
 import errno
 import gzip
 import logging
 import os
 import socket
+import threading
 import time
 
 import waitress
 from flask import Flask, Response, abort, g, request
+from werkzeug.wsgi import ClosingIterator
 
 from tagpup import config as tagpup_config
 from tagpup.core import actor
+from tagpup.core.result import Unavailable
 from tagpup.logs import REQUESTS
 from tagpup.services import accounts
 from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, connected_routes, gather_routes, face_routes, faces_page_routes, folder_routes, history_routes,
@@ -101,6 +106,18 @@ SLOW_REQUEST_SECONDS = 1.0
 #: a page loading a folder asks for dozens of thumbnails at once.
 THREADS = 16
 
+#: Threads of THREADS no remote door takes: the remote doors share the rest equally (by_port), so this PC's pages answer
+#: whatever arrives at the private and public addresses.
+LOCAL_SHARE = 4
+#: Requests one person may have in flight at once at the remote doors: a handful, fewer than a door's share, so one
+#: viewer cannot hold it.
+PERSON_SHARE = 4
+#: What a request over a share is answered, 503 with Retry-After as a share away is (responses.of): one sentence whichever
+#: share held, and no X-TagPup-Updating, so a page does not wait it out as an update.
+BUSY = "TagPup is busy just now: try again in a moment"
+#: Where by_port leaves a remote request's place among those in flight, for its person to be counted once known.
+IN_FLIGHT = "tagpup.in_flight"
+
 
 class _App(Flask):
     def log_exception(self, exc_info):
@@ -138,6 +155,8 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.json.sort_keys = False
 
     app.before_request(security.guard)
+    if door == security.REMOTE_DOOR:
+        app.before_request(_within_the_persons_share)
     app.before_request(auth.require)
     app.before_request(libraries.attach_library)
     app.before_request(name_faces_routes.refuse_writes_while_naming)
@@ -204,6 +223,16 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app)
     return app
+
+
+def _within_the_persons_share():
+    """before_request at a remote door, once the Door has named who is asking: the request counted as its person's among
+    those in flight (by_port), or answered BUSY when they have PERSON_SHARE in flight already. A request nobody is signed
+    in for counts in its door's share alone; one not served through by_port (a test's own client) counts nothing."""
+    place, who = request.environ.get(IN_FLIGHT), auth.person()
+    if place is None or who is None or place.as_person(who.id):
+        return None
+    return responses.of(Unavailable(BUSY))
 
 
 def _person_made(environ):
@@ -372,15 +401,98 @@ def _log_failure(error):
 
 # ---- One process, a port for each door ---------------------------------------------------------
 
-def by_port(apps):
-    """A WSGI app answering each request with the app for the port it arrived on:
-    `apps` maps port to app."""
+class _InFlight:
+    """The requests in flight at the remote doors, each from when by_port hands it to its door's app until its body has
+    been sent or closed: at most `share` at each remote door, and at most PERSON_SHARE of one person's across them. One
+    for the process, which serves every door from one pool of threads (one Waitress server: servers of their own would
+    share asyncore's socket map, and the end of an update's switch interrupts the one main thread)."""
+
+    def __init__(self, share):
+        self.share = share
+        self._lock = threading.Lock()
+        self._at = collections.Counter()   # port -> requests in flight there
+        self._of = collections.Counter()   # person id -> requests in flight at the remote doors
+
+    def enter(self, port):
+        """A place for a request at the remote door on `port`, or None when that door has its share in flight."""
+        with self._lock:
+            if self._at[port] >= self.share:
+                return None
+            self._at[port] += 1
+        return _Place(self, port)
+
+    def _as_person(self, place, person):
+        with self._lock:
+            if place.person is not None:
+                return True
+            if self._of[person] >= PERSON_SHARE:
+                return False
+            self._of[person] += 1
+            place.person = person
+            return True
+
+    def _leave(self, place):
+        with self._lock:
+            if place.left:
+                return
+            place.left = True
+            self._at[place.port] -= 1
+            if place.person is not None:
+                self._of[place.person] -= 1
+                if not self._of[place.person]:
+                    del self._of[place.person]
+
+
+class _Place:
+    """One request's place among those in flight (_InFlight): its door's, and its person's once counted."""
+
+    def __init__(self, among, port):
+        self.among, self.port, self.person, self.left = among, port, None, False
+
+    def as_person(self, person):
+        """Count the request as `person`'s too: False, counting nothing more, when they have PERSON_SHARE in flight."""
+        return self.among._as_person(self, person)
+
+    def leave(self):
+        """The request is answered: its place is free again, once however often this is called."""
+        self.among._leave(self)
+
+
+def _busy(app, environ, start_response):
+    """A request over its remote door's share: BUSY, 503 with Retry-After, through what every remote answer is dressed
+    in (auth.Dressed), the door's app having done nothing with it."""
+    with app.app_context():
+        reply = app.make_response(responses.of(Unavailable(BUSY)))
+    reply.headers["Cache-Control"] = "no-store"
+    return auth.Dressed(reply)(environ, start_response)
+
+
+def by_port(apps, threads=THREADS):
+    """A WSGI app answering each request with the app for the port it arrived on: `apps` maps port to app. The local
+    door's requests are let through as they come; the remote doors share `threads` less LOCAL_SHARE equally, a request
+    over its door's share answered BUSY at once (_InFlight), and each person there at most PERSON_SHARE
+    (_within_the_persons_share)."""
+    remote = {port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR}
+    in_flight = _InFlight(max(1, (threads - LOCAL_SHARE) // len(remote)) if remote else 0)
+
     def dispatch(environ, start_response):
-        app = apps.get(int(environ.get("SERVER_PORT") or 0))
+        port = int(environ.get("SERVER_PORT") or 0)
+        app = apps.get(port)
         if app is None:
             start_response("404 NOT FOUND", [("Content-Type", "text/plain; charset=utf-8")])
             return [b"No app answers on this port"]
-        return app(environ, start_response)
+        if port not in remote:
+            return app(environ, start_response)
+        place = in_flight.enter(port)
+        if place is None:
+            return _busy(app, environ, start_response)
+        environ[IN_FLIGHT] = place
+        try:
+            body = app(environ, start_response)
+        except BaseException:
+            place.leave()
+            raise
+        return ClosingIterator(body, place.leave)
     return dispatch
 
 
@@ -514,6 +626,6 @@ def server(apps, sockets, threads=THREADS):
     request carries reaches the apps: Waitress would strip X-Forwarded-For, X-Forwarded-Host and Forwarded from a
     request that came through no proxy it trusts, and those are what tell tagpup.web.security that a proxy, not
     this PC's own browser, made it (own_browser, #4293). No app reads them as the client's address. A body over
-    MOST_BODY is refused by Waitress before it is read in."""
-    return waitress.create_server(by_port(apps), sockets=sockets, threads=threads, ident="TagPup",
+    MOST_BODY is refused by Waitress before it is read in. Each remote door holds at most its share of `threads` (by_port)."""
+    return waitress.create_server(by_port(apps, threads), sockets=sockets, threads=threads, ident="TagPup",
                                   clear_untrusted_proxy_headers=False, max_request_body_size=MOST_BODY)

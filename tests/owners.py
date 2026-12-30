@@ -811,6 +811,11 @@ SCENARIOS = {
             "upload mid-chunk is not waited for and the switch's end cuts it, and the relative holds it back, across "
             "a restart, at most a day from the first time it was held back (a day the admin held updates is not "
             "counted), after which it switches anyway, waiting for what they have in flight."),
+    "I100": ("apps", "An invited relative's phone asks for sixteen full-size photos at once at the public address while "
+             "the owner works at this PC, and strangers flood its sign-in page: this PC's pages answer every request, "
+             "the relative is answered a handful at a time and told the rest are busy (never as an update), a second "
+             "relative there gets the address's remainder and one at the private address that address's own share, and "
+             "a photo sent, dropped half read or failing frees its place at once."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
@@ -1124,6 +1129,7 @@ _SCENARIO_FILES = {
     "I77": "test_the_service_is_set_up_for_winsw",
     "I78": "test_the_server_switches_to_a_staged_release",
     "I97": "test_a_person_holds_back_an_update_at_most_a_day",
+    "I100": "test_a_flood_at_the_public_address_leaves_this_pc_its_threads",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
     "I86": "test_a_server_is_installed_from_a_release",
@@ -1511,6 +1517,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
         "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to "
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
