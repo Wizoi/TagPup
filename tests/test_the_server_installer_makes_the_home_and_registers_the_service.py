@@ -24,7 +24,7 @@ from xml.etree import ElementTree
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS)
 from test_the_server_installer_runs_once_and_repairs import (POWERSHELL, Installer, junction, kernel32,  # noqa: E402
-                                                             stamps, write_bytes)
+                                                             owned_by_administrators, stamps, write_bytes)
 import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
 
 from tagpup import deploy  # noqa: E402
@@ -40,13 +40,14 @@ HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCO
 class TheServiceAndItsHome(Installer):
     def assert_made_with_the_services_rights(self, rights):
         """The home's and the app folder's own rights, read back: protected, HOME_ACES and, for an installer not run as
-        administrator (this PC), the account that ran it."""
+        administrator (this PC; the built-in Administrator too, GitHub's runner: `owned_by_administrators`), the
+        account that ran it."""
         for path in ("", os.sep + "app"):
             sddl = rights[path].split("|")[1]
             self.assertTrue(sddl.startswith("D:P("), "protected: %s" % sddl)
             others = set(re.findall(r"\([^)]*\)", sddl)) - HOME_ACES
             self.assertTrue(HOME_ACES <= set(re.findall(r"\([^)]*\)", sddl)), sddl)
-            if ctypes.windll.shell32.IsUserAnAdmin():
+            if owned_by_administrators():
                 self.assertEqual(set(), others, "no one else")
             else:
                 self.assertEqual(1, len(others), sddl)

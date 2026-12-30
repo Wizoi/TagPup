@@ -324,6 +324,19 @@ def write_bytes(path, data):
 
 
 @functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=None)
+def owned_by_administrators():
+    """Whether what this account makes is owned by Administrators: its token's default owner, the fact
+    Install-TagPup.ps1's $Owner asks to call a run an administrator's. An elevated UAC token's owner is Administrators;
+    the built-in Administrator's, elevated with no UAC (GitHub's runner), is the account itself, which the installer
+    grants by name as it does an account not elevated (#6188). IsUserAnAdmin() says elevated, a different fact."""
+    done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                          "[Security.Principal.WindowsIdentity]::GetCurrent().Owner.Value"],
+                         capture_output=True, text=True, timeout=RUN_SECONDS, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip() == "S-1-5-32-544"
+
+
 def kernel32():
     """kernel32, with the signatures of what the oplocks below call."""
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -457,30 +470,33 @@ class Installer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.made = own_home.for_class(cls, prefix="installer_release_")
-        zips = os.path.join(cls.made.root, "zips")
+        root = os.path.realpath(cls.made.root)   # its long name (#6187; setUp)
+        zips = os.path.join(root, "zips")
         cls.uv_zip = pinned_zip(zips, "uv-x86_64-pc-windows-msvc.zip", {"uv.exe": UV, "uvx.exe": UV})
         cls.gh_zip = pinned_zip(zips, "gh.zip", {"bin/gh.exe": GH})
         cls.ffmpeg_zip = pinned_zip(zips, "ffmpeg.zip", {entry: FFMPEG for entry in FFMPEG_ENTRIES.values()})
         cls.uv = os.path.join(zips, "made", "uv.exe")
         cls.ffmpeg = {name: read_bytes(os.path.join(zips, "made", entry)) for name, entry in FFMPEG_ENTRIES.items()}
-        cls.version, cls.out = build(cls.made.root, {"Uv": cls.uv_zip, "Gh": cls.gh_zip, "Ffmpeg": cls.ffmpeg_zip})
+        cls.version, cls.out = build(root, {"Uv": cls.uv_zip, "Gh": cls.gh_zip, "Ffmpeg": cls.ffmpeg_zip})
         cls.zip = os.path.join(cls.out, release.ZIP % cls.version)
         cls.installer = os.path.join(cls.out, "Install-TagPup.ps1")
         cls.bundle = release.bundle_of(cls.zip)   # as release.yml puts it beside the assets; gh is a stand-in
         write_bytes(cls.bundle, b'{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
         # The attached installer, and the tests' copy of it, which runs the stand-in service manager.
-        cls.attached, cls.installer = cls.installer, os.path.join(cls.made.root, "installer", "Install-TagPup.ps1")
-        standin(os.path.join(cls.made.root, "sc", "sc.exe"), SC)
+        cls.attached, cls.installer = cls.installer, os.path.join(root, "installer", "Install-TagPup.ps1")
+        standin(os.path.join(root, "sc", "sc.exe"), SC)
         with open(cls.attached, encoding="utf-8") as handle:
             script = handle.read()
         assert script.count(SC_LINE) == 1, "the installer's service manager moved"
         os.makedirs(os.path.dirname(cls.installer))
         with open(cls.installer, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(script.replace(SC_LINE, '$Sc = "%s"' % os.path.join(cls.made.root, "sc", "sc.exe")))
+            handle.write(script.replace(SC_LINE, '$Sc = "%s"' % os.path.join(root, "sc", "sc.exe")))
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
-        root = self.root = self.home.root
+        # Its long name: GitHub's TEMP is an 8.3 short path (C:\Users\RUNNER~1), and PowerShell gives what is in a
+        # folder its long name, so the installer's and RIGHTS' paths would not start with the one named (#6187).
+        root = self.root = os.path.realpath(self.home.root)
         # The service's home and app folder, only named: the installer never makes, reads nor writes them.
         self.tagpup_home = os.path.join(root, "home")
         self.app = os.path.join(self.tagpup_home, "app")
@@ -747,7 +763,7 @@ class TheServerInstaller(Installer):
         os.remove(os.path.join(self.tools, "python311.dll"))
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        granted = ("administrators-only" if ctypes.windll.shell32.IsUserAnAdmin() else
+        granted = ("administrators-only" if owned_by_administrators() else
                    r"administrators and .+ \(S-1-5-21-[0-9-]+\) only: this PowerShell is not run as administrator")
         self.assertRegex(said, r"tools        %s  \(made now, %s\)" % (re.escape(self.tools), granted))
 
