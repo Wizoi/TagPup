@@ -11,6 +11,8 @@
     ["tag", {"repeat": "x", "times": 500}, null],
     ["tag", {"repeat": "x", "times": 501}, "A tag cannot be longer than 500 bytes."],
     ["tag", {"repeat": "\u00e9", "times": 251}, "A tag cannot be longer than 500 bytes."],
+    ["name", {"repeat": "x", "times": 500}, null],
+    ["name", {"repeat": "x", "times": 501}, "A name cannot be longer than 500 bytes."],
     ["tag", "   ", "A tag cannot be empty."],
     ["tag", "\u00a0", "A tag cannot be empty."],
     ["tag", "People|Rowan Thackeray", "A tag cannot contain \"|\": other programs read it as a break between levels. Use \"/\" instead."],

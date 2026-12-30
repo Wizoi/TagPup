@@ -121,7 +121,7 @@ ROTATE_DIRECTIONS = tuple(ROTATED_ORIENTATION)
 CAPTION_BYTES = 2000
 
 #: The longest title and the longest tag that may be set, far above any a library holds (the longest title 135 bytes,
-#: the longest tag 42, 2026-12-30). IPTC's ObjectName keeps 64 bytes of a title and a write cuts it there
+#: the longest tag 42, 2026-12-30). A tag's size is of its whole path, and so a name's, one level of it, is no longer. IPTC's ObjectName keeps 64 bytes of a title and a write cuts it there
 #: (fields.as_written); XMP's keeps it whole (89 photo_index titles are longer than 64, 2026-12-04).
 TITLE_BYTES = 2000
 TAG_BYTES = 500
@@ -164,6 +164,7 @@ def _text_rules(what, levels):
     else:
         rules.append({"rule": "forbid_text", "text": vocabulary.SEPARATOR,
                       "message": 'A name cannot contain "/": it separates the levels of a tag.'})
+    rules.append(_max_bytes(what, TAG_BYTES))
     return rules
 
 
@@ -204,7 +205,7 @@ def _between(what, low, high):
 #: Each kind of input, by the name the services and the pages ask for it by.
 KINDS = {
     # Set on a photo, created in the tree, merged into, moved to.
-    "tag": {"rules": _text_rules("A tag", levels=True) + [_max_bytes("A tag", TAG_BYTES)]},
+    "tag": {"rules": _text_rules("A tag", levels=True)},
     # A person's name, and one level of a tag: a tree node's own name.
     "name": {"rules": [
         # Before the rest, as the server always asked: a person called one of the Faces page's
@@ -568,6 +569,12 @@ def problem(kind, value):
     """Why `value` cannot be set as a `kind`, or None if it can. An unknown kind is a
     KeyError: a misspelt kind would otherwise allow everything."""
     return _check(KINDS[kind]["rules"], value)
+
+
+def path_size_problem(path):
+    """Why the tag `path`, joined from levels each checked alone (a name under a parent, a branch at its new place), is too
+    long to be made, or None. The size alone: a level another program wrote keeps what else it holds."""
+    return _check([_max_bytes("A tag", TAG_BYTES)], path)
 
 
 def first_problem(kind, values):

@@ -33,7 +33,7 @@ not written here: they are one batch of photo files whose photos' faces are writ
 """
 import logging
 
-from tagpup.core import fields as core_fields, paths, vocabulary
+from tagpup.core import fields as core_fields, paths, validation, vocabulary
 from tagpup.core.result import Conflict, Refused, Result
 from tagpup.files import field_values
 from tagpup.services import faces as faces_service
@@ -83,6 +83,9 @@ def made(library, ref):
     tag = Filer(library).tag(ref)
     if tag is None:
         raise Refused(not_filed(ref))
+    problem = validation.path_size_problem(tag)
+    if problem:
+        raise Refused(problem)
 
     def make(conn):
         taxonomy.refuse_child_of_person(conn, tag)
