@@ -176,6 +176,19 @@ function Get-Key($object, [string]$name) {
 }
 # What this run put in <Tools> before it stopped: Stop-Install names it.
 $put = @()
+# Who <Tools> (and this run's own folder) trusts, granted full control, the one owner it may have: the owner this
+# PowerShell gives what it makes ($Owner: Administrators when run as administrator, else the account), Administrators
+# and SYSTEM. The folders above <Tools> may also be TrustedInstaller's (Program Files'); never the account by name in an
+# elevated run, since a process of that account not elevated could change what it owns.
+$Owner = [Security.Principal.WindowsIdentity]::GetCurrent().Owner
+$Trusted = @(@('S-1-5-32-544', 'S-1-5-18', $Owner.Value) | Select-Object -Unique)
+$TrustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+function Get-Name($sid) {
+    try { return "$($sid.Translate([Security.Principal.NTAccount])) ($sid)" } catch { return "$sid" }   # an account deleted
+}
+# What <Tools> grants, said as it is: an unelevated run gives the account itself full control.
+$Granted = if ($Owner.Value -eq 'S-1-5-32-544') { 'administrators-only' } else {
+    "administrators and $(Get-Name $Owner) only: this PowerShell is not run as administrator" }
 function Stop-Install([string]$why) {
     if ($script:put) {
         Say "No version was installed: $why. Put in $Tools for the next run: $($script:put -join ', ')."
@@ -306,28 +319,31 @@ function Test-Same([string]$there, [string]$new) {
 $lock = $null
 function Lock-Tools {
     $digest = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Tools.ToLowerInvariant()))
-    $script:lock = New-Object Threading.Mutex($false, ('Global\TagPup-installer-' + [BitConverter]::ToString($digest, 0, 8).Replace('-', '')))
+    $name = 'Global\TagPup-installer-' + [BitConverter]::ToString($digest, 0, 8).Replace('-', '')
+    # Any process may make the name first: the lock only keeps two runs from taking turns wrong, never what is put.
+    try { $script:lock = New-Object Threading.Mutex($false, $name) }
+    catch {
+        $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+        Stop-Install "the lock $name, which keeps two runs from setting $Tools at once, is another process's: $reason"
+    }
     $began, $said = [Diagnostics.Stopwatch]::StartNew(), $false
     try {
         while (-not $script:lock.WaitOne(1000)) {
-            if (-not $said) { Say "tools        $Tools  (another run of this installer is setting it: waiting for it)"; $said = $true }
+            if (-not $said) { Say "tools        $Tools  (another process holds the lock a run takes to set it: waiting for it)"; $said = $true }
             if ($began.Elapsed.TotalMinutes -ge 60) {
-                Stop-Install "another run of this installer has been setting $Tools for an hour: let it finish, or end it, and run this again"
+                Stop-Install ("another process has held the lock a run takes to set $Tools for an hour: if it is another " +
+                              "run of this installer, let it finish, or end it, and run this again")
             }
         }
     } catch [Threading.AbandonedMutexException] { }   # a run ended part way: this one holds it; what it left is swept
 }
 
 # The folders above <Tools>, to its drive's root, read once before it is set: none a junction or a link, each owned by
-# Administrators, SYSTEM, TrustedInstaller or this run's account, and none granting anyone else on the folder itself the
-# right to delete it (below the root), to delete what is in it, or to change its rights or owner: whoever may could put
-# a folder of their own where <Tools> is, between runs or during one. "Create folders" is no such right (C:\ grants it).
-function Get-Name($sid) {
-    try { return "$($sid.Translate([Security.Principal.NTAccount])) ($sid)" } catch { return "$sid" }   # an account deleted
-}
+# one $Trusted names or TrustedInstaller, and none granting anyone else on the folder itself the right to delete it
+# (below the root), to delete what is in it, or to change its rights or owner: whoever may could put a folder of their
+# own where <Tools> is, between runs or during one. "Create folders" is no such right (C:\ grants it).
 function Get-AboveProblem {
-    $Trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
-                 $Owner.Value, [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    $above = $Trusted + $TrustedInstaller
     $folder = Split-Path $Tools
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
         return "$folder, which $Tools (-Tools) is made in, is not there: make it, in a folder only administrators may change"
@@ -338,14 +354,14 @@ function Get-AboveProblem {
         }
         $acl = Get-Acl -LiteralPath $folder
         $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-        if ($owner.Value -notin $Trusted) {
+        if ($owner.Value -notin $above) {
             return ("$folder, above $Tools, is owned by $(Get-Name $owner), who may change its rights and put a folder " +
                     "of their own where $Tools is: name a folder in Program Files (-Tools)")
         }
         # DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership, GenericAll; Delete below the root.
         $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor $(if (Split-Path $folder) { 0x10000 } else { 0 })
         foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-            if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $Trusted -and
+            if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $above -and
                     -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and
                     ([int]$rule.FileSystemRights -band $rights)) {
                 return ("$folder, above $Tools, lets $(Get-Name $rule.IdentityReference) delete or change it " +
@@ -358,19 +374,19 @@ function Get-AboveProblem {
 }
 
 # <Tools> is TagPup's own: set on every run, never asked file by file. Its owner is the one an administrator's
-# PowerShell gives what it makes (Administrators); its root protected, granting Administrators, SYSTEM and that owner
-# full control and Users read and run; everything beneath reset to inherit it alone. icacls /T follows a junction, so the
-# tree is reset only when the root was this installer's: then only an administrator ever wrote beneath it (uv's own
-# link to its Python). A <Tools> made otherwise is made again when empty (a folder made by hand for it), refused when
+# PowerShell gives what it makes (Administrators); its root protected, granting $Trusted full control and Users read
+# and run (New-Security: this run's own folder grants Users nothing); everything beneath reset to inherit it alone.
+# icacls /T follows a junction, so the tree is reset only when the root was this installer's: then only an
+# administrator ever wrote beneath it (uv's own link to its Python). A <Tools> made otherwise is made again when empty (a folder made by hand for it), refused when
 # not: what another account put there would run here, and setting its rights would not take that out.
-$Owner = [Security.Principal.WindowsIdentity]::GetCurrent().Owner
-function New-ToolsSecurity {
+function New-Security([bool]$users) {
     $set = New-Object Security.AccessControl.DirectorySecurity
     $set.SetOwner($Owner)
     $set.SetAccessRuleProtection($true, $false)
     $all = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-    foreach ($each in @(@('S-1-5-32-544', 'FullControl'), @('S-1-5-18', 'FullControl'), @($Owner.Value, 'FullControl'),
-                        @('S-1-5-32-545', 'ReadAndExecute'))) {
+    $grants = @($Trusted | ForEach-Object { , @($_, 'FullControl') })
+    if ($users) { $grants += , @('S-1-5-32-545', 'ReadAndExecute') }
+    foreach ($each in $grants) {
         $set.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
             (New-Object Security.Principal.SecurityIdentifier($each[0])), $each[1], $all, 'None', 'Allow')))
     }
@@ -378,9 +394,8 @@ function New-ToolsSecurity {
 }
 function Test-Ours {
     $acl = Get-Acl -LiteralPath $Tools
-    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-    return ($owner -eq $Owner -or $owner.Value -eq 'S-1-5-32-544') -and
-           $acl.GetSecurityDescriptorSddlForm('Access') -eq (New-ToolsSecurity).GetSecurityDescriptorSddlForm('Access')
+    return ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $Trusted) -and
+           $acl.GetSecurityDescriptorSddlForm('Access') -eq (New-Security $true).GetSecurityDescriptorSddlForm('Access')
 }
 function Set-Tools {
     $item = Get-Item -LiteralPath $Tools -Force -ErrorAction SilentlyContinue
@@ -396,11 +411,11 @@ function Set-Tools {
         $item = $null
     }
     if (-not $item) {   # made with its rights, never a moment with its parent's (which it would give a folder made on the way)
-        [IO.Directory]::CreateDirectory($Tools, (New-ToolsSecurity)) | Out-Null
+        [IO.Directory]::CreateDirectory($Tools, (New-Security $true)) | Out-Null
         # Another account made it between the delete and the create: one may, in a folder granting "create
         # folders" (a drive's root does), which Get-AboveProblem does not refuse.
         if (-not (Test-Ours)) { Stop-Install "$Tools was made by another account as this run made it: run this again" }
-        Say "tools        $Tools  (made now, administrators-only)"
+        Say "tools        $Tools  (made now, $Granted)"
         return
     }
     if (Get-ChildItem -LiteralPath $Tools -Force | Select-Object -First 1) {
@@ -413,7 +428,7 @@ function Set-Tools {
     # taken, removed; a uv.exe moved aside while the service's update runs it stays for the next run.
     Get-ChildItem -LiteralPath $Tools -Force | Where-Object { $_.Name -match '\.[0-9a-f]{32}\.(new|old)$' } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-    Say "tools        $Tools  (set again, administrators-only)"
+    Say "tools        $Tools  (set again, $Granted)"
 }
 
 function Test-Uv([string]$path) {
@@ -475,7 +490,7 @@ if ($Ffmpeg) {
         Stop-Install "there is no file at $Ffmpeg (-Ffmpeg names ffmpeg $FfmpegVersion's zip, downloaded already: $FfmpegZip)"
     }
 }
-Say "tools        $Tools  (uv, Python, gh and ffmpeg: only administrators may write it)"
+Say "tools        $Tools  (uv, Python, gh and ffmpeg: $Granted)"
 
 # Every child runs in a folder of this run's own: never the one the installer was started in, whose programs Windows
 # would otherwise find before PATH's and whose modules a `python -c` would import.

@@ -30,6 +30,9 @@ folders point into the home: nothing outside it is read for a program or written
 """
 import importlib.util
 import io
+import ctypes
+import functools
+import glob
 import json
 import os
 import re
@@ -504,7 +507,9 @@ class TheServerInstaller(unittest.TestCase):
         os.remove(os.path.join(self.tools, "python311.dll"))
         code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
         self.assertEqual(0, code, said)
-        self.assertIn("tools        %s  (made now, administrators-only)" % self.tools, said)
+        granted = ("administrators-only" if ctypes.windll.shell32.IsUserAnAdmin() else
+                   r"administrators and .+ \(S-1-5-21-[0-9-]+\) only: this PowerShell is not run as administrator")
+        self.assertRegex(said, r"tools        %s  \(made now, %s\)" % (re.escape(self.tools), granted))
 
     def test_a_gh_an_ffmpeg_and_a_dll_in_a_folder_anyone_may_write_are_neither_copied_nor_run(self):
         """I81: gh and ffmpeg (a shared build's DLL beside it) first on the PATH the installer is started with, in a
@@ -540,14 +545,16 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith((".new", ".old"))], "swept")
 
     def test_a_tools_folder_another_account_could_swap_is_refused_before_anything_runs(self):
-        """Under a folder granting Authenticated Users Modify (whoever may delete what is in it may put a folder of
-        their own where <Tools> is), a junction, beneath one, or on a subst drive: refused before anything runs. The
-        same depth without the right is taken."""
+        """Under a folder granting Authenticated Users Modify, or only delete-child or only write-DAC (whoever may
+        delete what is in it, or change who may, may put a folder of their own where <Tools> is), a junction, beneath
+        one, or on a subst drive: refused before anything runs. The same depth without the right is taken."""
         self.machine()
-        shared, real, junction = (os.path.join(self.root, name) for name in ("shared", "real", "junction"))
-        for folder in (shared, real, os.path.join(self.root, "plain")):
+        shared, real, junction, dc, wdac = (os.path.join(self.root, name)
+                                            for name in ("shared", "real", "junction", "dc", "wdac"))
+        for folder in (shared, real, dc, wdac, os.path.join(self.root, "plain")):
             os.makedirs(folder)
-        for command in (["icacls", shared, "/grant", "*S-1-5-11:(OI)(CI)M"], ["cmd", "/c", "mklink", "/J", junction, real]):
+        for command in (["icacls", shared, "/grant", "*S-1-5-11:(OI)(CI)M"], ["icacls", dc, "/grant", "*S-1-5-11:(DC)"],
+                        ["icacls", wdac, "/grant", "*S-1-5-11:(WDAC)"], ["cmd", "/c", "mklink", "/J", junction, real]):
             done = processes.run(command, capture_output=True, text=True, timeout=60)
             self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
@@ -562,7 +569,7 @@ class TheServerInstaller(unittest.TestCase):
             code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
             self.assert_refused_before_the_release_ran(code, said, why)
             self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
-            if self.tools.startswith(shared):
+            if self.tools.startswith((shared, dc, wdac)):
                 self.assertIn("(S-1-5-11) delete or change it", said)
         self.tools = os.path.join(self.root, "plain", "tools")
         code, said = self.run_installer("-WhatIf")
@@ -686,6 +693,8 @@ class TheServerInstaller(unittest.TestCase):
         server.wait(timeout=30)
 
     def serve(self, port, installed, names=0):
+                (os.path.join(dc, "tools"), "%s, above %s, lets " % (dc, os.path.join(dc, "tools"))),
+                (os.path.join(wdac, "tools"), "%s, above %s, lets " % (wdac, os.path.join(wdac, "tools"))),
         """(the server of OLDER answering on `port`, of the installed folder `installed`; where its drains are logged).
         `names`: the process its record names instead of itself."""
         code, drains = os.path.join(installed, deploy.VERSIONS, OLDER), os.path.join(self.root, "logs", "drains.txt")
