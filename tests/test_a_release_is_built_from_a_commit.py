@@ -20,11 +20,13 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 import yaml
 
@@ -271,6 +273,25 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertEqual(['test -s "$BUNDLE"', 'cp "$BUNDLE" dist/%s' % release.BUNDLE],
                          publish[bundle]["run"].splitlines(), "an empty or missing bundle fails the run unpublished")
         self.assertIn("dist/*", publish[create]["run"])
+
+    def test_the_published_bundle_verifies_the_zip_as_a_server_verifies_it_before_it_is_published(self):
+        """I83 (scenario 16): the bundle the attest step wrote is proven, by the real gh with no token and a config of
+        its own, to verify the zip as release.attested_by asks it, after it is put in dist/ and before `gh release
+        create`: a bundle of another shape (an upgrade of the attest action) fails the run unpublished, never a release
+        every server refuses."""
+        publish = self.release["jobs"]["publish"]["steps"]
+        names = [step.get("name") for step in publish]
+        verify = names.index("The bundle verifies the zip as a server verifies it, with no token")
+        self.assertTrue(names.index("The attestation's bundle, beside the assets") < verify
+                        < [n for n, step in enumerate(publish) if "gh release create" in step.get("run", "")][0])
+        step = publish[verify]
+        self.assertEqual({"REPO": "${{ github.repository }}", "VERSION": "${{ needs.build.outputs.version }}"},
+                         step["env"], "no GH_TOKEN: verified as a server is, never signed in")
+        ran = shlex.split(step["run"].replace("\\\n", " "))
+        self.assertEqual('GH_CONFIG_DIR=$(mktemp -d)', ran[0])
+        with mock.patch.object(release, "program", lambda name: name):
+            asked = release.attestation_command("dist/" + release.ZIP % "$VERSION", "$REPO")
+        self.assertEqual([each.replace(os.sep, "/") for each in asked], ran[1:])
 
     def test_the_prune_deletes_only_old_prereleases_of_this_workflow_and_never_the_latest(self):
         # The step holds contents: write: a promoted release (no longer a prerelease) and the latest stay, and only a

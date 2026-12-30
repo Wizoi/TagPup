@@ -163,6 +163,17 @@ jobs:
           test -s "$BUNDLE"
           cp "$BUNDLE" dist/attestation.jsonl
 
+      # What a server runs (tagpup.deploy.release.attestation_command; the test holds them equal), with no token and a
+      # config of its own: a bundle gh does not verify fails the run before anything is published.
+      - name: The bundle verifies the zip as a server verifies it, with no token
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          GH_CONFIG_DIR="$(mktemp -d)" gh attestation verify "dist/TagPup-$VERSION.zip" --repo "$REPO" \
+            --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref refs/heads/main \
+            --deny-self-hosted-runners --bundle dist/attestation.jsonl
+
       - name: Publish as a prerelease, drafted first
         env:
           GH_TOKEN: ${{ github.token }}
