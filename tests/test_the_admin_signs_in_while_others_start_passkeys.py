@@ -1,0 +1,103 @@
+"""The admin still signs in while others start passkeys (Data, D28; docs/plans/door-hardening.md, DV2).
+
+What the admin lives through: a viewer's session starts two hundred passkeys to add and two hundred confirms, and a
+crowd of addresses at the public address starts passkey sign-ins and Google sign-ins past what that address is let
+begin. Through it all the admin's passkey still begins at the private address and signs them in, a relative's welcome
+link still begins, and the viewer's own newest passkey and confirm still go through: a person holds at most
+accounts.PENDING_OF_ONE pending of each kind, each newer one replacing their oldest, and the public address at most its
+share of the home's (accounts.BEGUN_AT_A_DOOR), so neither fills what the others sign in by (owner, 2026-12-30, Q-S1).
+
+Each test in a home of its own, through Flask's test client and the accounts service. Fictional names, example.org and
+the documentation addresses only.
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_signing_in_with_a_passkey import PASSWORD, REMOTE, SIGNED, PasskeyDoor, Phone  # noqa: E402
+
+from tagpup.services import accounts, passkeys  # noqa: E402
+from tagpup.store import accounts as store  # noqa: E402
+
+TAILNET = "100.64.0.2"   # the admin's laptop at the private address
+POND = passkeys.RelyingParty("pond.example.org", ("https://pond.example.org",))   # the public address's name
+
+
+class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
+    def setUp(self):
+        super().setUp()
+        self.viewer, token = self.invited("tamsin")
+        accounts.sign_out(self.accounts, accounts.accept_invite(self.accounts, token, PASSWORD, "remote").details["token"])
+        self.admins_phone = Phone()
+        desk = self.signed_in_with_password("warden")
+        self.assertEqual(200, self.add_passkey(desk, self.admins_phone)[0])
+
+    def from_(self, client, route, address, body=None):
+        reply = client.post(route, base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": address}, json=body or {})
+        return reply.status_code, reply.get_json()
+
+    def add_passkey(self, client, phone, began=None):
+        if began is None:
+            status, began = self.post(client, "/api/passkeys/options")
+            self.assertEqual(200, status, began)
+        return self.post(client, "/api/passkeys/add", {"ceremony": began["ceremony"], "name": "Phone",
+                                                       "credential": phone.create(began["options"])})
+
+    def pending(self):
+        """The pending ceremonies by (purpose, person_id): their count."""
+        return dict(store.read(self.accounts, lambda cur: [((purpose, person), count) for purpose, person, count in cur.execute(
+            "SELECT purpose, person_id, COUNT(*) FROM ceremonies WHERE used_at IS NULL GROUP BY purpose, person_id")]))
+
+    def admin_signs_in_at_the_private_address(self):
+        browser = self.browser()
+        status, began = self.from_(browser, "/api/signin/passkey/options", TAILNET)
+        self.assertEqual(200, status, began)
+        status, said = self.from_(browser, "/api/signin/passkey", TAILNET, {
+            "ceremony": began["ceremony"], "credential": self.admins_phone.get(began["options"])})
+        self.assertEqual(200, status, said)
+        self.assertEqual("warden", self.me(browser).get_json()["login"])
+
+    def test_a_viewers_session_starting_hundreds_holds_a_few_and_the_admin_still_signs_in(self):
+        viewer, phone = self.signed_in_with_password("tamsin"), Phone()
+        self.assertEqual(200, self.add_passkey(viewer, phone)[0], "the viewer's own passkey of the private address")
+        adds = [self.post(viewer, "/api/passkeys/options") for _ in range(200)]
+        confirms = [self.post(viewer, "/api/account/confirm/passkey/options") for _ in range(200)]
+        self.assertEqual({200}, {status for status, _ in adds + confirms}, "a person's own are never refused")
+        self.assertEqual(accounts.PENDING_OF_ONE, self.pending()[(accounts.ADD_PASSKEY, self.viewer)])
+        self.assertEqual(accounts.PENDING_OF_ONE, self.pending()[(accounts.PASSKEY_CONFIRM, self.viewer)])
+
+        self.admin_signs_in_at_the_private_address()
+        _person, token = self.invited("orla")
+        self.assertEqual(200, self.from_(self.browser(), "/api/welcome/passkey/options", "198.51.100.4",
+                                         {"token": token})[0], "a relative's welcome link still begins")
+
+        added = self.add_passkey(viewer, Phone(), began=adds[-1][1])
+        self.assertEqual(200, added[0], "the viewer's newest passkey goes through")
+        confirmed = self.post(viewer, "/api/account/confirm/passkey", {
+            "ceremony": confirms[-1][1]["ceremony"], "credential": phone.get(confirms[-1][1]["options"])})
+        self.assertEqual(200, confirmed[0], confirmed[1])
+        oldest = self.add_passkey(viewer, Phone(), began=adds[0][1])
+        self.assertEqual((400, accounts.PASSKEY_NOT_ADDED), (oldest[0], oldest[1]["error"]), "its oldest was replaced")
+
+    def test_a_crowd_at_the_public_address_leaves_the_private_address_room(self):
+        began = [not accounts.passkey_sign_in_options(self.accounts, POND, address="203.0.113.%d" % n,
+                                                      door=accounts.PUBLIC_DOOR).refused
+                 for n in range(10) for _ in range(accounts.BEGUN_LIMIT.failures)]
+        self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, began.count(True), "the public address begins its share")
+        self.assertTrue(accounts.BEGUN_AT_A_DOOR.failures < accounts.PENDING_CEREMONIES)
+        google = accounts.oidc_begin(self.accounts, "google", {}, "b" * 43, address="203.0.113.99",
+                                     door=accounts.PUBLIC_DOOR)
+        self.assertEqual(accounts.FAILED, google.refused, "a Google start there too, past its share")
+        self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, sum(self.pending().values()))
+
+        self.admin_signs_in_at_the_private_address()
+        self.assertFalse(accounts.oidc_begin(self.accounts, "google", {}, "c" * 43, address="198.51.100.4").refused,
+                         "a Google start at the private address still begins")
+        _person, token = self.invited("orla")
+        self.assertEqual(200, self.from_(self.browser(), "/api/welcome/passkey/options", "198.51.100.5",
+                                         {"token": token})[0], "a relative's welcome link still begins")
+
+
+if __name__ == "__main__":
+    unittest.main()

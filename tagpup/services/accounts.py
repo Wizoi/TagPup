@@ -91,8 +91,8 @@ LAST_ADMIN = "This is the last admin who can sign in: make another admin first, 
 DISABLED = "That person is disabled."
 
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
-#: A passkey begun past the address's BEGUN_LIMIT or while PENDING_CEREMONIES are pending: no login was typed, so
-#: not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
+#: A passkey begun past the address's BEGUN_LIMIT, the door's BEGUN_AT_A_DOOR, or while PENDING_CEREMONIES are
+#: pending: no login was typed, so not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
 BUSY = "Too many passkeys are being started from here just now. Wait a few minutes and try again."
 PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, the device may not offer passkeys here."
 #: Why a passkey is not added by a session not proven in the last RECENT_SIGN_IN (confirmed_lately): a stolen session's
@@ -1226,8 +1226,18 @@ ADDRESS_LIMIT = Limit(20, 15 * 60.0, 60 * 60.0)
 #: The passkey ceremonies one address may begin before it signs in (a sign-in's or an invite's), in its window; each is
 #: a row of the file. No lock: the window's oldest leaving lets the next one in.
 BEGUN_LIMIT = Limit(30, 15 * 60.0, 0.0)
-#: The most ceremonies pending at once (unexpired, unused), from every address: past it none is begun.
+#: The most ceremonies of no person (a passkey sign-in's, a provider's) pending at once (unexpired, unused), from every
+#: address and door: past it none more is begun. A person's own are held apart (PENDING_OF_ONE).
 PENDING_CEREMONIES = 200
+#: The ceremonies of one purpose one person holds pending at once (adding a passkey, a confirm, a welcome's, a phone
+#: link's): a newer one replaces their oldest, in the one write, so a signed-in session's taps never fill
+#: PENDING_CEREMONIES, and never refuse the real person their own newest (the plan's review).
+PENDING_OF_ONE = 3
+#: The ceremonies of no person one door may begin in a ceremony's lifetime, counted in this process beside BEGUN_LIMIT:
+#: the public address and every other address each half of PENDING_CEREMONIES, so a crowd of addresses at the public
+#: address leaves the private address and this PC room to sign in (owner, 2026-12-30, Q-S1: ceilings that hold whatever
+#: the address count). The file's PENDING_CEREMONIES still holds across processes. No lock.
+BEGUN_AT_A_DOOR = Limit(PENDING_CEREMONIES // 2, CEREMONY_LIFETIME.total_seconds(), 0.0)
 #: How often a person may be told an email is someone else's: as often as a password may be guessed, so EMAIL_TAKEN is
 #: no way to learn who has an account.
 TAKEN_LIMIT = ACCOUNT_LIMIT
@@ -1387,6 +1397,12 @@ def _may_begin(path, address):
     return admitted(("begun", paths.key(path), address_key(address)), BEGUN_LIMIT)
 
 
+def _door_has_room(path, door):
+    """May one more ceremony of no person begin at `door` (BEGUN_AT_A_DOOR), the public door counted apart from every
+    other? Counted when it may."""
+    return admitted(("begun at", paths.key(path), PUBLIC_DOOR if door == PUBLIC_DOOR else None), BEGUN_AT_A_DOOR)
+
+
 def forget_limits():
     """Every counter forgotten, as a restart does."""
     with _limits_guard:
@@ -1519,11 +1535,13 @@ def _timeout_ms():
 
 def _begin(path, purpose, person_id, invite_hash, challenge, options):
     """A ceremony of `purpose` written, carrying `challenge`: a Result whose details are the ceremony's id (given
-    once) and the browser's options; refused BUSY, nothing written, while PENDING_CEREMONIES are pending."""
+    once) and the browser's options. One of `person_id` replaces their oldest of `purpose` past PENDING_OF_ONE; one
+    of no person is refused BUSY, nothing written, while PENDING_CEREMONIES of no person are pending
+    (store.add_ceremony)."""
     ceremony, now = secrets.token_urlsafe(32), _now()
     if not store.write(path, lambda conn: store.add_ceremony(
             conn, _token_hash(ceremony), purpose, person_id, invite_hash, challenge, _text(now),
-            _text(now + CEREMONY_LIFETIME), PENDING_CEREMONIES)):
+            _text(now + CEREMONY_LIFETIME), PENDING_CEREMONIES, PENDING_OF_ONE)):
         return Result.refusing(BUSY)
     result = Result(attempted=1, changed=1)
     result.details.update(ceremony=ceremony, options=options)
@@ -1643,12 +1661,13 @@ def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=Fa
     return _change(path, person_id, change, by, address)
 
 
-def passkey_sign_in_options(path, party, address=None):
-    """The options to sign in with any passkey of this site. Refused FAILED while the address is locked out, BUSY when
-    it has begun BEGUN_LIMIT ceremonies or PENDING_CEREMONIES are pending. Details: ceremony, options."""
+def passkey_sign_in_options(path, party, address=None, door=None):
+    """The options to sign in with any passkey of this site, asked at `door`. Refused FAILED while the address is
+    locked out, BUSY when it has begun BEGUN_LIMIT ceremonies, its door BEGUN_AT_A_DOOR, or PENDING_CEREMONIES are
+    pending. Details: ceremony, options."""
     if _locked(_keys(path, None, address)):
         return Result.refusing(FAILED)
-    if not _may_begin(path, address):
+    if not _may_begin(path, address) or not _door_has_room(path, door):
         return Result.refusing(BUSY)
     challenge, options = passkeys.options_to_sign_in(party, _timeout_ms())
     return _begin(path, PASSKEY_SIGN_IN, None, None, challenge, options)
@@ -1730,8 +1749,8 @@ def _invited(cur, token_hash, now, purpose):
 
 def welcome_options(path, token, party, address=None):
     """The options for an invite's person to accept it with a passkey. Refused INVITE_GONE for an invite that cannot
-    be used; BUSY when the address has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details:
-    ceremony, options."""
+    be used; BUSY when the address has begun BEGUN_LIMIT ceremonies. The ceremony is the invite's person's, so a crowd
+    of others' fills nothing it needs (PENDING_OF_ONE). Details: ceremony, options."""
     if not _may_begin(path, address):
         return Result.refusing(BUSY)
     token_hash = _token_hash(token or "")
@@ -1983,13 +2002,13 @@ def _oidc_refused(code, label, values=None):
     return result
 
 
-def oidc_begin(path, provider, values, binding, address=None, invite=None):
+def oidc_begin(path, provider, values, binding, address=None, invite=None, door=None):
     """A provider's sign-in begun: its ceremony written, carrying `values` (nonce, verifier, redirect_uri, next, keep)
     and the hash of `binding`, the cookie the browser is given with it; with `invite`, an invite's token, the invite's
     hash too, so the way back accepts that invite (sign_in_with_oidc). Refused FAILED while the address is locked out,
-    has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending; INVITE_GONE (`said` invite-gone) for an invite
-    that cannot be used. Details: ceremony, the state the provider hands back."""
-    if _locked(_keys(path, None, address)) or not _may_begin(path, address):
+    has begun BEGUN_LIMIT ceremonies, `door` BEGUN_AT_A_DOOR, or PENDING_CEREMONIES are pending; INVITE_GONE (`said`
+    invite-gone) for an invite that cannot be used. Details: ceremony, the state the provider hands back."""
+    if _locked(_keys(path, None, address)) or not _may_begin(path, address) or not _door_has_room(path, door):
         return Result.refusing(FAILED)
     invite_hash = None if invite is None else _token_hash(invite)
     if invite_hash is not None:
