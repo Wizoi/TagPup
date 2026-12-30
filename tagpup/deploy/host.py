@@ -367,19 +367,17 @@ def put_bootstrap(code, tools, name):
 def install_command(python, drop, tag, installed, home):
     """What the host runs to install the release `tag` dropped at `drop`: that release's own verified code's
     install_app.py --release on `python` (the host's own, the tools folder's, which the XML names), isolated (-I: no
-    PYTHON* variable, no user site, nor the script's folder first on sys.path), the zip held to the drop's tag; never
-    --local-build, so its attestation is checked as a download's is."""
-    return [python, "-I", os.path.join(drop, deploy.DROP_CODE, "scripts", "install_app.py"), "--release",
+    PYTHON* variable, no user site, nor the script's folder first on sys.path), writing UTF-8 whatever the console's
+    code page (-X utf8: INSTALL_LOG is read so, and a path no code page holds is printed, not an error), the zip held
+    to the drop's tag; never --local-build, so its attestation is checked as a download's is."""
+    return [python, "-I", "-X", "utf8", os.path.join(drop, deploy.DROP_CODE, "scripts", "install_app.py"), "--release",
             os.path.join(drop, deploy.ZIP % tag), "--tag", tag, "--to", installed, "--home", home, "--apply"]
 
 
 def _last_line(path):
     """The last line of the file at `path` that says something, or None."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            lines = [line.strip() for line in handle if line.strip()]
-    except OSError:
-        return None
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = [line.strip() for line in handle if line.strip()]
     return lines[-1] if lines else None
 
 
@@ -576,7 +574,7 @@ class Host:
         """Why the drop `tag` is installed over the version `current` names, or None when it is left (the module's
         doc), said when it is left for the rollback."""
         if current is None or deploy.newer(tag, current):
-            failed = (self.state().get("rolled_back") or {}).get("from")
+            failed = rolled_back_from(self.installed)   # the update check's gate, read as it reads it
             if failed and not deploy.newer(tag, failed):
                 self.say("TagPup %s, which the installer dropped, is not installed: TagPup %s did not start here and "
                          "was rolled back from, and %s is no newer." % (tag, failed, tag))
@@ -640,7 +638,7 @@ class Host:
             machine = deploy.machine(self.home)
         except deploy.MachineError as e:
             return self._stop(str(e))
-        if machine.repo != self.repo:
+        if machine.repo.casefold() != (self.repo or "").casefold():   # GitHub's names ignore case, as the installer's
             return self._stop("%s says releases come from %s, and this service was set up for %s (--repo): nothing "
                               "was fetched or started" % (os.path.join(self.home, deploy.MACHINE_FILE), machine.repo,
                                                           self.repo or "none"))

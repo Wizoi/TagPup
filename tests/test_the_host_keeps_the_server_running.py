@@ -138,7 +138,8 @@ from tagpup.core import processes
 args = sys.argv[1:]
 home, installed, tag = (args[args.index(flag) + 1] for flag in ("--home", "--to", "--tag"))
 with open(os.path.join(home, "install-ran.json"), "w", encoding="utf-8") as handle:
-    json.dump({{"argv": sys.argv, "isolated": sys.flags.isolated, "path": os.environ.get("PATH"),
+    json.dump({{"argv": sys.argv, "isolated": sys.flags.isolated, "utf8": sys.flags.utf8_mode,
+               "path": os.environ.get("PATH"),
                "under_host": os.environ.get("TAGPUP_UNDER_HOST")}}, handle)
 with open(os.path.join(home, "install-does.txt"), encoding="utf-8") as handle:
     does = handle.read().strip()
@@ -658,9 +659,9 @@ class TheHost(unittest.TestCase):
             self.host(until=lambda: self.answers(V1)).run()
         ran = self.ran()
         command = hosts.install_command(sys.executable, drop, V1, self.installed, self.home.root)
-        self.assertEqual(command[2:], ran["argv"], "the drop's install_app.py --release, held to the drop's tag")
-        self.assertEqual((sys.executable, "-I"), tuple(command[:2]))
-        self.assertEqual(1, ran["isolated"])
+        self.assertEqual(command[4:], ran["argv"], "the drop's install_app.py --release, held to the drop's tag")
+        self.assertEqual([sys.executable, "-I", "-X", "utf8"], command[:4])
+        self.assertEqual((1, 1), (ran["isolated"], ran["utf8"]))
         self.assertNotIn("--local-build", command, "its attestation checked as a download's is")
         servers = hosts.environment(self.installed, self.home.root, deploy.machine(self.home.root), self.tools)
         self.assertEqual((servers["PATH"], "1"), (ran["path"], ran["under_host"]), "the servers' variables")
@@ -668,7 +669,7 @@ class TheHost(unittest.TestCase):
                          "the host's own Python: the XML's, the tools folder's")
         under = hosts.install_command(os.path.join(self.tools, "python", "python.exe"), drop, V1, self.installed,
                                       self.home.root)
-        self.assertEqual([], [each for each in (under[0], under[2], under[4]) if not each.startswith(self.tools + os.sep)],
+        self.assertEqual([], [each for each in (under[0], under[4], under[6]) if not each.startswith(self.tools + os.sep)],
                          "the Python, the script and the zip all under --tools")
         self.assertEqual(V1, serving.read_current(self.installed))
         self.assertIn("Installing TagPup %s from %s (newer than nothing: current.txt names no version); what it says "
@@ -781,6 +782,8 @@ class TheHost(unittest.TestCase):
                 self.assertIn("says releases come from %s, and this service was set up for %s (--repo): nothing was "
                               "fetched or started" % (REPO, repo or "none"), self.state()["stopped"])
         self.assertIsNone(self.ran())
+        with self.assertRaises(Enough):   # GitHub's names ignore case, and so does the installer's comparison
+            self.host(until=lambda: self.answers(V1), repo=REPO.upper()).run()
 
     def test_the_drop_of_the_version_named_is_installed_again_when_that_version_is_gone_or_fails_its_check(self):
         self.drop(V1)
