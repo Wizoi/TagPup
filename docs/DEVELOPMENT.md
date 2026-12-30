@@ -146,15 +146,15 @@ own; nothing of the installed TagPup, its libraries or its ports is touched):
    `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says so and installs nothing).
 5. `<home>\app\service\TagPup.xml` names the host on `<tools>`'s Python; `Start TagPup host.cmd` beside
    it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
-6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs (delete
-   `app\TagPup CLI.cmd` first to see it come back) and hands the server over, which the host's window shows.
+6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs and hands
+   the server over, which the host's window shows.
 7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with
    "log on as a service" and Modify on the home, `app` included: the server writes the libraries, the host its state,
    an update its versions; read alone on `<tools>`), and gh signed in once as that account (`runas /user:<account>
    "<tools>\gh\gh.exe auth login"`, with a fine-grained token that reads the repository; set its expiry a year out:
    once it passes, Admin says `HTTP 401: Bad credentials` for every release, and signing in again the same way mends
    it), `Start-Service TagPup`; run step 4 again and the service's server is handed over to the new version. From then
-   on an administrator runs nothing from `<app>` (an environment's Python, `TagPup CLI.cmd`): the service's account may
+   on an administrator runs nothing from `<app>` (an environment's Python): the service's account may
    write there. Afterwards: `Stop-Service TagPup`, `sc.exe delete TagPup` (never `app\service\TagPup.exe`).
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
