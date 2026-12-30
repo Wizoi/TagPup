@@ -9,7 +9,7 @@
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { answerOf, askAgain, askAgainIfAsked } from './common/poll.js';
-import { ago, bytes } from './format.js';
+import { ago, bytes, count } from './format.js';
 import { snapshotsOf } from './snapshots.js';
 import { state } from './state.js';
 import { notAnswering, syncOf } from './sync.js';
@@ -118,10 +118,6 @@ function snapshotCell(row) {
 function schemaCell(row) {
     if (!row.schema) return [notRead()];
     return [`${row.schema.version} `, row.schema.pending ? badge(`${row.schema.pending} to migrate`, 'busy') : null];
-}
-
-function count(number, what) {
-    return `${number.toLocaleString('en-US')} ${what}${number === 1 ? '' : 's'}`;
 }
 
 function needsCell(row) {

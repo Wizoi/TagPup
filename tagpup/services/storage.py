@@ -89,13 +89,14 @@ _walks = itertools.count(1)   # each walk's number: a walk that ended after a re
 
 def look(home, again=False):
     """Every row of FOLDERS for `home` (a Home), as GET /api/activity/storage answers: the answer kept, when younger than
-    KEEP_SECONDS (asked `again`, than AGAIN_SECONDS); else a walk, one at a time. A walk that ended while this waited for it is this
-    one's answer; one still under way after WAIT_SECONDS gives the last answer, `under_way`."""
+    KEEP_SECONDS (asked `again`, than AGAIN_SECONDS), `under_way` while another walk is; else a walk, one at a time. A walk
+    that ended while this waited for it is this one's answer; one still under way after WAIT_SECONDS gives the last answer,
+    `under_way`: the page asks again until it is given one that is not."""
     key = paths.key(os.path.abspath(home.data))
     asked = time.monotonic()
     last = _kept.get(key)
     if last and asked - last["_ended"] < (AGAIN_SECONDS if again else KEEP_SECONDS):
-        return _shown(last)
+        return _shown(last, under_way=_walking.locked())
     seen = last["_walk"] if last else 0
     if not _walking.acquire(timeout=WAIT_SECONDS):
         return _shown(_kept.get(key), under_way=True)

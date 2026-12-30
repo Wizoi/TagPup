@@ -100,6 +100,13 @@
                     <div id="resources-tiles"></div>
                 </div>
                 <div id="resources-limits" class="rs-limits"></div>
+                <!-- Every folder TagPup fills on its own (storage.js): asked at the tab's first showing and at Look again. -->
+                <div id="resources-storage" class="rs-storage">
+                    <h3>Storage <span id="storage-at" class="updated"></span></h3>
+                    <button id="storage-again" type="button" class="btn">Look again</button>
+                    <p id="storage-status" class="poll-status" role="status"></p>
+                    <div id="storage-body" class="body"><p class="none">Asking...</p></div>
+                </div>
                 <div id="resources-layers" class="rs-layers" role="group" aria-label="Which layer" hidden>
                     <button type="button" class="btn" data-layer="all" aria-pressed="true">Every layer</button>
                     <button type="button" class="btn" data-layer="prod" aria-pressed="false">prod</button>

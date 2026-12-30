@@ -978,6 +978,12 @@ SCENARIOS = {
             "the public door, whatever headers they forge, are as they were; a disabled admin is not acted as; no "
             "accounts file, or one that cannot be read, leaves this PC working unnamed, never a 503; the local door "
             "asked from another machine is never the admin."),
+    "I110": ("apps", "The admin, on the PC and on a phone at the private door, opens Status > Resources to see why the "
+             "disk is filling: below the limits a row for every folder TagPup fills on its own, its size, files, oldest "
+             "item and its disk's free space, a folder not made yet and one that cannot be read said so, never 0, a long "
+             "name wrapping; the holding row opens to each gathering a held file waits for, one whose library is gone "
+             "with no link, and a gathering's link opens it in its library; Look again double-clicked asks once, the "
+             "tab's poll never asks again, a page newer than its server says to reload; on the phone each row a block."),
     "I109": ("apps", "A nightly snapshot fills a disk TagPup uses while nobody looks: the next morning the admin sees "
              "one warning in Needs attention and on the rail's count, however many of the watch's minute looks showed "
              "it; it resolves by itself at the first look after space is freed, a dismissal holds until a new spell, "
@@ -1182,6 +1188,7 @@ _SCENARIO_FILES = {
             "test_the_resources_tab_in_a_browser"),
     "I56": "test_the_server_watches_its_own_tree",
     "I109": "test_a_disk_running_low_warns_the_admin",
+    "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1546,6 +1553,7 @@ _SIZES = {
         "test_a_tree_past_its_ceiling_is_stopped "
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
         "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
+        "test_the_admin_sees_the_storage_section_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "

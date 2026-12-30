@@ -1,4 +1,4 @@
-// How the Activity page says a time, a length of time, a size and a set of counts. The
+// How the Activity page says a time, a length of time, a size, a count of things and a set of counts. The
 // server's times are local, "YYYY-MM-DD HH:MM:SS", as the library's records spell them.
 
 /** A server time as a Date, or null. */
@@ -57,6 +57,11 @@ export function bytes(count) {
         unit += 1;
     }
     return unit ? `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}` : `${value} bytes`;
+}
+
+/** A count and its noun, plural past one: "1 file", "64,667 files". */
+export function count(number, what) {
+    return `${Number(number).toLocaleString('en-US')} ${what}${Number(number) === 1 ? '' : 's'}`;
 }
 
 /** {what: count} as "changed 3, attempted 5": the counts that are not zero. */

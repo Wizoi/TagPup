@@ -292,6 +292,10 @@ class AHomeLookedAt(unittest.TestCase):
         with mock.patch.object(storage, "_walking", stuck), mock.patch.object(storage, "WAIT_SECONDS", 0.01):
             late = storage.look(home, again=True)
         self.assertEqual((True, storage.UNDER_WAY, answers[0]["at"]), (late["under_way"], late["said"], late["at"]))
+        with mock.patch.object(storage, "_walking", stuck):
+            polled = storage.look(home)   # the tab's poll while that walk is on its way: the kept answer, said so
+        self.assertEqual((True, storage.UNDER_WAY, answers[0]["at"]), (polled["under_way"], polled["said"], polled["at"]),
+                         "a kept answer given while a walk is under way says so, so the page asks again")
         storage.forget()
         with mock.patch.object(storage, "_walking", stuck), mock.patch.object(storage, "WAIT_SECONDS", 0.01):
             none_yet = storage.look(home)
