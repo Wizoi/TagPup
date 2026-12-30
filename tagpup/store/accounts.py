@@ -604,12 +604,19 @@ def remove_passkeys(conn, person_id, passkey_id=None):
 
 # --- ceremonies ---
 
-def add_ceremony(conn, id_hash, purpose, person_id, invite_hash, secret, at, expires_at, most):
-    """A pending ceremony, unless `most` are pending (unexpired, unused) already; those expired by `at` removed, so the
-    table holds only the last few minutes'. Whether it was written."""
+def add_ceremony(conn, id_hash, purpose, person_id, invite_hash, secret, at, expires_at, most, of_one):
+    """A pending ceremony, those expired by `at` removed first, so the table holds only the last few minutes'. Its pool
+    is read from the stored columns: one bound to a person (person_id) is never refused, and replaces, in this write,
+    the person's oldest pending of that purpose past `of_one`, so one person holds at most `of_one` of each purpose and
+    never fills the home's pool; one of no person (a sign-in's, a provider's) is refused while `most` of no person are
+    pending (unused). Whether it was written."""
     conn.execute("DELETE FROM ceremonies WHERE expires_at <= ?", (at,))
-    if conn.execute("SELECT COUNT(*) FROM ceremonies WHERE expires_at > ? AND used_at IS NULL",
-                    (at,)).fetchone()[0] >= most:
+    if person_id is not None:
+        conn.execute("DELETE FROM ceremonies WHERE id_hash IN (SELECT id_hash FROM ceremonies WHERE person_id = ? "
+                     "AND purpose = ? AND used_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
+                     (person_id, purpose, of_one - 1))
+    elif conn.execute("SELECT COUNT(*) FROM ceremonies WHERE person_id IS NULL "
+                      "AND used_at IS NULL").fetchone()[0] >= most:
         return False
     conn.execute("INSERT INTO ceremonies (id_hash, purpose, person_id, invite_hash, secret, created_at, expires_at) "
                  "VALUES (?, ?, ?, ?, ?, ?, ?)", (id_hash, purpose, person_id, invite_hash, secret, at, expires_at))

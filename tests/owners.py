@@ -97,6 +97,9 @@ SCENARIOS = {
             "with no password asks the admin to change their email; an invite accepted with Google by one with no "
             "library yet binds them, so the sign-in page lets them in once given one; the admin's own invite at the "
             "public address binds nothing, is kept, and its tries are counted against the address."),
+    "D28": ("data", "A viewer's session starts two hundred passkeys and confirms, and a crowd at the public address "
+            "starts sign-ins past its share: the admin's passkey still begins and signs in at the private address, a "
+            "welcome link still begins, the viewer's newest goes through, and each person holds only a few."),
     "D29": ("data", "A contributor sends the group token the admin's page used: History shows the contributor's change as "
             "a line of its own under the contributor's name, the admin's under the admin's, and each line's Undo undoes "
             "its own maker's writes alone."),
@@ -1030,6 +1033,7 @@ _SCENARIO_FILES = {
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
+    "D28": "test_the_admin_signs_in_while_others_start_passkeys",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
@@ -1682,6 +1686,7 @@ _SIZES = {
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_the_admin_sees_what_tagpup_keeps_on_disk "
+        "test_the_admin_signs_in_while_others_start_passkeys "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (

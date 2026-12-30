@@ -302,7 +302,7 @@ class NoInvite(PhoneLink):
         self.refused(accounts.INVITE_GONE, self.post(client, "/api/welcome", {"token": token, "password": PASSWORD},
                                                      POND))
         self.refused(accounts.INVITE_GONE, self.post(client, "/api/welcome/passkey/options", {"token": token}, POND))
-        google = accounts.oidc_begin(self.accounts, "google", {}, "b" * 43, invite=token)
+        google = accounts.oidc_begin(self.accounts, "google", {}, "b" * 43, invite=token, door=accounts.PUBLIC_DOOR)
         self.assertEqual("invite-gone", google.details["said"])
         self.assertEqual(before, self.rows(), "nothing written")
         made = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
