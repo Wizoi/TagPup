@@ -1,0 +1,9 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-30 SI5 worker (sii-5-installer-drops-the-release) | wrong: on GitHub's runner, an elevated administrator, the install's refusal (`tagpup/deploy/install.py` `refusal`, asked by `install()` as the plan's P-S20 places it) refuses every test that installs as the runner's own token, in files that are not SI5's: `tests/test_the_server_stages_a_newer_release.py` (17 of its 24 tests fail, run here with `host.token_facts` patched to an elevated administrator), `tests/test_the_server_switches_to_a_staged_release.py` (waits for a staged release that never comes: killed at 280 s) and the "whole" subtest of `tests/test_the_host_keeps_the_server_running.py`'s `test_a_changed_drop_installs_nothing_and_the_reason_is_kept` (the host runs the drop's real install_app.py --release, which asks its own token). Fix: the two in-process files patch `host.token_facts` to an account not elevated in setUp, as `tests/test_a_server_is_installed_from_a_release.py` now does; the subprocess subtest is skipped on an elevated token (a child's token facts cannot be handed in without handing them to whoever runs it by hand) | open |
+| B-2 | 2026-12-30 SI5 worker (sii-5-installer-drops-the-release) | low: the installer removes every drop but the one it verified, a newer one an earlier run dropped included, where the plan says "older drops removed": the host takes the newest drop (`Host._drop`), so a newer one left beside would be installed in place of the release the administrator just gave. user action: `Install-TagPup.ps1 -Release` with a zip older than the last run's | decided: a drop is the run's own release alone (`Put-Drop`, scripts/Install-TagPup.ps1) |

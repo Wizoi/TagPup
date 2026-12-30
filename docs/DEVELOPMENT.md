@@ -99,41 +99,55 @@ output; if it fails twice it fails.
 
 **Releases** (`.github/workflows/release.yml`, docs/plans/server-install-and-updates.md, U2): every push to `main` whose `tests` run passes becomes a **prerelease** on the public repository, named `<UTC stamp of the commit>-<12 characters of it>`: a zip of that commit's code (`scripts/code_snapshot.py`'s list: the folders, the launchers, the locks), `release.json` (the commit, the schema's `LATEST` and `BASELINE`, each lock's SHA-256, the oldest host it runs under), the server's installer (below) and `SHA256SUMS`, each attested. `scripts/build_release.py <commit> <folder>` builds one here exactly as GitHub does, and refuses one whose zip is not the code or whose own `tagpup_web.py --check` fails (the server's launcher, what it imports at start, and ffmpeg; a module only a route, a job, the CLI or a model loader imports is not tried there, the `tests` run before it is). A branch's push, the nightly run and a run by hand make none, and never hold up one that does. Nothing marks a release latest: **the owner promotes one** on the release's page, in two steps, since GitHub never lets a prerelease be the latest: clear "Set as a pre-release", then tick "Set as the latest release". A server takes only the latest (Q1). Prereleases older than 30 days are deleted; a promoted release is kept because it is no longer a prerelease. Before turning immutable releases on, promote one published release once with them on, to see the pre-release mark can still be cleared: if it cannot, no release could be promoted. The attestation proves this repository's `release.yml` on `main` made the assets; the commit a release is of is its `release.json`'s (the attestation's own source commit is `main`'s tip when the run started, which may be a newer one).
 
-**The server's installer** (`scripts/Install-TagPup.ps1`, docs/plans/server-install-and-updates.md, U6): attached to
-every release beside the zip, in its `SHA256SUMS` and attested with it. Run once on a server in an administrator's
-PowerShell, with `-Repo <owner>/<repo>` typed by the administrator (a `machine.json` naming another repository is
-refused: the service's account may write the home), it reads the home's `machine.json` and `machine_roots.json`
-(refusing a home without either), refuses a `<tools>` under a folder that is a link or that another account owns or
-may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner Administrators, a
-protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not make is made again
-when empty and refused when not, since `icacls /T` follows a junction and setting rights takes out no file another
-account put there), and downloads gh 2.102.0, ffmpeg 9.0.2 (gyan.dev's full build, NVENC included; `-Ffmpeg <zip>`
-names that zip downloaded already) and uv on every run, each refused unless its zip's SHA-256 is the publisher's
-pinned in the script, gh and ffmpeg unpacked into a `<tools>\gh`, `<tools>\ffmpeg` made anew: nothing is taken from
-where a program was found. It asks gh whether it is signed in (`<tools>\gh\gh.exe auth login` signs it in) and
-keeps Python 3.11.9 in `<tools>`; the service's host records `<tools>` in `app\host\tools.json` and gives its server
-a PATH of those folders and System32 alone (I81). Never grant a right inside `<tools>`: if one was granted, remove the
-folder before the next run, since setting its rights again takes out no file put there meanwhile. It downloads the newest
-release of the channel (or takes `-Release <zip>`, its `SHA256SUMS` and `attestation.jsonl` beside it, as a release
-publishes them), checks its hash and attestation before running any of it (a given
-zip, `-Release`'s and its SHA256SUMS or `-Ffmpeg`'s, is read only as a copy in an administrators-only folder), says
-stops before installing anything when `-Port` is answered by what is no
-server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
-the disk under uv's cache has no room for a new environment, and hands over to that release's `install_app.py
---release` and `--service`. uv's cache is `<tools>\cache\uv`: on a server whose `<app>` is on another disk uv copies
-each environment's packages where it would link them (about 5 GB twice for the CUDA lock), so name `-Tools` on that
-disk, a folder only administrators may write, for one copy.
-`<app>` is `<home>\app` unless `-To` names another; `<tools>` is `Program Files\TagPup` unless `-Tools` names another, a
-new or empty folder on this machine's own disk (not a `subst` or mapped drive) in a folder only administrators may
-write: an administrator's run of the installer runs what is there. The home's
-`data\` and its two json files are never written. Run again it repairs, and when a server of this install answers on
-`-Port` (under the service, in a window or from a logon task) it hands it over as an install does: it waits, saying for
-what, until the server's work is done, ends it, and the host starts the new version. Ctrl+C leaves it running on the
-version before; the host starts the new one when it next ends. It ends only a process Windows shows running a version
-of `<app>`: the server's record is a file the service's account writes, and a record naming any other process stops
-the run, nothing ended. `-WhatIf` prints each step and runs nothing. It
-installs no service: that is the owner's, by hand. **The rehearsal on the desktop** (the owner's, in a home of its
-own; nothing of the installed TagPup, its libraries or its ports is touched):
+**The server's installer** (`scripts/Install-TagPup.ps1`, docs/plans/server-install-and-updates.md, U6 and "The
+service installs itself"): attached to every release beside the zip, in its `SHA256SUMS` and attested with it. Run on a
+server in an administrator's PowerShell, with `-Repo <owner>/<repo>` and `-Channel latest` (or `prerelease`) typed by
+the administrator, it works in `<tools>` and a folder of its own alone: nothing under the home or `<home>\app` is read,
+written, removed or opened, since the service's account, `NT SERVICE\TagPup`, writes both and a link it put there would
+steer an administrator's run (#6098, #6102; I87). It refuses a `<tools>` under a folder that is a link or that another
+account owns or may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner
+Administrators, a protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not
+make is made again when empty and refused when not, since `icacls /T` follows a junction and setting rights takes out
+no file another account put there), and downloads gh 2.102.0, ffmpeg 9.0.2 (gyan.dev's full build, NVENC included;
+`-Ffmpeg <zip>` names that zip downloaded already) and uv on every run, each refused unless its zip's SHA-256 is the
+publisher's pinned in the script, gh and ffmpeg unpacked into a `<tools>\gh`, `<tools>\ffmpeg` made anew: nothing is
+taken from where a program was found. It asks gh whether it is signed in (`<tools>\gh\gh.exe auth login` signs it in)
+and keeps Python 3.11.9 in `<tools>`; the service's XML names `<tools>` (`--tools`) and the host gives its server a PATH
+of those folders and System32 alone (I81). Never grant a right inside `<tools>`: if one was granted, remove the folder
+before the next run, since setting its rights again takes out no file put there meanwhile. It downloads the newest
+release of `-Channel` (or takes `-Release <zip>`, its `SHA256SUMS` and `attestation.jsonl` beside it, as a release
+publishes them), checks its hash and attestation before running any of it (a given zip, `-Release`'s and its
+SHA256SUMS or `-Ffmpeg`'s, is read only as a copy in an administrators-only folder), and drops it for the host:
+`<tools>\drop\<tag>` holds the zip, its SHA256SUMS and bundle and the code it unpacked, made anew on each run (kept when
+it holds those bytes), every other drop removed. Then that release's own `install_app.py --service` writes the host
+(`<tools>\host\start.py`) and WinSW's exe and XML (`<tools>\service`). It installs no version: the host installs the
+drop at its start, as the service's account, by the path every update takes (`tagpup.deploy.install`), when it is newer
+than the version `<home>\app\current.txt` names. Last it asks over loopback what answers on `-Port` (`/api/server`) and
+says so; that decides nothing. Run again it repairs, the server left running: the host takes a newer drop at its next
+start, and the server's own update check takes a newer release of the channel as it comes. `-WhatIf` prints each step
+and runs nothing. A service's `<app>` is `<home>\app`, always (`-To` names a rehearsal's alone); `<tools>` is
+`Program Files\TagPup` unless `-Tools` names another, a new or empty folder on this machine's own disk (not a `subst`
+or mapped drive) in a folder only administrators may write: an administrator's run of the installer runs what is
+there.
+
+**Before the service's first start** (the owner, on the server):
+1. The home holds this machine's `machine.json` (from the private repository: its repo, channel, variant and doors; a
+   repo other than the service's `-Repo` stops the host, said) and `machine_roots.json` (where this machine keeps each
+   root of the libraries; a home without it is said by the host, whose server maps no root until it is there). The
+   installer reads neither.
+2. Each photo root grants `NT SERVICE\TagPup` read (`icacls <root> /grant "NT SERVICE\TagPup:(OI)(CI)RX"`), or Modify
+   (`(OI)(CI)M`) for the roots TagPup writes (tags, renames, the Recycle Bin), one root at a time; never a right given
+   through Administrators, which the service's account is not in.
+3. Never `install_app.py --local-build` for a server, and never a drop's `install_app.py --release` run elevated (it
+   refuses an elevated administrator and a system account, I86): the host installs it.
+4. A service that stops at once says why in WinSW's log, `<home>\app\service` (an account refused, a `machine.json`
+   of another repository, a drop that did not install).
+5. The service itself, its account and the home's rights are registered and set by the installer once the plan's SI6
+   is built; until then no server is set up.
+
+**The rehearsal on the desktop** (the owner's, in a home of its own; nothing of the installed TagPup, its libraries or
+its ports is touched): `-NoService` registers nothing and grants nothing; it marks `<tools>` so, which lets the host
+run in a window that is not elevated, and writes that window's command beside the XML.
 1. An empty folder outside the checkout as the home (`<home>` below), holding `machine_roots.json` (`{}`) and
    a `machine.json` of the private repository's with `"variant": "cpu"` (the CUDA lock's environment is 5 GB) and no
    `doors`; and an empty folder beside it for uv and Python (`<tools>`).
@@ -142,19 +156,17 @@ own; nothing of the installed TagPup, its libraries or its ports is touched):
 3. Check the installer before running it: `gh attestation verify <assets>\Install-TagPup.ps1 --repo
    <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/heads/main
    --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
-4. `powershell -NoProfile -ExecutionPolicy Bypass -File <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo
-   <owner>/<repo> -Tools <tools> -Release <assets>\TagPup-<tag>.zip -Port 8190 -WhatIf`, then again without
-   `-WhatIf`. 8190, not 8090: the installed TagPup answers there (the installer says so and installs nothing).
-5. `<home>\app\service\TagPup.xml` names the host on `<tools>`'s Python; `Start TagPup host.cmd` beside
-   it runs the host in a window, which starts the version on 8190 (Ctrl+C stops both).
-6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: it repairs and hands
-   the server over, which the host's window shows.
-7. The service, by hand, elevated: `app\service\TagPup.exe install`, its account in Services (a local account with
-   "log on as a service" and Modify on the home, `app` included: the server writes the libraries, the host its state,
-   an update its versions; read alone on `<tools>`; gh is never signed in as that account: an update verifies each
-   release against the attestation bundle it publishes, with no token), `Start-Service TagPup`; run step 4 again and the service's server is handed over to the new version. From then
-   on an administrator runs nothing from `<app>` (an environment's Python): the service's account may
-   write there. Afterwards: `Stop-Service TagPup`, `sc.exe delete TagPup` (never `app\service\TagPup.exe`).
+4. In an administrator's PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File
+   <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo <owner>/<repo> -Channel prerelease -Tools <tools> -Release
+   <assets>\TagPup-<tag>.zip -Port 8190 -NoService -WhatIf`, then again without `-WhatIf`. 8190, not 8090: the
+   installed TagPup answers there (the installer says what answers on the port).
+5. In a window that is not elevated: `<tools>\service\Start TagPup host.cmd`. The host installs the drop as the
+   owner's account (what the install said in `<home>\app\host\install.log`) and starts it on 8190; Ctrl+C stops both.
+   Run elevated, it is refused.
+6. Run step 4 again (without `-Release`, for the channel's newest), the host left running: the drop is kept, or the
+   newer one dropped, which the host takes at its next start (Ctrl+C, then step 5).
+7. Afterwards: remove `<tools>` and `<home>`: a `<tools>` marked `-NoService` lets the host run in any window not
+   elevated (a service install of it removes the mark).
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the
