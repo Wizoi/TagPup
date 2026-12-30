@@ -3,7 +3,8 @@ DECISIONS 2026-11-02, "VIDEO IS MEDIA TAGPUP MANAGES" 9 and 10).
 
 Each clip is made here, in a folder of the test's own, by the real ffmpeg from its test pattern: a plain one, one under a
 second, one carrying a rotation matrix, one with non-square pixels, a raw stream with no duration, one cut short after
-its index and one before it, a file that is not a video. The whole class is skipped, saying so, on a machine with no
+its index and one before it, a file that is not a video, one of each other kind the library takes, and files that name
+another video for ffmpeg to open (none of them may give a picture, converted or not: the run reads only the file). The whole class is skipped, saying so, on a machine with no
 ffmpeg. A clip's poster is chosen from five moments (owner, 2026-12-11): a clip dark or blurred in its middle is shown by
 a lit, sharp moment, one dark throughout by its brightest, and one whose share is slow by what was had before the
 deadline. What the owner would meet: five pictures, upright, at most 1024 on a side, a share asleep or ffmpeg missing or
@@ -26,7 +27,7 @@ from PIL import Image, ImageChops, ImageStat
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tagpup import config  # noqa: E402
 from tagpup.core import processes  # noqa: E402
-from tagpup.files import shares, video_frames  # noqa: E402
+from tagpup.files import clip_convert, shares, video_frames  # noqa: E402
 
 TOOLS = config.locate_ffmpeg()
 
@@ -75,7 +76,8 @@ class FramesOfAVideo(unittest.TestCase):
         cls.anamorphic = cls.make("anamorphic.mp4", "testsrc2=size=64x48:rate=10:duration=1", "-vf", "setsar=2")
         cls.rotated = cls.path("rotated.mp4")
         cls.ffmpeg("-display_rotation:v:0", "90", "-i", cls.clip, "-c", "copy", cls.rotated)
-        cls.raw = cls.make("raw.h264", "testsrc2=size=64x32:rate=10:duration=2", "-f", "h264")
+        # Bare MPEG video under a library ending: no container, and so no duration.
+        cls.raw = cls.make("raw.mpg", "testsrc2=size=64x32:rate=25:duration=2", "-c:v", "mpeg2video", "-f", "mpeg2video")
         # Large enough frames, a key frame every five, that half the file holds frames whole after its index.
         whole = cls.make("faststart.mp4", "testsrc2=size=320x240:rate=10:duration=4", "-g", "5", "-movflags", "+faststart")
         cls.cut_after_index = cls.cut(whole, "cut_after_index.mp4")
@@ -119,27 +121,44 @@ class FramesOfAVideo(unittest.TestCase):
         return found, started
 
     def runs(self, path):
-        """The arguments of every ffprobe and ffmpeg run of frames, poster and streams of `path`, each answered."""
-        started = Started()
-        with mock.patch.object(processes, "start", started.start):
+        """The arguments of every ffprobe and ffmpeg run of frames, poster and streams of `path`, and of its conversion
+        and the conversion's check, each answered."""
+        started, ran, real = Started(), [], processes.run
+
+        def run(args, **kwargs):
+            ran.append(list(args))
+            return real(args, **kwargs)
+
+        with mock.patch.object(processes, "start", started.start), mock.patch.object(processes, "run", run), \
+                mock.patch.object(clip_convert, "gpu_encodes", return_value=False):
             for found in (video_frames.frames(TOOLS, path, 2), video_frames.poster(TOOLS, path),
                           video_frames.streams(TOOLS, path)):
                 self.assertIsNone(found.problem)
-        self.assertEqual({"ffmpeg", "ffprobe"},
-                         {os.path.splitext(os.path.basename(args[0]))[0] for args, _pid in started.children})
-        return [args for args, _pid in started.children]
+            temp = self.converted(path, found)
+            self.assertIsNone(clip_convert.verified(TOOLS, path, found, temp))
+            os.remove(temp)
+        found = [args for args, _pid in started.children] + ran
+        self.assertEqual({"ffmpeg", "ffprobe"}, {os.path.splitext(os.path.basename(args[0]))[0] for args in found})
+        return found
+
+    def converted(self, path, streams):
+        temp = clip_convert.temp_of(self.path("converted-" + os.path.basename(path) + ".mp4"))
+        self.assertIs(True, clip_convert.claimed(temp))
+        self.assertIsNone(clip_convert.convert(TOOLS, path, temp, streams))
+        return temp
 
     def before_the_input(self, args):
         """The run's options that bear on its input: those before -i for ffmpeg; ffprobe's input is its last word."""
         return args[:args.index("-i")] if "-i" in args else args[:-1]
 
-    def test_every_run_reads_only_files_and_pipes(self):
+    def test_every_run_reads_only_files(self):
         for path in (self.clip, self.raw):
             with self.subTest(os.path.basename(path)):
                 for args in self.runs(path):
                     said = self.before_the_input(args)
                     self.assertIn("-protocol_whitelist", said, args)
-                    self.assertEqual("file,pipe", said[said.index("-protocol_whitelist") + 1])
+                    self.assertEqual("file", said[said.index("-protocol_whitelist") + 1])
+                    self.assertIn("-format_whitelist", said, args)
 
     def test_a_held_clip_is_read_as_a_movie_only(self):
         held = self.path("0" * 64)   # a held file's name carries no ending
@@ -147,21 +166,79 @@ class FramesOfAVideo(unittest.TestCase):
         for path in (held, self.clip):
             with self.subTest(os.path.basename(path)):
                 for args in self.runs(path):
+                    # The conversion's check also reads the copy it made, which is a movie too.
                     said = self.before_the_input(args)
                     self.assertIn("-f", said, args)
                     self.assertEqual("mov", said[said.index("-f") + 1])
 
     def test_a_file_of_no_known_kind_is_not_read_as_a_movie(self):
         for args in self.runs(self.raw):
-            self.assertNotIn("mov", self.before_the_input(args))
+            if self.raw in args:
+                self.assertNotIn("mov", self.before_the_input(args))
+
+    def named(self, name, text):
+        folder = tempfile.mkdtemp(dir=self.folder)
+        target = os.path.join(folder, name)
+        shutil.copyfile(self.clip, os.path.join(folder, "neighbour.mp4"))
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return target
+
+    def test_a_file_that_names_another_video_gives_no_picture_of_it(self):
+        manifest = ('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" '
+                    'mediaPresentationDuration="PT3S" minBufferTime="PT2S" '
+                    'profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4">'
+                    '<Representation id="1" bandwidth="100000"><BaseURL>%s</BaseURL></Representation>'
+                    '</AdaptationSet></Period></MPD>') % self.clip.replace(os.sep, "/")
+        listing = "ffconcat version 1.0" + chr(10) + "file neighbour.mp4" + chr(10)
+        for name, text in (("dash.mp4", manifest), ("dash.avi", manifest), ("list.mp4", listing), ("list.avi", listing)):
+            with self.subTest(name):
+                path = self.named(name, text)
+                refused = ((), video_frames.NOT_A_VIDEO, video_frames.THE_FILE)
+                self.assertEqual(refused, self.frames(path)[0])
+                self.assertEqual(refused, self.poster(path)[0])
+                streams = video_frames.streams(TOOLS, path)
+                self.assertEqual(video_frames.NOT_A_VIDEO, streams.problem)
+                temp = clip_convert.temp_of(self.path(name + ".out.mp4"))
+                self.assertIs(True, clip_convert.claimed(temp))
+                problem = clip_convert.convert(TOOLS, path, temp, video_frames.Streams("h264", None, None, duration=3.0))
+                self.assertTrue(problem and clip_convert.the_files(problem), problem)
+                self.assertFalse(os.path.exists(temp))
+                self.assertIsNone(clip_convert.length_of(TOOLS, path))
+
+    def test_every_kind_of_video_the_library_takes_is_still_read(self):
+        for name, more in (("kind.avi", ("-c:v", "mpeg4")), ("kind.wmv", ("-c:v", "wmv2")),
+                           ("kind.mpg", ("-c:v", "mpeg2video")), ("kind.mod", ("-c:v", "mpeg2video", "-f", "vob")),
+                           ("broadcast.mpg", ("-c:v", "mpeg2video", "-f", "mpegts")),
+                           ("kind.mov", ("-c:v", "libx264")), ("kind.m4v", ("-c:v", "libx264", "-f", "mp4"))):
+            with self.subTest(name):
+                path = self.path(name)
+                self.ffmpeg("-f", "lavfi", "-i", "testsrc2=size=64x32:rate=25:duration=1", *more, path)
+                found, _started = self.frames(path, 1)
+                self.assertIsNone(found.problem)
+                self.assertIsNone(video_frames.streams(TOOLS, path).problem)
 
     def test_first_bytes_that_cannot_be_read_start_nothing(self):
         for raised, said in ((PermissionError(), video_frames.CANNOT_READ),
+                             (shares.FileChanged("saved meanwhile"), video_frames.CANNOT_READ),
                              (video_frames.Unavailable("away"), video_frames.SHARE_AWAY)):
-            with self.subTest(said), mock.patch.object(shares, "read_span", side_effect=raised):
+            with self.subTest(type(raised).__name__), mock.patch.object(shares, "read_span", side_effect=raised):
                 found, started = self.frames(self.clip)
                 self.assertEqual(((), said, video_frames.THE_MOMENT), found)
-                self.assertEqual([], started.children)
+                asked = Started()
+                temp = clip_convert.temp_of(self.path("unread.mp4"))
+                self.assertIs(True, clip_convert.claimed(temp))
+                with mock.patch.object(processes, "start", asked.start), \
+                        mock.patch.object(clip_convert, "gpu_encodes", return_value=False):
+                    streams = video_frames.streams(TOOLS, self.clip)
+                    problem = clip_convert.convert(TOOLS, self.clip, temp,
+                                                   video_frames.Streams("h264", None, None, duration=3.0))
+                    self.assertIsNone(clip_convert.length_of(TOOLS, self.clip))
+                self.assertEqual((None, said, video_frames.THE_MOMENT), (streams.video, streams.problem, streams.whose))
+                self.assertIn(said, problem)
+                self.assertFalse(clip_convert.the_files(problem), "another try may read it")
+                self.assertFalse(os.path.exists(temp))
+                self.assertEqual([], started.children + asked.children)
 
     def test_five_frames_equally_spaced_each_its_own_picture(self):
         found, started = self.frames(self.clip)

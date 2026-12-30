@@ -154,6 +154,7 @@ STOPPED = "the conversion was stopped before it finished; the original is as it 
 STUCK = "ffmpeg made no progress for %d s (a share that stopped answering?) and was stopped; the original is as it was"
 TOO_LONG = "the conversion passed its deadline and was stopped; the original is as it was"
 FAILED = "ffmpeg could not convert it (%s); the original is as it was"
+NOT_READ = "it could not be read (%s); the original is as it was"
 NOT_STARTED = "ffmpeg could not be started (%s); the original is as it was"
 NOT_FLUSHED = "its converted copy could not be written to its disk (%s); the original is as it was"
 NOT_CARRIED = "its camera details could not be put into its converted copy (%s); the original is as it was"
@@ -241,13 +242,13 @@ def gpu_encodes(tools):
         return _GPU[tools.ffmpeg]
 
 
-def arguments(tools, source, temp, audio, gpu=False, carry=False):
-    """ffmpeg's arguments to convert `source` into `temp` (claimed: written over), whose sound is of codec `audio` (None:
-    none): on the graphics card when `gpu` (GPU_INPUT, GPU_VIDEO), else on the processor (VIDEO). `carry`: the original's
+def arguments(tools, reading, source, temp, audio, gpu=False, carry=False):
+    """ffmpeg's arguments to convert `source`, read with the options `reading` (video_frames.reading_of), into `temp`
+    (claimed: written over), whose sound is of codec `audio` (None: none): on the graphics card when `gpu` (GPU_INPUT, GPU_VIDEO), else on the processor (VIDEO). `carry`: the original's
     boxes are carried (the module): no +faststart, no location and no chapters of ffmpeg's."""
     sound = ("-c:a", "copy") if audio in COPIED_AUDIO else AUDIO
     return ([tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "error", "-y"]
-            + list(GPU_INPUT if gpu else ()) + ["-i", source,
+            + list(GPU_INPUT if gpu else ()) + list(reading) + ["-i", source,
              "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"] + list(GPU_VIDEO if gpu else VIDEO) + list(sound)
             + list(METADATA)
             + (["-metadata", "location=", "-map_chapters", "-1"] if carry else ["-movflags", "+faststart"])
@@ -284,19 +285,23 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL,
 def _converted(tools, source, temp, streams, stop, deadline, stall, carry):
     """convert, once its turn came: on the graphics card where it encodes (gpu_encodes), and once more on the processor
     when ffmpeg failed there (FAILED: a picture the card's encoder refuses, its sessions all taken), the temp claimed again
-    first (claimed: the failure removed it; one another conversion took meanwhile is not written over)."""
+    first (claimed: the failure removed it; one another conversion took meanwhile is not written over). A source that
+    cannot be read now (video_frames.reading_of) starts no ffmpeg: NOT_READ, the moment's."""
+    reading, unread = video_frames.reading_of(source)
+    if unread:
+        return NOT_READ % unread[0] + (removed(temp) or "")
     if not gpu_encodes(tools):
-        return _encoded(tools, source, temp, streams, stop, deadline, stall, False, carry)
-    problem = _encoded(tools, source, temp, streams, stop, deadline, stall, True, carry)
+        return _encoded(tools, reading, source, temp, streams, stop, deadline, stall, False, carry)
+    problem = _encoded(tools, reading, source, temp, streams, stop, deadline, stall, True, carry)
     if problem is None or not the_files(problem) or claimed(temp) is not True:
         return problem
     logger.info("A clip the graphics card could not convert is converted on the processor")
-    return _encoded(tools, source, temp, streams, stop, deadline, stall, False, carry)
+    return _encoded(tools, reading, source, temp, streams, stop, deadline, stall, False, carry)
 
 
-def _encoded(tools, source, temp, streams, stop, deadline, stall, gpu, carry):
+def _encoded(tools, reading, source, temp, streams, stop, deadline, stall, gpu, carry):
     """One ffmpeg of convert, on the card when `gpu`, its arguments carrying when `carry`."""
-    args = arguments(tools, source, temp, streams.audio, gpu, carry)
+    args = arguments(tools, reading, source, temp, streams.audio, gpu, carry)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as problem:
@@ -523,8 +528,11 @@ def length_of(tools, path):
     stamp = shares.stamp_of(path)
     if not isinstance(stamp, tuple):
         return None
+    reading, unread = video_frames.reading_of(path)
+    if unread:
+        return None
     try:
-        done = processes.run([tools.ffprobe, "-v", "error", "-show_entries",
+        done = processes.run([tools.ffprobe, "-v", "error"] + reading + ["-show_entries",
                               "packet=pts_time,dts_time,duration_time:format=start_time", "-of", "compact=p=0", path],
                              stdin=subprocess.DEVNULL, capture_output=True, timeout=VERIFY_SECONDS + stamp[1] / READ_RATE)
     except (OSError, subprocess.TimeoutExpired):

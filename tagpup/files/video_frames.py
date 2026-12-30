@@ -26,13 +26,18 @@ tagpup.core.processes, so a run blocked on a share that stopped answering half w
 Event, set (a held clip let go: tagpup.files.holding.released), killed the same way within a quarter of a second
 (STOPPED, the moment's). A file cut short after its
 index gives the frames before the cut and no problem: fewer pictures than asked. Two calls at once share nothing: each
-starts processes of its own. Every run, ffprobe's and ffmpeg's, reads its input through the file and pipe protocols
-only (PROTOCOLS), so nothing a file says makes either of them reach beyond this machine's files; and a file whose first
-bytes say it is a MOV or MP4 (containers.format_of; every held clip, which is taken only when they do, gather_import) is
-read by that reader alone (`-f mov`), never by one ffmpeg guesses from the rest of it. The look at those bytes is one
-bounded read (shares.read_span), failing as the first look does. A problem names no file: a file's name can hold a person's name. ffmpeg itself is found:
+starts processes of its own. A problem names no file: a file's name can hold a person's name. ffmpeg itself is found:
 it is a prerequisite of every process that asks (tagpup.config.ffmpeg_problem), and the one caller, thumbs.poster, is
 reached only through a check that it is there (tagpup.services.thumbnails).
+
+`reading_of` makes the options every run of ffprobe and ffmpeg over a video reads it with, here and in
+tagpup.files.clip_convert. The input is read through the file protocol only (PROTOCOLS), and by one of the readers of the
+library's video endings only (READERS), never by any other ffmpeg would guess from its bytes: a manifest or a list of
+files, whatever its name, is not a video, and none of those readers opens another file a file names (a MOV's outside
+references are off unless asked for). The readers are what bound that: on Windows the file protocol opens a UNC path too.
+A file whose first bytes say it is a MOV or MP4 (containers.format_of; every held clip, which is taken only when they do,
+gather_import) is read by that reader alone (`-f mov`). The look at those bytes is one bounded read (shares.read_span),
+failing as the first look does: a file replaced between the two cannot be read, that moment.
 
 `streams` is the one ffprobe read of what a clip holds, its picture's and its sound's codec names (what a browser needs
 to play it is tagpup.files.convertible's to say) and its length (what a conversion is checked by, tagpup.files.
@@ -74,7 +79,12 @@ KILL_WAIT = 5
 QUALITY = "3"
 
 #: What a run may read its input through.
-PROTOCOLS = ("-protocol_whitelist", "file,pipe")
+PROTOCOLS = ("-protocol_whitelist", "file")
+
+#: The ffmpeg readers a run may read its input by, those of images.VIDEO_TYPES' endings: mov (.mp4 .m4v .mov), asf (.wmv),
+#: avi (.avi), and for .mpg .mpeg .mod an MPEG program stream (mpeg), a transport stream (mpegts) or bare MPEG video
+#: (mpegvideo).
+READERS = ("-format_whitelist", "mov,asf,avi,mpeg,mpegts,mpegvideo")
 
 #: Moments a poster is chosen from: the middle of each fifth of the video, as Suggest's five frames are.
 CANDIDATES = 5
@@ -130,9 +140,9 @@ def _refused(problem, whose=THE_MOMENT):
     return Frames((), problem, whose)
 
 
-def _looked(path):
-    """(the options a run reads the file at `path` with, None), or (None, (sentence, whose)) when it cannot be read just
-    now or is not there, by one bounded look (shares.stamp_of: a share asleep holds no ffmpeg) and one bounded read of
+def reading_of(path):
+    """(the options a run of ffprobe or ffmpeg reads the video at `path` with, to go before its input, None), or (None,
+    (sentence, whose)) when it cannot be read just now or is not there, by one bounded look (shares.stamp_of: a share asleep holds no ffmpeg) and one bounded read of
     its first bytes."""
     stamp = shares.stamp_of(path)
     if stamp is None:
@@ -147,7 +157,7 @@ def _looked(path):
         return None, (SHARE_AWAY, THE_MOMENT)
     except OSError:
         return None, (CANNOT_READ, THE_MOMENT)
-    return list(PROTOCOLS) + (["-f", "mov"] if containers.format_of(start) == "clip" else []), None
+    return list(PROTOCOLS + READERS) + (["-f", "mov"] if containers.format_of(start) == "clip" else []), None
 
 
 def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS, stop=None):
@@ -169,7 +179,7 @@ def _taken(tools, path, which, count, max_side, seconds, keep_had, stop=None):
     """Frames `which` (in that order) of `count` taken at the middle of each n-th of the video, or its first frame
     unsought when it has no duration; with `keep_had`, a problem after a frame was had ends the asking and keeps what
     was had, else it is the answer."""
-    reading, problem = _looked(path)
+    reading, problem = reading_of(path)
     if problem:
         return _refused(*problem)
     deadline = time.monotonic() + seconds
@@ -212,7 +222,7 @@ def streams(tools, path, seconds=DEFAULT_SECONDS, stop=None):
     """Streams of the video at `path`: its picture's and its sound's codec names, by one ffprobe run within `seconds`
     (`stop`, an Event that ends it: STOPPED); `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. A
     file with no picture stream is NOT_A_VIDEO, the file's."""
-    reading, problem = _looked(path)
+    reading, problem = reading_of(path)
     if problem:
         return Streams(None, None, *problem)
     done, problem = _run([tools.ffprobe, "-v", "error"] + reading + ["-show_entries",

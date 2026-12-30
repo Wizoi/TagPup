@@ -1758,10 +1758,10 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         self.assertEqual([], self.leftovers())
 
     def test_a_playable_copy_carries_nothing_and_is_made_as_before(self):
-        args = clip_convert.arguments(TOOLS, "a.mov", "a.mp4.tagpup-convert", "aac")
+        args = clip_convert.arguments(TOOLS, [], "a.mov", "a.mp4.tagpup-convert", "aac")
         self.assertIn("+faststart", args)
         self.assertNotIn("-map_chapters", args)
-        carrying = clip_convert.arguments(TOOLS, "a.mov", "a.mp4.tagpup-convert", "aac", carry=True)
+        carrying = clip_convert.arguments(TOOLS, [], "a.mov", "a.mp4.tagpup-convert", "aac", carry=True)
         self.assertNotIn("+faststart", carrying)
         self.assertEqual(["location=", "-1"], [carrying[carrying.index("-metadata", carrying.index("creation_time=")) + 1],
                                                carrying[carrying.index("-map_chapters") + 1]])
