@@ -228,8 +228,24 @@ GROWTH_SHARE = 0.5
 GROWTH_FLOOR = {"handles": 100, "threads": 10, "private_mb": 64, "tcp_held": 10}
 GROWTH_SAMPLES = 3
 
+#: A disk TagPup uses running low (the server's watch writes the `disk` state, tagpup.jobs.resource_watch;
+#: docs/plans/storage-view.md, SV3): free below DISK_FLOOR's share of the disk or its bytes, whichever is more. A
+#: floor, not a ceiling: no tree is judged by it and no PC changes it (not in CEILINGS or ceilings.json).
+DISK_FLOOR = (0.10, 20 * 2 ** 30)
+
 #: How the server is named in the resource records (a `tree` entry's `what`).
 SERVER = "server"
+
+
+def disk_floor(total):
+    """The free bytes below which a disk of `total` bytes is running low (DISK_FLOOR)."""
+    share, least = DISK_FLOOR
+    return max(total * share, least)
+
+
+def disk_low(free, total):
+    """Whether a disk with `free` of `total` bytes free is running low: the one judgment (DISK_FLOOR)."""
+    return free < disk_floor(total)
 
 
 def overrides(read):

@@ -52,7 +52,7 @@ from tagpup.core.idle import IdleCaches
 from tagpup.core.library import Library
 from tagpup.core.per_library import PerLibrary
 from tagpup.deploy import updater
-from tagpup.files import field_values, images
+from tagpup.files import field_values, images, recycle_bin
 from tagpup.ml import gpu
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
@@ -374,15 +374,16 @@ def watches_resources():
 
 
 def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None, checkout=None, related=(),
-                   runners=dict, **timings):
+                   runners=dict, disks=list, **timings):
     """The server's resource watch (tagpup.jobs.resource_watch.Watch) over `runtime`'s process: a background task its
     start adds (RESOURCE_WATCH) where it watches (watches_resources). Handed in by the server's start,
     which reaches what this layer does not: `writer`, its records (tagpup.resource_records); `ports`, those it bound;
     `work()`, what runs now [(kind, subject)]; `kept()`, the servers of the registry, which the sweep keeps;
     `sweep_writer` and `checkout`, where the home is a checkout; `runners()`, the owners of the runs still running in
-    its libraries. The card is tagpup.ml.gpu's; models kept loaded count as the server's work (MODELS_KEPT), so memory
-    held by them is not growth, nor its context on the card within the idle release. A child past a ceiling is asked
-    to stop by its index queue when it is one's indexer (IndexQueue.ask_to_stop), as Cancel asks."""
+    its libraries; `disks()`, the disks it looks at (watched_disks). The card is tagpup.ml.gpu's; models kept loaded
+    count as the server's work (MODELS_KEPT), so memory held by them is not growth, nor its context on the card within
+    the idle release. A child past a ceiling is asked to stop by its index queue when it is one's indexer
+    (IndexQueue.ask_to_stop), as Cancel asks."""
     def under_way():
         return list(work()) + ([(resource_watch_job.MODELS_KEPT, None)] if runtime.models_state()["loaded"] else [])
 
@@ -391,7 +392,20 @@ def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None
     return resource_watch_job.Watch(writer, ports=ports, work=under_way, card_use=gpu.card_use,
                                     card_holder=gpu.holder_now, card_turns=gpu.listen, kept=kept,
                                     sweep_writer=sweep_writer, checkout=checkout, related=related,
-                                    runners=runners, ask_to_stop=ask_to_stop, **timings)
+                                    runners=runners, ask_to_stop=ask_to_stop, disks=disks, **timings)
+
+
+def watched_disks(data):
+    """The resource watch's `disks()` (tagpup.jobs.resource_watch): [(word, folder)], the home's data folder `data` and,
+    where the recycle copies (recycle_bin.mirror_root) are on another volume, Downloads, which holds them and is there
+    before their folder is made: one look a disk. Asked at each look, so a Downloads moved is followed; raises OSError
+    when Windows cannot say a folder's volume."""
+    def disks():
+        found = [(resource_watch_job.HOME, data)]
+        if recycle_bin.bin_volume(recycle_bin.mirror_root()) != recycle_bin.bin_volume(data):
+            found.append((resource_watch_job.DOWNLOADS, recycle_bin.downloads_folder()))
+        return found
+    return disks
 
 
 def folder_watcher(libraries, sync_with, **timings):
