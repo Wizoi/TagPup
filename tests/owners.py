@@ -811,11 +811,14 @@ SCENARIOS = {
             "upload mid-chunk is not waited for and the switch's end cuts it, and the relative holds it back, across "
             "a restart, at most a day from the first time it was held back (a day the admin held updates is not "
             "counted), after which it switches anyway, waiting for what they have in flight."),
-    "I100": ("apps", "An invited relative's phone asks for sixteen full-size photos at once at the public address while "
-             "the owner works at this PC, and strangers flood its sign-in page: this PC's pages answer every request, "
-             "the relative is answered a handful at a time and told the rest are busy (never as an update), a second "
-             "relative there gets the address's remainder and one at the private address that address's own share, and "
-             "a photo sent, dropped half read or failing frees its place at once."),
+    "I100": ("apps", "A relative opens a page at the private or public address, through the real server: its module "
+             "scripts, a screen of covers and its JSON asked all at once, and a folder's grid over a browser's six "
+             "connections, are every one answered. An invited relative's sixteen requests slow inside the app at the "
+             "public address, while the owner works at this PC and strangers hold its sign-in page: this PC's pages "
+             "answer every request, the relative's are worked on a handful at a time and the rest wait their turn, a "
+             "second relative there gets the address's remainder and one at the private address that address's own "
+             "share; past a door's waiting places or the wait a request is told the server is busy (never as an "
+             "update), and a photo sent, dropped half read or failing frees its place at once."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
@@ -1517,7 +1520,6 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
-        "test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
         "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to "
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
@@ -1555,7 +1557,8 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_disk_running_low_warns_the_admin test_a_new_invite_starts_a_persons_ways_in_afresh "
+        "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
+        "test_a_new_invite_starts_a_persons_ways_in_afresh "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
