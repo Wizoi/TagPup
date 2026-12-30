@@ -1,0 +1,10 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-30 storage-view SV4 build | low: the plan names `web/common/rail.js` `pageAddress` as the one speller of a held file's gathering link (`/<library>/?view=gathering&value=<id>`), but `pageAddress(page, hash)` addressed only the page's own library, else the one opened last: from Status, a page of no library, it could not name the gathering's library. SV4 gave it a third parameter, `library`, its default the old rule (no caller changed), in a commit of its own; rail.js was not in the brief's files. user action: the admin opens the holding row on Status > Resources and follows a gathering's link | fixed: 416308dcf (tests/test_the_admin_sees_the_storage_section_in_a_browser.py follows the link into its library's gathering view) |
+| B-2 | 2026-12-30 storage-view SV4 build | low: the Storage section's disk words use the page's one size rule (`web/activity/format.js` `bytes`, powers of 1,000): this PC's C: reads "164 GB free of 999 GB" where Windows Explorer says "152 GB free of 930 GB" (powers of 1,024); the plan's and brief's example "156 GB free of 931 GB" was in Explorer's units. Kept to format.js so Storage and Libraries' sizes agree; a change of unit is format.js's, for the whole page. live: 1 disk (C:, counted 2026-12-30: 163.6e9 free of 999.1e9 bytes) | decided: one size rule on the page (format.js bytes); Explorer's units would be a change to format.js for every section |
+| B-3 | 2026-12-30 storage-view SV4 build | low: "a count and its noun, plural past one" is spelled in `web/activity/libraries.js` `count(number, what)` (not exported) and again in `web/activity/storage.js` `files(number)`; `web/activity/format.js`, which owns how the page says a size and a time, is its place. Neither libraries.js nor format.js was SV4's to change. live: 2 copies | ? |
