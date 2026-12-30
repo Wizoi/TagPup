@@ -19,6 +19,30 @@ installer wrote.
   elevated. LocalSystem, LocalService and NetworkService (both of these hold SeImpersonate: no boundary from SYSTEM),
   an elevated administrator and any other account are refused, said in WinSW's log, with an exit WinSW does not
   restart: a server with machine.json's doors would read every file as that account.
+- At a start, before anything is fetched or started, machine.json's repository and channel must be the ones the XML
+  names (--repo, --channel): one of another repository (a home holding another machine's file) would have every release
+  verified as that repository's, and another channel would take releases the installer was not asked for, so the host
+  stops, said. A home with no machine_roots.json is said: its server maps no root until the owner copies it.
+- At a start with nothing running, the release the installer dropped is installed (`Host._take_drop`): found only in
+  the tools folder the XML names (`<Tools>\\drop\\<tag>`, deploy.DROP), never in the installed folder, the home or by a
+  variable; taken when it is newer than the version current.txt names and not as new as the one rolled back from
+  (`rolled_back_from`, the update check's gate); when current.txt names none, only when no newer version is in
+  `versions` (an update has come since the installer ran: an older release is never put back unasked); of the version
+  current.txt names, only for what an install mends (a repair, `Host._mends`): its folder gone, or its environment
+  not built (an envs folder removed, machine.json's variant changed, a build ended part-way). A version with a file
+  changed is no install's to mend (`release.take` refuses a folder that is not its zip's unpack): it is started, and
+  its --check says why. A drop left is said when it is older than the version current.txt names, and what an
+  earlier one that failed kept (`drop_not_taken`) is cleared. It is installed by that release's own verified code,
+  `install_app.py --release <zip> --tag <tag>` on the host's Python, isolated, never --local-build
+  (`install_command`), with the servers' variables: as an update installs one (tagpup.deploy.install: the zip's hash
+  and attestation, held to the drop's tag, each library of the home judged, its environment, its --check), and only
+  then does current.txt name it: current.txt naming it after the install ended, however it ended (a stop, an end
+  after the write), is what says it was installed. What it says is written to `host\\install.log`. One that fails
+  with no version installed stops the host with its last line kept; with one, that is said and kept
+  (`drop_not_taken`), and the version current.txt names is started. A stop during it ends its tree: the next start
+  installs it again, unless current.txt already names it. Installed over another version, the version to roll back
+  to is kept as `previous`, as after an update's switch: the one before, or the one a switch cut short by a power cut
+  left there (inferred before the drop is taken).
 - It starts a version with that version's own --check first, then its server on its port, with an allow-list of
   variables (`environment`): the home, the servers' records and resource records in the installed folder (never the
   user's, so it never finds or drains another TagPup's server), "running under the host", the doors machine.json
@@ -104,6 +128,11 @@ UV_PYTHON_PREFERENCE = "only-managed"
 UV_CACHE = os.path.join("cache", "uv")
 #: In the installed folder: the TEMP and TMP of the servers the host starts, and gh's config folder (GH_CONFIG_DIR).
 TEMP, GH_CONFIG = "temp", os.path.join("config", "gh")
+#: In the installed folder's HOST: what the last install from a drop said.
+INSTALL_LOG = "install.log"
+#: The longest an install from a drop is waited for: its environment's build is bounded at an hour
+#: (environments.BUILD_SECONDS) and its other steps at minutes each; past it, its tree is ended as at a stop.
+INSTALL_MOST = 2 * 3600
 #: What the host is, as copied into a folder of HOST: what it imports and nothing else
 #: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
 HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
@@ -344,6 +373,23 @@ def put_bootstrap(code, tools, name):
     _replace(os.path.join(tools, HOST, START), START_PY.encode("utf-8"))
 
 
+def install_command(python, drop, tag, installed, home):
+    """What the host runs to install the release `tag` dropped at `drop`: that release's own verified code's
+    install_app.py --release on `python` (the host's own, the tools folder's, which the XML names), isolated (-I: no
+    PYTHON* variable, no user site, nor the script's folder first on sys.path), writing UTF-8 whatever the console's
+    code page (-X utf8: INSTALL_LOG is read so, and a path no code page holds is printed, not an error), the zip held
+    to the drop's tag; never --local-build, so its attestation is checked as a download's is."""
+    return [python, "-I", "-X", "utf8", os.path.join(drop, deploy.DROP_CODE, "scripts", "install_app.py"), "--release",
+            os.path.join(drop, deploy.ZIP % tag), "--tag", tag, "--to", installed, "--home", home, "--apply"]
+
+
+def _last_line(path):
+    """The last line of the file at `path` that says something, or None."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = [line.strip() for line in handle if line.strip()]
+    return lines[-1] if lines else None
+
+
 def rolled_back_from(installed):
     """The version the host of `installed` rolled back from (its state's `rolled_back`), until a later update has run
     STEADY; else None. Read only: the update check's, which takes no release as new as it."""
@@ -353,11 +399,15 @@ def rolled_back_from(installed):
 class Host:
     """The host of the installed folder `installed`, serving the home `home` on `port` (the module's doc). `python`:
     the Python of a version's code folder (its lock's environment); `output`: where its servers' output goes (the
-    host's own, which WinSW writes to its log); `tools`: the tools folder the XML names."""
+    host's own, which WinSW writes to its log); `tools`: the tools folder the XML names; `repo`: the repository the
+    XML names (--repo), `channel` its --channel; `base`: the Python a drop is installed on, the host's own unless a
+    test gives another."""
 
     def __init__(self, installed, home, port, tools=None, environ=None, python=None, output=None, sleep=time.sleep,
-                 clock=time.monotonic, say=None):
-        self.installed, self.home, self.port, self.tools = installed, home, port, tools
+                 clock=time.monotonic, say=None, repo=None, base=None, channel=None):
+        self.installed, self.home, self.port, self.tools, self.repo = installed, home, port, tools, repo
+        self.channel = channel
+        self.base = base or sys.executable
         self.environ, self.output, self.sleep, self.clock = environ, output, sleep, clock
         self.python = python or self._python
         self.say = say or (lambda line: print("%s %s" % (dates.recorded(), line), flush=True))
@@ -412,10 +462,14 @@ class Host:
     def _code(self, name):
         return os.path.join(self.installed, deploy.VERSIONS, name)
 
-    def _python(self, code):
+    def _environment_of(self, code):
+        """The folder of the environment of machine.json's variant's lock of the version at `code`. OSError."""
         with open(os.path.join(code, deploy.LOCKS, self.variant + ".txt"), "rb") as handle:
             lock = handle.read()
-        return deploy.python_of(deploy.folder_of(os.path.join(self.installed, deploy.ENVS), lock))
+        return deploy.folder_of(os.path.join(self.installed, deploy.ENVS), lock)
+
+    def _python(self, code):
+        return deploy.python_of(self._environment_of(code))
 
     def _program(self, name, *args):
         """(why `tagpup_web.py <args>` of version `name` failed or None, what it printed)."""
@@ -519,6 +573,119 @@ class Host:
         self._keep(host_not_taken=None)
         return True
 
+    # ---- the installer's drop -------------------------------------------------------------------------------------
+
+    def _drop(self):
+        """(the tag, the folder) of the newest release dropped in the tools folder the XML names, or None when it holds
+        none. Only there: never the installed folder, the home or a variable."""
+        folder = os.path.join(self.tools, deploy.DROP)
+        try:
+            tags = sorted(name for name in os.listdir(folder) if deploy.VERSION_NAME.match(name))  # unbounded: the tools folder
+        except FileNotFoundError:
+            return None
+        return (tags[-1], os.path.join(folder, tags[-1])) if tags else None
+
+    def _newest_installed(self):
+        """The newest version with a folder in `versions`, or None."""
+        try:
+            names = sorted(name for name in os.listdir(os.path.join(self.installed, deploy.VERSIONS))  # unbounded: the installed folder
+                           if deploy.VERSION_NAME.match(name))
+        except FileNotFoundError:
+            return None
+        return names[-1] if names else None
+
+    def _mends(self, name):
+        """What an install of version `name` again mends (the module's doc): "a repair: ..." when its folder is gone or
+        the environment of machine.json's variant is not built, else None. No --check: the start runs that, once."""
+        code = self._code(name)
+        if not os.path.isdir(code):   # unbounded: the installed folder, not a photo
+            return "a repair: its folder %s is missing" % code
+        try:
+            folder = self._environment_of(code)
+            if deploy.ready(folder):
+                return None
+        except (OSError, ValueError):   # no lock of the variant, or a mark held for a moment: no install mends it
+            return None
+        return "a repair: its environment %s is not built" % os.path.basename(folder)
+
+    def _wanted(self, tag, current):
+        """Why the drop `tag` is installed over the version `current` names, or None when it is left (the module's
+        doc), said when it is left for the rollback, for a newer version installed, or as older than `current`."""
+        if current is None:
+            there = self._newest_installed()
+            if there is not None and deploy.newer(there, tag):
+                self.say("TagPup %s, which the installer dropped, is not installed: current.txt names no version, and "
+                         "TagPup %s, newer, is in %s." % (tag, there, os.path.join(self.installed, deploy.VERSIONS)))
+                return None
+        if current is None or deploy.newer(tag, current):
+            failed = rolled_back_from(self.installed)   # the update check's gate, read as it reads it
+            if failed and not deploy.newer(tag, failed):
+                self.say("TagPup %s, which the installer dropped, is not installed: TagPup %s did not start here and "
+                         "was rolled back from, and %s is no newer." % (tag, failed, tag))
+                return None
+            return "newer than %s" % (current or "nothing: current.txt names no version")
+        if tag != current:
+            self.say("TagPup %s, which the installer dropped, is not installed: TagPup %s, which current.txt names, is "
+                     "newer." % (tag, current))
+            return None
+        return self._mends(tag)
+
+    def _take_drop(self):
+        """With nothing running, install the release the installer dropped when it is wanted (`_wanted`): None to go
+        on to the version current.txt names, else the host's exit (stopped for the owner, nothing installed)."""
+        found = self._drop()
+        current = self._current()
+        why = found and self._wanted(found[0], current)
+        if not why:
+            if self.state().get("drop_not_taken"):   # an earlier drop's failure: that drop is gone or not wanted now
+                self._keep(drop_not_taken=None)
+            return None
+        tag, drop = found
+        log = self._path(INSTALL_LOG)
+        self.say("Installing TagPup %s from %s (%s); what it says goes to %s." % (tag, drop, why, log))
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w", encoding="utf-8") as out:
+            child = processes.start(install_command(self.base, drop, tag, self.installed, self.home), own_group=True,
+                                    cwd=self.home, env=self.env, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT)
+            deadline = self.clock() + INSTALL_MOST
+            try:
+                while child.poll() is None and self.clock() < deadline:
+                    self.sleep(LOOK_EVERY)
+            except KeyboardInterrupt:   # the service stopped
+                processes.kill_tree(child.pid)
+                if self._installed(tag, current, child.poll()):
+                    self.say("Stopped as the install of TagPup %s ended, after current.txt named it." % tag)
+                else:
+                    self.say("Stopped during the install of TagPup %s: it was ended, current.txt is as it was, and the "
+                             "next start installs it again." % tag)
+                raise
+            if child.poll() is None:
+                processes.kill_tree(child.pid)
+        if self._installed(tag, current, child.poll()):
+            self.say("TagPup %s is installed from %s." % (tag, drop))
+            return None
+        now = self._current()
+        sentence = "TagPup %s, which the installer dropped, was not installed (it exited with %s): %s" % (
+            tag, "nothing, ended after %d s" % INSTALL_MOST if child.poll() is None else child.poll(),
+            _last_line(log) or "it said nothing")
+        if now is None:
+            return self._stop(sentence)
+        self.say("%s. TagPup %s is started." % (sentence, now))
+        self._keep(drop_not_taken=sentence)
+        return None
+
+    def _installed(self, tag, current, code):
+        """After the install of the drop `tag` over the version `current` names ended with `code` (None: ended by the
+        host): was it installed -- current.txt names it now and named another before, however the install ended (its
+        last step is that write), or, a repair, it exited 0 -- the version to roll back to kept as `previous`."""
+        now = self._current()
+        if now != tag or (current == tag and code != 0):
+            return False
+        self._keep(drop_not_taken=None, previous=self.state().get("previous") or (
+            current if current not in (None, tag) else None))
+        return True
+
     # ---- the host's life ------------------------------------------------------------------------------------------
 
     def run(self):
@@ -528,14 +695,33 @@ class Host:
             machine = deploy.machine(self.home)
         except deploy.MachineError as e:
             return self._stop(str(e))
+        if machine.repo.casefold() != (self.repo or "").casefold():   # GitHub's names ignore case, as the installer's
+            return self._stop("%s says releases come from %s, and this service was set up for %s (--repo): nothing "
+                              "was fetched or started" % (os.path.join(self.home, deploy.MACHINE_FILE), machine.repo,
+                                                          self.repo or "none"))
+        if machine.channel != self.channel:
+            return self._stop("%s says releases are taken from the channel %s, and this service was set up for %s "
+                              "(--channel): nothing was fetched or started" % (
+                                  os.path.join(self.home, deploy.MACHINE_FILE), machine.channel, self.channel or "none"))
+        if not os.path.isfile(os.path.join(self.home, deploy.MACHINE_ROOTS_FILE)):   # unbounded: the home, not a photo
+            self.say("%s holds no %s: TagPup's server maps no root of the libraries until it is copied there."
+                     % (self.home, deploy.MACHINE_ROOTS_FILE))
         self.variant, self.machine = machine.variant, machine
         self._environment()
         running = self._adopted()
-        kept = self.state()
-        previous = kept.get("previous")
-        if running is None and previous is None and kept.get("running") not in (None, self._current()):
-            previous = kept["running"]   # the switch wrote current.txt and the power went before its server's end
-            self._keep(previous=previous)
+        if running is None:
+            kept, current = self.state(), self._current()
+            if kept.get("previous") is None and current is not None and kept.get("running") not in (None, current):
+                # The switch wrote current.txt and the power went before its server's end: the version that last came
+                # up is the one to go back to, before a drop is installed over the one that did not.
+                self._keep(previous=kept["running"])
+            try:
+                stopped = self._take_drop()
+            except KeyboardInterrupt:
+                return 0
+            if stopped is not None:
+                return stopped
+        previous = self.state().get("previous")
         tries = failures = 0
         up_since, why = self.clock(), None
         try:
@@ -636,4 +822,4 @@ def main(argv=None):
         print("\n".join(HOST_FILES))
         return 0
     return Host(os.path.abspath(args.installed), os.path.abspath(args.home), args.port,
-                tools=os.path.abspath(args.tools)).run()
+                tools=os.path.abspath(args.tools), repo=args.repo, channel=args.channel).run()

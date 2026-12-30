@@ -750,6 +750,10 @@ SI4:
 - P-I16: the drop of the tag current.txt names is taken again when that version's folder is missing or its `--check`
   fails.
 - P-I20 (low): the drop folder is one constant in `tagpup/deploy/__init__.py`; the installer test holds the ps1's equal.
+  SI4 added `deploy.DROP`, `DROP_CODE` and `ZIP` alone (the ps1 drops nothing before SI5): SI5's drop brings the test
+  holding the ps1's `drop`, `code` and zip name equal to them. The host says at a start why a drop older than the
+  version current.txt names is left; SI5's installer says, for a `-Release` zip, that it is taken at the host's next
+  start only when newer than the version running (`/api/server`).
 - P-S2: a `machine.json` naming another repo is refused, nothing fetched, said.
 - P-S15: the host's command holds no `--local-build`, has `-I`, its Python and script under `--tools`; a drop with one
   changed byte or no bundle leaves no version and no current.txt, the reason in the state.

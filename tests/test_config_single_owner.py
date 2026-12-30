@@ -27,6 +27,10 @@ sys.path.insert(0, ROOT)
 from tagpup import config  # noqa: E402
 
 OWNER = os.path.join("tagpup", "config.py")
+#: The host, whose own place is what it compares a version's host with (`host.RUNNING`, `host_differs`): it
+#: imports no tagpup layer, so it cannot ask tagpup.config, and the folder it needs is where its own copy lies,
+#: not where the code is (#5998, #6015: it is exempt here, not spelled another way there).
+HOST = os.path.join("tagpup", "deploy", "host.py")
 
 FORBIDDEN = [
     (re.compile(r"\bconfigparser\b|\bConfigParser\s*\("), "configparser"),
@@ -140,7 +144,7 @@ class ConfigHasOneOwner(unittest.TestCase):
         prefix = "tagpup" + os.sep
         found = []
         for relative in python_sources():
-            if relative.startswith(prefix) and relative != OWNER:
+            if relative.startswith(prefix) and relative not in (OWNER, HOST):
                 with open(os.path.join(ROOT, relative), encoding="utf-8") as handle:
                     if "__file__" in handle.read():
                         found.append(relative)

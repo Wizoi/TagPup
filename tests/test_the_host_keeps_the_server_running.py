@@ -24,6 +24,23 @@ this test runs (an account that is not the service's), is refused having started
 installed folder. Allowed, it runs the newer of its own host and the one a version brought, the real start.py running
 that one. A version no newer than the tools folder's host brings none: start.py would not run it. The token's facts it
 asks of Windows are what whoami says.
+
+I85: the host installs the release the installer dropped in the tools folder (`<Tools>\\drop\\<tag>`), at a start with
+nothing running. The first start installs it, by the drop's own install_app.py, isolated, on the host's Python, with
+the servers' variables and never --local-build, and starts it; a newer drop dropped while the server was stopped is
+installed and the version before kept to roll back to. Stopped mid-install, the install's tree is ended, current.txt
+untouched, and the next start installs it; stopped or ended with an error once current.txt names it, it is installed,
+the version before kept. An install that fails with no version stops the host with its last line kept; with one, that
+is said and kept and that version started, and no longer kept once an update has overtaken that drop. With the real
+install_app.py: a drop with one byte changed, with no attestation's bundle, or a zip of another release under the
+drop's tag installs nothing, the reason kept; a whole one is installed and started. A drop under the installed folder
+or the home, or named by a variable, is never taken; a machine.json naming another repository or channel than the
+XML's stops the host before anything runs. A repair: the drop of the version current.txt names is installed again
+when that version's folder is gone or its environment is not built, and left when it is whole (its --check run once a
+start) or has a file changed (no install mends it: the stand-in installer refuses such a folder as release.take does).
+A drop no newer than the version rolled back from, or older than the one current.txt names, is left, said; with
+current.txt naming nothing, one older than a version in `versions` is never put back. A power cut mid-switch, then a
+drop: the version that last came up is kept to roll back to.
 """
 import ast
 import builtins
@@ -37,6 +54,7 @@ import subprocess
 import sys
 import time
 import unittest
+import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -49,11 +67,17 @@ from free_port import free_port  # noqa: E402
 from stand_in_programs import standin  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-from tagpup import deploy  # noqa: E402
+from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
+from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
+from tagpup.store import schema  # noqa: E402
 
-V1, V2 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb"
+V1, V2, V3 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb", "20261227-101300-dddddddddddd"
+#: The cpu lock every version of the stand-in holds, whose environment an install builds (its ready mark).
+LOCK = b"flask==3.0.0 --hash=sha256:22\n"
+#: In the home: one line a version's --check, naming it.
+CHECKED = "checked.txt"
 BOOTSTRAP = "20261227-101000-cccccccccccc"
 NEWER = deploy.LIBRARIES + "photo_index.db is newer"
 #: The variables the stand-in says it was given.
@@ -64,12 +88,16 @@ SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES"
 SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
 #: An administrator's account of a machine, and the mark of a tools folder an install made with -NoService.
 OWNER = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+#: The repository machine.json names and the XML's --repo.
+REPO = "example-owner/tagpup"
 #: A program the stand-in server runs by name, as tagpup.deploy.release runs gh: what it printed, None when not found.
 SAYS = "print(%r)\n"
 STAND_IN = '''import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import time
 if "--check" in sys.argv:
+    with open({checked!r}, "a", encoding="utf-8") as handle:   # in the home: its working folder
+        handle.write(os.path.basename(os.path.dirname(os.path.abspath(__file__))) + "\\n")
     time.sleep({slow!r} and 0.5)
     print({libraries!r})
     sys.exit(0)
@@ -112,6 +140,52 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--tagpup-port") + 1])), An
 
 
 OUR_IMPORTS = "from tagpup.core import dates, processes, serving\n"
+#: A drop's install_app.py, a stand-in: it says how it was run, then does what the home's install-does.txt says --
+#: "install" (the version prepared for it, then current.txt), "fail" (a last line, exit 1), "hang" (as an environment's
+#: build: a child of its own, both waiting), or, once current.txt names it, "late" (exit 1) or "settle" (waiting). As
+#: release.take, a version folder there that is not the prepared one is refused; as the environment's build, the
+#: environment of its lock is made ready when it is not.
+FAKE_INSTALL = '''import filecmp, json, os, shutil, sys, time
+sys.path.insert(0, {root!r})
+from tagpup import deploy
+from tagpup.core import processes
+args = sys.argv[1:]
+home, installed, tag = (args[args.index(flag) + 1] for flag in ("--home", "--to", "--tag"))
+with open(os.path.join(home, "install-ran.json"), "w", encoding="utf-8") as handle:
+    json.dump({{"argv": sys.argv, "isolated": sys.flags.isolated, "utf8": sys.flags.utf8_mode,
+               "path": os.environ.get("PATH"),
+               "under_host": os.environ.get("TAGPUP_UNDER_HOST")}}, handle)
+with open(os.path.join(home, "install-does.txt"), encoding="utf-8") as handle:
+    does = handle.read().strip()
+if does == "hang":
+    child = processes.start([sys.executable, "-c", "import time; time.sleep(600)"])
+    with open(os.path.join(home, "install-building.json"), "w", encoding="utf-8") as handle:
+        json.dump([os.getpid(), child.pid], handle)
+    time.sleep(600)
+if does == "fail":
+    print("building the environment")
+    print("Nothing was installed: the disk of the environments is full.")
+    sys.exit(1)
+prepared, folder = os.path.join(home, "prepared", tag), os.path.join(installed, "versions", tag)
+if not os.path.isdir(folder):
+    shutil.copytree(prepared, folder)
+elif filecmp.cmpfiles(prepared, folder, ["tagpup_web.py"], shallow=False)[0] != ["tagpup_web.py"]:
+    print("Nothing was installed: versions/%s is there but is not this zip's unpack." % tag)
+    sys.exit(1)
+with open(os.path.join(folder, "locks", "cpu.txt"), "rb") as handle:
+    built = deploy.folder_of(os.path.join(installed, "envs"), handle.read())
+if not deploy.ready(built):
+    os.makedirs(built, exist_ok=True)
+    with open(os.path.join(built, deploy.READY), "w", encoding="ascii") as handle:
+        handle.write(os.path.basename(built))
+with open(os.path.join(installed, "current.txt"), "w", encoding="utf-8") as handle:
+    handle.write(tag)
+if does == "late":
+    sys.exit(1)
+if does == "settle":
+    time.sleep(600)
+print("Installed %s." % tag)
+'''
 
 
 class Enough(Exception):
@@ -125,8 +199,9 @@ class TheHost(unittest.TestCase):
         self.installed = os.path.join(self.home.root, "app")
         self.port = free_port()
         self.said = []
+        self.prepared = os.path.join(self.home.root, "prepared")
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
-            json.dump({"repo": "example-owner/tagpup", "channel": "prerelease", "variant": "cpu",
+            json.dump({"repo": REPO, "channel": "prerelease", "variant": "cpu",
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
         # The tools folder the XML names, each program in its folder there (ffprobe beside ffmpeg), and the host the
         # service starts, as scripts/install_app.py --service puts it from an older release.
@@ -146,13 +221,23 @@ class TheHost(unittest.TestCase):
             standin(os.path.join(planted, name + ".exe"), SAYS % "planted")
         return dict(os.environ, PATH=planted + os.pathsep + os.environ["PATH"])
 
-    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False, host=None, ran=()):
-        code = os.path.join(self.installed, deploy.VERSIONS, name)
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False, host=None, ran=(),
+                root=None):
+        """Version `name` of the stand-in server in the installed folder's versions, or in `root`."""
+        code = os.path.join(root or os.path.join(self.installed, deploy.VERSIONS), name)
         for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
             os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
-            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN, ran=ran))
+            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN, ran=ran,
+                                         checked=CHECKED))
+        os.makedirs(os.path.join(code, deploy.LOCKS), exist_ok=True)
+        with open(os.path.join(code, deploy.LOCKS, "cpu.txt"), "wb") as handle:
+            handle.write(LOCK)
+        if root is None:   # installed: its environment built
+            os.makedirs(self.environment(), exist_ok=True)
+            with open(os.path.join(self.environment(), deploy.READY), "w", encoding="ascii") as handle:
+                handle.write(os.path.basename(self.environment()))
         if host is not None:   # another host: (what its host.py has instead of this one's imports, a module it adds
             imports, added = host[:2]   # and, False, that its HOST_FILES leaves the module out)
             listed = host[2] if len(host) > 2 else True
@@ -169,6 +254,18 @@ class TheHost(unittest.TestCase):
             with open(os.path.join(code, added), "w", encoding="utf-8") as handle:
                 handle.write("# A module a later host imports.\n")
 
+    def environment(self):
+        """The folder of the environment of LOCK in the installed folder."""
+        return deploy.folder_of(os.path.join(self.installed, deploy.ENVS), LOCK)
+
+    def checks(self):
+        """The versions whose --check ran, in order."""
+        try:
+            with open(os.path.join(self.home.root, CHECKED), encoding="utf-8") as handle:
+                return handle.read().split()
+        except FileNotFoundError:
+            return []
+
     def updating(self, previous, new):
         """Mid-update, as the host keeps it: current.txt names `new`, the state `previous`."""
         serving.write_current(self.installed, new)
@@ -176,23 +273,62 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.installed, hosts.HOST, hosts.STATE), "w", encoding="utf-8") as handle:
             json.dump({"previous": previous, "running": None}, handle)
 
-    def host(self, until, clock=time.monotonic, environ=None):
-        """A host whose waits are short and which is left (Enough) once `until()` holds."""
+    def host(self, until, clock=time.monotonic, environ=None, stop=None, repo=REPO, channel="prerelease"):
+        """A host whose waits are short and which is left (Enough) once `until()` holds, or stopped as the service stops
+        it (Ctrl+C) once `stop()` does."""
         deadline = time.monotonic() + 60
 
         def sleep(_seconds):
+            if stop is not None and stop():
+                raise KeyboardInterrupt
             if until():
                 raise Enough
             self.assertLess(time.monotonic(), deadline, "the host never got there: %s" % self.said)
             time.sleep(0.05)
         return hosts.Host(self.installed, self.home.root, self.port, tools=self.tools, environ=environ,
                           python=lambda code: sys.executable, output=subprocess.DEVNULL, sleep=sleep, clock=clock,
-                          say=self.said.append)
+                          say=self.said.append, repo=repo, channel=channel)
 
     def arguments(self):
         """The host's arguments as the XML gives them."""
         return ["--installed", self.installed, "--home", self.home.root, "--port", str(self.port), "--tools",
-                self.tools, "--service-sid", SERVICE]
+                self.tools, "--service-sid", SERVICE, "--repo", REPO, "--channel", "prerelease"]
+
+    def drop(self, tag, does="install", where=None):
+        """The release `tag` dropped as the installer drops it (`where`: another folder than the tools folder's drop),
+        its install_app.py the stand-in, doing `does`, the version it installs prepared: its folder."""
+        folder = os.path.join(where or os.path.join(self.tools, deploy.DROP), tag)
+        scripts = os.path.join(folder, deploy.DROP_CODE, "scripts")
+        os.makedirs(scripts)
+        with open(os.path.join(scripts, "install_app.py"), "w", encoding="utf-8") as handle:
+            handle.write(FAKE_INSTALL.format(root=ROOT))
+        self.does(does)
+        if not os.path.isdir(os.path.join(self.prepared, tag)):
+            self.version(tag, root=self.prepared)
+        return folder
+
+    def does(self, what):
+        with open(os.path.join(self.home.root, "install-does.txt"), "w", encoding="utf-8") as handle:
+            handle.write(what)
+
+    def ran(self):
+        """How the drop's install_app.py was run, or None when it was not."""
+        try:
+            with open(os.path.join(self.home.root, "install-ran.json"), encoding="utf-8") as handle:
+                return json.load(handle)
+        except FileNotFoundError:
+            return None
+
+    def state(self):
+        return hosts.Host(self.installed, self.home.root, self.port).state()
+
+    def served(self, version):
+        """A host run until `version` answers, then stopped as the service stops it."""
+        host = self.host(until=lambda: self.answers(version))
+        with self.assertRaises(Enough):
+            host.run()
+        host.stop()
+        wait_until(lambda: not serving.answering(self.port), what="the server ended")
 
     def answers(self, version):
         status = serving.ask(self.port, timeout=2)
@@ -563,6 +699,260 @@ class TheHost(unittest.TestCase):
                         continue
                     self.assertTrue(each in modules or each.rsplit(".", 1)[0] in modules,
                                     "%s imports %s, which the host's copy does not hold" % (name, each))
+
+    # ---- I85: the installer's drop -----------------------------------------------------------------------------------
+
+    def test_the_first_start_installs_the_drop_by_its_own_code_isolated_and_starts_it(self):
+        drop = self.drop(V1)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        ran = self.ran()
+        command = hosts.install_command(sys.executable, drop, V1, self.installed, self.home.root)
+        self.assertEqual(command[4:], ran["argv"], "the drop's install_app.py --release, held to the drop's tag")
+        self.assertEqual([sys.executable, "-I", "-X", "utf8"], command[:4])
+        self.assertEqual((1, 1), (ran["isolated"], ran["utf8"]))
+        self.assertNotIn("--local-build", command, "its attestation checked as a download's is")
+        servers = hosts.environment(self.installed, self.home.root, deploy.machine(self.home.root), self.tools)
+        self.assertEqual((servers["PATH"], "1"), (ran["path"], ran["under_host"]), "the servers' variables")
+        self.assertEqual(sys.executable, hosts.Host(self.installed, self.home.root, self.port).base,
+                         "the host's own Python: the XML's, the tools folder's")
+        under = hosts.install_command(os.path.join(self.tools, "python", "python.exe"), drop, V1, self.installed,
+                                      self.home.root)
+        self.assertEqual([], [each for each in (under[0], under[4], under[6]) if not each.startswith(self.tools + os.sep)],
+                         "the Python, the script and the zip all under --tools")
+        self.assertEqual(V1, serving.read_current(self.installed))
+        self.assertIn("Installing TagPup %s from %s (newer than nothing: current.txt names no version); what it says "
+                      "goes to %s." % (V1, drop, os.path.join(self.installed, hosts.HOST, hosts.INSTALL_LOG)), self.said)
+        self.assertIn("%s holds no %s: TagPup's server maps no root of the libraries until it is copied there."
+                      % (self.home.root, deploy.MACHINE_ROOTS_FILE), self.said, "said, not refused")
+        self.assertEqual(config.MACHINE_ROOTS_FILE, deploy.MACHINE_ROOTS_FILE)
+        self.assertEqual((None, None), (self.state().get("previous"), self.state().get("stopped")))
+
+    def test_a_newer_drop_put_while_the_server_was_stopped_is_installed_keeping_the_one_before(self):
+        """The installer run again with a newer zip while the service was stopped (a repair run): the newest drop."""
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.drop(V1)
+        self.drop(V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V2)).run()
+        self.assertEqual(V2, self.ran()["argv"][self.ran()["argv"].index("--tag") + 1])
+        self.assertEqual((V2, V1), (self.state()["running"], self.state()["previous"]), "V1 kept to roll back to")
+
+    def test_a_service_stopped_mid_install_ends_its_tree_and_the_next_start_installs_it(self):
+        self.drop(V1, does="hang")
+        building = os.path.join(self.home.root, "install-building.json")
+        self.assertEqual(0, self.host(until=lambda: False, stop=lambda: os.path.exists(building)).run())
+        with open(building, encoding="utf-8") as handle:
+            tree = json.load(handle)
+        wait_until(lambda: not any(processes.is_alive(pid) for pid in tree), what="the install's tree ended")
+        self.assertIsNone(serving.read_current(self.installed), "current.txt untouched")
+        self.assertIn("Stopped during the install of TagPup %s: it was ended, current.txt is as it was, and the next "
+                      "start installs it again." % V1, self.said)
+        self.does("install")
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+
+    def test_an_install_stopped_or_ended_once_current_txt_names_its_version_installed_it(self):
+        """Its last step is current.txt: stopped (the service's stop, the server's PC shutting down) or ended with an
+        error after it, the version is installed and the one before kept to roll back to."""
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.drop(V2, does="settle")
+        self.assertEqual(0, self.host(until=lambda: False,
+                                      stop=lambda: serving.read_current(self.installed) == V2).run())
+        self.assertIn("Stopped as the install of TagPup %s ended, after current.txt named it." % V2, self.said)
+        self.assertEqual(V1, self.state().get("previous"), "V1 kept to roll back to")
+        os.remove(os.path.join(self.home.root, "install-ran.json"))
+        self.served(V2)
+        self.assertIsNone(self.ran(), "installed: not installed again")
+        self.drop(V3, does="late")
+        self.served(V3)
+        self.assertIn("TagPup %s is installed from %s." % (V3, os.path.join(self.tools, deploy.DROP, V3)), self.said)
+        self.assertEqual((V1, None), (self.state().get("previous"), self.state().get("drop_not_taken")),
+                         "V2 never ran steady: V1 is still the one to go back to")
+
+    def test_a_drop_that_failed_and_was_overtaken_by_an_update_is_no_longer_kept_as_not_installed(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.drop(V2, does="fail")
+        self.served(V1)
+        self.assertTrue(self.state().get("drop_not_taken"))
+        self.version(V3)
+        serving.write_current(self.installed, V3)   # the update check took V3 from the channel and switched
+        self.served(V3)
+        self.assertIsNone(self.state().get("drop_not_taken"))
+        self.assertIn("TagPup %s, which the installer dropped, is not installed: TagPup %s, which current.txt names, is "
+                      "newer." % (V2, V3), self.said)
+
+    def test_a_drop_after_a_power_cut_mid_switch_keeps_the_version_that_last_came_up_to_go_back_to(self):
+        self.version(V1)
+        self.version(V2)
+        serving.write_current(self.installed, V2)   # the switch wrote current.txt, and the power went
+        hosts.Host(self.installed, self.home.root, self.port)._keep(running=V1)
+        self.drop(V3)   # the installer run before the next start
+        self.served(V3)
+        self.assertEqual(V1, self.state().get("previous"), "V2 never came up")
+
+    def test_a_current_txt_naming_nothing_never_puts_an_older_drop_over_a_newer_version(self):
+        self.version(V2)   # an update has come since the installer dropped V1
+        self.drop(V1)
+        self.assertEqual(0, self.host(until=lambda: False).run())
+        self.assertIsNone(self.ran(), "nothing installed")
+        self.assertIn("names no version", self.state()["stopped"])
+        self.assertIn("TagPup %s, which the installer dropped, is not installed: current.txt names no version, and "
+                      "TagPup %s, newer, is in %s." % (V1, V2, os.path.join(self.installed, deploy.VERSIONS)), self.said)
+
+    def test_an_install_that_fails_stops_the_host_with_no_version_and_starts_the_one_there_with_one(self):
+        self.drop(V1, does="fail")
+        self.assertEqual(0, self.host(until=lambda: False).run())
+        line = "Nothing was installed: the disk of the environments is full."
+        self.assertIn(line, self.state()["stopped"], "its last line, kept for Admin")
+        self.assertIsNone(serving.read_current(self.installed))
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.drop(V2, does="fail")
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        kept = self.state()["drop_not_taken"]
+        self.assertTrue(kept.startswith("TagPup %s, which the installer dropped, was not installed (it exited with 1)"
+                                        % V2) and kept.endswith(line), kept)
+        self.assertIsNone(self.state().get("stopped"))
+
+    def test_a_changed_drop_installs_nothing_and_the_reason_is_kept(self):
+        """The real install_app.py of the drop: one byte changed, no attestation's bundle, a zip of another release
+        under the drop's tag (gh, the tools folder's stand-in, says yes: the bundle proves the workflow, not the tag)."""
+        drop = os.path.join(self.tools, deploy.DROP, V1)
+        for name in ("tagpup", "scripts"):
+            shutil.copytree(os.path.join(ROOT, name), os.path.join(drop, deploy.DROP_CODE, name),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        lock = LOCK
+        ready = self.environment()   # its lock's environment built
+        os.makedirs(ready)
+        with open(os.path.join(ready, environments.READY), "w", encoding="ascii") as handle:
+            handle.write(os.path.basename(ready))
+        for case, of, changed, bundle, said in (
+                ("one byte changed", V1, True, True, "is not the file its SHA256SUMS names"),
+                ("no bundle", V1, False, False, "has no %s beside it" % release.BUNDLE),
+                ("another release's zip", BOOTSTRAP, False, True, "the zip is of %s, not of the release %s"
+                 % (BOOTSTRAP, V1))):
+            with self.subTest(case):
+                zip_path = os.path.join(drop, deploy.ZIP % V1)
+                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr(config.VERSION_FILE, of + "\n")
+                    archive.writestr(release.MANIFEST, json.dumps({"format": 1, "version": of, "schema": {
+                        "latest": schema.LATEST, "baseline": schema.BASELINE}}))
+                    archive.writestr("locks/cpu.txt", lock)
+                with open(os.path.join(drop, release.SUMS), "w", encoding="utf-8") as handle:
+                    handle.write("%s  %s\n" % (release.sha256(zip_path), os.path.basename(zip_path)))
+                if changed:
+                    with open(zip_path, "r+b") as handle:
+                        handle.seek(-3, os.SEEK_END)
+                        byte = handle.read(1)
+                        handle.seek(-3, os.SEEK_END)
+                        handle.write(bytes([byte[0] ^ 1]))
+                if bundle:
+                    with open(os.path.join(drop, release.BUNDLE), "w", encoding="utf-8") as handle:
+                        handle.write("{}\n")
+                elif os.path.exists(os.path.join(drop, release.BUNDLE)):
+                    os.remove(os.path.join(drop, release.BUNDLE))
+                self.assertEqual(0, self.host(until=lambda: False).run())
+                self.assertIn(said, self.state()["stopped"])
+                self.assertIsNone(serving.read_current(self.installed), "no current.txt")
+                self.assertEqual([], [name for name in os.listdir(os.path.join(self.installed, deploy.VERSIONS))]
+                                 if os.path.isdir(os.path.join(self.installed, deploy.VERSIONS)) else [], "no version")
+        with self.subTest("whole"):   # its environment's Python a stand-in that runs the script it is given
+            standin(deploy.python_of(ready), "import runpy, sys\nsys.argv = sys.argv[1:]\n"
+                                             "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+            self.version(V1, root=os.path.join(self.home.root, "release"))
+            unpacked = os.path.join(self.home.root, "release", V1)
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(config.VERSION_FILE, V1 + "\n")
+                archive.writestr(release.MANIFEST, json.dumps({"format": 1, "version": V1, "schema": {
+                    "latest": schema.LATEST, "baseline": schema.BASELINE}, "locks": {"cpu.txt": os.path.basename(ready)}}))
+                for folder, _subfolders, files in os.walk(unpacked):
+                    for name in files:
+                        path = os.path.join(folder, name)
+                        archive.write(path, os.path.relpath(path, unpacked).replace(os.sep, "/"))
+            with open(os.path.join(drop, release.SUMS), "w", encoding="utf-8") as handle:
+                handle.write("%s  %s\n" % (release.sha256(zip_path), os.path.basename(zip_path)))
+            with self.assertRaises(Enough):
+                self.host(until=lambda: self.answers(V1)).run()
+            self.assertIn("TagPup %s is installed from %s." % (V1, drop), self.said)
+            self.assertEqual(V1, serving.read_current(self.installed))
+
+    def test_a_drop_anywhere_but_the_tools_folder_or_named_by_a_variable_is_never_taken(self):
+        for where in (self.installed, self.home.root):
+            self.drop(V1, where=os.path.join(where, deploy.DROP))
+        planted = dict(os.environ, TAGPUP_DROP=os.path.join(self.installed, deploy.DROP),
+                       TAGPUP_TOOLS=self.installed)
+        self.assertEqual(0, self.host(until=lambda: False, environ=planted).run())
+        self.assertIsNone(self.ran(), "nothing installed")
+        self.assertIn("names no version", self.state()["stopped"])
+
+    def test_a_machine_json_of_another_repository_or_channel_stops_the_host_before_anything_runs(self):
+        self.drop(V1)
+        for repo in ("someone-else/tagpup", None):
+            with self.subTest(repo):
+                with mock.patch.object(processes, "start") as started, mock.patch.object(processes, "run") as ran:
+                    self.assertEqual(0, self.host(until=lambda: False, repo=repo).run())
+                self.assertEqual([], started.mock_calls + ran.mock_calls, "nothing fetched, installed or started")
+                self.assertIn("says releases come from %s, and this service was set up for %s (--repo): nothing was "
+                              "fetched or started" % (REPO, repo or "none"), self.state()["stopped"])
+        for channel in ("latest", None):   # machine.json's is prerelease: edited after the installer ran
+            with self.subTest(channel):
+                with mock.patch.object(processes, "start") as started, mock.patch.object(processes, "run") as ran:
+                    self.assertEqual(0, self.host(until=lambda: False, channel=channel).run())
+                self.assertEqual([], started.mock_calls + ran.mock_calls, "nothing fetched, installed or started")
+                self.assertIn("says releases are taken from the channel prerelease, and this service was set up for %s "
+                              "(--channel): nothing was fetched or started" % (channel or "none"),
+                              self.state()["stopped"])
+        self.assertIsNone(self.ran())
+        with self.assertRaises(Enough):   # GitHub's names ignore case, and so does the installer's comparison
+            self.host(until=lambda: self.answers(V1), repo=REPO.upper()).run()
+
+    def test_the_drop_of_the_version_named_is_installed_again_only_for_what_an_install_mends(self):
+        self.drop(V1)
+        os.makedirs(self.installed)
+        serving.write_current(self.installed, V1)
+        self.served(V1)   # its folder gone
+        self.assertTrue(any("a repair: its folder %s is missing" % os.path.join(self.installed, deploy.VERSIONS, V1)
+                            in line for line in self.said), self.said)
+        os.remove(os.path.join(self.home.root, "install-ran.json"))
+        os.remove(os.path.join(self.home.root, CHECKED))
+        self.served(V1)   # whole: left
+        self.assertIsNone(self.ran(), "a whole version is not installed again")
+        self.assertEqual([V1], self.checks(), "one --check a start: the start's")
+        os.remove(os.path.join(self.environment(), deploy.READY))   # its environment's build ended part-way
+        self.served(V1)
+        self.assertTrue(any(line.startswith("Installing TagPup %s" % V1) and "a repair: its environment %s is not built"
+                            % os.path.basename(self.environment()) in line for line in self.said), self.said)
+        self.assertTrue(deploy.ready(self.environment()), "built by the install")
+        self.assertIsNone(self.state().get("previous"), "the same version: nothing to roll back to")
+        os.remove(os.path.join(self.home.root, "install-ran.json"))
+        with open(os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup_web.py"), "w", encoding="utf-8") as handle:
+            handle.write("raise SystemExit(3)\n")   # a file of it changed: its --check fails, and take refuses it
+        with self.assertRaises(Enough):
+            self.host(until=lambda: any("did not start" in line for line in self.said)).run()
+        self.assertIsNone(self.ran(), "no install mends a file changed")
+        self.assertIn("TagPup %s did not start (its --check exited with 3)." % V1, self.said)
+
+    def test_a_drop_no_newer_than_the_version_rolled_back_from_or_than_current_is_left(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        hosts.Host(self.installed, self.home.root, self.port)._keep(rolled_back={"from": V2, "to": V1, "why": "..."})
+        self.drop(V2)
+        self.served(V1)
+        self.assertIsNone(self.ran())
+        self.assertIn("TagPup %s, which the installer dropped, is not installed: TagPup %s did not start here and was "
+                      "rolled back from, and %s is no newer." % (V2, V2, V2), self.said)
+        shutil.rmtree(os.path.join(self.tools, deploy.DROP))
+        self.drop(BOOTSTRAP)   # older than the version current.txt names: an update has come since
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1)).run()
+        self.assertIsNone(self.ran())
+        self.assertIn("TagPup %s, which the installer dropped, is not installed: TagPup %s, which current.txt names, is "
+                      "newer." % (BOOTSTRAP, V1), self.said)
 
 
 if __name__ == "__main__":

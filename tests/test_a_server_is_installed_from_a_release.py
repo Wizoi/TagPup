@@ -8,12 +8,12 @@ environment is built from its own lock (uv a stand-in, found by its full path on
 (a stand-in) before current.txt names it; no launcher is written and no running server handed over or spoken of (a
 release's server is U4's host's). A fourth release removes the oldest version and the environment no kept version uses,
 but never the version the host's state would roll back to or rolled back to. `latest` installs the release GitHub
-named, never an older attested zip served under its name, and needs room for the code alone when the lock's environment
-is ready. An install cut short after the unzip, or stopped there, leaves current.txt on the version before, and the next
+named, never an older attested zip served under its name, nor a zip given with the tag of a drop it is not of (--tag),
+and needs room for the code alone when the lock's environment is ready. An install cut short after the unzip, or stopped there, leaves current.txt on the version before, and the next
 install finishes it; a lock changed in the version's folder after the unzip builds nothing. Two installs at once take
-turns at the unzip and the prune only: one is never kept waiting by the other's build. A disk without room, a home that
-is no data folder, GitHub not answering and another install holding the lock each install nothing, saying why. The
-installer runs on a bare Python.
+turns at the unzip and the prune only: one is never kept waiting by the other's build. A disk without room, a home in a
+checkout, GitHub not answering and another install holding the lock each install nothing, saying why; a home with no
+machine_roots.json yet is installed for (the host says it). The installer runs on a bare Python.
 """
 import contextlib
 import hashlib
@@ -217,10 +217,15 @@ class AServerInstalledFromARelease(unittest.TestCase):
 
     def test_latest_installs_the_release_github_named_and_never_another_zip_under_its_name(self):
         """An older attested zip served as the newest release's asset is refused: the zip is checked against the tag
-        GitHub named, not against itself."""
+        GitHub named, not against itself. So is a zip given with the tag of the drop it lies in (--tag, the host's)."""
         versions = [version for version, _zip in self.releases]
         self.install(1)
         code, printed = self.latest(versions[3], 2)
+        self.assertEqual(1, code, printed)
+        self.assertIn("Nothing was installed: the zip is of %s, not of the release %s." % (versions[2], versions[3]),
+                      printed)
+        code, printed = self.main("--release", self.releases[2][1], "--tag", versions[3], "--to", self.app, "--home",
+                                  self.home.root, "--apply", "--local-build")
         self.assertEqual(1, code, printed)
         self.assertIn("Nothing was installed: the zip is of %s, not of the release %s." % (versions[2], versions[3]),
                       printed)
@@ -487,13 +492,15 @@ class AServerInstalledFromARelease(unittest.TestCase):
         with open(os.path.join(in_checkout, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
         try:
-            for home, sentence in ((bare, "holds no %s" % config.MACHINE_ROOTS_FILE),
-                                   (in_checkout, "is in the checkout %s" % os.path.join(self.made.root, "repo"))):
-                code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", home)
-                self.assertEqual(1, code)
-                self.assertIn("Nothing was installed: %s %s" % (home, sentence), printed)
+            code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", in_checkout)
+            self.assertEqual(1, code)
+            self.assertIn("Nothing was installed: %s is in the checkout %s" % (
+                in_checkout, os.path.join(self.made.root, "repo")), printed)
         finally:
             shutil.rmtree(in_checkout)
+        code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", bare, "--local-build")
+        self.assertEqual(0, code, "a home with no %s yet is the host's to say, at its start" % config.MACHINE_ROOTS_FILE)
+        self.assertIn("Dry run. Nothing was changed.", printed)
         code, printed = self.main("--release", self.releases[0][1], "--home", self.home.root)
         self.assertEqual(1, code)
         self.assertIn("--release needs --to", printed, "never the checkout install's folder by default")
