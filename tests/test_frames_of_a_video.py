@@ -118,6 +118,51 @@ class FramesOfAVideo(unittest.TestCase):
             found = video_frames.frames(TOOLS, path, count, **kwargs)
         return found, started
 
+    def runs(self, path):
+        """The arguments of every ffprobe and ffmpeg run of frames, poster and streams of `path`, each answered."""
+        started = Started()
+        with mock.patch.object(processes, "start", started.start):
+            for found in (video_frames.frames(TOOLS, path, 2), video_frames.poster(TOOLS, path),
+                          video_frames.streams(TOOLS, path)):
+                self.assertIsNone(found.problem)
+        self.assertEqual({"ffmpeg", "ffprobe"},
+                         {os.path.splitext(os.path.basename(args[0]))[0] for args, _pid in started.children})
+        return [args for args, _pid in started.children]
+
+    def before_the_input(self, args):
+        """The run's options that bear on its input: those before -i for ffmpeg; ffprobe's input is its last word."""
+        return args[:args.index("-i")] if "-i" in args else args[:-1]
+
+    def test_every_run_reads_only_files_and_pipes(self):
+        for path in (self.clip, self.raw):
+            with self.subTest(os.path.basename(path)):
+                for args in self.runs(path):
+                    said = self.before_the_input(args)
+                    self.assertIn("-protocol_whitelist", said, args)
+                    self.assertEqual("file,pipe", said[said.index("-protocol_whitelist") + 1])
+
+    def test_a_held_clip_is_read_as_a_movie_only(self):
+        held = self.path("0" * 64)   # a held file's name carries no ending
+        shutil.copyfile(self.clip, held)
+        for path in (held, self.clip):
+            with self.subTest(os.path.basename(path)):
+                for args in self.runs(path):
+                    said = self.before_the_input(args)
+                    self.assertIn("-f", said, args)
+                    self.assertEqual("mov", said[said.index("-f") + 1])
+
+    def test_a_file_of_no_known_kind_is_not_read_as_a_movie(self):
+        for args in self.runs(self.raw):
+            self.assertNotIn("mov", self.before_the_input(args))
+
+    def test_first_bytes_that_cannot_be_read_start_nothing(self):
+        for raised, said in ((PermissionError(), video_frames.CANNOT_READ),
+                             (video_frames.Unavailable("away"), video_frames.SHARE_AWAY)):
+            with self.subTest(said), mock.patch.object(shares, "read_span", side_effect=raised):
+                found, started = self.frames(self.clip)
+                self.assertEqual(((), said, video_frames.THE_MOMENT), found)
+                self.assertEqual([], started.children)
+
     def test_five_frames_equally_spaced_each_its_own_picture(self):
         found, started = self.frames(self.clip)
         self.assertIsNone(found.problem)
@@ -163,11 +208,11 @@ class FramesOfAVideo(unittest.TestCase):
     def test_a_deadline_after_the_middle_keeps_the_middle(self):
         real, asked = video_frames._picture, []
 
-        def slow_after_one(ffmpeg, path, at, max_side, deadline, seconds, stop=None):
+        def slow_after_one(ffmpeg, reading, path, at, max_side, deadline, seconds, stop=None):
             asked.append(at)
             if len(asked) > 1:
                 return b"", (video_frames.TOO_LONG % seconds, video_frames.TOO_SLOW)
-            return real(ffmpeg, path, at, max_side, deadline, seconds, stop)
+            return real(ffmpeg, reading, path, at, max_side, deadline, seconds, stop)
 
         with mock.patch.object(video_frames, "_picture", slow_after_one):
             found = video_frames.poster(TOOLS, self.clip)
