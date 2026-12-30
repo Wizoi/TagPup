@@ -5,7 +5,8 @@
 // chosen, a graph a figure -- a line a writer, numbers up its side, the red line of its ceiling and the yellow one where
 // it warns, and in words the most of the week and how that stands -- with the events that warn as ticks under the time
 // axis, and listed. What each is called, its unit, its ceiling, when it warns and how it stands are the reply's: no copy
-// here. Asked while its tab is shown, on the slow poll
+// here. Between the limits and the graphs, Storage (storage.js): asked at the tab's first showing and at Look again, never
+// on its poll. Asked while its tab is shown, on the slow poll
 // (main.js): the server down-samples a series (at most 2,000 points), the page draws what it is given. Inline SVG
 // through common/dom.js, no chart library; colours are the theme's, by class (style.css).
 import { api } from './common/api.js';
@@ -13,6 +14,7 @@ import { buildElement, buildSvg } from './common/dom.js';
 import { answerOf } from './common/poll.js';
 import { state } from './state.js';
 import { clock } from './format.js';
+import { askStorage, wireStorage } from './storage.js';
 import { badge, cell, fill, none, rowsTable } from './view.js';
 
 /** How many days the section reads (the most the records are kept). */
@@ -42,8 +44,10 @@ const TICK_IN = 2;
 /** How far past the highest thing shown the axis reaches. */
 const ROOM = 1.1;
 
-/** Read the records, and show them. */
+/** Read the records, and show them; Storage beside them, while no look of it has answered (its own request, which the
+ *  server may hold up to 10 s while a walk is under way: the records' answer never waits on it). */
 export function loadResources() {
+    askStorage();
     return answerOf(api.site.json(`/api/activity/resources?days=${DAYS}`)).then(data => {
         if (!data || data.success === false) return data;
         state.resources = data;
@@ -64,6 +68,7 @@ export function wireResources() {
     };
     choose('resources-layers', button => { state.resourcesLayer = button.dataset.layer; });
     choose('resources-reach', button => { state.resourcesReach = button.dataset.reach; });
+    wireStorage();
 }
 
 /** The choice of how far up every graph reaches (index.html's buttons, kept as the graphs redraw). */

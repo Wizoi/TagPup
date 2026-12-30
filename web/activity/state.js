@@ -63,6 +63,14 @@ export const state = {
     resourcesLayer: 'all',
     resourcesReach: 'ceiling',
     resourcesDrawn: '',
+    //: What Storage last read (/api/activity/storage, storage.js) or null; its request on its way (Look again disabled,
+    //: a second ask sends nothing); why the last ask has no answer ('' none: asked again with the next poll of the tab);
+    //: the server is older than the page (a 404: not asked again by itself); the holding row opened to its gatherings.
+    storage: null,
+    storageAsking: false,
+    storageSaid: '',
+    storageOlder: false,
+    storageOpen: false,
     logs: {
         files: [],
         //: The list has been read since the tab was opened.
