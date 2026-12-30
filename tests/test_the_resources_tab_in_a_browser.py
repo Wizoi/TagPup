@@ -12,6 +12,7 @@ import datetime
 import json
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 from urllib.parse import urlsplit
@@ -25,9 +26,17 @@ import web_client  # noqa: E402
 from tagpup import resource_records  # noqa: E402
 from tagpup.core import resources  # noqa: E402
 from tagpup.resource_records import KILL, SAMPLE, Writer  # noqa: E402
+from tagpup.services import resource_health  # noqa: E402
 
 LOCAL = "http://localhost:8090"
 TCP = '#resources-body .rs-graph[data-figure="tcp"]'
+#: The moment the week is read at, whatever the day the test runs: its day labels are wide ones (22 Tue to 28 Mon), which
+#: pushed the seventh nearly half a day left of its place (#6096).
+NOW = datetime.datetime(2026, 12, 29, 12, 0).astimezone()
+#: Where an axis label's words are drawn, and whether they are shown.
+WORDS = """label => { const range = document.createRange(); range.selectNodeContents(label);
+    const box = range.getBoundingClientRect();
+    return {left: box.left, right: box.right, shown: getComputedStyle(label).visibility === 'visible'}; }"""
 
 
 class TheResourcesTabInABrowser(unittest.TestCase):
@@ -40,8 +49,10 @@ class TheResourcesTabInABrowser(unittest.TestCase):
         app, _home = web_client.app_for(self)
         self.client = app.test_client()
         self.errors = []
-        clock = Clock(datetime.datetime.now().astimezone().replace(microsecond=0) - datetime.timedelta(days=6, hours=20),
-                      step=30 * 60)
+        pinned = mock.patch.object(resource_health, "time", types.SimpleNamespace(time=NOW.timestamp))
+        pinned.start()
+        self.addCleanup(pinned.stop)
+        clock = Clock(NOW - datetime.timedelta(days=6, hours=20), step=30 * 60)
         with mock.patch.object(resource_records, "datetime", clock.module):
             server, run = Writer(resources.PROD, "8090"), Writer(resources.TEST, "run")
             for hour in range(6 * 48):
@@ -102,6 +113,19 @@ class TheResourcesTabInABrowser(unittest.TestCase):
             for box in boxes:
                 self.assertTrue(box["x"] >= 0 and box["x"] + box["width"] <= edge, (box, edge))
 
+    def assert_days_at_their_times(self, page, box):
+        """Each day's words start where its day does (so an event's tick stands under its own day), "now" ends where the
+        week does, and no two shown cover each other."""
+        labels = [label.evaluate(WORDS) for label in page.locator(TCP + " .rs-axis span").all()]
+        self.assertEqual(8, len(labels))
+        for day, label in enumerate(labels[:7]):
+            self.assertAlmostEqual(box["x"] + box["width"] * day / 7, label["left"], delta=1.5, msg="day %d" % day)
+        self.assertAlmostEqual(box["x"] + box["width"], labels[7]["right"], delta=1.5, msg="now")
+        shown = [label for label in labels if label["shown"]]
+        self.assertGreaterEqual(len(shown), 4)
+        for before, after in zip(shown, shown[1:], strict=False):
+            self.assertGreaterEqual(after["left"], before["right"], labels)
+
     def test_the_flat_socket_line_reads_as_normal_over_the_tcpip_mark_at_either_width_in_either_set(self):
         for name, viewport in (("desktop", DESKTOP), ("phone", PHONE)):
             for theme in ("dark", "light"):
@@ -118,8 +142,7 @@ class TheResourcesTabInABrowser(unittest.TestCase):
                     self.assertLess(mark["height"], 20)
                     self.assertEqual("Most 8 of 3,000: normal", page.locator(TCP + " .rs-said").inner_text())
                     self.assert_labels_apart(page)
-                    today = page.locator(TCP + " .rs-axis span").nth(6).bounding_box()["x"]   # the week's seventh day
-                    self.assertAlmostEqual(6 / 7, (today - box["x"]) / box["width"], delta=0.06, msg="a day over its events")
+                    self.assert_days_at_their_times(page, box)
                     red, yellow = (page.locator("%s .rs-drawing .rs-limit-%s" % (TCP, kind)).bounding_box()["y"]
                                    for kind in ("ceiling", "warns"))
                     line = page.locator(TCP + " path.rs-layer-prod").first.bounding_box()["y"]
