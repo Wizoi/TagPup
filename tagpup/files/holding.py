@@ -168,6 +168,36 @@ def held_names(folder):
     return sorted(entry.name for entry in entries if _HELD_NAME.match(entry.name) and entry.is_file())
 
 
+def room_taken(folder):
+    """What the holding area `folder` takes on its disk, by what it is: ({held name: the bytes of the held file and of what
+    is made of it, in `made/` under its name}, the bytes of the arrivals under way in `parts/`). A file gone meanwhile is
+    passed over; ({}, 0) when nothing was ever held there. Raises the OSError of a listing that failed."""
+    held = {}
+    for entry in _entries(folder):
+        if _HELD_NAME.match(entry.name) and entry.is_file(follow_symlinks=False):
+            held[entry.name] = held.get(entry.name, 0) + _bytes(entry)
+    for entry in _entries(os.path.join(folder, MADE)):
+        name = entry.name[:64]
+        if _HELD_NAME.match(name):
+            held[name] = held.get(name, 0) + _bytes(entry)
+    return held, sum(_bytes(entry) for entry in _entries(os.path.join(folder, PARTS)))
+
+
+def _entries(folder):
+    try:
+        with os.scandir(folder) as found:   # unbounded: the holding area, a folder of this PC's under the home
+            return list(found)
+    except FileNotFoundError:
+        return []
+
+
+def _bytes(entry):
+    try:
+        return entry.stat(follow_symlinks=False).st_size
+    except FileNotFoundError:
+        return 0
+
+
 def remove(folder, name):
     """Remove the held file `name` from `folder`, and what was made of it (made_path), inside `released` once it said
     its reads ended: True when the held file was there. Raises the OSError of a removal that failed (a program of

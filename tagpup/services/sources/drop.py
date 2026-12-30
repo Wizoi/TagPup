@@ -190,7 +190,9 @@ def _gather_path(data_folder):
     return gather.file_in(data_folder)
 
 
-def _folder(data_folder, gathering_id=None):
+def incoming_folder(data_folder, gathering_id=None):
+    """Where the home's drop uploads under way are written, a folder a gathering (`gathering_id`): read it only; `sweep`
+    and `listed` remove the unfinished ones."""
     incoming = os.path.join(os.path.dirname(_gather_path(data_folder)), INCOMING)
     return incoming if gathering_id is None else os.path.join(incoming, str(int(gathering_id)))
 
@@ -390,7 +392,7 @@ def _guest(data_folder, link, token, guest):
 def _uploads(data_folder, gathering_id):
     """The ids of the gathering's unfinished uploads."""
     try:
-        names = os.listdir(_folder(data_folder, gathering_id))   # unbounded: the home's own folder, not a photo's
+        names = os.listdir(incoming_folder(data_folder, gathering_id))   # unbounded: the home's own folder, not a photo's
     except FileNotFoundError:
         return []
     return [name[:-len(META)] for name in names if name.endswith(META)]
@@ -409,7 +411,7 @@ def _unfinished(data_folder):
     """[_Open] of every unfinished upload of the home."""
     found = []
     for gathering in _gatherings(data_folder):
-        folder = _folder(data_folder, gathering)
+        folder = incoming_folder(data_folder, gathering)
         for upload in _uploads(data_folder, gathering):
             meta = _read_meta(os.path.join(folder, upload + META))
             if meta is not None:   # finished or removed since it was listed
@@ -420,7 +422,7 @@ def _unfinished(data_folder):
 
 def _gatherings(data_folder):
     try:
-        names = os.listdir(_folder(data_folder))   # unbounded: the home's own folder, not a photo's
+        names = os.listdir(incoming_folder(data_folder))   # unbounded: the home's own folder, not a photo's
     except FileNotFoundError:
         return []
     return [int(name) for name in names if name.isascii() and name.isdigit()]
@@ -453,7 +455,7 @@ def begin(data_folder, link, token, guest, name, size, address):
     if name is None or not name.strip() or len(name) > MOST_NAME:
         raise Refused(NAME)
     _admit(data_folder, link, address, UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, "drop uploads")
-    folder = _folder(data_folder, link.gathering_id)
+    folder = incoming_folder(data_folder, link.gathering_id)
     os.makedirs(folder, exist_ok=True)
     asker = accounts.address_key(address)
     with _begin_guard:
@@ -523,7 +525,7 @@ def progress(data_folder, link, upload):
 def _base(data_folder, link, upload):
     if not isinstance(upload, str) or not _UPLOAD.match(upload):
         raise NotFound(NO_UPLOAD)
-    return os.path.join(_folder(data_folder, link.gathering_id), upload)
+    return os.path.join(incoming_folder(data_folder, link.gathering_id), upload)
 
 
 def _open_until(data_folder, link):
@@ -786,7 +788,7 @@ def remove_unfinished(data_folder, gathering_id):
     for upload in _uploads(data_folder, gathering_id):
         if _take(upload):
             try:
-                _remove(os.path.join(_folder(data_folder, gathering_id), upload))
+                _remove(os.path.join(incoming_folder(data_folder, gathering_id), upload))
                 removed += 1
             finally:
                 _let_go(upload)
@@ -796,7 +798,7 @@ def remove_unfinished(data_folder, gathering_id):
 def sweep(data_folder):
     """Remove every upload, finished or not, no chunk has reached for PARTIAL_SECONDS (its note's and its part's last
     write) and no request is writing, and so free its place and its claim. The number of unfinished ones removed."""
-    incoming, removed = _folder(data_folder), 0
+    incoming, removed = incoming_folder(data_folder), 0
     try:
         gatherings = os.listdir(incoming)   # unbounded: the home's own folder, not a photo's
     except FileNotFoundError:
