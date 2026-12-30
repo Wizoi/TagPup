@@ -1,7 +1,7 @@
 export const meta = {
   name: 'tagpup-stage',
   description: 'Run a planned TagPup stage: each unit builds, is reviewed, fixed and merged on its own; one test run at the end',
-  whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs").',
+  whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs"): pass that file\'s JSON object as args, not its path.',
   phases: [
     { title: 'Units', detail: 'per unit, no barrier: build, reviews, fix, quick review, merge as it passes' },
     { title: 'Stage end', detail: 'one --fast + node run on the merged trunk, GitHub full suite, bisect a red run' },
@@ -18,6 +18,8 @@ export const meta = {
 //         tagpup-reviewer (the owners of the domains the unit touches); `dependsOn` lists unit ids, overlapping files
 //         included.
 
+// A path given as args failed at `A.units.map` with nothing said (2026-12-29): the script cannot read a file.
+if (typeof args === 'string') throw new Error('tagpup-stage: args must be the JSON object in the args file, not its path: ' + args)
 const A = args
 const REPO = A.repo
 const TIMES = 'Run `date +%T` when you start and when you finish; give them as started and ended.'
