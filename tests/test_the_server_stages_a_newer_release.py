@@ -112,7 +112,7 @@ class Stand_ins:
 
     def run(self, args, **kwargs):
         self.ran.append(list(args))
-        if args[:2] == ["uv", "venv"]:
+        if os.path.basename(args[0]) == "uv.exe" and args[1] == "venv":
             os.makedirs(args[-1])
         return subprocess.CompletedProcess(args, 0, "", "")
 
@@ -206,7 +206,7 @@ class TheServerStagesANewerRelease(unittest.TestCase):
                          (state["found"], state["taking"], state["staged"], state["waits_for"], state["failure"],
                           state["failures"], state["said"]))
         version = os.path.join(self.installed, updater.VERSIONS, V2)
-        gh = [args for args in self.stand_ins.ran if args[0] == "gh"]
+        gh = [args for args in self.stand_ins.ran if os.path.basename(args[0]) == "gh.exe"]
         self.assertEqual([release.attestation_command(os.path.join(self.installed, updater.UPDATES, V2 + deploy.PARTIAL,
                                                                    release.ZIP % V2), REPO)], gh)
         (python, code, home), = self.stand_ins.checked
@@ -343,7 +343,7 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         run, starts = self.stand_ins.run, self.stand_ins.starts
 
         def held_as_the_environment_is_built(args, **kwargs):
-            if args[:2] == ["uv", "venv"]:
+            if os.path.basename(args[0]) == "uv.exe" and args[1] == "venv":
                 updater.hold(self.installed, True)
             return run(args, **kwargs)
 

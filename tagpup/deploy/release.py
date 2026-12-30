@@ -40,7 +40,8 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, MachineError, is_loopback, newer
+from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, MachineError, is_loopback, newer,
+                           program)
 from tagpup.services import https_json
 from tagpup.store import schema
 
@@ -246,8 +247,9 @@ def check_hash(zip_path, sums_path):
 
 
 def attestation_command(zip_path, repo):
-    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners."""
-    return ["gh", "attestation", "verify", zip_path, "--repo", repo,
+    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners; gh by
+    its full path (tagpup.deploy.program: FileNotFoundError when no folder of PATH holds it)."""
+    return [program("gh"), "attestation", "verify", zip_path, "--repo", repo,
             "--signer-workflow", "%s/%s" % (repo, SIGNER_WORKFLOW), "--source-ref", SOURCE_REF,
             "--deny-self-hosted-runners"]
 

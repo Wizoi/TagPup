@@ -4,8 +4,8 @@
 environment of a version's lock. This module holds only what the host (U4) also reads, so it imports the standard
 library alone: the variable that says a process runs under the host, the one reader of this machine's deployment
 values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), the
-line a version's `--check` prints of the libraries, and which of two versions is newer (`newer`, by VERSION_NAME's
-STAMP).
+line a version's `--check` prints of the libraries, which of two versions is newer (`newer`, by VERSION_NAME's
+STAMP), and where the programs an install runs are (`program`: gh and uv).
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
 writes it, no route and no job. Its keys:
@@ -88,6 +88,21 @@ def newer(tag, than):
     caller that must not take a name that is no version asks VERSION_NAME first (the updater asks it of the running
     version)."""
     return tag[:STAMP] > than[:STAMP]
+
+
+def program(name, environ=None):
+    """The full path of the program `name` (gh, uv): `<name>.exe` in the first folder of PATH holding it. Never the
+    working folder, which CreateProcess (and Python 3.11's shutil.which on Windows) looks in before PATH, a server's
+    being its home; nor a folder PATH names relatively or by a drive's working folder (`.`, `bin`, `\\bin`, `C:bin`).
+    FileNotFoundError when no folder holds it: its callers say the program is not installed."""
+    environ = os.environ if environ is None else environ
+    for folder in environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if os.path.splitdrive(folder)[0] and os.path.isabs(folder):
+            path = os.path.join(folder, name + ".exe")
+            if os.path.isfile(path):   # unbounded: a folder of this machine's PATH
+                return path
+    raise FileNotFoundError("%s.exe is in no folder of PATH" % name)
 
 
 def folder_of(envs, lock):

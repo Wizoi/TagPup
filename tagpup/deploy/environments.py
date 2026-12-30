@@ -23,7 +23,7 @@ import subprocess
 
 from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused
-from tagpup.deploy import folder_of, python_of  # noqa: F401 -- callers use environments.python_of
+from tagpup.deploy import folder_of, program, python_of  # noqa: F401 -- callers use environments.python_of
 
 #: The Python every environment is made with: the one GitHub tests with (.github/workflows/tests.yml), which
 #: `uv python install` put on this machine (U6).
@@ -124,8 +124,9 @@ def remove_unused(envs, locks):
 
 
 def _uv(run, args):
+    """uv, by its full path (tagpup.deploy.program), run with `args`."""
     try:
-        done = run(["uv"] + args, capture_output=True, text=True, timeout=BUILD_SECONDS)
+        done = run([program("uv")] + args, capture_output=True, text=True, timeout=BUILD_SECONDS)
     except FileNotFoundError:
         raise EnvironmentRefused("uv is not installed, so no environment can be built") from None
     except (OSError, subprocess.SubprocessError) as e:

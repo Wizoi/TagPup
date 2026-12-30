@@ -163,14 +163,50 @@ class Releases(unittest.TestCase):
                 return subprocess.CompletedProcess(args, returncode, "", said)
             return run
         release.attested_by(REPO, run=gh())("C:/app/updates/x.zip")
-        self.assertEqual((["gh", "attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
+        self.assertEqual((["attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
                            REPO + "/.github/workflows/release.yml", "--source-ref", "refs/heads/main",
-                           "--deny-self-hosted-runners"], release.GH_SECONDS), asked[0])
+                           "--deny-self-hosted-runners"], release.GH_SECONDS), (asked[0][0][1:], asked[0][1]))
         for run, said in ((gh(1, said="x\nerror: no attestations found"), "no attestations found"),
                           (gh(raises=FileNotFoundError()), "gh is not installed"),
                           (gh(raises=subprocess.TimeoutExpired("gh", 1)), "TimeoutExpired")):
             with self.assertRaisesRegex(release.ReleaseRefused, said):
                 release.attested_by(REPO, run=run)("x.zip")
+
+    def test_gh_and_uv_run_by_their_full_path_from_path_never_from_the_working_folder(self):
+        """A server's working folder is its home: a gh.exe or uv.exe there, or in a folder PATH names relatively, is
+        never run; the one in PATH's first full folder holding it is, and with none the program is not installed."""
+        here, tools = os.path.join(self.made, "home"), os.path.join(self.made, "tools")
+        for folder in (here, os.path.join(here, "bin"), tools):
+            os.makedirs(folder, exist_ok=True)
+            for name in ("gh.exe", "uv.exe"):
+                open(os.path.join(folder, name), "w").close()
+        ran, before = [], os.getcwd()
+
+        def run(args, **kwargs):
+            ran.append(args[0])
+            if args[1] == "venv":
+                os.makedirs(args[-1])
+            return subprocess.CompletedProcess(args, 0, "", "")
+        os.chdir(here)
+        try:
+            for path, found in ((os.pathsep.join(["", ".", "bin", tools]), True), (os.pathsep.join([".", "bin"]), False)):
+                ran.clear()
+                with self.subTest(path=path), mock.patch.dict(os.environ, {"PATH": path}):
+                    if found:
+                        self.assertEqual(os.path.join(tools, "gh.exe"), release.attestation_command("x.zip", REPO)[0])
+                        release.attested_by(REPO, run=run)("x.zip")
+                        environments.environment(os.path.join(self.made, "envs"), os.path.join(here, "gh.exe"),
+                                                 run=run)
+                        self.assertEqual([os.path.join(tools, "gh.exe")] + [os.path.join(tools, "uv.exe")] * 3, ran)
+                    else:
+                        with self.assertRaisesRegex(release.ReleaseRefused, "gh is not installed"):
+                            release.attested_by(REPO, run=run)("x.zip")
+                        with self.assertRaisesRegex(environments.EnvironmentRefused, "uv is not installed"):
+                            environments.environment(os.path.join(self.made, "envs2"), os.path.join(here, "gh.exe"),
+                                                     run=run)
+                        self.assertEqual([], ran)
+        finally:
+            os.chdir(before)
 
     def test_a_member_outside_the_versions_folder_refuses_the_whole_zip(self):
         link = zipfile.ZipInfo("tagpup/elsewhere")
