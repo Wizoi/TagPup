@@ -1,5 +1,6 @@
-// Libraries: a row a library, opening to what needs you, its sync, its folders to review and its snapshots. Its photos,
-// schema and last snapshot are /api/activity/libraries', asked when the tab is shown and by Try again; its sync and its
+// Libraries: a row a library, opening to what needs you, its sync, its folders to review and its snapshots. Its photos
+// and their size as indexed, its file's size, its schema and last snapshot are /api/activity/libraries', asked when the
+// tab is shown and by Try again; its sync and its
 // folders to review are /api/activity/sync's once read, its snapshots' list /api/activity/snapshots', what runs in it
 // Now's and what needs you the jobs'. Sync now is the sync job's Run now (jobs.js gives the control: its route, its
 // confirmation), and what looks for folders to review again. Each folder to review has Include and Ignore, a press sent
@@ -14,7 +15,8 @@ import { state } from './state.js';
 import { notAnswering, syncOf } from './sync.js';
 import { badge, cell, fill, none, readAt, rowsTable } from './view.js';
 
-const COLUMNS = ['Library', 'Photos', 'In step with its folders', 'Now', 'Last snapshot', 'Schema', 'Needs you'];
+const COLUMNS = ['Library', 'Photos', 'Database', 'In step with its folders', 'Now', 'Last snapshot', 'Schema',
+                 'Needs you'];
 
 /** A load of the section `part`, kept in the state and drawn in the rows. */
 function loading(part) {
@@ -63,6 +65,30 @@ function needsOf(row) {
 }
 
 const notRead = () => buildElement('span', { className: 'detail', text: 'not read' });
+
+/** The bytes the library's file takes with its `-wal`, or undefined when its file could not be looked at. */
+const onDisk = row => (row.database && !row.database.error ? row.database.bytes + row.database.wal_bytes : undefined);
+
+/** The sum of `values`, a number of bytes each or undefined where it was not read, as said: "at least" when some were
+ *  not read, "not read" when none was; never 0 for a size not read. */
+function summed(values) {
+    const read = values.filter(value => typeof value === 'number');
+    if (!read.length) return 'not read';
+    const said = bytes(read.reduce((all, value) => all + value, 0));
+    return read.length < values.length ? `at least ${said}` : said;
+}
+
+function photosCell(row) {
+    if (row.photos === undefined) return [notRead()];
+    const size = typeof row.photos_bytes === 'number' ? `${bytes(row.photos_bytes)} as indexed` : 'size not read';
+    return [row.photos.toLocaleString('en-US'), buildElement('span', { className: 'detail', text: ` \u00b7 ${size}` })];
+}
+
+function databaseCell(row) {
+    const size = onDisk(row);
+    if (size === undefined) return [buildElement('span', { className: 'detail', text: 'not read', title: row.database && row.database.error })];
+    return [bytes(size)];
+}
 
 function stepCell(row) {
     const { roots, last_in_step: last } = inStep(row);
@@ -119,6 +145,13 @@ function opener(name) {
 function part(key, title, beside, content) {
     return buildElement('div', { className: 'library-part', data: { part: key } }, [
         buildElement('div', { className: 'fact' }, [buildElement('h3', { text: title }), ...beside]), ...content]);
+}
+
+/** The part of an opened row saying what of its file's size is still in its `-wal`: only while some is. */
+function databasePart(row) {
+    if (!(onDisk(row) !== undefined && row.database.wal_bytes > 0)) return null;
+    return part('database', 'Database', [], [
+        buildElement('p', { text: `${bytes(onDisk(row))}, of it ${bytes(row.database.wal_bytes)} not yet written into the file` })]);
 }
 
 function needsPart(row) {
@@ -218,6 +251,7 @@ function detailRow(row) {
     return buildElement('tr', { className: 'library-detail', data: { library: row.name } }, [
         buildElement('td', { attrs: { colspan: COLUMNS.length } }, [
             needsPart(row),
+            databasePart(row),
             part('sync', 'Sync', state.runControls ? state.runControls('sync', row.name) : [],
                  sync ? syncOf(sync) : [none('Not read yet.')]),
             reviewPart(row),
@@ -228,12 +262,11 @@ function detailRow(row) {
 }
 
 function libraryRows(row) {
-    const said = [stepCell, nowCell, snapshotCell, schemaCell, needsCell];
+    const said = [photosCell, databaseCell, stepCell, nowCell, snapshotCell, schemaCell, needsCell];
     return [
         buildElement('tr', { className: 'library-row', data: { library: row.name } }, [
             cell('Library', opener(row.name)),
-            cell('Photos', row.photos === undefined ? notRead() : row.photos.toLocaleString('en-US')),
-            ...said.map((say, at) => cell(COLUMNS[at + 2], ...say(row))),
+            ...said.map((say, at) => cell(COLUMNS[at + 1], ...say(row))),
         ]),
         state.opened[row.name] ? detailRow(row) : null,
     ];
@@ -315,6 +348,13 @@ export function renderLibraries() {
     keepInView();
 }
 
+/** What every library takes, their photos as indexed and the snapshots, below the rows. */
+function totalOf(rows) {
+    const photos = summed(rows.map(row => row.photos_bytes));
+    return `Libraries ${summed(rows.map(onDisk))}, their photos ${photos}${photos === 'not read' ? '' : ' as indexed'}, `
+        + `snapshots ${state.snapshots ? bytes(state.snapshots.bytes) : 'not read'}`;
+}
+
 function draw() {
     const body = document.getElementById('libraries-body');
     const rows = state.libraries.libraries;
@@ -322,7 +362,7 @@ function draw() {
         state.sync && !state.sync.watching
             ? none('The folder watcher is not running in this server; the daily sync keeps each library in step.') : null,
         rows.length ? rowsTable(COLUMNS, rows.flatMap(libraryRows)) : none('No libraries.'),
-        state.snapshots ? buildElement('p', { className: 'total', text: `Snapshots, all together: ${bytes(state.snapshots.bytes)}` }) : null,
+        rows.length ? buildElement('p', { className: 'total', text: totalOf(rows) }) : null,
     ].filter(Boolean);
     const drawn = children.map(child => child.outerHTML).join('');
     if (drawn === state.librariesDrawn) return;

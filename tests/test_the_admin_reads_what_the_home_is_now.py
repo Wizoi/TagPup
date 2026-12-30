@@ -151,7 +151,7 @@ class TheAdminOpensStatus(AHomeBeingUpdated):
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
         rows = {row["name"]: row for row in reply.get_json()["libraries"]}
         self.assertEqual({"harbour", "library", "meadow", "tarn"}, set(rows))
-        self.assertEqual({"name", "error"}, set(rows["meadow"]), "held: said, with no count made up")
+        self.assertEqual({"name", "error", "database"}, set(rows["meadow"]), "held: said, with no count made up")
         self.assertIn("locked", rows["meadow"]["error"])
         (root,) = rows["harbour"]["roots"]
         self.assertEqual((share, False, False), (root["path"], root["there"], root["answering"]))
@@ -184,7 +184,7 @@ class TheAdminOpensStatus(AHomeBeingUpdated):
         self.assertEqual(([], []), (migrations["waiting"], migrations["unread"]))
         rows = {row["name"]: row for row in self.asked(client, LIBRARIES)["libraries"]}
         for name, sentence in said.items():
-            self.assertEqual(({"name", "error", "schema"}, sentence), (set(rows[name]), rows[name]["error"]))
+            self.assertEqual(({"name", "error", "schema", "database"}, sentence), (set(rows[name]), rows[name]["error"]))
         self.assertIsNone(rows["library"]["error"])
 
     def test_only_the_admin_at_this_pc_or_the_private_door(self):

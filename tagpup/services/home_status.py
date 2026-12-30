@@ -16,7 +16,7 @@ from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import resources
 from tagpup.services import accounts, activity, resource_health, settings, usage
-from tagpup.store import db, job_runs, photos, schema, snapshots
+from tagpup.store import db, generations, job_runs, photos, schema, snapshots
 
 logger = logging.getLogger(__name__)
 
@@ -151,15 +151,29 @@ def _fixed(here):
 
 # ---- The libraries ---------------------------------------------------------------------------
 
+#: The bytes of each library's photos as indexed, by its path: read again once its photos have changed, from any process
+#: (the generations are read before the total, so a write landing during the scan is read at the next look).
+_PHOTOS_BYTES = generations.Cache(("photos",), photos.total_size)
+
+
 def _held(library):
-    """{"photos", "schema"} of the library, in one look that waits LOOK_WAIT for whoever holds it; {"error", "schema"} of
-    one this version will not open, the error what its open says (schema.problem_on), and nothing more read of it."""
+    """{"photos", "photos_bytes", "schema"} of the library, in one look that waits LOOK_WAIT for whoever holds it; {"error",
+    "schema"} of one this version will not open, the error what its open says (schema.problem_on), and nothing more read
+    of it."""
     def look(cursor):
         conn = cursor.connection
         held = {"schema": {"version": schema.version(conn), "pending": len(schema.pending_on(conn))}}
         refused = schema.problem_on(conn, os.path.basename(library.path))
-        return {**held, "error": refused} if refused else {**held, "photos": photos.count_all(conn)}
+        if refused:
+            return {**held, "error": refused}
+        return {**held, "photos": photos.count_all(conn), "photos_bytes": _PHOTOS_BYTES.get(conn, library.path)}
     return db.read_with_connection(library.path, look, timeout=LOOK_WAIT)
+
+
+def _database(library):
+    """{"bytes", "wal_bytes"}: the library's file and what is in its `-wal`, not yet written into it (db.on_disk)."""
+    size, wal = db.on_disk(library.path)
+    return {"bytes": size, "wal_bytes": wal}
 
 
 def _rest(library):
@@ -177,13 +191,15 @@ def _row(library):
     # A library another process holds ends its row here, in one short wait: the rest would wait the busy timeout each. So
     # does one this version will not open.
     rest = {} if "error" in held else _part(library.name, _rest, library)
-    return {"name": library.name, "error": None, **held, **rest}
+    # Its size on disk is two stats, which no lock stops: said of a library held or refused too.
+    return {"name": library.name, "error": None, "database": _part(library.name, _database, library), **held, **rest}
 
 
 def libraries(every):
-    """A row a library of `every`, in its order: {"name", "error": None, "photos", "schema", "roots" (each there or not
-    answering, and since when), "last_in_step", "review_folders", "snapshots", "needs"}; {"name", "error"}
-    alone for one that cannot be read, with "photos" and "schema" when those could be (a root with no location here), and
+    """A row a library of `every`, in its order: {"name", "error": None, "database" ({"bytes", "wal_bytes"}, or {"error"}
+    for a file that cannot be stat'ed), "photos", "photos_bytes", "schema", "roots" (each there or not answering, and
+    since when), "last_in_step", "review_folders", "snapshots", "needs"}; {"name", "error", "database"} alone for one that
+    cannot be read, with "photos", "photos_bytes" and "schema" when those could be (a root with no location here), and
     with "schema" for one this version will not open."""
     return [_row(library) for library in every]
 

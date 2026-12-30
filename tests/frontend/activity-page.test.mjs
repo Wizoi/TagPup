@@ -332,7 +332,7 @@ describe("the other sections", () => {
     assert.match(sync.textContent, /not in step/);
     assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
-    assert.match(document.getElementById("libraries-body").textContent, /Snapshots, all together: 3\.0 GB/);
+    assert.match(document.getElementById("libraries-body").textContent, /, snapshots 3\.0 GB/);
     assert.match(sync.querySelector('[data-part="snapshots"]').textContent, /1 h/);
   });
 
@@ -1113,8 +1113,9 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
   test("a library that cannot be read says why, its numbers not read and never 0, the other rows drawn", async (t) => {
     const { document, window } = await open(t, server(), 5000, "libraries");
     await flush(window, 8);
-    assert.match(row(document, "pier").textContent, /^piernot read.*cannot be read$/);
-    assert.doesNotMatch(row(document, "pier").textContent, /\d/);
+    // Its file's size is two stats, which a file that is no database still answers.
+    assert.match(row(document, "pier").textContent, /^piernot read1\.2 MBnot read.*cannot be read$/);
+    assert.doesNotMatch(row(document, "pier").textContent.replace("1.2 MB", ""), /\d/);
     assert.match(row(document, "breakwater").textContent, /sync: share/);
     openRow(window, "pier");
     assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
