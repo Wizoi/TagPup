@@ -30,7 +30,7 @@ import threading
 import time
 import urllib.parse
 
-from tagpup.core.result import Refused, Result, Unavailable
+from tagpup.core.result import Result, Unavailable
 from tagpup.services import https_json
 from tagpup.store import accounts as accounts_store
 
@@ -113,7 +113,7 @@ SET, NOT_SET = "set", "not set"
 NOT_A_SERVER = "The ntfy server is an https address, like https://ntfy.example.org."
 NOT_A_TOPIC = "A topic is 1 to 64 letters, digits, - or _."
 NONE_SET = "Phone alerts are not set: set them first (tagpup_cli.py alerts set)."
-NOT_TAKEN = "The ntfy server did not take the test alert (%s)."
+NOT_TAKEN = "The ntfy server did not take the test alert (%s): check its address, and that it answers."
 
 _TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _file_lock = threading.Lock()
@@ -156,12 +156,20 @@ def _write(path, settings):
 
 
 def _server(text):
-    """An https address with a host and no user, query or fragment, trimmed of the blanks around it and of a last /;
-    None when it is not one."""
+    """An https address that can be sent to: printable ASCII with no blank, a host whose every label is 1 to 63
+    characters (what the idna codec http.client uses takes), a port that is a number or none, and no user, query or
+    fragment; trimmed of the blanks around it and of a last /. None when it is not one: an address saved that a send
+    then could not even spell would fail every alert."""
     text = text.strip() if isinstance(text, str) else ""
-    parts = urllib.parse.urlsplit(text)
-    if (len(text) > 200 or any(c.isspace() for c in text) or parts.scheme != "https" or not parts.hostname
-            or parts.username or parts.password or parts.query or parts.fragment):
+    if len(text) > 200 or not text.isascii() or not text.isprintable() or " " in text:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(text)
+        if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query
+                or parts.fragment):
+            return None
+        parts.port, parts.hostname.encode("idna")   # each raises for what a send could not spell
+    except ValueError:   # an unclosed [ (urlsplit), a port not a number (.port), a label empty or too long (UnicodeError)
         return None
     return text.rstrip("/")
 
@@ -231,13 +239,15 @@ THREAD = "PhoneAlertsThread"
 
 def _deliver(settings, text):
     """Post `text` to the ntfy server of `settings`, at most TRIES times: None when it took it (a 2xx), else the last
-    failure as it may be logged -- the exception's class or "status N", never the address."""
+    failure as it may be logged -- the exception's class or "status N", never the address. Whatever a send raises is
+    a failure like another: the sender's thread goes on to the next alert (_server refuses the addresses known to
+    raise past https_json's Unavailable; this holds for any it does not know)."""
     failure = None
     for _try in range(TRIES):
         try:
             status, _answer = https_json.ask(settings["server"] + "/", body={
                 "topic": settings["topic"], "title": TITLE, "message": text}, timeout=TIMEOUT)
-        except (Unavailable, Refused) as e:
+        except Exception as e:   # Unavailable or Refused, or what http.client raises for an address it cannot spell
             failure = type(e).__name__
             continue
         if 200 <= status < 300:

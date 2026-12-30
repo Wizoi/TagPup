@@ -191,6 +191,21 @@ class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
         self.assertEqual(alerts.TRIES, self.ntfy.tries)
         self.assertEqual("A phone alert was not sent: the ntfy server did not take it (Unavailable).", line)
 
+    def test_a_send_that_raises_what_https_json_does_not_turn_away_ends_no_alert_after_it(self):
+        """An address http.client cannot spell raised UnicodeError past Unavailable and ended the sender's thread: every
+        later alert was queued for nobody until the server restarted."""
+        self.set_here()
+        self.ntfy.fails = UnicodeError("encoding with 'idna' codec failed (label empty or too long)")
+        heard = Heard()
+        logging.getLogger("tagpup.services.alerts").addHandler(heard)
+        self.addCleanup(logging.getLogger("tagpup.services.alerts").removeHandler, heard)
+        self.sender()
+        self.assertTrue(alerts.tell(alerts.ADDRESS_SILENT))
+        self.assertEqual("A phone alert was not sent: the ntfy server did not take it (UnicodeError).", heard.line(WAIT))
+        self.ntfy.fails = None   # the address corrected
+        self.assertTrue(alerts.tell(alerts.SIGN_IN_LOCKED))
+        self.assertEqual([alerts.sentence(alerts.SIGN_IN_LOCKED)], self.ntfy.messages(1), "the sender went on")
+
 
 class Heard(logging.Handler):
     def __init__(self):
@@ -238,6 +253,19 @@ class TheSettingsAreSetAtThisPCAlone(Home):
         said += " ".join(logged.output)
         for value in (TOPIC, "alerts.example.net"):
             self.assertNotIn(value, said, "an owner's value in an answer or a log line")
+
+    def test_an_address_a_send_could_not_spell_is_refused_when_set_and_a_test_that_raises_is_not_taken(self):
+        client = self.app()
+        for typed in ("https://ntfy..example.org", "https://%s.example.org" % ("a" * 64), "https://127.0.0.1:9/caf\u00e9",
+                      "https://[::1", "https://ntfy.example.org:port"):
+            with self.subTest(server=typed):
+                refused = client.post(SET, json={"server": typed, "topic": TOPIC})
+                self.assertEqual((400, alerts.NOT_A_SERVER), (refused.status_code, refused.get_json()["error"]))
+        self.assertFalse(os.path.exists(alerts.file_in(tagpup_config.data_dir())), "nothing written")
+        self.assertEqual(200, client.post(SET, json={"server": "https://[::1]:8443", "topic": TOPIC}).status_code)
+        self.ntfy.fails = UnicodeError("label empty or too long")
+        tested = client.post(TEST)
+        self.assertEqual((503, alerts.NOT_TAKEN % "UnicodeError"), (tested.status_code, tested.get_json()["error"]))
 
     def test_the_file_is_written_whole_beside_the_accounts_file(self):
         self.app().post(SET, json={"server": SERVER, "topic": TOPIC})
