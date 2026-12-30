@@ -22,8 +22,10 @@ every update. The run
      other), on an NTFS disk of this machine's own as <Tools> is, the folders above the home read as <Tools>' are:
      each made once, empty, its rights given in the call that makes it and never set after: protected, Administrators
      and SYSTEM full control, NT SERVICE\TagPup Modify (on the folder itself without Delete, so that account can
-     neither remove nor rename it), no one else. One it made is left as it is, said; one that is a link is refused; one
-     it did not make is made again when empty and refused when it holds anything, nothing granted. Then puts gh (GitHub's CLI, which checks each release's attestation), ffmpeg and ffprobe, and uv there, each downloaded
+     neither remove nor rename it), no one else. One it made is left as it is, said; one that is a link is refused (on
+     every run: that account may empty <home>\app and make the folder itself a junction); one it did not make is made
+     again when empty and refused when it holds anything, nothing granted; one it made whose owner or inheritance was
+     changed since, holding files, is refused, what differs said with the command that puts it back. Then puts gh (GitHub's CLI, which checks each release's attestation), ffmpeg and ffprobe, and uv there, each downloaded
      on every run at the version pinned below (or ffmpeg's zip downloaded already, -Ffmpeg, copied) and refused unless
      its zip's SHA-256 is the publisher's: gh and ffmpeg each unpacked into a folder made anew (<Tools>\gh,
      <Tools>\ffmpeg) unless the one there holds those bytes alone, uv.exe at <Tools>' root. Nothing is taken from where
@@ -475,9 +477,11 @@ function Set-Tools {
 }
 
 # The rights the home and the app folder are made with (Set-Home): protected; $Trusted full control; the service's
-# account Modify, on the folder itself without Delete, so it may neither remove nor rename it and put a link of its own
-# where it was, and inherit-only on everything beneath. No one else: not Users, not the owner's own sign-in (owner,
-# 2026-12-30, "No other account").
+# account Modify, on the folder itself without Delete, so it may neither remove nor rename it, and inherit-only on
+# everything beneath. That account keeps WriteData and WriteAttributes on the folder itself, all NTFS asks to make an
+# empty folder a junction, and may empty <home>\app (what is in it inherits Delete): what holds is Set-Home's look on
+# every run, which refuses either folder as a link before anything is read or written. No one else: not Users, not the
+# owner's own sign-in (owner, 2026-12-30, "No other account").
 function New-HomeSecurity {
     $set = New-Object Security.AccessControl.DirectorySecurity
     $set.SetOwner($Owner)
@@ -495,23 +499,32 @@ function New-HomeSecurity {
     return $set
 }
 
-# What a folder grants beyond the rights Set-Home makes one with (its ACEs, as SDDL), or $null when it does not carry
-# them: owned by one $Trusted names, protected, each of those ACEs there. Explorer's "Continue" adds such an ACE for the
-# account that opens the folder, for good. It reads the folder's own rights, nothing in it.
-function Get-Extra([string]$folder) {
+# A folder's rights against those Set-Home makes one with. Differs: what is not as made (its owner, its protection, an
+# entry it lacks), each said with the command that puts it back, on the folder itself alone; Extra: the ACEs it grants
+# beyond them, as SDDL (Explorer's "Continue" adds one for the account that opens the folder, for good); Ours: whether it
+# carries an entry of the service's account, which only this installer grants. It reads the folder's own rights alone.
+function Read-Home([string]$folder) {
     $acl = Get-Acl -LiteralPath $folder
     $sddl = $acl.GetSecurityDescriptorSddlForm('Access')
     $held = @([regex]::Matches($sddl, '\([^)]*\)') | ForEach-Object { $_.Value })
     $made = @([regex]::Matches((New-HomeSecurity).GetSecurityDescriptorSddlForm('Access'), '\([^)]*\)') | ForEach-Object { $_.Value })
-    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $Trusted -or $sddl -notmatch '^D:P' -or
-            @($made | Where-Object { $_ -notin $held }).Count) { return $null }
-    return , @($held | Where-Object { $_ -notin $made })
+    $owner, $differs = $acl.GetOwner([Security.Principal.SecurityIdentifier]), @()
+    if ($owner.Value -notin $Trusted) {
+        $differs += "its owner is $(Get-Name $owner) (icacls `"$folder`" /setowner *$($Owner.Value) puts it back)"
+    }
+    if ($sddl -notmatch '^D:P') { $differs += "it inherits the folder above's rights (icacls `"$folder`" /inheritance:r puts it back)" }
+    $lacks = @($made | Where-Object { $_ -notin $held })
+    if ($lacks.Count) { $differs += "it no longer grants $($lacks -join ' ')" }
+    return @{ Differs = $differs; Extra = @($held | Where-Object { $_ -notin $made })
+              Ours = [bool]@($held | Where-Object { $_.EndsWith(";$AccountSid)") }).Count }
 }
 
 # The home, then <home>\app: made by this installer once, empty, its rights (New-HomeSecurity) given in the call that
 # makes it, never set on a folder that is there, so no grant reaches through a link to another folder, nor into what the
-# service's account put in it. One it made, carrying them, is left as it is, said; one that is a link is refused; one it
-# did not make is made again when empty, and refused when it holds anything, nothing granted: what is in it keeps the
+# service's account put in it. One it made, carrying them, is left as it is, said, a right given since named with the
+# one command that takes it away (on the folder itself, never /T, whose walk would follow a link); one that is a link
+# is refused; one that differs (another's, or this installer's with its owner or inheritance changed since) is made
+# again when empty, and refused when it holds anything, nothing granted, what differs said: what is in it keeps the
 # rights it has (a data drive's Authenticated Users Modify, inherited). Nothing in either is opened.
 function Set-Home([string]$folder, [string]$what) {
     $item = Get-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue
@@ -520,24 +533,41 @@ function Set-Home([string]$folder, [string]$what) {
     }
     if ($item -and -not $item.PSIsContainer) { Stop-Install "$folder ($what) is a file: name a folder (-TagPupHome)" }
     if ($item) {
-        $extra = Get-Extra $folder
-        if ($null -ne $extra) {
-            $also = if ($extra.Count) { "; it also grants $($extra -join ' '), given since, as Explorer's Continue gives the account that opens it: take that away for no other account to read it" } else { '' }
+        $held = Read-Home $folder
+        if (-not $held.Differs.Count) {
+            $also = ''
+            if ($held.Extra.Count) {   # explicit, each: the folder is protected, inheriting nothing
+                $sids = @($held.Extra | ForEach-Object {
+                    "*$((New-Object Security.AccessControl.RawSecurityDescriptor("D:$_")).DiscretionaryAcl[0].SecurityIdentifier)" } |
+                    Select-Object -Unique)
+                $also = ("; it also grants $($held.Extra -join ' '), given since, as Explorer's Continue gives the account " +
+                         "that opens it: icacls `"$folder`" /remove:g $($sids -join ' ') takes it away, on the folder itself " +
+                         "alone, never /T")
+            }
             Say "$($what.PadRight(13))$folder  (made by this installer, its rights as it made them: left as it is$also)"
             return
         }
         try { [IO.Directory]::Delete($folder, $false) }
         catch {
-            Stop-Install ("$folder ($what) holds files and was not made by this installer: no right is granted on it, " +
-                          "since what is in it would keep the rights it has. Name a new folder (-TagPupHome), or empty it " +
-                          "and copy what it held in after this run")
+            if ($_.Exception.GetBaseException().HResult -ne -2147024751) {   # not ERROR_DIR_NOT_EMPTY
+                Stop-Install ("$folder ($what) is not as this installer makes it ($($held.Differs -join '; ')) and could " +
+                              "not be removed to be made again: $($_.Exception.GetBaseException().Message)")
+            }
+            if ($held.Ours) {
+                Stop-Install ("$folder ($what) was made by this installer and holds files, but $($held.Differs -join '; '): " +
+                              "nothing is granted or changed on it here. Put that back on the folder itself alone (never " +
+                              "/T), then run this again")
+            }
+            Stop-Install ("$folder ($what) holds files and was not made by this installer ($($held.Differs -join '; ')): " +
+                          "no right is granted on it, since what is in it would keep the rights it has. Name a new " +
+                          "folder (-TagPupHome), or empty it and copy what it held in after this run")
         }
     }
     [IO.Directory]::CreateDirectory($folder, (New-HomeSecurity)) | Out-Null
     # Another account made it, or a link, between the look and the make: CreateDirectory takes a folder there as made.
     $item = Get-Item -LiteralPath $folder -Force
-    $extra = if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null } else { Get-Extra $folder }
-    if ($null -eq $extra -or $extra.Count) { Stop-Install "$folder was made by another account as this run made it: run this again" }
+    $held = if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null } else { Read-Home $folder }
+    if (-not $held -or $held.Differs.Count -or $held.Extra.Count) { Stop-Install "$folder was made by another account as this run made it: run this again" }
     Say "$($what.PadRight(13))$folder  (made now, empty: $HomeGranted)"
 }
 

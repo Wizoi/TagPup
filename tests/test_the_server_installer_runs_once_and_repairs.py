@@ -1120,7 +1120,9 @@ class TheServerInstaller(unittest.TestCase):
         """I88 (D-3, P-S11, P-S12, P-S13): made empty with their rights, read back; what the service's account makes in
         them inherits its Modify; run again, a home it filled, holding a junction to a canary folder, is left as it is
         and the canary's rights and stamps are unchanged: the grant was given as the folder was made, and never after.
-        A right someone gave since is said and left."""
+        A right someone gave since is said and left, with the command that takes it away, which reaches nothing through
+        the junction. Its inheritance turned on again, the home holding files is refused, nothing changed, what differs
+        said with the command that puts it back; put back, it is left as it is."""
         self.machine()
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
@@ -1148,13 +1150,37 @@ class TheServerInstaller(unittest.TestCase):
                          {path: again[path] for path in ("", os.sep + "app")}, "left as it is")
         self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
 
-        given = processes.run(["icacls", self.tagpup_home, "/grant", "*S-1-5-11:(RX)"], capture_output=True, text=True,
-                              timeout=60)
-        self.assertEqual(0, given.returncode, given.stdout)
+        def icacls(*args):
+            done = processes.run(["icacls", self.tagpup_home] + list(args), capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, done.returncode, done.stdout)
+        icacls("/grant", "*S-1-5-11:(OI)(CI)(RX)")   # as Explorer's Continue gives the account that opens it
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertIn("left as it is; it also grants (A;;0x1200a9;;;AU), given since", said)
-        self.assertIn("(A;;0x1200a9;;;AU)", self.rights(self.tagpup_home)[""], "said, not taken away")
+        self.assertIn("left as it is; it also grants (A;OICI;0x1200a9;;;AU), given since", said)
+        self.assertIn("(A;OICI;0x1200a9;;;AU)", self.rights(self.tagpup_home)[""], "said, not taken away")
+        named = re.search(r'icacls "%s" (/remove:g \S+) takes it away, on the folder itself alone, never /T'
+                          % re.escape(self.tagpup_home), said)
+        self.assertEqual("/remove:g *S-1-5-11", named and named.group(1), said)
+        before, held = self.rights(canary), stamps(canary)
+        icacls(*named.group(1).split())
+        self.assertNotIn("AU)", self.rights(self.tagpup_home)[""], "taken away")
+        self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
+
+        icacls("/inheritance:e")   # Explorer's "Enable inheritance", on a home holding machine.json
+        held = self.rights(self.tagpup_home)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        named = re.search(r'%s \(home\) was made by this installer and holds files, but it inherits the folder above\'s '
+                          r'rights \(icacls "%s" (/inheritance:r) puts it back\): nothing is granted or changed on it here'
+                          % (re.escape(self.tagpup_home), re.escape(self.tagpup_home)), said)
+        self.assertTrue(named, said)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing changed")
+        icacls(named.group(1))
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is)"
+                      % self.tagpup_home, said)
+        self.assertEqual((before, ["photo.jpg"]), (self.rights(canary), os.listdir(canary)))
 
     def test_a_home_that_is_a_link_or_holds_what_the_installer_did_not_make_is_refused_nothing_granted(self):
         """I88 (D-3, P-S11, P-S12): the home a junction, under one, or holding files it did not make (the move's data
@@ -1188,6 +1214,17 @@ class TheServerInstaller(unittest.TestCase):
         self.assertNotIn("create", [args[0] for args in self.logged(self.sc_log)], "no service registered")
 
         os.remove(os.path.join(self.tagpup_home, deploy.MACHINE_FILE))
+        k = kernel32()   # a window open in it: GENERIC_READ, sharing read and write, not delete; a folder's handle
+        handle = k.CreateFileW(self.tagpup_home, 0x80000000, 3, None, 3, 0x02000000, None)
+        self.assertNotEqual(wintypes.HANDLE(-1).value, handle, ctypes.get_last_error())
+        try:
+            code, said = self.run_installer(*self.given())
+        finally:
+            k.CloseHandle(handle)
+        self.assertEqual(1, code, said)
+        self.assertIn("installed: %s (home) is not as this installer makes it (" % self.tagpup_home, said)
+        self.assertIn("and could not be removed to be made again: ", said)
+        self.assertEqual({"": held[""]}, self.rights(self.tagpup_home), "nothing granted")
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         self.assertIn("home         %s  (made now, empty: " % self.tagpup_home, said, "an empty one made again")
