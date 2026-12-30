@@ -419,6 +419,10 @@ class AStrangerAskingForOptions(PasskeyDoor):
                     for n in range(accounts.PENDING_CEREMONIES + 20)]
         self.assertEqual([200] * accounts.PENDING_CEREMONIES + [400] * 20, statuses)
         self.assertEqual(accounts.PENDING_CEREMONIES, self.pending())
+        signed_in = self.signed_in_with_password("warden")
+        self.assertEqual(200, self.post(signed_in, "/api/passkeys/options")[0],
+                         "a signed-in person's own ceremony is held apart from the cap of those of no person")
+        self.assertEqual(accounts.PENDING_CEREMONIES + 1, self.pending())
         later = datetime.datetime.now(datetime.timezone.utc) + accounts.CEREMONY_LIFETIME + datetime.timedelta(seconds=5)
         with mock.patch.object(accounts, "_now", lambda: later):
             self.assertEqual(200, self.from_(client, "/api/signin/passkey/options", "198.51.100.4")[0])
