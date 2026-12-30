@@ -205,14 +205,11 @@ def _holds(zip_path, variant):
 
 def refusal(facts=None):
     """Why this process may not install a release (the module's doc), or None. `facts`: its token's (the user SID,
-    whether Administrators is enabled in it), asked of Windows in-process (host.token_facts) unless a test gives them:
-    GitHub's runner is an elevated administrator. The host's judge: whichever virtual account installs is the service's
-    own (only the host knows which SID the XML names, and it refused every other before it started the install), and
-    any account not elevated is allowed as in a -NoService tools folder."""
-    try:
-        user, administrator = host.token_facts() if facts is None else facts
-    except OSError as e:
-        return "Windows did not say which account runs this install (%s)" % e
+    whether Administrators is enabled in it), asked of Windows in-process (host.token_facts, whose OSError is raised)
+    unless a test gives them: GitHub's runner is an elevated administrator. The host's judge: whichever virtual account
+    installs is the service's own (only the host knows which SID the XML names, and it refused every other before it
+    started the install), and any account not elevated is allowed as in a -NoService tools folder."""
+    user, administrator = host.token_facts() if facts is None else facts
     if host.refusal(user, administrator, user if user.startswith(host.VIRTUAL_ACCOUNT) else None, True) is None:
         return None
     return ("this install runs as %s%s, and the installed folder is written by the service's account alone (the host "
