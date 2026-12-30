@@ -13,7 +13,9 @@
  * comes back to TagPup (Back, or its tab, on the other app's port too): the folder is read again only when an undo of
  * its library changed something since, once beside a tag edit made since too (web/common/changed-elsewhere.js). The rail's entry and
  * the batch strip's History go to the page. Each line says who made it: the name of the person signed in at the remote door, or "this
- * PC" (the plan's cut 4, "Who made a change"). Fictional names only.
+ * PC" (the plan's cut 4, "Who made a change"); one token from two people is two lines, each under its maker, each Undo
+ * posting its own line's writes alone (D29: a line is known by the id the server gives it, never by its token). Fictional
+ * names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -189,6 +191,20 @@ describe("undoing a change", () => {
     await ctx.press(15, 16);
     assert.deepEqual(ctx.posted().slice(2), [[15, true], [14, true], [13, true]], "not every write, or not newest first");
     assert.match(ctx.status(), /^Undone: 60 put back\.$/);
+  });
+
+  test("one token from two people is two lines, each under its maker, and each Undo posts its own line's writes alone", async (t) => {
+    const theirs = { ...group(2, [{ id: 15, why_not: null }, { id: 13, why_not: null }]), actor: "Tern Holloway" };
+    const admins = { ...group(2, [{ id: 14, why_not: null }, { id: 12, why_not: null }]), id: 14, actor: "Ada Warden" };
+    const ctx = await historyPage(t, { listed: () => [theirs, admins], undo: (id, apply) => (apply
+      ? { ...UNDONE, change: id, changed: 1 } : { ...REHEARSED, change: id, would_put_back: 1 }) });
+    const rows = [...ctx.document.querySelectorAll(".history-change")];
+    assert.deepEqual(rows.map((r) => [r.dataset.change, r.querySelector(".history-who").textContent]),
+                     [["15", "Tern Holloway"], ["14", "Ada Warden"]]);
+    await ctx.press(14, 12);
+    await ctx.press(14, 16);
+    assert.deepEqual(ctx.posted(), [[14, false], [12, false], [14, true], [12, true]], "the admin's line posts the admin's writes");
+    assert.ok(ctx.undoButton(15), "the other maker's line is its own, with its own Undo");
   });
 
   const partWay = async (t, answerOf) => {
