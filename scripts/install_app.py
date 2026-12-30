@@ -46,11 +46,14 @@ hand-overs. An install never removes a version a running server runs from.
 the folder --to names, never by default the checkout install's: its zip (SHA256SUMS and attestation.jsonl beside it, as
 the release publishes them; --local-build for one built here, which has no attestation: tests and the checkout's own
 build) or "latest", the
-newest of machine.json's channel, fetched from GitHub (a desktop sandbox). Its version is the name its VERSION.txt
-gives, never git's. It is installed as an update installs one (tagpup.deploy.install: room, the release checked and
+newest of machine.json's channel, fetched from GitHub (a desktop sandbox). Its version is the release's tag: GitHub's
+for "latest", --tag's for a zip (the host's drop, named by its folder), which the zip's VERSION.txt and release.json
+must both name, else it is refused (tagpup.deploy.release.take); a zip given with no --tag is the version its
+VERSION.txt names. Never git's. It is installed as an update installs one (tagpup.deploy.install: room, the release checked and
 unpacked, its environment built from its own lock of the variant machine.json names, else cu121, its --check, then the
 versions and environments no kept version uses removed), and only then does current.txt name it, so an install cut
-short leaves the version before. --home is a data folder holding machine_roots.json and no checkout. It writes no
+short leaves the version before. --home is a data folder, never a checkout; one with no machine_roots.json yet is
+installed for (the host says so at its start: the server maps no root until it is there). It writes no
 launcher and hands no server over: a release's server is started by the host (the plan's U4) with the start
 environment it owns (the servers' records in the home, the doors and port from machine.json). --release runs on a
 bare Python, before any environment exists: what it imports is the standard library's and TagPup's own.
@@ -441,13 +444,9 @@ def make_current(destination, home, python, name, removing, say, shortcuts_in=()
 
 
 def release_home_problem(home):
-    """Why `home` cannot be a release install's TAGPUP_HOME, or None: it is a data folder of this machine's (its
-    machine_roots.json says where the roots are), never code (tagpup_web.py takes a home holding .git for a developer's
-    checkout)."""
-    if not os.path.isfile(os.path.join(home, tagpup_config.MACHINE_ROOTS_FILE)):
-        return ("%s holds no %s, so the launchers would start TagPup on a home that maps no root. Run the install "
-                "again with --home naming the data folder whose %s says where this machine keeps the roots"
-                % (home, tagpup_config.MACHINE_ROOTS_FILE, tagpup_config.MACHINE_ROOTS_FILE))
+    """Why `home` cannot be a release install's TAGPUP_HOME, or None: it is a data folder, never code (tagpup_web.py
+    takes a home holding .git for a developer's checkout). One with no machine_roots.json is none: the host says it at
+    its start (tagpup.deploy.host), where the owner reads it, and installing the release first does it no harm."""
     folder = home
     while True:
         if os.path.exists(os.path.join(folder, ".git")):
@@ -506,7 +505,7 @@ def main_release(args, say=print):
         say("Nothing was installed: %s." % problem)
         return 1
     try:
-        variant, verify, tag, download = variant_of(home), None, None, None
+        variant, verify, tag, download = variant_of(home), None, args.tag, None
         if args.release == "latest":
             zip_path, found, verify = latest_release(destination, home, args.apply, say)
             if zip_path is None:
@@ -718,6 +717,8 @@ def main(argv=None):
                         help="install a release, not this checkout: its zip (SHA256SUMS and attestation.jsonl "
                              "beside it, as the release publishes them) or 'latest', the "
                              "newest of machine.json's channel; needs --to")
+    parser.add_argument("--tag", default=None,
+                        help="with --release <zip>: the release's tag, which the zip must be of (the host's drop)")
     parser.add_argument("--local-build", action="store_true",
                         help="with --release <zip>: a zip built on this machine, which has no attestation")
     parser.add_argument("--service", action="store_true",
