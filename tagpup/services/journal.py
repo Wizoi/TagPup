@@ -338,10 +338,12 @@ def _without_folder(summary):
 
 def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, until=None, folder=None):
     """The library's history as the History dialog lists it: up to `limit` lines, newest first, each one change (an entry
-    of history's, with its why_not, without its folder) -- or the changes of one action of the owner's written in chunks,
+    of history's, with its why_not, without its folder) -- or the changes of one action of one maker's written in chunks,
     each holding one token in its summary (journal.GROUP: a page's bulk tag write, tagging.change_each), all of them,
-    however far back, as ONE line (_group_line). A token on one change alone is that change's own line; two groups
-    written at once are two lines, by their tokens, never by being next to each other. Anyone but the admin and this PC
+    however far back, as ONE line (_group_line). A line is its token AND its maker (_line_key, the actor, None for none):
+    the token is whatever the request sent, so the same token from two people is two lines, each under its own maker and
+    undone by its own members; a token on one change alone is that change's own line; two groups written at once are two
+    lines, by their tokens, never by being next to each other. Anyone but the admin and this PC
     is listed only their own changes; the admin and this PC, the changes of the login `by` alone when it is given
     (Usage's "Their changes in History"), and the answer's `by` says whose, {login, name} (None when everyone's). Each
     entry says who made it, `actor` the display name the home's accounts file `accounts` holds (_names) or None (this
@@ -372,13 +374,16 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
             break
         before = batch[-1]["id"]
     kept = dict(list(_by_line(entries).items())[:limit])
-    tokens = [token for kind, token in kept if kind == journal.GROUP]
-    if tokens:
-        # Every change of a group listed, newest first: past what was read, and those the filters left out.
-        for key in [(journal.GROUP, token) for token in tokens]:
+    groups = [key for key in kept if key[0] == journal.GROUP]
+    if groups:
+        # Every change of a group listed, newest first: past what was read, and those the filters left out -- its own
+        # maker's alone: a change of the token by anyone else is in that maker's line, or in none listed.
+        for key in groups:
             kept[key] = []
-        for member in journal.history(library.path, groups=tokens, actors=True, by=by):
-            kept[(journal.GROUP, member["summary"][journal.GROUP])].append(member)
+        for member in journal.history(library.path, groups=sorted({token for _, token, _ in groups}), actors=True, by=by):
+            key = _line_key(member)
+            if key in kept:
+                kept[key].append(member)
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
     makers = {login for _, login in made} - {None} if actor.sees_all() else set()
@@ -468,17 +473,26 @@ def _names(path, logins):
 
 
 def _by_line(entries):
-    """{key: its entries, newest first} of `entries` (newest first), in the order of each line's newest: a change of a
-    group (journal.GROUP in its summary) under (GROUP, its token), any other under ("change", its id)."""
+    """{key: its entries, newest first} of `entries` (newest first, each with its `actor`), in the order of each line's
+    newest, keyed by _line_key."""
     found = {}
     for entry in entries:
-        token = entry["summary"].get(journal.GROUP)
-        found.setdefault((journal.GROUP, token) if token else ("change", entry["id"]), []).append(entry)
+        found.setdefault(_line_key(entry), []).append(entry)
     return found
 
 
+def _line_key(entry):
+    """The one key of the History line `entry` (an entry with its `actor`) is in, which the list groups by and the group's
+    refill fills by: a change of a group (journal.GROUP in its summary) under (GROUP, its token, who made it -- a login, or
+    None for this PC and every change before migration 41), any other under ("change", its id). The token alone never
+    joins two makers' changes: it is whatever the request sent (POST /api/photos/write `group`)."""
+    token = entry["summary"].get(journal.GROUP)
+    return (journal.GROUP, token, entry["actor"]) if token else ("change", entry["id"])
+
+
 def _group_line(members):
-    """One line of History for the changes of one group (`members`, newest first, each with its why_not): what is left of
+    """One line of History for the changes of one group by one maker (`members`, newest first, each with its why_not, all
+    of one _line_key: its `actor` is theirs): what is left of
     it -- the changes not undone, or all of them once every one is -- its photos (the photo files WRITTEN, the sum of its
     files, not the photos a chunk planned: a photo skipped is not counted), rows and files summed, `writes` how many
     changes, and `members` those not undone, {"id", "why_not"} newest first, which the dialog's Undo posts one at a time
