@@ -11,20 +11,20 @@ least". Only a folder's own listing failing is its row's error (never 0 files); 
 upload's folder removed at its Close, a pruned backup) is passed over, one that cannot be read counted as refused.
 
 A look walks every folder once, ~0.2 s warm on the owner's home, so its answer is kept KEEP_SECONDS (look; Look again's
-`again` walks now): one walk at a time, a second asker waiting WAIT_SECONDS at most for it, else given the last answer,
-said to be so.
+`again` walks now, unless the last walk ended under AGAIN_SECONDS ago, so a request repeated by another site's page walks
+no more often): one walk at a time, a second asker waiting WAIT_SECONDS at most for it, else given the last answer, said
+to be so.
 """
 import itertools
 import os
 import shutil
-import sqlite3
 import stat
 import threading
 import time
 from typing import NamedTuple
 
 from tagpup import resource_records
-from tagpup.core import dates, paths
+from tagpup.core import dates, paths, result
 from tagpup.core import library as libraries
 from tagpup.files import holding, recycle_bin, shares
 from tagpup.ml import photo_models
@@ -38,6 +38,8 @@ WALK_SECONDS = 5.0
 #: How long an answer is given again before a look walks anew, and how long a second asker waits for a walk under way.
 KEEP_SECONDS = 300.0
 WAIT_SECONDS = 10.0
+#: How old the kept answer must be for Look again to walk anew.
+AGAIN_SECONDS = 5.0
 
 #: A file whose bytes Windows keeps elsewhere (OFFLINE, RECALL_ON_DATA_ACCESS), and a link or junction (REPARSE_POINT).
 _ELSEWHERE = 0x1000 | 0x400000
@@ -87,12 +89,12 @@ _walks = itertools.count(1)   # each walk's number: a walk that ended after a re
 
 def look(home, again=False):
     """Every row of FOLDERS for `home` (a Home), as GET /api/activity/storage answers: the answer kept, when younger than
-    KEEP_SECONDS and not asked `again`; else a walk, one at a time. A walk that ended while this waited for it is this
+    KEEP_SECONDS (asked `again`, than AGAIN_SECONDS); else a walk, one at a time. A walk that ended while this waited for it is this
     one's answer; one still under way after WAIT_SECONDS gives the last answer, `under_way`."""
     key = paths.key(os.path.abspath(home.data))
     asked = time.monotonic()
     last = _kept.get(key)
-    if last and not again and asked - last["_ended"] < KEEP_SECONDS:
+    if last and asked - last["_ended"] < (AGAIN_SECONDS if again else KEEP_SECONDS):
         return _shown(last)
     seen = last["_walk"] if last else 0
     if not _walking.acquire(timeout=WAIT_SECONDS):
@@ -102,7 +104,8 @@ def look(home, again=False):
         if last and last["_walk"] > seen:
             return _shown(last)
         started = time.monotonic()
-        rows = [row for row in (_row(home, folder, {}) for folder in FOLDERS) if row is not None]
+        disks = {}   # one look a volume, so the rows of a disk give one free space
+        rows = [row for row in (_row(home, folder, disks) for folder in FOLDERS) if row is not None]
         ended = time.monotonic()
         _kept[key] = {"_walk": next(_walks), "_ended": ended, "at": dates.recorded(time.time()),
                       "seconds": round(ended - started, 3), "folders": rows}
@@ -132,6 +135,8 @@ def _row(home, folder, disks):
     if folder.key == "recycle":
         synced = recycle_bin.cloud_synced(where[0])
         if synced:
+            if not _listed(where[0]):
+                return None
             return {**row, "there": True, "said": UNDER_ONEDRIVE % synced}
     tally = _Tally(folder.lines)
     for path in where:
@@ -148,12 +153,21 @@ def _row(home, folder, disks):
     return row
 
 
+def _listed(path):
+    """Is `path` in its folder's listing? Which downloads nothing, under OneDrive too."""
+    try:
+        found = shares.listing(os.path.dirname(path))
+    except OSError:
+        return False
+    return found is not shares.UNANSWERED and any(paths.key(entry.path) == paths.key(path) for entry in found)
+
+
 def _disk(path, disks):
     """{"free", "total"} in bytes of the disk `path` is on (or would be), asked once a volume; None each when it cannot be
     asked."""
-    nearest = recycle_bin.nearest_existing(path)
-    volume = paths.key(os.path.splitdrive(nearest)[0] or nearest)
+    volume = paths.key(os.path.splitdrive(path)[0] or path)
     if volume not in disks:
+        nearest = recycle_bin.nearest_existing(path)
         try:
             usage = shutil.disk_usage(nearest)
             disks[volume] = {"free": usage.free, "total": usage.total}
@@ -273,7 +287,7 @@ def _held(home, folder):
     names = sorted(held)
     try:
         wanting = gather.read(gather.file_in(home.data), lambda cursor: gather_imports.wanted_by(cursor, names), {})
-    except (OSError, sqlite3.Error) as problem:   # the gather file held or damaged: said in the row, the walk's kept
+    except (OSError, result.Unavailable) as problem:   # the gather file held or damaged: said in the row, the walk's kept
         return {"gatherings": [], "unwanted": None, "arriving": arriving,
                 "gatherings_error": "TagPup could not read the gather file: %s." % problem}
     found, names_of = {}, {}

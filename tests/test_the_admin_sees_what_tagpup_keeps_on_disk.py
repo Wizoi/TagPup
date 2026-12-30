@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import shares  # noqa: E402
+from tagpup.files import holding, shares  # noqa: E402
 from tagpup.ml import photo_models  # noqa: E402
 from tagpup.services import gather_import, storage  # noqa: E402
 from tagpup.store import gather  # noqa: E402
@@ -52,6 +52,9 @@ class AHomeLookedAt(unittest.TestCase):
                                               "HF_HUB_CACHE": os.path.join(self.home.root, "hub")})
         caches.start()
         self.addCleanup(caches.stop)
+        at_once = mock.patch.object(storage, "AGAIN_SECONDS", 0.0, create=True)   # a test presses faster than a person
+        at_once.start()
+        self.addCleanup(at_once.stop)
         self.data = self.home.data
         self.library = Library(self.home.library("library.db"))
 
@@ -98,7 +101,10 @@ class AHomeLookedAt(unittest.TestCase):
         put(os.path.join(photo_models.model_files()[3], "blobs", "weights"), 5000)
         put(os.path.join(self.home.root, "hub", "models--someone--else", "blobs", "w"), 77777)
 
-        answer = self.asked()
+        with mock.patch.object(storage.shutil, "disk_usage", wraps=storage.shutil.disk_usage) as usage:
+            answer = self.asked()
+        volumes = [os.path.splitdrive(call.args[0])[0].lower() or call.args[0] for call in usage.call_args_list]
+        self.assertEqual(sorted(set(volumes)), sorted(volumes), "each disk asked once a look, not once a row")
         rows = self.rows(answer)
         self.assertEqual(ORDER, [row["key"] for row in answer["folders"]], "no recycle row before its folder is made")
         held = rows["holding"]
@@ -128,6 +134,8 @@ class AHomeLookedAt(unittest.TestCase):
             self.assertFalse(row["cut"] or row["at_least"], row["key"])
         self.assertIsNotNone(rows["backups"]["oldest"])
 
+        with mock.patch.dict(os.environ, {"OneDrive": self.home.root}):
+            self.assertNotIn("recycle", self.rows(self.asked(again=True)), "under OneDrive with no copy ever made: no row")
         put(os.path.join(os.environ["TAGPUP_DOWNLOADS"], "TagPup deleted from shares", "server", "a.jpg"), 10)
         self.assertEqual(1, self.rows(self.asked(again=True))["recycle"]["files"], "shown once its folder is made")
         with mock.patch.dict(os.environ, {"OneDrive": self.home.root}):
@@ -136,6 +144,30 @@ class AHomeLookedAt(unittest.TestCase):
         self.assertIn("OneDrive", recycle["said"])
         self.assertEqual(0, recycle["files"])
         self.assertFalse([folder for folder in listed[1] if "deleted from shares" in folder], "never walked")
+
+    def test_a_held_clips_poster_and_an_upload_under_way_are_counted(self):
+        picnic, clip = self.gathering("library.db"), jpeg(40)
+        self.sent(picnic, "Theo Brannock", clip, "IMG_0600.jpg")
+        folder = gather_import.holding_folder(gather.file_in(self.data))
+        name = holding.held_names(folder)[0]
+        put(holding.made_path(folder, name, holding.POSTER), 700)
+        put(os.path.join(folder, holding.PARTS, "u1.part"), 90)
+        held = self.rows(self.asked())["holding"]
+        self.assertEqual([(1, len(clip) + 700)], [(line["files"], line["bytes"]) for line in held["gatherings"]])
+        self.assertEqual((90, 0), (held["arriving"], held["unwanted"]["files"]))
+
+    def test_a_damaged_gather_file_is_said_in_its_row_and_the_other_rows_are_given(self):
+        picnic = self.gathering("library.db")
+        self.sent(picnic, "Ida Marsh", jpeg(60), "IMG_0601.jpg")
+        with open(gather.file_in(self.data), "wb") as handle:
+            handle.write(b"not a database " * 400)
+        for name in (gather.file_in(self.data) + "-wal", gather.file_in(self.data) + "-shm"):
+            if os.path.exists(name):
+                os.remove(name)
+        rows = self.rows(self.asked())
+        self.assertIn("gather file", rows["holding"]["gatherings_error"])
+        self.assertEqual((1, []), (rows["holding"]["files"], rows["holding"]["gatherings"]))
+        self.assertIn("backups", rows)
 
     def listings(self, ask):
         """(what `ask()` answered, the folders it listed)."""
@@ -185,6 +217,26 @@ class AHomeLookedAt(unittest.TestCase):
         backups = rows["backups"]
         self.assertEqual((1, 30, 1, True, None), (backups["files"], backups["bytes"], backups["refused"],
                                                   backups["at_least"], backups["error"]))
+
+    def test_look_again_pressed_over_and_over_walks_once(self):
+        first = self.asked()
+        with mock.patch.object(storage, "AGAIN_SECONDS", 5.0, create=True):
+            replies, listed = self.listings(lambda: [self.asked(again=True), self.asked(again=True)])
+        self.assertEqual([], listed, "just walked: another site's repeated request walks nothing")
+        self.assertEqual([first["at"]] * 2, [reply["at"] for reply in replies])
+
+    def test_a_file_kept_elsewhere_is_not_added_and_a_link_is_not_followed(self):
+        put(os.path.join(self.data, "backups", "here.db"), 10)
+        put(os.path.join(self.data, "backups", "away.db"), 20)
+        put(os.path.join(self.data, "backups", "linked", "far.db"), 30)
+        real = shares.listing
+
+        def listing(folder):
+            attributes = {"away.db": 0x400000, "linked": 0x400}
+            return [Marked(entry, attributes[entry.name]) if entry.name in attributes else entry for entry in real(folder)]
+        with mock.patch.object(shares, "listing", listing):
+            backups = self.rows(self.asked())["backups"]
+        self.assertEqual((1, 10, 1), (backups["files"], backups["bytes"], backups["elsewhere"]))
 
     def test_the_answer_is_kept_and_look_again_walks_now(self):
         first, listed = self.listings(self.asked)
@@ -244,6 +296,18 @@ class AHomeLookedAt(unittest.TestCase):
         with mock.patch.object(storage, "_walking", stuck), mock.patch.object(storage, "WAIT_SECONDS", 0.01):
             none_yet = storage.look(home)
         self.assertEqual(([], storage.NONE_YET), (none_yet["folders"], none_yet["said"]))
+
+
+class Marked:
+    """A listed entry carrying Windows' attributes: kept elsewhere (OneDrive's on demand), or a junction."""
+
+    def __init__(self, entry, attributes):
+        self.name, self.path, self.entry, self.attributes = entry.name, entry.path, entry, attributes
+
+    def stat(self, follow_symlinks=True):
+        found = self.entry.stat(follow_symlinks=follow_symlinks)
+        return mock.Mock(st_mode=found.st_mode, st_size=found.st_size, st_ctime=found.st_ctime,
+                         st_birthtime=None, st_file_attributes=self.attributes)
 
 
 class Removed:
