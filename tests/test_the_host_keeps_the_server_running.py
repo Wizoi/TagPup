@@ -197,6 +197,10 @@ class TheHost(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self, prefix="host_")
         self.addCleanup(own_home.end_processes, self.home.root)
+        # Every server the host starts inherits this environment (or one made from it): it runs no recurring job.
+        no_jobs = mock.patch.dict(os.environ, {"TAGPUP_NO_JOBS": "1"})
+        no_jobs.start()
+        self.addCleanup(no_jobs.stop)
         self.installed = os.path.join(self.home.root, "app")
         self.port = free_port()
         self.said = []

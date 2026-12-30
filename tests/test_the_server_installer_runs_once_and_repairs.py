@@ -508,7 +508,8 @@ class TheServerInstaller(unittest.TestCase):
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
         self.gh()
-        self.env = dict(os.environ, TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
+        # No server is started here (the host would start one); one started would run no recurring job.
+        self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
                         TEST_UV_PYTHON_FROM=os.path.join(root, "base", "python.exe"), TEST_RAN_LOG=self.ran_log,
                         TEST_PY_LOG=self.py_log, TEST_GH=self.gh_json, TEST_SC=self.sc_json,
                         **config.own_home_environment(root))
