@@ -73,11 +73,11 @@ export function goByTheRail(id) {
 }
 
 /**
- * The page `page` (PAGE_PATHS) of this library, else of the library opened last, with `hash`; on none the server
- * chooses one. What every way to another page of the library is spelled with: the rail's, and a page's own links.
+ * The page `page` (PAGE_PATHS) of `library`: by default this library, else the library opened last; with `hash`; on none
+ * the server chooses one. What every way to another page of a library is spelled with: the rail's, a page's own links,
+ * and a page of no library linking into one it names (Status's Storage section, a gathering in its library).
  */
-export function pageAddress(page, hash = '') {
-    const library = libraryOfThePage() || rememberedLibrary();
+export function pageAddress(page, hash = '', library = libraryOfThePage() || rememberedLibrary()) {
     return (library ? '/' + encodeURIComponent(library) : '') + PAGE_PATHS[page] + hash;
 }
 
