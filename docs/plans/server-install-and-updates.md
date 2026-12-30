@@ -759,7 +759,12 @@ SI5:
 - D-2, S-4/B-3: the elevated run opens, writes and removes nothing under `<home>` or `<app>` (ps1:121-122 via :621/:646,
   :472-480, :625, :645; install_app.py:493-509, :543, :669, :741, :751; release.py:376, :429; environments.py:149).
 - P-I17 (low): SI5 adds `-NoService` and `-Channel`; the by-hand host command is written only by a `-NoService` run, into
-  `<Tools>\service`, with the `-NoService` mark.
+  `<Tools>\service`, with the `-NoService` mark. A service install removes a mark left there (the allow-list would stay
+  widened); until SI5 nothing writes one, so no install made by a prerelease of SI3 or SI4 can be started, and none is
+  installed or promoted. `--repo` becomes required once the ps1 passes it. The runbook names WinSW's log
+  (`<app>\service`) as where a service that stops at once says why, and SI5 rewrites what SI3 made false:
+  docs/DEVELOPMENT.md on `app\host\tools.json`, `<home>\app\service` and `Start TagPup host.cmd`, and the ps1's
+  docstring and step 8.
 - P-I18 (low): a service install's app folder is `<home>\app` always; `-To` is refused for it.
 - P-I25 (low): SI5 runs `tools/retro_metrics.py --branch` before its last commit.
 - P-S8: the behavioural guard (above, How the rows close).
