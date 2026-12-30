@@ -1,11 +1,12 @@
-"""The admin opens Status > Libraries in a home of two libraries, while another program holds one of them and an index
-adds a photo to the other (Integration, I107; docs/plans/storage-view.md, SV1): each row says what its file takes on
-disk, with its `-wal`, and what its photos take as indexed; the library held says it is busy and still gives its file's
-size (two stats, which no lock stops), its photos' size not read and never 0; a photo added and the row asked again
-gives the new total, the total read once a change of the photos (tagpup.store.generations), not once a look; a library
-no process has open has no `-wal`, which is 0; one written while the server holds it open keeps its `-wal`'s
-size once every page of it is written into the file (a checkpoint never shrinks it); an empty library's photos take 0 bytes; a library whose file is gone by
-the time it is looked at says so, never 0.
+"""The admin opens Status > Libraries in a home of two libraries, while another program holds one of them whole and an
+index adds a photo to the other (Integration, I107; docs/plans/storage-view.md, SV1): each row says what its file takes
+on disk, with its `-wal`, and what its photos take as indexed; the library held says it cannot be read just now ("database
+is locked") and still gives its file's size (two stats, which no lock stops), its photos' size not read and never 0; a
+photo added and the row asked again gives the new total, the total read once a change of the photos
+(tagpup.store.generations), not once a look; a library no process has open has no `-wal`, which is 0; one written while
+the server holds it open keeps its `-wal`'s size once every page of it is written into the file (a checkpoint never
+shrinks it); an empty library's photos take 0 bytes; a library whose file is gone by the time it is looked at says so,
+never 0.
 
 Every request through Flask's test client at this PC's door, in a home of its own. Fictional names only.
 """
@@ -72,7 +73,8 @@ class TwoLibrariesInOneHome(unittest.TestCase):
         return {"bytes": os.stat(path).st_size, "wal_bytes": os.stat(wal).st_size if os.path.exists(wal) else 0}
 
     def held(self, name):
-        """The library `name`, held whole by another connection until the test ends, as an index or a backup holds it."""
+        """The library `name`, held whole by another connection until the test ends: the one hold a reader waits on in WAL
+        (no index or backup of TagPup's takes it; the row says it cannot be read, the open's own sentence)."""
         holder = db.connect(self.home.library(name + ".db"))
         self.addCleanup(holder.close)
         holder.execute("PRAGMA locking_mode=EXCLUSIVE")
@@ -100,7 +102,7 @@ class TwoLibrariesInOneHome(unittest.TestCase):
         self.assertEqual([os.path.normcase(self.home.library("meadow.db"))], [os.path.normcase(f) for f in self.scans],
                          "the library a photo was added to is scanned again, the other one kept")
 
-    def test_a_library_held_mid_request_says_busy_and_still_gives_its_files_size(self):
+    def test_a_library_held_mid_request_cannot_be_read_and_still_gives_its_files_size(self):
         self.photo("meadow", "IMG_0500.jpg", 7000)
         self.photo("library", "IMG_0001.jpg", 1500)
         self.held("meadow")

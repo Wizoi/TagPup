@@ -96,7 +96,8 @@ private door (`/api/activity` is not served at the public door): SV2's security 
 - **A library file locked** (an index writing, a backup copying it): its size is two `os.stat` calls, which no lock
   stops; the total is read inside the one look `_held` already makes, waiting LOOK_WAIT for whoever holds it (a busy
   timeout, not a query deadline: the scan is 0.05 s warm on the largest library, and the Cache runs it once per change).
-  A held library's row says it is busy, its Database size still shown.
+  A held library's row says it cannot be read just now ("database is locked", the open's sentence), its Database
+  size still shown; in WAL no index or backup of TagPup's holds a library so, only another program's exclusive hold.
 - **Polled while a backup writes**: a file growing is read at its size of that moment; a `.partial` snapshot is counted
   in the size (as `snapshots.total` counts it) and left out of "oldest"; the answer says when it was looked at.
 - **Two tabs, rapid clicks on Look again**: one walk at a time; the second waits at most 10 s for the first's answer.
