@@ -159,7 +159,8 @@ _PHOTOS_BYTES = generations.Cache(("photos",), photos.total_size)
 def _held(library):
     """{"photos", "photos_bytes", "schema"} of the library, in one look that waits LOOK_WAIT for whoever holds it; {"error",
     "schema"} of one this version will not open, the error what its open says (schema.problem_on), and nothing more read
-    of it."""
+    of it. Now's Version and install (_migrations) asks it too and shows only the schema: the photos' size is one scan a
+    change of the photos, kept by _PHOTOS_BYTES for whichever asks first, so that reader adds no scan a look."""
     def look(cursor):
         conn = cursor.connection
         held = {"schema": {"version": schema.version(conn), "pending": len(schema.pending_on(conn))}}
