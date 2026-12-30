@@ -18,16 +18,18 @@ rights through .NET Framework), it
      Administrators, a protected root, every file and folder beneath reset to inherit it), one run at a time, never
      asking file by file who may write it; a <Tools> this installer did not make that holds anything is refused, since
      what another account put there would run here. Then puts gh (GitHub's CLI, which checks each release's
-     attestation), ffmpeg and ffprobe, and uv there, each downloaded on every run at the version pinned below (ffmpeg's
-     zip downloaded already, -Ffmpeg) and refused unless its zip's SHA-256 is the publisher's, pinned below: gh and
+     attestation), ffmpeg and ffprobe, and uv there, each downloaded on every run at the version pinned below (or
+     ffmpeg's zip downloaded already, -Ffmpeg, copied) and refused unless its zip's SHA-256 is the publisher's: gh and
      ffmpeg each unpacked into a folder made anew (<Tools>\gh, <Tools>\ffmpeg) unless the one there holds those bytes
      alone, uv.exe at <Tools>' root. Nothing is taken from where a program was found, and no script from the network;
   3. asks each by its full path: gh whether it is signed in, ffmpeg and ffprobe whether they run, uv its version;
   4. has uv install Python 3.11.9 into <Tools>\python (tagpup.deploy.environments.PYTHON), the one each version's
      environment is made with and the host runs on: the service's account reads it and cannot change it;
-  5. downloads the newest release of machine.json's channel with gh (or takes the zip -Release names, SHA256SUMS
+  5. downloads the newest release of machine.json's channel with gh (or copies the zip -Release names, SHA256SUMS
      beside it), and checks its SHA-256 and its attestation (this repository's release workflow, on main) before
-     anything in it runs;
+     anything in it runs. A file given (-Release, -Ffmpeg) may be in a folder another account writes and be changed
+     between two reads: each is copied first into this run's own folder, which only administrators may change, and
+     only the copy is read after: hashed, attested, unpacked and given to install_app.py;
   6. asks the release's own code whether -Port is held by what is no server of this install (another install's
      TagPup, another program), and stops saying so before a service file names that port; and whether the disk of uv's
      cache has room for a new environment's packages (on another disk than the environments, uv copies them where it
@@ -174,8 +176,6 @@ function Get-Key($object, [string]$name) {
     $property = $object.PSObject.Properties[$name]
     if ($property) { return "$($property.Value)" } else { return '' }
 }
-# What this run put in <Tools> before it stopped: Stop-Install names it.
-$put = @()
 # Who <Tools> (and this run's own folder) trusts, granted full control, the one owner it may have: the owner this
 # PowerShell gives what it makes ($Owner: Administrators when run as administrator, else the account), Administrators
 # and SYSTEM. The folders above <Tools> may also be TrustedInstaller's (Program Files'); never the account by name in an
@@ -189,6 +189,8 @@ function Get-Name($sid) {
 # What <Tools> grants, said as it is: an unelevated run gives the account itself full control.
 $Granted = if ($Owner.Value -eq 'S-1-5-32-544') { 'administrators-only' } else {
     "administrators and $(Get-Name $Owner) only: this PowerShell is not run as administrator" }
+# What this run put in <Tools> before it stopped: Stop-Install names it.
+$put = @()
 function Stop-Install([string]$why) {
     if ($script:put) {
         Say "No version was installed: $why. Put in $Tools for the next run: $($script:put -join ', ')."
@@ -271,11 +273,23 @@ function Put-File([string]$zip, [string]$entry, [string]$to) {
     Say "uv           $to  (uv $UvVersion, the bytes of the zip whose SHA-256 is pinned: $said)"
 }
 
-# A pinned zip: the one given (-Ffmpeg), else downloaded into this run's folder; refused unless its SHA-256 is the pin.
+# A file the administrator gives (-Ffmpeg's zip, -Release's and its SHA256SUMS), copied to `to` in this run's own
+# folder: only the copy is read after, as install_app.py takes a WinSW given. One that cannot be read is said.
+function Copy-Given([string]$path, [string]$to) {
+    try {
+        [IO.Directory]::CreateDirectory((Split-Path $to)) | Out-Null
+        Copy-Item -LiteralPath $path -Destination $to
+    } catch { Stop-Install "$path could not be read: $($_.Exception.Message)" }
+    return $to
+}
+
+# A pinned zip in this run's folder, the one given (-Ffmpeg) copied there, else downloaded; refused unless its SHA-256
+# is the pin.
 function Get-Pinned([string]$name, [string]$version, [string]$url, [string]$sha256, [string]$given) {
-    $zip = $given
-    if (-not $zip) {
-        $zip = Join-Path $staging "$name.zip"
+    $zip = Join-Path $staging "$name.zip"
+    if ($given) {
+        Copy-Given $given $zip | Out-Null
+    } else {
         try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip }
         catch { Stop-Install "$name $version could not be downloaded ($url): $($_.Exception.Message)" }
     }
@@ -493,10 +507,11 @@ if ($Ffmpeg) {
 Say "tools        $Tools  (uv, Python, gh and ffmpeg: $Granted)"
 
 # Every child runs in a folder of this run's own: never the one the installer was started in, whose programs Windows
-# would otherwise find before PATH's and whose modules a `python -c` would import.
+# would otherwise find before PATH's and whose modules a `python -c` would import. Made with <Tools>' rights, less
+# Users' read (never a moment with %TEMP%'s): what is downloaded or copied there is read after it is checked.
 $staging = Join-Path ([IO.Path]::GetTempPath()) ('TagPup-installer-' + [guid]::NewGuid().ToString('N'))
 $env:NoDefaultCurrentDirectoryInExePath = '1'
-New-Item -ItemType Directory -Force -Path $staging | Out-Null
+[IO.Directory]::CreateDirectory($staging, (New-Security $false)) | Out-Null
 Push-Location -LiteralPath $staging
 try {
     # 2. <Tools> set, one run at a time; gh, ffmpeg and uv put there from their pinned zips before any of them runs.
@@ -560,6 +575,10 @@ try {
     $zip = 'the release downloaded'
     if ($Release) {
         $zip = $Release
+        if ((Step $staging "copy $Release and its SHA256SUMS into this run's own folder, and read only the copies")) {
+            $zip = Copy-Given $Release (Join-Path $staging "release\$(Split-Path $Release -Leaf)")
+            Copy-Given (Join-Path (Split-Path $Release) 'SHA256SUMS') (Join-Path $staging 'release\SHA256SUMS') | Out-Null
+        }
     } elseif ((Step $staging "download the newest release of $repo's $channel channel with gh")) {
         # tagpup.deploy.release.find's rule: GitHub's latest, or of the 30 newest the greatest tag named as a version.
         $asked = if ($channel -eq 'latest') { @('release', 'view', '--repo', $repo, '--json', 'tagName', '--jq', '.tagName') }
@@ -589,7 +608,8 @@ try {
         $done = Invoke-Program $gh @('attestation', 'verify', $zip, '--repo', $repo, '--signer-workflow',
                                      "$repo/$SignerWorkflow", '--source-ref', $SourceRef, '--deny-self-hosted-runners')
         if ($done.Code -ne 0) { Stop-Install "gh refused the release's attestation: $($done.Out | Select-Object -Last 1)" }
-        Say "release      $zip  (its SHA-256 and attestation checked)"
+        $checked = if ($Release) { "$Release  (copied: the copy's" } else { "$zip  (its" }
+        Say "release      $checked SHA-256 and attestation checked)"
         $code = Join-Path $staging 'code'
         Expand-Archive -LiteralPath $zip -DestinationPath $code
         # The release GitHub named, never an older attested build served under its name (as install_app's `latest`).

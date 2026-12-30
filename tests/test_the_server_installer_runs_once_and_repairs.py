@@ -18,7 +18,9 @@ I81: the tools folder is set administrators-only on every run, a second run chan
 since taken away; one the installer did not make is refused before anything runs, an empty one made by hand taken, and
 so is one under a folder another account may change, a junction or a subst drive; gh and ffmpeg are unpacked from
 their pinned zips into folders made anew, never taken from a folder anyone may write (a DLL beside it neither), and a
-download that fails or differs stops it before anything runs, saying what it put.
+download that fails or differs stops it before anything runs, saying what it put. A zip given (-Ffmpeg, -Release) is
+copied into the run's own folder, administrators-only, and only the copy read: one swapped for another as soon as the
+installer has closed it has nothing of it unpacked or run.
 
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
 script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv,
@@ -28,19 +30,22 @@ its pinned URLs and SHA-256s pointed at them (`build`), so its downloads, hash c
 cannot have, WinSW's pinned bytes (a download) and the free disk an environment needs. PATH, TEMP and the user's
 folders point into the home: nothing outside it is read for a program or written.
 """
-import importlib.util
-import io
 import ctypes
 import functools
 import glob
+import importlib.util
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import unittest
 import zipfile
+from ctypes import wintypes
 from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -284,6 +289,69 @@ def write_bytes(path, data):
         handle.write(data)
 
 
+@functools.lru_cache(maxsize=None)
+def kernel32():
+    """kernel32, with the signatures of what the oplocks below call."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype, k.CreateEventW.restype = wintypes.HANDLE, wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k
+
+
+class Overlapped(ctypes.Structure):
+    _fields_ = [("internal", ctypes.c_void_p), ("internal_high", ctypes.c_void_p), ("offset", wintypes.DWORD),
+                ("offset_high", wintypes.DWORD), ("event", wintypes.HANDLE)]
+
+
+def oplock(path):
+    """A batch oplock on `path` (FSCTL_REQUEST_BATCH_OPLOCK): (its handle, its OVERLAPPED, whose event Windows sets as
+    another process opens the file to read or change it, that open waiting until the handle is closed; a look at its
+    attributes, as Test-Path's, breaks nothing), or None while another process has the file open (measured
+    2026-12-29: until that process ends, so None says an open came, not that it is still open)."""
+    k = kernel32()
+    handle = k.CreateFileW(path, 0x80000000, 7, None, 3, 0x40000000, None)   # GENERIC_READ, every share, overlapped
+    lapped = Overlapped(event=k.CreateEventW(None, True, False, None))
+    if k.DeviceIoControl(handle, 0x90008, None, 0, None, 0, None, ctypes.byref(lapped)) or ctypes.get_last_error() != 997:
+        k.CloseHandle(handle)
+        k.CloseHandle(lapped.event)
+        return None
+    return handle, lapped
+
+
+def let_go(lock):
+    k = kernel32()
+    k.CloseHandle(lock[0])
+    k.WaitForSingleObject(lock[1].event, 5000)   # the request ended: its OVERLAPPED may go
+    k.CloseHandle(lock[1].event)
+
+
+def swap_once_read(lock, given, planted, swapped, done):
+    """What an account that may write the folder of a file an administrator gives could do: once another process has
+    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set)."""
+    while not done.is_set() and kernel32().WaitForSingleObject(lock[1].event, 50) != 0:
+        pass
+    let_go(lock)
+    began = time.monotonic()
+    while not done.is_set() and time.monotonic() - began < 5:   # until the reader's open has come
+        again = oplock(given)
+        if again is None:
+            break
+        let_go(again)
+    while not done.is_set():   # the reader's handle refuses a delete until it is closed
+        try:
+            os.replace(planted, given)
+            swapped.set()
+            return
+        except PermissionError:
+            pass
+
+
 class TheServerInstaller(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -418,7 +486,11 @@ class TheServerInstaller(unittest.TestCase):
                           ["python", "find", environments.PYTHON]], uv[:3], "uv's pinned version, then its Python")
         self.assertEqual(["python", "venv", "pip"], [args[0] for args in uv[3:]], "install_app.py found the same uv by name")
         attested = [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]]
-        self.assertEqual([release.attestation_command(self.zip, REPO)[1:]] * 2, attested,
+        copy = attested[0][2]
+        self.assertEqual((self.env["TEMP"], os.path.basename(self.zip)),
+                         (os.path.dirname(os.path.dirname(os.path.dirname(copy))), os.path.basename(copy)),
+                         "the copy in the run's own folder is what is checked, never the zip given")
+        self.assertEqual([release.attestation_command(copy, REPO)[1:]] * 2, attested,
                          "the installer checks the attestation as install_app.py does, before running its code")
         for args in self.logged(self.uv_log) + self.logged(self.gh_log):
             for arg in args:
@@ -544,6 +616,61 @@ class TheServerInstaller(unittest.TestCase):
         self.assertIn("gh           %s  (gh %s, the bytes of the zip whose SHA-256 is pinned: kept)" % (gh, GH_VERSION), said)
         self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith((".new", ".old"))], "swept")
 
+    def test_a_given_zip_swapped_once_the_installer_has_read_it_is_never_unpacked_nor_run(self):
+        """-Ffmpeg's zip and -Release's, in a folder another account may write: each swapped for one holding a planted
+        program as soon as the installer has closed it. Only the copies, in the run's own folder (administrators-only),
+        are read after: nothing planted is unpacked into <Tools> or runs, and the version given is installed."""
+        self.machine()
+        planted, given, swaps = (os.path.join(self.root, *name) for name in (("logs", "planted.txt"), ("given",), ("swaps",)))
+        os.makedirs(given)
+        ffmpeg, zip_path = os.path.join(given, "ffmpeg.zip"), os.path.join(given, os.path.basename(self.zip))
+        for source, to in ((self.ffmpeg_zip, ffmpeg), (self.zip, zip_path), (os.path.join(self.out, release.SUMS), given)):
+            shutil.copy(source, to)
+        bad_ffmpeg = pinned_zip(swaps, "ffmpeg.zip", {entry: PLANTED % {"log": planted} for entry in FFMPEG_ENTRIES.values()})
+        bad_release = os.path.join(swaps, os.path.basename(self.zip))
+        with zipfile.ZipFile(self.zip) as real, zipfile.ZipFile(bad_release, "w") as bad:
+            for entry in real.infolist():
+                planting = entry.filename == "scripts/install_app.py"
+                bad.writestr(entry, (b"open(%r, 'a').write('ran')\n" % planted.encode() if planting else b"") + real.read(entry))
+        out, done, swapped = os.path.join(self.root, "logs", "out.txt"), threading.Event(), [threading.Event(), threading.Event()]
+        locks = [oplock(ffmpeg), oplock(zip_path)]
+        self.assertNotIn(None, locks, "no other process has the zips given open")
+        with open(out, "wb") as handle:
+            run = processes.start(self.command("-Release", zip_path, "-Ffmpeg", ffmpeg, "-WinSW", self.winsw,
+                                               "-Port", str(free_port())),
+                                  stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=self.env, cwd=self.root)
+        threads = [threading.Thread(target=swap_once_read, args=(lock, path, bad, each, done))
+                   for lock, path, bad, each in zip(locks, (ffmpeg, zip_path), (bad_ffmpeg, bad_release), swapped)]
+        try:
+            for thread in threads:
+                thread.start()
+            while not swapped[0].is_set() and run.poll() is None:
+                time.sleep(0.05)
+            folders = glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*"))
+            rights = [processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                                     "(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder],
+                                    capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+                      for folder in folders]
+            run.wait(timeout=RUN_SECONDS)
+        finally:
+            done.set()
+            for thread in threads:
+                thread.join(timeout=60)
+            if run.poll() is None:
+                processes.kill_tree(run.pid)
+        with open(out, encoding="utf-8", errors="replace") as handle:
+            said = handle.read()
+        self.assertEqual([True, True], [each.is_set() for each in swapped], "each given zip swapped once closed: %s" % said)
+        self.assertEqual(1, len(rights), folders)
+        self.assertRegex(rights[0], r"^D:P(AI)?(\(A;OICI;FA;;;[^)]+\)){2,3}$", "the run's folder: administrators-only")
+        self.assertNotRegex(rights[0], r";(BU|AU|WD)\)", "no one else's")
+        self.assertEqual(0, run.returncode, said)
+        self.assertFalse(os.path.exists(planted), "nothing of a swapped zip ran")
+        self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")), "the pinned bytes, the copy's")
+        with open(os.path.join(self.app, "current.txt"), encoding="utf-8") as handle:
+            self.assertEqual(self.version, handle.read().strip())
+        self.assertIn("release      %s  (copied: the copy's SHA-256 and attestation checked)" % zip_path, said)
+
     def test_a_tools_folder_another_account_could_swap_is_refused_before_anything_runs(self):
         """Under a folder granting Authenticated Users Modify, or only delete-child or only write-DAC (whoever may
         delete what is in it, or change who may, may put a folder of their own where <Tools> is), a junction, beneath
@@ -563,6 +690,8 @@ class TheServerInstaller(unittest.TestCase):
         self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60)
         for self.tools, why in (
                 (os.path.join(shared, "tools"), "%s, above %s, lets " % (shared, os.path.join(shared, "tools"))),
+                (os.path.join(dc, "tools"), "%s, above %s, lets " % (dc, os.path.join(dc, "tools"))),
+                (os.path.join(wdac, "tools"), "%s, above %s, lets " % (wdac, os.path.join(wdac, "tools"))),
                 (junction, "%s is a junction or a link" % junction),
                 (os.path.join(junction, "tools"), "%s, above %s, is a junction or a link" % (junction, os.path.join(junction, "tools"))),
                 (letter + "\\tools", "%s\\tools (-Tools) is not on a disk of this machine's own" % letter)):
@@ -693,8 +822,6 @@ class TheServerInstaller(unittest.TestCase):
         server.wait(timeout=30)
 
     def serve(self, port, installed, names=0):
-                (os.path.join(dc, "tools"), "%s, above %s, lets " % (dc, os.path.join(dc, "tools"))),
-                (os.path.join(wdac, "tools"), "%s, above %s, lets " % (wdac, os.path.join(wdac, "tools"))),
         """(the server of OLDER answering on `port`, of the installed folder `installed`; where its drains are logged).
         `names`: the process its record names instead of itself."""
         code, drains = os.path.join(installed, deploy.VERSIONS, OLDER), os.path.join(self.root, "logs", "drains.txt")
