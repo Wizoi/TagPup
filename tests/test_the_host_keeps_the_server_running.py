@@ -12,6 +12,11 @@ its host -- the files that host says it is -- taken once it answers, the server 
 run is served by this host, its host not taken. Run as the system account (a service given no account yet), it starts
 nothing and stops, saying so. The service stopped while an index runs: the server is asked
 to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
+
+I81: a server the host starts runs gh, uv and ffmpeg from the tools folder the installer recorded (tools.json) and none
+from the PATH the host itself was started with, a stand-in there never run; a program gone from its folder is said
+and never looked for on the host's PATH, and the installer run again reaches the next server the host starts; a host with no
+record starts nothing and stops, saying why.
 """
 import ast
 import json
@@ -29,6 +34,7 @@ sys.path.insert(0, TESTS)
 sys.path.insert(0, ROOT)
 import own_home  # noqa: E402
 from free_port import free_port  # noqa: E402
+from stand_in_programs import standin  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import deploy  # noqa: E402
@@ -39,7 +45,10 @@ V1, V2 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb"
 NEWER = deploy.LIBRARIES + "photo_index.db is newer"
 #: The variables the stand-in says it was given.
 SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
-        "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH")
+        "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH", "UV_PYTHON_INSTALL_DIR",
+        "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR")
+#: A program the stand-in server runs by name, as tagpup.deploy.release runs gh: what it printed, None when not found.
+SAYS = "print(%r)\n"
 STAND_IN = '''import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import time
@@ -52,11 +61,22 @@ if "--stop" in sys.argv:
 if {ends!r}:
     sys.exit(1)
 time.sleep({slow!r} and 2)
+
+
+def ran(name):   # by name, as tagpup.deploy.release runs gh: through the version's own tagpup.core.processes
+    from tagpup.core import processes
+    try:
+        return processes.run([name], capture_output=True, text=True, timeout=60).stdout.strip()
+    except FileNotFoundError:
+        return None
+
+
+RAN = {{name: ran(name) for name in {ran!r}}}
 if {dies!r}:   # answers, then ends in its start-up work
     import threading
     threading.Timer(0.5, os._exit, (1,)).start()
 ANSWER = json.dumps({{"version": os.path.basename(os.path.dirname(os.path.abspath(__file__))), "pid": os.getpid(),
-                      "seen": {{name: os.environ.get(name) for name in {seen!r}}}}}).encode("utf-8")
+                      "seen": {{name: os.environ.get(name) for name in {seen!r}}}, "ran": RAN}}).encode("utf-8")
 
 
 class Answer(BaseHTTPRequestHandler):
@@ -92,14 +112,31 @@ class TheHost(unittest.TestCase):
             json.dump({"repo": "example-owner/tagpup", "channel": "prerelease", "variant": "cpu",
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
         hosts.put_host(ROOT, self.installed, "build")   # as scripts/install_app.py --service puts it
+        # Where the installer found the programs: each in a folder of its own, ffprobe beside ffmpeg.
+        # The tools folder the installer put the programs in, each in its folder there (ffprobe beside ffmpeg).
+        self.tools = self.programs(os.path.join(self.home.root, "recorded"), "recorded")
+        hosts.put_tools(self.installed, self.tools)   # as scripts/install_app.py --service records it
 
-    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False, host=None):
+    def programs(self, tools, says):
+        """`tools`, holding each program in its folder, saying `says` and its name."""
+        for name, folder in hosts.PROGRAMS:
+            standin(os.path.join(tools, folder, name + ".exe"), SAYS % ("%s %s" % (says, name)))
+        return tools
+
+    def path_planted(self):
+        """The host's own variables, with gh, uv and ffmpeg of someone else's first on PATH: never run."""
+        planted = os.path.join(self.home.root, "planted")
+        for name in ("gh", "uv", "ffmpeg"):
+            standin(os.path.join(planted, name + ".exe"), SAYS % "planted")
+        return dict(os.environ, PATH=planted + os.pathsep + os.environ["PATH"])
+
+    def version(self, name, libraries=deploy.LIBRARIES_OPEN, ends=False, slow=False, dies=False, host=None, ran=()):
         code = os.path.join(self.installed, deploy.VERSIONS, name)
         for each in hosts.HOST_FILES:   # a release holds the host it was built with: this one
             os.makedirs(os.path.dirname(os.path.join(code, each)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, each), os.path.join(code, each))
         with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
-            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN))
+            handle.write(STAND_IN.format(libraries=libraries, ends=ends, slow=slow, dies=dies, seen=SEEN, ran=ran))
         if host is not None:   # another host: (what its host.py has instead of this one's imports, a module it adds
             imports, added = host[:2]   # and, False, that its HOST_FILES leaves the module out)
             listed = host[2] if len(host) > 2 else True
@@ -123,7 +160,7 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.installed, hosts.HOST, hosts.STATE), "w", encoding="utf-8") as handle:
             json.dump({"previous": previous, "running": None}, handle)
 
-    def host(self, until, clock=time.monotonic):
+    def host(self, until, clock=time.monotonic, environ=None):
         """A host whose waits are short and which is left (Enough) once `until()` holds."""
         deadline = time.monotonic() + 60
 
@@ -132,8 +169,9 @@ class TheHost(unittest.TestCase):
                 raise Enough
             self.assertLess(time.monotonic(), deadline, "the host never got there: %s" % self.said)
             time.sleep(0.05)
-        return hosts.Host(self.installed, self.home.root, self.port, python=lambda code: sys.executable,
-                          output=subprocess.DEVNULL, sleep=sleep, clock=clock, say=self.said.append)
+        return hosts.Host(self.installed, self.home.root, self.port, environ=environ,
+                          python=lambda code: sys.executable, output=subprocess.DEVNULL, sleep=sleep, clock=clock,
+                          say=self.said.append)
 
     def answers(self, version):
         status = serving.ask(self.port, timeout=2)
@@ -150,7 +188,13 @@ class TheHost(unittest.TestCase):
                           "TAGPUP_SERVERS": os.path.join(self.installed, "servers"),
                           "TAGPUP_RESOURCES": os.path.join(self.installed, "resources"), "TAGPUP_GPU_LOCK": None,
                           "TAGPUP_DOWNLOADS": None, "TAGPUP_RECYCLE_BIN": None,
-                          "TAGPUP_PUBLIC_HOST": "tagpup.example.invalid", "PATH": None, "PYTHONPATH": None}, seen,
+                          "TAGPUP_PUBLIC_HOST": "tagpup.example.invalid", "PYTHONPATH": None,
+                          "PATH": os.pathsep.join([self.tools, os.path.join(self.tools, "gh"),
+                                                   os.path.join(self.tools, "ffmpeg"),
+                                                   os.path.join(os.environ["SYSTEMROOT"], "System32")]),
+                          "UV_PYTHON_INSTALL_DIR": os.path.join(self.tools, "python"),
+                          "UV_PYTHON_PREFERENCE": hosts.UV_PYTHON_PREFERENCE,
+                          "UV_CACHE_DIR": os.path.join(self.installed, "cache", "uv")}, seen,
                          "only the variables the host allows; a test's own-home ones never")
         state = hosts.Host(self.installed, self.home.root, self.port).state()
         self.assertEqual((V2, V1), (state["running"], state["previous"]), "V1 kept until V2 has run steady")
@@ -338,6 +382,53 @@ class TheHost(unittest.TestCase):
         with mock.patch.object(hosts, "account_sid", return_value=hosts.SYSTEM_SID):
             self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
         self.assertIn("system account", hosts.Host(self.installed, self.home.root, self.port).state()["stopped"])
+        self.assertFalse(serving.answering(self.port))
+
+    def test_a_server_runs_the_programs_the_installer_recorded_and_none_on_the_hosts_path(self):
+        """I81: under the service, gh (the update check's attestation), uv (a new lock's environment) and ffmpeg are
+        found in the tools folder the installer recorded, never by the PATH the host was started with."""
+        self.version(V1, ran=("gh", "uv", "ffmpeg"))
+        serving.write_current(self.installed, V1)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1), environ=self.path_planted()).run()
+        self.assertEqual({"gh": "recorded gh", "uv": "recorded uv", "ffmpeg": "recorded ffmpeg"},
+                         self.answers(V1)["ran"])
+
+    def test_the_installer_run_again_reaches_the_next_server_and_a_program_gone_is_said(self):
+        """I81: gh uninstalled since the installer ran is said, and not looked for on the host's PATH; the installer
+        run again (another tools folder) while the server runs, its hand-over ending it: the server the host starts
+        next runs the gh it recorded."""
+        self.version(V1, ran=("gh",))
+        serving.write_current(self.installed, V1)
+        gone = os.path.join(self.tools, "gh")
+        os.remove(os.path.join(gone, "gh.exe"))
+        moved = self.programs(os.path.join(self.home.root, "moved"), "moved")
+        seen = []
+
+        def until():
+            status = self.answers(V1)
+            if status is None:
+                return False
+            seen.append(status["ran"]["gh"])
+            if len(seen) == 1:
+                hosts.put_tools(self.installed, moved)
+                processes.kill_tree(status["pid"])
+            return status["ran"]["gh"] == "moved gh"
+        with self.assertRaises(Enough):
+            self.host(until=until, environ=self.path_planted()).run()
+        self.assertIsNone(seen[0], "the gh on the host's PATH is never run")
+        self.assertEqual("moved gh", seen[-1])
+        self.assertIn("gh not found at %s: run the installer again (Install-TagPup.ps1)." % gone, self.said)
+
+    def test_a_host_with_no_record_of_where_its_programs_are_starts_nothing_and_says_so(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        os.remove(os.path.join(self.installed, hosts.HOST, hosts.TOOLS))
+        self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
+        stopped = hosts.Host(self.installed, self.home.root, self.port).state()["stopped"]
+        for said in (os.path.join(self.installed, hosts.HOST, hosts.TOOLS), "it is not there",
+                     "run the installer again (Install-TagPup.ps1)"):
+            self.assertIn(said, stopped)
         self.assertFalse(serving.answering(self.port))
 
     def test_the_host_is_the_files_it_copies(self):

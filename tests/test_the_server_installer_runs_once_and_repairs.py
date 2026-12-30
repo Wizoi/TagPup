@@ -14,15 +14,25 @@ channel it takes the greatest version's tag, and a server of this install that a
 ends, never ended while it works; a port another install's TagPup answers on is said before anything is installed;
 a record naming a process that is no server of this install has nothing ended; a full disk under uv's cache is said.
 
+I81: the tools folder is set administrators-only on every run, a second run changing nothing and a right added there
+since taken away; one the installer did not make is refused before anything runs, an empty one made by hand taken, and
+so is one under a folder another account may change, a junction or a subst drive; gh and ffmpeg are unpacked from
+their pinned zips into folders made anew, never taken from a folder anyone may write (a DLL beside it neither), and a
+download that fails or differs stops it before anything runs, saying what it put. A zip given (-Ffmpeg, -Release) is
+copied into the run's own folder, administrators-only, and only the copy read: one swapped for another as soon as the
+installer has closed it has nothing of it unpacked or run.
+
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
-script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv
-is "downloaded" from a zip of the test's own: the installer the release carries is the real one with its pinned URL
-and SHA-256 pointed at that zip (`build`), so its download, hash check and unpacking all run. The base Python uv
+script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv,
+gh and ffmpeg are "downloaded" from zips of the test's own: the installer the release carries is the real one with
+its pinned URLs and SHA-256s pointed at them (`build`), so its downloads, hash checks and unpacking all run. The base Python uv
 "installs" is a stand-in too: the real interpreter, which gives install_app.py the two things of a server a test
 cannot have, WinSW's pinned bytes (a download) and the free disk an environment needs. PATH, TEMP and the user's
 folders point into the home: nothing outside it is read for a program or written.
 """
-import hashlib
+import ctypes
+import functools
+import glob
 import importlib.util
 import io
 import json
@@ -31,8 +41,11 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import unittest
 import zipfile
+from ctypes import wintypes
 from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -42,12 +55,14 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
 import install_app  # noqa: E402
 import own_home  # noqa: E402
+import waiting  # noqa: E402
 from free_port import free_port  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
 
 POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
@@ -55,9 +70,15 @@ REPO = "example-owner/TagPup"
 #: The scripts install_app.py imports, and the installer: the rest of the tree is TagPup's package, copied whole.
 SCRIPTS = ("install_app.py", "_root.py", "code_snapshot.py", "Install-TagPup.ps1")
 RUN_SECONDS = 300
-#: The installer's pins of uv's zip, as it spells them; the release `build` makes points them at the test's own zip.
-UV_ZIP_LINE = '$UvZip = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"'
-UV_SHA_LINE = re.compile(r"^\$UvSha256 = '[0-9a-f]{64}'$", re.M)
+#: The installer's pins of uv's, gh's and ffmpeg's zips, as it spells them; `build` points them at the test's own.
+ZIP_LINE = r'^\$%sZip = "https://github\.com/[^"]+\.zip"$'
+SHA_LINE = r"^\$%sSha256 = '[0-9a-f]{64}'$"
+with open(os.path.join(ROOT, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as _handle:
+    _INSTALLER = _handle.read()
+GH_VERSION, FFMPEG_VERSION = (re.search(r"^\$%sVersion = '([0-9.]+)'$" % name, _INSTALLER, re.M).group(1)
+                              for name in ("Gh", "Ffmpeg"))
+#: The entries of ffmpeg's zip the installer takes (gyan.dev's layout).
+FFMPEG_ENTRIES = {name: "ffmpeg-%s-full_build/bin/%s" % (FFMPEG_VERSION, name) for name in ("ffmpeg.exe", "ffprobe.exe")}
 OLDER = "20200101-000000-0123456789ab"
 
 #: uv as the installer and install_app.py run it: its version, the Python it installs, an environment made. One zip
@@ -68,6 +89,13 @@ with open(os.environ["TEST_UV_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args == ["--version"]:
     print("uv 0.11.24 (a stand-in)")
+elif args[:2] == ["python", "install"] and not os.path.exists(os.environ["TEST_UV_PYTHON"]):
+    import shutil
+    os.makedirs(os.path.dirname(os.environ["TEST_UV_PYTHON"]), exist_ok=True)
+    try:
+        shutil.copyfile(os.environ["TEST_UV_PYTHON_FROM"], os.environ["TEST_UV_PYTHON"])
+    except OSError:   # another run's copy, at once
+        pass
 elif args[:2] == ["python", "find"]:
     print(os.environ["TEST_UV_PYTHON"])
 elif args[:1] == ["venv"]:
@@ -79,26 +107,33 @@ PLANTED = '''import sys
 open(%(log)r, "a").write("ran" + chr(10))
 print("uv 0.11.24")
 '''
-#: gh as the installer and install_app.py run it: signed in, the attestation as `attest` says (0 passes), the
-#: releases `tags` names listed newest first by GitHub's order, the one `tag` names GitHub's latest, served from
-#: `assets`.
+#: gh as the installer and install_app.py run it, as the test's TEST_GH says: signed in, the attestation as `attest`
+#: says (0 passes), the releases `tags` names listed newest first by GitHub's order, the one `tag` names GitHub's
+#: latest, served from `assets`.
 GH = '''import json, os, shutil, sys
 args = sys.argv[1:]
-with open(%(log)r, "a", encoding="utf-8") as log:
+given = json.load(open(os.environ["TEST_GH"], encoding="utf-8"))
+open(os.environ["TEST_RAN_LOG"], "a").write(sys.argv[0] + chr(10))
+with open(given["log"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 if args[:2] == ["release", "view"]:
-    print(%(tag)r)
+    print(given["tag"])
 elif args[:2] == ["release", "list"]:
-    print(chr(10).join(%(tags)r))
+    print(chr(10).join(given["tags"]))
 elif args[:2] == ["release", "download"]:
     wanted = [args[i + 1] for i, arg in enumerate(args) if arg == "--pattern"]
     for name in wanted:
-        shutil.copyfile(os.path.join(%(assets)r, name), os.path.join(args[args.index("--dir") + 1], name))
-elif args[:1] == ["attestation"] and %(attest)d:
+        shutil.copyfile(os.path.join(given["assets"], name), os.path.join(args[args.index("--dir") + 1], name))
+elif args[:1] == ["attestation"] and given["attest"]:
     print("Error: verifying with issuer: no attestation matched")
-    sys.exit(%(attest)d)
+    sys.exit(given["attest"])
 '''
-FFMPEG = "print('ffmpeg version a-stand-in')\n"
+FFMPEG = "import os, sys\nopen(os.environ['TEST_RAN_LOG'], 'a').write(sys.argv[0] + chr(10))\nprint('ffmpeg a-stand-in')\n"
+#: Each item under a folder: its path there, its owner and its rights (SDDL), as Windows reads them.
+RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -Force) + "
+          r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
+          r"'{0}|{1}|{2}' -f $item.FullName.Substring($root.Length), $acl.Owner, "
+          r"$acl.GetSecurityDescriptorSddlForm('Access') }")
 #: The base Python: the real one, but for WinSW's pinned SHA-256 and the disks' room (TEST_CACHE_FREE: the bytes free
 #: under uv's cache), for the release's code. Each run is logged: a release refused is one none of whose code ran.
 PYTHON = '''import os, runpy, sys
@@ -186,29 +221,30 @@ def git(repo, *args):
     return done.stdout.strip()
 
 
-def uv_zip(folder):
-    """(the zip uv's release would be, the uv.exe in it): the stand-in, at its release's file name."""
-    uv = os.path.join(folder, "uv.exe")
-    standin(uv, UV)
-    path = os.path.join(folder, "uv-x86_64-pc-windows-msvc.zip")
+def pinned_zip(folder, name, entries):
+    """The zip `name` in `folder` of stand-ins: {entry: its script}."""
+    path = os.path.join(folder, name)
+    os.makedirs(folder, exist_ok=True)
     with zipfile.ZipFile(path, "w") as archive:
-        for name in ("uv.exe", "uvx.exe"):
-            archive.write(uv, name)
-    return path, uv
+        for entry, script in entries.items():
+            standin(os.path.join(folder, "made", entry), script)
+            archive.write(os.path.join(folder, "made", entry), entry)
+    return path
 
 
-def pointed_at(script, zip_path):
-    """The installer's text with its uv pins -- the URL and the SHA-256 -- naming the test's zip instead."""
-    assert script.count(UV_ZIP_LINE) == 1 and len(UV_SHA_LINE.findall(script)) == 1, "the installer's uv pins moved"
-    with open(zip_path, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
-    script = script.replace(UV_ZIP_LINE, '$UvZip = "file:///%s"' % zip_path.replace("\\", "/"))
-    return UV_SHA_LINE.sub("$UvSha256 = '%s'" % digest, script)
+def pointed_at(script, zips):
+    """The installer's text with its pins -- each zip's URL and SHA-256 -- naming the test's zips instead."""
+    for name, zip_path in zips.items():
+        url, sha = re.compile(ZIP_LINE % name, re.M), re.compile(SHA_LINE % name, re.M)
+        assert len(url.findall(script)) == 1 and len(sha.findall(script)) == 1, "the installer's %s pins moved" % name
+        script = url.sub(lambda _: '$%sZip = "file:///%s"' % (name, zip_path.replace("\\", "/")), script)
+        script = sha.sub(lambda _: "$%sSha256 = '%s'" % (name, release.sha256(zip_path).lower()), script)
+    return script
 
 
-def build(folder, zip_path):
+def build(folder, zips):
     """(version, the build's output folder) of a release whose package and installer scripts are this checkout's, the
-    installer's uv pins naming `zip_path`."""
+    installer's pins naming the zips `zips` ({"Uv": its path, ...})."""
     repo = os.path.join(folder, "repo")
     shutil.copytree(os.path.join(ROOT, "tagpup"), os.path.join(repo, "tagpup"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -218,7 +254,7 @@ def build(folder, zip_path):
     with open(os.path.join(repo, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as handle:
         script = handle.read()
     with open(os.path.join(repo, "scripts", "Install-TagPup.ps1"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(pointed_at(script, zip_path))
+        handle.write(pointed_at(script, zips))
     for name, text in {"tagpup_web.py": "import sys\nsys.exit(0 if '--check' in sys.argv else 3)\n",
                        "tagpup_cli.py": "print('the CLI')\n", "web/index.html": "<p>a page</p>\n",
                        "locks/cpu.txt": "flask==3.0.0 --hash=sha256:22\n",
@@ -254,13 +290,80 @@ def write_bytes(path, data):
         handle.write(data)
 
 
+@functools.lru_cache(maxsize=None)
+def kernel32():
+    """kernel32, with the signatures of what the oplocks below call."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype, k.CreateEventW.restype = wintypes.HANDLE, wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k
+
+
+class Overlapped(ctypes.Structure):
+    _fields_ = [("internal", ctypes.c_void_p), ("internal_high", ctypes.c_void_p), ("offset", wintypes.DWORD),
+                ("offset_high", wintypes.DWORD), ("event", wintypes.HANDLE)]
+
+
+def oplock(path):
+    """A batch oplock on `path` (FSCTL_REQUEST_BATCH_OPLOCK): (its handle, its OVERLAPPED, whose event Windows sets as
+    another process opens the file to read or change it, that open waiting until the handle is closed; a look at its
+    attributes, as Test-Path's, breaks nothing), or None while another process has the file open (measured
+    2026-12-29: until that process ends, so None says an open came, not that it is still open)."""
+    k = kernel32()
+    handle = k.CreateFileW(path, 0x80000000, 7, None, 3, 0x40000000, None)   # GENERIC_READ, every share, overlapped
+    lapped = Overlapped(event=k.CreateEventW(None, True, False, None))
+    if k.DeviceIoControl(handle, 0x90008, None, 0, None, 0, None, ctypes.byref(lapped)) or ctypes.get_last_error() != 997:
+        k.CloseHandle(handle)
+        k.CloseHandle(lapped.event)
+        return None
+    return handle, lapped
+
+
+def let_go(lock):
+    k = kernel32()
+    k.CloseHandle(lock[0])
+    k.WaitForSingleObject(lock[1].event, 5000)   # the request ended: its OVERLAPPED may go
+    k.CloseHandle(lock[1].event)
+
+
+def swap_once_read(lock, given, planted, swapped, done):
+    """What an account that may write the folder of a file an administrator gives could do: once another process has
+    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set)."""
+    while not done.is_set() and kernel32().WaitForSingleObject(lock[1].event, 50) != 0:
+        pass
+    let_go(lock)
+    began = time.monotonic()
+    while not done.is_set() and time.monotonic() - began < 5:   # until the reader's open has come
+        again = oplock(given)
+        if again is None:
+            break
+        let_go(again)
+    while not done.is_set():   # the reader's handle refuses a delete until it is closed
+        try:
+            os.replace(planted, given)
+            swapped.set()
+            return
+        except PermissionError:
+            pass
+
+
 class TheServerInstaller(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.made = own_home.for_class(cls, prefix="installer_release_")
-        os.makedirs(os.path.join(cls.made.root, "uv"))
-        cls.uv_zip, cls.uv = uv_zip(os.path.join(cls.made.root, "uv"))
-        cls.version, cls.out = build(cls.made.root, cls.uv_zip)
+        zips = os.path.join(cls.made.root, "zips")
+        cls.uv_zip = pinned_zip(zips, "uv-x86_64-pc-windows-msvc.zip", {"uv.exe": UV, "uvx.exe": UV})
+        cls.gh_zip = pinned_zip(zips, "gh.zip", {"bin/gh.exe": GH})
+        cls.ffmpeg_zip = pinned_zip(zips, "ffmpeg.zip", {entry: FFMPEG for entry in FFMPEG_ENTRIES.values()})
+        cls.uv = os.path.join(zips, "made", "uv.exe")
+        cls.ffmpeg = {name: read_bytes(os.path.join(zips, "made", entry)) for name, entry in FFMPEG_ENTRIES.items()}
+        cls.version, cls.out = build(cls.made.root, {"Uv": cls.uv_zip, "Gh": cls.gh_zip, "Ffmpeg": cls.ffmpeg_zip})
         cls.zip = os.path.join(cls.out, release.ZIP % cls.version)
         cls.installer = os.path.join(cls.out, "Install-TagPup.ps1")
 
@@ -270,18 +373,21 @@ class TheServerInstaller(unittest.TestCase):
         self.app, self.bin, self.tools = (os.path.join(root, name) for name in ("app", "bin", "tools"))
         self.python = os.path.join(self.tools, "python", "cpython-3.11.9-windows-x86_64-none", "python.exe")
         logs = os.path.join(root, "logs")
-        self.uv_log, self.gh_log, self.py_log = (os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt"))
+        self.uv_log, self.gh_log, self.py_log, self.ran_log = (
+            os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt"))
         os.makedirs(logs)
         with open(os.path.join(root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
         self.machine_json()
+        self.gh_json = os.path.join(root, "gh.json")
         self.winsw = os.path.join(root, "WinSW-x64.exe")
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
         self.gh()
         # No server is started here (the host would start one); one started would run no recurring job.
         self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
-                        TEST_PY_LOG=self.py_log, **config.own_home_environment(root))
+                        TEST_UV_PYTHON_FROM=os.path.join(root, "base", "python.exe"), TEST_RAN_LOG=self.ran_log,
+                        TEST_PY_LOG=self.py_log, TEST_GH=self.gh_json, **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
                              ("USERPROFILE", "user")):
             self.env[name] = os.path.join(root, folder)
@@ -295,16 +401,13 @@ class TheServerInstaller(unittest.TestCase):
             json.dump({"repo": repo, "channel": channel, "variant": "cpu"}, handle)
 
     def gh(self, tag=None, tags=(), assets=None, attest=0):
-        standin(os.path.join(self.bin, "gh.exe"), GH % {"log": self.gh_log, "tag": tag or self.version,
-                                                        "tags": list(tags), "assets": assets or self.out,
-                                                        "attest": attest})
+        with open(self.gh_json, "w", encoding="utf-8") as handle:
+            json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
+                       "attest": attest}, handle)
 
-    def machine(self, ffmpeg=True):
-        """The rest of the server: the Python uv would put in the tools folder, ffmpeg."""
-        standin(self.python, PYTHON % {"winsw": install_app.WINSW_SHA256})
-        if ffmpeg:
-            for name in ("ffmpeg.exe", "ffprobe.exe"):
-                standin(os.path.join(self.bin, name), FFMPEG)
+    def machine(self):
+        """The rest of the server: the Python uv puts in the tools folder."""
+        standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
 
     def command(self, *args):
         return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self.installer,
@@ -337,13 +440,14 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         with open(os.path.join(ROOT, "tagpup_web.py"), encoding="utf-8") as handle:
             port = re.search(r"^PORT = (\d+)$", handle.read(), re.M).group(1)
-        for step in ("What if: download uv 0.11.24", "What if: uv python install %s" % environments.PYTHON,
+        for step in ("What if: download gh %s" % GH_VERSION, "What if: download ffmpeg %s" % FFMPEG_VERSION,
+                     "What if: download uv 0.11.24", "What if: uv python install %s --no-bin" % environments.PYTHON,
                      "What if: download the newest release of %s's latest channel with gh" % REPO,
                      "What if: check its SHA-256 against SHA256SUMS and its attestation",
                      "install_app.py --release", "install_app.py --service", "--port %s " % port,
                      "What if: hand over", "Dry run (-WhatIf). Nothing was changed."):
             self.assertIn(step, said, "each step printed; the port tagpup_web.PORT")
-        self.assertEqual([], self.logged(self.gh_log), "a dry run runs no program: gh is found, never asked")
+        self.assertEqual([], self.logged(self.gh_log), "a dry run runs no program")
         self.assertEqual(before, tree(self.root, leave=("local", "roaming", "temp", "user")), "nothing written")
 
         # Dot-run where PowerShell stands (`cd`), its process started elsewhere: a relative path is PowerShell's.
@@ -379,11 +483,15 @@ class TheServerInstaller(unittest.TestCase):
                          "the uv of the zip whose SHA-256 is pinned, kept for the service")
 
         uv = self.logged(self.uv_log)
-        self.assertEqual([["--version"], ["python", "install", environments.PYTHON],
+        self.assertEqual([["--version"], ["python", "install", environments.PYTHON, "--no-bin"],
                           ["python", "find", environments.PYTHON]], uv[:3], "uv's pinned version, then its Python")
         self.assertEqual(["python", "venv", "pip"], [args[0] for args in uv[3:]], "install_app.py found the same uv by name")
         attested = [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]]
-        self.assertEqual([release.attestation_command(self.zip, REPO)[1:]] * 2, attested,
+        copy = attested[0][2]
+        self.assertEqual((self.env["TEMP"], os.path.basename(self.zip)),
+                         (os.path.dirname(os.path.dirname(os.path.dirname(copy))), os.path.basename(copy)),
+                         "the copy in the run's own folder is what is checked, never the zip given")
+        self.assertEqual([release.attestation_command(copy, REPO)[1:]] * 2, attested,
                          "the installer checks the attestation as install_app.py does, before running its code")
         for args in self.logged(self.uv_log) + self.logged(self.gh_log):
             for arg in args:
@@ -398,7 +506,7 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml")))
         self.assertTrue(os.path.isfile(os.path.join(self.app, "TagPup CLI.cmd")))
-        self.assertIn("the same bytes as the zip's", said, "uv downloaded again and checked, the copy kept")
+        self.assertNotIn("put there now", said, "uv downloaded again and checked, gh's and ffmpeg's copies kept")
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
         self.assertEqual(home_before, tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs")),
@@ -407,6 +515,7 @@ class TheServerInstaller(unittest.TestCase):
 
     def test_a_uv_planted_in_the_tools_folder_is_replaced_and_never_run(self):
         self.machine()
+        self.assertEqual(0, self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))[0])
         planted_log = os.path.join(self.root, "logs", "planted.txt")
         for folder in (self.tools, os.path.join(self.app, "tools")):   # and where an earlier installer kept it
             standin(os.path.join(folder, "uv.exe"), PLANTED % {"log": planted_log})
@@ -415,7 +524,198 @@ class TheServerInstaller(unittest.TestCase):
         self.assertFalse(os.path.exists(planted_log), "a uv.exe on the disk saying the pinned version never runs")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
                          "replaced by the pinned zip's")
-        self.assertIn("uv           %s  (0.11.24, put there now)" % os.path.join(self.tools, "uv.exe"), said)
+        self.assertIn("uv           %s  (uv 0.11.24, the bytes of the zip whose SHA-256 is pinned: put there now)"
+                      % os.path.join(self.tools, "uv.exe"), said)
+
+    def rights(self, folder):
+        """{path under `folder`: its owner|its rights as SDDL} of `folder` and everything beneath it; the flag saying
+        Windows propagated them (AI, which icacls /reset sets) left out: it is no right."""
+        done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "& {%s} '%s'" % (RIGHTS, folder)],
+                             capture_output=True, text=True, timeout=RUN_SECONDS, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return {path: re.sub(r"\|D:(P?)AI\(", r"|D:\1(", rest)
+                for path, _, rest in (line.partition("|") for line in done.stdout.splitlines() if line)}
+
+    def files(self, folder):
+        return {path: read_bytes(os.path.join(folder, path)) for path in tree(folder)}
+
+    def test_the_tools_folder_is_set_administrators_only_on_every_run_and_a_second_run_changes_nothing(self):
+        """I81: the owner an administrator's PowerShell gives (Administrators; the test's own account here), its root
+        protected; run again nothing changes; a right someone added beneath it since is taken away."""
+        self.machine()
+        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(0, self.run_installer(*args)[0])
+        first, files = self.rights(self.tools), self.files(self.tools)
+        owner, sddl = first[""].split("|")
+        self.assertRegex(sddl, r"^D:P(\(A;OICI;(FA|0x1200a9);;;[^)]+\)){3,4}$", "protected: its own rights alone")
+        for who, what in (("SY", "FA"), ("BA", "FA"), ("BU", "0x1200a9")):
+            self.assertIn("(A;OICI;%s;;;%s)" % (what, who), sddl)
+        for path in (os.path.join("gh", "gh.exe"), "uv.exe", os.path.join("ffmpeg", "ffmpeg.exe"),
+                     os.path.relpath(self.python, self.tools)):
+            self.assertRegex(first[os.sep + path], r"^%s\|D:(\(A;[A-Z]*ID;[^)]+\)){3,4}$" % re.escape(owner),
+                             "%s: the owner's, inheriting the root's rights alone, none of its own" % path)
+        code, said = self.run_installer(*args)
+        self.assertEqual(0, code, said)
+        again = self.rights(self.tools)
+        self.assertEqual(first, again, "run again, no right changed: %s" % sorted(
+            (path, first.get(path), again.get(path)) for path in set(first) | set(again) if first.get(path) != again.get(path)))
+        self.assertEqual(files, self.files(self.tools), "nor a file")
+        added = processes.run(["icacls", os.path.join(self.tools, "uv.exe"), "/grant", "*S-1-5-11:(M)"],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, added.returncode, added.stdout)
+        self.assertNotEqual(first, self.rights(self.tools))
+        self.assertEqual(0, self.run_installer(*args)[0])
+        self.assertEqual(first, self.rights(self.tools), "the right added is taken away")
+
+    def test_a_tools_folder_the_installer_did_not_make_is_refused_and_an_empty_one_taken(self):
+        self.machine()
+        os.makedirs(self.tools)
+        write_bytes(os.path.join(self.tools, "python311.dll"), b"put there by another account")
+        before = self.rights(self.tools)
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "%s holds files and was not made by this installer"
+                                                   % self.tools)
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        self.assertEqual(before, self.rights(self.tools), "its rights unchanged")
+        os.remove(os.path.join(self.tools, "python311.dll"))
+        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(0, code, said)
+        granted = ("administrators-only" if ctypes.windll.shell32.IsUserAnAdmin() else
+                   r"administrators and .+ \(S-1-5-21-[0-9-]+\) only: this PowerShell is not run as administrator")
+        self.assertRegex(said, r"tools        %s  \(made now, %s\)" % (re.escape(self.tools), granted))
+
+    def test_a_gh_an_ffmpeg_and_a_dll_in_a_folder_anyone_may_write_are_neither_copied_nor_run(self):
+        """I81: gh and ffmpeg (a shared build's DLL beside it) first on the PATH the installer is started with, in a
+        folder another account may write: neither copied nor run; the pinned zips' are, as the administrator and under
+        the service. A file put in <Tools>\ffmpeg since, a program there cut short and a folder a run ended part way
+        left: the folder made anew, the leftover swept."""
+        self.machine()
+        planted, anyone = os.path.join(self.root, "logs", "planted.txt"), os.path.join(self.root, "anyone")
+        for name in ("gh.exe", "ffmpeg.exe", "ffprobe.exe"):
+            standin(os.path.join(anyone, name), PLANTED % {"log": planted})
+        write_bytes(os.path.join(anyone, "avcodec-61.dll"), b"a shared build's")
+        self.env["PATH"] = anyone + os.pathsep + self.env["PATH"]
+        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        code, said = self.run_installer(*args)
+        self.assertEqual(0, code, said)
+        self.assertFalse(os.path.exists(planted), "nothing found on the disk ran")
+        copies, gh = os.path.join(self.tools, "ffmpeg"), os.path.join(self.tools, "gh")
+        self.assertEqual(self.ffmpeg, self.files(copies), "the pinned zip's ffmpeg and ffprobe alone")
+        with open(self.ran_log, encoding="utf-8") as handle:
+            ran = sorted(set(os.path.dirname(line.strip()) for line in handle if line.strip()))
+        self.assertEqual(sorted([copies, gh]), ran, "only <Tools>' programs ran")
+        self.assertEqual((None, self.tools), hosts.read_tools(self.app), "the host's server runs them too")
+
+        write_bytes(os.path.join(copies, "avcodec-61.dll"), b"put there since")
+        write_bytes(os.path.join(copies, "ffprobe.exe"), b"cut short")
+        os.makedirs(os.path.join(self.tools, "gh.%s.new" % ("0" * 32)))
+        code, said = self.run_installer(*args)
+        self.assertEqual(0, code, said)
+        self.assertEqual(self.ffmpeg, self.files(copies), "made anew: nothing else stays")
+        self.assertIn("ffmpeg       %s  (ffmpeg %s, the bytes of the zip whose SHA-256 is pinned: put there now)"
+                      % (copies, FFMPEG_VERSION), said)
+        self.assertIn("gh           %s  (gh %s, the bytes of the zip whose SHA-256 is pinned: kept)" % (gh, GH_VERSION), said)
+        self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith((".new", ".old"))], "swept")
+
+    def test_a_given_zip_swapped_once_the_installer_has_read_it_is_never_unpacked_nor_run(self):
+        """-Ffmpeg's zip and -Release's, in a folder another account may write: each swapped for one holding a planted
+        program as soon as the installer has closed it. Only the copies, in the run's own folder (administrators-only),
+        are read after: nothing planted is unpacked into <Tools> or runs, and the version given is installed."""
+        self.machine()
+        planted, given, swaps = (os.path.join(self.root, *name) for name in (("logs", "planted.txt"), ("given",), ("swaps",)))
+        os.makedirs(given)
+        ffmpeg, zip_path = os.path.join(given, "ffmpeg.zip"), os.path.join(given, os.path.basename(self.zip))
+        for source, to in ((self.ffmpeg_zip, ffmpeg), (self.zip, zip_path), (os.path.join(self.out, release.SUMS), given)):
+            shutil.copy(source, to)
+        bad_ffmpeg = pinned_zip(swaps, "ffmpeg.zip", {entry: PLANTED % {"log": planted} for entry in FFMPEG_ENTRIES.values()})
+        bad_release = os.path.join(swaps, os.path.basename(self.zip))
+        with zipfile.ZipFile(self.zip) as real, zipfile.ZipFile(bad_release, "w") as bad:
+            for entry in real.infolist():
+                planting = entry.filename == "scripts/install_app.py"
+                bad.writestr(entry, (b"open(%r, 'a').write('ran')\n" % planted.encode() if planting else b"") + real.read(entry))
+        out, done, swapped = os.path.join(self.root, "logs", "out.txt"), threading.Event(), [threading.Event(), threading.Event()]
+        locks = [oplock(ffmpeg), oplock(zip_path)]
+        self.assertNotIn(None, locks, "no other process has the zips given open")
+        with open(out, "wb") as handle:
+            run = processes.start(self.command("-Release", zip_path, "-Ffmpeg", ffmpeg, "-WinSW", self.winsw,
+                                               "-Port", str(free_port())),
+                                  stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=self.env, cwd=self.root)
+        threads = [threading.Thread(target=swap_once_read, args=(lock, path, bad, each, done))
+                   for lock, path, bad, each in zip(locks, (ffmpeg, zip_path), (bad_ffmpeg, bad_release), swapped)]
+        try:
+            for thread in threads:
+                thread.start()
+            waiting.wait_until(lambda: swapped[0].is_set() or run.poll() is not None, timeout=RUN_SECONDS, interval=0.05,
+                               what="ffmpeg's zip swapped, or the run ended")
+            folders = glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*"))
+            rights = [processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                                     "(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder],
+                                    capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+                      for folder in folders]
+            run.wait(timeout=RUN_SECONDS)
+        finally:
+            done.set()
+            for thread in threads:
+                thread.join(timeout=60)
+            if run.poll() is None:
+                processes.kill_tree(run.pid)
+        with open(out, encoding="utf-8", errors="replace") as handle:
+            said = handle.read()
+        self.assertEqual([True, True], [each.is_set() for each in swapped], "each given zip swapped once closed: %s" % said)
+        self.assertEqual(1, len(rights), folders)
+        self.assertRegex(rights[0], r"^D:P(AI)?(\(A;OICI;FA;;;[^)]+\)){2,3}$", "the run's folder: administrators-only")
+        self.assertNotRegex(rights[0], r";(BU|AU|WD)\)", "no one else's")
+        self.assertEqual(0, run.returncode, said)
+        self.assertFalse(os.path.exists(planted), "nothing of a swapped zip ran")
+        self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")), "the pinned bytes, the copy's")
+        with open(os.path.join(self.app, "current.txt"), encoding="utf-8") as handle:
+            self.assertEqual(self.version, handle.read().strip())
+        self.assertIn("release      %s  (copied: the copy's SHA-256 and attestation checked)" % zip_path, said)
+
+    def test_a_tools_folder_another_account_could_swap_is_refused_before_anything_runs(self):
+        """Under a folder granting Authenticated Users Modify, or only delete-child or only write-DAC (whoever may
+        delete what is in it, or change who may, may put a folder of their own where <Tools> is), a junction, beneath
+        one, or on a subst drive: refused before anything runs. The same depth without the right is taken."""
+        self.machine()
+        shared, real, junction, dc, wdac = (os.path.join(self.root, name)
+                                            for name in ("shared", "real", "junction", "dc", "wdac"))
+        for folder in (shared, real, dc, wdac, os.path.join(self.root, "plain")):
+            os.makedirs(folder)
+        for command in (["icacls", shared, "/grant", "*S-1-5-11:(OI)(CI)M"], ["icacls", dc, "/grant", "*S-1-5-11:(DC)"],
+                        ["icacls", wdac, "/grant", "*S-1-5-11:(WDAC)"], ["cmd", "/c", "mklink", "/J", junction, real]):
+            done = processes.run(command, capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
+        done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60)
+        for self.tools, why in (
+                (os.path.join(shared, "tools"), "%s, above %s, lets " % (shared, os.path.join(shared, "tools"))),
+                (os.path.join(dc, "tools"), "%s, above %s, lets " % (dc, os.path.join(dc, "tools"))),
+                (os.path.join(wdac, "tools"), "%s, above %s, lets " % (wdac, os.path.join(wdac, "tools"))),
+                (junction, "%s is a junction or a link" % junction),
+                (os.path.join(junction, "tools"), "%s, above %s, is a junction or a link" % (junction, os.path.join(junction, "tools"))),
+                (letter + "\\tools", "%s\\tools (-Tools) is not on a disk of this machine's own" % letter)):
+            code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
+            self.assert_refused_before_the_release_ran(code, said, why)
+            self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+            if self.tools.startswith((shared, dc, wdac)):
+                self.assertIn("(S-1-5-11) delete or change it", said)
+        self.tools = os.path.join(self.root, "plain", "tools")
+        code, said = self.run_installer("-WhatIf")
+        self.assertEqual(0, code, said)
+
+    def test_the_installer_spells_the_tools_folder_as_the_host_does(self):
+        """The one owner of the tools folder's layout and of uv's only-managed is tagpup.deploy.host; the installer,
+        which runs before any of the release's code, spells them as it does."""
+        with open(os.path.join(ROOT, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as handle:
+            script = handle.read()
+        folders = dict(hosts.PROGRAMS)
+        self.assertIn("$UvIn, $GhIn, $FfmpegIn, $PythonIn = '%s', '%s', '%s', '%s'" % (
+            folders["uv"], folders["gh"], folders["ffmpeg"], hosts.UV_PYTHON), script)
+        self.assertEqual(folders["ffmpeg"], folders["ffprobe"])
+        self.assertEqual("", folders["uv"], "uv.exe at the tools folder's root")
+        self.assertIn("$env:UV_PYTHON_PREFERENCE = '%s'" % hosts.UV_PYTHON_PREFERENCE, script)
 
     def test_a_changed_release_a_refused_attestation_or_a_changed_uv_runs_none_of_it(self):
         self.machine()
@@ -474,18 +774,30 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual([self.version], os.listdir(os.path.join(self.app, deploy.VERSIONS)),
                          "one version, whole: the install lock had them take turns")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")))
-        self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith(".new")],
+        self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith((".new", ".old"))],
                          "each run's own copy of uv moved into place, none left")
 
-    def test_without_ffmpeg_it_says_what_to_install_and_installs_nothing(self):
-        self.machine(ffmpeg=False)
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
-        self.assertEqual(1, code, said)
-        self.assertIn("No version was installed: %s" % config.FFMPEG_MISSING, said)
-        self.assertIn("uv 0.11.24 and Python %s are in %s, for the next run." % (environments.PYTHON, self.tools), said,
-                      "what this run did put there is said")
-        self.assertFalse(os.path.exists(os.path.join(self.app, "current.txt")))
-        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+    def test_a_pinned_download_that_fails_or_differs_stops_before_anything_runs(self):
+        """ffmpeg's download fails: said, before any program ran, naming what this run did put (gh); -Ffmpeg naming a zip
+        of other bytes is refused alike; the pinned zip downloaded already (-Ffmpeg) is taken, and nothing downloaded."""
+        self.machine()
+        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        given = os.path.join(self.root, "ffmpeg-%s-full_build.zip" % FFMPEG_VERSION)
+        os.replace(self.ffmpeg_zip, given)
+        self.addCleanup(os.replace, given, self.ffmpeg_zip)
+        code, said = self.run_installer(*args)
+        self.assert_refused_before_the_release_ran(code, said, "ffmpeg %s could not be downloaded" % FFMPEG_VERSION)
+        self.assertIn("Put in %s for the next run: gh %s." % (self.tools, GH_VERSION), said, "what it put, and only that")
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+
+        other = os.path.join(self.root, "other.zip")
+        write_bytes(other, b"not ffmpeg's")
+        code, said = self.run_installer(*(args + ("-Ffmpeg", other)))
+        self.assert_refused_before_the_release_ran(code, said, "the ffmpeg zip %s (-Ffmpeg) is not ffmpeg %s's: its SHA-256 "
+                                                   "is not the one pinned" % (other, FFMPEG_VERSION))
+        code, said = self.run_installer(*(args + ("-Ffmpeg", given)))
+        self.assertEqual(0, code, said)
+        self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")))
 
     def test_a_repair_hands_a_busy_server_of_this_install_over_once_its_job_ends(self):
         """The desktop staging home: the prerelease channel, its host running the version before in a window."""

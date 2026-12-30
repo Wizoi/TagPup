@@ -6,7 +6,11 @@ files, puts WinSW's exe in place only when its SHA-256 is the pinned one (other 
 writes WinSW's XML -- the host as the program on the base Python, restarted on failure, its logs rolled by size in the
 installed folder, a stop given time for the host to have its server finish -- naming only the paths it was given, and a
 by-hand start for a desktop; run again beside the running service, it leaves WinSW's exe there. The host's copy runs on the base Python, isolated, from where the XML says. The owner's own
-installed TagPup is refused. No service is installed, no account made, nothing downloaded.
+installed TagPup is refused. A module the service's account left in the host's folder is never imported by the
+administrator's run, and a junction made of that folder is refused, nothing written through it. The tools folder it
+is given for the programs the host's server runs is recorded for the host (I81), and one a program is not in is refused
+with nothing written. No service is installed,
+no account made, nothing downloaded.
 """
 import hashlib
 import json
@@ -16,6 +20,7 @@ import socket
 import subprocess
 import sys
 import unittest
+import _winapi
 from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -54,11 +59,17 @@ class TheService(unittest.TestCase):
         with open(self.winsw, "wb") as handle:
             handle.write(FAKE_WINSW)
         self.said = []
+        self.tools = os.path.join(self.home.root, "programs")   # each program in its folder there (the installer's)
+        for name, folder in hosts.PROGRAMS:
+            os.makedirs(os.path.join(self.tools, folder), exist_ok=True)
+            with open(os.path.join(self.tools, folder, name + ".exe"), "wb") as handle:
+                handle.write(b"MZ a stand-in for " + name.encode())
 
-    def service(self, apply=True, sha256=FAKE_SHA256, destination=None):
+    def service(self, apply=True, sha256=FAKE_SHA256, destination=None, winsw=True, tools=None):
         return install_app.install_service(destination or self.installed, self.home.root, sys.executable, 8095,
-                                           apply=apply, say=self.said.append, winsw=self.winsw, sha256=sha256,
-                                           get=never_download)
+                                           apply=apply, say=self.said.append, winsw=self.winsw if winsw else None,
+                                           sha256=sha256, get=never_download,
+                                           tools=self.tools if tools is None else tools)
 
     def folder(self):
         return os.path.join(self.installed, install_app.SERVICE)
@@ -113,10 +124,42 @@ class TheService(unittest.TestCase):
         nothing fetched, and the rest written."""
         self.assertEqual(0, self.service())
         os.remove(os.path.join(self.installed, hosts.HOST, hosts.CODE))
-        self.assertEqual(0, install_app.install_service(self.installed, self.home.root, sys.executable, 8095, apply=True,
-                                                        say=self.said.append, winsw=None, sha256=FAKE_SHA256,
-                                                        get=never_download))
+        self.assertEqual(0, self.service(winsw=False))
         self.assertEqual(os.path.join(self.installed, hosts.HOST, VERSION), hosts.host_code(self.installed))
+
+    def test_where_the_servers_programs_are_is_recorded_and_a_program_not_there_refused(self):
+        """I81: the tools folder the installer put each program in, the one PATH of the host's server; one a program is
+        not in is refused, nothing written (setting its rights is the installer's: the server installer's test)."""
+        os.remove(os.path.join(self.tools, "gh", "gh.exe"))
+        self.assertEqual(1, self.service())
+        self.assertIn("gh.exe is not in %s" % os.path.join(self.tools, "gh"), self.said[-1])
+        self.assertTrue(self.said[-1].startswith("Nothing was written"), self.said[-1])
+        self.assertFalse(os.path.exists(self.folder()))
+        self.assertFalse(os.path.exists(os.path.join(self.installed, hosts.HOST)))
+        with open(os.path.join(self.tools, "gh", "gh.exe"), "wb") as handle:
+            handle.write(b"MZ gh")
+        self.assertEqual(0, self.service())
+        self.assertEqual((None, self.tools), hosts.read_tools(self.installed))
+
+    def test_a_module_left_in_the_hosts_folder_is_never_run_by_the_administrators_set_up(self):
+        """The service's account may write `host\\`: a module of the standard library's name left beside the host's
+        copy, or a junction made of the folder, would run as or write as the administrator."""
+        planted = os.path.join(self.installed, hosts.HOST, VERSION, "argparse.py")
+        ran = os.path.join(self.home.root, "planted-ran")
+        os.makedirs(os.path.dirname(planted))
+        with open(planted, "w", encoding="utf-8") as handle:
+            handle.write("open(%r, 'w').close()\nfrom importlib import import_module\n" % ran)
+        self.assertEqual(0, self.service(), self.said)
+        self.assertFalse(os.path.exists(ran), "the module planted was imported by the set-up")
+        self.assertEqual(os.path.join(self.installed, hosts.HOST, VERSION), hosts.host_code(self.installed))
+
+        shutil.rmtree(os.path.join(self.installed, hosts.HOST))
+        elsewhere = os.path.join(self.home.root, "elsewhere")
+        os.makedirs(elsewhere)
+        _winapi.CreateJunction(elsewhere, os.path.join(self.installed, hosts.HOST))
+        self.assertEqual(1, self.service())
+        self.assertIn("is a junction or a link", self.said[-1])
+        self.assertEqual([], os.listdir(elsewhere), "nothing written through the junction")
 
     def test_the_hosts_copy_runs_on_the_base_python_from_where_the_xml_says(self):
         self.assertEqual(0, self.service())

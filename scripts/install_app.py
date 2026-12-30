@@ -58,10 +58,14 @@ environments no kept version's locks name are removed. --release runs on a bare 
 what it imports is the standard library's and TagPup's own.
 
 --service, after a release install into --to, sets up the service that runs its server (the plan's U4): the host's
-files copied into `host\\` (tagpup.deploy.host), WinSW's exe (a pinned release, its SHA-256 checked; --winsw names one
-downloaded already) and its XML in `service\\`, naming the host as the program on --host-python (the base Python), and
-`Start TagPup host.cmd`, the host in a window, for a rehearsal on a desktop. It installs no service and makes no account:
-that is an administrator's, by hand (`service\\TagPup.exe install`, then the account in Services).
+files of the release this install_app.py is (the installer's verified copy, never the installed folder's, which the
+service's account may write) copied into `host\\` (tagpup.deploy.host.put_host), WinSW's exe (a pinned release, its
+SHA-256 checked; --winsw names one downloaded already) and its XML in `service\\`, naming the host as the program on
+--host-python (the base Python), and `Start TagPup host.cmd`, the host in a window, for a rehearsal on a desktop; and
+the host's record of the tools folder the programs its server runs by name are in (tagpup.deploy.host.put_tools:
+--tools, which Install-TagPup.ps1 sets administrators-only and unpacks their pinned zips into), refused, nothing written, for a
+program not there. It installs no service and makes no account: that is an administrator's, by hand
+(`service\\TagPup.exe install`, then the account in Services).
 """
 import argparse
 import datetime
@@ -731,8 +735,9 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
 
 
 def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
-                    get=https_json.download):
-    """`install_app.py --service` into the release install `destination` (the module's doc): the exit code."""
+                    get=https_json.download, tools=None):
+    """`install_app.py --service` into the release install `destination` (the module's doc): the exit code. `tools`
+    the tools folder the installer put the programs of tagpup.deploy.host.PROGRAMS in."""
     name = read_current(destination)
     if paths.same(destination, default_destination()):
         say("Nothing was written: %s is this user's installed TagPup, whose servers' records a service's server would "
@@ -747,8 +752,16 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     except MachineError as e:
         say("Nothing was written: the host reads this machine's machine.json: %s." % e)
         return 1
+    why = hosts.tools_refusal(tools)
+    if why:
+        say("Nothing was written: the host records the tools folder the programs its server runs are in, and %s "
+            "(Install-TagPup.ps1 names it: --tools)." % why)
+        return 1
     folder = os.path.join(destination, SERVICE)
     say("host         %s  (TagPup %s's)" % (os.path.join(destination, hosts.HOST), name))
+    say("tools        %s  (the server's programs, with System32 its PATH; uv's Pythons in %s)"
+        % (tools, os.path.join(tools, hosts.UV_PYTHON)))
+    say("uv cache     %s  (the servers')" % os.path.join(destination, hosts.UV_CACHE))
     say("service      %s, %s  (WinSW, from %s)" % (os.path.join(folder, SERVICE_ID + ".exe"),
                                                     os.path.join(folder, SERVICE_ID + ".xml"), winsw or WINSW_URL))
     say("by hand      %s" % os.path.join(folder, HOST_BY_HAND))
@@ -762,8 +775,9 @@ def install_service(destination, home, python, port, apply=False, say=print, win
         say("Nothing was written: %s." % e)
         return 1
     try:
-        hosts.put_host(os.path.join(destination, "versions", name), destination, name)
-    except OSError as e:
+        hosts.put_host(REPO_ROOT, destination, name)
+        hosts.put_tools(destination, tools)
+    except (OSError, ValueError) as e:
         say("The host was not put in place, and the service's XML not written: %s." % e)
         return 1
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
@@ -774,8 +788,10 @@ def install_service(destination, home, python, port, apply=False, say=print, win
                                                             subprocess.list2cmdline(host_command(python, destination,
                                                                                                  home, port))))
     say("To install the service (an administrator's, once): %s install, then give it its account in Services. "
-        "Only administrators and that account may write %s and %s: whoever can write there runs code as the service."
-        % (os.path.join(folder, SERVICE_ID + ".exe"), destination, python))
+        "Only administrators and that account may write %s, and only administrators %s (the installer sets it so): "
+        "whoever can write there runs code as the service. To remove it: sc.exe delete %s, never that exe once its "
+        "account may write %s." % (os.path.join(folder, SERVICE_ID + ".exe"), destination, tools, SERVICE_ID,
+                                   destination))
     return 0
 
 
@@ -791,7 +807,7 @@ def main_service(args, say=print):
         return 1
     try:
         return install_service(destination, os.path.abspath(args.home), args.host_python, args.port, apply=args.apply,
-                               say=say, winsw=args.winsw)
+                               say=say, winsw=args.winsw, tools=args.tools)
     finally:
         if lock is not None:
             lock.release()
@@ -853,6 +869,9 @@ def main(argv=None):
                         help="with --service: the base Python the host runs on (default: %(default)s)")
     parser.add_argument("--winsw", default=None,
                         help="with --service: WinSW-x64.exe %s, downloaded already (else it is fetched)" % WINSW_VERSION)
+    parser.add_argument("--tools", default=None,
+                        help="with --service: the tools folder the programs its server runs by name are in, which "
+                             "Install-TagPup.ps1 set administrators-only (tagpup.deploy.host.PROGRAMS)")
     args = parser.parse_args(argv)
     if args.release:
         return main_release(args, say=lambda line: print(line, flush=True))
