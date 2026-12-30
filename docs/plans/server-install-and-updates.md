@@ -519,7 +519,8 @@ runs under the host, and the find and fetch of a channel's release; U3b extracts
 writer (`launcher.write_current`), which U4 and U5b call. A release is verified with `gh attestation verify
 --signer-workflow` of this repo's release.yml from `main`; gh missing or failing refuses, never skips; the manifest
 is read from inside the verified zip. The host starts a version with an allow-list of variables (the home, the
-servers folder, the doors from `machine.json`), never `own_home_environment`, which is for tests.
+servers folder, the doors from `machine.json`, and a PATH of the tools folder's program folders, which
+`host\tools.json` records, and System32), never `own_home_environment`, which is for tests.
 
 The host (U4) stays stdlib plus `tagpup.core.processes`: it asks the previous version's `tagpup_web.py --check`
 (which says whether every library opens, through `schema.opens`) rather than importing `schema`. Its "start the new

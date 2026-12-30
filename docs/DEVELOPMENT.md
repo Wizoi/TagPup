@@ -103,17 +103,19 @@ output; if it fails twice it fails.
 every release beside the zip, in its `SHA256SUMS` and attested with it. Run once on a server in an administrator's
 PowerShell, with `-Repo <owner>/<repo>` typed by the administrator (a `machine.json` naming another repository is
 refused: the service's account may write the home), it reads the home's `machine.json` and `machine_roots.json`
-(refusing a home without either), sets `<tools>` administrators-only on every run (owner Administrators, a protected
-root, everything beneath reset by `icacls /T`; never asked file by file; one it did not make is made again when empty
-and refused when not, since `icacls /T` follows a junction and setting rights takes out no file another account put
-there), copies `gh` into it and asks the copy whether it is signed in, downloads uv on every run (pinned, its zip's
-SHA-256 checked; a `uv.exe` found on the disk is never run) and keeps a copy and Python 3.11.9 in `<tools>`, copies
-`ffmpeg` and `ffprobe` (from `-Ffmpeg <folder>`, else where the release's `config.locate_ffmpeg` finds them, which runs
-neither), with the DLLs beside each, into `<tools>\ffmpeg`: only the copies run, as the administrator and under the
-service, whose host records `<tools>` in `app\host\tools.json` and gives its server a PATH of those folders and
-System32 alone (I81). It downloads the newest
+(refusing a home without either), refuses a `<tools>` under a folder that is a link or that another account owns or
+may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner Administrators, a
+protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not make is made again
+when empty and refused when not, since `icacls /T` follows a junction and setting rights takes out no file another
+account put there), and downloads gh 2.102.0, ffmpeg 9.0.2 (gyan.dev's full build, NVENC included; `-Ffmpeg <zip>`
+names that zip downloaded already) and uv on every run, each refused unless its zip's SHA-256 is the publisher's
+pinned in the script, gh and ffmpeg unpacked into a `<tools>\gh`, `<tools>\ffmpeg` made anew: nothing is taken from
+where a program was found. It asks gh whether it is signed in (`<tools>\gh\gh.exe auth login` signs it in) and
+keeps Python 3.11.9 in `<tools>`; the service's host records `<tools>` in `app\host\tools.json` and gives its server
+a PATH of those folders and System32 alone (I81). Never grant a right inside `<tools>`: if one was granted, remove the
+folder before the next run, since setting its rights again takes out no file put there meanwhile. It downloads the newest
 release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
-what to install when ffmpeg is missing, stops before installing anything when `-Port` is answered by what is no
+stops before installing anything when `-Port` is answered by what is no
 server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
 the disk under uv's cache has no room for a new environment, and hands over to that release's `install_app.py
 --release` and `--service`. uv's cache is `<tools>\cache\uv`: on a server whose `<app>` is on another disk uv copies
@@ -152,7 +154,7 @@ own; nothing of the installed TagPup, its libraries or its ports is touched):
    once it passes, Admin says `HTTP 401: Bad credentials` for every release, and signing in again the same way mends
    it), `Start-Service TagPup`; run step 4 again and the service's server is handed over to the new version. From then
    on an administrator runs nothing from `<app>` (an environment's Python, `TagPup CLI.cmd`): the service's account may
-   write there. Afterwards: `Stop-Service TagPup`, `app\service\TagPup.exe uninstall`.
+   write there. Afterwards: `Stop-Service TagPup`, `sc.exe delete TagPup` (never `app\service\TagPup.exe`).
 
 **A test run takes its turn, fits the machine, and leaves nothing** (2026-12-09: eleven `--fast` runs at once, from
 agents in worktrees of their own, held 76 GB of commit, the oldest five hours on, and Windows ran out of it, taking the
