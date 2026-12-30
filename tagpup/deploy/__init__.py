@@ -3,8 +3,9 @@
 `release` reads and checks a release and unpacks it into a version's folder; `environments` builds the Python
 environment of a version's lock. This module holds only what the host (U4) also reads, so it imports the standard
 library alone: the variable that says a process runs under the host, the one reader of this machine's deployment
-values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), and
-the line a version's `--check` prints of the libraries.
+values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), the
+line a version's `--check` prints of the libraries, and which of two versions is newer (`newer`, by VERSION_NAME's
+STAMP).
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
 writes it, no route and no job. Its keys:
@@ -40,6 +41,10 @@ PARTIAL = ".partial"
 CHANNELS = ("latest", "prerelease")
 VARIANTS = ("cpu", "cu121")
 GITHUB_API = "https://api.github.com"
+#: A version's name, as the release workflow names a tag: the commit's UTC time and 12 characters of it.
+VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
+#: How long the commit's time at the start of a version's name is.
+STAMP = len("YYYYMMDD-HHMMSS")
 #: The doors' variables machine.json may give: tagpup.config.DOOR_VARIABLES, spelled here because the host imports no
 #: tagpup layer (tests/test_a_release_is_installed_whole.py holds the two equal).
 DOOR_VARIABLES = ("TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "TAGPUP_ALLOWED_HOSTS")
@@ -72,6 +77,17 @@ def is_loopback(url):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def newer(tag, than):
+    """Is the version `tag` newer than the version `than`? It compares their first STAMP characters as text: a version
+    named as VERSION_NAME names one begins with its commit's UTC time, so the later commit's is greater, and two commits
+    of one second are neither (as `is_ancestor` takes neither of two unrelated commits). A name that is no version is
+    compared by its first STAMP characters all the same, never refused here: a checkout install's (its install's local
+    time, then its commit) by that time, and none ("", current.txt naming nothing) is older than every version. A
+    caller that must not take a name that is no version asks VERSION_NAME first (the updater asks it of the running
+    version)."""
+    return tag[:STAMP] > than[:STAMP]
 
 
 def folder_of(envs, lock):

@@ -29,7 +29,6 @@ asset hosts, an answer read within a size and a time); its Unavailable is "try a
 import hashlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import stat
@@ -41,17 +40,13 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, MachineError, is_loopback
+from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, MachineError, is_loopback, newer
 from tagpup.services import https_json
 from tagpup.store import schema
 
 #: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
 FORMAT = 1
 MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
-#: A version's name, as the release workflow names a tag: the commit's UTC time and 12 characters of it.
-VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
-#: How long the commit's time at the start of a version's name is.
-STAMP = len("YYYYMMDD-HHMMSS")
 #: The verdicts of schema.opens a release is taken with: every library opens, or is brought forward (MIGRATES, let
 #: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
 TAKEN = (schema.OPENS, schema.MIGRATES)
@@ -105,12 +100,6 @@ def _answer(url, machine, get):
         return status, json.loads(body)
     except ValueError:
         raise Unavailable("GitHub's answer about the releases could not be read") from None
-
-
-def newer(tag, than):
-    """Is the release `tag` newer than the version `than`: its commit's time later (two commits of one second are
-    neither, as `is_ancestor` takes neither of two unrelated commits)?"""
-    return tag[:STAMP] > than[:STAMP]
 
 
 def refusing(verdicts):

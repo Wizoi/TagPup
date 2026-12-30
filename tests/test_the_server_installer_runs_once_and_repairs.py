@@ -802,7 +802,7 @@ class TheServerInstaller(unittest.TestCase):
     def test_a_repair_hands_a_busy_server_of_this_install_over_once_its_job_ends(self):
         """The desktop staging home: the prerelease channel, its host running the version before in a window."""
         with open(self.installer, encoding="utf-8") as handle:
-            self.assertIn("$VersionName = '%s'" % release.VERSION_NAME.pattern, handle.read(),
+            self.assertIn("$VersionName = '%s'" % deploy.VERSION_NAME.pattern, handle.read(),
                           "the tags release._of_channel keeps, spelled once more where nothing of a release runs yet")
         self.machine()
         self.machine_json(channel="prerelease")

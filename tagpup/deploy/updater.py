@@ -232,16 +232,16 @@ def _without_folders(why, **folders):
 
 def _look(installed, home, running, go_on, get, run, starts, now):
     """Find what to take and stage it, filling `now`; raises what makes the check a failure."""
-    if not release.VERSION_NAME.match(running or ""):
+    if not deploy.VERSION_NAME.match(running or ""):
         raise Refused("the running version %s is not a release's: only a release updates itself" % running)
     machine = deploy.machine(home)
     newest = release.find(machine, get)
     now["found"] = newest.tag if newest else None
-    if newest is None or not release.newer(newest.tag, running):
+    if newest is None or not deploy.newer(newest.tag, running):
         now["staged"] = None   # nothing newer is published: one staged before was withdrawn
         return
     failed = host.rolled_back_from(installed)
-    if failed and not release.newer(newest.tag, failed):
+    if failed and not deploy.newer(newest.tag, failed):
         now["staged"], now["waits_for"] = None, WAITS_FOR_NEWER % failed
         return
     listed = []
@@ -385,7 +385,7 @@ class Switch:
     def _staged(self):
         """The version staged when it is one this server may switch to now, else None."""
         staged = (launcher.read_json(os.path.join(self.installed, UPDATES, STATE)) or {}).get("staged")
-        if not staged or _held(self.installed) or not release.newer(staged, self.running or ""):
+        if not staged or _held(self.installed) or not deploy.newer(staged, self.running or ""):
             return None
         if serving.read_current(self.installed) != self.running:
             return None   # installed by hand since this server started: the host starts that one
