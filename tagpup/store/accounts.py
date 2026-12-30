@@ -102,7 +102,9 @@ _UPGRADES = {
                used_at TEXT)""",
         "CREATE INDEX ceremonies_by_expiry ON ceremonies(expires_at)"),
     # The provider account that first signed in by the person's email (`<provider> <sub>`): another account that comes
-    # to hold the address later is refused until the admin sets the email again, which forgets it.
+    # to hold the address later is refused until the admin sets the email again, which forgets it. Or, since
+    # 2026-12-30 (DECISIONS), SET_BY_THEMSELVES: an email the person set on My account, no provider's way in until
+    # the admin sets it; an older app reads it as another account and refuses it too. NULL: none bound yet.
     3: ("ALTER TABLE people ADD COLUMN provider_subject TEXT",),
     # When a person made by their own Google sign-in asked to join (docs/plans/ask-to-join-with-google.md); cleared by
     # the admin's Let in, never by the person. A person the admin made never has one.
@@ -351,8 +353,15 @@ def set_email(conn, person_id, email):
     return conn.execute("UPDATE people SET email = ?, provider_subject = NULL WHERE id = ?", (email, person_id)).rowcount
 
 
+#: What `provider_subject` holds once the person set their email themselves (set_details): no space, so never a
+#: provider account's `<provider> <sub>`. A provider's sign-in by that email is refused until the admin sets it
+#: (set_email) or a new invite starts the person's ways in afresh (forget_provider).
+SET_BY_THEMSELVES = "set-by-themselves"
+
+
 def subject_of(conn, person_id):
-    """The provider account (`<provider> <sub>`) that first signed in by the person's email, or None."""
+    """The provider account (`<provider> <sub>`) that first signed in by the person's email, SET_BY_THEMSELVES when they
+    set the email themselves, or None."""
     row = conn.execute("SELECT provider_subject FROM people WHERE id = ?", (person_id,)).fetchone()
     return row[0] if row else None
 
@@ -383,25 +392,37 @@ def enable(conn, person_id):
 
 
 def set_details(conn, person_id, display_name, email):
-    """The person's display name and email (case-folded, or None) set; a new email forgets the provider account that
-    signed in by the old (set_email). Rows changed: 0 when both were so already."""
+    """The person's display name and email (case-folded, or None) set by themselves; a new email forgets the provider
+    account that signed in by the old and is marked SET_BY_THEMSELVES, no provider's way in until the admin sets it
+    (an email cleared is no mark: there is nothing for the admin to set). Rows changed: 0 when both were so already."""
     return conn.execute(
         "UPDATE people SET display_name = ?, email = ?, "
-        "provider_subject = CASE WHEN email IS ? THEN provider_subject ELSE NULL END "
+        "provider_subject = CASE WHEN email IS ? THEN provider_subject ELSE ? END "
         "WHERE id = ? AND (display_name != ? OR email IS NOT ?)",
-        (display_name, email, email, person_id, display_name, email)).rowcount
+        (display_name, email, email, None if email is None else SET_BY_THEMSELVES, person_id, display_name,
+         email)).rowcount
+
+
+def forget_provider(conn, person_id):
+    """The person's provider account forgotten, and their email with it when they set it themselves
+    (SET_BY_THEMSELVES, never on an empty email: set_details); an email the admin set is kept: what a new invite
+    does. Rows changed: 0 when there was nothing to forget."""
+    return conn.execute(
+        "UPDATE people SET email = CASE WHEN provider_subject IS ? THEN NULL ELSE email END, provider_subject = NULL "
+        "WHERE id = ? AND provider_subject IS NOT NULL", (SET_BY_THEMSELVES, person_id)).rowcount
 
 
 def everyone(conn):
     """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
-    passkeys, asked_at, may_share), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
+    passkeys, asked_at, may_share, email_theirs), email_theirs whether they set the email themselves
+    (SET_BY_THEMSELVES), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
     is gone; its sign-in is not), passkeys how many they have, asked_at when they asked to join (None: not asking)."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
         "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
-        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at, p.may_share "
-        "FROM people p ORDER BY p.login").fetchall()
+        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at, p.may_share, "
+        "p.provider_subject IS ? FROM people p ORDER BY p.login", (SET_BY_THEMSELVES,)).fetchall()
 
 
 def set_may_share(conn, person_id, may):

@@ -82,6 +82,9 @@ PHONE_LINK_ADMINS_ONLY = "Only an admin makes a link to add a phone."
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
+#: Why one with no password may not change their own email: it is their provider's way in, the admin's to change
+#: (owner, 2026-12-30, Q-H8), and they have no password to confirm it by.
+EMAIL_BY_THE_ADMIN = "Only the admin can change your email: ask them to."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 #: Why a person turned off is given no invite and made no admin: they are turned on first (enable; an asker is let in).
@@ -340,7 +343,7 @@ def has_people(path):
 def people(path):
     """Everyone with an account, by login, for Admin, People: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
-    None) and locked (the
+    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (the
     sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
     may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
     in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
@@ -361,7 +364,8 @@ def people(path):
     return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
              "disabled": row[5], "has_password": bool(row[6]), "passkeys": row[8], "last_seen": row[7],
              "locked": row[1] in locked, "asked": row[9], "may_share": bool(row[4] or row[10]),
-             "last_admin": row[0] in last, "grants": held.get(row[0], {})} for row in rows]
+             "last_admin": row[0] in last, "email_theirs": bool(row[11]), "grants": held.get(row[0], {})}
+            for row in rows]
 
 
 def asking(path):
@@ -703,9 +707,10 @@ def _connections_ended(path, person_id, by, address, result):
 
 def set_email(path, person_id, email, by=None, address=None, asker=None):
     """The person's email set, trimmed and case-folded: the one a provider's sign-in matches; an empty one removes it,
-    and with it their way in by a provider (a new invite leaves the email, so this is how the admin takes it away).
-    Setting it, even to the one it was, forgets the provider account that first signed in by it, so another account
-    holding the address now may sign in. Refused for one that is not an address, or is someone else's, and
+    and with it their way in by a provider (a new invite leaves an email the admin set, so this is how the admin takes
+    it away). Setting it, even to the one it was, forgets the provider account that first signed in by it, so another
+    account holding the address now may sign in, and makes an email the person set themselves the admin's
+    (store.SET_BY_THEMSELVES), a provider's way in again. Refused for one that is not an address, or is someone else's, and
     SIGN_IN_TO_SET_AN_EMAIL as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC), was not
     proven in the last RECENT_SIGN_IN (`unconfirmed`). The event names the domain the email was at. Changed: 0 when it already was so, with no
     provider account to forget."""
@@ -824,7 +829,8 @@ def remove_request(path, person_id, by=None, address=None):
 
 def invite(path, person_id, by=None, address=None):
     """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
-    password, passkeys and sessions (a new invite is how a way in is reset, a lost phone's passkey with it). Details:
+    password, passkeys, sessions and the provider account bound to them, with an email they set themselves (an email the
+    admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it. Details:
     token (given once), expires_at, admin (whether the person is an admin, whose link is the private address's)."""
     token = secrets.token_urlsafe(32)
     holder = {}
@@ -839,8 +845,11 @@ def invite(path, person_id, by=None, address=None):
         store.set_password(conn, person_id, None, _text(now))
         ended = _ways_in_ended(conn, person_id)
         removed = store.remove_passkeys(conn, person_id)
-        _event(conn, now, person_id, "invited", address,
-               "%s, %d sessions ended, %d passkeys removed" % (_by(by), ended, removed))
+        theirs = store.subject_of(conn, person_id) == store.SET_BY_THEMSELVES
+        forgot = store.forget_provider(conn, person_id)
+        _event(conn, now, person_id, "invited", address, "%s, %d sessions ended, %d passkeys removed%s" % (
+            _by(by), ended, removed, "" if not forgot else ", the email they set removed" if theirs
+            else ", the provider account forgotten"))
         return 1
     result = _change(path, person_id, change, by, address)
     if result.ok:
@@ -894,8 +903,8 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email and admin. None when the
-    token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email, admin and has_password
+    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN). None when the token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -903,7 +912,7 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"])}
+                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"])}
     return store.read(path, look)
 
 
@@ -962,7 +971,9 @@ def _written(path, run):
 def change_your_details(path, token, display_name, email, door, password=None, address=None):
     """The signed-in person's display name and email. A new email is how an identity add-on finds them, so it asks for
     their password first, ends their other sessions (whoever changed it holds the one it was changed from) and its event
-    names the old and the new; one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
+    names the old and the new; it is no provider's way in until the admin sets it (store.SET_BY_THEMSELVES), and one
+    with no password, who has none to confirm it by, is refused EMAIL_BY_THE_ADMIN, nothing checked or counted
+    (owner, 2026-12-30); one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
     times. An email changed elsewhere meanwhile is refused EMAIL_CHANGED, never written back. Changed: 0 or 1. Details:
     elsewhere_ended."""
     email = _folded(email) or None
@@ -971,6 +982,8 @@ def change_your_details(path, token, display_name, email, door, password=None, a
     def work(found, token_hash):
         asked = email != found["email"]
         why = _person_refusal(found["login"], display_name, email)
+        if why is None and asked and not found["password_hash"]:
+            why = EMAIL_BY_THE_ADMIN
         if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN):
             why = NOT_YOUR_PASSWORD
         taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
@@ -1129,18 +1142,28 @@ def _passkey_only(is_admin, door, way):
     return bool(is_admin) and door == PUBLIC_DOOR and way != "passkey"
 
 
-def _open_session(conn, now, person, keep, door, user_agent, address, way, public=False):
-    """A new session's token, its row written and the person's expired ones removed; its event holds the door asked and
-    the way in (`password`, `passkey`, the provider). The session is that door's, or with `public` the public door's
-    wherever it was asked (a phone's passkey), which its event says. The one place every way in ends, so the one rule of who comes in: a
-    person who is not an admin and holds no library gets no session but `_Shut`, `waiting` while they ask to join (the
-    admin has not let them in), else `no-access`, nothing written for it; the admin at the public door by any way but
-    a passkey gets `passkey-only` (`_passkey_only`), its `failed` event written."""
+def _shut(conn, now, person, door, address, way):
+    """Who comes in, the one rule: None when `person` may have a session by `way` at `door`, else the `_Shut` they get:
+    a person who is not an admin and holds no library `waiting` while they ask to join (the admin has not let them in),
+    else `no-access`, nothing written for it; the admin at the public door by any way but a passkey `passkey-only`
+    (`_passkey_only`), its `failed` event written. Asked by `_open_session`, and first by a way in that writes before it
+    opens one (`_accept_with_provider`), so the admin's refusal leaves nothing of it."""
     if not person.is_admin and not person.roles:
         return _Shut("waiting" if store.asked_at(conn, person.id) else "no-access")
     if _passkey_only(person.is_admin, door, way):
         _event(conn, now, person.id, "failed", address, "the admin, by %s" % way, door=door)
         return _Shut("passkey-only")
+    return None
+
+
+def _open_session(conn, now, person, keep, door, user_agent, address, way, public=False):
+    """A new session's token, its row written and the person's expired ones removed; its event holds the door asked and
+    the way in (`password`, `passkey`, the provider). The session is that door's, or with `public` the public door's
+    wherever it was asked (a phone's passkey), which its event says. The one place every way in ends, so the one rule of
+    who comes in is asked here (`_shut`): one it refuses gets its `_Shut`, no session."""
+    shut = _shut(conn, now, person, door, address, way)
+    if shut is not None:
+        return shut
     token, session_door = secrets.token_urlsafe(32), PUBLIC_DOOR if public else door
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
     store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
@@ -1418,13 +1441,15 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
 
 
 def _record_failure(path, found, address, door, why, locked=(), ending=None):
-    """A failed way in at `door` in the events, with a "locked" event for each key it locked; with `ending`, the token
-    hash of the session that asked, that session ended in the same write when the login locked."""
+    """A failed way in at `door` in the events (none when `why` is None: written already), with a "locked" event for
+    each key it locked; with `ending`, the token hash of the session that asked, that session ended in the same write
+    when the login locked."""
     now = _now()
     person_id = found["id"] if found else None
 
     def record(conn):
-        _event(conn, now, person_id, "failed", address, why, door=door)
+        if why is not None:
+            _event(conn, now, person_id, "failed", address, why, door=door)
         for what in locked:
             ended = ending is not None and what == "login" and store.end_session(conn, ending)
             _event(conn, now, person_id, "locked", address, "the %s, after repeated failures%s" % (
@@ -1980,7 +2005,9 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     it up), under the sign-in limit of the address; an email no account has asks to join (`_add` with the provider
     account: no session, `waiting`, counted against the address as a failure is); a ceremony begun from an invite binds
     the provider account and its email to the invited person and spends the invite in one write (`email-taken` when
-    another person has the email, `invite-gone` when the invite went first). `state` names the ceremony oidc_begin
+    another person has the email, `invite-gone` when the invite went first; the admin's at the public door binds
+    nothing: `_accept_with_provider`), each refusal of it counted after the write (`_invite_with_provider`). An email
+    the person set themselves (store.SET_BY_THEMSELVES) is refused `not-invited`. `state` names the ceremony oidc_begin
     wrote, used once, and `binding` must be the cookie it was begun with. The provider account
     (`sub`) that first signs in by an email is kept with the person, and another one holding the address later is
     refused `not-invited` until the admin sets the email again (set_email). Only a callback of a ceremony this browser
@@ -2021,12 +2048,16 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
             found, bound, asked = (None, None, None) if invite_hash else store.read(path, look)
             other = bound not in (None, subject)
             why = ("disabled" if found and found["disabled_at"]
+                   else "an email they set themselves, not yet the admin's" if bound == store.SET_BY_THEMSELVES
                    else "another %s account than the first that signed in" % provider if other else None)
             code = "turned-away" if found and found["disabled_at"] else "not-invited" if other else code
     except BaseException:
         _settle(keys, failed=True)
         raise
     asks = why is None and not invite_hash and found is None
+    if why is None and invite_hash:
+        return _invite_with_provider(path, keys, now, invite_hash, email, subject, door, user_agent, address,
+                                     provider, label, values)
     # A request, and each try of one still asking, counts against the address as a failure does: a stranger tries
     # ADDRESS_LIMIT times, not without end.
     locked = _settle(keys, failed=why is not None or asks or bool(asked))
@@ -2036,9 +2067,6 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     if asks:
         return _ask_to_join(path, provider, label, values, email, name, subject, address, door, locked)
     keep = values.get("keep") is True
-    if invite_hash:
-        return _opened(store.write(path, lambda conn: _accept_with_provider(
-            conn, now, invite_hash, email, subject, door, user_agent, address, provider)), label, values, False)
 
     def open_it(conn):
         row = store.person(conn, person_id=found["id"])
@@ -2051,6 +2079,28 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
             store.bind_subject(conn, person.id, subject)
         return opened, person.id
     return _opened(store.write(path, open_it), label, values, keep)
+
+
+def _invite_with_provider(path, keys, now, invite_hash, email, subject, door, user_agent, address, provider, label,
+                          values):
+    """sign_in_with_oidc's invite, accepted (`_accept_with_provider`), and only then counted under `keys`: each
+    refusal but the invited person's own wait for a library (`no-access`, `waiting`) is a failure against the
+    address, as the sign-in page's are, so a link that is kept (the admin's at the public door) is tried
+    ADDRESS_LIMIT times, not without end. A refusal that wrote no `failed` event of its own is written one."""
+    try:
+        answer = store.write(path, lambda conn: _accept_with_provider(
+            conn, now, invite_hash, email, subject, door, user_agent, address, provider))
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    shut = answer if isinstance(answer, _Shut) else answer[0] if isinstance(answer[0], _Shut) else None
+    refused = shut is not None and shut.code not in ("no-access", "waiting")
+    locked = _settle(keys, failed=refused)
+    written = refused and shut.code == "passkey-only"   # _shut wrote its failed event
+    if refused and (locked or not written):
+        _record_failure(path, None, address, door, None if written else "%s: an invite, %s" % (provider, shut.code),
+                        locked)
+    return _opened(answer, label, values, False)
 
 
 def _opened(answer, label, values, keep):
@@ -2085,19 +2135,26 @@ def _accept_with_provider(conn, now, invite_hash, email, subject, door, user_age
     """The invite of `invite_hash` accepted with the provider account `subject`, in the caller's write: its verified
     `email` and the account bound to the invited person, the invite spent, their other sessions ended, then a session
     (`_open_session`). `_Shut` `invite-gone` when the invite went first (a second browser), `email-taken` when another
-    person has the email; nothing is written for either."""
+    person has the email: nothing written. The `_shut` of who may not come in this way is asked first: the admin at
+    the public door (`passkey-only`) binds nothing and the invite is kept, since whoever holds the link chose the
+    account; one with no library yet (`no-access`, `waiting`) is bound and the invite spent all the same, its `_Shut`
+    answered in place of a session, so Continue with Google on the sign-in page finds them once they are given one."""
     person = _person(conn, _invited(conn, invite_hash, now, store.INVITE))
     if person is None:
         return _Shut("invite-gone")
     holder = store.person(conn, email=email)
     if holder is not None and holder["id"] != person.id:
         return _Shut("email-taken")
+    shut = _shut(conn, now, person, door, address, provider)
+    if shut is not None and shut.code == "passkey-only":
+        return shut
     if not store.use_invite(conn, invite_hash, _text(now), store.INVITE):
         return _Shut("invite-gone")
     store.bind_account(conn, person.id, email, subject)
     store.end_sessions_of(conn, person.id)
-    _event(conn, now, person.id, "%s account bound" % provider, address, "from an invite, at %s" % email.rpartition("@")[2])
-    return _open_session(conn, now, person, False, door, user_agent, address, provider), person.id
+    _event(conn, now, person.id, "%s account bound" % provider, address, "from an invite, at %s%s" % (
+        email.rpartition("@")[2], "" if shut is None else ", no library yet"))
+    return shut or _open_session(conn, now, person, False, door, user_agent, address, provider), person.id
 
 
 def events(path, person_id=None, newest=None, kind=None, door=None, days=None, before=None):

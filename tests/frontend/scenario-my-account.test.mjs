@@ -25,7 +25,8 @@ fs.copyFileSync(path.join(SIGNIN, "account.js"), path.join(PAGE, "account.js"));
 const SCRIPT = pageScript(PAGE, COMMON_DIR, "account.html");
 fs.rmSync(PAGE, { recursive: true, force: true });
 
-const WREN = { success: true, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false };
+const WREN = { success: true, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false,
+  has_password: true };
 const AGENT = "Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const session = (id, system, more = {}) => ({ id, created_at: `2026-12-0${id}T09:30:00Z`, last_seen_at: "2026-12-20T18:40:00Z",
   expires_at: "2027-01-20T18:40:00Z", keep: true, door: "remote", user_agent: AGENT.replace("%s", system), yours: false, ...more });
@@ -94,9 +95,18 @@ test("a new email saved signs out the other devices, and says so", async () => {
   $("account-email-password").value = "a long meadow walk";
   aloneNow(fake);
   await submit($("account-details"));
-  assert.equal($("account-details-said").textContent, "Saved, and your other devices are signed out.");
+  assert.equal($("account-details-said").textContent,
+    "Saved, and your other devices are signed out. Google signs you in by it once the admin sets it.");
   onlyHere($);
   assert.equal($("account-email-check").hidden, true, "saved, the email is as saved again");
+});
+
+test("one with no password reads their email but does not change it: it is the admin's", async () => {
+  const { $ } = await open(server({ ...WREN, has_password: false }));
+  assert.equal($("account-email").value, "wren@example.org");
+  assert.equal($("account-email").readOnly, true);
+  assert.equal($("account-email-hint").textContent, "Only the admin can change your email: ask them to.");
+  assert.equal($("account-email-check").hidden, true, "no password asked of one who has none");
 });
 
 test("a new email asks for the password, and the server's refusal is said as it is", async () => {

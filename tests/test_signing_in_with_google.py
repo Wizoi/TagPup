@@ -279,7 +279,8 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         self.assertEqual("tamsin", self.me(newcomer).get_json()["login"])
         self.said(self.with_google(self.app().test_client()), "not-invited")
 
-    def test_their_own_new_email_in_my_account_forgets_the_google_account_of_the_old(self):
+    def test_their_own_new_email_in_my_account_forgets_the_google_account_of_the_old_until_the_admin_sets_it(self):
+        """A new email of their own is no Google way in by itself (D27 lives the whole of it): the admin sets it."""
         self.assertEqual(302, self.with_google(self.app().test_client()).status_code)
         self.assertEqual("google 1093847561", store.read(self.accounts, lambda cur: store.subject_of(cur, self.relative)))
         store.write(self.accounts, lambda conn: store.set_details(conn, self.relative, "Tamsin Holloway",
@@ -287,7 +288,9 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         self.assertEqual("google 1093847561", store.read(self.accounts, lambda cur: store.subject_of(cur, self.relative)),
                          "the name alone changed: the account is kept")
         store.write(self.accounts, lambda conn: store.set_details(conn, self.relative, "Tamsin H", "tamsin.h@example.org"))
-        self.assertIsNone(store.read(self.accounts, lambda cur: store.subject_of(cur, self.relative)))
+        self.assertEqual(store.SET_BY_THEMSELVES, store.read(self.accounts, lambda cur: store.subject_of(cur, self.relative)))
+        self.said(self.with_google(self.app().test_client(), email="tamsin.h@example.org", sub="2000000001"), "not-invited")
+        accounts.set_email(self.accounts, self.relative, "tamsin.h@example.org")
         newcomer = self.app().test_client()
         self.assertEqual(302, self.with_google(newcomer, email="tamsin.h@example.org", sub="2000000001").status_code)
 

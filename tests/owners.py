@@ -90,6 +90,13 @@ SCENARIOS = {
             "version in its sentence; an undo across a step it does not know is refused."),
     "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
             "library current, is not refused by its recheck, and both write without losing a row."),
+    "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
+            "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
+            "every Google account bound to them, keeping an email the admin set, and their own invite then works; "
+            "Admin, People and My account say so, and the admin makes it a Google way in only when asked by name; one "
+            "with no password asks the admin to change their email; an invite accepted with Google by one with no "
+            "library yet binds them, so the sign-in page lets them in once given one; the admin's own invite at the "
+            "public address binds nothing, is kept, and its tries are counted against the address."),
     "D29": ("data", "A contributor sends the group token the admin's page used: History shows the contributor's change as "
             "a line of its own under the contributor's name, the admin's under the admin's, and each line's Undo undoes "
             "its own maker's writes alone."),
@@ -1011,6 +1018,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
@@ -1523,7 +1531,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_disk_running_low_warns_the_admin "
+        "test_a_disk_running_low_warns_the_admin test_a_new_invite_starts_a_persons_ways_in_afresh "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
@@ -1560,6 +1568,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
+        "test_an_email_a_person_sets_waits_for_the_admin_in_a_browser "
         "test_the_admin_sees_who_shares_what_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "

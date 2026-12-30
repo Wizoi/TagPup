@@ -275,6 +275,24 @@ describe("People: people", () => {
     assert.doesNotMatch(ctx.window.location.href, /welcome/);
   });
 
+  test("an email they set themselves is said to be no Google way in, and made one only when asked by name", async (t) => {
+    const ctx = await usersPage(t, { people: [ADA, { ...WREN, email_theirs: true }] });
+    const details = await ctx.open(2);
+    assert.equal(details.querySelector(".users-email").textContent,
+      "They set wren@example.org themselves: Google does not sign them in by it until you make it their Google way in.");
+    assert.match(ctx.button("New invite link").title, /the email they set themselves is removed/);
+    const dialogs = answerDialogs(ctx, (question) => question.kind === "name");
+    click(ctx.window, ctx.button("Change email"));
+    await flush(ctx.window, 8);
+    assert.match(dialogs.asked.at(-1).message, /Make wren@example\.org Wren Holloway's Google way in\?/,
+      "the same address kept in Change email is asked as Make it their Google way in");
+    assert.equal(ctx.posted("/api/accounts/email").length, 0, "No sends nothing");
+    dialogs.answer = true;
+    click(ctx.window, ctx.button("Make it their Google way in"));
+    await flush(ctx.window, 8);
+    assert.deepEqual(bodyOf(ctx.posted("/api/accounts/email")[0]), { person_id: 2, email: "wren@example.org" });
+  });
+
   test("once turned off, their public links are read again and shown paused", async (t) => {
     const ctx = await usersPage(t);
     const page = await ctx.open(2);
