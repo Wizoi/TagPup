@@ -10,7 +10,7 @@ moves it onto the new version only once the drain says it is done:
   a Suggest run, an index, a recurring job (the background tasks' busy(), tagpup.runtime),
   but a job that `stops` (Job.stops: the picture review) is busy only once asked to stop;
   and, asked for a quiet moment (`quiet`), while a request of somebody using the app ended
-  that many seconds ago: at this PC any request, at the remote doors one whose session the
+  that many seconds ago, or one is still in flight: at this PC any request, at the remote doors one whose session the
   Door named a person (`seen`; a request no person made resets nothing). The launcher asks
   again later. An update the launcher asks for never interrupts a write.
 - Otherwise the server stops taking new work: each new request is answered 503 with
@@ -109,10 +109,9 @@ STOPPED_BY_A_DRAIN = (BATCH, MAKING)
 STOPPED_BY_AN_UPDATE = (MAKING,)
 
 #: Which requests in flight a drain waits for (Lifecycle.drain's `requests`): EVERY one (the launcher's drain: somebody
-#: at this PC asked for it); A_PERSONS only (an update nobody started: a request no person made -- a scanner at the public
-#: address, a link's visitor, a guest's drop -- is cut by the switch's end); or NONE (an update a person has held back a
-#: day: what is in flight, a person's too, is cut by its end).
-EVERY, A_PERSONS, NONE = "every", "a person's", "none"
+#: at this PC asked for it); or A_PERSONS only (an update nobody started: a request no person made -- a scanner at the
+#: public address, a link's visitor, a guest's drop -- is cut by the switch's end).
+EVERY, A_PERSONS = "every", "a person's"
 
 
 class Work(NamedTuple):
@@ -177,14 +176,19 @@ def running_for(library):
 class _Visit:
     """A request in flight: whether it only `watching` (only_watches), and `someone()`, whether a person made it -- the
     gate's `seen` of its environ, read when asked, since the Door names the person only after the gate counted the
-    request in. `someone` is None at a gate with no `seen` (this PC's), where every request is somebody using the app."""
+    request in: None until it has. `someone` is None at a gate with no `seen` (this PC's), where every request is
+    somebody using the app."""
     __slots__ = ("watching", "someone")
 
     def __init__(self, watching, someone):
         self.watching, self.someone = watching, someone
 
-    def of_a_person(self):
-        return self.someone is None or bool(self.someone())
+    def of_a_person(self, undecided=False):
+        """Did a person make it? `undecided`: the answer while the Door has not said."""
+        if self.someone is None:
+            return True
+        said = self.someone()
+        return undecided if said is None else bool(said)
 
 
 class Lifecycle:
@@ -265,9 +269,10 @@ class Lifecycle:
 
     def wrap(self, app, seen=None):
         """The WSGI app `app` behind this gate: counted while in flight, refused 503 while
-        draining. `seen(environ)`, when given, says whether a person made a request, read once the Door inside the gate
-        has named them (tagpup.web.auth.PERSON, at the remote doors): one no person made resets no quiet moment and is
-        not waited for by an update nobody started. Without it every request is somebody's (this PC)."""
+        draining. `seen(environ)`, when given, says whether a person made a request, as the Door inside the gate has
+        named them (tagpup.web.auth.PERSON, at the remote doors), None while it has not: one no person made resets no
+        quiet moment and is not waited for by an update nobody started. Without it every request is somebody's (this
+        PC)."""
         return _Gate(self, app, seen)
 
     def _enter(self, watching, thread, someone=None):
@@ -299,18 +304,21 @@ class Lifecycle:
                 self._last_request = self._clock()
             self._changed.notify_all()
 
-    def _waited_for(self, requests):
-        """How many requests in flight a drain of `requests` (EVERY, A_PERSONS, NONE) waits for, less a batch claimed on
-        one's thread (that request: it is named once, with its photos). Under the lock."""
-        if requests == NONE:
-            return 0
+    def _waited_for(self, requests, undecided=False):
+        """How many requests in flight a drain of `requests` (EVERY, A_PERSONS) waits for, less a batch claimed on one's
+        thread (that request: it is named once, with its photos). `undecided`: whether one the Door has not named yet
+        counts as a person's. Under the lock."""
         threads, count = set(), 0
         for thread, visits in self._serving.items():
-            theirs = sum(1 for visit in visits if requests == EVERY or visit.of_a_person())
+            theirs = sum(1 for visit in visits if requests == EVERY or visit.of_a_person(undecided))
             if theirs:
                 threads.add(thread)
                 count += theirs
         return count - batches.running_here(threads=threads)
+
+    def _in_use_now(self):
+        """Is a request of somebody using the app, not only watching, in flight? Under the lock."""
+        return any(not visit.watching and visit.of_a_person() for visits in self._serving.values() for visit in visits)
 
     # ---- Draining ---------------------------------------------------------------------
 
@@ -319,23 +327,26 @@ class Lifecycle:
         (STOPPED_BY_AN_UPDATE), and beside a person's request in flight or one ended within `quiet` seconds, nothing
         turned away. A request no person made (a scanner at the public address, a link's visitor, a guest's drop) is
         neither a reason nor waited for: the switch's end cuts it. `cut`: a person has held this update back a day
-        (updater.DEFER_AT_MOST): no quiet moment is asked and no request in flight waited for, a person's too, so the
-        switch's end cuts them -- this drain, the unattended one with `cut`, is the only one that cuts a person's
+        (updater.DEFER_AT_MOST): no quiet moment is asked and a person's request in flight does not refuse it; the
+        server is closed, what a person has in flight is waited for DRAIN_SECONDS as ever, and only what is left then
+        is cut by the switch's end -- this drain, the unattended one with `cut`, is the only one that cuts a person's
         request; the launcher's (drain) waits for each. Other work refuses it as ever. Drained for the switch's own end,
         within the launcher's LEASE."""
         return self.drain(DRAIN_SECONDS, 0 if cut else quiet, lease=launcher.LEASE, stops=STOPPED_BY_AN_UPDATE,
-                          requests=NONE if cut else A_PERSONS)
+                          requests=A_PERSONS, cut=cut)
 
-    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN, requests=EVERY):
+    def drain(self, seconds=DRAIN_SECONDS, quiet=0, *, lease, stops=STOPPED_BY_A_DRAIN, requests=EVERY,
+              cut=False):
         """Stop taking new work and wait up to `seconds` for what is under way to finish.
         {"drained": True}, or {"drained": False, "waiting_for": [...]}: refused at once,
         nothing turned away, while work runs beside the requests or a request came in
-        the last `quiet` seconds (someone is using the app); or the deadline passed, and
+        the last `quiet` seconds or is still in flight (someone is using the app); or the deadline passed, and
         the server takes work again. Drained and not stopped within `lease` seconds
         (the launcher always says), it takes work again: a launcher's window closed
         between its drain and the end it would have made (tagpup.launcher). The kinds `stops` are asked to stop once
-        it is closed rather than refused beside. `requests`: which requests in flight it waits for (EVERY, A_PERSONS,
-        NONE); with A_PERSONS it is refused at once beside a person's, rather than closed to wait for it."""
+        it is closed rather than refused beside. `requests`: which requests in flight it waits for (EVERY, A_PERSONS);
+        with A_PERSONS it is refused at once beside a person's, rather than closed to wait for it, unless `cut`: then
+        it closes, waits for them, and at the deadline is drained whatever requests are left, if nothing else runs."""
         deadline = self._clock() + seconds
         with self._changed:
             if self._draining:
@@ -349,9 +360,11 @@ class Lifecycle:
                 since = None if self._last_request is None else self._clock() - self._last_request
                 if quiet and since is not None and since < quiet:
                     return {"drained": False, "waiting_for": ["a request %ds ago" % since]}
-                theirs = self._waited_for(requests) if requests == A_PERSONS else 0
+                theirs = self._waited_for(requests) if requests == A_PERSONS and not cut else 0
                 if theirs > 0:
                     return {"drained": False, "waiting_for": ["%d request(s) in flight" % theirs]}
+                if quiet and self._in_use_now():
+                    return {"drained": False, "waiting_for": ["a request in flight"]}
                 # A batch and a video's making are asked to stop once the server is closed, not refused beside.
                 busy = self.busy(but=stops)
                 if busy:
@@ -370,13 +383,13 @@ class Lifecycle:
             in_flight = self._in_flight
             self._draining = True
         try:
-            return self._drain_until(deadline, seconds, in_flight, requests)
+            return self._drain_until(deadline, seconds, in_flight, requests, cut)
         finally:
             with self._changed:
                 self._draining = False
                 self._changed.notify_all()
 
-    def _drain_until(self, deadline, seconds, in_flight, requests):
+    def _drain_until(self, deadline, seconds, in_flight, requests, cut):
         logger.info("Draining for an update: taking no new work; %d request(s) in flight.", in_flight)
         # Bounded by the deadline whatever a task's stop does (runtime.Background.stop). A stop that has not returned by
         # it, with nothing in flight and nothing busy (every piece of work is in busy()), holds nothing an update waits
@@ -392,7 +405,7 @@ class Lifecycle:
                     return {"drained": False, "waiting_for": ["taken back"]}
                 # A batch claimed on a request's thread is that request: it is named once, with its photos. The settle
                 # thread's batch is no request.
-                waited = self._waited_for(requests)
+                waited = self._waited_for(requests, undecided=True)
                 waiting = (["%d request(s)" % waited] if waited > 0 else []) + self.busy()
                 hung = ["%s (still stopping)" % name for name in stopping if name not in waiting]
                 if not waiting:
@@ -408,6 +421,11 @@ class Lifecycle:
                     return {"drained": True}
                 left = deadline - self._clock()
                 if left <= 0:
+                    if cut and not self.busy():
+                        self._drained_at = self._clock()
+                        logger.warning("Drained: an update held back a day; %d request(s) in flight end with the "
+                                       "server.", self._in_flight)
+                        return {"drained": True}
                     break
                 self._changed.wait(min(0.2, left))
         logger.warning("Could not drain in %ds (waiting for %s); taking work again.", seconds, ", ".join(waiting + hung))

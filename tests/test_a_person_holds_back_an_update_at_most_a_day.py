@@ -3,9 +3,10 @@ door-hardening.md, DH1). A security fix is staged by the real update check (the 
 tests/test_the_server_stages_a_newer_release.py) while the server answers at the public address through its real door
 (tests/test_the_remote_door.py's accounts and libraries, each test in a home of its own): a visitor whose made-up session
 cookie asks every ten seconds holds back no update; a guest's drop upload still arriving mid-chunk is not waited for,
-the switch's end cuts it; a relative signed in and looking at photos holds it back, across a restart of the server, and
-a day after the switch was first held back it switches anyway, cutting the request they have in flight. Fictional
-names only.
+the switch's end cuts it; a relative signed in and looking at photos holds it back, across a restart of the server and a newer release
+published meanwhile, and a day after the switch was first held back it switches anyway: the request they have in flight
+is waited for, and cut only if it does not end. A day in which the admin held updates is not a day a person held one
+back, and a request the Door has not named yet is waited for too. Fictional names only.
 """
 import datetime
 import io
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_the_server_stages_a_newer_release as staging  # noqa: E402
@@ -22,11 +24,13 @@ from test_the_remote_door import HOST, REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from tagpup import launcher  # noqa: E402
 from tagpup.core import serving  # noqa: E402
 from tagpup.deploy import updater  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
+from tagpup.web import lifecycle as lifecycles  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
-RUNNING, V2 = staging.RUNNING, staging.V2
+RUNNING, V2, V3 = staging.RUNNING, staging.V2, staging.V3
 LOCAL = "http://localhost"
 PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
 #: When the switch was first held back, on the wall clock the switch keeps its record in.
@@ -131,34 +135,110 @@ class APersonHoldsBackAnUpdateAtMostADay(RemoteDoor):
         self.assertEqual((V2, [RUNNING], 1), (self.current(), self.ended, self.lifecycle.status()["requests"]),
                          "the chunk still in flight as the server ends: its end cuts it, and the guest sends it again")
 
-    def test_a_relative_looking_at_photos_holds_it_back_across_a_restart_and_a_day_later_it_switches_anyway(self):
+    def relative_using_the_app(self):
         relative, _ = self.signed_in("wren", app=self.public)
-        token = relative.get_cookie(auth.COOKIE, domain=HOST).value
         self.assertEqual(200, self.get(relative, "/library/api/tags").status_code)
+        return relative
+
+    def held_back(self, relative, seconds):
+        """The relative goes on looking at photos for `seconds`, the switch refused every half hour of it."""
+        for _ in range(int(seconds // 1800)):
+            self.later(1800)
+            self.assertEqual(200, self.get(relative, "/library/api/tags").status_code)
+            self.assertTrue(self.switch.once(), "still held back")
+
+    def saving(self, relative):
+        """The relative's save, its body still arriving: (its body, its thread, the replies it got)."""
+        body, replies = Arriving(b'{"name": "Harbour days"}'), []
+        thread = self.in_flight(lambda: replies.append(relative.post(
+            "/library/api/collections/create", base_url=REMOTE, headers=SIGNED, input_stream=body,
+            content_type="application/json", buffered=True)), body)
+        return body, thread, replies
+
+    def record(self):
+        return updater.state(self.installed)["switch"]
+
+    def test_a_relative_looking_at_photos_holds_it_back_across_a_restart_and_a_day_later_it_switches_anyway(self):
+        relative = self.relative_using_the_app()
+        token = relative.get_cookie(auth.COOKIE, domain=HOST).value
         self.assertTrue(self.switch.once(), "held back: somebody is using the app")
         self.assertEqual((RUNNING, True), (self.current(), self.lifecycle.status()["taking_work"]))
-        self.assertEqual(DAY_ONE, updater.state(self.installed)["switch"][updater.DEFERRED])
+        self.assertEqual(DAY_ONE, self.record()[updater.DEFERRED])
 
-        self.later(12 * 3600)
+        self.held_back(relative, 12 * 3600)
+        self.github.publish(V3)
+        self.assertEqual(1, self.github.check().changed, "a newer release is staged half way through the day")
+        self.assertEqual(DAY_ONE, self.record()[updater.DEFERRED], "a newer release does not start the day again")
+
         self.started()   # the server restarted: the switch's record is the state's file
         relative = self.public.test_client()
         relative.set_cookie(auth.COOKIE, token, domain=HOST, secure=True)
-        self.assertEqual(200, self.get(relative, "/library/api/tags").status_code)
-        self.assertTrue(self.switch.once(), "still held back, twelve hours on")
-        self.assertEqual(DAY_ONE, updater.state(self.installed)["switch"][updater.DEFERRED],
-                         "the restart kept when it was first held back")
+        self.held_back(relative, 12 * 3600 - 1800)
+        self.assertEqual(DAY_ONE, self.record()[updater.DEFERRED], "the restart kept when it was first held back")
 
-        self.later(12 * 3600)
+        self.later(1800)
         self.assertEqual(200, self.get(relative, "/library/api/tags").status_code)
-        body = Arriving(b'{"name": "Harbour days"}')
-        self.in_flight(lambda: relative.post("/library/api/collections/create", base_url=REMOTE, headers=SIGNED,
-                                             input_stream=body, content_type="application/json"),
-                       body)
-        self.assertFalse(self.switch.once(), "a day after it was first held back it switches anyway")
-        self.assertEqual((V2, [RUNNING], 1), (self.current(), self.ended, self.lifecycle.status()["requests"]),
-                         "the relative's request in flight is cut by the end")
+        self.saving(relative)
+        with mock.patch.object(lifecycles, "DRAIN_SECONDS", 1):   # the drain's wait for what is in flight, kept short
+            self.assertFalse(self.switch.once(), "a day after it was first held back it switches anyway")
+        self.assertEqual((V3, [RUNNING], 1), (self.current(), self.ended, self.lifecycle.status()["requests"]),
+                         "a request that does not end is cut by the end")
         found = updater.state(self.installed)
         self.assertEqual((None, None), (found.get("staged"), found.get("switch")), "the switch cleared its record")
+
+    def test_past_the_day_a_save_in_flight_is_waited_for_before_the_server_ends(self):
+        relative = self.relative_using_the_app()
+        self.assertTrue(self.switch.once())
+        self.held_back(relative, 24 * 3600 - 1800)
+        self.later(1800)
+        body, thread, replies = self.saving(relative)
+        arrives = threading.Timer(0.5, body.go.set)
+        arrives.start()
+        self.addCleanup(arrives.cancel)
+        self.assertFalse(self.switch.once())
+        self.assertEqual((V2, [RUNNING], 0), (self.current(), self.ended, self.lifecycle.status()["requests"]),
+                         "the save ended before the server did")
+        thread.join(30)
+        self.assertEqual([200], [reply.status_code for reply in replies])
+
+    def test_a_day_in_which_the_admin_held_updates_is_not_a_day_a_person_held_one_back(self):
+        relative = self.relative_using_the_app()
+        self.assertTrue(self.switch.once(), "refused once: somebody is using the app")
+        updater.hold(self.installed, True)
+        self.later(26 * 3600)
+        self.assertFalse(self.switch.once(), "held: nothing asked")
+        updater.hold(self.installed, False)
+        self.assertEqual(200, self.get(relative, "/library/api/tags").status_code)
+        self.saving(relative)
+        with mock.patch.object(lifecycles, "DRAIN_SECONDS", 1):
+            self.assertTrue(self.switch.once(), "nothing is cut: the person held it back seconds, not a day")
+        self.assertEqual((RUNNING, [], 1), (self.current(), self.ended, self.lifecycle.status()["requests"]))
+        self.assertEqual(DAY_ONE + 26 * 3600, self.record()[updater.DEFERRED], "the day starts again")
+
+    def test_a_person_s_request_the_door_has_not_named_yet_is_waited_for(self):
+        relative = self.relative_using_the_app()
+        self.later(launcher.QUIET + 1)
+        reading, go, session = threading.Event(), threading.Event(), accounts.session
+
+        def slow_session(*args, **kwargs):
+            reading.set()
+            go.wait(30)
+            return session(*args, **kwargs)
+        replies = []
+        with mock.patch.object(accounts, "session", slow_session):
+            thread = threading.Thread(target=lambda: replies.append(self.get(relative, "/library/api/tags", buffered=True)),
+                                      daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 30)
+            self.addCleanup(go.set)
+            self.assertTrue(reading.wait(30), "the request is counted in, its person not yet named")
+            named = threading.Timer(0.5, go.set)
+            named.start()
+            self.addCleanup(named.cancel)
+            self.assertFalse(self.switch.once())
+            self.assertEqual(0, self.lifecycle.status()["requests"], "it ended before the server did")
+            thread.join(30)
+        self.assertEqual([200], [reply.status_code for reply in replies])
 
 
 if __name__ == "__main__":

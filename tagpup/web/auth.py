@@ -466,10 +466,14 @@ class Door:
         self.inner, self.app, self.door, self.capped = inner, app, door, capped
 
     def __call__(self, environ, start_response):
-        environ[PERSON] = None
         if self.door == security.LOCAL_DOOR:
+            environ[PERSON] = None
             return self.inner(environ, start_response)
-        return self._remote(environ, start_response)
+        # No PERSON until who is asking is known: the gate outside (tagpup.web.lifecycle) reads it as undecided.
+        try:
+            return self._remote(environ, start_response)
+        finally:
+            environ.setdefault(PERSON, None)   # turned away before anybody was named: nobody's
 
     def _rule(self, path, method):
         try:

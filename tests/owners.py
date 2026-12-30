@@ -785,7 +785,8 @@ SCENARIOS = {
     "I97": ("apps", "A security fix is staged while something pokes the public address every few seconds and a "
             "relative looks at photos: a visitor no session names a person holds back no update, a guest's drop "
             "upload mid-chunk is not waited for and the switch's end cuts it, and the relative holds it back, across "
-            "a restart, at most a day from the first time it was held back, after which it switches anyway."),
+            "a restart, at most a day from the first time it was held back (a day the admin held updates is not "
+            "counted), after which it switches anyway, waiting for what they have in flight."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
