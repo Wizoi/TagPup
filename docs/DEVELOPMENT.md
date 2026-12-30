@@ -102,9 +102,16 @@ output; if it fails twice it fails.
 **The server's installer** (`scripts/Install-TagPup.ps1`, docs/plans/server-install-and-updates.md, U6 and "The
 service installs itself"): attached to every release beside the zip, in its `SHA256SUMS` and attested with it. Run on a
 server in an administrator's PowerShell, with `-Repo <owner>/<repo>` and `-Channel latest` (or `prerelease`) typed by
-the administrator, it works in `<tools>` and a folder of its own alone: nothing under the home or `<home>\app` is read,
-written, removed or opened, since the service's account, `NT SERVICE\TagPup`, writes both and a link it put there would
-steer an administrator's run (#6098, #6102; I87). It refuses a `<tools>` under a folder that is a link or that another
+the administrator, it works in `<tools>` and a folder of its own, and makes the home and `<home>\app` once, empty:
+nothing under either is read, written, removed or opened, since the service's account, `NT SERVICE\TagPup`, writes both
+and a link it put there would steer an administrator's run (#6098, #6102; I87). Each is made protected, granting
+Administrators and SYSTEM, and `NT SERVICE\TagPup` Modify (on the folder itself without Delete, so that account can
+neither remove nor rename it), no one else (owner, 2026-12-30, "No other account"), the rights given in the call that
+makes it and never set after (I88): the owner's own sign-in opens `D:\TagPup` only elevated, and Explorer's Continue
+gives that account a right on it for good, which every run after says. A home that is a link, under one, or that is
+there holding what the installer did not make (the data drive's own TagPup folder, or one inheriting the drive's
+Authenticated Users Modify) is refused, nothing granted: name a new one, or empty it and copy what it held in after the
+run. Never `icacls` the home or anything in it. It refuses a `<tools>` under a folder that is a link or that another
 account owns or may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner
 Administrators, a protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not
 make is made again when empty and refused when not, since `icacls /T` follows a junction and setting rights takes out
@@ -120,7 +127,13 @@ publishes them), checks its hash and attestation before running any of it (a giv
 SHA256SUMS or `-Ffmpeg`'s, is read only as a copy in an administrators-only folder), and drops it for the host:
 `<tools>\drop\<tag>` holds the zip, its SHA256SUMS and bundle and the code it unpacked, made anew on each run (kept when
 it holds those bytes), every other drop removed. Then that release's own `install_app.py --service` writes the host
-(`<tools>\host\start.py`) and WinSW's exe and XML (`<tools>\service`). It installs no version: the host installs the
+(`<tools>\host\start.py`) and WinSW's exe and XML (`<tools>\service`), and the installer registers the service through
+the service manager (`sc.exe`; WinSW is never run elevated, it would write its log in `<home>\app\service`): as `NT
+SERVICE\TagPup`, never LocalSystem, `"<tools>\service\TagPup.exe"` quoted its program, on demand until its required
+privileges are `SeChangeNotifyPrivilege` alone and the account, the program and the privileges are read back, only then
+automatic (delayed). It does not start it. Every run reads them again and stops when they are not as set (a service
+changed to LocalSystem: stop and delete it, `sc.exe stop TagPup`, `sc.exe delete TagPup`, then run the installer
+again); one a run ended part way left on demand is completed. It installs no version: the host installs the
 drop at its start, as the service's account, by the path every update takes (`tagpup.deploy.install`), when it is newer
 than the version `<home>\app\current.txt` names. Last it asks over loopback what answers on `-Port` (`/api/server`) and
 says so; that decides nothing. Run again it repairs, the server left running: the host takes a newer drop at its next
@@ -134,10 +147,12 @@ or mapped drive) in a folder only administrators may write: an administrator's r
 there.
 
 **Before the service's first start** (the owner, on the server):
-1. The home holds this machine's `machine.json` (from the private repository: its repo, channel, variant and doors; a
-   repo other than the service's `-Repo` stops the host, said) and `machine_roots.json` (where this machine keeps each
-   root of the libraries; a home without it is said by the host, whose server maps no root until it is there). The
-   installer reads neither.
+1. After the installer's first run, in an elevated window, copy into the home this machine's `machine.json` (from the
+   private repository: its repo, channel, variant and doors; a repo other than the service's `-Repo` stops the host,
+   said), `machine_roots.json` (where this machine keeps each root of the libraries; a home without it is said by the
+   host, whose server maps no root until it is there) and the libraries, with `robocopy <from> <home> /E`, whose
+   default copies no rights, so each file takes the home's (never `/SEC` or `/COPYALL`). The installer reads none of
+   them.
 2. Each photo root grants `NT SERVICE\TagPup` read (`icacls <root> /grant "NT SERVICE\TagPup:(OI)(CI)RX"`), or Modify
    (`(OI)(CI)M`) for the roots TagPup writes (tags, renames, the Recycle Bin), one root at a time; never a right given
    through Administrators, which the service's account is not in.
@@ -145,8 +160,12 @@ there.
    refuses an elevated administrator and a system account, I86): the host installs it.
 4. A service that stops at once says why in WinSW's log, `<home>\app\service` (an account refused, a `machine.json`
    of another repository, a drop that did not install).
-5. The service itself, its account and the home's rights are registered and set by the installer once the plan's SI6
-   is built; until then no server is set up.
+5. Start it through the service manager once the home holds them: `sc.exe start TagPup` (never WinSW's `TagPup.exe`
+   run elevated). It starts by itself at each boot after.
+6. At the move, before the cut is kept: Python, uv and ffmpeg run under the service's one privilege,
+   `SeChangeNotifyPrivilege`. WinSW's log shows the first start's install (uv building the environment) and the server
+   answering, and a video's thumbnail is made on the card (ffmpeg's NVENC). One that fails for a privilege it lacks
+   (`sc.exe qprivs TagPup` names those it holds) is not given another without a new decision.
 
 **The rehearsal on the desktop** (the owner's, in a home of its own; nothing of the installed TagPup, its libraries or
 its ports is touched): `-NoService` registers nothing and grants nothing; it marks `<tools>` so, which lets the host
