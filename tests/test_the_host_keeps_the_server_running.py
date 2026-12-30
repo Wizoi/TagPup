@@ -9,23 +9,35 @@ before is started again, the reason kept for Admin, when its own --check says it
 says nothing of them (a version from before it could). The host ended and started again finds the server it started
 and starts no second one; stopped, it ends that server. A version bringing another host is started by this one, and
 its host -- the files that host says it is -- taken once it answers, the server left running; one whose host does not
-run is served by this host, its host not taken. Run as the system account (a service given no account yet), it starts
-nothing and stops, saying so. The service stopped while an index runs: the server is asked
+run is served by this host, its host not taken. The service stopped while an index runs: the server is asked
 to finish until it has, or until the stop's time is spent, then ended, and the stop says which.
 
-I81: a server the host starts runs gh, uv and ffmpeg from the tools folder the installer recorded (tools.json) and none
-from the PATH the host itself was started with, a stand-in there never run; a program gone from its folder is said
-and never looked for on the host's PATH, and the installer run again reaches the next server the host starts; a host with no
-record starts nothing and stops, saying why.
+I81: a server the host starts runs gh, uv and ffmpeg from the tools folder the XML names (--tools) and none from the
+PATH the host itself was started with, nor from the tools.json an earlier install left, a stand-in there never run; a
+program gone from its folder is said and never looked for on the host's PATH. Its TEMP, TMP and gh's config are
+folders of the installed folder, made by the host.
+
+I84: the host's bootstrap in the tools folder runs on an allow-list of its token: as the service's own account, or, in
+a -NoService install, as an account's window not elevated; LocalSystem, LocalService, NetworkService, another
+service's account and an elevated administrator are refused. The real start.py, as the installer puts it and run as
+this test runs (an account that is not the service's), is refused having started no program and opened nothing in the
+installed folder. Allowed, it runs the newer of its own host and the one a version brought, the real start.py running
+that one. A version no newer than the tools folder's host brings none: start.py would not run it. The token's facts it
+asks of Windows are what whoami says.
 """
 import ast
+import builtins
+import contextlib
+import io
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import time
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -42,11 +54,16 @@ from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 
 V1, V2 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb"
+BOOTSTRAP = "20261227-101000-cccccccccccc"
 NEWER = deploy.LIBRARIES + "photo_index.db is newer"
 #: The variables the stand-in says it was given.
 SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
         "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH", "UV_PYTHON_INSTALL_DIR",
-        "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR")
+        "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TEMP", "TMP", "GH_CONFIG_DIR")
+#: The SID of the service's own account, NT SERVICE\TagPup, which the XML names.
+SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
+#: An administrator's account of a machine, and the mark of a tools folder an install made with -NoService.
+OWNER = "S-1-5-21-1111111111-2222222222-3333333333-1001"
 #: A program the stand-in server runs by name, as tagpup.deploy.release runs gh: what it printed, None when not found.
 SAYS = "print(%r)\n"
 STAND_IN = '''import json, os, sys
@@ -111,11 +128,10 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump({"repo": "example-owner/tagpup", "channel": "prerelease", "variant": "cpu",
                        "doors": {"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"}}, handle)
-        hosts.put_host(ROOT, self.installed, "build")   # as scripts/install_app.py --service puts it
-        # Where the installer found the programs: each in a folder of its own, ffprobe beside ffmpeg.
-        # The tools folder the installer put the programs in, each in its folder there (ffprobe beside ffmpeg).
+        # The tools folder the XML names, each program in its folder there (ffprobe beside ffmpeg), and the host the
+        # service starts, as scripts/install_app.py --service puts it from an older release.
         self.tools = self.programs(os.path.join(self.home.root, "recorded"), "recorded")
-        hosts.put_tools(self.installed, self.tools)   # as scripts/install_app.py --service records it
+        hosts.put_bootstrap(ROOT, self.tools, BOOTSTRAP)
 
     def programs(self, tools, says):
         """`tools`, holding each program in its folder, saying `says` and its name."""
@@ -169,9 +185,14 @@ class TheHost(unittest.TestCase):
                 raise Enough
             self.assertLess(time.monotonic(), deadline, "the host never got there: %s" % self.said)
             time.sleep(0.05)
-        return hosts.Host(self.installed, self.home.root, self.port, environ=environ,
+        return hosts.Host(self.installed, self.home.root, self.port, tools=self.tools, environ=environ,
                           python=lambda code: sys.executable, output=subprocess.DEVNULL, sleep=sleep, clock=clock,
                           say=self.said.append)
+
+    def arguments(self):
+        """The host's arguments as the XML gives them."""
+        return ["--installed", self.installed, "--home", self.home.root, "--port", str(self.port), "--tools",
+                self.tools, "--service-sid", SERVICE]
 
     def answers(self, version):
         status = serving.ask(self.port, timeout=2)
@@ -194,8 +215,12 @@ class TheHost(unittest.TestCase):
                                                    os.path.join(os.environ["SYSTEMROOT"], "System32")]),
                           "UV_PYTHON_INSTALL_DIR": os.path.join(self.tools, "python"),
                           "UV_PYTHON_PREFERENCE": hosts.UV_PYTHON_PREFERENCE,
-                          "UV_CACHE_DIR": os.path.join(self.installed, "cache", "uv")}, seen,
+                          "UV_CACHE_DIR": os.path.join(self.installed, "cache", "uv"),
+                          "TEMP": os.path.join(self.installed, "temp"), "TMP": os.path.join(self.installed, "temp"),
+                          "GH_CONFIG_DIR": os.path.join(self.installed, "config", "gh")}, seen,
                          "only the variables the host allows; a test's own-home ones never")
+        for folder in (seen["TEMP"], seen["GH_CONFIG_DIR"]):
+            self.assertTrue(os.path.isdir(folder), "the service account's own, never a temporary profile's")
         state = hosts.Host(self.installed, self.home.root, self.port).state()
         self.assertEqual((V2, V1), (state["running"], state["previous"]), "V1 kept until V2 has run steady")
 
@@ -344,16 +369,27 @@ class TheHost(unittest.TestCase):
         serving.write_current(self.installed, V2)
         self.assertEqual(serving.HOST_CHANGED, self.host(until=lambda: False).run())
         self.assertTrue(self.answers(V2), "the server is left running for the new host")
-        self.assertEqual(os.path.join(self.installed, hosts.HOST, V2), hosts.host_code(self.installed))
-        done = processes.run([sys.executable, "-E", "-s", os.path.join(self.installed, hosts.HOST, hosts.START),
-                              "--files"], cwd=os.path.join(self.installed, hosts.HOST), capture_output=True, text=True,
-                             timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        self.assertIn("tagpup/core/extra.py", done.stdout.split())
+        taken = os.path.join(self.installed, hosts.HOST, V2)
+        self.assertEqual((V2, taken), hosts.host_in(os.path.join(self.installed, hosts.HOST)))
+        self.assertEqual(taken, hosts.bootstrap(os.path.join(self.tools, hosts.HOST), self.arguments(),
+                                                facts=(SERVICE, False)), "the service's start.py runs the newer host")
+        self.assertIn("tagpup/core/extra.py", hosts.host_files(taken)[1])
         again = self.host(until=lambda: True)
         with self.assertRaises(Enough):
             again.run()
         self.assertIsNone(again.server, "the next host watches the server it finds")
+
+    def test_a_version_rolled_back_to_below_the_tools_folders_host_brings_no_host(self):
+        """The installer run with a newer release, whose host the tools folder holds, and the older version before it
+        served again: start.py would run the tools folder's host whatever app\\host named, so nothing is taken and the
+        host is not restarted."""
+        hosts.put_bootstrap(ROOT, self.tools, "20261228-101000-dddddddddddd")
+        self.version(V1, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py"))
+        serving.write_current(self.installed, V1)
+        looks = []
+        with self.assertRaises(Enough):   # its second look at the server: past the answer, where a host is taken
+            self.host(until=lambda: self.answers(V1) and (looks.append(1) or len(looks) > 2)).run()
+        self.assertEqual((None, None), hosts.host_in(os.path.join(self.installed, hosts.HOST)), "none taken")
 
     def test_a_version_whose_host_does_not_run_is_served_by_this_host(self):
         self.version(V2, host=("import tagpup.core.nothing_such\n", "tagpup/core/extra.py"))
@@ -361,7 +397,7 @@ class TheHost(unittest.TestCase):
         with self.assertRaises(Enough):
             self.host(until=lambda: any("was not taken" in line for line in self.said)).run()
         self.assertTrue(self.answers(V2))
-        self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
+        self.assertEqual((None, None), hosts.host_in(os.path.join(self.installed, hosts.HOST)), "none taken")
         self.assertIn("nothing_such", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
 
     def test_a_host_that_imports_a_file_its_list_leaves_out_is_not_taken(self):
@@ -371,65 +407,146 @@ class TheHost(unittest.TestCase):
         serving.write_current(self.installed, V2)
         with self.assertRaises(Enough):
             self.host(until=lambda: any("was not taken" in line for line in self.said)).run()
-        self.assertEqual(os.path.join(self.installed, hosts.HOST, "build"), hosts.host_code(self.installed))
+        self.assertEqual((None, None), hosts.host_in(os.path.join(self.installed, hosts.HOST)), "none taken")
         self.assertIn("extra", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
 
-    def test_the_service_run_as_the_system_account_starts_nothing_and_says_so(self):
-        self.version(V1)
-        serving.write_current(self.installed, V1)
-        self.assertTrue(hosts.account_sid().startswith("S-1-5-"), "whoami read")
-        self.assertNotEqual(hosts.SYSTEM_SID, hosts.account_sid())
-        with mock.patch.object(hosts, "account_sid", return_value=hosts.SYSTEM_SID):
-            self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
-        self.assertIn("system account", hosts.Host(self.installed, self.home.root, self.port).state()["stopped"])
-        self.assertFalse(serving.answering(self.port))
+    def test_the_host_runs_only_as_the_services_own_account_or_unelevated_in_a_rehearsal(self):
+        """I84: the allow-list over tokens (user SID, Administrators enabled, the tools folder marked -NoService)."""
+        for case, user, administrator, marked, allowed in (
+                ("the service's own account", SERVICE, False, False, True),
+                ("the service's own account, a rehearsal's tools folder", SERVICE, False, True, True),
+                ("LocalSystem", "S-1-5-18", True, False, False),
+                ("LocalSystem, a rehearsal's tools folder", "S-1-5-18", True, True, False),
+                ("LocalService", "S-1-5-19", False, False, False),
+                ("LocalService, a rehearsal's tools folder", "S-1-5-19", False, True, False),
+                ("NetworkService", "S-1-5-20", False, False, False),
+                ("NetworkService, a rehearsal's tools folder", "S-1-5-20", False, True, False),
+                ("another service's account", hosts.service_sid("Spooler"), False, True, False),
+                ("an elevated administrator", OWNER, True, False, False),
+                ("an elevated administrator, a rehearsal's tools folder", OWNER, True, True, False),
+                ("an administrator not elevated (a filtered token)", OWNER, False, False, False),
+                ("an administrator not elevated, a rehearsal's tools folder", OWNER, False, True, True)):
+            with self.subTest(case):
+                why = hosts.refusal(user, administrator, SERVICE, marked)
+                self.assertEqual(allowed, why is None, why)
+                if why is not None:
+                    self.assertIn("runs only as the service's own account (%s)" % SERVICE, why)
+        self.assertIsNotNone(hosts.refusal(SERVICE, False, None, False), "an XML naming no account allows none")
+        self.assertIn("LocalSystem", hosts.refusal("S-1-5-18", True, "S-1-5-18", False), "nor one naming SYSTEM")
 
-    def test_a_server_runs_the_programs_the_installer_recorded_and_none_on_the_hosts_path(self):
+        here = os.path.join(self.tools, hosts.HOST)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, False)))
+        self.assertIn("Refused: TagPup's host was started as the account %s" % OWNER, out.getvalue())
+        mark = os.path.join(self.tools, hosts.SERVICE, hosts.NO_SERVICE)   # what an install made with -NoService leaves
+        os.makedirs(os.path.dirname(mark))
+        open(mark, "w").close()
+        self.assertEqual(os.path.join(here, BOOTSTRAP), hosts.bootstrap(here, self.arguments(), facts=(OWNER, False)),
+                         "the rehearsal's window: its own host, none brought by a version")
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, True)), "elevated: never")
+
+    def run_start(self, patched):
+        """start.py as the installer put it in the tools folder, run in this process with its own copy of the host
+        imported, `patched(that copy's host)` in force: (the exit code, what it printed)."""
+        start = os.path.join(self.tools, hosts.HOST, hosts.START)
+        ours = {name: sys.modules.pop(name) for name in list(sys.modules) if name.split(".")[0] == "tagpup"}
+        path = list(sys.path)
+        try:
+            sys.path.insert(0, hosts.host_in(os.path.join(self.tools, hosts.HOST))[1])
+            from tagpup.deploy import host as copied   # the tools folder's copy, which start.py imports
+            self.assertTrue(copied.__file__.startswith(self.tools), copied.__file__)
+            with patched(copied), mock.patch.object(sys, "argv", [start] + self.arguments()), \
+                    redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ended:
+                runpy.run_path(start, run_name="__main__")
+        finally:
+            for name in [name for name in sys.modules if name.split(".")[0] == "tagpup"]:
+                del sys.modules[name]
+            sys.modules.update(ours)
+            sys.path[:] = path
+        return ended.exception.code, out.getvalue()
+
+    def test_the_real_start_py_refused_starts_no_program_and_opens_nothing_in_the_installed_folder(self):
+        """I84: start.py as the installer puts it in the tools folder, its own copy of the host imported, run as this
+        test runs: an account that is not the service's (an elevated administrator on GitHub's runner, not elevated
+        here), no -NoService mark. The installed folder holds a newer host a version brought, never opened."""
+        brought = os.path.join(self.installed, hosts.HOST)
+        os.makedirs(brought)
+        with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
+            handle.write(V2)
+        opened, programs, real_open = [], [], builtins.open
+
+        def spied_open(path, *args, **kwargs):
+            opened.append(os.path.abspath(path) if isinstance(path, str) else path)
+            return real_open(path, *args, **kwargs)
+
+        @contextlib.contextmanager
+        def spied(copied):
+            with mock.patch.object(copied.processes, "run") as ran, \
+                    mock.patch.object(copied.processes, "start") as started, \
+                    mock.patch.object(subprocess, "Popen") as popen, mock.patch.object(builtins, "open", spied_open):
+                yield
+                programs.extend(ran.mock_calls + started.mock_calls + popen.mock_calls)
+        code, said = self.run_start(spied)
+        self.assertEqual(0, code, "an exit WinSW does not restart")
+        self.assertEqual([], programs, "no program started")
+        self.assertEqual([], [each for each in opened if str(each).startswith(self.installed)],
+                         "nothing in the installed folder opened")
+        self.assertIn("Refused: TagPup's host was started as", said)
+        self.assertIn("runs only as the service's own account (%s)" % SERVICE, said)
+
+    def test_the_real_start_py_runs_the_newer_host_a_version_brought(self):
+        """After an update that brought another host, the service's next start: the tools folder's start.py drops the
+        host it judged with and runs the installed folder's, which says here which file it is."""
+        brought = os.path.join(self.installed, hosts.HOST)
+        for each in hosts.HOST_FILES:
+            os.makedirs(os.path.dirname(os.path.join(brought, V2, each)), exist_ok=True)
+            shutil.copyfile(os.path.join(ROOT, each), os.path.join(brought, V2, each))
+        newer = os.path.join(brought, V2, "tagpup", "deploy", "host.py")
+        with open(newer, "a", encoding="utf-8") as handle:
+            handle.write("\n\ndef main(argv=None):\n    print('the host of ' + os.path.abspath(__file__))\n"
+                         "    return 7\n")
+        with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
+            handle.write(V2)
+        code, said = self.run_start(
+            lambda copied: mock.patch.object(copied, "token_facts", return_value=(SERVICE, False)))
+        self.assertEqual((7, "the host of %s\n" % newer), (code, said))
+
+    def test_the_tokens_facts_are_what_whoami_says(self):
+        """I84: the user SID and whether Administrators is enabled, asked in-process, against Windows' whoami."""
+        user, administrator = hosts.token_facts()
+        whoami = os.path.join(os.environ["SYSTEMROOT"], "System32", "whoami.exe")
+        said = processes.run([whoami, "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(said.stdout.strip().rsplit(",", 1)[-1].strip('"'), user)
+        groups = processes.run([whoami, "/groups", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
+        line = [line for line in groups.stdout.splitlines() if '"S-1-5-32-544"' in line]
+        self.assertEqual(bool(line) and "Enabled group" in line[0], administrator, line)
+
+    def test_a_server_runs_the_programs_the_xml_names_and_none_on_the_hosts_path_nor_an_old_record(self):
         """I81: under the service, gh (the update check's attestation), uv (a new lock's environment) and ffmpeg are
-        found in the tools folder the installer recorded, never by the PATH the host was started with."""
+        found in the tools folder the XML names, never by the PATH the host was started with, nor by the tools.json an
+        earlier install left in the installed folder."""
         self.version(V1, ran=("gh", "uv", "ffmpeg"))
         serving.write_current(self.installed, V1)
+        environ = self.path_planted()
+        os.makedirs(os.path.join(self.installed, hosts.HOST))
+        with open(os.path.join(self.installed, hosts.HOST, "tools.json"), "w", encoding="utf-8") as handle:
+            json.dump({"tools": self.programs(os.path.join(self.home.root, "left"), "left")}, handle)
         with self.assertRaises(Enough):
-            self.host(until=lambda: self.answers(V1), environ=self.path_planted()).run()
+            self.host(until=lambda: self.answers(V1), environ=environ).run()
         self.assertEqual({"gh": "recorded gh", "uv": "recorded uv", "ffmpeg": "recorded ffmpeg"},
                          self.answers(V1)["ran"])
 
-    def test_the_installer_run_again_reaches_the_next_server_and_a_program_gone_is_said(self):
-        """I81: gh uninstalled since the installer ran is said, and not looked for on the host's PATH; the installer
-        run again (another tools folder) while the server runs, its hand-over ending it: the server the host starts
-        next runs the gh it recorded."""
+    def test_a_program_gone_from_the_tools_folder_is_said_and_never_looked_for_on_the_hosts_path(self):
+        """I81: gh uninstalled since the installer ran is said, and not looked for on the host's PATH."""
         self.version(V1, ran=("gh",))
         serving.write_current(self.installed, V1)
         gone = os.path.join(self.tools, "gh")
         os.remove(os.path.join(gone, "gh.exe"))
-        moved = self.programs(os.path.join(self.home.root, "moved"), "moved")
-        seen = []
-
-        def until():
-            status = self.answers(V1)
-            if status is None:
-                return False
-            seen.append(status["ran"]["gh"])
-            if len(seen) == 1:
-                hosts.put_tools(self.installed, moved)
-                processes.kill_tree(status["pid"])
-            return status["ran"]["gh"] == "moved gh"
         with self.assertRaises(Enough):
-            self.host(until=until, environ=self.path_planted()).run()
-        self.assertIsNone(seen[0], "the gh on the host's PATH is never run")
-        self.assertEqual("moved gh", seen[-1])
+            self.host(until=lambda: self.answers(V1), environ=self.path_planted()).run()
+        self.assertIsNone(self.answers(V1)["ran"]["gh"], "the gh on the host's PATH is never run")
         self.assertIn("gh not found at %s: run the installer again (Install-TagPup.ps1)." % gone, self.said)
-
-    def test_a_host_with_no_record_of_where_its_programs_are_starts_nothing_and_says_so(self):
-        self.version(V1)
-        serving.write_current(self.installed, V1)
-        os.remove(os.path.join(self.installed, hosts.HOST, hosts.TOOLS))
-        self.assertEqual(0, self.host(until=lambda: False).run(), "stopped for the owner: not restarted")
-        stopped = hosts.Host(self.installed, self.home.root, self.port).state()["stopped"]
-        for said in (os.path.join(self.installed, hosts.HOST, hosts.TOOLS), "it is not there",
-                     "run the installer again (Install-TagPup.ps1)"):
-            self.assertIn(said, stopped)
-        self.assertFalse(serving.answering(self.port))
 
     def test_the_host_is_the_files_it_copies(self):
         """What the host imports is in HOST_FILES, or the standard library: a copy of them runs on the base Python."""

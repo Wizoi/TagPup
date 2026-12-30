@@ -795,10 +795,12 @@ SCENARIOS = {
             "variables it allows; a new version that ends three times at start is rolled back to the one before, the "
             "reason kept for Admin, only when that version's own check says it opens every library, else the host "
             "stops saying why; the host ended and started again watches the server it started, and stopped, ends it."),
-    "I77": ("apps", "The owner sets up the service of a release install: the host's files copied, WinSW's exe taken only "
-            "with its pinned SHA-256, its XML naming the host on the base Python, restart on failure and logs rolled by "
-            "size, and a by-hand start for a desktop; a dry run writes nothing, the owner's own installed TagPup is "
-            "refused, nothing is installed or downloaded by a test."),
+    "I77": ("apps", "The owner sets up the service of a release install, in the tools folder alone: the host's files and "
+            "the start.py the service runs, WinSW's exe taken only with its pinned SHA-256, its XML naming the host on "
+            "the base Python, run in the tools folder, restart on failure and logs rolled by size; the installed folder "
+            "and the home only named, neither made when absent; a dry run writes nothing, the owner's own installed "
+            "TagPup is refused, nothing is installed or downloaded by a test, and nothing a release ships tells an "
+            "administrator to run WinSW's install."),
     "I80": ("apps", "The owner runs the installer a release carries on the server, once: dry, it prints each step and "
             "runs nothing, a relative path read from where PowerShell stands; it refuses a home without machine.json or "
             "machine_roots.json, and a machine.json naming another repository than the one the administrator typed; it "
@@ -818,8 +820,8 @@ SCENARIOS = {
             "gone; an ffmpeg, a gh or a DLL in a folder another account may write is neither copied nor run; a "
             "download that fails or differs stops it before anything runs, saying what it put; a tools folder it "
             "did not make, or under a folder another account may change, a junction or a subst drive, is refused "
-            "before anything runs; a program gone from its folder is said, never looked for on the host's PATH; a "
-            "host with no record starts nothing and stops, saying why."),
+            "before anything runs; a program gone from its folder is said, never looked for on the host's PATH, and a "
+            "record an earlier install left in the installed folder is never read."),
     "I82": ("apps", "An update arrives while the owner works, and later the host rolls back to the version before it: the "
             "update and a release installed by hand take one path, room asked first, the release checked and "
             "unpacked, its environment built from wheels alone and only from the lock its checked release.json names, "
@@ -835,6 +837,12 @@ SCENARIOS = {
             "real gh does not verify, and the real gh refuses the published bundle asked for another repository or "
             "another repository's workflow; the installer given a zip without its bundle stops before anything is put "
             "in its tools folder, and one downloaded without it runs none of it."),
+    "I84": ("apps", "The server reboots and the service starts before anyone signs in: the start.py in the tools folder "
+            "runs only as the service's own account, or, in a -NoService install, in the owner's window not elevated; "
+            "registered as LocalSystem, LocalService or NetworkService by mistake, or run by an elevated administrator, "
+            "it is refused before anything in the installed folder is opened, no program started; allowed, it runs the "
+            "newer of its own host and the one a version brought; the server's TEMP, TMP and gh's config are the "
+            "installed folder's."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1044,6 +1052,7 @@ _SCENARIO_FILES = {
     "I80": "test_the_server_installer_runs_once_and_repairs",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
+    "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",

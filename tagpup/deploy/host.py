@@ -1,32 +1,41 @@
 """The host: starts the version current.txt names and keeps it running, under the service
-(docs/plans/server-install-and-updates.md, U4).
+(docs/plans/server-install-and-updates.md, U4 and "The service installs itself").
 
-WinSW runs it on the base Python from its own copy in the installed folder: `python -E -s app\\host\\start.py`
-(START_PY), which runs the host in the folder `app\\host\\code.txt` names, `app\\host\\<version>\\` holding HOST_FILES
-(`put_host`: by scripts/install_app.py --service, and by the host itself when a version brings another host), so a
-host is replaced whole by the one write of code.txt. It is the one piece that runs across updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's
-__init__, never a tagpup layer.
+WinSW runs it on the base Python from the tools folder, which only administrators write: `python -E -s
+<Tools>\\host\\start.py` (START_PY), beside it HOST_FILES in the folder `<Tools>\\host\\code.txt` names, both written by
+the installer alone from the release it verified (`put_bootstrap`: scripts/install_app.py --service). That copy
+refuses every account but the service's before it opens anything in the installed folder or starts a program
+(`bootstrap`, `refusal`), then runs the newer of its own host and the installed folder's: the folder
+`app\\host\\code.txt` names, which the host puts there itself, as the service's account, when a version brings another
+host (`put_host`), so a host is replaced whole by the one write of a code.txt. It is the one piece that runs across
+updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's __init__,
+never a tagpup layer; its arguments are only added, never dropped or renamed: the newer host reads the XML an older
+installer wrote.
 
-- Run as the system account (LocalSystem: a WinSW service given no account yet), it starts nothing and stops for the
-  owner, the reason kept: a server with machine.json's doors would read every file as SYSTEM.
+- It runs on an allow-list of its own token (`refusal`, whose facts `token_facts` asks of Windows in-process: the user
+  SID, and whether Administrators is enabled in it): as the service's own account, the virtual account whose SID the
+  XML names (`service_sid`: NT SERVICE\\TagPup's); or, in a tools folder the installer marked -NoService (NO_SERVICE:
+  the desktop rehearsal's), as an account of this machine or a domain with Administrators not enabled, a window not
+  elevated. LocalSystem, LocalService and NetworkService (both of these hold SeImpersonate: no boundary from SYSTEM),
+  an elevated administrator and any other account are refused, said in WinSW's log, with an exit WinSW does not
+  restart: a server with machine.json's doors would read every file as that account.
 - It starts a version with that version's own --check first, then its server on its port, with an allow-list of
   variables (`environment`): the home, the servers' records and resource records in the installed folder (never the
   user's, so it never finds or drains another TagPup's server), "running under the host", the doors machine.json
   gives, Windows' own, and the programs the server runs by name (uv, gh, ffmpeg: PROGRAMS): a PATH of exactly their
-  folders in the tools folder TOOLS records and System32 under SYSTEMROOT, never the user's or the machine's PATH (a
+  folders in the tools folder the XML names (--tools) and System32 under SYSTEMROOT, never the user's or the machine's PATH (a
   program run by name is also looked for in the server's own program folder and its current folder, the home, and
   ffmpeg in winget's per-user folders of the service's account, tagpup.config.locate_ffmpeg: folders only that account
   and administrators write), and uv's UV_PYTHON_INSTALL_DIR (the tools folder's UV_PYTHON) and UV_CACHE_DIR (UV_CACHE),
-  UV_PYTHON_PREFERENCE only-managed (so uv downloads no Python into the service account's profile); never PYTHON*, nor
-  a test's Recycle Bin, Downloads or GPU-lock overrides
+  UV_PYTHON_PREFERENCE only-managed (so uv downloads no Python into the service account's profile), and TEMP, TMP and
+  GH_CONFIG_DIR in the installed folder (TEMP, GH_CONFIG: the service's account's own, never the temporary profile's
+  Windows gives a virtual account); never PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
   (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
   version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
-- TOOLS is written whole by the installer alone (`put_tools`: install_app.py --service, given the tools folder
-  Install-TagPup.ps1 set administrators-only and unpacked each program's pinned zip into) and read before each start, so the
-  installer run again reaches the next server the host starts. A host that finds no TOOLS (an install from before it,
-  a by-hand start of a folder --service never set up) starts nothing and stops for the owner, the reason kept; a
-  program no longer in its folder (a tool uninstalled) is said, and the server started all the same: what needs it
-  says so (the update check on Admin, a --check without ffmpeg).
+- The tools folder is the one the XML names (--tools), which Install-TagPup.ps1 set administrators-only and unpacked
+  each program's pinned zip into; nothing in the installed folder names it. A program no longer in its folder (a tool
+  uninstalled) is said, and the server started all the same: what needs it says so (the update check on Admin, a
+  --check without ffmpeg).
 - A server that ends is started again after a growing wait (FIRST_WAIT doubled up to MOST_WAIT, back to FIRST_WAIT once
   one ran STEADY); one that ends because another answers on its port (serving.PORTS_TAKEN) is waited for alike.
 - When the server ends with current.txt naming another version (the update's switch, U5b, exits serving.START_NEW; an
@@ -47,36 +56,42 @@ __init__, never a tagpup layer.
 - Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop,
   which asks until it has or launcher.STOP_DRAIN passes, and says which), ends it when it has not ended within
   serving.STOP_WAIT, and exits.
-- A version whose host files are not its own is started by this host first. Once it answers, its host is asked which
-  files it is (`host_files`: its --files, isolated, on this Python), they are put beside this host's and code.txt names
-  them, and it exits serving.HOST_CHANGED, the server left running: the service starts the new host, which finds it. A
-  host that does not run is not taken, said and kept in the state; this one keeps going.
-- What is put into HOST is never run there by the one who puts it (`put_host`): the service's account may write HOST,
-  and the installer runs as an administrator. The files are proved to run from a copy in the putter's own temporary
-  folder, then written into HOST and read back to be those bytes; no write into HOST follows a junction or a link on the
-  way (`_folder`).
+- A version whose host files are not the running host's, and newer than the tools folder's host (start.py would run no
+  other: a host may so stay newer than the server it watches, after a rollback), is started by this host first. Once it
+  answers, its host is asked which
+  files it is (`host_files`: its --files, isolated, on this Python), they are written into the installed folder's
+  HOST, proved to run from there, and its code.txt names them (`put_host`), and it exits serving.HOST_CHANGED, the
+  server left running: the service starts the newer host, which finds it. A host that does not run is not taken, said
+  and kept in the state; this one keeps going. Nothing in the installed folder is written or run by an administrator:
+  it is the service's account's alone.
 """
 import argparse
+import ctypes
+import hashlib
 import json
 import os
-import stat
+import struct
 import subprocess
 import sys
-import tempfile
 import time
+from ctypes import wintypes
 
 from tagpup import deploy
 from tagpup.core import dates, processes, serving
 
-#: In the installed folder: the host's folder, holding its state (for Admin), the server it started, what the service
-#: runs (START) and which folder beside it holds the host's code (CODE).
+#: In the installed folder: the host's folder, holding its state (for Admin), the server it started, and which folder
+#: beside it holds the host a version brought (CODE). In the tools folder, a folder of the same name: what the service
+#: runs (START) and its own CODE.
 HOST, STATE, SERVER, START, CODE = "host", "state.json", "server.json", "start.py", "code.txt"
-#: In HOST: the tools folder the installer put the programs a server runs in (`put_tools`, `read_tools`).
-TOOLS = "tools.json"
-#: The programs a server the host starts runs by name, each in its folder of the tools folder TOOLS names (the
+#: The code folder of the host that is running: what a version's host is compared with (`host_differs`).
+RUNNING = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+#: In the tools folder: the service's folder (WinSW's exe and its XML), and in it the mark of an install made with
+#: -NoService (the installer's elevated run alone may write there): a desktop rehearsal, the host run in a window.
+SERVICE, NO_SERVICE = "service", "no-service"
+#: The programs a server the host starts runs by name, each in its folder of the tools folder the XML names (the
 #: installer copies them there, scripts/Install-TagPup.ps1, which spells the same folders): uv (a new lock's
 #: environment, tagpup.deploy.environments), gh (a release's attestation, tagpup.deploy.release), ffmpeg and ffprobe
-#: (tagpup.config.locate_ffmpeg). Programs are only added, never dropped or renamed: an older host reads TOOLS.
+#: (tagpup.config.locate_ffmpeg). Programs are only added, never dropped or renamed: a host reads them by its own list.
 PROGRAMS = (("uv", ""), ("gh", "gh"), ("ffmpeg", "ffmpeg"), ("ffprobe", "ffmpeg"))
 #: In the tools folder: the Pythons uv installs (UV_PYTHON_INSTALL_DIR), the host's own among them.
 UV_PYTHON = "python"
@@ -87,14 +102,16 @@ UV_PYTHON_PREFERENCE = "only-managed"
 #: to start on a cache it cannot write), on the disk of the environments (ENVS), so uv links their packages rather than
 #: copy them. The installer's own run keeps its cache in its tools folder (scripts/Install-TagPup.ps1).
 UV_CACHE = os.path.join("cache", "uv")
+#: In the installed folder: the TEMP and TMP of the servers the host starts, and gh's config folder (GH_CONFIG_DIR).
+TEMP, GH_CONFIG = "temp", os.path.join("config", "gh")
 #: What the host is, as copied into a folder of HOST: what it imports and nothing else
 #: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
 HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
               "tagpup/core/serving.py", "tagpup/deploy/__init__.py", "tagpup/deploy/host.py")
 #: Windows' own variables, which a Python child needs to run at all; any other is the host's to give.
-FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",
-                "USERDOMAIN", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
-                "ALLUSERSPROFILE", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
+FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "USERDOMAIN",
+                "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
+                "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
                 "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "OS")
 #: Starts in a row of a new version that did not come up before it is rolled back.
 START_TRIES = 3
@@ -103,22 +120,40 @@ FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
 #: How often the host looks; how many times a current.txt that is there but cannot be read is tried.
 LOOK_EVERY, READ_TRIES = 1.0, 10
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
-#: The account the host never runs a server as: LocalSystem, a WinSW service's until it is given one.
-SYSTEM_SID = "S-1-5-18"
-#: What `host_files` runs, isolated (-I: no PYTHON* variable, no user site, nor the folder it runs in on sys.path):
-#: the host of the folder given asked which files it is.
+#: The accounts the host never runs as, each refused by its name: LocalSystem (a service given no account), and
+#: LocalService and NetworkService, which hold SeImpersonate.
+REFUSED_ACCOUNTS = {"S-1-5-18": "the system account (LocalSystem)", "S-1-5-19": "LocalService",
+                    "S-1-5-20": "NetworkService"}
+#: How the SID of a service's virtual account (NT SERVICE\<name>) begins, and an account's of this machine or a domain.
+VIRTUAL_ACCOUNT, AN_ACCOUNT = "S-1-5-80-", "S-1-5-21-"
+#: WinBuiltinAdministratorsSid (S-1-5-32-544) as CreateWellKnownSid takes it, TOKEN_QUERY, and TokenUser.
+_ADMINISTRATORS, _TOKEN_QUERY, _TOKEN_USER = 26, 0x0008, 1
+#: What `host_files` runs, isolated (-I: no PYTHON* variable, no user site, nor the folder it runs in on sys.path) and
+#: writing no bytecode beside the files it asks (-B): the host of the folder given asked which files it is.
 FILES_ASK = "import sys; sys.path.insert(0, sys.argv[1]); from tagpup.deploy import host; sys.exit(host.main(['--files']))"
-#: START, which the service runs and nothing rewrites but --service: the host in the folder CODE names.
-START_PY = '''"""TagPup's host as the service starts it: the host in the folder code.txt beside this names (tagpup.deploy.host)."""
+#: START, which the service runs and nothing writes but the installer (`put_bootstrap`): the host in the folder CODE
+#: names refuses, or runs the newer of it and the installed folder's (`bootstrap`).
+START_PY = '''"""TagPup's host as the service starts it (tagpup.deploy.host.bootstrap): the host in the folder code.txt beside
+this names refuses every account but the service's before anything in the installed folder is opened, then the newer
+of it and the installed folder's host runs."""
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(sys.argv[0]))
 with open(os.path.join(HERE, "code.txt"), encoding="utf-8") as handle:
-    sys.path.insert(0, os.path.join(HERE, handle.read().strip()))
+    OWN = os.path.join(HERE, handle.read().strip())
+sys.path.insert(0, OWN)
 from tagpup.deploy import host  # noqa: E402
 
-sys.exit(host.main())
+CODE = host.bootstrap(HERE, sys.argv[1:])
+if CODE is None:
+    sys.exit(0)   # refused, and said: an exit WinSW does not restart
+if CODE != OWN:   # the installed folder's host is newer: it is imported in this one's place
+    for name in [name for name in sys.modules if name == "tagpup" or name.startswith("tagpup.")]:
+        del sys.modules[name]
+    sys.path[0] = CODE
+    from tagpup.deploy import host  # noqa: E402,F811
+sys.exit(host.main(sys.argv[1:]))
 '''
 
 
@@ -127,7 +162,9 @@ def environment(installed, home, machine, tools, environ=None):
     environ = os.environ if environ is None else environ
     given = {name: environ[name] for name in FROM_WINDOWS if name in environ}
     given.update({"TAGPUP_HOME": home, "TAGPUP_SERVERS": os.path.join(installed, "servers"),
-                  "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1"})
+                  "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1",
+                  "TEMP": os.path.join(installed, TEMP), "TMP": os.path.join(installed, TEMP),
+                  "GH_CONFIG_DIR": os.path.join(installed, GH_CONFIG)})
     folders = []
     for _name, folder in PROGRAMS:
         if os.path.normpath(os.path.join(tools, folder)) not in folders:
@@ -146,90 +183,122 @@ def missing(tools):
 
 
 def tools_refusal(tools):
-    """Why `tools` cannot be recorded as the tools folder (no full path names it, or a program of PROGRAMS is not in its
-    folder there), or None: put_tools refuses by it, and install_app.py --service says it before it writes anything."""
+    """Why `tools` cannot be the tools folder the XML names (no full path names it, or a program of PROGRAMS is not in
+    its folder there), or None: install_app.py --service says it before it writes anything."""
     if not tools or not os.path.isabs(tools):
         return "no full path names the tools folder"
     gone = missing(tools)
     return "%s.exe is not in %s" % gone[0] if gone else None
 
 
-def put_tools(installed, tools):
-    """Record for the host of `installed` the tools folder its servers' programs are in (TOOLS, replaced whole). The
-    installer's alone (install_app.py --service, given it by Install-TagPup.ps1, which set it and put them there).
-    ValueError, nothing written, with `tools_refusal`'s sentence."""
-    why = tools_refusal(tools)
-    if why:
-        raise ValueError(why)
-    _replace(installed, os.path.join(installed, HOST, TOOLS), json.dumps({"tools": tools}, indent=1).encode("utf-8"))
+def service_sid(name):
+    """The SID of the virtual account of the service `name` (NT SERVICE\\<name>), as Windows derives it and `sc.exe
+    showsid` prints it: S-1-5-80- and the five little-endian words of the SHA-1 of the name in capitals, in UTF-16LE.
+    The installer computes it for the XML; the host runs only as it."""
+    words = struct.unpack("<5I", hashlib.sha1(name.upper().encode("utf-16-le")).digest())
+    return VIRTUAL_ACCOUNT + "-".join(str(word) for word in words)
 
 
-def read_tools(installed):
-    """(why the record of the tools folder cannot be read, or None; the tools folder, as put_tools writes it)."""
-    path = os.path.join(installed, HOST, TOOLS)
+def token_facts():
+    """(the user SID of this process's token, whether Administrators is enabled in it), asked of Windows in-process:
+    no program started, nothing opened but the process's own token. OSError when Windows does not answer."""
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD))
+    advapi32.ConvertSidToStringSidW.argtypes = (ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR))
+    advapi32.CreateWellKnownSid.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
+                                            ctypes.POINTER(wintypes.DWORD))
+    advapi32.CheckTokenMembership.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL))
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        with open(path, encoding="utf-8") as handle:
-            tools = json.load(handle)["tools"]
-        if not isinstance(tools, str) or not os.path.isabs(tools):
-            raise ValueError("it names no full path")
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        said = "it is not there" if isinstance(e, FileNotFoundError) else str(e) or type(e).__name__
-        return ("%s, where the installer records the folder of the programs the server runs (%s), could not be read "
-                "(%s): run the installer again (Install-TagPup.ps1)"
-                % (path, ", ".join(name for name, _folder in PROGRAMS), said)), None
-    return None, tools
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
+        user = ctypes.create_string_buffer(size.value)   # TOKEN_USER: its SID's address first
+        text = wintypes.LPWSTR()
+        if not (advapi32.GetTokenInformation(token, _TOKEN_USER, user, size, ctypes.byref(size))
+                and advapi32.ConvertSidToStringSidW(ctypes.c_void_p.from_buffer(user).value, ctypes.byref(text))):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = text.value
+        kernel32.LocalFree(text)
+    finally:
+        kernel32.CloseHandle(token)
+    administrators, size, member = ctypes.create_string_buffer(68), wintypes.DWORD(68), wintypes.BOOL()
+    if not (advapi32.CreateWellKnownSid(_ADMINISTRATORS, None, administrators, ctypes.byref(size))
+            and advapi32.CheckTokenMembership(None, administrators, ctypes.byref(member))):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return sid, bool(member.value)
 
 
-def account_sid():
-    """The security identifier of the account this process runs as, as whoami says it."""
-    done = processes.run(["whoami", "/user", "/fo", "csv", "/nh"], stdin=subprocess.DEVNULL, capture_output=True,
-                         text=True, errors="replace", timeout=30)
-    return (done.stdout or "").strip().rsplit(",", 1)[-1].strip().strip('"')
+def refusal(user, administrator, service, marked):
+    """Why the host does not run with a token whose user SID is `user`, Administrators enabled in it or not
+    (`administrator`); None when it may. An allow-list, the one judge of the account the host runs as: only as
+    `service`, the SID of the service's virtual account the XML names; or, the tools folder `marked` -NoService (a
+    desktop rehearsal), as an account of this machine or a domain with Administrators not enabled."""
+    if user in REFUSED_ACCOUNTS:
+        who = REFUSED_ACCOUNTS[user]
+    elif administrator:
+        who = "an administrator, elevated (%s)" % user
+    elif service and service.startswith(VIRTUAL_ACCOUNT) and user == service:
+        return None
+    elif marked and user.startswith(AN_ACCOUNT):
+        return None
+    else:
+        who = "the account %s" % user
+    return ("TagPup's host was started as %s, and runs only as the service's own account (%s)%s: nothing was started"
+            % (who, service or "the XML names none: --service-sid",
+               ", or, this tools folder being a -NoService install's, from a window that is not elevated" if marked
+               else ""))
 
 
-def _folder(installed, folder):
-    """Make `folder`, in `installed`, a folder at a time: OSError when `installed` or a folder on the way is a junction
-    or a link, which would take the write elsewhere (the service's account, which may write HOST, can make one)."""
-    here = installed
-    for part in [None] + os.path.relpath(folder, installed).split(os.sep):
-        here = here if part is None else os.path.join(here, part)
-        try:
-            attributes = os.lstat(here).st_file_attributes  # unbounded: the installed folder, not a photo
-        except FileNotFoundError:
-            os.mkdir(here)
-            continue
-        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise OSError("%s is a junction or a link, which a write into the host's folder never follows: remove it, "
-                          "then run the installer again" % here)
+def bootstrap(here, argv, facts=None):
+    """START's, from the host folder `here` of the tools folder (the module's doc): the code folder of the host to run
+    -- the installed folder's when its CODE names a newer version than `here`'s, else `here`'s own -- or None, refused
+    and said, nothing in the installed folder opened and no program started. `facts`: the token's (its user SID,
+    whether Administrators is enabled in it), asked of Windows (`token_facts`) unless a test gives them: GitHub's
+    runner is an elevated administrator."""
+    args = _arguments(argv)
+    user, administrator = token_facts() if facts is None else facts
+    marked = os.path.isfile(os.path.join(os.path.dirname(here), SERVICE, NO_SERVICE))  # unbounded: the tools folder
+    why = refusal(user, administrator, args.service_sid, marked)
+    if why is not None:
+        print("%s Refused: %s." % (dates.recorded(), why), flush=True)
+        return None
+    own, own_code = host_in(here)
+    name, code = host_in(os.path.join(args.installed, HOST))
+    return code if code is not None and deploy.newer(name, own) else own_code
 
 
-def _replace(installed, path, data):
-    """Write the bytes `data` to `path`, in `installed`, whole: beside it, then one move, no folder on the way a link."""
-    _folder(installed, os.path.dirname(path))
+def _replace(path, data):
+    """Write the bytes `data` to `path` whole: beside it, then one move."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".writing", "wb") as handle:
         handle.write(data)
     os.replace(path + ".writing", path)
 
 
-def host_code(installed):
-    """The folder of the host the service starts: the one HOST's CODE names, or None."""
+def host_in(folder):
+    """(the version the host folder `folder`'s CODE names, its code folder there), or (None, None) when it names none."""
     try:
-        with open(os.path.join(installed, HOST, CODE), encoding="utf-8") as handle:
+        with open(os.path.join(folder, CODE), encoding="utf-8") as handle:
             name = handle.read().strip()
     except OSError:
-        return None
-    return os.path.join(installed, HOST, name) if name else None
+        return None, None
+    return (name, os.path.join(folder, name)) if name else (None, None)
 
 
-def host_differs(code, installed):
-    """Are the host files of the version at `code` not the ones the service starts? This host's list: a version whose
-    list differs has another host.py, which differs."""
-    ours = host_code(installed)
-    if ours is None:
-        return True
+def host_differs(code, running):
+    """Are the host files of the version at `code` not those of the host at `running`, the one that runs? This host's
+    list: a version whose list differs has another host.py, which differs."""
     for name in HOST_FILES:
         try:
-            with open(os.path.join(code, name), "rb") as theirs, open(os.path.join(ours, name), "rb") as mine:
+            with open(os.path.join(code, name), "rb") as theirs, open(os.path.join(running, name), "rb") as mine:
                 if theirs.read() != mine.read():
                     return True
         except FileNotFoundError:
@@ -239,9 +308,9 @@ def host_differs(code, installed):
 
 def host_files(code):
     """(why the host of the version at `code` does not run on this Python, or None; the files it says it is). It runs
-    `code`'s host: only code the caller trusts (a version the host has started; `put_host`'s own copy)."""
+    `code`'s host: only code the caller trusts (a version the host has started; the copy `put_host` just wrote)."""
     try:
-        done = processes.run([sys.executable, "-I", "-c", FILES_ASK, code], stdin=subprocess.DEVNULL,
+        done = processes.run([sys.executable, "-I", "-B", "-c", FILES_ASK, code], stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, errors="replace", timeout=serving.CHECK_WAIT)
     except (OSError, subprocess.SubprocessError) as e:
         return str(e) or type(e).__name__, ()
@@ -252,40 +321,27 @@ def host_files(code):
     return None, files
 
 
-def put_host(code, installed, name, files=HOST_FILES):
-    """Make the host files `files` of the version `name` at `code` the host the service starts: proved to run from a
-    copy of their bytes in this process's own temporary folder, which holds only these files (`host_files`), then
-    written into HOST's folder `name`, each replaced whole and read back to be those bytes, then CODE naming it,
-    replaced whole (and START written when it is not START_PY): the installer's (--service, from the release it
-    verified) and the host's own when a version brings another. What is in HOST is never run here (the module's doc).
-    OSError, CODE unchanged, when one cannot be read or written, does not read back, or the copy does not run."""
-    taken = {}
+def put_host(code, folder, name, files=HOST_FILES):
+    """Make the host files `files` of the version `name` at `code` the host of the host folder `folder`: each written
+    whole into its folder `name`, that copy proved to run where it was written (`host_files`), then CODE naming it,
+    replaced whole. The host's own into the installed folder's HOST, as the service's account, when a version brings
+    another (`Host._took_host`); the installer's into the tools folder's (`put_bootstrap`). OSError, CODE unchanged,
+    when one cannot be read or written or the copy does not run."""
     for each in files:
         with open(os.path.join(code, each), "rb") as handle:
-            taken[each] = handle.read()
-    with tempfile.TemporaryDirectory(prefix="tagpup-host-") as proof:
-        for each, data in taken.items():
-            os.makedirs(os.path.dirname(os.path.join(proof, each)), exist_ok=True)
-            with open(os.path.join(proof, each), "wb") as handle:
-                handle.write(data)
-        why, _files = host_files(proof)
+            _replace(os.path.join(folder, name, each), handle.read())
+    why, _files = host_files(os.path.join(folder, name))
     if why is not None:
-        raise OSError("its files, copied alone, do not run: %s" % why)
-    for each, data in taken.items():
-        target = os.path.join(installed, HOST, name, each)
-        _replace(installed, target, data)
-        with open(target, "rb") as handle:
-            if handle.read() != data:
-                raise OSError("%s does not read back as the bytes of %s" % (target, os.path.join(code, each)))
-    start = os.path.join(installed, HOST, START)
-    try:
-        with open(start, encoding="utf-8") as handle:
-            written = handle.read() == START_PY
-    except OSError:
-        written = False
-    if not written:
-        _replace(installed, start, START_PY.encode("utf-8"))
-    _replace(installed, os.path.join(installed, HOST, CODE), name.encode("utf-8"))
+        raise OSError("its files, copied, do not run: %s" % why)
+    _replace(os.path.join(folder, CODE), name.encode("utf-8"))
+
+
+def put_bootstrap(code, tools, name):
+    """The installer's alone (scripts/install_app.py --service, from the release it verified at `code`, the version
+    `name`): the host the service starts, its files and START, into the tools folder `tools`' HOST. OSError as
+    `put_host`."""
+    put_host(code, os.path.join(tools, HOST), name)
+    _replace(os.path.join(tools, HOST, START), START_PY.encode("utf-8"))
 
 
 def rolled_back_from(installed):
@@ -297,11 +353,11 @@ def rolled_back_from(installed):
 class Host:
     """The host of the installed folder `installed`, serving the home `home` on `port` (the module's doc). `python`:
     the Python of a version's code folder (its lock's environment); `output`: where its servers' output goes (the
-    host's own, which WinSW writes to its log)."""
+    host's own, which WinSW writes to its log); `tools`: the tools folder the XML names."""
 
-    def __init__(self, installed, home, port, environ=None, python=None, output=None, sleep=time.sleep,
+    def __init__(self, installed, home, port, tools=None, environ=None, python=None, output=None, sleep=time.sleep,
                  clock=time.monotonic, say=None):
-        self.installed, self.home, self.port = installed, home, port
+        self.installed, self.home, self.port, self.tools = installed, home, port, tools
         self.environ, self.output, self.sleep, self.clock = environ, output, sleep, clock
         self.python = python or self._python
         self.say = say or (lambda line: print("%s %s" % (dates.recorded(), line), flush=True))
@@ -375,16 +431,14 @@ class Host:
         last = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
         return "its %s exited with %s%s" % (args[0], done.returncode, ": " + last[-1] if last else ""), done.stdout or ""
 
-    def _tools(self):
-        """Read where the programs a server runs are (TOOLS) and set the variables the next server has from it: None,
-        or why it cannot be read. A program no longer in the folder recorded is said."""
-        why, tools = read_tools(self.installed)
-        if why is not None:
-            return why
-        for name, folder in missing(tools):
+    def _environment(self):
+        """Set the variables the servers have (`environment`) and make their TEMP and gh's config folder; a program
+        not in its folder of the tools folder is said."""
+        for name, folder in missing(self.tools):
             self.say("%s not found at %s: run the installer again (Install-TagPup.ps1)." % (name, folder))
-        self.env = environment(self.installed, self.home, self.machine, tools, self.environ)
-        return None
+        self.env = environment(self.installed, self.home, self.machine, self.tools, self.environ)
+        for folder in (TEMP, GH_CONFIG):
+            os.makedirs(os.path.join(self.installed, folder), exist_ok=True)
 
     def _start(self, name):
         """Start version `name` and wait for it to answer: None once it does, else why not (a serving.Failed whose
@@ -442,15 +496,17 @@ class Host:
         return None
 
     def _took_host(self, name):
-        """After version `name` answers: when it brings another host that runs, that host made the one the service
-        starts (the module's doc), True; else False, a host that does not run said and kept as `host_not_taken`."""
+        """After version `name` answers: when it brings another host that start.py would run (`bootstrap`: newer than
+        the tools folder's) and that runs, that host made the one the service starts (the module's doc), True; else
+        False, a host that does not run said and kept as `host_not_taken`."""
         code = self._code(name)
-        if not host_differs(code, self.installed):
+        own = host_in(os.path.join(self.tools, HOST))[0]
+        if not (deploy.newer(name, own or "") and host_differs(code, RUNNING)):
             return False
         why, files = host_files(code)
         if why is None:
             try:
-                put_host(code, self.installed, name, files)
+                put_host(code, os.path.join(self.installed, HOST), name, files)
             except OSError as e:
                 why = str(e)
         if why is not None:
@@ -466,19 +522,14 @@ class Host:
     # ---- the host's life ------------------------------------------------------------------------------------------
 
     def run(self):
-        """Start and watch the version current.txt names until stopped: the host's exit code."""
-        if account_sid() == SYSTEM_SID:
-            return self._stop("the service runs as the system account (LocalSystem), which TagPup's server never runs "
-                              "as: give it its own account in Services (the service's Log On), then start it again")
+        """Start and watch the version current.txt names until stopped: the host's exit code. The account it runs as
+        is judged before, by START (`bootstrap`)."""
         try:
             machine = deploy.machine(self.home)
         except deploy.MachineError as e:
             return self._stop(str(e))
         self.variant, self.machine = machine.variant, machine
-        why = self._tools()
-        if why is not None:
-            return self._stop(why)
-        read = True   # TOOLS is read again before each start but the first
+        self._environment()
         running = self._adopted()
         kept = self.state()
         previous = kept.get("previous")
@@ -499,10 +550,6 @@ class Host:
                             return stopped
                         previous, tries, failures = None, 0, 0
                         continue
-                    why = None if read else self._tools()
-                    if why is not None:
-                        return self._stop(why)
-                    read = False
                     why = self._start(current)
                     if why is None:
                         running, up_since = current, self.clock()
@@ -563,21 +610,30 @@ class Host:
         self._keep(running=None)
 
 
-def main(argv=None):
+def _arguments(argv):
+    """The host's arguments, as the XML in the tools folder gives them (scripts/install_app.py --service)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--installed", help="the installed folder (app): current.txt, versions, envs")
     parser.add_argument("--home", help="the home: the data folder, holding machine.json")
     parser.add_argument("--port", type=int, help="the port the server answers on")
+    parser.add_argument("--tools", help="the tools folder: the programs the server runs by name (PROGRAMS), uv's "
+                                        "Pythons, and the host START runs first")
+    parser.add_argument("--service-sid", help="the SID of the service's virtual account, the one the host runs as "
+                                              "(service_sid, which the installer computed)")
+    parser.add_argument("--repo", help="the GitHub repository the installer was given, releases come from")
+    parser.add_argument("--channel", choices=deploy.CHANNELS, help="the channel the installer was given")
     parser.add_argument("--files", action="store_true",
                         help="only print the files this host is, one a line: what the host before it copies")
     args = parser.parse_args(argv)
+    if not args.files and None in (args.installed, args.home, args.port, args.tools):
+        parser.error("--installed, --home, --port and --tools are needed")
+    return args
+
+
+def main(argv=None):
+    args = _arguments(argv)
     if args.files:
         print("\n".join(HOST_FILES))
         return 0
-    if None in (args.installed, args.home, args.port):
-        parser.error("--installed, --home and --port are needed")
-    return Host(os.path.abspath(args.installed), os.path.abspath(args.home), args.port).run()
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return Host(os.path.abspath(args.installed), os.path.abspath(args.home), args.port,
+                tools=os.path.abspath(args.tools)).run()
