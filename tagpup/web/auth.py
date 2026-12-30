@@ -547,12 +547,6 @@ class Dressed:
         return self.inner(environ, dressed)
 
 
-def may_be_someone(environ):
-    """Does a request at the remote door carry a session cookie at all? One that does not is a stranger's, and is not
-    somebody using the app (tagpup.web.lifecycle's quiet moment), so a scanner at the public name delays no update."""
-    return bool(parse_cookie(environ).get(COOKIE))
-
-
 def require():
     """before_request, right after security.guard: at the remote door the route's NEEDS against the person's role in
     the URL's library; refused 403 with a sentence, nothing done. The local door asks nothing."""
