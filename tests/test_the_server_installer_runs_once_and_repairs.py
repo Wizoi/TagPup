@@ -1,24 +1,30 @@
 """I80: the server's one-time installer and its repair mode (scripts/Install-TagPup.ps1;
-docs/plans/server-install-and-updates.md, U6), run by PowerShell in a home of its own.
+docs/plans/server-install-and-updates.md, U6 and "The service installs itself"), run by PowerShell in a home of its own.
 
 A release of a small repository holding TagPup's own package and installer scripts is built by scripts/build_release.py,
 and the installer it attached runs against a scratch home: with -WhatIf it prints each step and runs nothing, a
 relative path read from where PowerShell stands; given the zip (-Release), it downloads uv and checks its zip, verifies
-the release, asks the release's code whether ffmpeg runs and hands over to the release's own install_app.py, which
-installs the version as an update does (no launcher) and writes the host and WinSW's XML, and installs no service; run again it repairs from
-the newest release, the home kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a
-refused attestation or a changed uv zip stops it before any of the release runs; a machine.json naming another
-repository is refused; an older attested build served under the newest release's name is refused; two runs at once
-install one version; without ffmpeg it says what to install and installs nothing; on the staging home's prerelease
-channel it takes the greatest version's tag, and a server of this install that answers is handed over once its job
-ends, never ended while it works; a port another install's TagPup answers on is said before anything is installed;
-a record naming a process that is no server of this install has nothing ended; a full disk under uv's cache is said.
+the release and drops it in the tools folder (the zip, its SHA256SUMS and bundle, the code it unpacked), then hands over
+to the dropped release's own install_app.py --service, which writes the host and WinSW's XML there; it installs no
+version and no service, the home and its app folder never made; run again it repairs from the newest release, the
+same drop kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a refused attestation or
+a changed uv zip stops it before any of the release runs; an older attested build served under the newest release's
+name is refused; two runs at once drop one release, whole; on the prerelease channel it takes the greatest version's
+tag.
+
+I87: the installer, run as an administrator, writes, removes and opens nothing under the home or the app folder, which
+the service's account may write: run with -NoService, the home and -To absent, they stay absent, and run again with
+each a junction to a canary folder, the canary's listing and stamps are unchanged and none of its files opened; -To
+for a service install, a -Repo carrying a flag and a -Channel that is none stop it before anything is downloaded; what
+answers on -Port (a redirect, a page, 10 MB, terminal escapes, silence) is asked over loopback and decides nothing, the
+same exit and none of its bytes printed; a drop a run left half made is made anew, and every other drop removed; the
+rehearsal's mark and its host command are written by a -NoService run alone and removed by a service install.
 
 I83: the release is verified against the attestation's bundle published beside it, the installer's gh and
-install_app.py's asked alike; a -Release zip without its bundle stops before anything is put in the tools folder, and a
-release downloaded without one is refused before any of it runs. On GitHub's runs alone, the real gh, with no token
-and no sign-in, proves this repository's newest release with its bundle, and refuses that valid bundle asked for
-another repository's.
+release.attestation_command asked alike; a -Release zip without its bundle stops before anything is put in the tools
+folder, and a release downloaded without one is refused before any of it runs. On GitHub's runs alone, the real gh,
+with no token and no sign-in, proves this repository's newest release with its bundle, and refuses that valid bundle
+asked for another repository's.
 
 I81: the tools folder is set administrators-only on every run, a second run changing nothing and a right added there
 since taken away; one the installer did not make is refused before anything runs, an empty one made by hand taken, and
@@ -29,12 +35,11 @@ copied into the run's own folder, administrators-only, and only the copy read: o
 installer has closed it has nothing of it unpacked or run.
 
 uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script launcher (distlib's t64.exe) with a
-script appended, the shape of a program on PATH, so install_app.py finds uv and gh by name as it does on a server. uv,
-gh and ffmpeg are "downloaded" from zips of the test's own: the installer the release carries is the real one with
-its pinned URLs and SHA-256s pointed at them (`build`), so its downloads, hash checks and unpacking all run. The base Python uv
-"installs" is a stand-in too: the real interpreter, which gives install_app.py the two things of a server a test
-cannot have, WinSW's pinned bytes (a download) and the free disk an environment needs. PATH, TEMP and the user's
-folders point into the home: nothing outside it is read for a program or written.
+script appended, the shape of a program on PATH. uv, gh and ffmpeg are "downloaded" from zips of the test's own: the
+installer the release carries is the real one with its pinned URLs and SHA-256s pointed at them (`build`), so its
+downloads, hash checks and unpacking all run. The base Python uv "installs" is a stand-in too: the real interpreter,
+which gives install_app.py --service WinSW's pinned bytes, which a test cannot download. PATH, TEMP and the user's
+folders point into the test's folder: nothing outside it is read for a program or written.
 """
 import ctypes
 import functools
@@ -45,6 +50,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -67,7 +73,7 @@ from free_port import free_port  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
-from tagpup.core import processes, serving  # noqa: E402
+from tagpup.core import processes  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
@@ -89,8 +95,8 @@ GH_VERSION, FFMPEG_VERSION = (re.search(r"^\$%sVersion = '([0-9.]+)'$" % name, _
 FFMPEG_ENTRIES = {name: "ffmpeg-%s-full_build/bin/%s" % (FFMPEG_VERSION, name) for name in ("ffmpeg.exe", "ffprobe.exe")}
 OLDER = "20200101-000000-0123456789ab"
 
-#: uv as the installer and install_app.py run it: its version, the Python it installs, an environment made. One zip
-#: serves every test, so where it logs and the Python it finds come from the test's variables.
+#: uv as the installer runs it: its version, and the Python it installs. One zip serves every test, so where it logs
+#: and the Python it finds come from the test's variables.
 UV = '''import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["TEST_UV_LOG"], "a", encoding="utf-8") as log:
@@ -106,14 +112,6 @@ elif args[:2] == ["python", "install"] and not os.path.exists(os.environ["TEST_U
         pass
 elif args[:2] == ["python", "find"]:
     print(os.environ["TEST_UV_PYTHON"])
-elif args[:1] == ["venv"]:
-    os.makedirs(os.path.join(args[-1], "Scripts"), exist_ok=True)
-    made = os.path.join(args[-1], "Scripts", "python.exe")
-    if os.path.exists(os.environ["TEST_UV_PYTHON"]):   # the base Python's stand-in: the version's --check runs on it
-        import shutil
-        shutil.copyfile(os.environ["TEST_UV_PYTHON"], made)
-    else:
-        open(made, "w").close()
 '''
 #: A uv.exe someone who may write the tools folder put there: it says the pinned version, and must never run.
 PLANTED = '''import sys
@@ -148,69 +146,44 @@ RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -F
           r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
           r"'{0}|{1}|{2}' -f $item.FullName.Substring($root.Length), $acl.Owner, "
           r"$acl.GetSecurityDescriptorSddlForm('Access') }")
-#: The base Python: the real one, but for WinSW's pinned SHA-256 and the disks' room (TEST_CACHE_FREE: the bytes free
-#: under uv's cache), for the release's code. Each run is logged: a release refused is one none of whose code ran.
+#: The base Python: the real one, but for WinSW's pinned SHA-256, for the release's code. Each run is logged: a release
+#: refused is one none of whose code ran.
 PYTHON = '''import os, runpy, sys
 args = sys.argv[1:]
 with open(os.environ["TEST_PY_LOG"], "a", encoding="utf-8") as log:
     log.write(repr(args[:2]) + chr(10))
-while args[0] in ("-E", "-s", "-I"):
+while args[0] in ("-E", "-s", "-I", "-B"):
+    sys.dont_write_bytecode = sys.dont_write_bytecode or args[0] == "-B"
     args.pop(0)
-# A program's own folder, and the one above it: a version's tagpup_web.py and the release's scripts/install_app.py.
-sys.path[:0] = [args[2]] if args[0] == "-c" else [os.path.dirname(os.path.abspath(args[0])),
-                                                  os.path.dirname(os.path.dirname(os.path.abspath(args[0])))]
-from tagpup.deploy import environments, release
+# The release's scripts/install_app.py: its own folder, and the one above it.
+sys.path[:0] = [os.path.dirname(os.path.abspath(args[0])), os.path.dirname(os.path.dirname(os.path.abspath(args[0])))]
+from tagpup.deploy import release
 real = release.sha256
 release.sha256 = lambda path: %(winsw)r if os.path.basename(path).startswith("TagPup.exe") else real(path)
-environments.free_bytes = lambda folder: (int(os.environ.get("TEST_CACHE_FREE", 1 << 40))
-                                          if folder.endswith(os.path.join("cache", "uv")) else 1 << 40)
-if args[0] == "-c":
-    sys.argv = ["-c"] + args[2:]
-    exec(compile(args[1], "<string>", "exec"), {"__name__": "__main__"})
-    sys.exit(0)
 sys.argv = args
 runpy.run_path(args[0], run_name="__main__")
 '''
-#: A server of an earlier version, the tagpup_web.py of that version's folder run as a host runs it
-#: (serving.server_command), two hours into a job: the first drain is refused for the job; the next, once it has
-#: finished, is taken; each drain is logged. Its record goes where its host has its servers keep them (TAGPUP_SERVERS,
-#: by the launcher's own say_where) and names it, or the process TEST_NAMES gives: what whoever took the server would
-#: write to have an administrator's run end a process of theirs.
-SERVER = '''import http.server, json, os, sys
-sys.path.insert(0, %(root)r)
-from tagpup import launcher
-from tagpup.core import processes
-port, version = int(sys.argv[-1]), os.path.basename(os.path.dirname(os.path.abspath(__file__)))
-drains = []
-class Server(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-    def answer(self, value):
-        body = json.dumps(value).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def do_GET(self):
-        self.answer({"version": version, "requests": 0, "taking_work": True,
-                     "busy": [] if drains else ["Name faces from tags"]})
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        drains.append(self.path)
-        with open(os.environ["TEST_DRAINS"], "a", encoding="utf-8") as handle:
-            handle.write(self.path + chr(10))
-        self.answer({"drained": True} if len(drains) > 1 else
-                    {"drained": False, "waiting_for": ["Name faces from tags"]})
-served = http.server.ThreadingHTTPServer(("127.0.0.1", port), Server)
-launcher.say_where({"web": port}, version, "a-token")
-named = int(os.environ["TEST_NAMES"])
-if named:
-    launcher.write_json(launcher.record_path(port), dict(launcher.read_json(launcher.record_path(port)), pid=named,
-                                                         started=processes.started(named)))
-print("ready", flush=True)
-served.serve_forever()
-'''
+
+
+def http(status, body, headers=b""):
+    return b"HTTP/1.1 %s\r\n%sContent-Length: %d\r\n\r\n%s" % (status, headers, len(body), body)
+
+
+#: A version the installer must never print: what a redirect leads to, or what 10 MB begin with.
+UNPRINTED = "20991231-235959-feedfacefeed"
+#: What anyone's program on -Port answers, given the port of one answering UNPRINTED as a server would (None: nothing,
+#: the connection held open), and what of it must not be printed.
+ANSWERS = {
+    "a redirect": (lambda target: http(b"302 Found", b"", b"Location: http://127.0.0.1:%d/api/server\r\n" % target),
+                   UNPRINTED),
+    "a page": (lambda target: http(b"200 OK", b"<html><body>marker-page<script>alert(1)</script></body></html>",
+                                   b"Content-Type: text/html\r\n"), "marker-page"),
+    "10 MB": (lambda target: http(b"200 OK", b'{"version": "%s", "pad": "%s"}' % (UNPRINTED.encode(), b"x" * (10 << 20)),
+                                  b"Content-Type: application/json\r\n"), UNPRINTED),
+    "terminal escapes": (lambda target: http(b"200 OK", b'{"version": "\x1b[31mmarker-escape\x1b[0m"}',
+                                             b"Content-Type: application/json\r\nX-Note: \x1b[2J\r\n"), "marker-escape"),
+    "silence": (lambda target: None, None),
+}
 
 
 def standin(path, script):
@@ -369,6 +342,68 @@ def swap_once_read(lock, given, planted, swapped, done):
             pass
 
 
+def broken(lock):
+    """Has another process opened the file `lock` (its oplock) holds?"""
+    return kernel32().WaitForSingleObject(lock[1].event, 0) == 0
+
+
+def stamps(folder):
+    """{path under `folder`: (size, written, changed, read)} of everything beneath it, as Windows keeps them."""
+    found = {}
+    for here, dirs, names in os.walk(folder):
+        for name in dirs + names:
+            seen = os.lstat(os.path.join(here, name))
+            found[os.path.relpath(os.path.join(here, name), folder)] = (
+                seen.st_size if name in names else 0, seen.st_mtime_ns, seen.st_ctime_ns, seen.st_atime_ns)
+    return found
+
+
+def junction(link, target):
+    done = processes.run(["cmd", "/c", "mklink", "/J", link, target], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+class Listener:
+    """Anyone's program on a port of its own: each connection read to its headers' end, then sent `answer` (bytes), or
+    held open saying nothing (None) until the test ends."""
+
+    def __init__(self, test, answer):
+        self.socket = socket.create_server(("127.0.0.1", 0))
+        self.socket.settimeout(0.5)
+        self.port, self.answer, self.done = self.socket.getsockname()[1], answer, threading.Event()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+        test.addCleanup(self.close)
+
+    def serve(self):
+        deadline = time.monotonic() + RUN_SECONDS
+        while not self.done.is_set() and time.monotonic() < deadline:
+            try:
+                connection, _ = self.socket.accept()
+            except OSError:   # no one asked in half a second, or the socket closed
+                continue
+            with connection:
+                try:
+                    connection.settimeout(5)
+                    asked = b""
+                    while b"\r\n\r\n" not in asked and len(asked) < 65536:
+                        more = connection.recv(4096)
+                        if not more:
+                            break
+                        asked += more
+                    if self.answer is None:
+                        self.done.wait(timeout=RUN_SECONDS)
+                    else:
+                        connection.sendall(self.answer)
+                except OSError:   # the installer read what it reads and closed
+                    pass
+
+    def close(self):
+        self.done.set()
+        self.socket.close()
+        self.thread.join(timeout=30)
+
+
 class TheServerInstaller(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -388,22 +423,21 @@ class TheServerInstaller(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
         root = self.root = self.home.root
-        self.app, self.bin, self.tools = (os.path.join(root, name) for name in ("app", "bin", "tools"))
+        # The service's home and app folder, only named: the installer never makes, reads nor writes them.
+        self.tagpup_home = os.path.join(root, "home")
+        self.app = os.path.join(self.tagpup_home, "app")
+        self.bin, self.tools = (os.path.join(root, name) for name in ("bin", "tools"))
         self.python = os.path.join(self.tools, "python", "cpython-3.11.9-windows-x86_64-none", "python.exe")
         logs = os.path.join(root, "logs")
         self.uv_log, self.gh_log, self.py_log, self.ran_log = (
             os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt"))
         os.makedirs(logs)
-        with open(os.path.join(root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
-            handle.write("{}\n")
-        self.machine_json()
         self.gh_json = os.path.join(root, "gh.json")
         self.winsw = os.path.join(root, "WinSW-x64.exe")
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
         self.gh()
-        # No server is started here (the host would start one); one started would run no recurring job.
-        self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
+        self.env = dict(os.environ, TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
                         TEST_UV_PYTHON_FROM=os.path.join(root, "base", "python.exe"), TEST_RAN_LOG=self.ran_log,
                         TEST_PY_LOG=self.py_log, TEST_GH=self.gh_json, **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
@@ -414,10 +448,6 @@ class TheServerInstaller(unittest.TestCase):
         self.env["PATH"] = os.pathsep.join([self.bin, os.path.join(windows, "System32"), windows,
                                             os.path.dirname(POWERSHELL)])
 
-    def machine_json(self, repo=REPO, channel="latest"):
-        with open(os.path.join(self.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
-            json.dump({"repo": repo, "channel": channel, "variant": "cpu"}, handle)
-
     def gh(self, tag=None, tags=(), assets=None, attest=0):
         with open(self.gh_json, "w", encoding="utf-8") as handle:
             json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
@@ -427,15 +457,19 @@ class TheServerInstaller(unittest.TestCase):
         """The rest of the server: the Python uv puts in the tools folder."""
         standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
 
-    def command(self, *args):
+    def command(self, *args, repo=REPO, home=None):
         return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self.installer,
-                "-TagPupHome", self.root, "-Repo", REPO, "-Tools", self.tools] + list(args)
+                "-TagPupHome", home or self.tagpup_home, "-Repo", repo, "-Tools", self.tools] + list(args)
 
     def run_installer(self, *args, command=None):
         """(exit code, what it printed)."""
         done = processes.run(command or self.command(*args), capture_output=True, text=True, errors="replace",
                              env=self.env, cwd=self.root, stdin=subprocess.DEVNULL, timeout=RUN_SECONDS)
         return done.returncode, done.stdout + done.stderr
+
+    def given(self, *args):
+        """The installer's arguments for the release zip given, WinSW given, on a free port, and `args`."""
+        return ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port())) + args
 
     def logged(self, path):
         if not os.path.exists(path):
@@ -450,11 +484,26 @@ class TheServerInstaller(unittest.TestCase):
         """The service's XML, which --service writes in the tools folder."""
         return os.path.join(self.tools, install_app.SERVICE, install_app.SERVICE_ID + ".xml")
 
+    def drop(self, version=None):
+        return os.path.join(self.tools, deploy.DROP, version or self.version)
+
+    def assert_dropped(self):
+        """The release given, dropped whole for the host and alone; nothing made under the home or the app folder."""
+        drop = self.drop()
+        self.assertEqual([self.version], os.listdir(os.path.dirname(drop)), "one drop, this run's")
+        self.assertEqual(read_bytes(self.zip), read_bytes(os.path.join(drop, deploy.ZIP % self.version)))
+        for name in (release.SUMS, release.BUNDLE):
+            self.assertEqual(read_bytes(os.path.join(self.out, name)), read_bytes(os.path.join(drop, name)), name)
+        with open(os.path.join(drop, deploy.DROP_CODE, config.VERSION_FILE), encoding="utf-8") as handle:
+            self.assertEqual(self.version, handle.readline().strip(), "the code it unpacked")
+        self.assertTrue(os.path.isfile(os.path.join(drop, deploy.DROP_CODE, "scripts", "install_app.py")))
+        self.assertFalse(os.path.exists(self.tagpup_home), "nothing made under the home or the app folder")
+
     def assert_refused_before_the_release_ran(self, code, said, why):
         self.assertEqual(1, code, said)
         self.assertRegex(said, "(Nothing|No version) was installed: %s" % re.escape(why))
-        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
-        self.assertFalse(self.ran_python(), "none of the release's code ran, its config nor its install_app.py")
+        self.assertFalse(os.path.exists(os.path.join(self.tools, deploy.DROP)), "nothing dropped")
+        self.assertFalse(self.ran_python(), "none of the release's code ran, its install_app.py neither")
 
     def test_a_dry_run_prints_each_step_and_runs_and_writes_nothing(self):
         before = tree(self.root, leave=("local", "roaming", "temp", "user"))
@@ -466,87 +515,78 @@ class TheServerInstaller(unittest.TestCase):
                      "What if: download uv 0.11.24", "What if: uv python install %s --no-bin" % environments.PYTHON,
                      "What if: download the newest release of %s's latest channel with gh" % REPO,
                      "What if: check its SHA-256 against SHA256SUMS and its attestation",
-                     "install_app.py --release", "install_app.py --service", "--port %s " % port,
-                     "What if: hand over", "Dry run (-WhatIf). Nothing was changed."):
+                     "What if: put the release, its SHA256SUMS", "install_app.py --service", "--port %s " % port,
+                     "--repo %s --channel latest" % REPO, "What if: ask over loopback",
+                     "Dry run (-WhatIf). Nothing was changed."):
             self.assertIn(step, said, "each step printed; the port tagpup_web.PORT")
         self.assertEqual([], self.logged(self.gh_log), "a dry run runs no program")
         self.assertEqual(before, tree(self.root, leave=("local", "roaming", "temp", "user")), "nothing written")
 
         # Dot-run where PowerShell stands (`cd`), its process started elsewhere: a relative path is PowerShell's.
-        run = "Set-Location -LiteralPath '%s'; & '%s' -TagPupHome . -Repo %s -Tools .\\tools -WhatIf" % (
+        run = "Set-Location -LiteralPath '%s'; & '%s' -TagPupHome .\\home -Repo %s -Tools .\\tools -WhatIf" % (
             self.root, self.installer, REPO)
         code, said = self.run_installer(command=[POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                                                  "Bypass", "-Command", run])
         self.assertEqual(0, code, said)
         # PowerShell's location spells an 8.3 name (a CI runner's TEMP) out; a path given whole is printed as given.
-        home, tools = (os.path.realpath(path) for path in (self.root, self.tools))
+        home, tools = (os.path.realpath(path) for path in (self.tagpup_home, self.tools))
         self.assertIn("home         %s  " % home, said)
         self.assertIn("tools        %s  " % tools, said)
 
-        os.remove(os.path.join(self.root, config.MACHINE_ROOTS_FILE))
-        code, said = self.run_installer("-WhatIf")
-        self.assertEqual(1, code, said)
-        self.assertIn("Nothing was installed: %s holds no machine_roots.json" % self.root, said)
-
-    def test_installed_from_a_release_then_repaired_from_the_newest_the_home_kept(self):
+    def test_dropped_from_a_release_then_repaired_from_the_newest_the_drop_kept(self):
         self.machine()
         port = free_port()
         code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
         self.assertEqual(0, code, said)
-        with open(os.path.join(self.app, "current.txt"), encoding="utf-8") as handle:
-            self.assertEqual(self.version, handle.read().strip())
-        self.assertEqual([], [name for name in os.listdir(self.app) if name.endswith(".cmd")],
-                         "a release install writes no launcher an administrator would double-click")
-        with open(self.py_log, encoding="utf-8") as handle:
-            self.assertTrue(any("tagpup_web.py" in line and "'--check'" in line for line in handle),
-                            "the version's own --check ran before current.txt named it")
+        self.assert_dropped()
+        self.assertIn("port         %d  (nothing answers: the host installs TagPup %s from the drop at its start)"
+                      % (port, self.version), said)
         self.assertIn("No service was registered here", said, "no service is installed")
         xml = ElementTree.parse(self.xml())
         self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python in the tools folder")
-        self.assertIn('--home %s --port %d --tools %s' % (self.root, port, self.tools), xml.findtext("arguments"))
+        self.assertIn('--home %s --port %d --tools %s' % (self.tagpup_home, port, self.tools), xml.findtext("arguments"))
+        self.assertIn('--repo %s --channel latest' % REPO, xml.findtext("arguments"), "-Repo's and -Channel's")
         self.assertEqual(os.path.join(self.tools, hosts.HOST), xml.findtext("workingdirectory"))
         self.assertTrue(os.path.isfile(os.path.join(self.tools, hosts.HOST, hosts.START)))
-        self.assertEqual([], [name for name in (hosts.HOST, install_app.SERVICE)
-                              if os.path.exists(os.path.join(self.app, name))], "the service's files: in <Tools>")
+        self.assertFalse(os.path.exists(os.path.join(self.tools, hosts.SERVICE, hosts.NO_SERVICE)), "a service's")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
                          "the uv of the zip whose SHA-256 is pinned, kept for the service")
-
-        uv = self.logged(self.uv_log)
         self.assertEqual([["--version"], ["python", "install", environments.PYTHON, "--no-bin"],
-                          ["python", "find", environments.PYTHON]], uv[:3], "uv's pinned version, then its Python")
-        self.assertEqual(["python", "venv", "pip"], [args[0] for args in uv[3:]], "install_app.py found the same uv by name")
+                          ["python", "find", environments.PYTHON]], self.logged(self.uv_log),
+                         "uv's pinned version, then its Python: no environment built, the service's account builds it")
         attested = [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]]
         copy = attested[0][2]
         self.assertEqual((self.env["TEMP"], os.path.basename(self.zip)),
                          (os.path.dirname(os.path.dirname(os.path.dirname(copy))), os.path.basename(copy)),
                          "the copy in the run's own folder is what is checked, never the zip given")
-        self.assertEqual([release.attestation_command(copy, REPO)[1:]] * 2, attested,
-                         "the installer checks the attestation as install_app.py does, before running its code")
+        self.assertEqual([release.attestation_command(copy, REPO)[1:]], attested,
+                         "the installer checks the attestation as the host's install does, before running its code")
         for args in self.logged(self.uv_log) + self.logged(self.gh_log):
             for arg in args:
-                if os.path.isabs(arg):   # the home's, or the release given
+                if os.path.isabs(arg):   # the test's, or the release given
                     self.assertTrue(arg.startswith((self.root, self.out)), "nothing outside the home: %s" % arg)
 
-        # Run again: the newest release of the channel and the service's files again, the home as it was.
-        home_before = tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs"))
+        # Run again: the newest release of the channel, the same, its drop kept; the service's files again.
+        dropped = self.files(self.drop())
         os.remove(self.xml())
         code, said = self.run_installer("-Port", str(port), "-WinSW", self.winsw)
         self.assertEqual(0, code, said)
         self.assertTrue(os.path.isfile(self.xml()))
-        self.assertNotIn("put there now", said, "uv downloaded again and checked, gh's and ffmpeg's copies kept")
+        self.assertNotIn("put there now", said, "uv downloaded again and checked; gh's, ffmpeg's and the drop kept")
+        self.assertIn("drop         %s  (release %s, its SHA256SUMS and %s, and the code it unpacked: kept)"
+                      % (self.drop(), self.version, release.BUNDLE), said)
+        self.assertEqual(dropped, self.files(self.drop()))
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
-        self.assertEqual(home_before, tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs")),
-                         "the home is kept")
+        self.assert_dropped()
         self.assertEqual([], os.listdir(self.env["TEMP"]), "the download is removed")
 
     def test_a_uv_planted_in_the_tools_folder_is_replaced_and_never_run(self):
         self.machine()
-        self.assertEqual(0, self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))[0])
+        self.assertEqual(0, self.run_installer(*self.given())[0])
         planted_log = os.path.join(self.root, "logs", "planted.txt")
-        for folder in (self.tools, os.path.join(self.app, "tools")):   # and where an earlier installer kept it
-            standin(os.path.join(folder, "uv.exe"), PLANTED % {"log": planted_log})
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        standin(os.path.join(self.tools, "uv.exe"), PLANTED % {"log": planted_log})
+        code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         self.assertFalse(os.path.exists(planted_log), "a uv.exe on the disk saying the pinned version never runs")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
@@ -568,9 +608,10 @@ class TheServerInstaller(unittest.TestCase):
 
     def test_the_tools_folder_is_set_administrators_only_on_every_run_and_a_second_run_changes_nothing(self):
         """I81: the owner an administrator's PowerShell gives (Administrators; the test's own account here), its root
-        protected; run again nothing changes; a right someone added beneath it since is taken away."""
+        protected; run again nothing changes, the drop's neither; a right someone added beneath it since is taken
+        away."""
         self.machine()
-        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        args = self.given()
         self.assertEqual(0, self.run_installer(*args)[0])
         first, files = self.rights(self.tools), self.files(self.tools)
         owner, sddl = first[""].split("|")
@@ -578,7 +619,8 @@ class TheServerInstaller(unittest.TestCase):
         for who, what in (("SY", "FA"), ("BA", "FA"), ("BU", "0x1200a9")):
             self.assertIn("(A;OICI;%s;;;%s)" % (what, who), sddl)
         for path in (os.path.join("gh", "gh.exe"), "uv.exe", os.path.join("ffmpeg", "ffmpeg.exe"),
-                     os.path.relpath(self.python, self.tools)):
+                     os.path.relpath(self.python, self.tools),
+                     os.path.relpath(os.path.join(self.drop(), deploy.ZIP % self.version), self.tools)):
             self.assertRegex(first[os.sep + path], r"^%s\|D:(\(A;[A-Z]*ID;[^)]+\)){3,4}$" % re.escape(owner),
                              "%s: the owner's, inheriting the root's rights alone, none of its own" % path)
         code, said = self.run_installer(*args)
@@ -599,13 +641,13 @@ class TheServerInstaller(unittest.TestCase):
         os.makedirs(self.tools)
         write_bytes(os.path.join(self.tools, "python311.dll"), b"put there by another account")
         before = self.rights(self.tools)
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        code, said = self.run_installer(*self.given())
         self.assert_refused_before_the_release_ran(code, said, "%s holds files and was not made by this installer"
                                                    % self.tools)
         self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
         self.assertEqual(before, self.rights(self.tools), "its rights unchanged")
         os.remove(os.path.join(self.tools, "python311.dll"))
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         granted = ("administrators-only" if ctypes.windll.shell32.IsUserAnAdmin() else
                    r"administrators and .+ \(S-1-5-21-[0-9-]+\) only: this PowerShell is not run as administrator")
@@ -622,7 +664,7 @@ class TheServerInstaller(unittest.TestCase):
             standin(os.path.join(anyone, name), PLANTED % {"log": planted})
         write_bytes(os.path.join(anyone, "avcodec-61.dll"), b"a shared build's")
         self.env["PATH"] = anyone + os.pathsep + self.env["PATH"]
-        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
+        args = self.given()
         code, said = self.run_installer(*args)
         self.assertEqual(0, code, said)
         self.assertFalse(os.path.exists(planted), "nothing found on the disk ran")
@@ -648,7 +690,7 @@ class TheServerInstaller(unittest.TestCase):
     def test_a_given_zip_swapped_once_the_installer_has_read_it_is_never_unpacked_nor_run(self):
         """-Ffmpeg's zip and -Release's, in a folder another account may write: each swapped for one holding a planted
         program as soon as the installer has closed it. Only the copies, in the run's own folder (administrators-only),
-        are read after: nothing planted is unpacked into <Tools> or runs, and the version given is installed."""
+        are read after: nothing planted is unpacked into <Tools> or runs, and the release given is dropped."""
         self.machine()
         planted, given, swaps = (os.path.join(self.root, *name) for name in (("logs", "planted.txt"), ("given",), ("swaps",)))
         os.makedirs(given)
@@ -697,8 +739,7 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, run.returncode, said)
         self.assertFalse(os.path.exists(planted), "nothing of a swapped zip ran")
         self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")), "the pinned bytes, the copy's")
-        with open(os.path.join(self.app, "current.txt"), encoding="utf-8") as handle:
-            self.assertEqual(self.version, handle.read().strip())
+        self.assert_dropped()
         self.assertIn("release      %s  (copied: the copy's SHA-256 and attestation checked)" % zip_path, said)
 
     def test_a_tools_folder_another_account_could_swap_is_refused_before_anything_runs(self):
@@ -706,14 +747,15 @@ class TheServerInstaller(unittest.TestCase):
         delete what is in it, or change who may, may put a folder of their own where <Tools> is), a junction, beneath
         one, or on a subst drive: refused before anything runs. The same depth without the right is taken."""
         self.machine()
-        shared, real, junction, dc, wdac = (os.path.join(self.root, name)
-                                            for name in ("shared", "real", "junction", "dc", "wdac"))
+        shared, real, link, dc, wdac = (os.path.join(self.root, name)
+                                        for name in ("shared", "real", "junction", "dc", "wdac"))
         for folder in (shared, real, dc, wdac, os.path.join(self.root, "plain")):
             os.makedirs(folder)
         for command in (["icacls", shared, "/grant", "*S-1-5-11:(OI)(CI)M"], ["icacls", dc, "/grant", "*S-1-5-11:(DC)"],
-                        ["icacls", wdac, "/grant", "*S-1-5-11:(WDAC)"], ["cmd", "/c", "mklink", "/J", junction, real]):
+                        ["icacls", wdac, "/grant", "*S-1-5-11:(WDAC)"]):
             done = processes.run(command, capture_output=True, text=True, timeout=60)
             self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        junction(link, real)
         letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
         done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60)
         self.assertEqual(0, done.returncode, done.stdout)
@@ -722,8 +764,8 @@ class TheServerInstaller(unittest.TestCase):
                 (os.path.join(shared, "tools"), "%s, above %s, lets " % (shared, os.path.join(shared, "tools"))),
                 (os.path.join(dc, "tools"), "%s, above %s, lets " % (dc, os.path.join(dc, "tools"))),
                 (os.path.join(wdac, "tools"), "%s, above %s, lets " % (wdac, os.path.join(wdac, "tools"))),
-                (junction, "%s is a junction or a link" % junction),
-                (os.path.join(junction, "tools"), "%s, above %s, is a junction or a link" % (junction, os.path.join(junction, "tools"))),
+                (link, "%s is a junction or a link" % link),
+                (os.path.join(link, "tools"), "%s, above %s, is a junction or a link" % (link, os.path.join(link, "tools"))),
                 (letter + "\\tools", "%s\\tools (-Tools) is not on a disk of this machine's own" % letter)):
             code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
             self.assert_refused_before_the_release_ran(code, said, why)
@@ -735,8 +777,8 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
 
     def test_the_installer_spells_the_tools_folder_as_the_host_does(self):
-        """The one owner of the tools folder's layout and of uv's only-managed is tagpup.deploy.host; the installer,
-        which runs before any of the release's code, spells them as it does."""
+        """The one owner of the tools folder's layout, of uv's only-managed and of the drop is tagpup.deploy (its
+        host); the installer, which runs before any of the release's code, spells them as it does."""
         with open(os.path.join(ROOT, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as handle:
             script = handle.read()
         folders = dict(hosts.PROGRAMS)
@@ -745,6 +787,10 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(folders["ffmpeg"], folders["ffprobe"])
         self.assertEqual("", folders["uv"], "uv.exe at the tools folder's root")
         self.assertIn("$env:UV_PYTHON_PREFERENCE = '%s'" % hosts.UV_PYTHON_PREFERENCE, script)
+        self.assertIn("$DropIn, $DropCode, $ZipName = '%s', '%s', '%s'" % (
+            deploy.DROP, deploy.DROP_CODE, deploy.ZIP.replace("%s", "{0}")), script, "where the host finds the drop")
+        self.assertIn("[ValidateSet('%s')][string]$Channel = '%s'" % ("', '".join(deploy.CHANNELS), deploy.CHANNELS[0]),
+                      script, "the channels the host takes")
 
     def test_a_changed_release_a_refused_attestation_or_a_changed_uv_runs_none_of_it(self):
         self.machine()
@@ -772,11 +818,6 @@ class TheServerInstaller(unittest.TestCase):
         self.assert_refused_before_the_release_ran(
             code, said, "the uv zip downloaded is not uv 0.11.24's: its SHA-256 is not the one pinned")
 
-        self.machine_json(repo="someone-else/TagPup")
-        code, said = self.run_installer("-Release", self.zip, "-Port", str(free_port()))
-        self.assertEqual(1, code, said)
-        self.assertIn("says releases come from someone-else/TagPup, not %s (-Repo)" % REPO, said)
-
     def test_an_older_build_served_under_the_newest_releases_name_is_refused(self):
         self.machine()
         newer, served = "20271231-235959-0123456789ab", os.path.join(self.root, "served")
@@ -788,10 +829,8 @@ class TheServerInstaller(unittest.TestCase):
         shutil.copy(self.bundle, served)
         self.gh(tag=newer, assets=served)
         code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
-        self.assertEqual(1, code, said)
-        self.assertIn("No version was installed: the zip GitHub served as release %s is version %s" % (newer, self.version),
-                      said)
-        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+        self.assert_refused_before_the_release_ran(
+            code, said, "the zip GitHub served as release %s is version %s" % (newer, self.version))
 
     def test_a_release_without_its_bundle_runs_none_of_it_and_a_given_one_touches_no_tools(self):
         """I83 (P-S19): the administrator gives a zip downloaded by hand with its SHA256SUMS alone, or beside a file
@@ -837,124 +876,135 @@ class TheServerInstaller(unittest.TestCase):
             self.assertIn("$MostBundle = %d" % release.MOST_ANSWER, handle.read(), "release.MOST_ANSWER, spelled once "
                           "more where nothing of a release runs yet")
 
-    def test_two_runs_at_once_install_one_version(self):
+    def test_two_runs_at_once_drop_one_release_whole(self):
+        """The second waits for the first's lock on the tools folder, from setting it to the service's files: the two
+        together take as long as two runs. Each writes to a file of its own: a pipe read only after the other run
+        ended would hold the one with the lock at its next line."""
         self.machine()
-        port = str(free_port())
-        runs = [processes.start(self.command("-Release", self.zip, "-WinSW", self.winsw, "-Port", port),
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env=self.env, cwd=self.root) for _ in range(2)]
-        for run in runs:
-            said, _ = run.communicate(timeout=RUN_SECONDS)
-            self.assertEqual(0, run.returncode, said.decode("utf-8", "replace"))
-        self.assertEqual([self.version], os.listdir(os.path.join(self.app, deploy.VERSIONS)),
-                         "one version, whole: the install lock had them take turns")
+        port, runs = str(free_port()), []
+        for each in range(2):
+            out = os.path.join(self.root, "logs", "run-%d.txt" % each)
+            with open(out, "wb") as handle:
+                runs.append((processes.start(self.command("-Release", self.zip, "-WinSW", self.winsw, "-Port", port),
+                                             stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                             env=self.env, cwd=self.root), out))
+            self.addCleanup(lambda run=runs[-1][0]: run.poll() is None and processes.kill_tree(run.pid))
+        for run, out in runs:
+            run.wait(timeout=2 * RUN_SECONDS)
+            with open(out, encoding="utf-8", errors="replace") as handle:
+                self.assertEqual(0, run.returncode, handle.read())
+        self.assert_dropped()
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")))
         self.assertEqual([], [name for name in os.listdir(self.tools) if name.endswith((".new", ".old"))],
                          "each run's own copy of uv moved into place, none left")
 
-    def test_a_pinned_download_that_fails_or_differs_stops_before_anything_runs(self):
-        """ffmpeg's download fails: said, before any program ran, naming what this run did put (gh); -Ffmpeg naming a zip
-        of other bytes is refused alike; the pinned zip downloaded already (-Ffmpeg) is taken, and nothing downloaded."""
+    def test_a_drop_a_run_left_half_made_is_made_anew_and_every_other_drop_removed(self):
+        """A run ended part way (a power cut, Ctrl+C) between moving the drop there aside and moving its new one in:
+        the host sees no drop of that version, the half copy no version's (Put-Folder's leftovers are named so), and
+        an older release's drop was left there. Run again: the drop is made anew, whole, and nothing else stays."""
         self.machine()
-        args = ("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
-        given = os.path.join(self.root, "ffmpeg-%s-full_build.zip" % FFMPEG_VERSION)
-        os.replace(self.ffmpeg_zip, given)
-        self.addCleanup(os.replace, given, self.ffmpeg_zip)
-        code, said = self.run_installer(*args)
-        self.assert_refused_before_the_release_ran(code, said, "ffmpeg %s could not be downloaded" % FFMPEG_VERSION)
-        self.assertIn("Put in %s for the next run: gh %s." % (self.tools, GH_VERSION), said, "what it put, and only that")
-        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
-
-        other = os.path.join(self.root, "other.zip")
-        write_bytes(other, b"not ffmpeg's")
-        code, said = self.run_installer(*(args + ("-Ffmpeg", other)))
-        self.assert_refused_before_the_release_ran(code, said, "the ffmpeg zip %s (-Ffmpeg) is not ffmpeg %s's: its SHA-256 "
-                                                   "is not the one pinned" % (other, FFMPEG_VERSION))
-        code, said = self.run_installer(*(args + ("-Ffmpeg", given)))
+        self.assertEqual(0, self.run_installer(*self.given())[0])
+        whole, drops = self.files(self.drop()), os.path.dirname(self.drop())
+        os.rename(self.drop(), "%s.%s.old" % (self.drop(), "1" * 32))
+        half = "%s.%s.new" % (self.drop(), "2" * 32)
+        os.makedirs(os.path.join(half, deploy.DROP_CODE))
+        write_bytes(os.path.join(half, deploy.ZIP % self.version), read_bytes(self.zip)[:1000])
+        os.makedirs(os.path.join(drops, OLDER, deploy.DROP_CODE))
+        self.assertEqual([OLDER], [name for name in os.listdir(drops) if deploy.VERSION_NAME.match(name)],
+                         "what the host would see: this version's drop not there")
+        code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")))
+        self.assertIn("drop         %s  (release %s, its SHA256SUMS and %s, and the code it unpacked: put there now)"
+                      % (self.drop(), self.version, release.BUNDLE), said)
+        self.assert_dropped()
+        self.assertEqual(whole, self.files(self.drop()), "whole again")
 
-    def test_a_repair_hands_a_busy_server_of_this_install_over_once_its_job_ends(self):
-        """The desktop staging home: the prerelease channel, its host running the version before in a window."""
-        with open(self.installer, encoding="utf-8") as handle:
-            self.assertIn("$VersionName = '%s'" % deploy.VERSION_NAME.pattern, handle.read(),
-                          "the tags release._of_channel keeps, spelled once more where nothing of a release runs yet")
+    def test_a_rehearsal_opens_nothing_under_its_home_or_app_folder_absent_or_junctions_to_a_canary(self):
+        """I87 (P-S8): -NoService with the home and -To absent: they stay absent. Again with each a junction to a
+        canary folder holding what a home and an app folder hold: the canary's listing and stamps are unchanged and
+        none of its files is opened. The rehearsal's mark and its host command are in the tools folder; a service
+        install of it (the home a junction still) removes both, and -To is refused for it before anything is
+        downloaded."""
         self.machine()
-        self.machine_json(channel="prerelease")
-        # GitHub lists by creation: an older release published last, and a tag that is no version, come first.
-        self.gh(tags=["v1.0", OLDER, self.version])
-        port = free_port()
-        server, drains = self.serve(port, self.app)
-
-        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(port))
+        absent = os.path.join(self.root, "absent")
+        home, app = os.path.join(absent, "home"), os.path.join(absent, "app")
+        code, said = self.run_installer(command=self.command(*self.given("-NoService", "-To", app), home=home))
         self.assertEqual(0, code, said)
-        downloaded = [args[2] for args in self.logged(self.gh_log) if args[:2] == ["release", "download"]]
-        self.assertEqual([self.version], downloaded, "the greatest version's tag, as release.find takes it")
-        self.assertIn("TagPup %s is busy (Name faces from tags)" % OLDER, said, "it waited for the job")
-        self.assertIn("TagPup %s finished what it was doing; ending it" % OLDER, said)
-        self.assertIn("TagPup %s is what current.txt names: the host starts it" % self.version, said)
-        with open(drains, encoding="utf-8") as handle:
-            self.assertEqual(2, len(handle.read().split()), "asked while busy, ended only once it had finished")
-        server.wait(timeout=30)
+        self.assertFalse(os.path.exists(absent), "neither made")
+        mark, cmd = (os.path.join(self.tools, hosts.SERVICE, name) for name in (hosts.NO_SERVICE, install_app.HOST_BY_HAND))
+        self.assertTrue(os.path.isfile(mark), "the tools folder marked -NoService: the host may run in a window")
+        with open(cmd, encoding="utf-8") as handle:
+            by_hand = handle.read()
+        self.assertIn(os.path.join(self.tools, hosts.HOST, hosts.START), by_hand)
+        self.assertIn("--installed %s --home %s" % (app, home), by_hand)
 
-    def serve(self, port, installed, names=0):
-        """(the server of OLDER answering on `port`, of the installed folder `installed`; where its drains are logged).
-        `names`: the process its record names instead of itself."""
-        code, drains = os.path.join(installed, deploy.VERSIONS, OLDER), os.path.join(self.root, "logs", "drains.txt")
-        os.makedirs(code)
-        with open(os.path.join(code, "tagpup_web.py"), "w", encoding="utf-8") as handle:
-            handle.write(SERVER % {"root": ROOT})
-        server = processes.start(serving.server_command(sys.executable, code, port), stdout=subprocess.PIPE,
-                                 stdin=subprocess.DEVNULL, cwd=self.root,
-                                 env=dict(self.env, TAGPUP_SERVERS=os.path.join(installed, "servers"),
-                                          TEST_DRAINS=drains, TEST_NAMES=str(names)))
-        self.addCleanup(server.stdout.close)
-        self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
-        self.assertEqual(b"ready", server.stdout.readline().strip())
-        return server, drains
+        canaries = {}
+        for name in ("home", "app"):
+            canary = canaries[name] = os.path.join(self.root, "canary-" + name)
+            for path in (deploy.MACHINE_FILE, config.MACHINE_ROOTS_FILE, "current.txt", os.path.join("servers", "8090.json"),
+                         os.path.join(deploy.VERSIONS, OLDER, "tagpup_web.py"), os.path.join(hosts.HOST, hosts.STATE)):
+                os.makedirs(os.path.dirname(os.path.join(canary, path)), exist_ok=True)
+                write_bytes(os.path.join(canary, path), b"{}\n")
+        os.makedirs(absent)
+        junction(home, canaries["home"])
+        junction(app, canaries["app"])
+        locks = [oplock(os.path.join(canary, path)) for canary in canaries.values() for path in tree(canary)]
+        self.assertNotIn(None, locks)
+        before = {name: stamps(canary) for name, canary in canaries.items()}
+        try:
+            code, said = self.run_installer(command=self.command(*self.given("-NoService", "-To", app), home=home))
+            self.assertEqual(0, code, said)
+            self.assertEqual([], [lock for lock in locks if broken(lock)], "no file under the home or the app opened")
+            code, said = self.run_installer(command=self.command(*self.given("-To", app), home=home))
+            self.assertEqual(1, code, said)
+            self.assertIn("Nothing was installed: -To names a -NoService rehearsal's app folder alone: a service's is %s"
+                          % os.path.join(home, "app"), said)
+            code, said = self.run_installer(command=self.command(*self.given(), home=home))
+            self.assertEqual(0, code, said)
+            self.assertEqual([], [lock for lock in locks if broken(lock)], "a service install opens none either")
+            self.assertEqual(before, {name: stamps(canary) for name, canary in canaries.items()}, "the canaries unchanged")
+        finally:
+            for lock in locks:
+                let_go(lock)
+        self.assertFalse(os.path.exists(mark) or os.path.exists(cmd), "a service install's tools folder: no mark")
+        self.assertIn("removed      %s" % mark, said)
 
-    def assert_held_and_nothing_ended(self, code, said, server, drains):
-        self.assertEqual(1, code, said)
-        self.assertIn("No version was installed: port", said)
-        self.assertIn("end it, or run this again with -Port naming a free one", said)
-        self.assertNotIn("Task Manager", said, "never the launcher's sentence for a server it cannot ask")
-        self.assertFalse(os.path.exists(os.path.join(self.app, install_app.SERVICE)), "no service file names the port")
-        self.assertFalse(os.path.exists(os.path.join(self.app, "current.txt")))
-        self.assertFalse(os.path.exists(drains), "what answers was never asked to finish")
-        self.assertIsNone(server.poll(), "and still runs")
-
-    def test_a_port_another_installs_tagpup_answers_on_is_said_before_anything_is_installed(self):
-        """The rehearsal run with -Port left at the installed TagPup's: a TagPup server, but no record of this install."""
+    def test_a_repo_or_channel_carrying_a_flag_stops_before_anything_is_downloaded(self):
+        """I87 (P-S9): what the administrator types is passed to gh and into the service's XML: a -Repo that is not
+        <owner>/<name> or a -Channel that is none stops the run before anything is put or run."""
         self.machine()
-        port = free_port()
-        server, drains = self.serve(port, os.path.join(self.root, "another"))
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
-        self.assert_held_and_nothing_ended(code, said, server, drains)
-        self.assertIn("TagPup %s answers on port %d, and no record in %s names it: it is not a server of this install."
-                      % (OLDER, port, os.path.join(self.app, "servers")), said)
+        for case, command in (("a flag in -Repo", self.command(*self.given(), repo="a/b --x")),
+                              ("a line in -Repo", self.command(*self.given(), repo="a/b\n")),
+                              ("another channel", self.command(*self.given("-Channel", "other")))):
+            with self.subTest(case):
+                code, said = self.run_installer(command=command)
+                self.assertNotEqual(0, code, said)
+                self.assertFalse(os.path.exists(self.tools), "nothing put in the tools folder")
+                self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
 
-    def test_a_record_naming_a_process_that_is_no_server_of_this_install_has_nothing_ended(self):
-        """Whoever took the server writes its record: an administrator's run ends no process that file alone names."""
+    def test_whatever_answers_on_the_port_decides_nothing_and_none_of_its_bytes_is_printed(self):
+        """I87 (P-S10): the server's port held by anyone's program: a redirect to one naming a version, a page, 10 MB,
+        terminal escapes, a connection held open saying nothing. The same exit each time, the drop made, and nothing
+        of what it sent printed; a server naming its version as one is said, and only that version."""
         self.machine()
-        bystander = processes.start([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
-        self.addCleanup(lambda: (processes.kill_tree(bystander.pid), bystander.stdin.close(), bystander.wait(30)))
-        port = free_port()
-        server, drains = self.serve(port, self.app, names=bystander.pid)
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
-        self.assertIsNone(bystander.poll(), "the process the record named still runs: " + said)
-        self.assert_held_and_nothing_ended(code, said, server, drains)
-        self.assertIn("names process %d, which Windows does not show running a version of %s" % (bystander.pid, self.app),
-                      said)
-
-    def test_a_full_disk_under_uvs_cache_is_said_before_anything_is_installed(self):
-        """The server: the tools on the system disk, the installed folder on another, so uv copies where it would link."""
-        self.machine()
-        self.env["TEST_CACHE_FREE"] = str(1 << 30)
-        code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(free_port()))
-        self.assertEqual(1, code, said)
-        self.assertIn("Nothing was installed: the disk of %s, where uv keeps the packages it downloads, has 1.0 GB "
-                      "free and a new environment needs about 8.0 GB there" % os.path.join(self.tools, "cache", "uv"), said)
-        self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+        target = Listener(self, http(b"200 OK", b'{"version": "%s"}' % UNPRINTED.encode()))
+        for case, (answer, unprinted) in ANSWERS.items():
+            with self.subTest(case):
+                held = Listener(self, answer(target.port))
+                began = time.monotonic()
+                code, said = self.run_installer(*self.given()[:-2], "-Port", str(held.port))
+                self.assertEqual(0, code, said)
+                self.assert_dropped()
+                self.assertNotIn("\x1b", said)
+                if unprinted:
+                    self.assertNotIn(unprinted, said)
+                self.assertIn("port         %d  (held by what names no TagPup version" % held.port, said)
+                self.assertLess(time.monotonic() - began, RUN_SECONDS / 2)
+        server = Listener(self, http(b"200 OK", b'{"version": "%s", "busy": []}' % OLDER.encode()))
+        code, said = self.run_installer(*self.given()[:-2], "-Port", str(server.port))
+        self.assertEqual(0, code, said)
+        self.assertIn("port         %d  (TagPup %s answers: the host takes %s from the drop at its next start only when "
+                      "it is newer" % (server.port, OLDER, self.version), said)
 
 
 @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true", "the real gh and GitHub's network: GitHub's runs alone")
