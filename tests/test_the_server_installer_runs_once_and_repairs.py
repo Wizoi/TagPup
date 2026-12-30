@@ -1140,7 +1140,8 @@ class TheServerInstaller(unittest.TestCase):
         and the canary's rights and stamps are unchanged: the grant was given as the folder was made, and never after.
         A right someone gave since is said and left, with the command that takes it away, which reaches nothing through
         the junction. Its inheritance turned on again, the home holding files is refused, nothing changed, what differs
-        said with the command that puts it back; put back, it is left as it is."""
+        said with the command that puts it back; put back, it is left as it is. The service account's entries taken
+        away (Explorer's Security tab), it is still said as this installer's, with the command that grants them."""
         self.machine()
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
@@ -1197,6 +1198,40 @@ class TheServerInstaller(unittest.TestCase):
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is)"
+                      % self.tagpup_home, said)
+
+        def powershell(script, *args):
+            done = processes.run([POWERSHELL, "-NoProfile", "-Command", "& { %s }" % script] + list(args),
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, done.returncode, done.stderr)
+            return done.stdout.strip()
+        set_dacl = ("$acl = Get-Acl -LiteralPath '{0}'; $acl.SetSecurityDescriptorSddlForm('{1}', 'Access'); "
+                    "[IO.Directory]::SetAccessControl('{0}', $acl)")
+        dacl = self.rights(self.tagpup_home)[""].split("|")[1]
+        # Both entries of NT SERVICE\TagPup removed, as in Explorer's Security tab (icacls maps no SID of a service not
+        # registered, as on this PC, so the DACL is written without them).
+        powershell(set_dacl.format(self.tagpup_home, re.sub(r"\([^)]*;%s\)" % ACCOUNT, "", dacl)))
+        held = self.rights(self.tagpup_home)
+        self.assertNotIn(ACCOUNT, held[""])
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        named = re.search(r'%s \(home\) was made by this installer and holds files, but it no longer grants .*? '
+                          r'\(icacls "%s" /grant ((?:"[^"]+" ?)+) puts it back\): nothing is granted or changed on it here'
+                          % (re.escape(self.tagpup_home), re.escape(self.tagpup_home)), said)
+        self.assertTrue(named, said)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing changed")
+        # The command named, run with a registered service's SID in the account's place: the two entries as made.
+        other, stand = hosts.service_sid("Spooler"), os.path.join(self.root, "granted")
+        os.makedirs(stand)
+        grants = [each.replace(ACCOUNT, other) for each in re.findall(r'"([^"]+)"', named.group(1))]
+        done = processes.run(["icacls", stand, "/grant"] + grants, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.assertEqual({each.replace(ACCOUNT, other) for each in HOME_ACES if ACCOUNT in each},
+                         {each for each in re.findall(r"\([^)]*\)", self.rights(stand)[""]) if other in each})
+        powershell(set_dacl.format(self.tagpup_home, dacl))
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is"
                       % self.tagpup_home, said)
         self.assertEqual((before, ["photo.jpg"]), (self.rights(canary), os.listdir(canary)))
 

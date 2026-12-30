@@ -113,9 +113,9 @@ Continue gives that account a right on it for good, which every run after says w
 home in `<tools>` (or `<tools>` in it), on a `subst`, mapped or non-NTFS drive, that is a link, under one, or that is
 there holding what the installer did not make (the data drive's own TagPup folder, or one inheriting the drive's
 Authenticated Users Modify) is refused, nothing granted: name a new one, or empty it and copy what it held in after the
-run. One the installer made whose owner or inheritance was changed since is refused, what differs said with the command
-that puts it back. Never `icacls` the home or anything in it but with the commands the installer names, each on the
-folder itself (`icacls <home> /remove:g *<sid>`, `/inheritance:r`, `/setowner`), never `/T`, whose walk follows a
+run. One the installer made whose owner, inheritance or entries were changed since is refused, what differs said with the
+command that puts it back. Never `icacls` the home or anything in it but with the commands the installer names, each on the
+folder itself (`icacls <home> /remove:g *<sid>`, `/grant`, `/inheritance:r`, `/setowner`), never `/T`, whose walk follows a
 junction the service's account put there. It refuses a `<tools>` under a folder that is a link or that another
 account owns or may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner
 Administrators, a protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not

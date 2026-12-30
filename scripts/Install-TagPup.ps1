@@ -502,7 +502,8 @@ function New-HomeSecurity {
 # A folder's rights against those Set-Home makes one with. Differs: what is not as made (its owner, its protection, an
 # entry it lacks), each said with the command that puts it back, on the folder itself alone; Extra: the ACEs it grants
 # beyond them, as SDDL (Explorer's "Continue" adds one for the account that opens the folder, for good); Ours: whether it
-# carries an entry of the service's account, which only this installer grants. It reads the folder's own rights alone.
+# carries an entry of the service's account, which only this installer grants, or is protected with every other entry
+# Set-Home gives (the account's taken away since). It reads the folder's own rights alone.
 function Read-Home([string]$folder) {
     $acl = Get-Acl -LiteralPath $folder
     $sddl = $acl.GetSecurityDescriptorSddlForm('Access')
@@ -514,9 +515,20 @@ function Read-Home([string]$folder) {
     }
     if ($sddl -notmatch '^D:P') { $differs += "it inherits the folder above's rights (icacls `"$folder`" /inheritance:r puts it back)" }
     $lacks = @($made | Where-Object { $_ -notin $held })
-    if ($lacks.Count) { $differs += "it no longer grants $($lacks -join ' ')" }
+    if ($lacks.Count) {
+        $grants = @($lacks | ForEach-Object {   # an entry Set-Home gives, as icacls /grant spells it
+            $ace = (New-Object Security.AccessControl.RawSecurityDescriptor("D:$_")).DiscretionaryAcl[0]
+            $reach = if ([int]$ace.AceFlags -band 2) { '(OI)(CI)' } else { '' }
+            if ([int]$ace.AceFlags -band 8) { $reach += '(IO)' }
+            $right = switch ($ace.AccessMask) { 0x1f01ff { 'F' } 0x1301bf { 'M' } default { '(RX,W)' } }
+            "`"*$($ace.SecurityIdentifier):$reach$right`""
+        })
+        $differs += "it no longer grants $($lacks -join ' ') (icacls `"$folder`" /grant $($grants -join ' ') puts it back)"
+    }
+    $granted = @($held | Where-Object { $_.EndsWith(";$AccountSid)") }).Count
+    $others = @($lacks | Where-Object { -not $_.EndsWith(";$AccountSid)") }).Count
     return @{ Differs = $differs; Extra = @($held | Where-Object { $_ -notin $made })
-              Ours = [bool]@($held | Where-Object { $_.EndsWith(";$AccountSid)") }).Count }
+              Ours = [bool]($granted -or ($sddl -match '^D:P' -and -not $others)) }
 }
 
 # The home, then <home>\app: made by this installer once, empty, its rights (New-HomeSecurity) given in the call that
