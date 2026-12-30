@@ -56,7 +56,9 @@ installer wrote.
 - Stopped (WinSW sends Ctrl+C), it asks its server to finish what it is doing (that version's tagpup_web.py --stop,
   which asks until it has or launcher.STOP_DRAIN passes, and says which), ends it when it has not ended within
   serving.STOP_WAIT, and exits.
-- A version whose host files are not its own is started by this host first. Once it answers, its host is asked which
+- A version whose host files are not the running host's, and newer than the tools folder's host (start.py would run no
+  other: a host may so stay newer than the server it watches, after a rollback), is started by this host first. Once it
+  answers, its host is asked which
   files it is (`host_files`: its --files, isolated, on this Python), they are written into the installed folder's
   HOST, proved to run from there, and its code.txt names them (`put_host`), and it exits serving.HOST_CHANGED, the
   server left running: the service starts the newer host, which finds it. A host that does not run is not taken, said
@@ -81,8 +83,10 @@ from tagpup.core import dates, processes, serving
 #: beside it holds the host a version brought (CODE). In the tools folder, a folder of the same name: what the service
 #: runs (START) and its own CODE.
 HOST, STATE, SERVER, START, CODE = "host", "state.json", "server.json", "start.py", "code.txt"
+#: The code folder of the host that is running: what a version's host is compared with (`host_differs`).
+RUNNING = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 #: In the tools folder: the service's folder (WinSW's exe and its XML), and in it the mark of an install made with
-#: -NoService (scripts/Install-TagPup.ps1's elevated run writes it): a desktop rehearsal, the host run in a window.
+#: -NoService (the installer's elevated run alone may write there): a desktop rehearsal, the host run in a window.
 SERVICE, NO_SERVICE = "service", "no-service"
 #: The programs a server the host starts runs by name, each in its folder of the tools folder the XML names (the
 #: installer copies them there, scripts/Install-TagPup.ps1, which spells the same folders): uv (a new lock's
@@ -289,14 +293,12 @@ def host_in(folder):
     return (name, os.path.join(folder, name)) if name else (None, None)
 
 
-def host_differs(code, installed, tools):
-    """Are the host files of the version at `code` not the host the installed folder's HOST holds -- or, none put there
-    yet (a first start), not the tools folder `tools`' own, which the service starts? This host's list: a version
-    whose list differs has another host.py, which differs."""
-    ours = host_in(os.path.join(installed, HOST))[1] or host_in(os.path.join(tools, HOST))[1]
+def host_differs(code, running):
+    """Are the host files of the version at `code` not those of the host at `running`, the one that runs? This host's
+    list: a version whose list differs has another host.py, which differs."""
     for name in HOST_FILES:
         try:
-            with open(os.path.join(code, name), "rb") as theirs, open(os.path.join(ours, name), "rb") as mine:
+            with open(os.path.join(code, name), "rb") as theirs, open(os.path.join(running, name), "rb") as mine:
                 if theirs.read() != mine.read():
                     return True
         except FileNotFoundError:
@@ -494,10 +496,12 @@ class Host:
         return None
 
     def _took_host(self, name):
-        """After version `name` answers: when it brings another host that runs, that host made the one the service
-        starts (the module's doc), True; else False, a host that does not run said and kept as `host_not_taken`."""
+        """After version `name` answers: when it brings another host that start.py would run (`bootstrap`: newer than
+        the tools folder's) and that runs, that host made the one the service starts (the module's doc), True; else
+        False, a host that does not run said and kept as `host_not_taken`."""
         code = self._code(name)
-        if not host_differs(code, self.installed, self.tools):
+        own = host_in(os.path.join(self.tools, HOST))[0]
+        if not (deploy.newer(name, own or "") and host_differs(code, RUNNING)):
             return False
         why, files = host_files(code)
         if why is None:
@@ -633,7 +637,3 @@ def main(argv=None):
         return 0
     return Host(os.path.abspath(args.installed), os.path.abspath(args.home), args.port,
                 tools=os.path.abspath(args.tools)).run()
-
-
-if __name__ == "__main__":
-    sys.exit(main())

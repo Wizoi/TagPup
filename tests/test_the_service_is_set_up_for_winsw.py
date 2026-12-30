@@ -108,7 +108,7 @@ class TheService(unittest.TestCase):
         here = os.path.join(self.tools, hosts.HOST)
         self.assertEqual((VERSION, os.path.join(here, VERSION)), hosts.host_in(here), "the bootstrap's own host")
         self.assertEqual((None, hosts.HOST_FILES), hosts.host_files(os.path.join(here, VERSION)), "it runs where it is")
-        self.assertFalse(hosts.host_differs(ROOT, self.installed, self.tools), "the release's host, none taken yet")
+        self.assertFalse(hosts.host_differs(ROOT, os.path.join(here, VERSION)), "the release's host")
         with open(os.path.join(here, hosts.START), encoding="utf-8") as handle:
             self.assertEqual(hosts.START_PY, handle.read())
         with open(os.path.join(self.folder(), install_app.SERVICE_ID + ".xml"), encoding="utf-8") as handle:
@@ -135,6 +135,9 @@ class TheService(unittest.TestCase):
             if private:
                 self.assertNotIn(private.lower(), text.replace(self.home.root, "<home>").lower())
         self.assertEqual(["host", "service"], sorted(set(os.listdir(self.tools)) - {"uv.exe", "gh", "ffmpeg"}))
+        self.assertIn("says why in WinSW's log there (%s)" % os.path.join(self.installed, install_app.SERVICE),
+                      self.said[-1], "where a service that stops at once is read")
+        self.assertIn("this command does not check it", self.said[-1], "the tools folder's rights are the ps1's to set")
         self.assert_written_nowhere_else()
 
     def test_the_services_account_is_named_by_the_sid_windows_gives_it(self):
@@ -196,6 +199,18 @@ class TheService(unittest.TestCase):
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn("Refused: TagPup's host was started as", done.stdout)
         self.assertIn("runs only as the service's own account (%s)" % TAGPUP_SID, done.stdout)
+        self.assert_written_nowhere_else()
+
+    def test_the_host_module_started_by_hand_does_nothing(self):
+        """The account is judged by start.py alone, so the host module run as a program (-m, from the code folder an
+        administrator would pick) is no second way in: no host runs, nothing made in the installed folder."""
+        self.assertEqual(0, self.service())
+        code = os.path.join(self.tools, hosts.HOST, VERSION)
+        python = getattr(sys, "_base_executable", sys.executable)
+        done = processes.run([python, "-B", "-m", "tagpup.deploy.host"] + self.command(python)[4:], cwd=code,
+                             capture_output=True, text=True, timeout=60,
+                             env={name: os.environ[name] for name in hosts.FROM_WINDOWS if name in os.environ})
+        self.assertEqual((0, ""), (done.returncode, done.stdout), done.stderr)
         self.assert_written_nowhere_else()
 
     def test_no_text_a_release_ships_tells_an_administrator_to_run_winsws_install(self):

@@ -21,11 +21,13 @@ I84: the host's bootstrap in the tools folder runs on an allow-list of its token
 a -NoService install, as an account's window not elevated; LocalSystem, LocalService, NetworkService, another
 service's account and an elevated administrator are refused. The real start.py, as the installer puts it and run as
 this test runs (an account that is not the service's), is refused having started no program and opened nothing in the
-installed folder. Allowed, it runs the newer of its own host and the one a version brought. The token's facts it asks
-of Windows are what whoami says.
+installed folder. Allowed, it runs the newer of its own host and the one a version brought, the real start.py running
+that one. A version no newer than the tools folder's host brings none: start.py would not run it. The token's facts it
+asks of Windows are what whoami says.
 """
 import ast
 import builtins
+import contextlib
 import io
 import json
 import os
@@ -377,6 +379,18 @@ class TheHost(unittest.TestCase):
             again.run()
         self.assertIsNone(again.server, "the next host watches the server it finds")
 
+    def test_a_version_rolled_back_to_below_the_tools_folders_host_brings_no_host(self):
+        """The installer run with a newer release, whose host the tools folder holds, and the older version before it
+        served again: start.py would run the tools folder's host whatever app\\host named, so nothing is taken and the
+        host is not restarted."""
+        hosts.put_bootstrap(ROOT, self.tools, "20261228-101000-dddddddddddd")
+        self.version(V1, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py"))
+        serving.write_current(self.installed, V1)
+        looks = []
+        with self.assertRaises(Enough):   # its second look at the server: past the answer, where a host is taken
+            self.host(until=lambda: self.answers(V1) and (looks.append(1) or len(looks) > 2)).run()
+        self.assertEqual((None, None), hosts.host_in(os.path.join(self.installed, hosts.HOST)), "none taken")
+
     def test_a_version_whose_host_does_not_run_is_served_by_this_host(self):
         self.version(V2, host=("import tagpup.core.nothing_such\n", "tagpup/core/extra.py"))
         serving.write_current(self.installed, V2)
@@ -432,6 +446,26 @@ class TheHost(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, True)), "elevated: never")
 
+    def run_start(self, patched):
+        """start.py as the installer put it in the tools folder, run in this process with its own copy of the host
+        imported, `patched(that copy's host)` in force: (the exit code, what it printed)."""
+        start = os.path.join(self.tools, hosts.HOST, hosts.START)
+        ours = {name: sys.modules.pop(name) for name in list(sys.modules) if name.split(".")[0] == "tagpup"}
+        path = list(sys.path)
+        try:
+            sys.path.insert(0, hosts.host_in(os.path.join(self.tools, hosts.HOST))[1])
+            from tagpup.deploy import host as copied   # the tools folder's copy, which start.py imports
+            self.assertTrue(copied.__file__.startswith(self.tools), copied.__file__)
+            with patched(copied), mock.patch.object(sys, "argv", [start] + self.arguments()), \
+                    redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ended:
+                runpy.run_path(start, run_name="__main__")
+        finally:
+            for name in [name for name in sys.modules if name.split(".")[0] == "tagpup"]:
+                del sys.modules[name]
+            sys.modules.update(ours)
+            sys.path[:] = path
+        return ended.exception.code, out.getvalue()
+
     def test_the_real_start_py_refused_starts_no_program_and_opens_nothing_in_the_installed_folder(self):
         """I84: start.py as the installer puts it in the tools folder, its own copy of the host imported, run as this
         test runs: an account that is not the service's (an elevated administrator on GitHub's runner, not elevated
@@ -440,34 +474,43 @@ class TheHost(unittest.TestCase):
         os.makedirs(brought)
         with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
             handle.write(V2)
-        start = os.path.join(self.tools, hosts.HOST, hosts.START)
-        opened, real_open = [], builtins.open
+        opened, programs, real_open = [], [], builtins.open
 
         def spied_open(path, *args, **kwargs):
             opened.append(os.path.abspath(path) if isinstance(path, str) else path)
             return real_open(path, *args, **kwargs)
-        ours = {name: sys.modules.pop(name) for name in list(sys.modules) if name.split(".")[0] == "tagpup"}
-        path = list(sys.path)
-        try:
-            sys.path.insert(0, hosts.host_in(os.path.join(self.tools, hosts.HOST))[1])
-            from tagpup.core import processes as copied   # the tools folder's copy, which start.py imports
-            self.assertTrue(copied.__file__.startswith(self.tools), copied.__file__)
-            with mock.patch.object(copied, "run") as ran, mock.patch.object(copied, "start") as started, \
-                    mock.patch.object(subprocess, "Popen") as popen, mock.patch.object(sys, "argv", [start] + self.arguments()), \
-                    mock.patch.object(builtins, "open", spied_open), redirect_stdout(io.StringIO()) as out, \
-                    self.assertRaises(SystemExit) as ended:
-                runpy.run_path(start, run_name="__main__")
-        finally:
-            for name in [name for name in sys.modules if name.split(".")[0] == "tagpup"]:
-                del sys.modules[name]
-            sys.modules.update(ours)
-            sys.path[:] = path
-        self.assertEqual(0, ended.exception.code, "an exit WinSW does not restart")
-        self.assertEqual([], ran.mock_calls + started.mock_calls + popen.mock_calls, "no program started")
+
+        @contextlib.contextmanager
+        def spied(copied):
+            with mock.patch.object(copied.processes, "run") as ran, \
+                    mock.patch.object(copied.processes, "start") as started, \
+                    mock.patch.object(subprocess, "Popen") as popen, mock.patch.object(builtins, "open", spied_open):
+                yield
+                programs.extend(ran.mock_calls + started.mock_calls + popen.mock_calls)
+        code, said = self.run_start(spied)
+        self.assertEqual(0, code, "an exit WinSW does not restart")
+        self.assertEqual([], programs, "no program started")
         self.assertEqual([], [each for each in opened if str(each).startswith(self.installed)],
                          "nothing in the installed folder opened")
-        self.assertIn("Refused: TagPup's host was started as", out.getvalue())
-        self.assertIn("runs only as the service's own account (%s)" % SERVICE, out.getvalue())
+        self.assertIn("Refused: TagPup's host was started as", said)
+        self.assertIn("runs only as the service's own account (%s)" % SERVICE, said)
+
+    def test_the_real_start_py_runs_the_newer_host_a_version_brought(self):
+        """After an update that brought another host, the service's next start: the tools folder's start.py drops the
+        host it judged with and runs the installed folder's, which says here which file it is."""
+        brought = os.path.join(self.installed, hosts.HOST)
+        for each in hosts.HOST_FILES:
+            os.makedirs(os.path.dirname(os.path.join(brought, V2, each)), exist_ok=True)
+            shutil.copyfile(os.path.join(ROOT, each), os.path.join(brought, V2, each))
+        newer = os.path.join(brought, V2, "tagpup", "deploy", "host.py")
+        with open(newer, "a", encoding="utf-8") as handle:
+            handle.write("\n\ndef main(argv=None):\n    print('the host of ' + os.path.abspath(__file__))\n"
+                         "    return 7\n")
+        with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
+            handle.write(V2)
+        code, said = self.run_start(
+            lambda copied: mock.patch.object(copied, "token_facts", return_value=(SERVICE, False)))
+        self.assertEqual((7, "the host of %s\n" % newer), (code, said))
 
     def test_the_tokens_facts_are_what_whoami_says(self):
         """I84: the user SID and whether Administrators is enabled, asked in-process, against Windows' whoami."""
