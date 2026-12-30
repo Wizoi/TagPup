@@ -9,6 +9,9 @@ what only tests/, tools/ and scripts/ import). uv locks them, every file with it
                       build, plan server-install-and-updates, Q4)
     locks/test.txt    the test list over locks/cpu.txt's pins: GitHub's runs install it after locks/cpu.txt
 
+Every lock is of wheels alone (--no-build): a server builds an environment with `uv pip sync --no-build`, so a package
+with no wheel for Windows x64 and Python 3.11.9 fails here, at the lock, never at a server's install.
+
 A lock keeps the versions it holds: uv prefers the pins of the file it rewrites, so a run after a name is added locks
 only that name. To take a newer version of a package, pass `--upgrade-package NAME` (each lock takes it); anything else
 after the command goes to every `uv pip compile` too. Then run tests/test_github_tests_what_a_server_installs.py.
@@ -43,7 +46,7 @@ LOCKS = {
 def compile_command(uv, lock, extra=()):
     """The `uv pip compile` that writes `lock`, from the repository's root."""
     source, index, keeps = LOCKS[lock]
-    command = [uv, "pip", "compile", source, "-o", lock, "--generate-hashes", "--emit-index-url",
+    command = [uv, "pip", "compile", source, "-o", lock, "--generate-hashes", "--emit-index-url", "--no-build",
                "--extra-index-url", index, *INDEX_STRATEGY, *PLATFORM,
                "--custom-compile-command", ".venv/Scripts/python.exe tools/lock_packages.py"]
     if keeps:

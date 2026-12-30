@@ -18,10 +18,11 @@ then unpacks it to `versions/<version>.partial`, writes the zip's SHA-256 in it 
 `versions/<version>` only when whole. A version already there is used only when its mark is this zip's hash and every
 member of the zip is there at its size: a local build, or a folder cut short since, never answers for another zip. A
 `.partial` an
-interrupted unpack left is removed by the next `take`. Its caller holds the installer's lock (tagpup.deploy.INSTALL_LOCK,
-scripts/install_app.py's) around it, as every write to the versions folder is, so two installs, a checkout's and a
-release's among them, never unpack or prune over each other; `take` refuses to run without it. current.txt is the
-installer's to write, after `take` returns, so it never names a partial version.
+interrupted unpack left is removed by the next `take`. Its one caller, tagpup.deploy.install, holds the installer's
+lock (tagpup.deploy.INSTALL_LOCK) around it, as every write to the versions folder is, so two installs, a checkout's and
+a release's among them, never unpack or prune over each other; `take` refuses to run without it. current.txt is written
+by install's callers once the version's environment is ready and its --check passed, so it never names a partial
+version.
 
 The API and the downloads go through tagpup.services.https_json (https only, a redirect followed only to GitHub's
 asset hosts, an answer read within a size and a time); its Unavailable is "try again later", never a refusal.
@@ -29,7 +30,6 @@ asset hosts, an answer read within a size and a time); its Unavailable is "try a
 import hashlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import stat
@@ -41,17 +41,14 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import INSTALL_LOCK, MACHINE_FILE, PARTIAL, MachineError, is_loopback
+from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, MachineError, is_loopback, newer,
+                           program)
 from tagpup.services import https_json
 from tagpup.store import schema
 
 #: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
 FORMAT = 1
 MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
-#: A version's name, as the release workflow names a tag: the commit's UTC time and 12 characters of it.
-VERSION_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$")
-#: How long the commit's time at the start of a version's name is.
-STAMP = len("YYYYMMDD-HHMMSS")
 #: The verdicts of schema.opens a release is taken with: every library opens, or is brought forward (MIGRATES, let
 #: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
 TAKEN = (schema.OPENS, schema.MIGRATES)
@@ -105,12 +102,6 @@ def _answer(url, machine, get):
         return status, json.loads(body)
     except ValueError:
         raise Unavailable("GitHub's answer about the releases could not be read") from None
-
-
-def newer(tag, than):
-    """Is the release `tag` newer than the version `than`: its commit's time later (two commits of one second are
-    neither, as `is_ancestor` takes neither of two unrelated commits)?"""
-    return tag[:STAMP] > than[:STAMP]
 
 
 def refusing(verdicts):
@@ -257,8 +248,9 @@ def check_hash(zip_path, sums_path):
 
 
 def attestation_command(zip_path, repo):
-    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners."""
-    return ["gh", "attestation", "verify", zip_path, "--repo", repo,
+    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners; gh by
+    its full path (tagpup.deploy.program: FileNotFoundError when no folder of PATH holds it)."""
+    return [program("gh"), "attestation", "verify", zip_path, "--repo", repo,
             "--signer-workflow", "%s/%s" % (repo, SIGNER_WORKFLOW), "--source-ref", SOURCE_REF,
             "--deny-self-hosted-runners"]
 
@@ -365,10 +357,17 @@ def _unpacked_from(folder, archive, digest):
                           % (os.path.basename(folder), type(e).__name__)) from None
 
 
-def _remove_partials(versions):
+def remove_partials(versions):
+    """Remove every `<name>.partial` in `versions` (an unpack or a removal a stop cut short): the names still there
+    after, which will not go. The caller holds the install lock."""
+    left = []
     for name in os.listdir(versions):   # unbounded: the installed copy's own versions folder
         if name.endswith(PARTIAL):
-            shutil.rmtree(os.path.join(versions, name))   # one that will not go raises: never unpacked over
+            path = os.path.join(versions, name)
+            shutil.rmtree(path, ignore_errors=True)
+            if os.path.isdir(path):   # unbounded: the installed copy's own versions folder
+                left.append(name)
+    return left
 
 
 def _under_the_install_lock(versions):
@@ -408,7 +407,9 @@ def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=Fals
         if stopped:
             raise ReleaseRefused("release %s cannot open %s" % (
                 tag, "; ".join("%s (%s)" % (name, why) for name, why in sorted(stopped.items()))))
-        _remove_partials(versions)
+        if os.path.basename(partial) in remove_partials(versions):   # never unpacked over
+            raise Unavailable("versions/%s could not be removed: a program holds a file of it"
+                              % os.path.basename(partial))
         folder = os.path.join(versions, manifest["version"])
         if os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
             if not _unpacked_from(folder, archive, digest):

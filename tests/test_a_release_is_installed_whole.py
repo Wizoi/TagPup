@@ -12,11 +12,15 @@ read only as it may be written. Nothing here reaches the network: GitHub is a st
 """
 import base64
 import hashlib
+import io
 import json
 import os
 import pathlib
+import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import unittest
 import zipfile
@@ -28,6 +32,8 @@ sys.path.insert(0, TESTS)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
 import own_home  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import lock_packages  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 sys.path.insert(0, ROOT)
@@ -45,11 +51,15 @@ def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, membe
     """(zip, SHA256SUMS) of a release as build_release makes one; `inside` the version its own files name, `members`
     more (ZipInfo, bytes) added before the sums are written, `form` its release.json's format."""
     code = os.path.join(folder, "code")
+    lock, cuda = "flask==3.0.0\n", "flask==3.0.0 --index-url cu121\n"
     manifest = {"format": build_release.FORMAT if form is None else form, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
                 "schema": {"latest": schema.LATEST if latest is None else latest,
                            "baseline": schema.BASELINE if baseline is None else baseline},
-                "locks": {}, "min_host": build_release.MIN_HOST}
-    files = {"tagpup_web.py": "print('serving')\n", "tagpup/__init__.py": "", "locks/cpu.txt": "flask==3.0.0\n",
+                "locks": {"cpu.txt": hashlib.sha256(lock.encode("utf-8")).hexdigest(),
+                          "cu121.txt": hashlib.sha256(cuda.encode("utf-8")).hexdigest()},
+                "min_host": build_release.MIN_HOST}
+    files = {"tagpup_web.py": "print('serving')\n", "tagpup/__init__.py": "", "locks/cpu.txt": lock,
+             "locks/cu121.txt": cuda,
              build_release.MANIFEST: json.dumps(manifest), config.VERSION_FILE: "%s\nfrom commit x\n" % (inside or tag)}
     for name, text in files.items():
         os.makedirs(os.path.dirname(os.path.join(code, name)), exist_ok=True)
@@ -163,14 +173,50 @@ class Releases(unittest.TestCase):
                 return subprocess.CompletedProcess(args, returncode, "", said)
             return run
         release.attested_by(REPO, run=gh())("C:/app/updates/x.zip")
-        self.assertEqual((["gh", "attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
+        self.assertEqual((["attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
                            REPO + "/.github/workflows/release.yml", "--source-ref", "refs/heads/main",
-                           "--deny-self-hosted-runners"], release.GH_SECONDS), asked[0])
+                           "--deny-self-hosted-runners"], release.GH_SECONDS), (asked[0][0][1:], asked[0][1]))
         for run, said in ((gh(1, said="x\nerror: no attestations found"), "no attestations found"),
                           (gh(raises=FileNotFoundError()), "gh is not installed"),
                           (gh(raises=subprocess.TimeoutExpired("gh", 1)), "TimeoutExpired")):
             with self.assertRaisesRegex(release.ReleaseRefused, said):
                 release.attested_by(REPO, run=run)("x.zip")
+
+    def test_gh_and_uv_run_by_their_full_path_from_path_never_from_the_working_folder(self):
+        """A server's working folder is its home: a gh.exe or uv.exe there, or in a folder PATH names relatively, is
+        never run; the one in PATH's first full folder holding it is, and with none the program is not installed."""
+        here, tools = os.path.join(self.made, "home"), os.path.join(self.made, "tools")
+        for folder in (here, os.path.join(here, "bin"), tools):
+            os.makedirs(folder, exist_ok=True)
+            for name in ("gh.exe", "uv.exe"):
+                open(os.path.join(folder, name), "w").close()
+        ran, before = [], os.getcwd()
+
+        def run(args, **kwargs):
+            ran.append(args[0])
+            if args[1] == "venv":
+                os.makedirs(args[-1])
+            return subprocess.CompletedProcess(args, 0, "", "")
+        os.chdir(here)
+        try:
+            for path, found in ((os.pathsep.join(["", ".", "bin", tools]), True), (os.pathsep.join([".", "bin"]), False)):
+                ran.clear()
+                with self.subTest(path=path), mock.patch.dict(os.environ, {"PATH": path}):
+                    if found:
+                        self.assertEqual(os.path.join(tools, "gh.exe"), release.attestation_command("x.zip", REPO)[0])
+                        release.attested_by(REPO, run=run)("x.zip")
+                        environments.environment(os.path.join(self.made, "envs"), os.path.join(here, "gh.exe"),
+                                                 sha256=hashlib.sha256(b"").hexdigest(), run=run)
+                        self.assertEqual([os.path.join(tools, "gh.exe")] + [os.path.join(tools, "uv.exe")] * 3, ran)
+                    else:
+                        with self.assertRaisesRegex(release.ReleaseRefused, "gh is not installed"):
+                            release.attested_by(REPO, run=run)("x.zip")
+                        with self.assertRaisesRegex(environments.EnvironmentRefused, "uv is not installed"):
+                            environments.environment(os.path.join(self.made, "envs2"), os.path.join(here, "gh.exe"),
+                                                     sha256=hashlib.sha256(b"").hexdigest(), run=run)
+                        self.assertEqual([], ran)
+        finally:
+            os.chdir(before)
 
     def test_a_member_outside_the_versions_folder_refuses_the_whole_zip(self):
         link = zipfile.ZipInfo("tagpup/elsewhere")
@@ -217,6 +263,29 @@ class Releases(unittest.TestCase):
         self.assertEqual([], self.held(), "a crash's .partial is removed, a full disk's never named")
         self.take(zip_path, sums)
         self.assertEqual([TAG], self.held())
+
+    def test_what_will_not_go_stops_only_the_unpack_over_it_and_says_so(self):
+        """A leftover holding a file that will not be removed: another version's stays and the release is taken; this
+        version's own is never unpacked over, and the refusal is one the next check tries again."""
+        zip_path, sums = make_release(self.made)
+        for name, taken in (("20251201-000000-ffffffffffff", True), (TAG, False)):
+            with self.subTest(left=name):
+                stuck = os.path.join(self.versions, name + release.PARTIAL, "held.txt")
+                os.makedirs(os.path.dirname(stuck))
+                with open(stuck, "w", encoding="ascii") as handle:
+                    handle.write("x")
+                os.chmod(stuck, stat.S_IREAD)   # Windows removes no read-only file
+                try:
+                    if taken:
+                        self.take(zip_path, sums)
+                        self.assertIn(TAG, self.held())
+                        shutil.rmtree(os.path.join(self.versions, TAG))
+                    else:
+                        with self.assertRaisesRegex(Unavailable, "could not be removed"):
+                            self.take(zip_path, sums)
+                        self.assertNotIn(TAG, self.held())
+                finally:
+                    os.chmod(stuck, stat.S_IWRITE)
 
     def test_a_version_folder_answers_only_for_the_zip_it_was_unpacked_from(self):
         """A local build of a tag, then the attested zip of that tag; a version cut short since it was unpacked."""
@@ -325,22 +394,23 @@ class Environments(unittest.TestCase):
 
     def test_one_environment_per_locks_bytes_reused_by_a_second_version(self):
         uv = Uv()
-        folder = environments.environment(self.envs, self.lock, run=uv)
+        folder = environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)
         self.assertEqual(os.path.join(self.envs, self.digest), folder)
         self.assertEqual(["python", "venv", "pip"], [c[1] for c in uv.calls])
         self.assertIn("--require-hashes", uv.calls[2])
+        self.assertIn("--no-build", uv.calls[2], "from wheels alone: no package's own code runs at an install")
         second_version = os.path.join(self.home.root, "next", "cpu.txt")
         os.makedirs(os.path.dirname(second_version))
         with open(self.lock, "rb") as source, open(second_version, "wb") as handle:
             handle.write(source.read())
-        self.assertEqual(folder, environments.environment(self.envs, second_version, run=uv))
+        self.assertEqual(folder, environments.environment(self.envs, second_version, sha256=self.digest, run=uv))
         self.assertEqual(3, len(uv.calls), "a lock of the same bytes builds nothing")
 
     def test_an_installer_building_a_new_locks_environment_runs_nothing_under_its_folder(self):
         """The service's account may write the installed folder while the elevated installer builds there: a python it
         put in the environment between two uv steps must not be run."""
         uv = Uv()
-        folder = environments.environment(self.envs, self.lock, run=uv)
+        folder = environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)
         under = os.path.normcase(folder) + os.sep
         for call in uv.calls:
             ran = [call[0]] + [call[i + 1] for i, arg in enumerate(call) if arg == "--python"]
@@ -351,15 +421,26 @@ class Environments(unittest.TestCase):
         left = os.path.join(self.envs, self.digest, "Lib")
         os.makedirs(left)   # what a killed build leaves: no mark
         with self.assertRaisesRegex(environments.EnvironmentRefused, "No space left"):
-            environments.environment(self.envs, self.lock, run=Uv(2, "error: No space left on device (os error 112)"))
+            environments.environment(self.envs, self.lock, sha256=self.digest, run=Uv(2, "error: No space left on device (os error 112)"))
         self.assertFalse(os.path.exists(left))
         self.assertFalse(os.path.exists(os.path.join(self.envs, self.digest, environments.READY)))
         uv = Uv()
-        environments.environment(self.envs, self.lock, run=uv)
+        environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)
         self.assertEqual(3, len(uv.calls))
         with self.assertRaisesRegex(environments.EnvironmentRefused, "uv is not installed"):
-            environments.environment(os.path.join(self.home.root, "envs2"), self.lock,
+            environments.environment(os.path.join(self.home.root, "envs2"), self.lock, sha256=self.digest,
                                      run=mock.Mock(side_effect=FileNotFoundError()))
+
+    def test_a_lock_that_is_not_the_one_release_json_names_builds_nothing(self):
+        """The version's folder is the service account's to write: a lock changed there after `take` checked the zip
+        is neither built nor taken from an environment already ready under its bytes."""
+        uv = Uv()
+        environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)
+        for named in ("0" * 64, hashlib.sha256(b"flask==2.0.0 --hash=sha256:00\n").hexdigest()):
+            with self.assertRaisesRegex(environments.EnvironmentRefused, "not the one its release's release.json names"):
+                environments.environment(self.envs, self.lock, sha256=named, run=uv)
+        self.assertEqual(3, len(uv.calls), "nothing more was run")
+        self.assertEqual([self.digest], [n for n in os.listdir(self.envs) if os.path.isdir(os.path.join(self.envs, n))])
 
     def test_a_ready_mark_that_cannot_be_read_removes_nothing(self):
         """A version runs from the environment while its mark cannot be read for a moment: refused, its files kept."""
@@ -370,7 +451,7 @@ class Environments(unittest.TestCase):
         os.makedirs(os.path.join(folder, environments.READY))   # there, and no open reads it
         uv = Uv()
         with self.assertRaisesRegex(environments.EnvironmentRefused, "cannot be read.*nothing was removed"):
-            environments.environment(self.envs, self.lock, run=uv)
+            environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)
         self.assertTrue(os.path.isfile(kept))
         self.assertEqual([], uv.calls)
 
@@ -385,10 +466,10 @@ class Environments(unittest.TestCase):
             return fd
         uv = Uv(hold=lambda: (building.set(), go.wait(20)))
         with mock.patch.object(byte_lock, "try_lock", try_lock):
-            first = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, run=uv)))
+            first = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)))
             first.start()
             wait_until(building.is_set, what="the first build under way")
-            second = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, run=uv)))
+            second = threading.Thread(target=lambda: results.append(environments.environment(self.envs, self.lock, sha256=self.digest, run=uv)))
             second.start()
             wait_until(waiting.is_set, what="the second build waiting")
             go.set()
@@ -415,12 +496,46 @@ class Environments(unittest.TestCase):
             digest = hashlib.sha256(handle.read()).hexdigest()
         with open(self.lock, "w", encoding="utf-8") as handle:
             handle.write("--no-index\n--find-links %s\ntinypkg==1.0 --hash=sha256:%s\n" % (pathlib.Path(wheels).as_uri(), digest))
+        with open(self.lock, "rb") as handle:
+            wheel_lock = hashlib.sha256(handle.read()).hexdigest()
         with mock.patch.dict(os.environ, {"UV_CACHE_DIR": os.path.join(self.home.root, "uv-cache"),
                                           "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1"}):
-            folder = environments.environment(self.envs, self.lock, python=sys.executable)
+            folder = environments.environment(self.envs, self.lock, sha256=wheel_lock, python=sys.executable)
         done = processes.run([environments.python_of(folder), "-c", "import tinypkg; print(tinypkg.READY)"],
                              capture_output=True, text=True, timeout=60)
         self.assertEqual("yes", done.stdout.strip(), done.stderr)
+
+    def test_a_lock_naming_a_package_with_no_wheel_is_refused_and_runs_none_of_its_code(self):
+        """uv offline over a local source distribution whose own build backend (in its tree, needing nothing to be
+        downloaded) would leave a mark: --no-build refuses it before any of it runs, and tools/lock_packages.py locks
+        every list with --no-build, so no lock names one."""
+        sources = os.path.join(self.home.root, "sources")
+        os.makedirs(sources)
+        mark = os.path.join(self.home.root, "built.txt")
+        sdist = os.path.join(sources, "tinysrc-1.0.tar.gz")
+        members = {"tinysrc-1.0/PKG-INFO": b"Metadata-Version: 2.1\nName: tinysrc\nVersion: 1.0\n",
+                   "tinysrc-1.0/pyproject.toml": b'[build-system]\nrequires = []\nbuild-backend = "backend"\n'
+                                                 b'backend-path = ["."]\n',
+                   "tinysrc-1.0/backend.py": ("open(%r, 'w').write('built')\n" % mark).encode("utf-8")}
+        with tarfile.open(sdist, "w:gz") as archive:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        with open(sdist, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        with open(self.lock, "w", encoding="utf-8") as handle:
+            handle.write("--no-index\n--find-links %s\ntinysrc==1.0 --hash=sha256:%s\n" % (pathlib.Path(sources).as_uri(), digest))
+        with open(self.lock, "rb") as handle:
+            source_lock = hashlib.sha256(handle.read()).hexdigest()
+        with mock.patch.dict(os.environ, {"UV_CACHE_DIR": os.path.join(self.home.root, "uv-cache"),
+                                          "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1"}):
+            with self.assertRaises(environments.EnvironmentRefused) as refused:
+                environments.environment(self.envs, self.lock, sha256=source_lock, python=sys.executable)
+        self.assertRegex(str(refused.exception), "uv pip sync failed: .*(build|wheel)")
+        self.assertFalse(os.path.exists(mark), "the package's own code never ran")
+        self.assertFalse(os.path.exists(os.path.join(self.envs, source_lock, environments.READY)))
+        self.assertIn("--no-build", lock_packages.compile_command("uv", "locks/cu121.txt"))
 
 
 class Machine(unittest.TestCase):
@@ -515,10 +630,10 @@ class Machine(unittest.TestCase):
 
     def test_the_names_agree_with_what_the_release_workflow_builds(self):
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as handle:
-            self.assertIn(release.VERSION_NAME.pattern, handle.read())
+            self.assertIn(deploy.VERSION_NAME.pattern, handle.read())
         self.assertEqual((build_release.FORMAT, build_release.MANIFEST, build_release.SUMS, build_release.ZIP),
                          (release.FORMAT, release.MANIFEST, release.SUMS, release.ZIP), "build_release imports them")
-        self.assertTrue(release.VERSION_NAME.match("20261227-101112-" + "a" * build_release.SHORT))
+        self.assertTrue(deploy.VERSION_NAME.match("20261227-101112-" + "a" * build_release.SHORT))
         with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as handle:
             self.assertIn('python-version: "%s"' % environments.PYTHON, handle.read())
 
