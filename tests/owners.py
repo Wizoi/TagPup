@@ -854,6 +854,9 @@ SCENARIOS = {
             "named by a variable, is never taken; a machine.json of another repository than the service's stops the "
             "host before anything runs; a version whose folder is gone or whose --check fails is installed again from "
             "the drop; a drop no newer than the version rolled back from, or than the one running, is left."),
+    "I86": ("apps", "The administrator repairs the server by hand, running a drop's install_app.py --release elevated, "
+            "or the service is registered as LocalSystem by mistake: the install is refused before anything under the "
+            "home or the app folder is opened; the service's own account and a window not elevated install."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1061,6 +1064,7 @@ _SCENARIO_FILES = {
     "I78": "test_the_server_switches_to_a_staged_release",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_and_repairs",
+    "I86": "test_a_server_is_installed_from_a_release",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",

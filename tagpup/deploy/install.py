@@ -26,6 +26,12 @@ A stop anywhere leaves current.txt as it was: the next install takes the same ve
 builds an environment cut short again; a version being removed is renamed `<name>.partial` first, so one a stop cut
 short is no version (`versions`) and the next removal or `take` removes it. The standard library and TagPup's own modules alone: it
 runs on the base Python before any environment exists, and imports no job's module.
+
+Before any of it, and before `install_app.py --release` reads the home, the account is asked (`refusal`): the installed
+folder is the service's account's, which may plant a link there that steers whoever writes, removes or opens by path,
+so an install runs as that account (the host's first start, an update) or from a window that is not elevated (a desktop
+sandbox, a -NoService rehearsal), and an elevated administrator or a system account running a drop's install_app.py
+by hand is refused, nothing opened. The judge is the host's (host.refusal, which start.py asks too).
 """
 import contextlib
 import os
@@ -197,6 +203,24 @@ def _holds(zip_path, variant):
             os.path.basename(zip_path), config.VERSION_FILE, variant, type(e).__name__)) from None
 
 
+def refusal(facts=None):
+    """Why this process may not install a release (the module's doc), or None. `facts`: its token's (the user SID,
+    whether Administrators is enabled in it), asked of Windows in-process (host.token_facts) unless a test gives them:
+    GitHub's runner is an elevated administrator. The host's judge: whichever virtual account installs is the service's
+    own (only the host knows which SID the XML names, and it refused every other before it started the install), and
+    any account not elevated is allowed as in a -NoService tools folder."""
+    try:
+        user, administrator = host.token_facts() if facts is None else facts
+    except OSError as e:
+        return "Windows did not say which account runs this install (%s)" % e
+    if host.refusal(user, administrator, user if user.startswith(host.VIRTUAL_ACCOUNT) else None, True) is None:
+        return None
+    return ("this install runs as %s%s, and the installed folder is written by the service's account alone (the host "
+            "installs the drop at its start) or from a window that is not elevated: an elevated run would write where "
+            "that account may plant a link" % (host.REFUSED_ACCOUNTS.get(user, user),
+                                                 ", elevated" if administrator else ""))
+
+
 def _still_there(folder, name):
     """Refused when the version this install unpacked is gone: another install's prune removed it during the build."""
     if not os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
@@ -205,7 +229,7 @@ def _still_there(folder, name):
 
 
 def install(installed, home, zip_path, variant, tag=None, verify=None, local_build=False, apply=True, say=print,
-            wait=0, run=processes.run, starts=None, go_on=None, then=None):
+            wait=0, run=processes.run, starts=None, go_on=None, then=None, facts=None):
     """Install the release whose zip is `zip_path` (SHA256SUMS beside it, and release.BUNDLE for `verify`) into
     `installed` for the home `home`, its
     environment of the lock of `variant` (the module's steps). `tag`: the release GitHub named, which `take` refuses a
@@ -213,8 +237,12 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     `local_build` a zip built here, which has none). `wait`: how long INSTALL_LOCK is waited for, at each of its two
     holds. `run` runs gh and uv, `starts` the version's --check (launcher.starts), `go_on` between the steps (raising
     stops it). `then(name)`: run last, in the second hold of INSTALL_LOCK, where no other install can have removed
-    the version. Not `apply`: what it would do, said, nothing written. An Installed; ReleaseRefused,
-    EnvironmentRefused, Busy (at `take`, and at the end with a `then`) or Unavailable with `then` not run."""
+    the version. Not `apply`: what it would do, said, nothing written. `facts`: as `refusal`'s, which is asked first.
+    An Installed; ReleaseRefused (`refusal`'s among them, nothing opened), EnvironmentRefused, Busy (at `take`, and at
+    the end with a `then`) or Unavailable with `then` not run."""
+    why = refusal(facts)
+    if why:
+        raise release.ReleaseRefused(why)
     named, code_bytes, lock = _holds(zip_path, variant)
     name = tag or named
     envs = os.path.join(installed, ENVS)

@@ -500,6 +500,10 @@ def main_release(args, say=print):
             "install's)." % default_destination())
         return 1
     destination, home = os.path.abspath(args.to), os.path.abspath(args.home)
+    refused = installs.refusal()   # before the home or the installed folder is read: install() asks it again
+    if refused:
+        say("Nothing was installed: %s." % refused)
+        return 1
     problem = release_home_problem(home)
     if problem:
         say("Nothing was installed: %s." % problem)
