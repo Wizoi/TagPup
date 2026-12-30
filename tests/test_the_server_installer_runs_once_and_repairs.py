@@ -1059,7 +1059,7 @@ class TheServerInstaller(unittest.TestCase):
         finally:
             for lock in locks:
                 let_go(lock)
-        self.assertEqual([], self.logged(self.sc_log), "nor registers anything")
+        self.assertEqual([["qc", "TagPup"]], self.logged(self.sc_log), "nor registers anything: the service read alone")
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         self.assertFalse(os.path.exists(mark) or os.path.exists(cmd), "a service install's tools folder: no mark")
