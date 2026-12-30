@@ -500,10 +500,13 @@ class ANameWindowsRefuses(AGathering):
 
     def test_it_is_made_one_windows_takes_and_the_name_as_sent_is_kept(self):
         sent = {"Boats?.jpg": "Boats_.jpg", "Quay|West.jpg": "Quay_West.jpg", "IMG:1401.jpg": "IMG_1401.jpg",
-                "CON.jpg": "CON_.jpg", "IMG_1402.jpg.": "IMG_1402.jpg"}
+                "CON.jpg": "CON_.jpg", "IMG_1402.jpg.": "IMG_1402.jpg",
+                "COM¹.jpg": "COM¹_.jpg", "com².jpg": "com²_.jpg", "LPT³.jpg": "LPT³_.jpg",
+                "COM0.jpg": "COM0_.jpg", "LPT0.jpg": "LPT0_.jpg",
+                "CONIN$.jpg": "CONIN$_.jpg", "conout$.jpg": "conout$_.jpg"}
         ids = {}
         for n, name in enumerate(sent):
-            ids[name] = self.take_in(self.sent_photo("source%d.jpg" % n, shade=(n * 40, 30, 60)), name)
+            ids[name] = self.take_in(self.sent_photo("source%d.jpg" % n, shade=(n * 20, 30, 60)), name)
             self.approve(ids[name])
         real_numbered, tried = names.numbered, []
 

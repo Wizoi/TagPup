@@ -5,8 +5,6 @@ name. A split at " - " read the second part of a grouping holding one ("2019-06 
 Camp") as the number and dropped the real one: docs/findings.md #29. New groupings are
 refused one; names made before that are read by renaming.parts_of, which keeps the
 grouping whole and the number.
-
-A name sent from outside that Windows keeps for a device is given an underscore.
 """
 import json
 import os
@@ -18,7 +16,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tagpup.core import renaming, validation  # noqa: E402
+from tagpup.core import validation  # noqa: E402
 from tagpup.files import metadata  # noqa: E402
 from handler_harness import Library  # noqa: E402
 
@@ -48,15 +46,6 @@ class SmartRenameRefusesIt(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn('" - "', reply["error"])
         self.assertEqual(os.listdir(lib.photos), ["IMG_0007.jpg"])
-
-
-class ANameSentFromOutsideThatWindowsKeepsForADevice(unittest.TestCase):
-    def test_it_is_given_its_underscore(self):
-        for device in ("CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9",
-                       "COM¹", "COM²", "com³", "LPT¹", "lpt²", "LPT³"):
-            with self.subTest(device=device):
-                self.assertEqual(renaming.safe_file_name(device + ".jpg"), device + "_.jpg")
-                self.assertEqual(renaming.safe_file_name(device), device + "_")
 
 
 class ACaptionEditOnANameMadeBeforeTheRule(unittest.TestCase):

@@ -50,7 +50,8 @@ class AFolderMadeBesideTheEventFolders(unittest.TestCase):
     def test_a_name_windows_would_change_and_no_name_are_refused_and_nothing_is_made(self):
         self.assertEqual(photos.NOT_A_FOLDER_NAME % ("Nov 22: pier", "Nov 22_ pier"),
                          self.make(self.vl.pictures, "Nov 22: pier").refused)
-        self.assertTrue(self.make(self.vl.pictures, "CON").refused, "a device's name")
+        for device in ("CON", "COM¹", "LPT0", "CONIN$", "CONOUT$"):
+            self.assertTrue(self.make(self.vl.pictures, device).refused, "a device's name: " + device)
         self.assertTrue(self.make(self.vl.pictures, "Pier.").refused, "a trailing dot")
         self.assertEqual(photos.NO_FOLDER_NAME, self.make(self.vl.pictures, "  ").refused)
         self.assertEqual(["Harbour Day"], self.listed())

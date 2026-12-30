@@ -25,9 +25,9 @@ def sanitize_filename(name):
 
 
 #: The names Windows keeps for devices: a file's name may not be one, whatever its extension.
-#: Windows reads the superscript digits one to three as digits there too.
-RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"]
-                           + [port + digit for port in ("COM", "LPT") for digit in "123456789¹²³"])
+#: Windows reads the superscript digits one to three as digits there too. CONIN$ and CONOUT$ are the console's.
+RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+                           + [port + digit for port in ("COM", "LPT") for digit in "0123456789¹²³"])
 
 
 #: The longest name a folder holds on Windows, in UTF-16 code units.
