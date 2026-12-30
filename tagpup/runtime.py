@@ -58,9 +58,10 @@ from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
 from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, resource_watch as resource_watch_job, watching
-from tagpup.services import activity, file_changes, gather_import, indexing, search
+from tagpup.services import activity, alerts, file_changes, gather_import, indexing, search
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import libraries as library_actions
+from tagpup.services import resource_health
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings_service
 from tagpup.services import suggester
@@ -301,6 +302,8 @@ RECURRING_JOBS, FOLDER_WATCHER = "recurring jobs", "folder watcher"
 GRIDS_AHEAD = "Unknown Faces built ahead"
 GATHER_FETCH = "gathering fetch"
 RESOURCE_WATCH = "resource watch"
+PHONE_ALERTS = "phone alerts"
+RESOURCE_WARNINGS_TOLD = "resource warnings told"
 
 #: "1": a process a test started watches its resources too, which it otherwise never does; "0": no server does.
 WATCH_RESOURCES = "TAGPUP_RESOURCE_WATCH"
@@ -360,6 +363,22 @@ def _gather_fetch_task(runtime):
     an update's drain stops it after its item, each source's cursor keeping where Fetch again goes on."""
     from tagpup.jobs import gather_fetch
     return gather_fetch.FETCHER
+
+
+@background_task(PHONE_ALERTS)
+def _phone_alerts_task(runtime):
+    """The server's one sender of phone alerts (tagpup.services.alerts.Sender), in every server: what alerts.tell queued,
+    sent through ntfy by the settings beside the home's accounts file, asked at each send."""
+    return alerts.Sender(tagpup_config.data_dir)
+
+
+@background_task(RESOURCE_WARNINGS_TOLD)
+def _resource_warnings_told_task(runtime):
+    """Each new resource warning told to the owner's phone (resource_health.tell_new), a look a minute, where the
+    server watches its resources (watches_resources): never in a server a test started unless it asks."""
+    if not watches_resources():
+        return None
+    return Every("ResourceWarningsToldThread", resource_health.tell_new, resource_health.TELL_EVERY)
 
 
 def watches_resources():

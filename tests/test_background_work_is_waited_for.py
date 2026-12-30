@@ -39,6 +39,9 @@ NOT_WAITED_FOR = {
     "tagpup.services.usage": "the usage writer is best effort by decision (docs/plans/usage-statistics-and-edit-audit.md): "
                              "an update never waits for it, and the queue it holds when the process ends is lost; it "
                              "writes only the home's usage file, never a library or a photo",
+    "tagpup.services.alerts": "the phone alerts' sender is one of Background's tasks (tagpup.runtime's PHONE_ALERTS), "
+                              "never busy: an update waits for no alert; its stop returns at once, a send under way "
+                              "ending on its daemon thread within its timeout; it writes nothing",
     "tagpup.services.albums": "Picked for you's prompt thread (_make_prompt_later) makes one text vector and writes only the "
                               "home's prompt vectors file, whole or not at all (tagpup.store.prompt_vectors); cut by the "
                               "process's end it keeps nothing, and the next ask makes it again",

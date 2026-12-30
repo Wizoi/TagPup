@@ -245,6 +245,15 @@ The library's roots (`tagpup.services.roots.listing`): for each, its name, addre
 ### `roots check`
 Whether every rooted row converts back: its root is the library's and this machine places it (`tagpup.services.roots.check`). Says the library's roots are in order, or one line for each problem and exit status 1. Reads only; changes nothing in the library or the map.
 
+### `alerts set [--server URL]`
+Phone alerts through ntfy (`tagpup.services.alerts`): one plain sentence to the owner's phone -- a burst of failed sign-ins, a sign-in locked, a request to join, the server struggling or a disk running low, a new passkey, a link made public, a day of views, downloads or changes far above normal, the public address closed, opened or not answering -- at most one number, no name, address, host, library or path; each kind at most 5 an hour and 20 a day in one server, the last saying that kind is paused. `--server` is the ntfy server's https address (asked when not given); the topic is read from a prompt, not shown, never an argument. Asks the TagPup server running on this PC (`POST /api/alerts/set`), the one writer of the settings: with none running it says so, exit status 1, and nothing changes. Says whether alerts are set, never the server or the topic.
+
+### `alerts remove`
+Stops phone alerts: their settings removed by the running server (`POST /api/alerts/remove`); says so, or that none were set.
+
+### `alerts test`
+Sends a test alert now through the running server (`POST /api/alerts/test`): said once the ntfy server took it, or why it did not (the failure's class or status), exit status 1.
+
 ### `snapshots list`
 The library's snapshots (`tagpup.services.snapshots`), its backup: three dailies, one weekly and one monthly in `data/backups/<library>/daily|weekly|monthly`, and the last two `before-restore` copies. Each by name (`daily/20260926_090000`), when it was taken, its size and how many of the journal's changes were made since -- what restoring it would lose -- and the disk they take together. A daily is taken when the newest is a day old, the weekly and the monthly from that same copy when theirs are 7 and 30 days old; each is copied in one step of SQLite's backup API, one read transaction, while writers go on, checked (`PRAGMA quick_check`) under a temporary name and only then renamed into place, and an old one is removed only after its replacement passed. photo_index (2.5 GB) takes about 12 s to copy and about 13 GB for five.
 

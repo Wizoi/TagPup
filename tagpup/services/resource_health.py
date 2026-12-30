@@ -42,6 +42,11 @@ those kinds are the tree's own children and turns, kept for the graphs).
   of each figure the most in the days beside its ceiling, and how that stands (normal, near, past: _stands, the one
   rule, a limit's newest look judged by it too). What each figure, mark and limit is called, its unit and when it warns
   are said here (FIGURES, WARNED, LIMITS): the page holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
+- **Told to the owner's phone** (docs/plans/door-hardening.md, DH4): tell_new, a look a minute on the server's
+  background task (tagpup.runtime's RESOURCE_WARNINGS_TOLD), tells each warning shown that began since this process
+  began to tell, once (by its key and its first record): a disk running low as alerts.DISK_LOW with its free GB, any
+  other as alerts.STRUGGLING with how many. The same rule as Needs attention (_shown), so the phone and the page agree;
+  a warning that began before this process began is the process before it's to have told.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
   (2026-12-20); it is asked often: Needs attention and the rail's count when shown, when
 the page is looked at again and after an action. The answer is kept by the folder's names, sizes
@@ -49,6 +54,7 @@ and times and the day, and read again when one of them moves: a record written, 
 """
 import datetime
 import json
+import logging
 import math
 import os
 import threading
@@ -58,6 +64,9 @@ from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import dates, resources
 from tagpup.ml import gpu
+from tagpup.services import alerts
+
+logger = logging.getLogger(__name__)
 
 #: The dismissed warnings' file, in the records' folder (resource_records.prune deletes only record files).
 DISMISSED = "dismissed.json"
@@ -194,26 +203,65 @@ _kept = {}
 #: The last graphs of each folder and days, by what the folder held: {(folder, days, bound): (held, answer)}.
 _graphed = {}
 
+#: How often tell_new looks, in seconds: the server's resource watch samples once a minute.
+TELL_EVERY = 60
+#: The warnings this process told the phone, by (key, the time of the first record shown), and since when it tells: a
+#: warning that began before is the process before it's (a hand-over, a restart), not told again.
+_told = set()
+_telling_since = datetime.datetime.now(datetime.timezone.utc)
+#: Whether tell_new's last look could not read the records: a failure is logged once, not each minute.
+_unread = False
+
 
 def warnings(where=None):
     """The warnings the records in `where` (the records' folder) give now: {"warnings": [{"key", "kind", "layer",
     "layer_said", "subject", "stays", "sentence", "next_step", "count", "since", "last"}], "failed": None or the sentence
     why the folder could not be read, "cut": the records' read stopped at its bound}, newest first. `since` and `last`
     are local times, YYYY-MM-DD HH:MM:SS: of the first and newest record shown."""
-    where = where or records.folder()
     try:
-        held = _held(where)
-        if where in _kept and _kept[where][0] == held:
-            return _kept[where][1]
-        read = records.read(where)
-        dismissed = _dismissed(where)
+        return _answered(where or records.folder())[0]
     except (OSError, ValueError) as e:
         return {"warnings": [], "failed": "TagPup could not read its resource records: %s" % e, "cut": False}
-    answer = {"warnings": [_public(each) for each in _shown(read["records"], dismissed, records.ceilings_read(where)[0])],
-              "failed": None,
-              "cut": read["cut"]}
-    _kept[where] = (held, answer)
-    return answer
+
+
+def _answered(where):
+    """(what warnings answers, the warnings shown with their records: _shown's), read again only when the folder
+    changed. OSError or ValueError when it cannot be read."""
+    held = _held(where)
+    if where in _kept and _kept[where][0] == held:
+        return _kept[where][1:]
+    read = records.read(where)
+    dismissed = _dismissed(where)
+    shown = _shown(read["records"], dismissed, records.ceilings_read(where)[0])
+    answer = {"warnings": [_public(each) for each in shown], "failed": None, "cut": read["cut"]}
+    _kept[where] = (held, answer, shown)
+    return answer, shown
+
+
+def tell_new(where=None):
+    """Tell the owner's phone each warning shown now (the one rule, _shown) that began since this process began to
+    tell and was not told yet (_told): a disk running low as alerts.DISK_LOW with its free GB, one each; the others as
+    one alerts.STRUGGLING with how many. How many were new. A folder that cannot be read tells nothing: Needs attention
+    says it (warnings' `failed`), and this logs its class once until it is read again."""
+    global _unread
+    try:
+        shown = _answered(where or records.folder())[1]
+    except (OSError, ValueError) as e:
+        if not _unread:
+            logger.warning("Resource warnings are not told by phone: the records cannot be read (%s).",
+                           type(e).__name__)
+        _unread = True
+        return 0
+    _unread = False
+    new = [each for each in shown if each["first"] >= _telling_since and (each["key"], each["first"]) not in _told]
+    _told.update((each["key"], each["first"]) for each in new)
+    disks = [each for each in new if each["kind"] == records.DISK]
+    for each in disks:
+        alerts.tell(alerts.DISK_LOW, int(each["newest"]["free_gb"]))
+    others = len(new) - len(disks)
+    if others:
+        alerts.tell(alerts.STRUGGLING, others if others > 1 else None)
+    return len(new)
 
 
 def graphs(days=DAYS, where=None):
@@ -560,7 +608,7 @@ def _warning(key, group, stays, listed):
             "subject": group["subject"], "stays": stays, "sentence": sentence,
             "next_step": step if isinstance(step, str) else step.get(_step_of(newest), UNKNOWN_STEP), "count": len(listed),
             "since": _said(listed[-1][0]),
-            "last": _said(listed[0][0]), "through": listed[0][0]}
+            "last": _said(listed[0][0]), "through": listed[0][0], "first": listed[-1][0], "newest": newest}
 
 
 def _step_of(record):
@@ -601,5 +649,9 @@ def _said(moment):
     return dates.recorded(moment.timestamp())
 
 
+#: What a warning holds for this module alone, never answered: its newest record's time, its first's and its newest record.
+_OWN = ("through", "first", "newest")
+
+
 def _public(warning):
-    return {name: value for name, value in warning.items() if name != "through"}
+    return {name: value for name, value in warning.items() if name not in _OWN}

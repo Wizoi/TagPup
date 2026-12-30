@@ -81,6 +81,8 @@ THIS_PC_ONLY = (
     ("/api/name-faces", "Naming faces works on the whole library and answers this PC only"),
     ("/activity", _ACTIVITY),
     ("/api/activity", _ACTIVITY),
+    # The phone alerts' settings: this PC's alone, refused at the remote door whoever asks.
+    ("/api/alerts", "Phone alerts are set on this PC only"),
     ("/api/roots", "Roots are shown and changed from this PC, or by the admin signed in"),
     ("/api/databases/create", "A library is made from this PC, or by the admin signed in"),
     # Before /api/accounts: the first entry a path is under is its own, so the first admin stays refused by door while
