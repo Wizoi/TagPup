@@ -133,14 +133,25 @@ function emailRow(person) {
     const key = `email|${person.id}`;
     const set = (email, words) => write(key, () => confirmedIfAsked(() => ask('/api/accounts/email', { person_id: person.id, email })),
         answer => changed(answer, `${person.display_name}'s email is ${words}.`));
+    // One they set themselves (email_theirs) is no Google way in until the admin makes it one, asked naming it: whoever
+    // holds their password may have typed it. The admin's is the way in: a new invite keeps it (and removes theirs),
+    // so taking Google away is clearing it.
+    const adopt = () => askYes(`Make ${person.email} ${person.display_name}'s Google way in? They set it themselves: whoever holds that Google account then signs in as ${person.display_name}.`,
+        { yes: 'Make it their Google way in' }).then(yes => yes && set(person.email, 'their Google way in'));
     const change = () => askName(`${person.display_name}'s email, the one their Google account is matched by`, person.email || '')
-        .then(email => email && set(email, 'set'));
-    // The Google way in is the email: a new invite leaves it, so taking Google away is clearing it.
+        .then(email => {
+            if (!email) return;
+            if (person.email_theirs && email.trim().toLowerCase() === person.email) adopt();
+            else set(email, 'set');
+        });
     const clear = () => askYes(`Clear ${person.display_name}'s email? Continue with Google no longer signs them in.`, { yes: 'Clear email' })
         .then(yes => yes && set('', 'cleared'));
     return buildElement('div', { className: 'users-actions' }, [
-        buildElement('span', { className: 'users-email', text: person.email ? `Google, by ${person.email}` : 'No email: Google does not sign them in.' }),
+        buildElement('span', { className: 'users-email', text: !person.email ? 'No email: Google does not sign them in.'
+            : person.email_theirs ? `They set ${person.email} themselves: Google does not sign them in by it until you make it their Google way in.`
+                : `Google, by ${person.email}` }),
         ...(person.disabled ? [] : [
+            person.email_theirs ? button('Make it their Google way in', `Continue with Google by ${person.email} signs them in`, adopt, 'btn-secondary', key) : null,
             button(person.email ? 'Change email' : 'Set email', 'The email their Google account is matched by', change, 'btn-secondary', key),
             person.email ? button('Clear email', 'Continue with Google no longer signs them in', clear, 'btn-secondary', key) : null])]);
 }
@@ -158,7 +169,8 @@ function passkeyRow(person, { id, name, door, created, last_used: used }) {
 function waysIn(person, passkeys, link, you) {
     const key = `invite|${person.id}`;
     const invite = person.disabled || person.id === you ? null : button('New invite link',
-        'A new one-time link; Continue with Google by their email still works until the email is cleared',
+        person.email_theirs ? 'A new one-time link; the email they set themselves is removed'
+            : 'A new one-time link; Continue with Google by their email still works until the email is cleared',
         () => write(key, () => ask('/api/accounts/invite', { person_id: person.id }),
             () => `A new invite for ${person.display_name}: their old link, password and sessions no longer work.`), 'btn-secondary', key);
     return [

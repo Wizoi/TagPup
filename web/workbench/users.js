@@ -159,7 +159,7 @@ function accessOf(person) {
 
 function waysIn(person) {
     return [person.has_password && 'password', person.passkeys && (person.passkeys === 1 ? '1 passkey' : `${person.passkeys} passkeys`),
-        person.email && 'Google'].filter(Boolean).join(', ') || 'None yet';
+        person.email && !person.email_theirs && 'Google'].filter(Boolean).join(', ') || 'None yet';
 }
 
 /** Their state, a filter's word: 'invited' only with no password, no passkey (one who accepted with a passkey has no

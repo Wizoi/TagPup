@@ -3,8 +3,10 @@
  * the devices they are signed in on, each signed out alone or all at once, reached from the rail's Account and the
  * phone's account button. Everything here is the session's own account; anyone else's is in Admin, People.
  *
- * A new email asks for the password (it is how an identity add-on finds them), shown only once the email typed differs
- * from the one saved. Each form says what happened under its own button; a press while its form is sent does nothing.
+ * A new email asks for the password, shown only once the email typed differs from the one saved, and is no Google way
+ * in until the admin sets it, which the saved line says; one with no password (Google alone, a passkey alone) has the
+ * email to read, not to change: it is the admin's (owner, 2026-12-30). Each form says what happened under its own
+ * button; a press while its form is sent does nothing.
  * Sign out ends this browser's session and goes to /signin, as the rail's does.
  *
  * Where you're signed in lists the session of this browser first, with no button of its own (Sign out below is its way),
@@ -155,6 +157,10 @@ async function show() {
     byId('account-login').value = reply.login;
     byId('account-name').value = saved.name;
     byId('account-email').value = saved.email;
+    if (!reply.has_password) {
+        byId('account-email').readOnly = true;
+        byId('account-email-hint').textContent = 'Only the admin can change your email: ask them to.';
+    }
     askForPasswordIfEmailChanged();
 }
 
@@ -192,14 +198,16 @@ function wire() {
             say(said, reply.error || 'That did not work.', 'error');
             return;
         }
+        const newEmail = emailChanged() && email !== '';
         saved.name = name;
         saved.email = email.toLowerCase();
         byId('account-email').value = saved.email;
         byId('account-email-password').value = '';
         askForPasswordIfEmailChanged();
         if (reply.elsewhere_ended) readDevices();
-        say(said, !reply.changed ? 'Nothing to change.'
-            : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.');
+        const google = reply.changed && newEmail ? ' Google signs you in by it once the admin sets it.' : '';
+        say(said, (!reply.changed ? 'Nothing to change.'
+            : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.') + google);
     });
 
     const password = byId('account-password');

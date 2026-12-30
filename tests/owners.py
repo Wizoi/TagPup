@@ -92,9 +92,11 @@ SCENARIOS = {
             "library current, is not refused by its recheck, and both write without losing a row."),
     "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
             "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
-            "every Google account bound to them, keeping an email the admin set, and their own invite then works; one "
-            "who signs in by Google alone asks the admin to change their email; an invite accepted with Google by one "
-            "who may not come in yet binds nothing and is kept."),
+            "every Google account bound to them, keeping an email the admin set, and their own invite then works; "
+            "Admin, People and My account say so, and the admin makes it a Google way in only when asked by name; one "
+            "with no password asks the admin to change their email; an invite accepted with Google by one with no "
+            "library yet binds them, so the sign-in page lets them in once given one; the admin's own invite at the "
+            "public address binds nothing, is kept, and its tries are counted against the address."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -995,7 +997,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
-    "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh",
+    "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1537,6 +1539,7 @@ _SIZES = {
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
         "test_the_admin_manages_a_person_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
+        "test_an_email_a_person_sets_waits_for_the_admin_in_a_browser "
         "test_the_admin_sees_who_shares_what_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
