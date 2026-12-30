@@ -66,8 +66,9 @@ SOURCE_REF = "refs/heads/main"
 GH_SECONDS = 120
 #: Inside a version's folder: the SHA-256 of the zip it was unpacked from, written before the folder takes its name.
 MARK = "release.sha256"
-#: The most of an API answer read, and of an asset downloaded: the bundle is read as an answer (about 11 KB, measured
-#: 2026-12-29), so one replaced by a larger file is refused before gh reads it.
+#: The most of an API answer read, and of an asset downloaded. The bundle (about 11 KB, measured 2026-12-29) is at most
+#: an answer's: `attested_by` refuses a larger one before gh reads it, however it came beside the zip (fetch's download,
+#: the installer's, a zip given by hand); fetch stops downloading one there only to save the bytes.
 MOST_ANSWER, MOST_ASSET = 4 << 20, 1 << 30
 
 LOCAL_BUILD = ("a zip given by hand has no attestation: its SHA256SUMS proves only that the zip is the one they were "
@@ -274,13 +275,17 @@ def attestation_command(zip_path, repo):
 
 
 def attested_by(repo, run=processes.run):
-    """A `verify` for `take`: refuses a zip with no bundle beside it (gh is not run: nothing is looked up another
-    way), a zip `gh attestation verify` does not prove `repo`'s release workflow built, and refuses when gh cannot
-    answer (missing, offline, past GH_SECONDS): never a skip."""
+    """A `verify` for `take`: refuses a zip with no bundle beside it, or one larger than any (MOST_ANSWER), before gh
+    runs (nothing is looked up another way), a zip `gh attestation verify` does not prove `repo`'s release workflow
+    built, and refuses when gh cannot answer (missing, offline, past GH_SECONDS): never a skip."""
     def verify(zip_path):
-        if not os.path.isfile(bundle_of(zip_path)):   # unbounded: the download's own folder, or a zip given here
+        bundle = bundle_of(zip_path)
+        if not os.path.isfile(bundle):   # unbounded: the download's own folder, or a zip given here
             raise ReleaseRefused("%s has no %s beside it, the attestation's bundle its release publishes: it is not "
                                  "verified any other way" % (os.path.basename(zip_path), BUNDLE))
+        if os.path.getsize(bundle) > MOST_ANSWER:
+            raise ReleaseRefused("%s is larger than any attestation's bundle (%d bytes): gh is not given it"
+                                 % (BUNDLE, MOST_ANSWER))
         try:
             done = run(attestation_command(zip_path, repo), capture_output=True, text=True, timeout=GH_SECONDS)
         except FileNotFoundError:

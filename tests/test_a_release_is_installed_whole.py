@@ -169,7 +169,8 @@ class Releases(unittest.TestCase):
 
     def test_gh_is_asked_exactly_and_any_failure_of_it_refuses(self):
         """Against the bundle beside the zip, never GitHub's API: no token, no sign-in. A zip with none beside it (a
-        release published before its workflow attached one) is refused before gh runs (I83, P-S17)."""
+        release published before its workflow attached one), or with one larger than any bundle (P-S18: a zip given by
+        hand, beside a file another account wrote), is refused before gh runs (I83, P-S17)."""
         asked = []
 
         def gh(returncode=0, raises=None, said=""):
@@ -184,6 +185,11 @@ class Releases(unittest.TestCase):
                                                             "other way"):
             release.attested_by(REPO, run=gh())(zip_path)
         self.assertEqual([], asked, "gh is not asked without the bundle: nothing is looked up another way")
+        with open(os.path.join(self.made, release.BUNDLE), "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        with self.assertRaisesRegex(release.ReleaseRefused, "attestation.jsonl is larger than any attestation's bundle"):
+            release.attested_by(REPO, run=gh())(zip_path)
+        self.assertEqual([], asked, "gh never reads a bundle larger than any")
         open(os.path.join(self.made, release.BUNDLE), "w").close()
         release.attested_by(REPO, run=gh())(zip_path)
         self.assertEqual((["attestation", "verify", zip_path, "--repo", REPO, "--signer-workflow",

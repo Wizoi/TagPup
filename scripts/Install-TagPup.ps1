@@ -101,10 +101,12 @@ $FfmpegFiles = @{ 'ffmpeg.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffmpeg.ex
 $PythonVersion = '3.11.9'
 # What tagpup.deploy.release spells, here because nothing of the release runs before it is verified
 # (tests/test_the_server_installer_runs_once_and_repairs.py holds them equal): attestation_command's workflow, ref
-# and bundle (BUNDLE, the asset beside the zip), and a version's name (VERSION_NAME), the tags _of_channel keeps.
+# and bundle (BUNDLE, the asset beside the zip) with the most of it gh is given (MOST_ANSWER), and a version's name
+# (VERSION_NAME), the tags _of_channel keeps.
 $SignerWorkflow = '.github/workflows/release.yml'
 $SourceRef = 'refs/heads/main'
 $Bundle = 'attestation.jsonl'
+$MostBundle = 4194304
 $VersionName = '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$'
 # <Tools>' folders, as tagpup.deploy.host spells them (PROGRAMS, UV_PYTHON; the test holds them equal).
 $UvIn, $GhIn, $FfmpegIn, $PythonIn = '', 'gh', 'ffmpeg', 'python'
@@ -266,6 +268,16 @@ function Copy-Given([string]$path, [string]$to) {
         Copy-Item -LiteralPath $path -Destination $to
     } catch { Stop-Install "$path could not be read: $($_.Exception.Message)" }
     return $to
+}
+
+# The bundle beside a release's zip, refused (`missing` said) when it is not there and when it is larger than any, as
+# release.attested_by refuses it: asked of the one given before it is copied, and of the copy or download before gh.
+function Assert-Bundle([string]$path, [string]$missing) {
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or $item.PSIsContainer) { Stop-Install $missing }
+    if ($item.Length -gt $MostBundle) {
+        Stop-Install "$path is larger than any attestation's bundle ($MostBundle bytes): gh is not given it"
+    }
 }
 
 # A pinned zip in this run's folder, the one given (-Ffmpeg) copied there, else downloaded; refused unless its SHA-256
@@ -480,10 +492,9 @@ if ($Release) {
     if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Release) 'SHA256SUMS') -PathType Leaf)) {
         Stop-Install "$Release has no SHA256SUMS beside it, as the release publishes them"
     }
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Release) $Bundle) -PathType Leaf)) {
-        Stop-Install ("$Release has no $Bundle beside it, the attestation's bundle the release publishes: its " +
-                      "attestation is checked against it alone (gh release download <tag> downloads it with the zip)")
-    }
+    Assert-Bundle (Join-Path (Split-Path $Release) $Bundle) ("$Release has no $Bundle beside it, the attestation's " +
+        "bundle the release publishes: its attestation is checked against it alone (gh release download <tag> " +
+        "downloads it with the zip)")
 }
 Say "home         $TagPupHome  (machine.json: $repo, channel $channel)"
 Say "install      $To"
@@ -598,9 +609,7 @@ try {
         }
         # Against the bundle published beside the zip alone, never GitHub's API: a release without one is refused.
         $bundled = Join-Path (Split-Path $zip) $Bundle
-        if (-not (Test-Path -LiteralPath $bundled -PathType Leaf)) {
-            Stop-Install "release $name has no $Bundle, the attestation's bundle a release publishes: it is not verified any other way"
-        }
+        Assert-Bundle $bundled "release $name has no $Bundle, the attestation's bundle a release publishes: it is not verified any other way"
         $done = Invoke-Program $gh @('attestation', 'verify', $zip, '--repo', $repo, '--signer-workflow',
                                      "$repo/$SignerWorkflow", '--source-ref', $SourceRef, '--deny-self-hosted-runners',
                                      '--bundle', $bundled)

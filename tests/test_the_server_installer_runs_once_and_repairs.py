@@ -786,9 +786,10 @@ class TheServerInstaller(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
 
     def test_a_release_without_its_bundle_runs_none_of_it_and_a_given_one_touches_no_tools(self):
-        """I83 (P-S19): the administrator gives a zip downloaded by hand with its SHA256SUMS alone: stopped before the
-        tools folder is made, nothing run. The newest release published before release.yml attached the bundle:
-        downloaded, refused before any of it runs, never verified another way."""
+        """I83 (P-S19): the administrator gives a zip downloaded by hand with its SHA256SUMS alone, or beside a file
+        named as the bundle larger than any (P-S18): stopped before the tools folder is made, nothing run, nothing
+        copied. The newest release published before release.yml attached the bundle, or with its bundle replaced by a
+        larger file: downloaded, refused before any of it runs, gh never given it."""
         self.machine()
         alone = os.path.join(self.root, "alone")
         os.makedirs(alone)
@@ -799,6 +800,14 @@ class TheServerInstaller(unittest.TestCase):
         self.assert_refused_before_the_release_ran(code, said, "%s has no %s beside it" % (given, release.BUNDLE))
         self.assertFalse(os.path.exists(self.tools), "nothing put in the tools folder")
         self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        large = os.path.join(alone, release.BUNDLE)
+        with open(large, "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        code, said = self.run_installer("-Release", given, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "%s is larger than any attestation's bundle" % large)
+        self.assertFalse(os.path.exists(self.tools), "nothing put in the tools folder")
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        os.remove(large)
 
         self.gh(assets=alone)
         code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
@@ -807,6 +816,18 @@ class TheServerInstaller(unittest.TestCase):
         downloads = [args for args in self.logged(self.gh_log) if args[:2] == ["release", "download"]]
         self.assertIn(release.BUNDLE, downloads[0], "the bundle asked of gh with the zip")
         self.assertEqual([], [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]])
+        with open(large, "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertRegex(said, "Nothing was installed: .*%s is larger than any attestation's bundle"
+                         % re.escape(release.BUNDLE))
+        self.assertFalse(self.ran_python(), "none of the release's code ran")
+        self.assertEqual([], [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]],
+                         "gh is never given a bundle larger than any")
+        with open(self.installer, encoding="utf-8") as handle:
+            self.assertIn("$MostBundle = %d" % release.MOST_ANSWER, handle.read(), "release.MOST_ANSWER, spelled once "
+                          "more where nothing of a release runs yet")
 
     def test_two_runs_at_once_install_one_version(self):
         self.machine()
