@@ -397,13 +397,18 @@ def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None
 
 def watched_disks(data):
     """The resource watch's `disks()` (tagpup.jobs.resource_watch): [(word, folder)], the home's data folder `data` and,
-    where the recycle copies (recycle_bin.mirror_root) are on another volume, Downloads, which holds them and is there
-    before their folder is made: one look a disk. Asked at each look, so a Downloads moved is followed; raises OSError
-    when Windows cannot say a folder's volume."""
+    where the recycle copies (recycle_bin.mirror_root) are on another volume, Downloads, which holds them: one look a
+    disk. Asked at each look, so a Downloads moved is followed. Downloads is handed as its nearest folder that is there,
+    and handed in too when Windows cannot say a folder's volume: the home's look waits on no answer about Downloads, and a
+    drive that is away is said by the look that cannot read it."""
     def disks():
         found = [(resource_watch_job.HOME, data)]
-        if recycle_bin.bin_volume(recycle_bin.mirror_root()) != recycle_bin.bin_volume(data):
-            found.append((resource_watch_job.DOWNLOADS, recycle_bin.downloads_folder()))
+        try:
+            apart = recycle_bin.bin_volume(recycle_bin.mirror_root()) != recycle_bin.bin_volume(data)
+        except (OSError, AttributeError, ValueError):   # bin_volume's: Windows cannot say
+            apart = True
+        if apart:
+            found.append((resource_watch_job.DOWNLOADS, recycle_bin.nearest_existing(recycle_bin.downloads_folder())))
         return found
     return disks
 

@@ -355,6 +355,7 @@ class Watch:
                     work=sorted({kind_ for kind_, _subject in self._state.work_before}),
                     said=" ".join(sentence for sentence in said if sentence) or None)
         self._state.late = 0
+        self._disks_judged(disks)   # first: a judgment that fails after the sample must not end a disk's spell
         for record in unexpected:
             self._write("child", **record)
         for record in related["records"]:
@@ -364,7 +365,6 @@ class Watch:
         self._growth_judged(snapshot, card, now)
         self._exhaustion(events, snapshot, related["figures"])
         self._ceilings_judged(table, tree, looked, related["pids"])
-        self._disks_judged(disks)
 
     def _tree(self, table):
         """This process and every process under it, by the process table (resources.tree_of)."""
@@ -592,15 +592,9 @@ class Watch:
 
     def _disks_looked(self):
         """Each disk handed in, looked at once (shutil.disk_usage of its folder): ({word: (free, total) or None when it
-        could not be read}, the sentence of those that could not, or None). When `disks()` itself fails, every disk
-        the last look said low is unread."""
-        try:
-            disks = list(self._disks())
-        except Exception as e:   # which disks is Windows' answer (a volume's name): said, never a disk read as fine
-            return ({word: None for word in self._state.disk_said},
-                    "Which disks TagPup uses could not be told: %s." % (e,))
+        could not be read}, the sentence of those that could not, or None)."""
         looked, failed = {}, []
-        for word, folder in disks:
+        for word, folder in self._disks():
             try:
                 usage = shutil.disk_usage(folder)
                 looked[word] = (usage.free, usage.total)
@@ -611,18 +605,18 @@ class Watch:
 
     def _disks_judged(self, looked):
         """A disk below resources.DISK_FLOOR: a `disk` state, written at every look that shows it. A disk this look
-        could not read is neither low nor fine: the last look's judgment of it is written again, while _blind allows."""
+        could not read is neither low nor fine: the last look's judgment of it is written again, for as long as it
+        cannot be read (BLIND_LOOKS is the card's: a disk is the machine's, and is as full while unread)."""
         state = self._state
         said_now = {}   # {word: fields} of the disks this look shows low
         try:
             for word, figures in looked.items():
                 if figures is None:
-                    if word in state.disk_said and self._blind(("disk", word)):
+                    if word in state.disk_said:
                         said_now[word] = state.disk_said[word]
                         self._write("disk", **dict(said_now[word], said=said_now[word]["said"] + (
                             " This look could not read the disk: the state before it is kept.")))
                     continue
-                state.blind.pop(("disk", word), None)
                 free, total = figures
                 if not resources.disk_low(free, total):
                     continue

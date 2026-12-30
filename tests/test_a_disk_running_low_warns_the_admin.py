@@ -157,6 +157,9 @@ class ADiskRunningLowWarnsTheAdmin(unittest.TestCase):
         self.look()
         self.assertEqual(2, self.told()["home"]["count"], "a disk not read is not fine either: the state is kept")
         self.assertIn("could not read the disk", self.told()["home"]["sentence"])
+        for _ in range(resource_watch.BLIND_LOOKS + 2):   # the card's bound is not a disk's: it is as full while unread
+            self.look()
+        self.assertEqual(1, self.attention()[1], "still not read, still told")
         self.watch._end("Stopped: the server's end.", self.watch._stop)
         self.assertEqual({}, self.told(), "the server stopped: its `end` resolves it, as every state")
 
@@ -171,19 +174,32 @@ class OneLookADisk(unittest.TestCase):
 
     def setUp(self):
         self.app, self.home = web_client.app_for(self)
+        self.client = self.app.test_client()
+        self.enterContext(mock.patch.object(resource_records, "datetime", Clock().module))
         self.asked = []
+        self.away = []   # folders whose disk cannot be read
 
         def usage(folder):
             self.asked.append(folder)
+            if folder in self.away:
+                raise OSError(21, "The device is not ready")
             return Usage(TOTAL, TOTAL - LOW, LOW)
         self.enterContext(mock.patch.object(resource_watch, "shutil", types.SimpleNamespace(disk_usage=usage)))
         self.data = tagpup_config.data_dir()
 
-    def test_the_home_and_downloads_on_one_disk_are_one_look_written_after_the_sample(self):
+    def server_watch(self):
         watch = runtimes.resource_watch(Runtime(), resource_records.Writer(resources.PROD, "8090"), ports=[],
                                         work=list, disks=runtimes.watched_disks(self.data))
         watch._state = resource_watch._State(0)
         watch._local.watching = True
+        return watch
+
+    def warned(self):
+        said = self.client.get("/api/activity/attention").get_json()
+        return [each["key"][len("resource:"):] for each in said["items"] if each["key"].startswith("resource:disk|")]
+
+    def test_the_home_and_downloads_on_one_disk_are_one_look_written_after_the_sample(self):
+        watch = self.server_watch()
         watch._sample(resource_records.SAMPLE)
         self.assertEqual([self.data], self.asked, "the home's Downloads is on its disk: one look")
         kinds = [record["kind"] for record in reversed(resource_records.read()["records"])]
@@ -191,10 +207,49 @@ class OneLookADisk(unittest.TestCase):
                          [kind for kind in kinds if kind in (resource_records.SAMPLE, resource_records.DISK)])
 
     def test_downloads_on_another_disk_is_looked_at_too(self):
+        os.makedirs(recycle_bin.downloads_folder(), exist_ok=True)
         volumes = {self.data: "c:\\", recycle_bin.mirror_root(): "d:\\"}
         with mock.patch.object(recycle_bin, "bin_volume", lambda folder: volumes[folder]):
             disks = runtimes.watched_disks(self.data)()
         self.assertEqual([("home", self.data), ("downloads", recycle_bin.downloads_folder())], disks)
+
+    def test_a_downloads_folder_not_there_yet_is_looked_at_by_the_folder_above_it(self):
+        above = os.path.join(self.home.root, "service")
+        os.makedirs(above)
+        missing = os.path.join(above, "Downloads")   # a service account's profile has none
+        with mock.patch.dict(os.environ, {"TAGPUP_DOWNLOADS": missing}), \
+                mock.patch.object(recycle_bin, "bin_volume", lambda folder: folder):
+            disks = dict(runtimes.watched_disks(self.data)())
+        self.assertEqual(above, disks["downloads"])
+
+    def test_downloads_moved_to_a_drive_that_is_away_leaves_the_homes_disk_judged(self):
+        away = os.path.join(self.home.root, "away")
+        os.makedirs(away)
+        self.away.append(away)
+
+        def volume(folder):
+            if folder != self.data:
+                raise OSError("no volume for %s" % folder)
+            return "c:\\"
+        with mock.patch.dict(os.environ, {"TAGPUP_DOWNLOADS": away}), mock.patch.object(recycle_bin, "bin_volume", volume):
+            watch = self.server_watch()
+            watch._sample(resource_records.SAMPLE)
+        self.assertEqual(["disk|prod|home"], self.warned())
+        sample = [each for each in resource_records.read()["records"] if each["kind"] == resource_records.SAMPLE]
+        self.assertIn("Downloads", sample[0]["said"])
+        self.assertIn("could not be read", sample[0]["said"])
+
+    def test_a_look_whose_later_judgment_fails_does_not_bring_a_dismissed_warning_back(self):
+        watch = self.server_watch()
+        watch._guarded(watch._sample, resource_records.SAMPLE)
+        watch._guarded(watch._sample, resource_records.SAMPLE)
+        key = self.warned()[0]
+        self.client.post("/api/activity/resources/dismiss", json={"key": key})
+        with mock.patch.object(watch, "_ports_judged", side_effect=OSError("the table could not be read")), \
+                self.assertLogs(resource_watch.logger, "ERROR"):
+            watch._guarded(watch._sample, resource_records.SAMPLE)
+        watch._guarded(watch._sample, resource_records.SAMPLE)
+        self.assertEqual([], self.warned(), "the same spell: still dismissed")
 
 
 if __name__ == "__main__":
