@@ -18,9 +18,10 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tagpup.ml import scrfd_adaface  # noqa: E402
+from tagpup.ml import photo_models, scrfd_adaface  # noqa: E402
 from tagpup.ml.scrfd_adaface import SMALLEST_FACE, NotDetected  # noqa: E402
-from tagpup.ml.scrfd_adaface import SCALES, STRIDES, TEMPLATE, ScrfdAdaFace  # noqa: E402
+from tagpup.ml.photo_models import DETECTOR_SQUARES  # noqa: E402
+from tagpup.ml.scrfd_adaface import STRIDES, TEMPLATE, ScrfdAdaFace  # noqa: E402
 
 
 def landmarks_in(box):
@@ -138,7 +139,7 @@ class TheNewFaceModel(unittest.TestCase):
         with self.assertRaises(FileNotFoundError) as raised:
             model.load()
         sentence = str(raised.exception)
-        for side in SCALES:
+        for side in DETECTOR_SQUARES:
             self.assertIn(os.path.join(self.weights, "scrfd_10g_%d.pt" % side), sentence)
         self.assertIn(self.weights, sentence)
         self.assertIn(scrfd_adaface.CONVERTER, sentence)
@@ -146,13 +147,13 @@ class TheNewFaceModel(unittest.TestCase):
         self.assertIn("minchul/cvlface_adaface_ir101_webface12m", sentence)
         self.assertFalse(model.loaded())
 
-        for side in SCALES:   # the detector made, the recogniser not yet downloaded
+        for side in DETECTOR_SQUARES:   # the detector made, the recogniser not yet downloaded
             open(os.path.join(self.weights, "scrfd_10g_%d.pt" % side), "wb").close()
         sentence = scrfd_adaface.missing_weights(self.weights)
         self.assertNotIn("scrfd_10g", sentence.split("Missing", 1)[1])
         self.assertIn("adaface_ir101_webface12m.safetensors", sentence)
 
-        open(os.path.join(self.weights, scrfd_adaface.RECOGNISER_FILE), "wb").close()
+        open(os.path.join(self.weights, photo_models.RECOGNISER_FILE), "wb").close()
         self.assertIsNone(scrfd_adaface.missing_weights(self.weights))
         with self.assertRaisesRegex(RuntimeError, "under test"):   # all there: only a test run stops it now
             model.load()

@@ -57,21 +57,21 @@ class Library:
 
     @property
     def backups(self):
-        """Where copies go before a bulk write: beside the library, never in the code."""
-        return os.path.join(self.folder, "backups")
+        """Where copies go before a bulk write: beside the library, never in the code (backups_folder)."""
+        return backups_folder(self.folder)
 
     @property
     def thumbs(self):
         """Where the library's thumbnail cache is kept: cache/<name>/thumbs beside the library, in
-        the folder the library is in. Derived and never backed up; every entry can be made again."""
-        return os.path.join(self.folder, "cache", self.name, "thumbs")
+        the folder the library is in (cache_folder). Derived and never backed up; every entry can be made again."""
+        return os.path.join(cache_folder(self.folder), self.name, "thumbs")
 
     @property
     def playable(self):
         """Where the library's playable copies of its HEVC clips are kept (tagpup.files.thumbs, the cache's second root;
         docs/plans/hevc-playable-copy.md): cache/<name>/playable beside the library, this PC's, under no root, never
         indexed, synced or journaled. Derived; every copy can be made again from its clip."""
-        return os.path.join(self.folder, "cache", self.name, "playable")
+        return os.path.join(cache_folder(self.folder), self.name, "playable")
 
     @property
     def snapshots(self):
@@ -82,8 +82,8 @@ class Library:
     @property
     def audit(self):
         """Where the library's write audit is kept: audit/ beside the library (data/audit for every library the program
-        finds), its files named for the library (tagpup.store.write_audit)."""
-        return os.path.join(self.folder, "audit")
+        finds), its files named for the library (tagpup.store.write_audit; audit_folder)."""
+        return audit_folder(self.folder)
 
     @property
     def locks(self):
@@ -97,6 +97,23 @@ class Library:
 
     def _beside(self, suffix):
         return os.path.splitext(self.path)[0] + suffix
+
+
+def backups_folder(data_folder):
+    """The backups of the libraries of the data folder `data_folder`: each library's snapshots in a folder of its name,
+    and the copies a bulk write or a repair made before it wrote (Library.backups, .snapshots)."""
+    return os.path.join(data_folder, "backups")
+
+
+def cache_folder(data_folder):
+    """The derived files of the libraries of `data_folder`, a folder of each library's name: its thumbnails and its
+    clips' playable copies (Library.thumbs, .playable)."""
+    return os.path.join(data_folder, "cache")
+
+
+def audit_folder(data_folder):
+    """The write audit of the libraries of `data_folder`, its files named for their library (Library.audit)."""
+    return os.path.join(data_folder, "audit")
 
 
 # The library picker. Both servers and the runner each listed the libraries in the data

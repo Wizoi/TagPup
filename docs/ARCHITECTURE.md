@@ -21,6 +21,7 @@ For new code, this document wins over [DEVELOPMENT.md](DEVELOPMENT.md) (how to w
 | A concern | Its owner | Guard |
 |---|---|---|
 | Opening the database, journal mode, the per-file write lock | `tagpup/store/db.py` | `tests/test_db_access.py` |
+| The folders TagPup fills on its own, their sizes, files, oldest item and disk (the Resources tab's Storage): `FOLDERS`, each folder asked of its owner (the holding area `gather_import.holding_folder`, its held files' gatherings `gather_imports.wanted_by` and sizes `holding.room_taken`, uploads `drop.incoming_folder`, backups, cache and audit `core.library.*_folder`, links' pictures `link_tokens.pictures_folder`, the models `photo_models.model_files`, the recycle copies `recycle_bin.mirror_root` and `cloud_synced`), every listing `shares.listing`, kept 5 minutes, one walk at a time | `tagpup/services/storage.py` | `tests/test_the_admin_sees_what_tagpup_keeps_on_disk.py` (I108), `tests/test_tagpups_models_are_where_their_libraries_keep_them.py` |
 | Every SQL statement | `tagpup/store/` | `tests/test_layers.py` |
 | Schema and migrations (each declares additive or destructive) | `tagpup/store/schema.py` | `tests/test_migrations.py`, `tests/test_schema.py` |
 | Bulk edits and migrations recorded, rehearsed, undoable | `tagpup/store/journal.py`, `tagpup/store/file_journal.py`, `tagpup/services/journal.py`, `tagpup/services/file_changes.py` | `tests/test_journal*.py`, `tests/test_file_journal.py` |

@@ -16,10 +16,10 @@ from tagpup import ml  # noqa: E402
 def face_model(test):
     """The face model on the processor, its weight files there (empty: nothing reads them before the refusal)."""
     import tempfile
-    from tagpup.ml import scrfd_adaface
+    from tagpup.ml import photo_models, scrfd_adaface
     folder = tempfile.TemporaryDirectory()
     test.addCleanup(folder.cleanup)
-    for name in [scrfd_adaface.DETECTOR_FILE % side for side in scrfd_adaface.SCALES] + [scrfd_adaface.RECOGNISER_FILE]:
+    for name in photo_models.face_weights():
         open(os.path.join(folder.name, name), "wb").close()
     return scrfd_adaface.ScrfdAdaFace(device="cpu", folder=folder.name)
 

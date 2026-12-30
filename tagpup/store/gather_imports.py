@@ -132,18 +132,28 @@ def provenance_of(conn, library, photo_id):
                         " WHERE library = ? AND photo_id = ? ORDER BY photographer DESC, id", (library, photo_id)).fetchall()
 
 
+def wanted_by(conn, held_names):
+    """{held name: [(gathering id, its library's file key)]} of the names among `held_names` a candidate wants (the
+    module), each gathering once however many of its senders sent the file, by id; a name no candidate wants is not
+    there (unwanted)."""
+    names = sorted(set(held_names))
+    if not names:
+        return {}
+    wanting = {}
+    for name, gathering_id, library in conn.execute(
+            "SELECT DISTINCT c.sha256, g.id, g.library FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+            " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.%s AND NOT %s ORDER BY c.sha256, g.id"
+            % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, _KEEPER_IMPORTED),
+            names + list(_WANTING)):
+        wanting.setdefault(name, []).append((gathering_id, library))
+    return wanting
+
+
 def unwanted(conn, held_names):
     """The names among `held_names` that no candidate wants any more, as the gather file holds them now (the module): the
     held files to remove. Asked in the transaction that removes them, never of ids read before it."""
-    names = sorted(set(held_names))
-    if not names:
-        return []
-    wanted = {name for name, in conn.execute(
-        "SELECT DISTINCT c.sha256 FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.%s AND NOT %s"
-        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), gather.OPEN, _KEEPER_IMPORTED),
-        names + list(_WANTING))}
-    return [name for name in names if name not in wanted]
+    wanted = wanted_by(conn, held_names)
+    return [name for name in sorted(set(held_names)) if name not in wanted]
 
 
 def let_go_with_keeper(conn, candidate_ids):

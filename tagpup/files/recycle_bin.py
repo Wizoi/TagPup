@@ -582,7 +582,7 @@ def room_for_copies(byte_count, largest, root=None, fresh=False):
     return "%s%s. %sNothing was deleted." % (why[0].upper(), why[1:], advice)
 
 
-def _cloud_synced(folder):
+def cloud_synced(folder):
     """The OneDrive folder `folder` is under (Known Folder Move puts Downloads there), or None."""
     for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         top = os.environ.get(name)
@@ -595,7 +595,7 @@ def cannot_make_copies(byte_count, root=None):
     """None when copies of `byte_count` can be made under the mirror folder; else the sentence: Downloads synced to OneDrive, or
     no room on its drive (#703, #706). Whether this PC's Bin keeps them is copies_not_kept's."""
     root = root or mirror_root()
-    synced = _cloud_synced(root)
+    synced = cloud_synced(root)
     if synced:
         return ("The Downloads folder is under OneDrive (%s): a copy of a deleted photo would be synced to the cloud before it was "
                 "recycled. Nothing was deleted." % synced)

@@ -51,9 +51,14 @@ def token_of(secret, share_id, made_at):
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
 
 
+def pictures_folder(data_folder):
+    """The folder keeping every public link's frozen pictures, a folder a link (pictures_of)."""
+    return os.path.join(data_folder, collections_store.FOLDER, PICTURES)
+
+
 def pictures_of(data_folder, share_id):
     """The folder keeping link `share_id`'s pictures."""
-    return os.path.join(data_folder, collections_store.FOLDER, PICTURES, str(share_id))
+    return os.path.join(pictures_folder(data_folder), str(share_id))
 
 
 def ended(row, instant):

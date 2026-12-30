@@ -24,6 +24,8 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/resources?days=7: this PC's resource records as the Resources section draws them
   (resource_health.graphs): every layer's samples as series down-sampled on the server, the events whole with their
   dismissed state, and the ceilings in force with the path of this PC's ceilings file.
+- GET /api/activity/storage[?again=1]: every folder TagPup fills on its own, its size, files, oldest item and its disk's
+  free space (tagpup.services.storage.look: kept 5 minutes; `again`, Look again, walks now).
 - POST /api/activity/models/unload: Unload models now (the server's section); /server says
   what is loaded.
 - GET /api/activity/updates: the update check's state (tagpup.deploy.updater.state, through the runtime), in a server
@@ -68,7 +70,7 @@ from tagpup.core import library as libraries
 from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
-from tagpup.services import accounts, activity, batches, home_status, resource_health
+from tagpup.services import accounts, activity, batches, home_status, resource_health, storage
 from tagpup.services import indexing
 from tagpup.services import job_runs, usage
 from tagpup.services import journal
@@ -268,6 +270,13 @@ def resources_over_time():
     """This PC's resource records of the last `days` days (default and most: as long as they are kept), as the
     Resources section draws them: resource_health.graphs. Records that cannot be read are its `failed`, never none."""
     return jsonify(resource_health.graphs(_int_arg("days", resource_health.DAYS, resource_health.DAYS)))
+
+
+@routes.get("/api/activity/storage")
+def storage_now():
+    """Every folder TagPup fills on its own (storage.look), the answer kept a while; `again=1` (Look again) walks now."""
+    home = storage.Home(data=tagpup_config.data_dir(), libraries=tuple(_libraries()), logs=logs.log_dir())
+    return jsonify(storage.look(home, again=request.args.get("again") == "1"))
 
 
 @routes.post("/api/activity/resources/dismiss")
