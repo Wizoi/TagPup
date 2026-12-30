@@ -351,8 +351,15 @@ def set_email(conn, person_id, email):
     return conn.execute("UPDATE people SET email = ?, provider_subject = NULL WHERE id = ?", (email, person_id)).rowcount
 
 
+#: What `provider_subject` holds once the person set their email themselves (set_details): no space, so never a
+#: provider account's `<provider> <sub>`. A provider's sign-in by that email is refused until the admin sets it
+#: (set_email) or a new invite starts the person's ways in afresh (forget_provider).
+SET_BY_THEMSELVES = "set-by-themselves"
+
+
 def subject_of(conn, person_id):
-    """The provider account (`<provider> <sub>`) that first signed in by the person's email, or None."""
+    """The provider account (`<provider> <sub>`) that first signed in by the person's email, SET_BY_THEMSELVES when they
+    set the email themselves, or None."""
     row = conn.execute("SELECT provider_subject FROM people WHERE id = ?", (person_id,)).fetchone()
     return row[0] if row else None
 
@@ -383,13 +390,23 @@ def enable(conn, person_id):
 
 
 def set_details(conn, person_id, display_name, email):
-    """The person's display name and email (case-folded, or None) set; a new email forgets the provider account that
-    signed in by the old (set_email). Rows changed: 0 when both were so already."""
+    """The person's display name and email (case-folded, or None) set by themselves; a new email forgets the provider
+    account that signed in by the old and is marked SET_BY_THEMSELVES, no provider's way in until the admin sets it.
+    Rows changed: 0 when both were so already."""
     return conn.execute(
         "UPDATE people SET display_name = ?, email = ?, "
-        "provider_subject = CASE WHEN email IS ? THEN provider_subject ELSE NULL END "
+        "provider_subject = CASE WHEN email IS ? THEN provider_subject ELSE ? END "
         "WHERE id = ? AND (display_name != ? OR email IS NOT ?)",
-        (display_name, email, email, person_id, display_name, email)).rowcount
+        (display_name, email, email, SET_BY_THEMSELVES, person_id, display_name, email)).rowcount
+
+
+def forget_provider(conn, person_id):
+    """The person's provider account forgotten, and their email with it when they set it themselves
+    (SET_BY_THEMSELVES); an email the admin set is kept: what a new invite does. Rows changed: 0 when there was
+    nothing to forget."""
+    return conn.execute(
+        "UPDATE people SET email = CASE WHEN provider_subject IS ? THEN NULL ELSE email END, provider_subject = NULL "
+        "WHERE id = ? AND provider_subject IS NOT NULL", (SET_BY_THEMSELVES, person_id)).rowcount
 
 
 def everyone(conn):

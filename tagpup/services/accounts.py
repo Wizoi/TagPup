@@ -82,6 +82,9 @@ PHONE_LINK_ADMINS_ONLY = "Only an admin makes a link to add a phone."
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
+#: Why one with no password and no passkey of the private address (store.signs_in_without) may not change their own
+#: email: it is their provider's way in, and the admin's to change (owner, 2026-12-30).
+EMAIL_BY_THE_ADMIN = "Only the admin can change your email: ask them to."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 #: Why a person turned off is given no invite and made no admin: they are turned on first (enable; an asker is let in).
@@ -703,9 +706,10 @@ def _connections_ended(path, person_id, by, address, result):
 
 def set_email(path, person_id, email, by=None, address=None, asker=None):
     """The person's email set, trimmed and case-folded: the one a provider's sign-in matches; an empty one removes it,
-    and with it their way in by a provider (a new invite leaves the email, so this is how the admin takes it away).
-    Setting it, even to the one it was, forgets the provider account that first signed in by it, so another account
-    holding the address now may sign in. Refused for one that is not an address, or is someone else's, and
+    and with it their way in by a provider (a new invite leaves an email the admin set, so this is how the admin takes
+    it away). Setting it, even to the one it was, forgets the provider account that first signed in by it, so another
+    account holding the address now may sign in, and makes an email the person set themselves the admin's
+    (store.SET_BY_THEMSELVES), a provider's way in again. Refused for one that is not an address, or is someone else's, and
     SIGN_IN_TO_SET_AN_EMAIL as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC), was not
     proven in the last RECENT_SIGN_IN (`unconfirmed`). The event names the domain the email was at. Changed: 0 when it already was so, with no
     provider account to forget."""
@@ -824,7 +828,8 @@ def remove_request(path, person_id, by=None, address=None):
 
 def invite(path, person_id, by=None, address=None):
     """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
-    password, passkeys and sessions (a new invite is how a way in is reset, a lost phone's passkey with it). Details:
+    password, passkeys, sessions and the provider account bound to them, with an email they set themselves (an email the
+    admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it. Details:
     token (given once), expires_at, admin (whether the person is an admin, whose link is the private address's)."""
     token = secrets.token_urlsafe(32)
     holder = {}
@@ -839,8 +844,11 @@ def invite(path, person_id, by=None, address=None):
         store.set_password(conn, person_id, None, _text(now))
         ended = _ways_in_ended(conn, person_id)
         removed = store.remove_passkeys(conn, person_id)
-        _event(conn, now, person_id, "invited", address,
-               "%s, %d sessions ended, %d passkeys removed" % (_by(by), ended, removed))
+        theirs = store.subject_of(conn, person_id) == store.SET_BY_THEMSELVES
+        forgot = store.forget_provider(conn, person_id)
+        _event(conn, now, person_id, "invited", address, "%s, %d sessions ended, %d passkeys removed%s" % (
+            _by(by), ended, removed, "" if not forgot else ", the email they set removed" if theirs
+            else ", the provider account forgotten"))
         return 1
     result = _change(path, person_id, change, by, address)
     if result.ok:
@@ -962,7 +970,9 @@ def _written(path, run):
 def change_your_details(path, token, display_name, email, door, password=None, address=None):
     """The signed-in person's display name and email. A new email is how an identity add-on finds them, so it asks for
     their password first, ends their other sessions (whoever changed it holds the one it was changed from) and its event
-    names the old and the new; one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
+    names the old and the new; it is no provider's way in until the admin sets it (store.SET_BY_THEMSELVES), and one
+    with no password and no passkey of the private address is refused EMAIL_BY_THE_ADMIN, nothing checked or counted
+    (owner, 2026-12-30); one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
     times. An email changed elsewhere meanwhile is refused EMAIL_CHANGED, never written back. Changed: 0 or 1. Details:
     elsewhere_ended."""
     email = _folded(email) or None
@@ -971,6 +981,8 @@ def change_your_details(path, token, display_name, email, door, password=None, a
     def work(found, token_hash):
         asked = email != found["email"]
         why = _person_refusal(found["login"], display_name, email)
+        if why is None and asked and not store.read(path, lambda cur: store.signs_in_without(cur, found["id"], None)):
+            why = EMAIL_BY_THE_ADMIN
         if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN):
             why = NOT_YOUR_PASSWORD
         taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
@@ -2021,6 +2033,7 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
             found, bound, asked = (None, None, None) if invite_hash else store.read(path, look)
             other = bound not in (None, subject)
             why = ("disabled" if found and found["disabled_at"]
+                   else "an email they set themselves, not yet the admin's" if bound == store.SET_BY_THEMSELVES
                    else "another %s account than the first that signed in" % provider if other else None)
             code = "turned-away" if found and found["disabled_at"] else "not-invited" if other else code
     except BaseException:
