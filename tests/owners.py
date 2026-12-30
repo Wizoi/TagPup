@@ -1077,7 +1077,7 @@ _SCENARIO_FILES = {
     "I80": "test_the_server_installer_runs_once_and_repairs",
     "I86": "test_a_server_is_installed_from_a_release",
     "I87": "test_the_server_installer_runs_once_and_repairs",
-    "I88": "test_the_server_installer_runs_once_and_repairs",
+    "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",
@@ -1497,6 +1497,7 @@ _SIZES = {
         "test_the_server_switches_to_a_staged_release "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_and_repairs "
+        "test_the_server_installer_makes_the_home_and_registers_the_service "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
         "test_a_dead_sessions_orphans_are_swept test_the_server_watches_its_own_tree "
