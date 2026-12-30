@@ -20,6 +20,7 @@ from tagpup.files import field_values  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.services import sync as sync_service  # noqa: E402
 from tagpup.services import tags as tag_actions  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import library_view as store  # noqa: E402
@@ -143,6 +144,42 @@ class AViewerAndTheHiddenTag(RemoteDoor):
         self.assertEqual({self.photo_id}, {card["id"] for card in cards}, "the page's ids, read before: the coast is gone")
         self.assertEqual(self.everyone - {self.made["coast"], self.made["harbour"]},
                          set(self.ids(viewer, REMOTE, kind="all")["ids"]))
+
+    def test_a_file_tagged_elsewhere_is_shown_to_a_viewer_as_its_row_says_until_the_sync(self):
+        path = os.path.join(self.home.root, "coast.jpg")
+        corpus.jpeg(path, dict(JUNE, **{"XMP:Subject": ["Places/Coast", "Private"]}), EXIFTOOL, size=(64, 32))
+        viewer, _ = self.signed_in("wren")
+        contributor, _ = self.signed_in("tern")
+        coast = self.made["coast"]
+
+        def panel(client):
+            return client.get("/library/api/library/photo?id=%d" % coast, base_url=REMOTE)
+
+        self.assertIn(coast, self.ids(viewer, REMOTE, kind="all")["ids"])
+        self.assertEqual(["Places/Coast"], panel(viewer).get_json()["photo"]["tags"])
+        self.assertEqual(200, viewer.get("/library/api/photo-file?id=%d" % coast, base_url=REMOTE).status_code)
+        self.assertIn("Private", panel(contributor).get_json()["photo"]["tags"], "who sees every photo reads the file")
+
+        synced = sync_service.sync(self.library, apply=True)
+        self.assertIsNone(synced.refused, synced.refused)
+        self.assertNotIn(coast, self.ids(viewer, REMOTE, kind="all")["ids"])
+        self.assertEqual(404, panel(viewer).status_code)
+        self.assertEqual(404, viewer.get("/library/api/photo-file?id=%d" % coast, base_url=REMOTE).status_code)
+
+    def test_a_tag_taken_off_a_file_elsewhere_reaches_a_viewer_at_the_sync(self):
+        corpus.jpeg(os.path.join(self.home.root, "coast.jpg"), JUNE, EXIFTOOL, size=(64, 32))
+        viewer, _ = self.signed_in("wren")
+        contributor, _ = self.signed_in("tern")
+
+        def tags(client):
+            url = "/library/api/library/photo?id=%d" % self.made["coast"]
+            return client.get(url, base_url=REMOTE).get_json()["photo"]["tags"]
+
+        self.assertEqual(["Places/Coast"], tags(viewer))
+        self.assertEqual([], tags(contributor), "who sees every photo reads the file")
+        synced = sync_service.sync(self.library, apply=True)
+        self.assertIsNone(synced.refused, synced.refused)
+        self.assertEqual([], tags(viewer))
 
     def test_a_photo_tagged_private_while_a_viewers_grid_is_half_read(self):
         viewer, _ = self.signed_in("wren")

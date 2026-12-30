@@ -405,7 +405,12 @@ def photo(library, photo_id, fields, withheld=None):
     stamp (made for a photo nobody read), is READ with ExifTool; the panel sends the whole tag list on a save, and a
     list built from a row that says less than the file would write over what the file holds. The record's mtime and
     size are the FILE's, which a write then names (tagpup.services.tagging.save_photo). A file that is gone is the
-    row's record with `missing` set."""
+    row's record with `missing` set.
+
+    With `withheld` (a viewer in a library with a hidden tag) the file's metadata is never read: the row decides what
+    they are not shown, so it is also what they are told of a photo, as the grid and its bytes follow it until a sync
+    brings the row up to the file, whether the file says more or less. With no hidden tag, `withheld` is None for a
+    viewer too."""
     conn = _open(library, withheld)
     try:
         row = store.photo_row(conn, photo_id) if 0 < photo_id < 2 ** 62 else None
@@ -415,7 +420,7 @@ def photo(library, photo_id, fields, withheld=None):
         raise NotFound("There is no photo %d in this library." % photo_id)
     path, mtime, size, tags, people, captions, raw, year, kind = row
     stamp = photo_actions.file_stamp(path)
-    if stamp is not None and not store_photos.describes(mtime, size, stamp):
+    if stamp is not None and not withheld and not store_photos.describes(mtime, size, stamp):
         record = photo_actions.read_file(library, path, fields, stamp)
     else:
         record = photo_actions.page_record(path, {
