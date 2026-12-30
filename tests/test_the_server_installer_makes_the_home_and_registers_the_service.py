@@ -1,0 +1,343 @@
+"""I88: the installer makes the home and its app folder once, empty, protected, granting Administrators, SYSTEM and
+NT SERVICE\\TagPup Modify (on each folder itself without Delete) and no one else, as read back; run again both are left
+as they are, said, a right given since (Explorer's Continue) said, and a junction the service's account put in the home
+keeps its target's rights and stamps (P-S13, observed). A home or an app folder that is a junction, one under a
+junction, and a home holding what the installer did not make are refused, nothing granted and no service registered;
+one made empty by hand is made again. The service is registered through the service manager (sc.exe, a stand-in here)
+as NT SERVICE\\TagPup on demand, WinSW's exe quoted its program, SeChangeNotifyPrivilege alone set and read back, only
+then automatic; run again it is read and left; one left on demand with the default privileges (a run ended part way)
+is completed, never set automatic first; one changed to LocalSystem, or automatic with more privileges, stops the run,
+changing nothing of it. On GitHub's elevated runner alone, the real service manager holds the account, the quoted
+program and the one privilege, and the service is removed.
+
+The installer, its release and its stand-ins are test_the_server_installer_runs_once_and_repairs's (`Installer`): the
+service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's elevated runner alone.
+"""
+import ctypes
+import os
+import re
+import sys
+import unittest
+from ctypes import wintypes
+from xml.etree import ElementTree
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TESTS)
+from test_the_server_installer_runs_once_and_repairs import (POWERSHELL, Installer, junction, kernel32,  # noqa: E402
+                                                             stamps, write_bytes)
+import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
+
+from tagpup import deploy  # noqa: E402
+from tagpup.core import processes  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
+
+#: NT SERVICE\TagPup's SID, and the rights the home and its app folder are made with, as SDDL: the service's account
+#: Modify on the folder itself without Delete, and inherit-only on what is beneath; Administrators' and SYSTEM's whole.
+ACCOUNT = hosts.service_sid(install_app.SERVICE_ID)
+HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCOUNT, "(A;OICIIO;0x1301bf;;;%s)" % ACCOUNT}
+
+
+class TheServiceAndItsHome(Installer):
+    def assert_made_with_the_services_rights(self, rights):
+        """The home's and the app folder's own rights, read back: protected, HOME_ACES and, for an installer not run as
+        administrator (this PC), the account that ran it."""
+        for path in ("", os.sep + "app"):
+            sddl = rights[path].split("|")[1]
+            self.assertTrue(sddl.startswith("D:P("), "protected: %s" % sddl)
+            others = set(re.findall(r"\([^)]*\)", sddl)) - HOME_ACES
+            self.assertTrue(HOME_ACES <= set(re.findall(r"\([^)]*\)", sddl)), sddl)
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                self.assertEqual(set(), others, "no one else")
+            else:
+                self.assertEqual(1, len(others), sddl)
+                self.assertRegex(others.pop(), r"^\(A;OICI;FA;;;S-1-5-21-[0-9-]+\)$", "the account that ran it, alone")
+
+    def test_the_home_and_its_app_folder_are_made_once_granting_the_services_account_alone(self):
+        """I88 (D-3, P-S11, P-S12, P-S13): made empty with their rights, read back; what the service's account makes in
+        them inherits its Modify; run again, a home it filled, holding a junction to a canary folder, is left as it is
+        and the canary's rights and stamps are unchanged: the grant was given as the folder was made, and never after.
+        A right someone gave since is said and left, with the command that takes it away, which reaches nothing through
+        the junction. Its inheritance turned on again, the home holding files is refused, nothing changed, what differs
+        said with the command that puts it back; put back, it is left as it is. The service account's entries taken
+        away (Explorer's Security tab), it is still said as this installer's, with the command that grants them."""
+        self.machine()
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        rights = self.rights(self.tagpup_home)
+        self.assert_made_with_the_services_rights(rights)
+        for name, folder in (("home       ", self.tagpup_home), ("app folder ", self.app)):
+            self.assertIn("%s  %s  (made now, empty: Administrators, SYSTEM" % (name, folder), said)
+        os.makedirs(os.path.join(self.app, "versions"))
+        write_bytes(os.path.join(self.tagpup_home, deploy.MACHINE_FILE), b"{}\n")
+        self.assertIn("(A;OICIID;0x1301bf;;;%s)" % ACCOUNT, self.rights(self.app)[os.sep + "versions"],
+                      "what is made beneath inherits the account's Modify, Delete with it")
+
+        canary = os.path.join(self.root, "canary")
+        os.makedirs(canary)
+        write_bytes(os.path.join(canary, "photo.jpg"), b"a photo")
+        junction(os.path.join(self.tagpup_home, "linked"), canary)
+        before, held = self.rights(canary), stamps(canary)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        for name, folder in (("home       ", self.tagpup_home), ("app folder ", self.app)):
+            self.assertIn("%s  %s  (made by this installer, its rights as it made them: left as it is)" % (name, folder),
+                          said)
+        again = self.rights(self.tagpup_home)
+        self.assertEqual({path: rights[path] for path in ("", os.sep + "app")},
+                         {path: again[path] for path in ("", os.sep + "app")}, "left as it is")
+        self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
+
+        def icacls(*args):
+            done = processes.run(["icacls", self.tagpup_home] + list(args), capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, done.returncode, done.stdout)
+        icacls("/grant", "*S-1-5-11:(OI)(CI)(RX)")   # as Explorer's Continue gives the account that opens it
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("left as it is; it also grants (A;OICI;0x1200a9;;;AU), given since", said)
+        self.assertIn("(A;OICI;0x1200a9;;;AU)", self.rights(self.tagpup_home)[""], "said, not taken away")
+        named = re.search(r'icacls "%s" (/remove:g \S+) takes it away, on the folder itself alone, never /T'
+                          % re.escape(self.tagpup_home), said)
+        self.assertEqual("/remove:g *S-1-5-11", named and named.group(1), said)
+        before, held = self.rights(canary), stamps(canary)
+        icacls(*named.group(1).split())
+        self.assertNotIn("AU)", self.rights(self.tagpup_home)[""], "taken away")
+        self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
+
+        icacls("/inheritance:e")   # Explorer's "Enable inheritance", on a home holding machine.json
+        held = self.rights(self.tagpup_home)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        named = re.search(r'%s \(home\) was made by this installer and holds files, but it inherits the folder above\'s '
+                          r'rights \(icacls "%s" (/inheritance:r) puts it back\): nothing is granted or changed on it here'
+                          % (re.escape(self.tagpup_home), re.escape(self.tagpup_home)), said)
+        self.assertTrue(named, said)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing changed")
+        icacls(named.group(1))
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is)"
+                      % self.tagpup_home, said)
+
+        def powershell(script, *args):
+            done = processes.run([POWERSHELL, "-NoProfile", "-Command", "& { %s }" % script] + list(args),
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, done.returncode, done.stderr)
+            return done.stdout.strip()
+        set_dacl = ("$acl = Get-Acl -LiteralPath '{0}'; $acl.SetSecurityDescriptorSddlForm('{1}', 'Access'); "
+                    "[IO.Directory]::SetAccessControl('{0}', $acl)")
+        dacl = self.rights(self.tagpup_home)[""].split("|")[1]
+        # Both entries of NT SERVICE\TagPup removed, as in Explorer's Security tab (icacls maps no SID of a service not
+        # registered, as on this PC, so the DACL is written without them).
+        powershell(set_dacl.format(self.tagpup_home, re.sub(r"\([^)]*;%s\)" % ACCOUNT, "", dacl)))
+        held = self.rights(self.tagpup_home)
+        self.assertNotIn(ACCOUNT, held[""])
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        named = re.search(r'%s \(home\) was made by this installer and holds files, but it no longer grants .*? '
+                          r'\(icacls "%s" /grant ((?:"[^"]+" ?)+) puts it back\): nothing is granted or changed on it here'
+                          % (re.escape(self.tagpup_home), re.escape(self.tagpup_home)), said)
+        self.assertTrue(named, said)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing changed")
+        # The command named, run with a registered service's SID in the account's place: the two entries as made.
+        other, stand = hosts.service_sid("Spooler"), os.path.join(self.root, "granted")
+        os.makedirs(stand)
+        grants = [each.replace(ACCOUNT, other) for each in re.findall(r'"([^"]+)"', named.group(1))]
+        done = processes.run(["icacls", stand, "/grant"] + grants, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.assertEqual({each.replace(ACCOUNT, other) for each in HOME_ACES if ACCOUNT in each},
+                         {each for each in re.findall(r"\([^)]*\)", self.rights(stand)[""]) if other in each})
+        powershell(set_dacl.format(self.tagpup_home, dacl))
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is"
+                      % self.tagpup_home, said)
+        self.assertEqual((before, ["photo.jpg"]), (self.rights(canary), os.listdir(canary)))
+
+    def test_a_home_that_is_a_link_or_holds_what_the_installer_did_not_make_is_refused_nothing_granted(self):
+        """I88 (D-3, P-S11, P-S12): the home a junction, under one, or holding files it did not make (the move's data
+        drive holding a TagPup folder, inheriting the drive's rights): refused before anything is downloaded, its rights
+        unchanged, no service registered. One made empty by hand is made again; then its app folder made a junction is
+        refused. A home in <Tools>, <Tools> itself, one <Tools> is in, or one on a subst drive: refused before anything
+        is made, <Tools>' rights unchanged."""
+        self.machine()
+        canary, real = os.path.join(self.root, "canary"), os.path.join(self.root, "real")
+        for folder in (canary, real):
+            os.makedirs(folder)
+        write_bytes(os.path.join(canary, "photo.jpg"), b"a photo")
+        before = self.rights(canary)
+        junction(self.tagpup_home, canary)
+        code, said = self.run_installer(*self.given())
+        self.assert_refused_before_the_release_ran(code, said, "%s (home) is a junction or a link" % self.tagpup_home)
+        os.rmdir(self.tagpup_home)   # the junction, not its target
+        link = os.path.join(self.root, "link")
+        junction(link, real)
+        code, said = self.run_installer(command=self.command(*self.given(), home=os.path.join(link, "home")))
+        self.assert_refused_before_the_release_ran(code, said, "%s, above %s, is a junction or a link"
+                                                   % (link, os.path.join(link, "home")))
+        os.makedirs(self.tagpup_home)
+        write_bytes(os.path.join(self.tagpup_home, deploy.MACHINE_FILE), b"{}\n")
+        held = self.rights(self.tagpup_home)
+        code, said = self.run_installer(*self.given())
+        self.assert_refused_before_the_release_ran(code, said, "%s (home) holds files and was not made by this installer"
+                                                   % self.tagpup_home)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing granted")
+        self.assertEqual((before, ["photo.jpg"], []), (self.rights(canary), os.listdir(canary), os.listdir(real)))
+        self.assertNotIn("create", [args[0] for args in self.logged(self.sc_log)], "no service registered")
+
+        os.remove(os.path.join(self.tagpup_home, deploy.MACHINE_FILE))
+        k = kernel32()   # a window open in it: GENERIC_READ, sharing read and write, not delete; a folder's handle
+        handle = k.CreateFileW(self.tagpup_home, 0x80000000, 3, None, 3, 0x02000000, None)
+        self.assertNotEqual(wintypes.HANDLE(-1).value, handle, ctypes.get_last_error())
+        try:
+            code, said = self.run_installer(*self.given())
+        finally:
+            k.CloseHandle(handle)
+        self.assertEqual(1, code, said)
+        self.assertIn("installed: %s (home) is not as this installer makes it (" % self.tagpup_home, said)
+        self.assertIn("and could not be removed to be made again: ", said)
+        self.assertEqual({"": held[""]}, self.rights(self.tagpup_home), "nothing granted")
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made now, empty: " % self.tagpup_home, said, "an empty one made again")
+        self.assert_made_with_the_services_rights(self.rights(self.tagpup_home))
+        os.rmdir(self.app)
+        junction(self.app, canary)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        self.assertIn("installed: %s (app folder) is a junction or a link" % self.app, said)
+        self.assertEqual(before, self.rights(canary))
+
+        tools = self.rights(self.tools)
+        for home in (os.path.join(self.tools, "home"), self.tools.upper(), self.root):
+            with self.subTest(home=home):
+                code, said = self.run_installer(command=self.command(*self.given(), home=home))
+                self.assertEqual(1, code, said)
+                self.assertIn("Nothing was installed: the home %s (-TagPupHome) and %s (-Tools) are one in the other"
+                              % (home, self.tools), said)
+                self.assertEqual((tools, False), (self.rights(self.tools), os.path.exists(os.path.join(self.tools, "home"))),
+                                 "nothing made, no right changed")
+        letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
+        done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60)
+        code, said = self.run_installer(command=self.command(*self.given(), home=letter + "\\home"))
+        self.assertEqual(1, code, said)
+        self.assertIn("Nothing was installed: %s\\home (-TagPupHome) is not on a disk of this machine's own" % letter, said)
+        self.assertEqual(([], tools), (os.listdir(real), self.rights(self.tools)), "nothing made, no right changed")
+
+    def test_the_service_is_registered_on_demand_its_privilege_read_back_then_automatic(self):
+        """I88 (D-4, D-10, P-S6, P-S14): created as NT SERVICE\\TagPup on demand, its program quoted; its privilege set;
+        both read back; only then automatic, restarted on failure as WinSW's XML says, set last. Run again: read and
+        left. One a run ended part way (before its privilege, before automatic, before its restart) is completed by the
+        next, never set automatic first; one an administrator disabled, or set on demand since, is left as it is, said; one changed to
+        LocalSystem, or automatic holding the default privileges, stops the run before <Tools> is set, nothing of it
+        changed and nothing run."""
+        self.machine()
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        read = ["qc", "qfailure", "qprivs"]
+        calls = [args[0] for args in self.logged(self.sc_log)]
+        self.assertEqual(["qc", "qc", "create"] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
+                         calls, "read first; on demand, its privilege read back, then automatic")
+        created = self.logged(self.sc_log)[2]
+        self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
+                          "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
+        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[6])
+        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[10])
+        self.assertEqual(self.registered(), self.service())
+        # What WinSW's own install applied from its XML, which nothing runs now: the service manager is given the same.
+        xml = ElementTree.parse(self.xml()).getroot()
+        seconds = {"sec": 1, "min": 60, "hour": 3600}
+        delay, unit = xml.find("onfailure").get("delay").split()
+        reset, per = xml.find("resetfailure").text.split()
+        self.assertEqual(("restart", "restart/%d" % (int(delay) * seconds[unit] * 1000), str(int(reset) * seconds[per])),
+                         (xml.find("onfailure").get("action"), self.service()["failure"]["actions"],
+                          self.service()["failure"]["reset"]), "the XML's restart and the service manager's, one")
+        self.assertEqual(("Automatic", "true", "delayed-auto"),
+                         (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[10][3]))
+
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        left = [[verb, "TagPup"] for verb in read] * 2
+        self.assertEqual(left, self.logged(self.sc_log), "read, left as it is")
+
+        completed = "automatic: completed now: left unfinished by a run that ended part way)"
+        self.sc(start=3, privileges=[], failure=None)   # registered by a run that ended before its privilege was set
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual(["qc"] + read[1:] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
+                         [args[0] for args in self.logged(self.sc_log)], "its privilege first, then automatic")
+        self.assertIn(completed, said)
+        self.assertEqual(self.registered(), self.service())
+
+        for verb, stopped in (("config", {"start": 3, "failure": None}), ("failure", {"start": 2, "failure": None})):
+            with self.subTest("a run stopped where the service manager refused %s, then run again" % verb):
+                self.sc(start=3, privileges=[], failure=None)
+                self.refuse(verb)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(1, code, said)
+                self.assertEqual(dict(self.registered(), **stopped), self.service(), "stopped part way")
+                self.refuse(None)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(0, code, said)
+                self.assertIn(completed, said)
+                self.assertEqual(self.registered(), self.service(), "automatic, and restarted on failure")
+
+        for case, start, sc_said in (("disabled", 4, "4 DISABLED"), ("on demand, by hand", 3, "3 DEMAND_START")):
+            with self.subTest(case):
+                self.sc(start=start)   # an administrator's `sc config TagPup start= disabled` (or demand)
+                os.remove(self.sc_log)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(0, code, said)
+                self.assertIn("START_TYPE %s as it was set: left as it is, never set automatic here" % sc_said, said)
+                self.assertEqual(left, self.logged(self.sc_log), "nothing set")
+                self.assertEqual(dict(self.registered(), start=start), self.service())
+
+        for case, changed, why in (
+                ("LocalSystem", {"account": "LocalSystem"}, "runs as LocalSystem, not NT SERVICE\\TagPup"),
+                ("another program", {"image": self.exe()}, "runs %s, not \"%s\"" % (self.exe(), self.exe())),
+                ("the default privileges", {"privileges": []},
+                 "starts automatically holding an account's default privileges, not SeChangeNotifyPrivilege alone")):
+            with self.subTest(case):
+                self.sc(**changed)
+                for log in (self.sc_log, self.gh_log, self.uv_log, self.py_log):
+                    if os.path.exists(log):
+                        os.remove(log)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(1, code, said)
+                self.assertIn("Nothing was installed: the service TagPup %s: this run changes nothing of it" % why, said)
+                self.assertEqual([[verb, "TagPup"] for verb in read], self.logged(self.sc_log), "nothing set")
+                self.assertEqual(dict(self.registered(), **changed), self.service())
+                self.assertEqual(([], [], False), (self.logged(self.gh_log), self.logged(self.uv_log), self.ran_python()),
+                                 "stopped before <Tools> was set: gh, uv and the release's code never ran")
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and ctypes.windll.shell32.IsUserAnAdmin(),
+                         "registers a service with Windows: GitHub's elevated runner alone, never this PC")
+    def test_the_service_manager_holds_the_account_the_quoted_program_and_the_one_privilege(self):
+        """I88 (P-S14): the attached installer, the real sc.exe: the service registered as NT SERVICE\\TagPup, its
+        program quoted, SeChangeNotifyPrivilege alone, automatic; then removed."""
+        sc = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "sc.exe")
+
+        def asked(*args):
+            done = processes.run([sc] + list(args), capture_output=True, text=True, timeout=60)
+            return done.returncode, done.stdout
+        self.assertEqual(1060, asked("qc", "TagPup")[0], "no TagPup service on the runner before")
+        self.addCleanup(asked, "delete", "TagPup")
+        self.machine()
+        code, said = self.run_installer(command=self.command(*self.given(), installer=self.attached))
+        self.assertEqual(0, code, said)
+        code, qc = asked("qc", "TagPup")
+        self.assertEqual(0, code, qc)
+        self.assertRegex(qc, r"(?m)^\s*SERVICE_START_NAME\s*:\s*NT SERVICE\\TagPup\s*$")
+        self.assertRegex(qc, r"(?m)^\s*BINARY_PATH_NAME\s*:\s*%s\s*$" % re.escape('"%s"' % self.exe()))
+        self.assertRegex(qc, r"(?m)^\s*START_TYPE\s*:\s*2\b")
+        code, privileges = asked("qprivs", "TagPup")
+        self.assertEqual(0, code, privileges)
+        self.assertEqual(["SeChangeNotifyPrivilege"], re.findall(r"\bSe[A-Za-z]+Privilege\b", privileges))
+        self.assert_made_with_the_services_rights(self.rights(self.tagpup_home))
+
+
+if __name__ == "__main__":
+    unittest.main()
