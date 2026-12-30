@@ -90,6 +90,9 @@ SCENARIOS = {
             "version in its sentence; an undo across a step it does not know is refused."),
     "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
             "library current, is not refused by its recheck, and both write without losing a row."),
+    "D29": ("data", "A contributor sends the group token the admin's page used: History shows the contributor's change as "
+            "a line of its own under the contributor's name, the admin's under the admin's, and each line's Undo undoes "
+            "its own maker's writes alone."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -1004,6 +1007,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1537,6 +1541,7 @@ _SIZES = {
         "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
+        "test_history_keeps_each_makers_changes_apart "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
