@@ -46,8 +46,9 @@ every update. The run
      WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's
      exe quoted its program, on demand until its privilege, SeChangeNotifyPrivilege alone, is set and the account,
      the program and the privilege are read back; only then automatic. It is not started: the owner starts it once
-     the home holds machine.json. Every run reads them again and stops when they are not as set; a service left on
-     demand (a run ended part way) is completed;
+     the home holds machine.json. Every run reads them first, before <Tools> is set, and stops when they are not as
+     set, nothing written; one left on demand without its privilege (a run ended part way) is completed; one set
+     otherwise since (disabled, or on demand with its privilege) is left as it is, said;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
@@ -557,7 +558,8 @@ function Invoke-Sc([string[]]$arguments) {
 }
 
 # The service as the service manager has it (sc qc, sc qprivs): its account, its program, its start type (2 automatic,
-# 3 on demand) and its required privileges; $null when there is none. One it cannot say stops the run.
+# 3 on demand, 4 disabled; Said as sc says it) and its required privileges; $null when there is none. One it cannot say
+# stops the run.
 function Read-TheService {
     $done = Invoke-Sc @('qc', $ServiceName)
     if ($done.Code -eq 1060) { return $null }   # ERROR_SERVICE_DOES_NOT_EXIST
@@ -571,7 +573,7 @@ function Read-TheService {
         Stop-Install "the service manager did not say $ServiceName's privileges (sc qprivs, exit $($asked.Code)): $($asked.Out | Select-Object -Last 1)"
     }
     return @{ Account = "$($fields['SERVICE_START_NAME'])"; Image = "$($fields['BINARY_PATH_NAME'])"
-              Start = "$($fields['START_TYPE'])".Split(' ')[0]
+              Start = "$($fields['START_TYPE'])".Split(' ')[0]; Said = "$($fields['START_TYPE'])" -replace '\s+', ' '
               Privileges = (@([regex]::Matches(($asked.Out -join "`n"), '\bSe[A-Za-z]+Privilege\b') | ForEach-Object { $_.Value }) -join ', ') }
 }
 
@@ -585,14 +587,25 @@ function Get-ServiceProblem($service, [bool]$automatic) {
     }
     return ''
 }
+# The run stops when the service is not as this installer registers it (Get-ServiceProblem), changing nothing of it:
+# read before <Tools> is set, so nothing is written for a service someone changed, and again as it is registered.
+function Assert-TheService($service) {
+    $why = Get-ServiceProblem $service ($service.Start -eq '2')
+    if ($why) {
+        Stop-Install ("the service $ServiceName $why`: this run changes nothing of it. Stop and remove it (`"$Sc`" stop " +
+                      "$ServiceName, then `"$Sc`" delete $ServiceName), then run this again")
+    }
+}
 
 # The service, through the service manager alone: registered as $Account, never LocalSystem, on demand; its privilege
-# set; the account, the program and the privilege read back; only then automatic (delayed, as the XML says) and started
-# again by the service manager when WinSW ends failing. One on demand (registered by a run that ended part way, before
-# its privilege was set) is completed so; an automatic one read back and left as it is, or the run stops, changing
-# nothing of it. It is never started here: the owner starts it once the home holds machine.json.
+# set; the account, the program and the privilege read back; only then automatic (delayed) and started again by the
+# service manager when WinSW ends failing (install_app.py's XML says the same delays: the test holds them equal). One on
+# demand without its privilege (registered by a run that ended part way, before it was set) is completed so; an
+# automatic one read back and left as it is; one set otherwise since (disabled, or on demand holding its privilege, as
+# an administrator sets it to keep the server shut) left as it is, said, never set automatic here. It is never started
+# here: the owner starts it once the home holds machine.json.
 function Register-TheService {
-    $service, $did = (Read-TheService), 'completed now: left on demand by a run that ended part way'
+    $service, $did = (Read-TheService), 'completed now: left on demand without its privilege by a run that ended part way'
     if (-not $service) {
         $done = Invoke-Sc @('create', $ServiceName, 'binPath=', $Image, 'obj=', $Account, 'start=', 'demand', 'DisplayName=', 'TagPup')
         if ($done.Code -ne 0) {
@@ -601,12 +614,13 @@ function Register-TheService {
         $service, $did = (Read-TheService), 'registered now'
         if (-not $service) { Stop-Install "the service manager registered $ServiceName, then did not know it" }
     }
-    $why = Get-ServiceProblem $service ($service.Start -eq '2')
-    if ($why) {
-        Stop-Install ("the service $ServiceName $why`: this run changes nothing of it. Stop and remove it (`"$Sc`" stop " +
-                      "$ServiceName, then `"$Sc`" delete $ServiceName), then run this again")
+    Assert-TheService $service
+    if ($service.Start -ne '2' -and ($service.Start -ne '3' -or $service.Privileges -eq $Privilege)) {
+        Say ("service      $ServiceName  ($Account, its program $Image, START_TYPE $($service.Said) as it was set: left " +
+             "as it is, never set automatic here; `"$Sc`" config $ServiceName start= delayed-auto makes it automatic)")
+        return
     }
-    if ($service.Start -ne '2') {
+    if ($service.Start -eq '3') {
         foreach ($set in @(@('privs', $ServiceName, $Privilege), @('failure', $ServiceName, 'reset=', '3600', 'actions=', 'restart/10000'))) {
             $done = Invoke-Sc $set
             if ($done.Code -ne 0) {
@@ -711,6 +725,11 @@ if ($Ffmpeg) {
     }
 }
 Say "tools        $Tools  (uv, Python, gh and ffmpeg: $Granted)"
+# The service read first: one someone changed stops the run before <Tools> is set. Not in a dry run, which runs nothing.
+if (-not $NoService -and -not $dry) {
+    $service = Read-TheService
+    if ($service) { Assert-TheService $service }
+}
 
 # Every child runs in a folder of this run's own: never the one the installer was started in, whose programs Windows
 # would otherwise find before PATH's and whose modules a `python -c` would import. Made with <Tools>' rights, less

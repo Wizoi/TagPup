@@ -170,7 +170,7 @@ elif service is None:
     sys.exit(1060)
 elif verb == "qc":
     print("[SC] QueryServiceConfig SUCCESS" + chr(10) + chr(10) + "SERVICE_NAME: " + args[1])
-    print("        START_TYPE         : %d   %s" % (service["start"], {2: "AUTO_START  (DELAYED)", 3: "DEMAND_START"}[service["start"]]))
+    print("        START_TYPE         : %d   %s" % (service["start"], {2: "AUTO_START  (DELAYED)", 3: "DEMAND_START", 4: "DISABLED"}[service["start"]]))
     print("        BINARY_PATH_NAME   : " + service["image"])
     print("        SERVICE_START_NAME : " + service["account"])
 elif verb == "qprivs":
@@ -1184,7 +1184,7 @@ class TheServerInstaller(unittest.TestCase):
                                                    % self.tagpup_home)
         self.assertEqual(held, self.rights(self.tagpup_home), "nothing granted")
         self.assertEqual((before, ["photo.jpg"], []), (self.rights(canary), os.listdir(canary), os.listdir(real)))
-        self.assertEqual([], self.logged(self.sc_log), "no service registered")
+        self.assertNotIn("create", [args[0] for args in self.logged(self.sc_log)], "no service registered")
 
         os.remove(os.path.join(self.tagpup_home, deploy.MACHINE_FILE))
         code, said = self.run_installer(*self.given())
@@ -1200,35 +1200,58 @@ class TheServerInstaller(unittest.TestCase):
 
     def test_the_service_is_registered_on_demand_its_privilege_read_back_then_automatic(self):
         """I88 (D-4, D-10, P-S6, P-S14): created as NT SERVICE\\TagPup on demand, its program quoted; its privilege set;
-        both read back; only then automatic. Run again: read and left. One a run ended part way left on demand with the
-        default privileges is completed, never set automatic first; one changed to LocalSystem, or automatic holding
-        the default privileges, stops the run, nothing of it changed."""
+        both read back; only then automatic, restarted on failure as WinSW's XML says. Run again: read and left. One a
+        run ended part way left on demand with the default privileges is completed, never set automatic first; one an
+        administrator disabled, or set on demand holding its privilege, is left as it is, said; one changed to
+        LocalSystem, or automatic holding the default privileges, stops the run before <Tools> is set, nothing of it
+        changed and nothing run."""
         self.machine()
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         calls = [args[0] for args in self.logged(self.sc_log)]
-        self.assertEqual(["qc", "create", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
-                         calls, "on demand, its privilege read back, then automatic")
-        created = self.logged(self.sc_log)[1]
+        self.assertEqual(["qc", "qc", "create", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc",
+                          "qprivs"], calls, "read first; on demand, its privilege read back, then automatic")
+        created = self.logged(self.sc_log)[2]
         self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
                           "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
-        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[4])
-        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[8])
+        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[5])
+        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[9])
         self.assertEqual(dict(self.registered(), failure={"reset": "3600", "actions": "restart/10000"}), self.service())
+        # What WinSW's own install applied from its XML, which nothing runs now: the service manager is given the same.
+        xml = ElementTree.parse(self.xml()).getroot()
+        seconds = {"sec": 1, "min": 60, "hour": 3600}
+        delay, unit = xml.find("onfailure").get("delay").split()
+        reset, per = xml.find("resetfailure").text.split()
+        self.assertEqual(("restart", "restart/%d" % (int(delay) * seconds[unit] * 1000), str(int(reset) * seconds[per])),
+                         (xml.find("onfailure").get("action"), self.service()["failure"]["actions"],
+                          self.service()["failure"]["reset"]), "the XML's restart and the service manager's, one")
+        self.assertEqual(("Automatic", "true", "delayed-auto"),
+                         (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[9][3]))
 
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]], self.logged(self.sc_log), "read, left as it is")
+        self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]] * 2, self.logged(self.sc_log), "read, left as it is")
 
         self.sc(start=3, privileges=[])   # registered by a run that ended before its privilege was set
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual(["qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
+        self.assertEqual(["qc", "qprivs", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
                          [args[0] for args in self.logged(self.sc_log)], "its privilege first, then automatic")
-        self.assertIn("automatic: completed now: left on demand by a run that ended part way)", said)
+        self.assertIn("automatic: completed now: left on demand without its privilege by a run that ended part way)",
+                      said)
         self.assertEqual(self.registered(), {key: self.service()[key] for key in self.registered()})
+
+        for case, start, sc_said in (("disabled", 4, "4 DISABLED"), ("on demand, by hand", 3, "3 DEMAND_START")):
+            with self.subTest(case):
+                self.sc(start=start)   # an administrator's `sc config TagPup start= disabled` (or demand)
+                os.remove(self.sc_log)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(0, code, said)
+                self.assertIn("START_TYPE %s as it was set: left as it is, never set automatic here" % sc_said, said)
+                self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]] * 2, self.logged(self.sc_log), "nothing set")
+                self.assertEqual(dict(self.registered(), start=start), self.service())
 
         for case, changed, why in (
                 ("LocalSystem", {"account": "LocalSystem"}, "runs as LocalSystem, not NT SERVICE\\TagPup"),
@@ -1237,13 +1260,16 @@ class TheServerInstaller(unittest.TestCase):
                  "starts automatically holding an account's default privileges, not SeChangeNotifyPrivilege alone")):
             with self.subTest(case):
                 self.sc(**changed)
-                os.remove(self.sc_log)
+                for log in (self.sc_log, self.gh_log, self.uv_log, self.py_log):
+                    if os.path.exists(log):
+                        os.remove(log)
                 code, said = self.run_installer(*self.given())
                 self.assertEqual(1, code, said)
-                self.assertRegex(said, "(Nothing|No version) was installed: the service TagPup %s: this run changes "
-                                       "nothing of it" % re.escape(why))
+                self.assertIn("Nothing was installed: the service TagPup %s: this run changes nothing of it" % why, said)
                 self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]], self.logged(self.sc_log), "nothing set")
                 self.assertEqual(dict(self.registered(), **changed), self.service())
+                self.assertEqual(([], [], False), (self.logged(self.gh_log), self.logged(self.uv_log), self.ran_python()),
+                                 "stopped before <Tools> was set: gh, uv and the release's code never ran")
 
     @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and ctypes.windll.shell32.IsUserAnAdmin(),
                          "registers a service with Windows: GitHub's elevated runner alone, never this PC")
