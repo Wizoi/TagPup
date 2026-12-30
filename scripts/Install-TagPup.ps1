@@ -26,10 +26,11 @@ rights through .NET Framework), it
   4. has uv install Python 3.11.9 into <Tools>\python (tagpup.deploy.environments.PYTHON), the one each version's
      environment is made with and the host runs on: the service's account reads it and cannot change it;
   5. downloads the newest release of machine.json's channel with gh (or copies the zip -Release names, SHA256SUMS
-     beside it), and checks its SHA-256 and its attestation (this repository's release workflow, on main) before
-     anything in it runs. A file given (-Release, -Ffmpeg) may be in a folder another account writes and be changed
-     between two reads: each is copied first into this run's own folder, which only administrators may change, and
-     only the copy is read after: hashed, attested, unpacked and given to install_app.py;
+     and the attestation's bundle beside it), and checks its SHA-256 and its attestation (this repository's release
+     workflow, on main) against that bundle before anything in it runs: a release without one is refused. A file
+     given (-Release, -Ffmpeg) may be in a folder another account writes and be changed between two reads: each is
+     copied first into this run's own folder, which only administrators may change, and only the copy is read after:
+     hashed, attested, unpacked and given to install_app.py;
   6. asks the release's own code whether -Port is held by what is no server of this install (another install's
      TagPup, another program), and stops saying so before a service file names that port;
   7. hands over to the release's own scripts/install_app.py: --release (the version, installed as every release is,
@@ -63,7 +64,9 @@ param(
     [string]$To,
     # uv, the base Python, gh and ffmpeg, in a folder only administrators may change; default Program Files\TagPup.
     [string]$Tools,
-    # A release's zip already downloaded (SHA256SUMS beside it), instead of the newest of machine.json's channel.
+    # A release's zip already downloaded (SHA256SUMS and attestation.jsonl beside it, as the release publishes them),
+    # instead of the newest of machine.json's channel. Not an install with no network: gh reads GitHub's and
+    # Sigstore's trusted roots (their TUF hosts) to check the bundle, as it does for every release.
     [string]$Release,
     # The port the service's server answers on: tagpup_web.PORT (the test holds them equal).
     [int]$Port = 8090,
@@ -97,10 +100,13 @@ $FfmpegFiles = @{ 'ffmpeg.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffmpeg.ex
 # tagpup.deploy.environments.PYTHON.
 $PythonVersion = '3.11.9'
 # What tagpup.deploy.release spells, here because nothing of the release runs before it is verified
-# (tests/test_the_server_installer_runs_once_and_repairs.py holds them equal): attestation_command's workflow and
-# ref, and a version's name (VERSION_NAME), the tags _of_channel keeps.
+# (tests/test_the_server_installer_runs_once_and_repairs.py holds them equal): attestation_command's workflow, ref
+# and bundle (BUNDLE, the asset beside the zip) with the most of it gh is given (MOST_ANSWER), and a version's name
+# (VERSION_NAME), the tags _of_channel keeps.
 $SignerWorkflow = '.github/workflows/release.yml'
 $SourceRef = 'refs/heads/main'
+$Bundle = 'attestation.jsonl'
+$MostBundle = 4194304
 $VersionName = '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$'
 # <Tools>' folders, as tagpup.deploy.host spells them (PROGRAMS, UV_PYTHON; the test holds them equal).
 $UvIn, $GhIn, $FfmpegIn, $PythonIn = '', 'gh', 'ffmpeg', 'python'
@@ -254,7 +260,7 @@ function Put-File([string]$zip, [string]$entry, [string]$to) {
     Say "uv           $to  (uv $UvVersion, the bytes of the zip whose SHA-256 is pinned: $said)"
 }
 
-# A file the administrator gives (-Ffmpeg's zip, -Release's and its SHA256SUMS), copied to `to` in this run's own
+# A file the administrator gives (-Ffmpeg's zip, -Release's, its SHA256SUMS and its bundle), copied to `to` in this run's own
 # folder: only the copy is read after, as install_app.py takes a WinSW given. One that cannot be read is said.
 function Copy-Given([string]$path, [string]$to) {
     try {
@@ -262,6 +268,16 @@ function Copy-Given([string]$path, [string]$to) {
         Copy-Item -LiteralPath $path -Destination $to
     } catch { Stop-Install "$path could not be read: $($_.Exception.Message)" }
     return $to
+}
+
+# The bundle beside a release's zip, refused (`missing` said) when it is not there and when it is larger than any, as
+# release.attested_by refuses it: asked of the one given before it is copied, and of the copy or download before gh.
+function Assert-Bundle([string]$path, [string]$missing) {
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or $item.PSIsContainer) { Stop-Install $missing }
+    if ($item.Length -gt $MostBundle) {
+        Stop-Install "$path is larger than any attestation's bundle ($MostBundle bytes): gh is not given it"
+    }
 }
 
 # A pinned zip in this run's folder, the one given (-Ffmpeg) copied there, else downloaded; refused unless its SHA-256
@@ -476,6 +492,9 @@ if ($Release) {
     if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Release) 'SHA256SUMS') -PathType Leaf)) {
         Stop-Install "$Release has no SHA256SUMS beside it, as the release publishes them"
     }
+    Assert-Bundle (Join-Path (Split-Path $Release) $Bundle) ("$Release has no $Bundle beside it, the attestation's " +
+        "bundle the release publishes: its attestation is checked against it alone (gh release download <tag> " +
+        "downloads it with the zip)")
 }
 Say "home         $TagPupHome  (machine.json: $repo, channel $channel)"
 Say "install      $To"
@@ -556,9 +575,11 @@ try {
     $zip = 'the release downloaded'
     if ($Release) {
         $zip = $Release
-        if ((Step $staging "copy $Release and its SHA256SUMS into this run's own folder, and read only the copies")) {
+        if ((Step $staging "copy $Release, its SHA256SUMS and its $Bundle into this run's own folder, and read only the copies")) {
             $zip = Copy-Given $Release (Join-Path $staging "release\$(Split-Path $Release -Leaf)")
-            Copy-Given (Join-Path (Split-Path $Release) 'SHA256SUMS') (Join-Path $staging 'release\SHA256SUMS') | Out-Null
+            foreach ($name in @('SHA256SUMS', $Bundle)) {
+                Copy-Given (Join-Path (Split-Path $Release) $name) (Join-Path $staging "release\$name") | Out-Null
+            }
         }
     } elseif ((Step $staging "download the newest release of $repo's $channel channel with gh")) {
         # tagpup.deploy.release.find's rule: GitHub's latest, or of the 30 newest the greatest tag named as a version.
@@ -572,11 +593,11 @@ try {
         }
         $tag = $tags[-1]
         $done = Invoke-Program $gh @('release', 'download', $tag, '--repo', $repo, '--dir', $staging,
-                                     '--pattern', "TagPup-$tag.zip", '--pattern', 'SHA256SUMS')
+                                     '--pattern', "TagPup-$tag.zip", '--pattern', 'SHA256SUMS', '--pattern', $Bundle)
         if ($done.Code -ne 0) { Stop-Install "gh could not download release ${tag}: $($done.Out | Select-Object -Last 1)" }
         $zip = Join-Path $staging "TagPup-$tag.zip"
     }
-    $verify = "check its SHA-256 against SHA256SUMS and its attestation ($repo's $SignerWorkflow on $SourceRef)"
+    $verify = "check its SHA-256 against SHA256SUMS and its attestation ($repo's $SignerWorkflow on $SourceRef) against its $Bundle"
     if ($dry) {
         Step $zip $verify | Out-Null
     } else {
@@ -586,8 +607,12 @@ try {
         if (-not $listed -or ($listed -split '\s+', 2)[0] -ne (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) {
             Stop-Install "$name is not the file its SHA256SUMS names: a download cut short, or changed"
         }
+        # Against the bundle published beside the zip alone, never GitHub's API: a release without one is refused.
+        $bundled = Join-Path (Split-Path $zip) $Bundle
+        Assert-Bundle $bundled "release $name has no $Bundle, the attestation's bundle a release publishes: it is not verified any other way"
         $done = Invoke-Program $gh @('attestation', 'verify', $zip, '--repo', $repo, '--signer-workflow',
-                                     "$repo/$SignerWorkflow", '--source-ref', $SourceRef, '--deny-self-hosted-runners')
+                                     "$repo/$SignerWorkflow", '--source-ref', $SourceRef, '--deny-self-hosted-runners',
+                                     '--bundle', $bundled)
         if ($done.Code -ne 0) { Stop-Install "gh refused the release's attestation: $($done.Out | Select-Object -Last 1)" }
         $checked = if ($Release) { "$Release  (copied: the copy's" } else { "$zip  (its" }
         Say "release      $checked SHA-256 and attestation checked)"

@@ -14,6 +14,12 @@ channel it takes the greatest version's tag, and a server of this install that a
 ends, never ended while it works; a port another install's TagPup answers on is said before anything is installed;
 a record naming a process that is no server of this install has nothing ended; a full disk under uv's cache is said.
 
+I83: the release is verified against the attestation's bundle published beside it, the installer's gh and
+install_app.py's asked alike; a -Release zip without its bundle stops before anything is put in the tools folder, and a
+release downloaded without one is refused before any of it runs. On GitHub's runs alone, the real gh, with no token
+and no sign-in, proves this repository's newest release with its bundle, and refuses that valid bundle asked for
+another repository's.
+
 I81: the tools folder is set administrators-only on every run, a second run changing nothing and a right added there
 since taken away; one the installer did not make is refused before anything runs, an empty one made by hand taken, and
 so is one under a folder another account may change, a junction or a subst drive; gh and ffmpeg are unpacked from
@@ -44,6 +50,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 import zipfile
 from ctypes import wintypes
 from xml.etree import ElementTree
@@ -61,6 +68,7 @@ from free_port import free_port  # noqa: E402
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 
@@ -125,10 +133,11 @@ if args[:2] == ["release", "view"]:
     print(given["tag"])
 elif args[:2] == ["release", "list"]:
     print(chr(10).join(given["tags"]))
-elif args[:2] == ["release", "download"]:
+elif args[:2] == ["release", "download"]:   # as gh does: a pattern no asset matches is passed over
     wanted = [args[i + 1] for i, arg in enumerate(args) if arg == "--pattern"]
     for name in wanted:
-        shutil.copyfile(os.path.join(given["assets"], name), os.path.join(args[args.index("--dir") + 1], name))
+        if os.path.exists(os.path.join(given["assets"], name)):
+            shutil.copyfile(os.path.join(given["assets"], name), os.path.join(args[args.index("--dir") + 1], name))
 elif args[:1] == ["attestation"] and given["attest"]:
     print("Error: verifying with issuer: no attestation matched")
     sys.exit(given["attest"])
@@ -373,6 +382,8 @@ class TheServerInstaller(unittest.TestCase):
         cls.version, cls.out = build(cls.made.root, {"Uv": cls.uv_zip, "Gh": cls.gh_zip, "Ffmpeg": cls.ffmpeg_zip})
         cls.zip = os.path.join(cls.out, release.ZIP % cls.version)
         cls.installer = os.path.join(cls.out, "Install-TagPup.ps1")
+        cls.bundle = release.bundle_of(cls.zip)   # as release.yml puts it beside the assets; gh is a stand-in
+        write_bytes(cls.bundle, b'{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
@@ -634,7 +645,8 @@ class TheServerInstaller(unittest.TestCase):
         planted, given, swaps = (os.path.join(self.root, *name) for name in (("logs", "planted.txt"), ("given",), ("swaps",)))
         os.makedirs(given)
         ffmpeg, zip_path = os.path.join(given, "ffmpeg.zip"), os.path.join(given, os.path.basename(self.zip))
-        for source, to in ((self.ffmpeg_zip, ffmpeg), (self.zip, zip_path), (os.path.join(self.out, release.SUMS), given)):
+        for source, to in ((self.ffmpeg_zip, ffmpeg), (self.zip, zip_path), (os.path.join(self.out, release.SUMS), given),
+                           (self.bundle, given)):
             shutil.copy(source, to)
         bad_ffmpeg = pinned_zip(swaps, "ffmpeg.zip", {entry: PLANTED % {"log": planted} for entry in FFMPEG_ENTRIES.values()})
         bad_release = os.path.join(swaps, os.path.basename(self.zip))
@@ -734,6 +746,7 @@ class TheServerInstaller(unittest.TestCase):
         with open(os.path.join(changed, os.path.basename(self.zip)), "ab") as handle:
             handle.write(b"cut or changed")
         shutil.copyfile(os.path.join(self.out, release.SUMS), os.path.join(changed, release.SUMS))
+        shutil.copy(self.bundle, changed)
         code, said = self.run_installer("-Release", os.path.join(changed, os.path.basename(self.zip)),
                                         "-Port", str(free_port()))
         self.assert_refused_before_the_release_ran(
@@ -764,12 +777,57 @@ class TheServerInstaller(unittest.TestCase):
         shutil.copyfile(self.zip, os.path.join(served, name))   # attested, its SHA256SUMS written to match
         with open(os.path.join(served, release.SUMS), "w", encoding="utf-8") as handle:
             handle.write("%s  %s\n" % (release.sha256(self.zip), name))
+        shutil.copy(self.bundle, served)
         self.gh(tag=newer, assets=served)
         code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
         self.assertEqual(1, code, said)
         self.assertIn("No version was installed: the zip GitHub served as release %s is version %s" % (newer, self.version),
                       said)
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+
+    def test_a_release_without_its_bundle_runs_none_of_it_and_a_given_one_touches_no_tools(self):
+        """I83 (P-S19): the administrator gives a zip downloaded by hand with its SHA256SUMS alone, or beside a file
+        named as the bundle larger than any (P-S18): stopped before the tools folder is made, nothing run, nothing
+        copied. The newest release published before release.yml attached the bundle, or with its bundle replaced by a
+        larger file: downloaded, refused before any of it runs, gh never given it."""
+        self.machine()
+        alone = os.path.join(self.root, "alone")
+        os.makedirs(alone)
+        for source in (self.zip, os.path.join(self.out, release.SUMS)):
+            shutil.copy(source, alone)
+        given = os.path.join(alone, os.path.basename(self.zip))
+        code, said = self.run_installer("-Release", given, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "%s has no %s beside it" % (given, release.BUNDLE))
+        self.assertFalse(os.path.exists(self.tools), "nothing put in the tools folder")
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        large = os.path.join(alone, release.BUNDLE)
+        with open(large, "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        code, said = self.run_installer("-Release", given, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "%s is larger than any attestation's bundle" % large)
+        self.assertFalse(os.path.exists(self.tools), "nothing put in the tools folder")
+        self.assertEqual([], self.logged(self.gh_log), "nothing ran: gh neither")
+        os.remove(large)
+
+        self.gh(assets=alone)
+        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assert_refused_before_the_release_ran(code, said, "release %s has no %s" % (os.path.basename(self.zip),
+                                                                                         release.BUNDLE))
+        downloads = [args for args in self.logged(self.gh_log) if args[:2] == ["release", "download"]]
+        self.assertIn(release.BUNDLE, downloads[0], "the bundle asked of gh with the zip")
+        self.assertEqual([], [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]])
+        with open(large, "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        code, said = self.run_installer("-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertRegex(said, "Nothing was installed: .*%s is larger than any attestation's bundle"
+                         % re.escape(release.BUNDLE))
+        self.assertFalse(self.ran_python(), "none of the release's code ran")
+        self.assertEqual([], [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]],
+                         "gh is never given a bundle larger than any")
+        with open(self.installer, encoding="utf-8") as handle:
+            self.assertIn("$MostBundle = %d" % release.MOST_ANSWER, handle.read(), "release.MOST_ANSWER, spelled once "
+                          "more where nothing of a release runs yet")
 
     def test_two_runs_at_once_install_one_version(self):
         self.machine()
@@ -889,6 +947,50 @@ class TheServerInstaller(unittest.TestCase):
         self.assertIn("Nothing was installed: the disk of %s, where uv keeps the packages it downloads, has 1.0 GB "
                       "free and a new environment needs about 8.0 GB there" % os.path.join(self.tools, "cache", "uv"), said)
         self.assertFalse(os.path.exists(os.path.join(self.app, deploy.VERSIONS)))
+
+
+@unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true", "the real gh and GitHub's network: GitHub's runs alone")
+class TheRealGh(unittest.TestCase):
+    """I83 (P-S17): gh as the service's account runs it, with no token and a config of its own, never signed in."""
+
+    def test_the_published_bundle_proves_this_repositorys_workflow_and_no_other(self):
+        """The newest release of the repository this run is of, fetched as the updater fetches it (release.fetch: the
+        bundle is the asset release.yml published, never the attestations API's). release.attested_by proves this
+        repository's release workflow built its zip; the same valid bundle asked with another repository, or with
+        another repository's signer workflow, each alone, is refused. Skipped, saying why, when GitHub does not answer
+        (a runner's shared address past its limit without a token), when the repository has published no release (a
+        fork) or when its newest was published before release.yml attached the bundle."""
+        home = own_home.for_test(self, prefix="real_gh_")
+        repo = os.environ["GITHUB_REPOSITORY"]
+        machine = deploy.Machine(repo, "prerelease", "cpu", deploy.GITHUB_API, {})
+        try:
+            newest = release.find(machine)
+        except Unavailable as e:
+            self.skipTest("GitHub did not answer about %s's releases: %s" % (repo, e))
+        if newest is None:
+            self.skipTest("%s has published no release named as a version (a fork): nothing to verify" % repo)
+        if release.BUNDLE not in newest.assets:
+            self.skipTest("release %s was published before release.yml attached its %s" % (newest.tag, release.BUNDLE))
+        try:
+            zip_path = release.fetch(newest, os.path.join(home.root, "release"), machine)[release.ZIP % newest.tag]
+        except Unavailable as e:
+            self.skipTest("GitHub did not serve release %s: %s" % (newest.tag, e))
+        other = "example-owner/" + repo.split("/")[1]
+        workflow = "%s/%s" % (repo, release.SIGNER_WORKFLOW)
+
+        def changed(swap):
+            """processes.run of attestation_command with one argument changed."""
+            return lambda argv, **kwargs: processes.run([swap.get(each, each) for each in argv], **kwargs)
+        config_dir = os.path.join(home.root, "gh")
+        os.makedirs(config_dir)
+        environ = {name: value for name, value in os.environ.items()
+                   if name not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")}
+        with unittest.mock.patch.dict(os.environ, dict(environ, GH_CONFIG_DIR=config_dir), clear=True):
+            release.attested_by(repo)(zip_path)
+            for swap in ({repo: other}, {workflow: "%s/%s" % (other, release.SIGNER_WORKFLOW)}):
+                with self.subTest(swap=swap), self.assertRaisesRegex(release.ReleaseRefused,
+                                                                      "gh refused the release's attestation"):
+                    release.attested_by(repo, run=changed(swap))(zip_path)
 
 
 if __name__ == "__main__":

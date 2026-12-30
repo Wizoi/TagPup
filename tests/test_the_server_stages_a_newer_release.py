@@ -1,7 +1,8 @@
-"""I74, I75, I82: the server finds, downloads, verifies and stages a newer release by itself, and only a server the host
-started does (tagpup.deploy.updater, the recurring job `updates`; docs/plans/server-install-and-updates.md, U5a); it
+"""I74, I75, I82, I83: the server finds, downloads, verifies and stages a newer release by itself, and only a server the
+host started does (tagpup.deploy.updater, the recurring job `updates`; docs/plans/server-install-and-updates.md, U5a); it
 installs it as every release is installed (tagpup.deploy.install): room asked first, and once staged the versions and
-environments no kept version uses removed.
+environments no kept version uses removed. It verifies each against the attestation's bundle published beside it, with
+no gh sign-in; a release published without one is refused, said, never verified another way.
 
 GitHub is a small HTTPS server of the test's own on a free port of this machine (a certificate made here, trusted
 through SSL_CERT_FILE), serving releases made as scripts/build_release.py makes one; gh and uv are stand-ins that
@@ -149,16 +150,18 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump(values, handle)
 
-    def publish(self, tag, latest=None, baseline=None, prerelease=True):
-        """A release of `tag` in the channel, its assets served: (its zip, its SHA256SUMS)."""
+    def publish(self, tag, latest=None, baseline=None, prerelease=True, bundle=True):
+        """A release of `tag` in the channel, its assets served (the attestation's bundle unless not `bundle`, as a
+        release published before release.yml attached it): (its zip, its SHA256SUMS)."""
         made = os.path.join(self.home.root, "made", tag)
         os.makedirs(made)
         zip_path, sums = make_release(made, tag, latest=latest, baseline=baseline)
         with zipfile.ZipFile(zip_path) as archive:
             manifest = archive.read(release.MANIFEST)
         assets = {}
+        bundled = ((release.BUNDLE, pathlib.Path(release.bundle_of(zip_path)).read_bytes()),) if bundle else ()
         for name, body in ((release.ZIP % tag, pathlib.Path(zip_path).read_bytes()), (release.MANIFEST, manifest),
-                           (release.SUMS, pathlib.Path(sums).read_bytes())):
+                           (release.SUMS, pathlib.Path(sums).read_bytes())) + bundled:
             path = "/assets/%s/%s" % (tag, name)
             self.github.files[path] = body
             assets[name] = self.github.base + path
@@ -225,6 +228,19 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         again = self.check()
         self.assertEqual((True, 0), (again.ok, again.changed))
         self.assertEqual([V2], self.zips_asked(), "a version staged is not downloaded again")
+
+    def test_a_release_with_no_bundle_is_refused_said_and_never_verified_another_way(self):
+        """I83: the update check finds a release published before release.yml attached the attestation's bundle, the
+        service's account never signed in to gh: nothing of it is downloaded nor verified another way, the reason is in
+        the state; the next release, with its bundle, is staged."""
+        self.publish(V2, bundle=False)
+        self.check()
+        self.assertEqual(([], [], [], 1), (self.versions(), self.zips_asked(), self.stand_ins.ran,
+                                           updater.state(self.installed)["failures"]))
+        self.assertIn("release %s has no %s" % (V2, release.BUNDLE), updater.state(self.installed)["failure"])
+        self.publish(V3)
+        self.assertEqual(1, self.check().changed)
+        self.assertEqual(([V3], V3), (self.versions(), updater.state(self.installed)["staged"]))
 
     def test_a_download_cut_half_way_or_a_wrong_hash_is_tried_again_and_said_after_three(self):
         self.publish(V2)

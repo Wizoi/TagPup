@@ -206,7 +206,8 @@ def _still_there(folder, name):
 
 def install(installed, home, zip_path, variant, tag=None, verify=None, local_build=False, apply=True, say=print,
             wait=0, run=processes.run, starts=None, go_on=None, then=None):
-    """Install the release whose zip is `zip_path` (SHA256SUMS beside it) into `installed` for the home `home`, its
+    """Install the release whose zip is `zip_path` (SHA256SUMS beside it, and release.BUNDLE for `verify`) into
+    `installed` for the home `home`, its
     environment of the lock of `variant` (the module's steps). `tag`: the release GitHub named, which `take` refuses a
     zip of another version for; else the version its VERSION.txt names. `verify` its attestation (release.take;
     `local_build` a zip built here, which has none). `wait`: how long INSTALL_LOCK is waited for, at each of its two

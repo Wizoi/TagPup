@@ -827,6 +827,14 @@ SCENARIOS = {
             "removed, never the version current.txt names, the one the host would roll back to or rolled back to; "
             "two at once wait for each other only at the unpack and the removal, never for the other's build; one "
             "stopped after the unpack leaves current.txt as it was and the next finishes it."),
+    "I83": ("apps", "A release is published and the server's update check finds it, the service's account never signed "
+            "in to gh: it is verified against the attestation's bundle the release workflow published beside it, with "
+            "no token; a release published without one is refused and said, nothing of it downloaded nor verified "
+            "another way, and the next release with its bundle is staged; a bundle replaced by a file larger than any, "
+            "downloaded or given by hand, is refused before gh reads it; the release workflow publishes no bundle the "
+            "real gh does not verify, and the real gh refuses the published bundle asked for another repository or "
+            "another repository's workflow; the installer given a zip without its bundle stops before anything is put "
+            "in its tools folder, and one downloaded without it runs none of it."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1025,6 +1033,8 @@ _SCENARIO_FILES = {
     "I72": "test_a_release_is_installed_whole",
     "I73": "test_a_server_is_installed_from_a_release",
     "I82": "test_a_server_is_installed_from_a_release test_the_server_stages_a_newer_release",
+    "I83": "test_the_server_stages_a_newer_release test_a_release_is_installed_whole "
+           "test_the_server_installer_runs_once_and_repairs test_a_release_is_built_from_a_commit",
     "I74": "test_the_server_stages_a_newer_release",
     "I75": "test_the_server_stages_a_newer_release",
     "I76": "test_the_host_keeps_the_server_running",

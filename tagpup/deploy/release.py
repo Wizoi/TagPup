@@ -1,14 +1,17 @@
 """A release of TagPup, as .github/workflows/release.yml publishes it (scripts/build_release.py makes it): found, fetched,
 checked and unpacked into a version's folder (docs/plans/server-install-and-updates.md, U3).
 
-A release is three assets: `TagPup-<version>.zip` (the code, with its own release.json and VERSION.txt inside),
-`release.json` beside it, and `SHA256SUMS` over both. `take` installs one, refusing it at the first check it fails:
+A release is four assets: `TagPup-<version>.zip` (the code, with its own release.json and VERSION.txt inside),
+`release.json` beside it, `SHA256SUMS` over both, and its attestation's bundle (BUNDLE, which release.yml writes once it
+has attested the others). `take` installs one, refusing it at the first check it fails:
 
 1. the zip's SHA-256 is the one SHA256SUMS names for it;
-2. its attestation, through the `verify` the caller passes: `attested_by(repo)` runs `gh attestation verify`, which
-   proves this repository's release workflow, on main, on GitHub's own runners, built the zip. gh missing, signed
-   out, offline or past its time refuses: it never skips. A zip given by hand has no attestation and is refused
-   unless the caller says it is a local build (LOCAL_BUILD says what is then proven);
+2. its attestation, through the `verify` the caller passes: `attested_by(repo)` runs `gh attestation verify --bundle`
+   with the bundle beside the zip, which proves this repository's release workflow, on main, on GitHub's own runners,
+   built the zip. It needs no token nor sign-in (a service's account cannot sign in to gh). A zip with no bundle
+   beside it is refused, never looked up another way; gh missing, offline or past its time refuses: it never skips.
+   A zip built here has no attestation and is refused unless the caller says it is a local build (LOCAL_BUILD says
+   what is then proven);
 3. every member unpacks under the version's folder (no `..`, drive, UNC, absolute name or link);
 4. the release.json and VERSION.txt INSIDE the verified zip name one version, named as the workflow names one and
    equal to the release's tag (the copies beside the zip only choose what to download);
@@ -49,6 +52,9 @@ from tagpup.store import schema
 #: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
 FORMAT = 1
 MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
+#: The attestation's Sigstore bundle, an asset of every release by this name (release.yml copies the attest step's file
+#: to it; scripts/Install-TagPup.ps1 spells it too: the tests hold both equal), and kept beside the zip it attests.
+BUNDLE = "attestation.jsonl"
 #: The verdicts of schema.opens a release is taken with: every library opens, or is brought forward (MIGRATES, let
 #: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
 TAKEN = (schema.OPENS, schema.MIGRATES)
@@ -60,7 +66,9 @@ SOURCE_REF = "refs/heads/main"
 GH_SECONDS = 120
 #: Inside a version's folder: the SHA-256 of the zip it was unpacked from, written before the folder takes its name.
 MARK = "release.sha256"
-#: The most of an API answer read, and of an asset downloaded.
+#: The most of an API answer read, and of an asset downloaded. The bundle (about 11 KB, measured 2026-12-29) is at most
+#: an answer's: `attested_by` refuses a larger one before gh reads it, however it came beside the zip (fetch's download,
+#: the installer's, a zip given by hand); fetch stops downloading one there only to save the bytes.
 MOST_ANSWER, MOST_ASSET = 4 << 20, 1 << 30
 
 LOCAL_BUILD = ("a zip given by hand has no attestation: its SHA256SUMS proves only that the zip is the one they were "
@@ -195,9 +203,12 @@ def beside(release, machine, get=https_json.download):
 
 
 def fetch(release, folder, machine, get=https_json.download):
-    """Download the release's zip, release.json and SHA256SUMS into `folder`: {name: path}. Each is written as
-    `<name>.part` and renamed whole. Unavailable when a download stops part way (try again at the next check)."""
-    names = (ZIP % release.tag, MANIFEST, SUMS)
+    """Download the release's zip, release.json, SHA256SUMS and BUNDLE into `folder`: {name: path}. Each is written as
+    `<name>.part` and renamed whole. ReleaseRefused, nothing downloaded, for a release without one of them (a
+    prerelease published before release.yml attached the bundle: never verified another way); ReleaseRefused for an
+    asset larger than any (the bundle: MOST_ANSWER). Unavailable when a download stops part way (try again at the next
+    check)."""
+    names = (ZIP % release.tag, MANIFEST, SUMS, BUNDLE)
     missing = [name for name in names if not release.assets.get(name)]
     if missing:
         raise ReleaseRefused("release %s has no %s" % (release.tag, ", ".join(missing)))
@@ -207,12 +218,13 @@ def fetch(release, folder, machine, get=https_json.download):
         path = os.path.join(folder, name)
 
         def write(stream, part=path + ".part", name=name):
-            written = 0
+            written, most = 0, MOST_ANSWER if name == BUNDLE else MOST_ASSET
             with open(part, "wb") as handle:
                 for block in iter(lambda: stream.read(1 << 20), b""):
                     written += len(block)
-                    if written > MOST_ASSET:
-                        raise ReleaseRefused("%s is larger than any release" % name)
+                    if written > most:
+                        raise ReleaseRefused("%s is larger than any %s" % (
+                            name, "attestation's bundle" if name == BUNDLE else "release"))
                     handle.write(block)
             return part
 
@@ -247,18 +259,33 @@ def check_hash(zip_path, sums_path):
     return digest
 
 
+def bundle_of(zip_path):
+    """The attestation's bundle a release's zip is verified against: BUNDLE beside it, as SHA256SUMS is."""
+    return os.path.join(os.path.dirname(zip_path), BUNDLE)
+
+
 def attestation_command(zip_path, repo):
-    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners; gh by
-    its full path (tagpup.deploy.program: FileNotFoundError when no folder of PATH holds it)."""
+    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners, proven
+    by the bundle beside it (never by GitHub's API, which would need a token, nor against a trusted root of anyone
+    else's: no --custom-trusted-root); gh by its full path (tagpup.deploy.program: FileNotFoundError when no folder of
+    PATH holds it)."""
     return [program("gh"), "attestation", "verify", zip_path, "--repo", repo,
             "--signer-workflow", "%s/%s" % (repo, SIGNER_WORKFLOW), "--source-ref", SOURCE_REF,
-            "--deny-self-hosted-runners"]
+            "--deny-self-hosted-runners", "--bundle", bundle_of(zip_path)]
 
 
 def attested_by(repo, run=processes.run):
-    """A `verify` for `take`: refuses a zip `gh attestation verify` does not prove `repo`'s release workflow built,
-    and refuses when gh cannot answer (missing, signed out, offline, past GH_SECONDS): never a skip."""
+    """A `verify` for `take`: refuses a zip with no bundle beside it, or one larger than any (MOST_ANSWER), before gh
+    runs (nothing is looked up another way), a zip `gh attestation verify` does not prove `repo`'s release workflow
+    built, and refuses when gh cannot answer (missing, offline, past GH_SECONDS): never a skip."""
     def verify(zip_path):
+        bundle = bundle_of(zip_path)
+        if not os.path.isfile(bundle):   # unbounded: the download's own folder, or a zip given here
+            raise ReleaseRefused("%s has no %s beside it, the attestation's bundle its release publishes: it is not "
+                                 "verified any other way" % (os.path.basename(zip_path), BUNDLE))
+        if os.path.getsize(bundle) > MOST_ANSWER:
+            raise ReleaseRefused("%s is larger than any attestation's bundle (%d bytes): gh is not given it"
+                                 % (BUNDLE, MOST_ANSWER))
         try:
             done = run(attestation_command(zip_path, repo), capture_output=True, text=True, timeout=GH_SECONDS)
         except FileNotFoundError:

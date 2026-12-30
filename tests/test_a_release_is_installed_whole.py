@@ -2,8 +2,10 @@
 
 A release zip made as scripts/build_release.py makes one (its write_zip, its manifest's form) is checked and unpacked in
 a home of its own: a wrong hash is refused before anything else, and so is an attestation gh does not give (gh run with
-exactly the arguments that prove this repository's release workflow on main built it; missing, failing or past its time
-refuses), a zip given by hand unless it is a local build, a member that would land outside the version's folder, a
+exactly the arguments that prove this repository's release workflow on main built it, against the bundle beside the zip;
+missing, failing or past its time refuses), a zip with no bundle beside it before gh runs (I83), a release with no bundle
+before anything is downloaded and a bundle larger than any as it downloads (I83), a zip given by hand unless it is a
+local build, a member that would land outside the version's folder, a
 manifest inside the zip that names another version, and a release that cannot open a library of the home. An unpack
 cut short (a crash, a full disk) leaves no version under its name, and the next one removes what it left; two at once
 take turns and unpack once. An environment is built once per lock's bytes, used by a second version with the same lock,
@@ -48,8 +50,9 @@ REPO = "example-owner/TagPup"
 
 
 def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, members=(), form=None):
-    """(zip, SHA256SUMS) of a release as build_release makes one; `inside` the version its own files name, `members`
-    more (ZipInfo, bytes) added before the sums are written, `form` its release.json's format."""
+    """(zip, SHA256SUMS) of a release as build_release makes one, the attestation's bundle beside them as release.yml
+    puts it (a stand-in: gh is one here too); `inside` the version its own files name, `members` more (ZipInfo, bytes)
+    added before the sums are written, `form` its release.json's format."""
     code = os.path.join(folder, "code")
     lock, cuda = "flask==3.0.0\n", "flask==3.0.0 --index-url cu121\n"
     manifest = {"format": build_release.FORMAT if form is None else form, "version": inside or tag, "commit": "0123456789ab" + "0" * 28,
@@ -73,6 +76,8 @@ def make_release(folder, tag=TAG, inside=None, latest=None, baseline=None, membe
     sums = os.path.join(folder, release.SUMS)
     with open(sums, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("%s  %s\n" % (build_release.sha256(zip_path), os.path.basename(zip_path)))
+    with open(os.path.join(folder, release.BUNDLE), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write('{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
     return zip_path, sums
 
 
@@ -163,6 +168,9 @@ class Releases(unittest.TestCase):
         self.assertEqual([TAG], self.held())
 
     def test_gh_is_asked_exactly_and_any_failure_of_it_refuses(self):
+        """Against the bundle beside the zip, never GitHub's API: no token, no sign-in. A zip with none beside it (a
+        release published before its workflow attached one), or with one larger than any bundle (P-S18: a zip given by
+        hand, beside a file another account wrote), is refused before gh runs (I83, P-S17)."""
         asked = []
 
         def gh(returncode=0, raises=None, said=""):
@@ -172,15 +180,28 @@ class Releases(unittest.TestCase):
                     raise raises
                 return subprocess.CompletedProcess(args, returncode, "", said)
             return run
-        release.attested_by(REPO, run=gh())("C:/app/updates/x.zip")
-        self.assertEqual((["attestation", "verify", "C:/app/updates/x.zip", "--repo", REPO, "--signer-workflow",
+        zip_path = os.path.join(self.made, "x.zip")
+        with self.assertRaisesRegex(release.ReleaseRefused, "x.zip has no attestation.jsonl beside it.*not verified any "
+                                                            "other way"):
+            release.attested_by(REPO, run=gh())(zip_path)
+        self.assertEqual([], asked, "gh is not asked without the bundle: nothing is looked up another way")
+        with open(os.path.join(self.made, release.BUNDLE), "wb") as handle:
+            handle.truncate(release.MOST_ANSWER + 1)
+        with self.assertRaisesRegex(release.ReleaseRefused, "attestation.jsonl is larger than any attestation's bundle"):
+            release.attested_by(REPO, run=gh())(zip_path)
+        self.assertEqual([], asked, "gh never reads a bundle larger than any")
+        open(os.path.join(self.made, release.BUNDLE), "w").close()
+        release.attested_by(REPO, run=gh())(zip_path)
+        self.assertEqual((["attestation", "verify", zip_path, "--repo", REPO, "--signer-workflow",
                            REPO + "/.github/workflows/release.yml", "--source-ref", "refs/heads/main",
-                           "--deny-self-hosted-runners"], release.GH_SECONDS), (asked[0][0][1:], asked[0][1]))
+                           "--deny-self-hosted-runners", "--bundle", os.path.join(self.made, "attestation.jsonl")],
+                          release.GH_SECONDS), (asked[0][0][1:], asked[0][1]))
+        self.assertNotIn("--custom-trusted-root", asked[0][0])
         for run, said in ((gh(1, said="x\nerror: no attestations found"), "no attestations found"),
                           (gh(raises=FileNotFoundError()), "gh is not installed"),
                           (gh(raises=subprocess.TimeoutExpired("gh", 1)), "TimeoutExpired")):
             with self.assertRaisesRegex(release.ReleaseRefused, said):
-                release.attested_by(REPO, run=run)("x.zip")
+                release.attested_by(REPO, run=run)(zip_path)
 
     def test_gh_and_uv_run_by_their_full_path_from_path_never_from_the_working_folder(self):
         """A server's working folder is its home: a gh.exe or uv.exe there, or in a folder PATH names relatively, is
@@ -190,6 +211,7 @@ class Releases(unittest.TestCase):
             os.makedirs(folder, exist_ok=True)
             for name in ("gh.exe", "uv.exe"):
                 open(os.path.join(folder, name), "w").close()
+        open(os.path.join(here, release.BUNDLE), "w").close()   # beside "x.zip"
         ran, before = [], os.getcwd()
 
         def run(args, **kwargs):
@@ -568,7 +590,7 @@ class Machine(unittest.TestCase):
     def test_a_channels_release_is_found_and_fetched_only_from_githubs_hosts(self):
         machine = deploy.Machine(REPO, "prerelease", "cpu", deploy.GITHUB_API, {})
         assets = [{"name": n, "browser_download_url": "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, n)}
-                  for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS)]
+                  for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS, release.BUNDLE)]
         listed = [{"tag_name": TAG, "prerelease": True, "assets": assets},
                   {"tag_name": "20261101-000000-aaaaaaaaaaaa", "assets": []}, {"tag_name": "v-not-ours"}]
         asked = []
@@ -595,14 +617,32 @@ class Machine(unittest.TestCase):
             release.find(machine._replace(channel="latest"), get=lambda url, take, hosts=None: (403, None))
 
     def test_a_download_larger_than_any_release_is_refused_and_leaves_only_its_part(self):
+        """A zip larger than any release; a bundle asset replaced by a file larger than any answer (I83, P-S18); a
+        release with no bundle, the prereleases before release.yml attached one, downloads nothing (I83)."""
         machine = deploy.Machine(REPO, "prerelease", "cpu", deploy.GITHUB_API, {})
         found = release.Release(TAG, {n: "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, n)
-                                      for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS)})
+                                      for n in (release.ZIP % TAG, release.MANIFEST, release.SUMS, release.BUNDLE)})
         folder = os.path.join(self.home.root, "updates")
+        asked = []
+
+        def twenty(url, take, hosts=None):
+            asked.append(url)
+            return 200, take(_Stream(b"x" * 20))
         with mock.patch.object(release, "MOST_ASSET", 8):
             with self.assertRaisesRegex(release.ReleaseRefused, "larger than any release"):
-                release.fetch(found, folder, machine, get=lambda url, take, hosts=None: (200, take(_Stream(b"x" * 20))))
+                release.fetch(found, folder, machine, get=twenty)
         self.assertEqual([release.ZIP % TAG + ".part"], os.listdir(folder))
+        shutil.rmtree(folder)
+        with mock.patch.object(release, "MOST_ANSWER", 8):
+            with self.assertRaisesRegex(release.ReleaseRefused, "attestation.jsonl is larger than any attestation's"):
+                release.fetch(found, folder, machine, get=twenty)
+        self.assertEqual(sorted([release.ZIP % TAG, release.MANIFEST, release.SUMS, release.BUNDLE + ".part"]),
+                         sorted(os.listdir(folder)), "the zip of 20 bytes taken, the bundle of 20 refused")
+        asked.clear()
+        found.assets.pop(release.BUNDLE)
+        with self.assertRaisesRegex(release.ReleaseRefused, "release %s has no attestation.jsonl" % TAG):
+            release.fetch(found, os.path.join(self.home.root, "other"), machine, get=twenty)
+        self.assertEqual([], asked, "nothing downloaded")
 
     def test_the_latest_channel_takes_only_a_release_the_owner_promoted(self):
         """channel "latest" in the server's machine.json: GitHub's latest alone, never a prerelease nor a draft; a
