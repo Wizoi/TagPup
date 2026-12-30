@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import unittest
+import zipfile
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -125,6 +126,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
         cls.releases = build_releases(cls.made.root)
 
     def setUp(self):
+        self.real_environment = environments.environment
         self.home = own_home.for_test(self)
         self.app = os.path.join(self.home.root, "app")
         with open(os.path.join(self.home.root, config.MACHINE_ROOTS_FILE), "w", encoding="utf-8") as handle:
@@ -387,6 +389,66 @@ class AServerInstalledFromARelease(unittest.TestCase):
         for lock in (LOCK_A, LOCK_B):
             self.assertTrue(os.path.isfile(os.path.join(self.envs, digest(lock), environments.READY)))
 
+    def test_a_by_hand_install_of_an_older_release_is_not_pruned_before_current_txt_names_it(self):
+        """I82: the owner installs a release older than the newest three by hand, and another install arrives as
+        current.txt is about to be written: it waits its turn, so current.txt never names a version that is gone."""
+        for which in (1, 2, 3):
+            self.install(which)
+        older, write, met = self.releases[0][0], serving.write_current, []
+
+        def another_arrives(app, name):
+            try:
+                installs.install(app, self.home.root, self.releases[3][1], install_app.DEFAULT_VARIANT,
+                                 say=self.said.append, verify=self.attested.append, run=Uv())
+            except installs.Busy:
+                met.append("waits")
+            write(app, name)
+
+        with mock.patch.object(serving, "write_current", side_effect=another_arrives), \
+                mock.patch.object(environments, "environment", side_effect=self.built), \
+                mock.patch.object(release, "attested_by", return_value=self.attested.append):
+            with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+                json.dump({"repo": "example-owner/TagPup", "channel": "latest", "variant": "cu121"}, handle)
+            code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", self.home.root,
+                                      "--apply", "--no-restart")
+        self.assertEqual(0, code, printed)
+        self.assertEqual(older, install_app.read_current(self.app))
+        self.assertTrue(os.path.isdir(os.path.join(self.app, deploy.VERSIONS, older)), "current.txt names nothing")
+        self.assertEqual(["waits"], met)
+
+    def test_a_version_another_install_pruned_while_its_environment_built_is_not_installed(self):
+        """I82: the same older release, pruned during its build by an install that finished meanwhile: the by-hand
+        install says so and leaves current.txt as it was, and running it again installs it."""
+        for which in (1, 2, 3):
+            self.install(which)
+        before, steps = install_app.read_current(self.app), []
+
+        def meanwhile():
+            steps.append(1)
+            if len(steps) == 2:   # its environment built, its --check not yet run
+                self.install(3)
+        with self.assertRaisesRegex(release.ReleaseRefused, "removed version .* while this one built"):
+            self.install(0, go_on=meanwhile)
+        self.assertEqual(before, install_app.read_current(self.app))
+        self.assertEqual(self.releases[0][0], self.install(0).name)
+
+    def test_a_zip_that_unpacks_without_bound_is_refused_before_it_is_read(self):
+        """I82: a release whose asset and SHA256SUMS were replaced on the way (P-S18's case): the running server asks
+        the zip its version and lock before gh has proved it, and reads no more of either than a release's holds."""
+        folder = os.path.join(self.home.root, "bomb")
+        os.makedirs(folder)
+        zip_path = os.path.join(folder, release.ZIP % "bomb")
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(config.VERSION_FILE, "20260101-000000-0123456789ab\n" + " " * release.MOST_ANSWER)
+            archive.writestr("%s/cu121.txt" % deploy.LOCKS, LOCK_A)
+        with open(os.path.join(folder, release.SUMS), "w", encoding="utf-8") as handle:
+            handle.write("%s  %s\n" % (release.sha256(zip_path), os.path.basename(zip_path)))
+        with self.assertRaisesRegex(release.ReleaseRefused, "VERSION.txt is too large"):
+            installs.install(self.app, self.home.root, zip_path, install_app.DEFAULT_VARIANT, say=self.said.append,
+                             verify=self.attested.append, run=Uv())
+        self.assertEqual([], self.attested)
+        self.assertEqual([], installs.versions(self.app))
+
     def test_what_stops_an_install_installs_nothing_and_says_why(self):
         zip_path = self.releases[0][1]
         release_args = ("--release", zip_path, "--to", self.app, "--home", self.home.root, "--apply",
@@ -412,6 +474,10 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertEqual((1, "Nothing was installed: GitHub did not answer. Try again later.\n"), (code, printed))
         self.assertFalse(os.path.exists(os.path.join(self.app, "versions")))
         self.assertIsNone(install_app.read_current(self.app))
+
+    def built(self, envs, lock_path, sha256=None, run=None):
+        """environments.environment for a run through install_app.main, which hands no uv of its own."""
+        return self.real_environment(envs, lock_path, sha256=sha256, run=Uv())
 
     def test_the_home_is_a_data_folder_never_a_checkout_and_the_folder_is_named(self):
         bare = os.path.join(self.home.root, "bare")

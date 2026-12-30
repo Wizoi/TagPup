@@ -357,10 +357,17 @@ def _unpacked_from(folder, archive, digest):
                           % (os.path.basename(folder), type(e).__name__)) from None
 
 
-def _remove_partials(versions):
+def remove_partials(versions):
+    """Remove every `<name>.partial` in `versions` (an unpack or a removal a stop cut short): the names still there
+    after, which will not go. The caller holds the install lock."""
+    left = []
     for name in os.listdir(versions):   # unbounded: the installed copy's own versions folder
         if name.endswith(PARTIAL):
-            shutil.rmtree(os.path.join(versions, name))   # one that will not go raises: never unpacked over
+            path = os.path.join(versions, name)
+            shutil.rmtree(path, ignore_errors=True)
+            if os.path.isdir(path):   # unbounded: the installed copy's own versions folder
+                left.append(name)
+    return left
 
 
 def _under_the_install_lock(versions):
@@ -400,7 +407,9 @@ def take(zip_path, sums_path, tag, versions, home, verify=None, local_build=Fals
         if stopped:
             raise ReleaseRefused("release %s cannot open %s" % (
                 tag, "; ".join("%s (%s)" % (name, why) for name, why in sorted(stopped.items()))))
-        _remove_partials(versions)
+        if os.path.basename(partial) in remove_partials(versions):   # never unpacked over
+            raise Unavailable("versions/%s could not be removed: a program holds a file of it"
+                              % os.path.basename(partial))
         folder = os.path.join(versions, manifest["version"])
         if os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
             if not _unpacked_from(folder, archive, digest):

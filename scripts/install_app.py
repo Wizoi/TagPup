@@ -517,12 +517,12 @@ def main_release(args, say=print):
             verify = None if args.local_build else release.attested_by(machine(home).repo)
         try:
             done = installs.install(destination, home, zip_path, variant, tag=tag, verify=verify,
-                                    local_build=args.local_build, apply=args.apply, say=say, wait=INSTALL_WAIT)
+                                    local_build=args.local_build, apply=args.apply, say=say, wait=INSTALL_WAIT,
+                                    then=lambda name: serving.write_current(destination, name))
         finally:
             if download:
                 shutil.rmtree(download, ignore_errors=True)
         if args.apply:
-            serving.write_current(destination, done.name)   # only once its environment is ready and its --check passed
             say("\nInstalled %s." % done.name)
     except (Refused, MachineError) as refused:
         say("Nothing was installed: %s." % refused)

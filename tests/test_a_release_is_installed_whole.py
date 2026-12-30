@@ -16,6 +16,8 @@ import io
 import json
 import os
 import pathlib
+import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -261,6 +263,29 @@ class Releases(unittest.TestCase):
         self.assertEqual([], self.held(), "a crash's .partial is removed, a full disk's never named")
         self.take(zip_path, sums)
         self.assertEqual([TAG], self.held())
+
+    def test_what_will_not_go_stops_only_the_unpack_over_it_and_says_so(self):
+        """A leftover holding a file that will not be removed: another version's stays and the release is taken; this
+        version's own is never unpacked over, and the refusal is one the next check tries again."""
+        zip_path, sums = make_release(self.made)
+        for name, taken in (("20251201-000000-ffffffffffff", True), (TAG, False)):
+            with self.subTest(left=name):
+                stuck = os.path.join(self.versions, name + release.PARTIAL, "held.txt")
+                os.makedirs(os.path.dirname(stuck))
+                with open(stuck, "w", encoding="ascii") as handle:
+                    handle.write("x")
+                os.chmod(stuck, stat.S_IREAD)   # Windows removes no read-only file
+                try:
+                    if taken:
+                        self.take(zip_path, sums)
+                        self.assertIn(TAG, self.held())
+                        shutil.rmtree(os.path.join(self.versions, TAG))
+                    else:
+                        with self.assertRaisesRegex(Unavailable, "could not be removed"):
+                            self.take(zip_path, sums)
+                        self.assertNotIn(TAG, self.held())
+                finally:
+                    os.chmod(stuck, stat.S_IWRITE)
 
     def test_a_version_folder_answers_only_for_the_zip_it_was_unpacked_from(self):
         """A local build of a tag, then the attested zip of that tag; a version cut short since it was unpacked."""

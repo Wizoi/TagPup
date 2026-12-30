@@ -12,22 +12,23 @@ In order, each step refusing with none of the later ones done:
    release.json names (environments.environment), outside the lock: a build may take an hour, and the lock held over it
    would keep a by-hand install (600 s) and the switch waiting for it;
 4. the version's own `--check`, on that environment (launcher.starts);
-5. the prune, under INSTALL_LOCK again: the versions but the newest KEEP, never the new one, the one current.txt names,
+5. under INSTALL_LOCK again, the version's folder still there (another install may have pruned it during the build):
+   the prune: the versions but the newest KEEP, never the new one, the one current.txt names,
    the host's `previous` (what it rolls back to while an update has not come up) and `rolled_back.to` (what it rolled
    back to), one a server's record names or a running Python has open; then the environments no kept version's lock
    names (environments.remove_unused). Another install holding the lock longer than this one waits leaves the prune to
-   the next install.
+   the next install. Then, in the same hold, the caller's `then`.
 
-It never writes current.txt: `install_app.py --release` does after it, and the switch at an update's end
-(serving.write_current), so current.txt never names a version whose environment is not ready or whose --check failed.
+It never writes current.txt itself: `install_app.py --release` does as its `then`, and the switch at an update's end
+(serving.write_current), so current.txt never names a version that is gone, whose environment is not ready or whose
+--check failed.
 A stop anywhere leaves current.txt as it was: the next install takes the same version again (`take` finds it whole) and
 builds an environment cut short again; a version being removed is renamed `<name>.partial` first, so one a stop cut
-short is no version (`versions`) and the next `take` removes it. The standard library and TagPup's own modules alone: it
+short is no version (`versions`) and the next removal or `take` removes it. The standard library and TagPup's own modules alone: it
 runs on the base Python before any environment exists, and imports no job's module.
 """
 import contextlib
 import os
-import shutil
 import stat
 import zipfile
 from collections import namedtuple
@@ -124,12 +125,14 @@ def is_link(path):
 
 
 def remove_versions(installed, names, say):
-    """Remove the versions `names` of `installed`: the names removed. Each is renamed `<name>.partial` first, so one a
-    stop cuts short is no version and the next `take` removes it; one that will not be renamed (a program holds a file
-    of it) is kept, said. A link is left alone. The caller holds INSTALL_LOCK."""
-    removed = []
+    """Remove the versions `names` of `installed`, and every `.partial` an earlier removal or unpack left: the names of
+    `names` that are gone. Each is renamed `<name>.partial` first, so one a stop cuts short is no version; one that will
+    not be renamed (a program holds a file of it) is kept, and a `.partial` that will not go is left, each said. A link
+    is left alone. The caller holds INSTALL_LOCK."""
+    folder = os.path.join(installed, VERSIONS)
+    renamed = []
     for name in names:
-        path = os.path.join(installed, VERSIONS, name)
+        path = os.path.join(folder, name)
         if is_link(path):
             say("left alone   %s (a link, not a version this made)" % path)
             continue
@@ -138,9 +141,11 @@ def remove_versions(installed, names, say):
         except OSError:
             say("could not remove %s; a program started from it may still be running" % path)
             continue
-        shutil.rmtree(path + PARTIAL, ignore_errors=True)   # what a held file leaves, the next take removes
-        removed.append(name)
-    return removed
+        renamed.append(name)
+    left = release.remove_partials(folder)
+    for name in left:
+        say("could not remove %s; a later install tries again" % os.path.join(folder, name))
+    return [name for name in renamed if name + PARTIAL not in left]
 
 
 def _removing(installed, new, say):
@@ -149,45 +154,66 @@ def _removing(installed, new, say):
                                                    launcher.versions_running(), kept_for_a_rollback(installed)), say)
 
 
-def prune(installed, new, say=print, wait=0):
-    """Under INSTALL_LOCK (Busy when another install holds it longer than `wait`): remove the versions `_removing`
+def prune(installed, new, say=print):
+    """Remove the versions `_removing`
     names, then the environments no kept version's locks name, every variant's (machine.json's variant changed since
     leaves a kept version, a running server's among them, on the environment it was installed with). The versions
-    removed."""
+    removed. The caller holds INSTALL_LOCK."""
     envs = os.path.join(installed, ENVS)
-    with held(installed, wait):
-        removed = remove_versions(installed, _removing(installed, new, say), say)
-        for name in removed:
-            say("removed      %s" % os.path.join(installed, VERSIONS, name))
-        kept = [os.path.join(installed, VERSIONS, name, LOCKS, each + ".txt") for name in versions(installed)
-                for each in VARIANTS]
-        for gone in environments.remove_unused(envs, kept):
-            say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
+    removed = remove_versions(installed, _removing(installed, new, say), say)
+    for name in removed:
+        say("removed      %s" % os.path.join(installed, VERSIONS, name))
+    kept = [os.path.join(installed, VERSIONS, name, LOCKS, each + ".txt") for name in versions(installed)
+            for each in VARIANTS]
+    for gone in environments.remove_unused(envs, kept):
+        say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
     return removed
+
+
+def _member(archive, name):
+    """The bytes of the zip's member `name`, read before the zip is proved: refused over release.MOST_ANSWER, however
+    large it says or turns out to be, or compressed as no release is (a release is deflated; others unpack without
+    bound)."""
+    info = archive.getinfo(name)
+    if info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) and info.file_size <= release.MOST_ANSWER:
+        with archive.open(info) as member:
+            data = member.read(release.MOST_ANSWER + 1)
+        if len(data) <= release.MOST_ANSWER:
+            return data
+    raise release.ReleaseRefused("the zip's %s is too large, or packed as no release's is" % name)
 
 
 def _holds(zip_path, variant):
     """(the version the zip's VERSION.txt names, the bytes of its code, its lock of `variant`): what it is installed as
-    and the room it needs, read before `take` checks the zip whole."""
+    and the room it needs, read once the zip is the file SHA256SUMS names, before `take` checks it whole."""
+    release.check_hash(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS))
     try:
         with zipfile.ZipFile(zip_path) as archive:
-            name = archive.read(config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
-            lock = archive.read("%s/%s.txt" % (LOCKS, variant))
+            name = _member(archive, config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
+            lock = _member(archive, "%s/%s.txt" % (LOCKS, variant))
             return name, sum(info.file_size for info in archive.infolist()), lock
     except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile) as e:
         raise release.ReleaseRefused("%s is not a release's zip holding a %s and a %s lock (%s)" % (
             os.path.basename(zip_path), config.VERSION_FILE, variant, type(e).__name__)) from None
 
 
+def _still_there(folder, name):
+    """Refused when the version this install unpacked is gone: another install's prune removed it during the build."""
+    if not os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
+        raise release.ReleaseRefused("another install removed version %s while this one built its environment: run it "
+                                     "again" % name)
+
+
 def install(installed, home, zip_path, variant, tag=None, verify=None, local_build=False, apply=True, say=print,
-            wait=0, run=processes.run, starts=None, go_on=None):
+            wait=0, run=processes.run, starts=None, go_on=None, then=None):
     """Install the release whose zip is `zip_path` (SHA256SUMS beside it) into `installed` for the home `home`, its
     environment of the lock of `variant` (the module's steps). `tag`: the release GitHub named, which `take` refuses a
     zip of another version for; else the version its VERSION.txt names. `verify` its attestation (release.take;
     `local_build` a zip built here, which has none). `wait`: how long INSTALL_LOCK is waited for, at each of its two
     holds. `run` runs gh and uv, `starts` the version's --check (launcher.starts), `go_on` between the steps (raising
-    stops it). Not `apply`: what it would do, said, nothing written. An Installed; ReleaseRefused, EnvironmentRefused,
-    Busy (at `take`) or Unavailable with current.txt as it was."""
+    stops it). `then(name)`: run last, in the second hold of INSTALL_LOCK, where no other install can have removed
+    the version. Not `apply`: what it would do, said, nothing written. An Installed; ReleaseRefused,
+    EnvironmentRefused, Busy (at `take`, and at the end with a `then`) or Unavailable with `then` not run."""
     named, code_bytes, lock = _holds(zip_path, variant)
     name = tag or named
     envs = os.path.join(installed, ENVS)
@@ -216,11 +242,18 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     go_on()
     why = (starts or launcher.starts)(python, folder, home)
     if why:
+        _still_there(folder, name)
         raise release.ReleaseRefused("version %s does not start here: %s" % (name, why))
     go_on()
     try:
-        removed = prune(installed, name, say, wait)
+        with held(installed, wait):
+            _still_there(folder, name)
+            removed = prune(installed, name, say)
+            if then:
+                then(name)
     except Busy:
+        if then:
+            raise
         say("kept         every version: another install holds %s, and the next install removes what none uses"
             % INSTALL_LOCK)
         removed = []

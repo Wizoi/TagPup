@@ -6,6 +6,7 @@ their in-memory state. An installed version is a copy nothing edits.
 import datetime
 import json
 import os
+import stat
 import shutil
 import socket
 import subprocess
@@ -271,15 +272,32 @@ class KeepingVersions(InstallCase):
         self.assertEqual(install_app.versions(self.dest), names[1:])
         self.assertEqual(install_app.read_current(self.dest), names[-1])
 
-    def test_a_release_being_unpacked_is_neither_a_version_kept_nor_one_removed(self):
-        """A release's unpack under way, or one a crash cut short (tagpup.deploy.release), beside checkout installs."""
+    def test_a_folder_a_stop_cut_short_is_no_version_and_the_next_install_removes_it(self):
+        """A removal or a release's unpack that a closed window or a lost power cut short: a checkout's install holds
+        the install lock, so nothing is writing it, and no other step of a checkout's install would ever remove it."""
         partial = os.path.join(self.dest, "versions", "20260101-000000-0123456789ab" + deploy.PARTIAL)
         os.makedirs(partial)
         names = ["20260101-000000-a", "20260102-000000-b", "20260103-000000-c", "20260104-000000-d"]
         for name in names:
             self.install(name=name)
         self.assertEqual(install_app.versions(self.dest), names[1:])
-        self.assertTrue(os.path.isdir(partial), "the unpack's to remove, under the install lock")
+        self.assertFalse(os.path.exists(partial), "left on the disk for good")
+
+    def test_an_old_version_that_will_not_go_is_said_and_not_counted_removed(self):
+        names = ["20260101-000000-a", "20260102-000000-b", "20260103-000000-c", "20260104-000000-d"]
+        for name in names[:3]:
+            self.install(name=name)
+        held = os.path.join(self.dest, "versions", names[0], "held.txt")
+        with open(held, "w", encoding="ascii") as handle:
+            handle.write("x")
+        os.chmod(held, stat.S_IREAD)   # Windows removes no read-only file
+        left = os.path.join(self.dest, "versions", names[0] + deploy.PARTIAL, "held.txt")
+        self.addCleanup(lambda: os.path.exists(left) and os.chmod(left, stat.S_IWRITE))
+        del self.said[:]
+        self.install(name=names[3])
+        self.assertTrue(os.path.isfile(left))
+        self.assertTrue(any("could not remove" in line and names[0] in line for line in self.said), self.said)
+        self.assertFalse(any(line.startswith("removed") and names[0] in line for line in self.said), self.said)
 
     def test_the_version_being_replaced_is_never_removed(self):
         # It is what the running apps were started from.
