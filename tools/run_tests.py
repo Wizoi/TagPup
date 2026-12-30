@@ -429,9 +429,9 @@ def ceilings():
 
 
 def wall_time(changed):
-    """The seconds a test file may run (the test layer's `seconds` ceiling, `changed` as ceilings() read it): about ten
-    times the slowest file (58 s, 2026-12-09); one that hung under memory pressure ran five hours."""
-    return next(one["ceiling"] for one in resources.in_force(resources.TEST, changed) if one["limit"] == "seconds")
+    """The test layer's `seconds` ceiling, `changed` as ceilings() read it, as in_force gives it: the seconds a test file
+    may run, about ten times the slowest file (58 s, 2026-12-09); one that hung under memory pressure ran five hours."""
+    return next(one for one in resources.in_force(resources.TEST, changed) if one["limit"] == "seconds")
 
 
 def stopped_said(past, ended):
@@ -460,10 +460,13 @@ def run_file(command, env):
         reader = threading.Thread(target=_read_into, args=(child.stdout, read), daemon=True)
         reader.start()
         said = ""
+        wall = wall_time(changed)
         try:
-            code = child.wait(timeout=wall_time(changed))
+            code = child.wait(timeout=wall["ceiling"])
         except subprocess.TimeoutExpired:
-            past = resources.over({"seconds": time.time() - started}, resources.TEST, changed=changed)
+            # The wait ran its time, whatever the clock reads: a wait on Windows can return before it, and nothing past
+            # ended the whole run (#6184).
+            past = [dict(wall, value=max(round(time.time() - started), wall["ceiling"]))]
             if use:
                 recording.file_ended(use, None)
             ended = job.end()

@@ -155,6 +155,21 @@ class ATestFileEatsTheMachinesPorts(unittest.TestCase):
                             for line in output.splitlines()), output)
 
 
+class AFileRunsPastItsWallTime(unittest.TestCase):
+    def test_it_is_ended_and_fails_naming_its_seconds_whatever_the_clock_read(self):
+        """GitHub's full run of 2026-12-30: the installer test's wait ended at its 600 s, the clock read 597-599 (a
+        wait on Windows can return before the time it was given), so nothing was past: the stop said "past a ceiling
+        of the test layer: : ended it", and its record took the first of an empty list and ended the whole run, with
+        no log written (#6184). The clock here reads no time at all."""
+        import run_tests
+        clock = types.SimpleNamespace(time=lambda: 1000.0, monotonic=time.monotonic, sleep=time.sleep)
+        with mock.patch.object(run_tests, "ceilings", return_value={("seconds", resources.TEST): 1}), \
+                mock.patch.object(run_tests, "time", clock):
+            code, output, _seconds = run_tests.run_file([sys.executable, "-c", "import time; time.sleep(60)"],
+                                                        dict(os.environ))
+        self.assertEqual(1, code, output)
+        self.assertIn("[run_tests] past a ceiling of the test layer: seconds 1, past its ceiling of 1", output)
+
 
 @unittest.skipUnless(os.name == "nt", "the server's tree is read from Windows' process table")
 class AServersChildGoesPastACeiling(unittest.TestCase):
@@ -357,7 +372,9 @@ class EveryCheckReadsThisPCsCeilings(unittest.TestCase):
                                 depth += {"(": 1, ")": -1}.get(text[end], 0)
                                 end += 1
                             found.append((name, "changed=" in text[match.end():end]))
-        self.assertGreaterEqual(len(found), 5, found)
+        # Four: a file past its wall time is told the ceiling its wait used, read by wall_time from in_force with this
+        # PC's ceilings, not asked of over() again (#6184).
+        self.assertGreaterEqual(len(found), 4, found)
         self.assertEqual([], [name for name, passes in found if not passes])
 
 
