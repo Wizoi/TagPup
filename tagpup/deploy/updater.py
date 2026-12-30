@@ -22,8 +22,9 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
 `updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all:
 when it last checked, the newest release it found, the one it is taking (a required stop, or that newest), the one
 staged, what it waits for, the last failure and how many checks in a row failed; and the switch's own record (`switch`:
-what the switch to the version staged waits for, its last failure and how many switches in a row failed), which only
-the switch writes and the check carries while that version stays staged. The switch writes the check's keys only to
+what the switch to the version staged waits for, its last failure and how many switches in a row failed, and since when
+its drain was first refused, DEFERRED), which only the switch writes and the check carries while that version stays
+staged (DEFERRED and REFUSED while any version is: a newer one staged does not start a person's day again). The switch writes the check's keys only to
 consume the version it switched to or refused (`staged`, `taking`, `waits_for`). A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
 check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). A check that
 does not reach its end with nothing wrong (held, a drain asking it to stop, an install holding the lock) keeps the last
@@ -47,9 +48,14 @@ of its own, woken by a check that ends with a version staged (STAGED) and, after
 start, so a version staged before is never lost. Never in the job's run: a drain stops the jobs and waits for them, so
 a switch inside the run would wait for itself. Holding the check's lock (one check or one switch at a time, of any
 process), the install lock and the hand-over lock (an install, or its hand-over of this server, goes first), it asks the
-server's drain for an unattended update (tagpup.web.lifecycle: no Suggest, index, bulk write or migration under way, and
-a moment with no request); while that is refused it says what it waits for (`waits_for`: "1 photo batch ...") and asks
-again every SWITCH_EVERY. Drained, it reads the hold again, judges every library with the staged release's own
+server's drain for an unattended update (tagpup.web.lifecycle: no Suggest, index, bulk write or migration under way, no
+request of a person's in flight and a moment with none; a request no person made holds nothing back and is cut by the
+end); while that is refused it says what it waits for (`waits_for`: "1 photo batch ...") and asks again every
+SWITCH_EVERY. A person holds it back at most DEFER_AT_MOST from the first refusal of an unbroken run of them
+(DEFERRED, and the run's last in REFUSED, kept across a restart in the state, which the new server of a hand-over reads
+too, and cleared by the switch). Held, failing or switched off for longer than BROKEN_AFTER, nothing was refused, and the
+next refusal starts the day again. Past the day the drain waits for what a person has in flight and then cuts what is
+left (Lifecycle.drain_unattended's `cut`), and only other work still refuses it. Drained, it reads the hold again, judges every library with the staged release's own
 release.json (release.libraries_judged, first before the drain, so a release it cannot take costs no drain, and again
 drained: a migrating release is taken like any other, its migration run as the new version opens each library, which
 backs a library up first for a destructive step only, tagpup.store.schema), writes current.txt (serving.write_current:
@@ -92,6 +98,15 @@ WAITS_FOR_NEWER = "a release newer than %s, which did not come up here"
 FIRST_SWITCH_AFTER, SWITCH_EVERY = 30, 60
 #: Set by a check that ends with a version staged, its lock let go: the process's switch wakes (Switch).
 STAGED = threading.Event()
+#: How long somebody using the app may hold back an update nobody started (owner, 2026-12-30): from the first time the
+#: switch's drain was refused (DEFERRED in its record, seconds since the epoch), after which its drain cuts what is in
+#: flight. An update lands within a day even while a person is signed in.
+DEFER_AT_MOST = 24 * 3600
+DEFERRED = "deferred_since"
+#: When the drain was last refused (REFUSED). A gap longer than BROKEN_AFTER, far over SWITCH_EVERY, is time nobody held
+#: the update back (held, a switch failing, the server off): the day starts again at the next refusal.
+REFUSED = "refused_at"
+BROKEN_AFTER = 3600
 
 
 def installed_of(code_root=config.CODE_ROOT):
@@ -123,9 +138,15 @@ def state(installed):
 
 
 def _record(found):
-    """The switch's own record in the state `found` when it is of the version staged (else {}: a new one)."""
+    """The switch's own record in the state `found` when it is of the version staged; else a new one, holding only when
+    its drain was refused (DEFERRED, REFUSED) while a version is staged: a person holds back the updates a day, not
+    each."""
     record = dict(found.get("switch") or {})
-    return record if record.get("version") == found.get("staged") else {}
+    if record.get("version") == found.get("staged"):
+        return record
+    if not found.get("staged"):
+        return {}
+    return {key: record[key] for key in (DEFERRED, REFUSED) if record.get(key) is not None}
 
 
 def _held(installed):
@@ -215,8 +236,9 @@ def _check(installed, home, running, stopping, get, run, starts, clock):
         now["failures"] = carried["failures"] + 1
         (result.fail if now["failures"] >= SAY_AFTER else result.skip)("update", now["failure"])
         logger.warning("The update check failed (%d in a row): %s", now["failures"], now["failure"])
-    if now["staged"] and _record(before) and before.get("staged") == now["staged"]:
-        now["switch"] = before["switch"]   # the switch's, of the version that stays staged
+    carried = _record(dict(before, staged=now["staged"])) if now["staged"] else {}
+    if carried:
+        now["switch"] = carried   # the switch's, of the version that stays staged; a person's day whichever is
     launcher.write_json(os.path.join(folder, STATE), now)
     result.details["state"] = now
     return result
@@ -300,13 +322,15 @@ def _stage(taking, machine, installed, home, go_on, get, run, starts):
 
 class Switch:
     """The switch of the server running version `running` from `installed`, for the home `home` (the module's doc).
-    `drain(quiet)` is the server's drain for an unattended update (Lifecycle.drain_unattended), `resume()` takes work
+    `drain(quiet, cut)` is the server's drain for an unattended update (Lifecycle.drain_unattended), `resume()` takes work
     again (Lifecycle.resume), `ending(act)` does `act()` only while still drained and keeps the server closed after it
-    (Lifecycle.end_drained), `end()` ends the serve; `switched` names the version once current.txt names it."""
+    (Lifecycle.end_drained), `end()` ends the serve; `switched` names the version once current.txt names it. `clock` is
+    the wall clock DEFERRED is kept in, across a restart."""
 
-    def __init__(self, installed, home, running, drain, resume, ending, end, asked=STAGED):
+    def __init__(self, installed, home, running, drain, resume, ending, end, asked=STAGED, clock=time.time):
         self.installed, self.home, self.running = installed, home, running
         self._drain, self._resume, self._ending, self._end, self._asked = drain, resume, ending, end, asked
+        self._clock = clock
         self._stop = threading.Event()
         self.switched = None
 
@@ -397,9 +421,15 @@ class Switch:
             return self._failed(str(e) or type(e).__name__)
         if refused:
             return self._failed(self._cannot_open(staged, refused), staged=None)
-        answer = self._drain(launcher.QUIET)
+        record = _record(launcher.read_json(os.path.join(self.installed, UPDATES, STATE)) or {})
+        now = self._clock()
+        since, last = record.get(DEFERRED), record.get(REFUSED)
+        if since is None or last is None or now - last > BROKEN_AFTER:
+            since = now   # the one place the day is judged: a run of refusals broken off is not counted
+        answer = self._drain(launcher.QUIET, cut=now - since >= DEFER_AT_MOST)
         if not answer.get("drained"):
-            self._keep(waits_for=", ".join(answer.get("waiting_for") or []) or WAITS_FOR_SWITCH)
+            self._keep(waits_for=", ".join(answer.get("waiting_for") or []) or WAITS_FOR_SWITCH,
+                       **{DEFERRED: since, REFUSED: now})
             return True
         try:
             if _held(self.installed):   # Hold pressed while it drained

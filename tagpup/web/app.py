@@ -200,10 +200,15 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.wsgi_app = lifecycle.wrap(auth.Door(
         libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door,
         capped=public),
-        seen=auth.may_be_someone if door == security.REMOTE_DOOR else None)
+        seen=_person_made if door == security.REMOTE_DOOR else None)
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app)
     return app
+
+
+def _person_made(environ):
+    """The gate's `seen` at a remote door: whether the Door named a person, None while it has not said."""
+    return environ[auth.PERSON] is not None if auth.PERSON in environ else None
 
 
 def _page_routes(app):

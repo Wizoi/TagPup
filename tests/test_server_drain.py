@@ -321,6 +321,18 @@ class AQuietMoment(Base):
         self.clock.now += 91
         self.assertTrue(self.drain_quietly(120).get_json()["drained"])
 
+    def test_a_first_click_still_being_answered_as_an_install_hands_over_is_somebody_using_the_app(self):
+        self.lifecycle._clock = self.clock
+        self.client().get("/harbour/api/tags")
+        self.clock.now += 100   # away from the page for a while
+        writing, _wrote = self.in_thread(self.write)
+        self.assertTrue(self.entered.wait(10))
+        answer = self.drain_quietly(launcher.QUIET).get_json()
+        self.assertEqual((False, ["a request in flight"]), (answer["drained"], answer["waiting_for"]))
+        self.assertTrue(self.lifecycle.status()["taking_work"], "the save's next request was turned away")
+        self.release.set()
+        writing.join(10)
+
     def test_asking_for_none_takes_the_next_moment_with_nothing_in_flight(self):
         self.lifecycle._clock = self.clock
         self.client().get("/harbour/api/tags")

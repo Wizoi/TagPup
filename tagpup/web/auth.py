@@ -467,10 +467,14 @@ class Door:
         self.inner, self.app, self.door, self.capped = inner, app, door, capped
 
     def __call__(self, environ, start_response):
-        environ[PERSON] = None
         if self.door == security.LOCAL_DOOR:
+            environ[PERSON] = None
             return self.inner(environ, start_response)
-        return self._remote(environ, start_response)
+        # No PERSON until who is asking is known: the gate outside (tagpup.web.lifecycle) reads it as undecided.
+        try:
+            return self._remote(environ, start_response)
+        finally:
+            environ.setdefault(PERSON, None)   # turned away before anybody was named: nobody's
 
     def _rule(self, path, method):
         try:
@@ -546,12 +550,6 @@ class Dressed:
             headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
             return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
         return self.inner(environ, dressed)
-
-
-def may_be_someone(environ):
-    """Does a request at the remote door carry a session cookie at all? One that does not is a stranger's, and is not
-    somebody using the app (tagpup.web.lifecycle's quiet moment), so a scanner at the public name delays no update."""
-    return bool(parse_cookie(environ).get(COOKIE))
 
 
 def require():

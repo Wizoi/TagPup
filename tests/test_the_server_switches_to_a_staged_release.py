@@ -4,8 +4,8 @@
 A release is published to the update check's own GitHub (the stand-ins of
 tests/test_the_server_stages_a_newer_release.py, in a home of their own) and staged by the real check; the server is a
 real Lifecycle whose work under way the test says. An update arriving while a bulk edit runs waits for it, saying so in
-the state, and switches when it ends; one arriving while a long download streams is refused at once, the server never
-closed, and switches once it has ended; the machine restarting after any step of an update leaves the old version or the
+the state, and switches when it ends; one arriving while a person's long download streams is refused at once, the server
+never closed, and switches once it has ended, while one no person made (a link's visitor) holds nothing back; the machine restarting after any step of an update leaves the old version or the
 new one, never half of one, and the staged one is not lost; a release that migrates is taken when idle like any other;
 two switches at once are one; a hold pressed while it drains, an install by hand since the server started and a
 library the release cannot open switch nothing and the server takes work again; a release it cannot take costs no
@@ -115,7 +115,7 @@ class Updating(unittest.TestCase):
                                                       self.server.status()["taking_work"]))
         self.assertEqual((None, None, None), self.state("staged", "waits_for", "failure"))
 
-    def test_an_update_arriving_while_a_long_download_streams_closes_nothing_until_it_ends(self):
+    def test_an_update_arriving_while_a_person_s_long_download_streams_closes_nothing_until_it_ends(self):
         later, stops = [0.0], []
         background = types.SimpleNamespace(stop=lambda timeout=None: stops.append(timeout) or [], start=lambda: None,
                                            busy=lambda: [], task=lambda name: None)
@@ -126,6 +126,7 @@ class Updating(unittest.TestCase):
         def album_zip(environ, start_response):
             start_response("200 OK", [("Content-Type", "application/zip")])
             return iter([b"PK"])
+        # At this PC's door (no `seen`): every request is the owner's.
         download = self.server.wrap(album_zip)({"PATH_INFO": "/api/albums/7/originals", "REQUEST_METHOD": "GET"},
                                                lambda status, headers, exc_info=None: None)
         later[0] = launcher.QUIET + 1   # the download has streamed past the quiet moment
@@ -135,8 +136,25 @@ class Updating(unittest.TestCase):
                          "the server never closed: nothing stopped, nobody turned away")
         self.assertEqual("1 request(s) in flight", self.state("waits_for")[0])
         download.close()
+        self.assertTrue(self.switch().once(), "its end is the person's last request: a quiet moment after it")
+        later[0] += launcher.QUIET + 1
         self.assertFalse(self.switch().once())
         self.assertEqual(V2, self.current())
+
+    def test_a_long_download_no_person_made_holds_back_no_update_and_is_cut_by_its_end(self):
+        self.github.publish(V2)
+        self.github.check()
+
+        def pictures_zip(environ, start_response):
+            start_response("200 OK", [("Content-Type", "application/zip")])
+            return iter([b"PK"])
+        # At a remote door, a link's visitor: the Door named no person.
+        download = self.server.wrap(pictures_zip, seen=lambda environ: False)(
+            {"PATH_INFO": "/s/token/pictures.zip", "REQUEST_METHOD": "GET"}, lambda status, headers, exc_info=None: None)
+        self.addCleanup(download.close)
+        self.assertFalse(self.switch().once())
+        self.assertEqual((V2, [RUNNING], 1), (self.current(), self.ended, self.server.status()["requests"]),
+                         "switched with the download in flight: the end cuts it")
 
     def test_the_machine_restarting_after_any_step_leaves_one_whole_version_and_loses_no_staged_one(self):
         steps = (("the download", release, "fetch"), ("the unpack", release, "take"),
@@ -193,9 +211,9 @@ class Updating(unittest.TestCase):
         self.github.check()
         drains = []
 
-        def counted(quiet):
+        def counted(quiet, cut=False):
             drains.append(quiet)
-            return self.server.drain_unattended(quiet)
+            return self.server.drain_unattended(quiet, cut)
         with mock.patch.object(release, "libraries_judged",
                                side_effect=Unavailable("harbour.db is held by another program")):
             self.assertFalse(self.switch(drain=counted).once(), "asked again by the next check, not in a minute")
@@ -259,11 +277,11 @@ class Updating(unittest.TestCase):
         self.github.check()
         draining, go, drains = threading.Event(), threading.Event(), []
 
-        def slow_drain(quiet):
+        def slow_drain(quiet, cut=False):
             drains.append(quiet)
             draining.set()
             go.wait(20)
-            return self.server.drain_unattended(quiet)
+            return self.server.drain_unattended(quiet, cut)
         first = threading.Thread(target=self.switch(drain=slow_drain).once)
         first.start()
         self.addCleanup(first.join, 20)
@@ -278,9 +296,9 @@ class Updating(unittest.TestCase):
         self.github.check()
         on_hold = self.server.drain_unattended
 
-        def held_as_it_drains(quiet):
+        def held_as_it_drains(quiet, cut=False):
             updater.hold(self.installed, True)
-            return on_hold(quiet)
+            return on_hold(quiet, cut)
         self.assertFalse(self.switch(drain=held_as_it_drains).once())
         self.assertEqual((RUNNING, True, True), (self.current(), self.server.status()["taking_work"],
                                                  self.state("held")[0]))
