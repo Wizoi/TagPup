@@ -742,7 +742,7 @@ def _who_asks():
 def passkey_sign_in_options():
     """The options to sign in with a passkey, and the ceremony they belong to: {"ceremony", "options"}."""
     return _ceremony(accounts.passkey_sign_in_options(accounts_file(), relying_party(),
-                                                      address=client_address(request.environ)))
+                                                      address=client_address(request.environ), door=door_here()))
 
 
 @routes.post("/api/signin/passkey")
@@ -952,7 +952,8 @@ def _oidc_start(provider, next_path, keep, invite):
         began = accounts.oidc_begin(accounts_file(), provider, {"nonce": nonce, "verifier": verifier,
                                                                 "redirect_uri": redirect_uri, "next": next_path,
                                                                 "keep": keep},
-                                    binding, address=client_address(request.environ), invite=invite)
+                                    binding, address=client_address(request.environ), invite=invite,
+                                    door=door_here())
     except Unavailable as e:
         logger.warning("%s: %s", UNAVAILABLE, e)
         return _back_to_sign_in("failed", provider, next_path)

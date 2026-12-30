@@ -7,37 +7,73 @@ link still begins, and the viewer's own newest passkey and confirm still go thro
 accounts.PENDING_OF_ONE pending of each kind, each newer one replacing their oldest, and the public address at most its
 share of the home's (accounts.BEGUN_AT_A_DOOR), so neither fills what the others sign in by (owner, 2026-12-30, Q-S1).
 
-Each test in a home of its own, through Flask's test client and the accounts service. Fictional names, example.org and
-the documentation addresses only.
+Each test in a home of its own, through Flask's test client: the crowd at the public address through the app the server
+makes for it (`public=True`), the admin through the private address's. Fictional names, example.org and the
+documentation addresses only.
 """
 import os
 import re
 import sys
 import unittest
+import urllib.parse
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_signing_in_with_a_passkey import PASSWORD, REMOTE, SIGNED, PasskeyDoor, Phone  # noqa: E402
+from test_signing_in_with_a_passkey import NAME, PASSWORD, REMOTE, SIGNED, PasskeyDoor, Phone  # noqa: E402
 
-from tagpup.services import accounts, passkeys  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
+from tagpup.web import security  # noqa: E402
+from tagpup.web.identity import oidc  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TAILNET = "100.64.0.2"   # the admin's laptop at the private address
-POND = passkeys.RelyingParty("pond.example.org", ("https://pond.example.org",))   # the public address's name
+POND = "https://pond.example.org"   # the public address's name
+START = "/api/signin/oidc/google/start"
 
 
 class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
     def setUp(self):
         super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME + ", pond.example.org"}))
+        oidc.forget()
+        self.addCleanup(oidc.forget)
         self.viewer, token = self.invited("tamsin")
         accounts.sign_out(self.accounts, accounts.accept_invite(self.accounts, token, PASSWORD, "remote").details["token"])
         self.admins_phone = Phone()
         desk = self.signed_in_with_password("warden")
         self.assertEqual(200, self.add_passkey(desk, self.admins_phone)[0])
 
-    def from_(self, client, route, address, body=None):
-        reply = client.post(route, base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": address}, json=body or {})
+    def from_(self, client, route, address, body=None, base=REMOTE):
+        reply = client.post(route, base_url=base, headers={**SIGNED, "X-Forwarded-For": address}, json=body or {})
         return reply.status_code, reply.get_json()
+
+    def public(self):
+        """The server's app for the public address, as it starts."""
+        made = web.create_app(runtime=self.runtime, door=security.REMOTE_DOOR, public=True)
+        made.testing = True
+        return made.test_client()
+
+    def set_google(self):
+        """The owner sets Google up in the Users view on this PC."""
+        made = web.create_app(runtime=self.runtime, door=security.LOCAL_DOOR)
+        made.testing = True
+        reply = made.test_client().post("/api/accounts/sign-in-providers", base_url="http://localhost", json={
+            "provider": "google", "client_id": "1234-example.apps.example.org", "client_secret": "not-a-real-secret"})
+        self.assertEqual(200, reply.status_code, reply.get_json())
+
+    def continue_with_google(self, client, address, base=REMOTE, invite=None):
+        """Continue with Google tapped (with `invite`, the welcome page's form): True when it went to Google, else the
+        sign-in page's `said`."""
+        if invite is None:
+            reply = client.get(START, base_url=base, headers={"X-Forwarded-For": address})
+        else:
+            reply = client.post(START, base_url=base, data={"invite": invite}, headers={
+                "Origin": base, "Sec-Fetch-Dest": "document", "X-Forwarded-For": address})
+        self.assertEqual(302, reply.status_code)
+        target = urllib.parse.urlsplit(reply.headers["Location"])
+        return True if target.path != "/signin" else urllib.parse.parse_qs(target.query)["said"][0]
 
     def add_passkey(self, client, phone, began=None):
         if began is None:
@@ -83,19 +119,19 @@ class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
         self.assertEqual((400, accounts.PASSKEY_NOT_ADDED), (oldest[0], oldest[1]["error"]), "its oldest was replaced")
 
     def test_a_crowd_at_the_public_address_leaves_the_private_address_room(self):
-        began = [not accounts.passkey_sign_in_options(self.accounts, POND, address="203.0.113.%d" % n,
-                                                      door=accounts.PUBLIC_DOOR).refused
+        self.set_google()
+        crowd = self.public()
+        began = [self.from_(crowd, "/api/signin/passkey/options", "203.0.113.%d" % n, base=POND)[0]
                  for n in range(10) for _ in range(accounts.BEGUN_LIMIT.failures)]
-        self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, began.count(True), "the public address begins its share")
+        self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, began.count(200), "the public address begins its share")
         self.assertTrue(accounts.BEGUN_AT_A_DOOR.failures < accounts.PENDING_CEREMONIES)
-        google = accounts.oidc_begin(self.accounts, "google", {}, "b" * 43, address="203.0.113.99",
-                                     door=accounts.PUBLIC_DOOR)
-        self.assertEqual(accounts.FAILED, google.refused, "a Google start there too, past its share")
+        self.assertEqual("failed", self.continue_with_google(crowd, "203.0.113.99", POND),
+                         "a Google start there too, past its share")
         self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, sum(self.pending().values()))
 
         self.admin_signs_in_at_the_private_address()
-        self.assertFalse(accounts.oidc_begin(self.accounts, "google", {}, "c" * 43, address="198.51.100.4").refused,
-                         "a Google start at the private address still begins")
+        self.assertTrue(self.continue_with_google(self.browser(), "198.51.100.4"),
+                        "a Google start at the private address still begins")
         _person, token = self.invited("orla")
         self.assertEqual(200, self.from_(self.browser(), "/api/welcome/passkey/options", "198.51.100.5",
                                          {"token": token})[0], "a relative's welcome link still begins")

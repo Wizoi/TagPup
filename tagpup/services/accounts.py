@@ -1661,7 +1661,7 @@ def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=Fa
     return _change(path, person_id, change, by, address)
 
 
-def passkey_sign_in_options(path, party, address=None, door=None):
+def passkey_sign_in_options(path, party, address=None, *, door):
     """The options to sign in with any passkey of this site, asked at `door`. Refused FAILED while the address is
     locked out, BUSY when it has begun BEGUN_LIMIT ceremonies, its door BEGUN_AT_A_DOOR, or PENDING_CEREMONIES are
     pending. Details: ceremony, options."""
@@ -2002,7 +2002,7 @@ def _oidc_refused(code, label, values=None):
     return result
 
 
-def oidc_begin(path, provider, values, binding, address=None, invite=None, door=None):
+def oidc_begin(path, provider, values, binding, address=None, invite=None, *, door):
     """A provider's sign-in begun: its ceremony written, carrying `values` (nonce, verifier, redirect_uri, next, keep)
     and the hash of `binding`, the cookie the browser is given with it; with `invite`, an invite's token, the invite's
     hash too, so the way back accepts that invite (sign_in_with_oidc). Refused FAILED while the address is locked out,
