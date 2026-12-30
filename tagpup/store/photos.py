@@ -772,6 +772,14 @@ def count_all(conn):
     return conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
 
 
+def total_size(conn):
+    """The bytes of every photo and clip the library holds, as indexed (`photos.size`, the file's when it was read; a row
+    whose file is gone still counted, one never read counted none): 0 for an empty library. A scan of the table, as no
+    index holds `size`: 0.05 s warm on the largest library, read again only when the photos change
+    (tagpup.services.home_status keeps it by the generations)."""
+    return int(conn.execute("SELECT TOTAL(size) FROM photos").fetchone()[0])
+
+
 def count_under(conn, folder):
     """How many photos under `folder`, at any depth, the library holds."""
     where, params = store_roots.sql_under(conn, "path", folder)

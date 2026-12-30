@@ -60,6 +60,8 @@ ROUTES = ("now", "jobs", "timeline", "logs", "libraries", "sync")
 STAND_IN_PID = "4242"
 #: The schema version it holds in each library's row: a migration changes no reply the page draws.
 STAND_IN_SCHEMA = 1000
+#: The size on disk it holds in each library's row, for the same reason: a new table or index moves the file's size.
+STAND_IN_DATABASE = {"bytes": 1_200_000, "wal_bytes": 0}
 #: Set to 1 to write the fixture again from the replies, when a change of the server's is meant to change them.
 
 
@@ -92,6 +94,9 @@ class RepliesForTheActivityPage(_Libraries):
                 if not row["error"]:
                     self.assertEqual(schema.LATEST, row["schema"]["version"], row["name"])
                     row["schema"]["version"] = STAND_IN_SCHEMA
+                if "bytes" in row["database"]:
+                    self.assertGreater(row["database"]["bytes"], 0, row["name"])
+                    row["database"] = dict(STAND_IN_DATABASE)
             if missing:
                 reply = client.get("/api/activity/logs/" + missing + "?limit=200&level=INFO")
                 self.assertEqual(404, reply.status_code, reply.get_data(as_text=True))

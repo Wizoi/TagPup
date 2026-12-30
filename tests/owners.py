@@ -875,6 +875,13 @@ SCENARIOS = {
             "untouched; a home or app folder that is a junction or under one, or a home holding what the installer "
             "did not make, is refused, nothing granted; a run ended between registering and the privilege is "
             "completed; a service changed to LocalSystem stops the run."),
+    "I107": ("apps", "The admin opens Status > Libraries in a home of two libraries while an index writes one and another "
+             "program holds the other whole: each row gives its file's size with its -wal, and its photos' size as "
+             "indexed beside the count; the one held says it cannot be read just now and still gives its file's size, "
+             "its photos' size not read, never 0; a photo added and Try again gives the new total, read once a change, "
+             "not once a look; a library no process has open has no -wal, which is 0; the row written, opened, says how "
+             "much of its size is its write-ahead log, which a checkpoint does not shrink; below the rows, the "
+             "libraries, their photos and the snapshots together, the snapshots not read yet until they answer."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1090,6 +1097,7 @@ _SCENARIO_FILES = {
     "I86": "test_a_server_is_installed_from_a_release",
     "I87": "test_the_server_installer_runs_once_and_repairs",
     "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
+    "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",
@@ -1526,6 +1534,7 @@ _SIZES = {
         "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "
         "test_an_hevc_clip_plays_from_its_copy_in_a_browser "
         "test_each_program_commits_only_the_math_threads_it_uses "
+        "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "

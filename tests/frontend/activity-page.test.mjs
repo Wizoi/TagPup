@@ -332,7 +332,7 @@ describe("the other sections", () => {
     assert.match(sync.textContent, /not in step/);
     assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
-    assert.match(document.getElementById("libraries-body").textContent, /Snapshots, all together: 3\.0 GB/);
+    assert.match(document.getElementById("libraries-body").textContent, /, snapshots 3\.0 GB/);
     assert.match(sync.querySelector('[data-part="snapshots"]').textContent, /1 h/);
   });
 
@@ -1113,13 +1113,49 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
   test("a library that cannot be read says why, its numbers not read and never 0, the other rows drawn", async (t) => {
     const { document, window } = await open(t, server(), 5000, "libraries");
     await flush(window, 8);
-    assert.match(row(document, "pier").textContent, /^piernot read.*cannot be read$/);
-    assert.doesNotMatch(row(document, "pier").textContent, /\d/);
+    // Its file's size is two stats, which a file that is no database still answers.
+    assert.match(row(document, "pier").textContent, /^piernot read1\.2 MBnot read.*cannot be read$/);
+    assert.doesNotMatch(row(document, "pier").textContent.replace("1.2 MB", ""), /\d/);
     assert.match(row(document, "breakwater").textContent, /sync: share/);
     openRow(window, "pier");
     assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
     openRow(window, "breakwater");
     assert.match(opened(document, "breakwater").querySelector('[data-part="needs"]').textContent, /sync: The network share C: is not answering/);
+  });
+
+  test("the line below the rows: the snapshots not read yet until they answer, a library not read making the photos at least", async (t) => {
+    let answer;
+    const later = new Promise((resolve) => { answer = resolve; });
+    const fake = server("morning", { first: [["/api/activity/snapshots", () => later]] });
+    const { document, window } = await open(t, fake, 5000, "libraries");
+    await flush(window, 8);
+    const total = () => document.querySelector("#libraries-body p.total").textContent;
+    // Five files of 1.2 MB; four libraries' photos of 17 bytes each read, pier's not.
+    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots not read yet");
+    answer(SNAPSHOTS);
+    await flush(window, 8);
+    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots 3.0 GB");
+  });
+
+  test("the line below the rows when no library's photos could be read: not read, never 0", async (t) => {
+    const held = { libraries: SERVED.morning.libraries.libraries.map(({ name, database }) => ({ name, error: "database is locked", database })) };
+    const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", held]] }), 5000, "libraries");
+    await flush(window, 8);
+    assert.equal(document.querySelector("#libraries-body p.total").textContent,
+                 "Libraries 6.0 MB, their photos not read, snapshots 3.0 GB");
+  });
+
+  test("an opened row says what of its file's size is its write-ahead log, which a checkpoint does not shrink", async (t) => {
+    const libraries = { libraries: SERVED.morning.libraries.libraries.map((each) => (each.name !== "harbour" ? each
+      : { ...each, database: { bytes: 4_160_000_000, wal_bytes: 12_000_000 } })) };
+    const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", libraries]] }), 5000, "libraries");
+    await flush(window, 8);
+    assert.equal(row(document, "harbour").querySelectorAll("td")[2].textContent, "4.2 GB");
+    openRow(window, "harbour");
+    assert.equal(opened(document, "harbour").querySelector('[data-part="database"] p').textContent,
+                 "4.2 GB, of it 12 MB in its write-ahead log");
+    openRow(window, "jetty");
+    assert.equal(opened(document, "jetty").querySelector('[data-part="database"]'), null, "an empty -wal: nothing said of it");
   });
 });
 

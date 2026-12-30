@@ -96,7 +96,8 @@ private door (`/api/activity` is not served at the public door): SV2's security 
 - **A library file locked** (an index writing, a backup copying it): its size is two `os.stat` calls, which no lock
   stops; the total is read inside the one look `_held` already makes, waiting LOOK_WAIT for whoever holds it (a busy
   timeout, not a query deadline: the scan is 0.05 s warm on the largest library, and the Cache runs it once per change).
-  A held library's row says it is busy, its Database size still shown.
+  A held library's row says it cannot be read just now ("database is locked", the open's sentence), its Database
+  size still shown; in WAL no index or backup of TagPup's holds a library so, only another program's exclusive hold.
 - **Polled while a backup writes**: a file growing is read at its size of that moment; a `.partial` snapshot is counted
   in the size (as `snapshots.total` counts it) and left out of "oldest"; the answer says when it was looked at.
 - **Two tabs, rapid clicks on Look again**: one walk at a time; the second waits at most 10 s for the first's answer.
@@ -110,7 +111,7 @@ private door (`/api/activity` is not served at the public door): SV2's security 
 
 ## What each tab shows
 
-- **Libraries**: Database "4.2 GB" (in the open row: "4.16 GB, of it 12 MB not yet written into the file" only when the
+- **Libraries**: Database "4.2 GB" (in the open row: "4.2 GB, of it 12 MB in its write-ahead log" only when the
   `-wal` is above 0); Photos "60,432 · 1.0 TB as indexed" (a clip's size included; a row whose file is gone still
   counted); the total line below the rows becomes "Libraries 4.8 GB, their photos 1.3 TB as indexed, snapshots 23 GB".
 - **Resources, Storage** (below the limits, above the graphs): a row a folder -- "Gathered photos waiting", "Uploads

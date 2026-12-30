@@ -96,6 +96,18 @@ def readonly_uri(db_path):
     return "file:%s?mode=ro" % paths.stored(db_path).replace("\\", "/")  # not a path: URI syntax
 
 
+def on_disk(db_path):
+    """(the database file's bytes, its `-wal`'s bytes) of the library at `db_path`: two stats, which no lock stops, never
+    an open. A `-wal` not there is 0: a library no process has open has none. The `-shm` is left out (an index of the
+    `-wal`, a few KB, gone with it). A `.db` that is not there or cannot be stat'ed raises: its size is never said as 0."""
+    size = os.stat(db_path).st_size
+    try:
+        wal = os.stat(db_path + "-wal").st_size
+    except FileNotFoundError:
+        wal = 0
+    return size, wal
+
+
 class Connection(sqlite3.Connection):
     """The connection db.connect makes: SQLite's, with a place to keep the roots the store
     converts this connection's paths by (tagpup.store.roots.roots_for)."""
