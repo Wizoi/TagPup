@@ -15,7 +15,7 @@ Built by tagpup.runtime only, and answering the index and Suggest: `key`, `pictu
 `detect_and_embed(picture)`, `new_faces`, `detect_and_embed_faces(path)` and `detector()` (docs/AI_PIPELINE.md, sections 1 and
 3.1). The two squares are this detector's own cap on the picture it looks at.
 
-The weights are three files in torch's checkpoints folder: the detector traced
+The weights are three files in torch's checkpoints folder, named in tagpup.ml.photo_models: the detector traced
 once for each square (TorchScript: the converted model cannot be traced for every size at once), and AdaFace's
 safetensors. Nothing downloads them: the detector is made by conversion (scripts/make_scrfd_torchscript.py), and a
 missing file is said in a sentence naming each file, the folder and how to make it (missing_weights).
@@ -31,7 +31,7 @@ from torchvision.ops import nms
 
 from tagpup.core import orientation, validation
 from tagpup.files import images, shares
-from tagpup.ml import free_device_memory, gpu, refuse_in_tests
+from tagpup.ml import free_device_memory, gpu, photo_models, refuse_in_tests
 
 logger = logging.getLogger("tagpup_cli.faces")
 
@@ -45,8 +45,6 @@ class NotDetected(list):
     "none found", which is recorded (tagpup.store.faces_detected) and never detected again."""
     failed = True
 
-#: The squares the detector looks at a photo in, each side in pixels.
-SCALES = (640, 1280)
 #: SCRFD's three strides, an output each of score, box and landmarks, two anchors a place.
 STRIDES = (8, 16, 32)
 ANCHORS = 2
@@ -60,8 +58,6 @@ CHUNK = 32
 TEMPLATE = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 ALIGNED = 112
 
-DETECTOR_FILE = "scrfd_10g_%d.pt"
-RECOGNISER_FILE = "adaface_ir101_webface12m.safetensors"
 RECOGNISER_SOURCE = "https://huggingface.co/minchul/cvlface_adaface_ir101_webface12m (model.safetensors)"
 CONVERTER = "scripts/make_scrfd_torchscript.py"
 
@@ -73,36 +69,33 @@ CONVERTER = "scripts/make_scrfd_torchscript.py"
 NEW_FACE_FLOOR = images.NEW_FACE_FLOOR
 
 
-def weights_folder():
-    """torch's checkpoints folder."""
-    return os.path.join(os.path.dirname(torch.hub.get_dir()), "checkpoints")
-
-
 def missing_weights(folder):
     """A sentence naming the weight files not in `folder` and how to make each, or None when all are there."""
-    detectors = [DETECTOR_FILE % side for side in SCALES if not os.path.isfile(os.path.join(folder, DETECTOR_FILE % side))]
-    recogniser = not os.path.isfile(os.path.join(folder, RECOGNISER_FILE))
+    detectors = [photo_models.detector_file(side) for side in photo_models.DETECTOR_SQUARES
+                 if not os.path.isfile(os.path.join(folder, photo_models.detector_file(side)))]
+    recogniser = not os.path.isfile(os.path.join(folder, photo_models.RECOGNISER_FILE))
     if not detectors and not recogniser:
         return None
     lines = ["The face models' weights are not all in %s." % folder]
     if detectors:
-        command = " ".join("%d %s" % (side, os.path.join(folder, DETECTOR_FILE % side)) for side in SCALES)
+        command = " ".join("%d %s" % (side, os.path.join(folder, photo_models.detector_file(side)))
+                           for side in photo_models.DETECTOR_SQUARES)
         lines.append("Missing %s: make them from insightface's buffalo_l det_10g.onnx, in a Python with onnx and "
                      "onnx2torch, with: python %s <det_10g.onnx> %s" % (", ".join(detectors), CONVERTER, command))
     if recogniser:
         lines.append("Missing %s: download it from %s and save it under that name."
-                     % (RECOGNISER_FILE, RECOGNISER_SOURCE))
+                     % (photo_models.RECOGNISER_FILE, RECOGNISER_SOURCE))
     return " ".join(lines)
 
 
 def squares(img):
-    """{side: (canvas, scale back to `img`)} for each of SCALES: `img` (RGB, as images.opened gives it) scaled so that
+    """{side: (canvas, scale back to `img`)} for each of photo_models.DETECTOR_SQUARES: `img` (RGB, as images.opened gives it) scaled so that
     its long side is the square's, at the top left of a black square canvas, as an array of RGB bytes. The largest
     square first, each smaller one scaled from the one before (on the processor, a third of the time of scaling each
     from the full picture), and Pillow's reducing gap of 3."""
     found, source = {}, img
     width, height = img.size
-    for side in sorted(SCALES, reverse=True):
+    for side in sorted(photo_models.DETECTOR_SQUARES, reverse=True):
         scale = side / max(width, height)
         size = (max(1, round(width * scale)), max(1, round(height * scale)))
         scaled = source if source.size == size else source.resize(size, Image.BILINEAR, reducing_gap=3.0)
@@ -219,7 +212,7 @@ class ScrfdAdaFace:
 
     def __init__(self, device=None, folder=None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.folder = folder or weights_folder()
+        self.folder = folder or photo_models.face_weights_folder()
         #: {side: the traced detector for that square}, and the recogniser.
         self.detectors = None
         self.recogniser = None
@@ -264,9 +257,10 @@ class ScrfdAdaFace:
         refuse_in_tests("The face models (SCRFD, AdaFace)")
         from safetensors.torch import load_file
         logger.info("Loading face detection (SCRFD 10g) and recognition (AdaFace IR-101) on %s...", self.device.upper())
-        detectors = {side: torch.jit.load(os.path.join(self.folder, DETECTOR_FILE % side), map_location=self.device).eval()
-                     for side in SCALES}
-        state = load_file(os.path.join(self.folder, RECOGNISER_FILE))
+        detectors = {side: torch.jit.load(os.path.join(self.folder, photo_models.detector_file(side)),
+                                          map_location=self.device).eval()
+                     for side in photo_models.DETECTOR_SQUARES}
+        state = load_file(os.path.join(self.folder, photo_models.RECOGNISER_FILE))
         recogniser = ir101()
         recogniser.load_state_dict({key[len("model.net."):]: value for key, value in state.items()}, strict=True)
         recogniser = recogniser.eval().to(self.device)
@@ -321,7 +315,7 @@ class ScrfdAdaFace:
         square its canvas and the picture scaled into it. What the read-ahead of the index
         reserves (tagpup_cli.read_ahead_bytes); said here, beside what it
         counts."""
-        return 3 * width * height + sum(2 * 3 * side * side for side in SCALES)
+        return 3 * width * height + sum(2 * 3 * side * side for side in photo_models.DETECTOR_SQUARES)
 
     def detect_and_embed(self, picture):
         """The faces of a picture made ready (ScrfdPicture), the highest score first, each a dict of its `box` (in the
