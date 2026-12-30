@@ -2,7 +2,7 @@
 and "The service installs itself"): a release built from this checkout, the stand-ins it runs, and `Installer`,
 the scratch home of each test with the helpers that run the installer and read what it left. No test of its
 own: test_the_server_installer_runs_once_from_a_verified_release,
-test_the_server_installer_runs_once_and_repairs and
+test_the_server_installer_repairs_trusting_only_its_tools_folder and
 test_the_server_installer_makes_the_home_and_registers_the_service each build on it (#6185, #6187: one file of
 them all ran past the test layer's 600 s on GitHub's runner, where a PowerShell start took up to 47 s).
 

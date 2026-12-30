@@ -1127,11 +1127,11 @@ _SCENARIO_FILES = {
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
     "I86": "test_a_server_is_installed_from_a_release",
-    "I87": "test_the_server_installer_runs_once_and_repairs test_the_server_installer_runs_once_from_a_verified_release",
+    "I87": "test_the_server_installer_repairs_trusting_only_its_tools_folder test_the_server_installer_runs_once_from_a_verified_release",
     "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
-           "test_the_server_installer_runs_once_and_repairs",
+           "test_the_server_installer_repairs_trusting_only_its_tools_folder",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",
     "I85": "test_the_host_keeps_the_server_running",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
@@ -1556,7 +1556,7 @@ _SIZES = {
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
-        "test_the_server_installer_runs_once_and_repairs "
+        "test_the_server_installer_repairs_trusting_only_its_tools_folder "
         "test_the_server_installer_makes_the_home_and_registers_the_service "
         "test_what_a_tree_uses_is_looked_at test_resource_records_are_kept_and_read_back "
         "test_a_test_run_writes_down_what_it_used test_a_test_leaves_nothing_in_the_users_temp_folder "
