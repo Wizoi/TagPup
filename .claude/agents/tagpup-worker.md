@@ -103,12 +103,13 @@ A bug you fix gets a test that fails on the old code first
 
 ## Before you report
 While you work, run only the tests you touched and `python tools/affected_tests.py`.
-**A build** ends with `python -m ruff check .` and `python tools/run_tests.py --fast` (the
-fast tier) ONCE, after your last code change, plus every test file you added or changed on its
-own (the scenario and slow tiers when your change is in one). **A fix round, a quick review's
-lows or any change after a review** runs only the files it touched and what `affected_tests.py`
-names, never `--fast`: the stage ends with one run on the merged trunk (#5350; fix agents spent
-260 of 465 minutes in tests, 2026-12-18..19). Do NOT run the whole suite: it runs
+**A build** ends with `python -m ruff check .` and every test file you added or changed on its
+own (the scenario and slow tiers when your change is in one), plus what `affected_tests.py` names
+when that is a short list; never `--fast` (owner, 2026-12-30: a build spent 8-11 minutes on it).
+**A fix round, a quick review's lows or any change after a review** runs only the files it touched
+and what `affected_tests.py` names, never `--fast`. The stage ends with one `--fast` run on the
+merged trunk and GitHub runs it on every push (#5350; fix agents spent 260 of 465 minutes in tests,
+2026-12-18..19). Do NOT run the whole suite: it runs
 only on GitHub, nightly on the trunk, and what it breaks comes back to you (owner, 2026-10-11; 2026-12-11).
 A docs-only commit needs no run.
 
