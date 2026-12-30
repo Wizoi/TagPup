@@ -3,7 +3,8 @@
 `release` reads and checks a release and unpacks it into a version's folder; `environments` builds the Python
 environment of a version's lock. This module holds only what the host (U4) also reads, so it imports the standard
 library alone: the variable that says a process runs under the host, the one reader of this machine's deployment
-values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), the
+values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`) and whether it is built
+(`ready`), the
 line a version's `--check` prints of the libraries, which of two versions is newer (`newer`, by VERSION_NAME's
 STAMP), where the programs an install runs are (`program`: gh and uv), and where the installer drops the release the
 host installs at a start (DROP).
@@ -125,6 +126,21 @@ def folder_of(envs, lock):
 def python_of(folder):
     """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
     return os.path.join(folder, "Scripts", "python.exe")
+
+
+#: In an environment's folder: the mark that it is built, holding the folder's name (tagpup.deploy.environments writes it
+#: last).
+READY = "ready"
+
+
+def ready(folder):
+    """Is the environment at `folder` built: its mark there naming it. False only when the mark is not there; OSError or
+    ValueError when it is there and cannot be read (a scanner holding it)."""
+    try:
+        with open(os.path.join(folder, READY), encoding="ascii") as handle:
+            return handle.read().strip() == os.path.basename(folder)
+    except FileNotFoundError:
+        return False
 
 
 def machine(home):

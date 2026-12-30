@@ -27,12 +27,11 @@ import subprocess
 
 from tagpup.core import byte_lock, processes
 from tagpup.core.result import Refused
-from tagpup.deploy import folder_of, program, python_of  # noqa: F401 -- callers use environments.python_of
+from tagpup.deploy import READY, folder_of, program, python_of, ready  # noqa: F401 -- callers use environments.python_of
 
 #: The Python every environment is made with: the one GitHub tests with (.github/workflows/tests.yml), which
 #: `uv python install` put on this machine (U6).
 PYTHON = "3.11.9"
-READY = "ready"
 #: The lock as it was installed, inside the environment.
 LOCK_COPY = "lock.txt"
 #: The longest one uv step may take (torch's CUDA build, downloaded when uv's cache lacks it).
@@ -55,10 +54,7 @@ def _is_ready(folder, digest):
     one there that cannot be read (a scanner's sharing violation, a permission) refuses, and nothing is removed: a
     running version may be using that environment."""
     try:
-        with open(os.path.join(folder, READY), encoding="ascii") as handle:
-            return handle.read().strip() == digest
-    except FileNotFoundError:
-        return False
+        return ready(folder) and os.path.basename(folder) == digest
     except (OSError, ValueError) as e:
         raise EnvironmentRefused("the environment %s has a ready mark that cannot be read (%s); nothing was removed"
                                  % (os.path.basename(folder), type(e).__name__)) from None
