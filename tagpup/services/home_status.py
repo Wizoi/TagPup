@@ -171,7 +171,9 @@ def _held(library):
 
 
 def _database(library):
-    """{"bytes", "wal_bytes"}: the library's file and what is in its `-wal`, not yet written into it (db.on_disk)."""
+    """{"bytes", "wal_bytes"}: the library's file and its `-wal` (db.on_disk). The `-wal`'s size is the log's, not what
+    waits to be written into the file: a checkpoint never shrinks it, so it keeps its size while a process has the library
+    open."""
     size, wal = db.on_disk(library.path)
     return {"bytes": size, "wal_bytes": wal}
 

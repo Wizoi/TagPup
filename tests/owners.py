@@ -872,8 +872,8 @@ SCENARIOS = {
              "holds the other: each row gives its file's size with its -wal, and its photos' size as indexed beside the "
              "count; the one held says it is busy and still gives its file's size, its photos' size not read, never 0; "
              "a photo added and Try again gives the new total, read once a change, not once a look; a library no "
-             "process has open has no -wal, which is 0; the row being written, opened, says how much is not yet "
-             "written into its file; below the rows, the libraries, their photos and the snapshots together."),
+             "process has open has no -wal, which is 0; the row written, opened, says how much of its size is its "
+             "write-ahead log, which a checkpoint does not shrink; below the rows, the libraries, their photos and the snapshots together."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "

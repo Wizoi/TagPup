@@ -147,11 +147,13 @@ function part(key, title, beside, content) {
         buildElement('div', { className: 'fact' }, [buildElement('h3', { text: title }), ...beside]), ...content]);
 }
 
-/** The part of an opened row saying what of its file's size is still in its `-wal`: only while some is. */
+/** The part of an opened row saying what of its file's size is its `-wal`, only while it is above 0. Not what waits
+ *  to be written into the file: a checkpoint writes the log's pages there and starts it again from the top, never
+ *  shrinking it, so it keeps its size until the last process that has the library open closes it. */
 function databasePart(row) {
     if (!(onDisk(row) !== undefined && row.database.wal_bytes > 0)) return null;
     return part('database', 'Database', [], [
-        buildElement('p', { text: `${bytes(onDisk(row))}, of it ${bytes(row.database.wal_bytes)} not yet written into the file` })]);
+        buildElement('p', { text: `${bytes(onDisk(row))}, of it ${bytes(row.database.wal_bytes)} in its write-ahead log` })]);
 }
 
 function needsPart(row) {

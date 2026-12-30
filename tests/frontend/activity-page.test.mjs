@@ -1122,6 +1122,19 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     openRow(window, "breakwater");
     assert.match(opened(document, "breakwater").querySelector('[data-part="needs"]').textContent, /sync: The network share C: is not answering/);
   });
+
+  test("an opened row says what of its file's size is its write-ahead log, which a checkpoint does not shrink", async (t) => {
+    const libraries = { libraries: SERVED.morning.libraries.libraries.map((each) => (each.name !== "harbour" ? each
+      : { ...each, database: { bytes: 4_160_000_000, wal_bytes: 12_000_000 } })) };
+    const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", libraries]] }), 5000, "libraries");
+    await flush(window, 8);
+    assert.equal(row(document, "harbour").querySelectorAll("td")[2].textContent, "4.2 GB");
+    openRow(window, "harbour");
+    assert.equal(opened(document, "harbour").querySelector('[data-part="database"] p').textContent,
+                 "4.2 GB, of it 12 MB in its write-ahead log");
+    openRow(window, "jetty");
+    assert.equal(opened(document, "jetty").querySelector('[data-part="database"]'), null, "an empty -wal: nothing said of it");
+  });
 });
 
 describe("A library's folders to review, in its row", () => {

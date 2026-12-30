@@ -110,7 +110,7 @@ private door (`/api/activity` is not served at the public door): SV2's security 
 
 ## What each tab shows
 
-- **Libraries**: Database "4.2 GB" (in the open row: "4.16 GB, of it 12 MB not yet written into the file" only when the
+- **Libraries**: Database "4.2 GB" (in the open row: "4.2 GB, of it 12 MB in its write-ahead log" only when the
   `-wal` is above 0); Photos "60,432 · 1.0 TB as indexed" (a clip's size included; a row whose file is gone still
   counted); the total line below the rows becomes "Libraries 4.8 GB, their photos 1.3 TB as indexed, snapshots 23 GB".
 - **Resources, Storage** (below the limits, above the graphs): a row a folder -- "Gathered photos waiting", "Uploads

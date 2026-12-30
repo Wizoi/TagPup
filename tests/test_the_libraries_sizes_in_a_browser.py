@@ -1,7 +1,8 @@
 """The admin opens Status > Libraries in a real browser, in a home of two libraries while an index writes one of them
 (I107; docs/plans/storage-view.md, SV1): each row's Database says what its file takes with its `-wal`, its Photos the
 count and their size as indexed, and below the rows what the libraries, their photos and the snapshots take together;
-the row being written, opened, says how much is not yet written into its file. At 1440x900 and at 390x844, within the
+the row written, opened, says how much of it is its write-ahead log, every page of which a checkpoint has
+written into the file without shrinking it. At 1440x900 and at 390x844, within the
 window, with no error on the page. What jsdom cannot see: the column's width beside the others, the phone's blocks.
 
 Chromium (Playwright) loads this PC's pages, every request answered by the app through Flask's test client (no port, no
@@ -30,9 +31,8 @@ class TheLibrariesSizes(StatusInABrowser):
     def served(self):
         app, self.home = web_client.app_for(self)
         library_actions.create(self.home.library("meadow.db"))
-        self.writing = db.connect(self.home.library("meadow.db"))   # an index writing, its pages not yet checkpointed
+        self.writing = db.connect(self.home.library("meadow.db"))   # the server, holding the library open as it does
         self.addCleanup(self.writing.close)
-        self.writing.execute("PRAGMA wal_autocheckpoint=0")
         for library, sizes in PHOTOS.items():
             folder = os.path.join(self.home.root, "Pictures", library)
             os.makedirs(folder)
@@ -46,6 +46,8 @@ class TheLibrariesSizes(StatusInABrowser):
                 conn.commit()
             finally:
                 conn.close()
+        busy, log, written = self.writing.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+        self.assertEqual((0, log), (busy, written), "every page of meadow's log written into its file")
         return app
 
     def cells(self, page, library):
@@ -58,7 +60,7 @@ class TheLibrariesSizes(StatusInABrowser):
 
     def test_each_row_says_its_file_and_its_photos_and_the_line_below_the_rows_all_of_them(self):
         database = {name: db.on_disk(self.home.library(name + ".db")) for name in PHOTOS}
-        self.assertGreater(database["meadow"][1], 0, "meadow's index has written into its -wal")
+        self.assertGreater(database["meadow"][1], 0, "meadow's -wal keeps its size, written into the file")
         for name, viewport in WIDTHS:
             with self.subTest(width=name):
                 page = self.opened(STATUS + "#libraries", viewport)
@@ -76,7 +78,7 @@ class TheLibrariesSizes(StatusInABrowser):
                     page.locator('tr.library-row[data-library="%s"] button.open-library' % each).click()
                 said = page.locator('tr.library-detail[data-library="meadow"] [data-part="database"]')
                 said.wait_for(timeout=SETTLED_MS)
-                whole, wal = said.inner_text().split("\n")[-1].split(" not yet written into the file")[0].split(", of it ")
+                whole, wal = said.inner_text().split("\n")[-1].split(" in its write-ahead log")[0].split(", of it ")
                 self.assertBytes(whole, sum(database["meadow"]))
                 self.assertBytes(wal, database["meadow"][1])
                 page.locator('tr.library-detail[data-library="library"]').wait_for(timeout=SETTLED_MS)

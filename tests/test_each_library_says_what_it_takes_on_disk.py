@@ -3,7 +3,8 @@ adds a photo to the other (Integration, I107; docs/plans/storage-view.md, SV1): 
 disk, with its `-wal`, and what its photos take as indexed; the library held says it is busy and still gives its file's
 size (two stats, which no lock stops), its photos' size not read and never 0; a photo added and the row asked again
 gives the new total, the total read once a change of the photos (tagpup.store.generations), not once a look; a library
-no process has open has no `-wal`, which is 0; an empty library's photos take 0 bytes; a library whose file is gone by
+no process has open has no `-wal`, which is 0; one written while the server holds it open keeps its `-wal`'s
+size once every page of it is written into the file (a checkpoint never shrinks it); an empty library's photos take 0 bytes; a library whose file is gone by
 the time it is looked at says so, never 0.
 
 Every request through Flask's test client at this PC's door, in a home of its own. Fictional names only.
@@ -112,15 +113,14 @@ class TwoLibrariesInOneHome(unittest.TestCase):
         self.assertGreater(meadow["database"]["bytes"], 0)
         self.assertEqual((None, 1500), (rows["library"]["error"], rows["library"]["photos_bytes"]), "the other row whole")
 
-    def test_what_is_not_yet_written_into_the_file_is_said_apart(self):
-        holder = db.connect(self.home.library("meadow.db"))     # an index writing, its pages not yet checkpointed
+    def test_the_write_ahead_log_keeps_its_size_once_written_into_the_file(self):
+        holder = db.connect(self.home.library("meadow.db"))     # the server, holding the library open as it does
         self.addCleanup(holder.close)
-        holder.execute("PRAGMA wal_autocheckpoint=0")
-        before = os.stat(self.home.library("meadow.db")).st_size
         self.photo("meadow", "IMG_0500.jpg", 7000)
+        busy, log, written = holder.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+        self.assertEqual((0, log), (busy, written), "every page of the log written into the file")
         database = self.rows()["meadow"]["database"]
-        self.assertGreater(database["wal_bytes"], 0)
-        self.assertEqual(before, database["bytes"], "the file itself, not yet grown")
+        self.assertGreater(database["wal_bytes"], 0, "the log's size, which the checkpoint did not shrink")
         self.assertEqual(self.on_disk("meadow"), database)
 
     def test_a_library_no_process_has_open_has_no_wal_which_is_0(self):
