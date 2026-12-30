@@ -10,6 +10,7 @@ thread), in a home of its own. With TAGPUP_SCREENSHOTS naming a folder, the tab 
 names only.
 """
 import os
+import re
 import sys
 import unittest
 
@@ -65,7 +66,8 @@ class TheLibrariesSizes(StatusInABrowser):
             with self.subTest(width=name):
                 page = self.opened(STATUS + "#libraries", viewport)
                 self.on(page, "libraries", viewport)
-                page.locator("#libraries-body p.total").get_by_text("snapshots").wait_for(timeout=SETTLED_MS)
+                # The snapshots are asked beside the libraries: the line settled once they have answered.
+                page.locator("#libraries-body p.total").get_by_text(re.compile(r"snapshots \d")).wait_for(timeout=SETTLED_MS)
                 library, meadow = self.cells(page, "library"), self.cells(page, "meadow")
                 self.assertIn("2 \u00b7 4.0 MB as indexed", library[1])
                 self.assertIn("1 \u00b7 7.0 MB as indexed", meadow[1])

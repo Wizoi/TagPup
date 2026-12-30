@@ -350,11 +350,12 @@ export function renderLibraries() {
     keepInView();
 }
 
-/** What every library takes, their photos as indexed and the snapshots, below the rows. */
+/** What every library takes, their photos as indexed and the snapshots, below the rows. The snapshots are their own
+ *  ask, beside the libraries': until it has answered they are "not read yet", as in an opened row. */
 function totalOf(rows) {
     const photos = summed(rows.map(row => row.photos_bytes));
     return `Libraries ${summed(rows.map(onDisk))}, their photos ${photos}${photos === 'not read' ? '' : ' as indexed'}, `
-        + `snapshots ${state.snapshots ? bytes(state.snapshots.bytes) : 'not read'}`;
+        + `snapshots ${state.snapshots ? bytes(state.snapshots.bytes) : 'not read yet'}`;
 }
 
 function draw() {

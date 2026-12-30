@@ -1123,6 +1123,28 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     assert.match(opened(document, "breakwater").querySelector('[data-part="needs"]').textContent, /sync: The network share C: is not answering/);
   });
 
+  test("the line below the rows: the snapshots not read yet until they answer, a library not read making the photos at least", async (t) => {
+    let answer;
+    const later = new Promise((resolve) => { answer = resolve; });
+    const fake = server("morning", { first: [["/api/activity/snapshots", () => later]] });
+    const { document, window } = await open(t, fake, 5000, "libraries");
+    await flush(window, 8);
+    const total = () => document.querySelector("#libraries-body p.total").textContent;
+    // Five files of 1.2 MB; four libraries' photos of 17 bytes each read, pier's not.
+    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots not read yet");
+    answer(SNAPSHOTS);
+    await flush(window, 8);
+    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots 3.0 GB");
+  });
+
+  test("the line below the rows when no library's photos could be read: not read, never 0", async (t) => {
+    const held = { libraries: SERVED.morning.libraries.libraries.map(({ name, database }) => ({ name, error: "database is locked", database })) };
+    const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", held]] }), 5000, "libraries");
+    await flush(window, 8);
+    assert.equal(document.querySelector("#libraries-body p.total").textContent,
+                 "Libraries 6.0 MB, their photos not read, snapshots 3.0 GB");
+  });
+
   test("an opened row says what of its file's size is its write-ahead log, which a checkpoint does not shrink", async (t) => {
     const libraries = { libraries: SERVED.morning.libraries.libraries.map((each) => (each.name !== "harbour" ? each
       : { ...each, database: { bytes: 4_160_000_000, wal_bytes: 12_000_000 } })) };
