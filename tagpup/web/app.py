@@ -473,7 +473,7 @@ def by_port(apps, threads=THREADS):
     over its door's share answered BUSY at once (_InFlight), and each person there at most PERSON_SHARE
     (_within_the_persons_share)."""
     remote = {port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR}
-    in_flight = _InFlight(max(1, (threads - LOCAL_SHARE) // len(remote)) if remote else 0)
+    in_flight = _InFlight((threads - LOCAL_SHARE) // len(remote) if remote else 0)
 
     def dispatch(environ, start_response):
         port = int(environ.get("SERVER_PORT") or 0)
