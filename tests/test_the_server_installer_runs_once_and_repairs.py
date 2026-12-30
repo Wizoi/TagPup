@@ -6,8 +6,7 @@ and the installer it attached runs against a scratch home: with -WhatIf it print
 relative path read from where PowerShell stands; given the zip (-Release), it downloads uv and checks its zip, verifies
 the release and drops it in the tools folder (the zip, its SHA256SUMS and bundle, the code it unpacked), then hands over
 to the dropped release's own install_app.py --service, which writes the host and WinSW's XML there; it installs no
-version and no service, the home and its app folder never made; run again it repairs from the newest release, the
-same drop kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a refused attestation or
+version; run again it repairs from the newest release, the same drop kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a refused attestation or
 a changed uv zip stops it before any of the release runs; an older attested build served under the newest release's
 name is refused; two runs at once drop one release, whole; on the prerelease channel it takes the greatest version's
 tag.
@@ -19,6 +18,18 @@ for a service install, a -Repo carrying a flag and a -Channel that is none stop 
 answers on -Port (a redirect, a page, 10 MB, terminal escapes, silence) is asked over loopback and decides nothing, the
 same exit and none of its bytes printed; a drop a run left half made is made anew, and every other drop removed; the
 rehearsal's mark and its host command are written by a -NoService run alone and removed by a service install.
+
+I88: the installer makes the home and its app folder once, empty, protected, granting Administrators, SYSTEM and
+NT SERVICE\\TagPup Modify (on each folder itself without Delete) and no one else, as read back; run again both are left
+as they are, said, a right given since (Explorer's Continue) said, and a junction the service's account put in the home
+keeps its target's rights and stamps (P-S13, observed). A home or an app folder that is a junction, one under a
+junction, and a home holding what the installer did not make are refused, nothing granted and no service registered;
+one made empty by hand is made again. The service is registered through the service manager (sc.exe, a stand-in here)
+as NT SERVICE\\TagPup on demand, WinSW's exe quoted its program, SeChangeNotifyPrivilege alone set and read back, only
+then automatic; run again it is read and left; one left on demand with the default privileges (a run ended part way)
+is completed, never set automatic first; one changed to LocalSystem, or automatic with more privileges, stops the run,
+changing nothing of it. On GitHub's elevated runner alone, the real service manager holds the account, the quoted
+program and the one privilege, and the service is removed.
 
 I83: the release is verified against the attestation's bundle published beside it, the installer's gh and
 release.attestation_command asked alike; a -Release zip without its bundle stops before anything is put in the tools
@@ -38,8 +49,10 @@ uv, gh, ffmpeg and ffprobe are stand-ins of the test's own: pip's console-script
 script appended, the shape of a program on PATH. uv, gh and ffmpeg are "downloaded" from zips of the test's own: the
 installer the release carries is the real one with its pinned URLs and SHA-256s pointed at them (`build`), so its
 downloads, hash checks and unpacking all run. The base Python uv "installs" is a stand-in too: the real interpreter,
-which gives install_app.py --service WinSW's pinned bytes, which a test cannot download. PATH, TEMP and the user's
-folders point into the test's folder: nothing outside it is read for a program or written.
+which gives install_app.py --service WinSW's pinned bytes, which a test cannot download. The service manager is one
+too (SC): the installer the tests run names it instead of System32's sc.exe, which registers a service on the machine
+(only TheServerInstaller's test on GitHub's elevated runner runs the attached installer, the real sc.exe its). PATH,
+TEMP and the user's folders point into the test's folder: nothing outside it is read for a program or written.
 """
 import ctypes
 import functools
@@ -141,6 +154,44 @@ elif args[:1] == ["attestation"] and given["attest"]:
     sys.exit(given["attest"])
 '''
 FFMPEG = "import os, sys\nopen(os.environ['TEST_RAN_LOG'], 'a').write(sys.argv[0] + chr(10))\nprint('ffmpeg a-stand-in')\n"
+#: The service manager as the installer runs it (sc.exe), on the service the test's TEST_SC holds (None: none
+#: registered), answering as sc.exe does: qc's and qprivs' lines, 1060 for a service there is not.
+SC = '''import json, os, sys
+args = sys.argv[1:]
+given = json.load(open(os.environ["TEST_SC"], encoding="utf-8"))
+with open(given["log"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + chr(10))
+verb, rest, service = args[0], args[2:], given["service"]
+pairs = {rest[i].rstrip("=").lower(): rest[i + 1] for i in range(0, len(rest) - 1, 2)}
+if verb == "create":
+    given["service"] = {"account": pairs["obj"], "image": pairs["binpath"], "start": 3, "privileges": []}
+elif service is None:
+    print("[SC] OpenService FAILED 1060:" + chr(10) + chr(10) + "The specified service does not exist as an installed service.")
+    sys.exit(1060)
+elif verb == "qc":
+    print("[SC] QueryServiceConfig SUCCESS" + chr(10) + chr(10) + "SERVICE_NAME: " + args[1])
+    print("        START_TYPE         : %d   %s" % (service["start"], {2: "AUTO_START  (DELAYED)", 3: "DEMAND_START"}[service["start"]]))
+    print("        BINARY_PATH_NAME   : " + service["image"])
+    print("        SERVICE_START_NAME : " + service["account"])
+elif verb == "qprivs":
+    print("[SC] QueryServiceConfig2 SUCCESS" + chr(10) + chr(10) + "SERVICE_NAME: " + args[1])
+    for i, name in enumerate(service["privileges"]):
+        print("        %s : %s" % ("PRIVILEGES" if i == 0 else "          ", name))
+elif verb == "privs":
+    service["privileges"] = rest[0].split("/")
+elif verb == "failure":
+    service["failure"] = pairs
+elif verb == "config":
+    service["start"] = {"delayed-auto": 2, "auto": 2, "demand": 3}[pairs["start"]]
+with open(os.environ["TEST_SC"], "w", encoding="utf-8") as handle:
+    json.dump(given, handle)
+'''
+#: The line naming the service manager in the installer, which the tests' copy points at SC.
+SC_LINE = '$Sc = "$env:SystemRoot\\System32\\sc.exe"'
+#: NT SERVICE\TagPup's SID, and the rights the home and its app folder are made with, as SDDL: the service's account
+#: Modify on the folder itself without Delete, and inherit-only on what is beneath; Administrators' and SYSTEM's whole.
+ACCOUNT = hosts.service_sid(install_app.SERVICE_ID)
+HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCOUNT, "(A;OICIIO;0x1301bf;;;%s)" % ACCOUNT}
 #: Each item under a folder: its path there, its owner and its rights (SDDL), as Windows reads them.
 RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -Force) + "
           r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
@@ -419,6 +470,15 @@ class TheServerInstaller(unittest.TestCase):
         cls.installer = os.path.join(cls.out, "Install-TagPup.ps1")
         cls.bundle = release.bundle_of(cls.zip)   # as release.yml puts it beside the assets; gh is a stand-in
         write_bytes(cls.bundle, b'{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}\n')
+        # The attached installer, and the tests' copy of it, which runs the stand-in service manager.
+        cls.attached, cls.installer = cls.installer, os.path.join(cls.made.root, "installer", "Install-TagPup.ps1")
+        standin(os.path.join(cls.made.root, "sc", "sc.exe"), SC)
+        with open(cls.attached, encoding="utf-8") as handle:
+            script = handle.read()
+        assert script.count(SC_LINE) == 1, "the installer's service manager moved"
+        os.makedirs(os.path.dirname(cls.installer))
+        with open(cls.installer, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(script.replace(SC_LINE, '$Sc = "%s"' % os.path.join(cls.made.root, "sc", "sc.exe")))
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
@@ -432,14 +492,17 @@ class TheServerInstaller(unittest.TestCase):
         self.uv_log, self.gh_log, self.py_log, self.ran_log = (
             os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt"))
         os.makedirs(logs)
-        self.gh_json = os.path.join(root, "gh.json")
+        self.gh_json, self.sc_json, self.sc_log = (os.path.join(root, name) for name in ("gh.json", "sc.json",
+                                                                                         os.path.join("logs", "sc.jsonl")))
+        self.sc()
         self.winsw = os.path.join(root, "WinSW-x64.exe")
         with open(self.winsw, "wb") as handle:
             handle.write(b"not WinSW: its SHA-256 is given as the pinned one by the Python stand-in")
         self.gh()
         self.env = dict(os.environ, TEST_UV_LOG=self.uv_log, TEST_UV_PYTHON=self.python,
                         TEST_UV_PYTHON_FROM=os.path.join(root, "base", "python.exe"), TEST_RAN_LOG=self.ran_log,
-                        TEST_PY_LOG=self.py_log, TEST_GH=self.gh_json, **config.own_home_environment(root))
+                        TEST_PY_LOG=self.py_log, TEST_GH=self.gh_json, TEST_SC=self.sc_json,
+                        **config.own_home_environment(root))
         for name, folder in (("TEMP", "temp"), ("TMP", "temp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
                              ("USERPROFILE", "user")):
             self.env[name] = os.path.join(root, folder)
@@ -453,12 +516,29 @@ class TheServerInstaller(unittest.TestCase):
             json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
                        "attest": attest}, handle)
 
+    def sc(self, **service):
+        """The service the stand-in service manager holds: none, or one of `service` over the installer's own."""
+        with open(self.sc_json, "w", encoding="utf-8") as handle:
+            json.dump({"log": self.sc_log, "service": dict(self.registered(), **service) if service else None}, handle)
+
+    def registered(self):
+        """The service as the installer leaves it with the service manager."""
+        return {"account": "NT SERVICE\\TagPup", "image": '"%s"' % self.exe(), "start": 2,
+                "privileges": ["SeChangeNotifyPrivilege"]}
+
+    def exe(self):
+        return os.path.join(self.tools, install_app.SERVICE, install_app.SERVICE_ID + ".exe")
+
+    def service(self):
+        with open(self.sc_json, encoding="utf-8") as handle:
+            return json.load(handle)["service"]
+
     def machine(self):
         """The rest of the server: the Python uv puts in the tools folder."""
         standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
 
-    def command(self, *args, repo=REPO, home=None):
-        return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self.installer,
+    def command(self, *args, repo=REPO, home=None, installer=None):
+        return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", installer or self.installer,
                 "-TagPupHome", home or self.tagpup_home, "-Repo", repo, "-Tools", self.tools] + list(args)
 
     def run_installer(self, *args, command=None):
@@ -488,7 +568,7 @@ class TheServerInstaller(unittest.TestCase):
         return os.path.join(self.tools, deploy.DROP, version or self.version)
 
     def assert_dropped(self):
-        """The release given, dropped whole for the host and alone; nothing made under the home or the app folder."""
+        """The release given, dropped whole for the host and alone; the home and its app folder made, nothing in them."""
         drop = self.drop()
         self.assertEqual([self.version], os.listdir(os.path.dirname(drop)), "one drop, this run's")
         self.assertEqual(read_bytes(self.zip), read_bytes(os.path.join(drop, deploy.ZIP % self.version)))
@@ -497,7 +577,8 @@ class TheServerInstaller(unittest.TestCase):
         with open(os.path.join(drop, deploy.DROP_CODE, config.VERSION_FILE), encoding="utf-8") as handle:
             self.assertEqual(self.version, handle.readline().strip(), "the code it unpacked")
         self.assertTrue(os.path.isfile(os.path.join(drop, deploy.DROP_CODE, "scripts", "install_app.py")))
-        self.assertFalse(os.path.exists(self.tagpup_home), "nothing made under the home or the app folder")
+        self.assertEqual((["app"], []),
+                         (os.listdir(self.tagpup_home), os.listdir(self.app)), "the home and its app folder, empty")
 
     def assert_refused_before_the_release_ran(self, code, said, why):
         self.assertEqual(1, code, said)
@@ -516,10 +597,12 @@ class TheServerInstaller(unittest.TestCase):
                      "What if: download the newest release of %s's latest channel with gh" % REPO,
                      "What if: check its SHA-256 against SHA256SUMS and its attestation",
                      "What if: put the release, its SHA256SUMS", "install_app.py --service", "--port %s " % port,
-                     "--repo %s --channel latest" % REPO, "What if: ask over loopback",
+                     "--repo %s --channel latest" % REPO, "What if: make it and %s, each once, empty" % self.app,
+                     "What if: register it as NT SERVICE\\TagPup, its program \"%s\", on demand" % self.exe(),
+                     "What if: ask over loopback",
                      "Dry run (-WhatIf). Nothing was changed."):
             self.assertIn(step, said, "each step printed; the port tagpup_web.PORT")
-        self.assertEqual([], self.logged(self.gh_log), "a dry run runs no program")
+        self.assertEqual([], self.logged(self.gh_log) + self.logged(self.sc_log), "a dry run runs no program")
         self.assertEqual(before, tree(self.root, leave=("local", "roaming", "temp", "user")), "nothing written")
 
         # Dot-run where PowerShell stands (`cd`), its process started elsewhere: a relative path is PowerShell's.
@@ -543,7 +626,8 @@ class TheServerInstaller(unittest.TestCase):
                       "it is newer than the version current.txt names, or mends it when it is that version and its "
                       "folder or environment is missing, and says in WinSW's log when it leaves it)"
                       % (port, self.version), said)
-        self.assertIn("No service was registered here", said, "no service is installed")
+        self.assertIn('service      TagPup  (NT SERVICE\\TagPup, its program "%s", SeChangeNotifyPrivilege alone, '
+                      'automatic: registered now)' % self.exe(), said)
         xml = ElementTree.parse(self.xml())
         self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python in the tools folder")
         self.assertIn('--home %s --port %d --tools %s' % (self.tagpup_home, port, self.tools), xml.findtext("arguments"))
@@ -578,6 +662,8 @@ class TheServerInstaller(unittest.TestCase):
         self.assertIn("drop         %s  (release %s, its SHA256SUMS and %s, and the code it unpacked: kept)"
                       % (self.drop(), self.version, release.BUNDLE), said)
         self.assertEqual(dropped, self.files(self.drop()))
+        self.assertIn("service      TagPup  (NT SERVICE\\TagPup, its program \"%s\", SeChangeNotifyPrivilege alone, "
+                      "automatic: read back, left as it is)" % self.exe(), said)
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
         self.assert_dropped()
@@ -793,6 +879,9 @@ class TheServerInstaller(unittest.TestCase):
             deploy.DROP, deploy.DROP_CODE, deploy.ZIP.replace("%s", "{0}")), script, "where the host finds the drop")
         self.assertIn("[ValidateSet('%s')][string]$Channel = '%s'" % ("', '".join(deploy.CHANNELS), deploy.CHANNELS[0]),
                       script, "the channels the host takes")
+        self.assertIn("$ServiceName, $ServiceIn = '%s', '%s'" % (install_app.SERVICE_ID, install_app.SERVICE), script,
+                      "the service WinSW's XML names, and its folder")
+        self.assertIn(SC_LINE, _INSTALLER, "System32's service manager, by its full path")
 
     def test_a_changed_release_a_refused_attestation_or_a_changed_uv_runs_none_of_it(self):
         self.machine()
@@ -939,6 +1028,7 @@ class TheServerInstaller(unittest.TestCase):
             by_hand = handle.read()
         self.assertIn(os.path.join(self.tools, hosts.HOST, hosts.START), by_hand)
         self.assertIn("--installed %s --home %s" % (app, home), by_hand)
+        self.assertEqual([], self.logged(self.sc_log), "a rehearsal registers nothing")
 
         canaries = {}
         for name in ("home", "app"):
@@ -962,12 +1052,16 @@ class TheServerInstaller(unittest.TestCase):
             self.assertIn("Nothing was installed: -To names a -NoService rehearsal's app folder alone: a service's is %s"
                           % os.path.join(home, "app"), said)
             code, said = self.run_installer(command=self.command(*self.given(), home=home))
-            self.assertEqual(0, code, said)
+            self.assertEqual(1, code, said)
+            self.assertIn("installed: %s (home) is a junction or a link" % home, said, "a service install refuses it")
             self.assertEqual([], [lock for lock in locks if broken(lock)], "a service install opens none either")
             self.assertEqual(before, {name: stamps(canary) for name, canary in canaries.items()}, "the canaries unchanged")
         finally:
             for lock in locks:
                 let_go(lock)
+        self.assertEqual([], self.logged(self.sc_log), "nor registers anything")
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
         self.assertFalse(os.path.exists(mark) or os.path.exists(cmd), "a service install's tools folder: no mark")
         self.assertIn("removed      %s" % mark, said)
 
@@ -1007,6 +1101,174 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         self.assertIn("port         %d  (TagPup %s answers: the host takes %s from the drop at its next start only when "
                       "it is newer" % (server.port, OLDER, self.version), said)
+
+    def assert_made_with_the_services_rights(self, rights):
+        """The home's and the app folder's own rights, read back: protected, HOME_ACES and, for an installer not run as
+        administrator (this PC), the account that ran it."""
+        for path in ("", os.sep + "app"):
+            sddl = rights[path].split("|")[1]
+            self.assertTrue(sddl.startswith("D:P("), "protected: %s" % sddl)
+            others = set(re.findall(r"\([^)]*\)", sddl)) - HOME_ACES
+            self.assertTrue(HOME_ACES <= set(re.findall(r"\([^)]*\)", sddl)), sddl)
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                self.assertEqual(set(), others, "no one else")
+            else:
+                self.assertEqual(1, len(others), sddl)
+                self.assertRegex(others.pop(), r"^\(A;OICI;FA;;;S-1-5-21-[0-9-]+\)$", "the account that ran it, alone")
+
+    def test_the_home_and_its_app_folder_are_made_once_granting_the_services_account_alone(self):
+        """I88 (D-3, P-S11, P-S12, P-S13): made empty with their rights, read back; what the service's account makes in
+        them inherits its Modify; run again, a home it filled, holding a junction to a canary folder, is left as it is
+        and the canary's rights and stamps are unchanged: the grant was given as the folder was made, and never after.
+        A right someone gave since is said and left."""
+        self.machine()
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        rights = self.rights(self.tagpup_home)
+        self.assert_made_with_the_services_rights(rights)
+        for name, folder in (("home       ", self.tagpup_home), ("app folder ", self.app)):
+            self.assertIn("%s  %s  (made now, empty: Administrators, SYSTEM" % (name, folder), said)
+        os.makedirs(os.path.join(self.app, "versions"))
+        write_bytes(os.path.join(self.tagpup_home, deploy.MACHINE_FILE), b"{}\n")
+        self.assertIn("(A;OICIID;0x1301bf;;;%s)" % ACCOUNT, self.rights(self.app)[os.sep + "versions"],
+                      "what is made beneath inherits the account's Modify, Delete with it")
+
+        canary = os.path.join(self.root, "canary")
+        os.makedirs(canary)
+        write_bytes(os.path.join(canary, "photo.jpg"), b"a photo")
+        junction(os.path.join(self.tagpup_home, "linked"), canary)
+        before, held = self.rights(canary), stamps(canary)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        for name, folder in (("home       ", self.tagpup_home), ("app folder ", self.app)):
+            self.assertIn("%s  %s  (made by this installer, its rights as it made them: left as it is)" % (name, folder),
+                          said)
+        again = self.rights(self.tagpup_home)
+        self.assertEqual({path: rights[path] for path in ("", os.sep + "app")},
+                         {path: again[path] for path in ("", os.sep + "app")}, "left as it is")
+        self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
+
+        given = processes.run(["icacls", self.tagpup_home, "/grant", "*S-1-5-11:(RX)"], capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(0, given.returncode, given.stdout)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("left as it is; it also grants (A;;0x1200a9;;;AU), given since", said)
+        self.assertIn("(A;;0x1200a9;;;AU)", self.rights(self.tagpup_home)[""], "said, not taken away")
+
+    def test_a_home_that_is_a_link_or_holds_what_the_installer_did_not_make_is_refused_nothing_granted(self):
+        """I88 (D-3, P-S11, P-S12): the home a junction, under one, or holding files it did not make (the move's data
+        drive holding a TagPup folder, inheriting the drive's rights): refused before anything is downloaded, its rights
+        unchanged, no service registered. One made empty by hand is made again; then its app folder made a junction is
+        refused."""
+        self.machine()
+        canary, real = os.path.join(self.root, "canary"), os.path.join(self.root, "real")
+        for folder in (canary, real):
+            os.makedirs(folder)
+        write_bytes(os.path.join(canary, "photo.jpg"), b"a photo")
+        before = self.rights(canary)
+        junction(self.tagpup_home, canary)
+        code, said = self.run_installer(*self.given())
+        self.assert_refused_before_the_release_ran(code, said, "%s (home) is a junction or a link" % self.tagpup_home)
+        os.rmdir(self.tagpup_home)   # the junction, not its target
+        link = os.path.join(self.root, "link")
+        junction(link, real)
+        code, said = self.run_installer(command=self.command(*self.given(), home=os.path.join(link, "home")))
+        self.assert_refused_before_the_release_ran(code, said, "%s, above %s, is a junction or a link"
+                                                   % (link, os.path.join(link, "home")))
+        os.makedirs(self.tagpup_home)
+        write_bytes(os.path.join(self.tagpup_home, deploy.MACHINE_FILE), b"{}\n")
+        held = self.rights(self.tagpup_home)
+        code, said = self.run_installer(*self.given())
+        self.assert_refused_before_the_release_ran(code, said, "%s (home) holds files and was not made by this installer"
+                                                   % self.tagpup_home)
+        self.assertEqual(held, self.rights(self.tagpup_home), "nothing granted")
+        self.assertEqual((before, ["photo.jpg"], []), (self.rights(canary), os.listdir(canary), os.listdir(real)))
+        self.assertEqual([], self.logged(self.sc_log), "no service registered")
+
+        os.remove(os.path.join(self.tagpup_home, deploy.MACHINE_FILE))
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertIn("home         %s  (made now, empty: " % self.tagpup_home, said, "an empty one made again")
+        self.assert_made_with_the_services_rights(self.rights(self.tagpup_home))
+        os.rmdir(self.app)
+        junction(self.app, canary)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        self.assertIn("installed: %s (app folder) is a junction or a link" % self.app, said)
+        self.assertEqual(before, self.rights(canary))
+
+    def test_the_service_is_registered_on_demand_its_privilege_read_back_then_automatic(self):
+        """I88 (D-4, D-10, P-S6, P-S14): created as NT SERVICE\\TagPup on demand, its program quoted; its privilege set;
+        both read back; only then automatic. Run again: read and left. One a run ended part way left on demand with the
+        default privileges is completed, never set automatic first; one changed to LocalSystem, or automatic holding
+        the default privileges, stops the run, nothing of it changed."""
+        self.machine()
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        calls = [args[0] for args in self.logged(self.sc_log)]
+        self.assertEqual(["qc", "create", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
+                         calls, "on demand, its privilege read back, then automatic")
+        created = self.logged(self.sc_log)[1]
+        self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
+                          "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
+        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[4])
+        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[8])
+        self.assertEqual(dict(self.registered(), failure={"reset": "3600", "actions": "restart/10000"}), self.service())
+
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]], self.logged(self.sc_log), "read, left as it is")
+
+        self.sc(start=3, privileges=[])   # registered by a run that ended before its privilege was set
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual(["qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
+                         [args[0] for args in self.logged(self.sc_log)], "its privilege first, then automatic")
+        self.assertIn("automatic: completed now: left on demand by a run that ended part way)", said)
+        self.assertEqual(self.registered(), {key: self.service()[key] for key in self.registered()})
+
+        for case, changed, why in (
+                ("LocalSystem", {"account": "LocalSystem"}, "runs as LocalSystem, not NT SERVICE\\TagPup"),
+                ("another program", {"image": self.exe()}, "runs %s, not \"%s\"" % (self.exe(), self.exe())),
+                ("the default privileges", {"privileges": []},
+                 "starts automatically holding an account's default privileges, not SeChangeNotifyPrivilege alone")):
+            with self.subTest(case):
+                self.sc(**changed)
+                os.remove(self.sc_log)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(1, code, said)
+                self.assertRegex(said, "(Nothing|No version) was installed: the service TagPup %s: this run changes "
+                                       "nothing of it" % re.escape(why))
+                self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]], self.logged(self.sc_log), "nothing set")
+                self.assertEqual(dict(self.registered(), **changed), self.service())
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and ctypes.windll.shell32.IsUserAnAdmin(),
+                         "registers a service with Windows: GitHub's elevated runner alone, never this PC")
+    def test_the_service_manager_holds_the_account_the_quoted_program_and_the_one_privilege(self):
+        """I88 (P-S14): the attached installer, the real sc.exe: the service registered as NT SERVICE\\TagPup, its
+        program quoted, SeChangeNotifyPrivilege alone, automatic; then removed."""
+        sc = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "sc.exe")
+
+        def asked(*args):
+            done = processes.run([sc] + list(args), capture_output=True, text=True, timeout=60)
+            return done.returncode, done.stdout
+        self.assertEqual(1060, asked("qc", "TagPup")[0], "no TagPup service on the runner before")
+        self.addCleanup(asked, "delete", "TagPup")
+        self.machine()
+        code, said = self.run_installer(command=self.command(*self.given(), installer=self.attached))
+        self.assertEqual(0, code, said)
+        code, qc = asked("qc", "TagPup")
+        self.assertEqual(0, code, qc)
+        self.assertRegex(qc, r"(?m)^\s*SERVICE_START_NAME\s*:\s*NT SERVICE\\TagPup\s*$")
+        self.assertRegex(qc, r"(?m)^\s*BINARY_PATH_NAME\s*:\s*%s\s*$" % re.escape('"%s"' % self.exe()))
+        self.assertRegex(qc, r"(?m)^\s*START_TYPE\s*:\s*2\b")
+        code, privileges = asked("qprivs", "TagPup")
+        self.assertEqual(0, code, privileges)
+        self.assertEqual(["SeChangeNotifyPrivilege"], re.findall(r"\bSe[A-Za-z]+Privilege\b", privileges))
+        self.assert_made_with_the_services_rights(self.rights(self.tagpup_home))
 
 
 @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true", "the real gh and GitHub's network: GitHub's runs alone")
