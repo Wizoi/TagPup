@@ -37,6 +37,17 @@ ACCOUNT = hosts.service_sid(install_app.SERVICE_ID)
 HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCOUNT, "(A;OICIIO;0x1301bf;;;%s)" % ACCOUNT}
 
 
+def running_account_as_sddl():
+    """The account running this as SDDL spells it: Windows writes some by an alias, the built-in Administrator
+    (GitHub's runner) as LA, so Windows is asked rather than the alias guessed."""
+    done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                          "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                          "(New-Object Security.AccessControl.RawSecurityDescriptor('D:(A;;FA;;;' + $sid + ')'))"
+                          ".GetSddlForm('Access')"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return re.fullmatch(r"D:\(A;;FA;;;([^;)]+)\)", done.stdout.strip()).group(1)
+
+
 class TheServiceAndItsHome(Installer):
     def assert_made_with_the_services_rights(self, rights):
         """The home's and the app folder's own rights, read back: protected, HOME_ACES and, for an installer not run as
@@ -51,7 +62,8 @@ class TheServiceAndItsHome(Installer):
                 self.assertEqual(set(), others, "no one else")
             else:
                 self.assertEqual(1, len(others), sddl)
-                self.assertRegex(others.pop(), r"^\(A;OICI;FA;;;S-1-5-21-[0-9-]+\)$", "the account that ran it, alone")
+                self.assertEqual("(A;OICI;FA;;;%s)" % running_account_as_sddl(), others.pop(),
+                                 "the account that ran it, alone")
 
     def test_the_home_and_its_app_folder_are_made_once_granting_the_services_account_alone(self):
         """I88 (D-3, P-S11, P-S12, P-S13): made empty with their rights, read back; what the service's account makes in

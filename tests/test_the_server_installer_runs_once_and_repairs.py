@@ -494,7 +494,7 @@ class Installer(unittest.TestCase):
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
-        # Its long name: GitHub's TEMP is an 8.3 short path (C:\Users\RUNNER~1), and PowerShell gives what is in a
+        # Its long name: GitHub's TEMP is an 8.3 short path (C:\Users\USER~1), and PowerShell gives what is in a
         # folder its long name, so the installer's and RIGHTS' paths would not start with the one named (#6187).
         root = self.root = os.path.realpath(self.home.root)
         # The service's home and app folder, only named: the installer never makes, reads nor writes them.
