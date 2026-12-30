@@ -711,6 +711,13 @@ SCENARIOS = {
             "you' opens in place (Add a passkey, Add a phone, the Users page's email): a wrong password is said in it "
             "and it stays, the one that ends the session goes to sign in, Google alone is offered Sign out, a plain "
             "refusal opens none, two presses give one box, a refused prompt after it says to press again."),
+    "I108": ("apps", "The admin opens Resources while a gathering's drop uploads and a snapshot writes, and presses Look "
+             "again from two tabs: a row for every folder TagPup fills on its own, its size, files, oldest item and its "
+             "disk's free space, the holding row naming each gathering a held file waits for (a file two relatives sent "
+             "to two gatherings under each, a held file no gathering wants said so); a folder of thousands cut at the "
+             "bound, 'at least'; a folder that cannot be read says so, never 0; a file or folder gone mid-walk passed "
+             "over; Downloads under OneDrive never walked; the answer kept, Look again walking now, two at once walking "
+             "once; nothing written by looking."),
     "I63": ("apps", "The admin opens Status while an update is handing over, one library is held by another process and one "
             "library's share is asleep: both replies come at once, say which version runs, which is installed and what the "
             "update waits for, the doors with who is signed in at each, and a row for every library, the held one's "
@@ -1121,6 +1128,7 @@ _SCENARIO_FILES = {
     "I40": "test_a_gathering_fetch_stops_and_says_why",
     "I62": "test_a_gathering_fetches_a_shared_album_by_its_link",
     "I63": "test_the_admin_reads_what_the_home_is_now test_install_hands_over",
+    "I108": "test_the_admin_sees_what_tagpup_keeps_on_disk",
     "I64": "test_the_admin_sees_everything_that_waits_once",
     "I65": ("test_the_admin_goes_through_admin_in_a_browser resource-warnings scenario-using-the-rail "
             "scenario-opening-the-workbench-page"),
@@ -1346,6 +1354,7 @@ _FILES = {
     },
     "views": {
         "unit": (
+            "test_tagpups_models_are_where_their_libraries_keep_them "
             "details-panel face-marks-on-cards folder-view-clips grid-keys grid-window library-header-strip-toolbar library-moves library-photo-back organize-step-keeps-clear-of-header "
             "library-selection library-selection-jumps library-tally library-view looking-suggestions navigator "
             "navigator-multi photo-camera photo-details-layout photo-place photo-last-changed photo-position photo-suggestions-panel search-page selection "
@@ -1447,7 +1456,8 @@ _SIZES = {
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "
         "test_segment_edits_choose_what_to_write test_stale_findings test_suggest_status_poll_is_a_snapshot "
-        "test_tag_order test_tag_sort_key_edges test_the_block_editors_have_one_caller "
+        "test_tag_order test_tag_sort_key_edges test_tagpups_models_are_where_their_libraries_keep_them "
+        "test_the_block_editors_have_one_caller "
         "test_the_clip_layouts_hold_no_value_of_a_clip test_the_test_map test_trace_file_per_library "
         "test_vector_index test_view_rules_follow_the_server test_vocabulary test_what_counts_as_a_photo "
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
@@ -1622,6 +1632,7 @@ _SIZES = {
         "test_a_connection_is_its_admins_own "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
+        "test_the_admin_sees_what_tagpup_keeps_on_disk "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (

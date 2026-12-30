@@ -78,7 +78,8 @@ NOT_A_PATH = frozenset({
     # .parsed): an https address of icloud.com, sealed and never shown again, never a path of this machine
     "link",
     # a OneDrive connection's folder chooser (tagpup.web.gather_routes): the connection's id (its `folder` is below);
-    # a source's Fetch pressed by the owner, a done OneDrive source run again (a flag)
+    # a source's Fetch pressed by the owner, a done OneDrive source run again (a flag); the Storage section's Look again
+    # (tagpup.web.activity_routes, a flag)
     "account", "again",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model", "cloud",
