@@ -1233,8 +1233,9 @@ PENDING_CEREMONIES = 200
 #: link's): a newer one replaces their oldest, in the one write, so a signed-in session's taps never fill
 #: PENDING_CEREMONIES, and never refuse the real person their own newest (the plan's review).
 PENDING_OF_ONE = 3
-#: The ceremonies of no person one door may begin in a ceremony's lifetime, counted in this process beside BEGUN_LIMIT:
-#: the public address and every other address each half of PENDING_CEREMONIES, so a crowd of addresses at the public
+#: The ceremonies of no person one door may begin in a ceremony's lifetime, counted in this process beside BEGUN_LIMIT
+#: (a start that then writes none gives its place back): the public address and every other address each half of
+#: PENDING_CEREMONIES, so a crowd of addresses at the public
 #: address leaves the private address and this PC room to sign in (owner, 2026-12-30, Q-S1: ceilings that hold whatever
 #: the address count). The file's PENDING_CEREMONIES still holds across processes. No lock.
 BEGUN_AT_A_DOOR = Limit(PENDING_CEREMONIES // 2, CEREMONY_LIFETIME.total_seconds(), 0.0)
@@ -1376,6 +1377,14 @@ def admitted(key, limit):
         return True
 
 
+def _given_back(key):
+    """One go `admitted` counted against `key` handed back: the one it let in did nothing."""
+    with _limits_guard:
+        seen = _failures.get(key)
+        if seen:
+            seen.pop()
+
+
 def checked_under(keys, secret, stored):
     """Is `secret` the one `stored` hashes (hash_password's), asked under the limits `keys`, [(key, Limit)], as a
     password is: None while a key is locked (or the checks in flight would lock it), else True or False, a False
@@ -1397,10 +1406,20 @@ def _may_begin(path, address):
     return admitted(("begun", paths.key(path), address_key(address)), BEGUN_LIMIT)
 
 
-def _door_has_room(path, door):
-    """May one more ceremony of no person begin at `door` (BEGUN_AT_A_DOOR), the public door counted apart from every
-    other? Counted when it may."""
-    return admitted(("begun at", paths.key(path), PUBLIC_DOOR if door == PUBLIC_DOOR else None), BEGUN_AT_A_DOOR)
+def _door_has_room(path, door, full, purpose, invite_hash, challenge, options):
+    """A ceremony of no person begun at `door` (_begin) while the door has room (BEGUN_AT_A_DOOR, the public door
+    counted apart from every other), else refused `full`: its place counted when it may, and given back when the start
+    writes no ceremony (the file's PENDING_CEREMONIES full, or it raised), so the share counts ceremonies begun."""
+    key = ("begun at", paths.key(path), PUBLIC_DOOR if door == PUBLIC_DOOR else None)
+    if not admitted(key, BEGUN_AT_A_DOOR):
+        return Result.refusing(full)
+    began = None
+    try:
+        began = _begin(path, purpose, None, invite_hash, challenge, options)
+        return began
+    finally:
+        if began is None or began.refused:
+            _given_back(key)
 
 
 def forget_limits():
@@ -1667,10 +1686,10 @@ def passkey_sign_in_options(path, party, address=None, *, door):
     pending. Details: ceremony, options."""
     if _locked(_keys(path, None, address)):
         return Result.refusing(FAILED)
-    if not _may_begin(path, address) or not _door_has_room(path, door):
+    if not _may_begin(path, address):
         return Result.refusing(BUSY)
     challenge, options = passkeys.options_to_sign_in(party, _timeout_ms())
-    return _begin(path, PASSKEY_SIGN_IN, None, None, challenge, options)
+    return _door_has_room(path, door, BUSY, PASSKEY_SIGN_IN, None, challenge, options)
 
 
 def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, user_agent=None, address=None):
@@ -2008,15 +2027,15 @@ def oidc_begin(path, provider, values, binding, address=None, invite=None, *, do
     hash too, so the way back accepts that invite (sign_in_with_oidc). Refused FAILED while the address is locked out,
     has begun BEGUN_LIMIT ceremonies, `door` BEGUN_AT_A_DOOR, or PENDING_CEREMONIES are pending; INVITE_GONE (`said`
     invite-gone) for an invite that cannot be used. Details: ceremony, the state the provider hands back."""
-    if _locked(_keys(path, None, address)) or not _may_begin(path, address) or not _door_has_room(path, door):
+    if _locked(_keys(path, None, address)) or not _may_begin(path, address):
         return Result.refusing(FAILED)
     invite_hash = None if invite is None else _token_hash(invite)
     if invite_hash is not None:
         found = store.read(path, lambda cur: _invited(cur, invite_hash, _now(), store.INVITE))
         if found is None or found["disabled_at"]:
             return _oidc_refused("invite-gone", "")
-    return _begin(path, _oidc(provider), None, invite_hash, json.dumps(dict(values, binding=_token_hash(binding))),
-                  None)
+    return _door_has_room(path, door, FAILED, _oidc(provider), invite_hash,
+                          json.dumps(dict(values, binding=_token_hash(binding))), None)
 
 
 def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_agent=None, address=None):

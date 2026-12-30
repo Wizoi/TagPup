@@ -5,7 +5,8 @@ crowd of addresses at the public address starts passkey sign-ins and Google sign
 begin. Through it all the admin's passkey still begins at the private address and signs them in, a relative's welcome
 link still begins, and the viewer's own newest passkey and confirm still go through: a person holds at most
 accounts.PENDING_OF_ONE pending of each kind, each newer one replacing their oldest, and the public address at most its
-share of the home's (accounts.BEGUN_AT_A_DOOR), so neither fills what the others sign in by (owner, 2026-12-30, Q-S1).
+share of the home's (accounts.BEGUN_AT_A_DOOR), counting only the ceremonies it begins, so neither fills what the
+others sign in by (owner, 2026-12-30, Q-S1).
 
 Each test in a home of its own, through Flask's test client: the crowd at the public address through the app the server
 makes for it (`public=True`), the admin through the private address's. Fictional names, example.org and the
@@ -135,6 +136,21 @@ class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
         _person, token = self.invited("orla")
         self.assertEqual(200, self.from_(self.browser(), "/api/welcome/passkey/options", "198.51.100.5",
                                          {"token": token})[0], "a relative's welcome link still begins")
+
+    def test_a_start_that_begins_nothing_takes_no_place_at_the_door(self):
+        """A welcome page's Continue with Google posted again and again with an invite already used begins no ceremony,
+        so it leaves the public address's share whole for the passkeys of those it lets in."""
+        self.set_google()
+        _person, token = self.invited("orla")
+        accounts.sign_out(self.accounts, accounts.accept_invite(self.accounts, token, PASSWORD, "remote").details["token"])
+        crowd = self.public()
+        said = {self.continue_with_google(crowd, "203.0.113.%d" % n, POND, invite=token)
+                for n in range(4) for _ in range(accounts.BEGUN_AT_A_DOOR.failures // 4)}
+        self.assertEqual({"invite-gone"}, said)
+        self.assertEqual(0, sum(self.pending().values()), "nothing begun")
+        began = [self.from_(crowd, "/api/signin/passkey/options", "198.51.100.%d" % n, base=POND)[0]
+                 for n in range(10) for _ in range(accounts.BEGUN_LIMIT.failures)]
+        self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, began.count(200), "the public address's whole share")
 
     def test_a_ceremony_is_written_by_add_ceremony_alone(self):
         """The pools hold only while every ceremony row comes through store.accounts.add_ceremony, which reads them."""
