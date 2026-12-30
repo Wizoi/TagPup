@@ -136,9 +136,9 @@ it holds those bytes), every other drop removed. Then that release's own `instal
 the service manager (`sc.exe`; WinSW is never run elevated, it would write its log in `<home>\app\service`): as `NT
 SERVICE\TagPup`, never LocalSystem, `"<tools>\service\TagPup.exe"` quoted its program, on demand until its required
 privileges are `SeChangeNotifyPrivilege` alone and the account, the program and the privileges are read back, only then
-automatic (delayed). It does not start it. Every run reads them first, before `<tools>` is set, and stops when they are
+automatic (delayed), its restart on failure set last. It does not start it. Every run reads them first, before `<tools>` is set, and stops when they are
 not as set, nothing written (a service changed to LocalSystem: stop and delete it, `sc.exe stop TagPup`, `sc.exe delete
-TagPup`, then run the installer again); one a run ended part way left on demand without its privilege is completed; one
+TagPup`, then run the installer again); one a run ended part way (it has no restart on failure yet) is completed; one
 disabled or set on demand since (`sc.exe config TagPup start= disabled`) is left as it is, said, never set automatic. It installs no version: the host installs the
 drop at its start, as the service's account, by the path every update takes (`tagpup.deploy.install`), when it is newer
 than the version `<home>\app\current.txt` names. Last it asks over loopback what answers on `-Port` (`/api/server`) and

@@ -162,6 +162,9 @@ given = json.load(open(os.environ["TEST_SC"], encoding="utf-8"))
 with open(given["log"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + chr(10))
 verb, rest, service = args[0], args[2:], given["service"]
+if verb == given.get("refuse"):
+    print("[SC] %s FAILED 5:" % verb + chr(10) + chr(10) + "Access is denied.")
+    sys.exit(5)
 pairs = {rest[i].rstrip("=").lower(): rest[i + 1] for i in range(0, len(rest) - 1, 2)}
 if verb == "create":
     given["service"] = {"account": pairs["obj"], "image": pairs["binpath"], "start": 3, "privileges": []}
@@ -177,6 +180,12 @@ elif verb == "qprivs":
     print("[SC] QueryServiceConfig2 SUCCESS" + chr(10) + chr(10) + "SERVICE_NAME: " + args[1])
     for i, name in enumerate(service["privileges"]):
         print("        %s : %s" % ("PRIVILEGES" if i == 0 else "          ", name))
+elif verb == "qfailure":
+    print("[SC] QueryServiceConfig2 SUCCESS" + chr(10) + chr(10) + "SERVICE_NAME: " + args[1])
+    failure = service.get("failure")
+    print("        RESET_PERIOD (in seconds)    : %s" % (failure["reset"] if failure else 0))
+    if failure:
+        print("        FAILURE_ACTIONS              : RESTART -- Delay = %s milliseconds." % failure["actions"].split("/")[1])
 elif verb == "privs":
     service["privileges"] = rest[0].split("/")
 elif verb == "failure":
@@ -516,15 +525,24 @@ class TheServerInstaller(unittest.TestCase):
             json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
                        "attest": attest}, handle)
 
-    def sc(self, **service):
-        """The service the stand-in service manager holds: none, or one of `service` over the installer's own."""
+    def sc(self, refuse=None, **service):
+        """The service the stand-in service manager holds: none, or one of `service` over the installer's own; the
+        verb it refuses, `refuse`."""
         with open(self.sc_json, "w", encoding="utf-8") as handle:
-            json.dump({"log": self.sc_log, "service": dict(self.registered(), **service) if service else None}, handle)
+            json.dump({"log": self.sc_log, "refuse": refuse,
+                       "service": dict(self.registered(), **service) if service else None}, handle)
+
+    def refuse(self, verb):
+        """The stand-in service manager, the service it holds kept, refusing `verb` from here on (None: nothing)."""
+        with open(self.sc_json, encoding="utf-8") as handle:
+            given = json.load(handle)
+        with open(self.sc_json, "w", encoding="utf-8") as handle:
+            json.dump(dict(given, refuse=verb), handle)
 
     def registered(self):
         """The service as the installer leaves it with the service manager."""
         return {"account": "NT SERVICE\\TagPup", "image": '"%s"' % self.exe(), "start": 2,
-                "privileges": ["SeChangeNotifyPrivilege"]}
+                "privileges": ["SeChangeNotifyPrivilege"], "failure": {"reset": "3600", "actions": "restart/10000"}}
 
     def exe(self):
         return os.path.join(self.tools, install_app.SERVICE, install_app.SERVICE_ID + ".exe")
@@ -1256,23 +1274,24 @@ class TheServerInstaller(unittest.TestCase):
 
     def test_the_service_is_registered_on_demand_its_privilege_read_back_then_automatic(self):
         """I88 (D-4, D-10, P-S6, P-S14): created as NT SERVICE\\TagPup on demand, its program quoted; its privilege set;
-        both read back; only then automatic, restarted on failure as WinSW's XML says. Run again: read and left. One a
-        run ended part way left on demand with the default privileges is completed, never set automatic first; one an
-        administrator disabled, or set on demand holding its privilege, is left as it is, said; one changed to
+        both read back; only then automatic, restarted on failure as WinSW's XML says, set last. Run again: read and
+        left. One a run ended part way (before its privilege, before automatic, before its restart) is completed by the
+        next, never set automatic first; one an administrator disabled, or set on demand since, is left as it is, said; one changed to
         LocalSystem, or automatic holding the default privileges, stops the run before <Tools> is set, nothing of it
         changed and nothing run."""
         self.machine()
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
+        read = ["qc", "qfailure", "qprivs"]
         calls = [args[0] for args in self.logged(self.sc_log)]
-        self.assertEqual(["qc", "qc", "create", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc",
-                          "qprivs"], calls, "read first; on demand, its privilege read back, then automatic")
+        self.assertEqual(["qc", "qc", "create"] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
+                         calls, "read first; on demand, its privilege read back, then automatic")
         created = self.logged(self.sc_log)[2]
         self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
                           "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
-        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[5])
-        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[9])
-        self.assertEqual(dict(self.registered(), failure={"reset": "3600", "actions": "restart/10000"}), self.service())
+        self.assertEqual(["privs", "TagPup", "SeChangeNotifyPrivilege"], self.logged(self.sc_log)[6])
+        self.assertEqual(["config", "TagPup", "start=", "delayed-auto"], self.logged(self.sc_log)[10])
+        self.assertEqual(self.registered(), self.service())
         # What WinSW's own install applied from its XML, which nothing runs now: the service manager is given the same.
         xml = ElementTree.parse(self.xml()).getroot()
         seconds = {"sec": 1, "min": 60, "hour": 3600}
@@ -1282,22 +1301,36 @@ class TheServerInstaller(unittest.TestCase):
                          (xml.find("onfailure").get("action"), self.service()["failure"]["actions"],
                           self.service()["failure"]["reset"]), "the XML's restart and the service manager's, one")
         self.assertEqual(("Automatic", "true", "delayed-auto"),
-                         (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[9][3]))
+                         (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[10][3]))
 
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]] * 2, self.logged(self.sc_log), "read, left as it is")
+        left = [[verb, "TagPup"] for verb in read] * 2
+        self.assertEqual(left, self.logged(self.sc_log), "read, left as it is")
 
-        self.sc(start=3, privileges=[])   # registered by a run that ended before its privilege was set
+        completed = "automatic: completed now: left unfinished by a run that ended part way)"
+        self.sc(start=3, privileges=[], failure=None)   # registered by a run that ended before its privilege was set
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual(["qc", "qprivs", "qc", "qprivs", "privs", "failure", "qc", "qprivs", "config", "qc", "qprivs"],
+        self.assertEqual(["qc"] + read[1:] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
                          [args[0] for args in self.logged(self.sc_log)], "its privilege first, then automatic")
-        self.assertIn("automatic: completed now: left on demand without its privilege by a run that ended part way)",
-                      said)
-        self.assertEqual(self.registered(), {key: self.service()[key] for key in self.registered()})
+        self.assertIn(completed, said)
+        self.assertEqual(self.registered(), self.service())
+
+        for verb, stopped in (("config", {"start": 3, "failure": None}), ("failure", {"start": 2, "failure": None})):
+            with self.subTest("a run stopped where the service manager refused %s, then run again" % verb):
+                self.sc(start=3, privileges=[], failure=None)
+                self.refuse(verb)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(1, code, said)
+                self.assertEqual(dict(self.registered(), **stopped), self.service(), "stopped part way")
+                self.refuse(None)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(0, code, said)
+                self.assertIn(completed, said)
+                self.assertEqual(self.registered(), self.service(), "automatic, and restarted on failure")
 
         for case, start, sc_said in (("disabled", 4, "4 DISABLED"), ("on demand, by hand", 3, "3 DEMAND_START")):
             with self.subTest(case):
@@ -1306,7 +1339,7 @@ class TheServerInstaller(unittest.TestCase):
                 code, said = self.run_installer(*self.given())
                 self.assertEqual(0, code, said)
                 self.assertIn("START_TYPE %s as it was set: left as it is, never set automatic here" % sc_said, said)
-                self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]] * 2, self.logged(self.sc_log), "nothing set")
+                self.assertEqual(left, self.logged(self.sc_log), "nothing set")
                 self.assertEqual(dict(self.registered(), start=start), self.service())
 
         for case, changed, why in (
@@ -1322,7 +1355,7 @@ class TheServerInstaller(unittest.TestCase):
                 code, said = self.run_installer(*self.given())
                 self.assertEqual(1, code, said)
                 self.assertIn("Nothing was installed: the service TagPup %s: this run changes nothing of it" % why, said)
-                self.assertEqual([["qc", "TagPup"], ["qprivs", "TagPup"]], self.logged(self.sc_log), "nothing set")
+                self.assertEqual([[verb, "TagPup"] for verb in read], self.logged(self.sc_log), "nothing set")
                 self.assertEqual(dict(self.registered(), **changed), self.service())
                 self.assertEqual(([], [], False), (self.logged(self.gh_log), self.logged(self.uv_log), self.ran_python()),
                                  "stopped before <Tools> was set: gh, uv and the release's code never ran")

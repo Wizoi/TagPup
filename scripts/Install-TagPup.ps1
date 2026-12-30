@@ -48,10 +48,10 @@ every update. The run
      Then, but with -NoService, the service is registered through the service manager (Register-TheService, sc.exe;
      WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's
      exe quoted its program, on demand until its privilege, SeChangeNotifyPrivilege alone, is set and the account,
-     the program and the privilege are read back; only then automatic. It is not started: the owner starts it once
-     the home holds machine.json. Every run reads them first, before <Tools> is set, and stops when they are not as
-     set, nothing written; one left on demand without its privilege (a run ended part way) is completed; one set
-     otherwise since (disabled, or on demand with its privilege) is left as it is, said;
+     the program and the privilege are read back; only then automatic, and its restart on failure set last. It is not
+     started: the owner starts it once the home holds machine.json. Every run reads them first, before <Tools> is set,
+     and stops when they are not as set, nothing written; one a run ended part way (without its restart on failure) is
+     completed; one set otherwise since (disabled, or on demand) is left as it is, said;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
@@ -589,13 +589,17 @@ function Invoke-Sc([string[]]$arguments) {
 }
 
 # The service as the service manager has it (sc qc, sc qprivs): its account, its program, its start type (2 automatic,
-# 3 on demand, 4 disabled; Said as sc says it) and its required privileges; $null when there is none. One it cannot say
-# stops the run.
+# 3 on demand, 4 disabled; Said as sc says it), its required privileges and whether it is restarted when it ends
+# failing (sc qfailure); $null when there is none. One it cannot say stops the run.
 function Read-TheService {
     $done = Invoke-Sc @('qc', $ServiceName)
     if ($done.Code -eq 1060) { return $null }   # ERROR_SERVICE_DOES_NOT_EXIST
     if ($done.Code -ne 0) {
         Stop-Install "the service manager did not say how $ServiceName is set (sc qc, exit $($done.Code)): $($done.Out | Select-Object -Last 1)"
+    }
+    $restarts = Invoke-Sc @('qfailure', $ServiceName)
+    if ($restarts.Code -ne 0) {
+        Stop-Install "the service manager did not say $ServiceName's failure actions (sc qfailure, exit $($restarts.Code)): $($restarts.Out | Select-Object -Last 1)"
     }
     $fields = @{}
     foreach ($each in $done.Out) { if ($each -match '^\s*([A-Z_]+)\s*:\s*(.*)$') { $fields[$Matches[1]] = $Matches[2].Trim() } }
@@ -603,7 +607,7 @@ function Read-TheService {
     if ($asked.Code -ne 0) {
         Stop-Install "the service manager did not say $ServiceName's privileges (sc qprivs, exit $($asked.Code)): $($asked.Out | Select-Object -Last 1)"
     }
-    return @{ Account = "$($fields['SERVICE_START_NAME'])"; Image = "$($fields['BINARY_PATH_NAME'])"
+    return @{ Restarts = [bool]($restarts.Out -match 'RESTART --'); Account = "$($fields['SERVICE_START_NAME'])"; Image = "$($fields['BINARY_PATH_NAME'])"
               Start = "$($fields['START_TYPE'])".Split(' ')[0]; Said = "$($fields['START_TYPE'])" -replace '\s+', ' '
               Privileges = (@([regex]::Matches(($asked.Out -join "`n"), '\bSe[A-Za-z]+Privilege\b') | ForEach-Object { $_.Value }) -join ', ') }
 }
@@ -629,14 +633,14 @@ function Assert-TheService($service) {
 }
 
 # The service, through the service manager alone: registered as $Account, never LocalSystem, on demand; its privilege
-# set; the account, the program and the privilege read back; only then automatic (delayed) and started again by the
-# service manager when WinSW ends failing (install_app.py's XML says the same delays: the test holds them equal). One on
-# demand without its privilege (registered by a run that ended part way, before it was set) is completed so; an
-# automatic one read back and left as it is; one set otherwise since (disabled, or on demand holding its privilege, as
-# an administrator sets it to keep the server shut) left as it is, said, never set automatic here. It is never started
-# here: the owner starts it once the home holds machine.json.
+# set; the account, the program and the privilege read back; only then automatic (delayed); and last, started again by
+# the service manager when WinSW ends failing (install_app.py's XML says the same delays: the test holds them equal).
+# That restart, set last, is what says a run finished: one without it, on demand or automatic, was ended part way and is
+# completed. A finished one that is automatic is read back and left as it is; one set otherwise since (disabled, or on
+# demand, as an administrator sets it to keep the server shut) left as it is, said, never set automatic here. It is
+# never started here: the owner starts it once the home holds machine.json.
 function Register-TheService {
-    $service, $did = (Read-TheService), 'completed now: left on demand without its privilege by a run that ended part way'
+    $service, $did = (Read-TheService), 'completed now: left unfinished by a run that ended part way'
     if (-not $service) {
         $done = Invoke-Sc @('create', $ServiceName, 'binPath=', $Image, 'obj=', $Account, 'start=', 'demand', 'DisplayName=', 'TagPup')
         if ($done.Code -ne 0) {
@@ -646,17 +650,15 @@ function Register-TheService {
         if (-not $service) { Stop-Install "the service manager registered $ServiceName, then did not know it" }
     }
     Assert-TheService $service
-    if ($service.Start -ne '2' -and ($service.Start -ne '3' -or $service.Privileges -eq $Privilege)) {
+    if ($service.Start -ne '2' -and ($service.Start -ne '3' -or $service.Restarts)) {
         Say ("service      $ServiceName  ($Account, its program $Image, START_TYPE $($service.Said) as it was set: left " +
              "as it is, never set automatic here; `"$Sc`" config $ServiceName start= delayed-auto makes it automatic)")
         return
     }
     if ($service.Start -eq '3') {
-        foreach ($set in @(@('privs', $ServiceName, $Privilege), @('failure', $ServiceName, 'reset=', '3600', 'actions=', 'restart/10000'))) {
-            $done = Invoke-Sc $set
-            if ($done.Code -ne 0) {
-                Stop-Install "the service manager did not set $ServiceName's $($set[0]) (exit $($done.Code)), left on demand: $($done.Out | Select-Object -Last 1)"
-            }
+        $done = Invoke-Sc @('privs', $ServiceName, $Privilege)
+        if ($done.Code -ne 0) {
+            Stop-Install "the service manager did not set $ServiceName's privs (exit $($done.Code)), left on demand: $($done.Out | Select-Object -Last 1)"
         }
         $service = Read-TheService
         $why = if ($service) { Get-ServiceProblem $service $true } else { 'is gone' }
@@ -666,7 +668,15 @@ function Register-TheService {
         if ($done.Code -ne 0 -or -not $service -or $service.Start -ne '2' -or (Get-ServiceProblem $service $true)) {
             Stop-Install "the service manager did not set $ServiceName automatic (sc config, exit $($done.Code)), left on demand: $($done.Out | Select-Object -Last 1)"
         }
-    } else { $did = 'read back, left as it is' }
+    } elseif ($service.Restarts) { $did = 'read back, left as it is' }
+    if (-not $service.Restarts) {
+        $done = Invoke-Sc @('failure', $ServiceName, 'reset=', '3600', 'actions=', 'restart/10000')
+        $service = Read-TheService
+        if ($done.Code -ne 0 -or -not $service -or -not $service.Restarts) {
+            Stop-Install ("the service manager did not set $ServiceName's restart on failure (sc failure, exit " +
+                          "$($done.Code)), automatic without it: run this again: $($done.Out | Select-Object -Last 1)")
+        }
+    }
     Say "service      $ServiceName  ($Account, its program $Image, $Privilege alone, automatic: $did)"
 }
 
