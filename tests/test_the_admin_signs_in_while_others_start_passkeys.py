@@ -152,6 +152,30 @@ class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
                  for n in range(10) for _ in range(accounts.BEGUN_LIMIT.failures)]
         self.assertEqual(accounts.BEGUN_AT_A_DOOR.failures, began.count(200), "the public address's whole share")
 
+    def starts(self, client, net, base):
+        """A crowd's passkey starts at `base`, ten addresses of `net` each to its own limit: the statuses."""
+        return [self.from_(client, "/api/signin/passkey/options", net % n, base=base)[0]
+                for n in range(10) for _ in range(accounts.BEGUN_LIMIT.failures)]
+
+    def test_a_start_the_accounts_file_refuses_gives_its_place_at_the_door_back(self):
+        """The accounts file stays busy while a crowd taps, then holds all it may of another server process's
+        ceremonies (an install's hand-over): the starts it refused count for nothing, so once it takes ceremonies
+        again the public address has its whole share."""
+        crowd, share = self.public(), accounts.BEGUN_AT_A_DOOR.failures
+        with mock.patch.object(store, "add_ceremony", side_effect=store.Unavailable("busy")):
+            self.assertNotIn(200, self.starts(crowd, "203.0.113.%d", POND))
+
+        self.assertEqual(share, self.starts(crowd, "198.51.100.%d", POND).count(200))
+        self.assertEqual(share, self.starts(self.browser(), "100.64.1.%d", REMOTE).count(200))
+        self.assertEqual(accounts.PENDING_CEREMONIES, sum(self.pending().values()), "the file holds all it may")
+        accounts.forget_limits()   # the other process's counters are its own
+
+        self.assertEqual({400}, set(self.starts(crowd, "192.0.2.%d", POND)), "the file refuses")
+        later = accounts._now() + accounts.CEREMONY_LIFETIME
+        with mock.patch.object(accounts, "_now", return_value=later):   # the other's expire, this one's counts stand
+            began = self.starts(crowd, "203.0.113.%d", POND)
+        self.assertEqual(share, began.count(200), "the public address's whole share")
+
     def test_a_ceremony_is_written_by_add_ceremony_alone(self):
         """The pools hold only while every ceremony row comes through store.accounts.add_ceremony, which reads them."""
         writers = []
