@@ -768,8 +768,9 @@ SI5:
 - P-S10: the loopback `/api/server` ask is a raw HttpWebRequest, no redirect, no proxy, no credentials, 5 s, a 4 KB cap,
   the tag matched to `$VersionName`; it decides nothing but a printed line. Guard: fake listeners (302, HTML, 10 MB,
   ANSI escapes, silent): the same exit, none of their bytes printed.
-- P-S20 (low, user action: a repair by hand): `install` asks the same refusal `start.py` does (one function in
-  `tagpup/deploy/__init__.py`), the token facts injectable for tests.
+- P-S20 (low, user action: a repair by hand): `install` asks the same refusal `start.py` does: the one function
+  SI3 made (P-I9, in a file of HOST_FILES, so `start.py`'s `<Tools>\host` copy holds it), the token facts injectable
+  for tests.
 - P-S23 (low, user action: the move): the runbook names the grant of `NT SERVICE\TagPup` per photo root (read, or Modify
   for the roots TagPup writes), never Administrators.
 
