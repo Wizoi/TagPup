@@ -110,6 +110,12 @@ that they were different lists.
 card; `--sweep` finds orphans) and read which process did it; `tools/watch_processes.ps1` still names who spawned a
 window until watch_resources logs spawns. A loop that sleeps has a deadline (`.claude/hooks/no-open-loops.mjs`).
 
+**Wait for the thing itself, never for a time** (owner, 2026-12-30): a test and the product wait on the event, file,
+port or state they need, and a deadline only bounds that wait (tests: `tests/waiting.py` `wait_until`, guarded by
+`tests/test_no_test_waits_a_fixed_time.py`; the product has no guard yet). A test that passes alone and fails on a busy
+machine is broken unless it is a timing test. The full run expects every test to pass: a test written to fail first
+fails on its branch only, and none merges failing.
+
 **A one-time command or backfill is briefed with its steady state first**: "a photo added or changed afterwards: which
 writer keeps it right, with no command run?" Unless the answer names a command, it is a one-off script that calls that
 service, never a copy of it, and is deleted only when its dry run says 0 left, the merge saying so in a line
