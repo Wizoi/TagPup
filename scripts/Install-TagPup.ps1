@@ -664,12 +664,14 @@ try {
     # 7. What answers on -Port, said: nothing here decides anything by it.
     if ((Step "port $Port" "ask over loopback whether a server answers (/api/server), and say when the host takes the drop")) {
         $answering = Get-Answering $Port
+        # This run reads no current.txt (the service's account's): the host's condition is said, not judged.
+        $takes = ("the host takes $tag from the drop at its next start only when it is newer than the version " +
+                  "current.txt names, and says in WinSW's log when it leaves it")
         if ($null -eq $answering) {
-            Say "port         $Port  (nothing answers: the host installs TagPup $tag from the drop at its start)"
+            Say "port         $Port  (nothing answers: $takes)"
         } elseif ($answering) {
-            Say ("port         $Port  (TagPup $answering answers: the host takes $tag from the drop at its next start " +
-                 "only when it is newer than the version current.txt names; the server's update check takes a newer " +
-                 "release of the channel as it comes)")
+            Say ("port         $Port  (TagPup $answering answers: $takes; the server's update check takes a " +
+                 "newer release of the channel as it comes)")
         } else {
             Say ("port         $Port  (held by what names no TagPup version: the host's server cannot answer there " +
                  "until it is free, or until this is run again with -Port naming a free one)")

@@ -539,7 +539,8 @@ class TheServerInstaller(unittest.TestCase):
         code, said = self.run_installer("-Release", self.zip, "-WinSW", self.winsw, "-Port", str(port))
         self.assertEqual(0, code, said)
         self.assert_dropped()
-        self.assertIn("port         %d  (nothing answers: the host installs TagPup %s from the drop at its start)"
+        self.assertIn("port         %d  (nothing answers: the host takes %s from the drop at its next start only when "
+                      "it is newer than the version current.txt names, and says in WinSW's log when it leaves it)"
                       % (port, self.version), said)
         self.assertIn("No service was registered here", said, "no service is installed")
         xml = ElementTree.parse(self.xml())
