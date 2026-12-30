@@ -290,16 +290,11 @@ def changes_since(db_path, snapshot_path):
     return sorted(_changes(db_path) - _changes(snapshot_path))
 
 
-def library_bytes(db_path):
-    """The bytes the library at `db_path` takes, its -wal included."""
-    return sum(os.path.getsize(db_path + suffix) for suffix in ("", "-wal") if os.path.exists(db_path + suffix))
-
-
 def restore_needs(db_path):
     """(bytes a restore of the library at `db_path` needs free, bytes free on the disk
-    its snapshots are kept on)."""
+    its snapshots are kept on). The library's own size is its file and its -wal (db.on_disk)."""
     where = folder(db_path) if os.path.isdir(folder(db_path)) else os.path.dirname(os.path.abspath(db_path))
-    return RESTORE_NEEDS * library_bytes(db_path), shutil.disk_usage(where)[2]
+    return RESTORE_NEEDS * sum(db.on_disk(db_path)), shutil.disk_usage(where)[2]
 
 
 def restore(db_path, snapshot_path):
