@@ -14,8 +14,10 @@ The installer, its release and its stand-ins are test_the_server_installer_runs_
 service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's elevated runner alone.
 """
 import ctypes
+import functools
 import os
 import re
+import subprocess
 import sys
 import unittest
 from ctypes import wintypes
@@ -37,13 +39,14 @@ ACCOUNT = hosts.service_sid(install_app.SERVICE_ID)
 HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCOUNT, "(A;OICIIO;0x1301bf;;;%s)" % ACCOUNT}
 
 
+@functools.lru_cache(maxsize=None)
 def running_account_as_sddl():
     """The account running this as SDDL spells it: Windows writes some by an alias, the built-in Administrator
     (GitHub's runner) as LA, so Windows is asked rather than the alias guessed."""
     done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                           "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
                           "(New-Object Security.AccessControl.RawSecurityDescriptor('D:(A;;FA;;;' + $sid + ')'))"
-                          ".GetSddlForm('Access')"], capture_output=True, text=True, timeout=60)
+                          ".GetSddlForm('Access')"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     assert done.returncode == 0, done.stderr
     return re.fullmatch(r"D:\(A;;FA;;;([^;)]+)\)", done.stdout.strip()).group(1)
 
@@ -101,7 +104,8 @@ class TheServiceAndItsHome(Installer):
         self.assertEqual((before, held), (self.rights(canary), stamps(canary)), "nothing reached through the junction")
 
         def icacls(*args):
-            done = processes.run(["icacls", self.tagpup_home] + list(args), capture_output=True, text=True, timeout=60)
+            done = processes.run(["icacls", self.tagpup_home] + list(args), capture_output=True, text=True, timeout=60,
+                                 stdin=subprocess.DEVNULL)
             self.assertEqual(0, done.returncode, done.stdout)
         icacls("/grant", "*S-1-5-11:(OI)(CI)(RX)")   # as Explorer's Continue gives the account that opens it
         code, said = self.run_installer(*self.given())
@@ -133,7 +137,7 @@ class TheServiceAndItsHome(Installer):
 
         def powershell(script, *args):
             done = processes.run([POWERSHELL, "-NoProfile", "-Command", "& { %s }" % script] + list(args),
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
             self.assertEqual(0, done.returncode, done.stderr)
             return done.stdout.strip()
         set_dacl = ("$acl = Get-Acl -LiteralPath '{0}'; $acl.SetSecurityDescriptorSddlForm('{1}', 'Access'); "
@@ -155,7 +159,8 @@ class TheServiceAndItsHome(Installer):
         other, stand = hosts.service_sid("Spooler"), os.path.join(self.root, "granted")
         os.makedirs(stand)
         grants = [each.replace(ACCOUNT, other) for each in re.findall(r'"([^"]+)"', named.group(1))]
-        done = processes.run(["icacls", stand, "/grant"] + grants, capture_output=True, text=True, timeout=60)
+        done = processes.run(["icacls", stand, "/grant"] + grants, capture_output=True, text=True, timeout=60,
+                             stdin=subprocess.DEVNULL)
         self.assertEqual(0, done.returncode, done.stdout)
         self.assertEqual({each.replace(ACCOUNT, other) for each in HOME_ACES if ACCOUNT in each},
                          {each for each in re.findall(r"\([^)]*\)", self.rights(stand)[""]) if other in each})
@@ -230,9 +235,10 @@ class TheServiceAndItsHome(Installer):
                 self.assertEqual((tools, False), (self.rights(self.tools), os.path.exists(os.path.join(self.tools, "home"))),
                                  "nothing made, no right changed")
         letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
-        done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60)
+        done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
         self.assertEqual(0, done.returncode, done.stdout)
-        self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60)
+        self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60,
+                        stdin=subprocess.DEVNULL)
         code, said = self.run_installer(command=self.command(*self.given(), home=letter + "\\home"))
         self.assertEqual(1, code, said)
         self.assertIn("Nothing was installed: %s\\home (-TagPupHome) is not on a disk of this machine's own" % letter, said)
@@ -334,7 +340,7 @@ class TheServiceAndItsHome(Installer):
         sc = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "sc.exe")
 
         def asked(*args):
-            done = processes.run([sc] + list(args), capture_output=True, text=True, timeout=60)
+            done = processes.run([sc] + list(args), capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
             return done.returncode, done.stdout
         self.assertEqual(1060, asked("qc", "TagPup")[0], "no TagPup service on the runner before")
         self.addCleanup(asked, "delete", "TagPup")
