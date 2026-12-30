@@ -280,7 +280,7 @@ def mirror_of(file_path, root=None):
     return os.path.join(root or mirror_root(), *parts)
 
 
-def _existing(folder):
+def nearest_existing(folder):
     """`folder`, or the nearest folder above it that is there."""
     while folder and not os.path.isdir(folder):
         above = os.path.dirname(folder)
@@ -294,7 +294,7 @@ def room_for(byte_count, root=None):
     """None when the drive of the copies' folder has room for `byte_count` more and SPARE_BYTES to spare; else the sentence."""
     root = root or mirror_root()
     try:
-        free = shutil.disk_usage(_existing(root)).free
+        free = shutil.disk_usage(nearest_existing(root)).free
     except OSError as e:
         return "Could not tell how much room there is on this PC for the copies (%s). Nothing was deleted." % (e.strerror or e)
     if free >= byte_count + SPARE_BYTES:
@@ -329,7 +329,7 @@ def forget_bin():
 
 def _volume_root(path):
     """The volume the folder `path` is (or would be) on: "C:\\"."""
-    return _mount_point(_existing(path) or path)
+    return _mount_point(nearest_existing(path) or path)
 
 
 def _volume_guid(mount):

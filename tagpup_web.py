@@ -358,7 +358,8 @@ def main(argv=None):
             kept=lambda: {record["pid"]: "a server of the registry" for record in launcher.running()},
             sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
             related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")],
-            runners=lambda: recorded_runs.owners_running(served_libraries(startup))))
+            runners=lambda: recorded_runs.owners_running(served_libraries(startup)),
+            disks=runtimes.watched_disks(tagpup_config.data_dir())))
     background.start()
 
     def ready():

@@ -20,6 +20,8 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
 - `port`, a port listened on in the tree that the server did not bind; `exhaustion`, each Tcpip event since the
   bookmark, with TagPup's share of the system's sockets at that minute; `growth`, a figure rising over
   resources.GROWTH_WINDOW of no work;
+- `disk`, at every whole look, for each disk handed in (`disks()`) below resources.DISK_FLOOR: its word, its free and
+  total GB; a disk that could not be read is said in the look's `sample`, its last judgment kept;
 - `near`, at every whole look, for each tree half way to an acting ceiling of the production layer (resources.over,
   this PC's ceilings.json read at that look) -- and past one, for a tree it never stops: the server's own process (its
   whole tree's children counted) and a TagPup process it did not start;
@@ -30,8 +32,8 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   is what a power cut leaves: the file journal settles it at the next start;
 - `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
 
-A state (`growth`, the card's two) is written at every look that shows it, after that look's `sample`: the one reader,
-tagpup.services.resource_health, resolves it at the first look of this writer without it (its `end` too).
+A state (`growth`, the card's two, a `disk`) is written at every look that shows it, after that look's `sample`: the
+one reader, tagpup.services.resource_health, resolves it at the first look of this writer without it (its `end` too).
 
 Every record carries the watcher's own counts (`watcher`), so a watcher that grows is seen in its own records. A
 look that failed is said, with its figures None, never a zero. No path, library or person goes in a record: a process
@@ -48,6 +50,7 @@ import datetime
 import logging
 import os
 import queue
+import shutil
 import threading
 import time
 
@@ -81,6 +84,13 @@ MODELS_KEPT = "models kept"
 #: How long a child past a ceiling, asked to stop the way its own Cancel asks, is given before it is ended (seconds).
 ASK_SECONDS = 60
 
+#: The disks the server looks at, by the word its records name each (tagpup.runtime.watched_disks hands them in, a
+#: folder of each): the home's (its data folder) and, where it is another disk, Downloads' (the copies of photos
+#: deleted from places with no Recycle Bin are made there). How a record's sentence names each.
+HOME, DOWNLOADS = "home", "downloads"
+DISK_SAID = {HOME: "TagPup's home (its libraries, snapshots and caches)",
+             DOWNLOADS: "Downloads (TagPup's copies of deleted photos waiting to be recycled)"}
+
 #: What a tree judged by the ceilings is to the server: a child of its own, which a ceiling stops; and what it never
 #: stops, only records -- itself, and a TagPup process it did not start. (The server starts no child to outlive it:
 #: tagpup.launcher.start_server is the launchers' and the installer's.)
@@ -105,15 +115,16 @@ class Watch:
     the processes owning a run still running in the server's libraries (a CLI's index, its bake included), None when
     one could not be read -- asked only of a TagPup process on the card that this server did not start. The timings are
     a test's. `ask_to_stop(pid)`: ask the child `pid` to stop the way its own Cancel asks, whether it was asked (an
-    index child's queue knows its run; None: no child can be asked, each is ended at once)."""
+    index child's queue knows its run; None: no child can be asked, each is ended at once). `disks()`: [(word, folder)],
+    a folder on each disk to look at, one a disk (HOME, DOWNLOADS)."""
 
     def __init__(self, writer, *, ports, work, card_use, card_holder, card_turns, kept=dict, sweep_writer=None,
-                 checkout=None, related=(), runners=dict, ask_to_stop=None, sample_seconds=SAMPLE_SECONDS,
+                 checkout=None, related=(), runners=dict, ask_to_stop=None, disks=list, sample_seconds=SAMPLE_SECONDS,
                  tick_seconds=TICK_SECONDS, sweep_seconds=SWEEP_SECONDS, ask_seconds=ASK_SECONDS, clock=time.monotonic):
         self._writer, self._ports = writer, sorted(set(ports))
         self._ask_to_stop, self._ask_seconds = ask_to_stop, ask_seconds
         self._work, self._card_use, self._card_holder, self._card_turns = work, card_use, card_holder, card_turns
-        self._runners = runners
+        self._runners, self._disks = runners, disks
         self._kept, self._sweep_writer, self._checkout = kept, sweep_writer, checkout
         self._related_folders = list(related)
         self._sample_seconds, self._tick_seconds, self._sweep_seconds = sample_seconds, tick_seconds, sweep_seconds
@@ -328,7 +339,8 @@ class Watch:
         holder = (card.get("holder") or {}).get("pid")
         related = self._related(set(tree), looked)
         events = self._new_events()
-        said = [snapshot["said"], card.get("said"), events_said, after]
+        disks, disks_said = self._disks_looked()
+        said = [snapshot["said"], card.get("said"), events_said, disks_said, after]
         if self._state.late:
             said.append("The look before took past its %g s: %d look(s) skipped." % (self._sample_seconds,
                                                                                     self._state.late))
@@ -343,6 +355,7 @@ class Watch:
                     work=sorted({kind_ for kind_, _subject in self._state.work_before}),
                     said=" ".join(sentence for sentence in said if sentence) or None)
         self._state.late = 0
+        self._disks_judged(disks)   # first: a judgment that fails after the sample must not end a disk's spell
         for record in unexpected:
             self._write("child", **record)
         for record in related["records"]:
@@ -575,6 +588,46 @@ class Watch:
                         time_wait=snapshot["time_wait"], udp=snapshot["udp"], system=snapshot["system"],
                         related=related, said="%s At that minute %s" % (event["said"], share))
 
+    # ---- The disks ---------------------------------------------------------------------------------------------------
+
+    def _disks_looked(self):
+        """Each disk handed in, looked at once (shutil.disk_usage of its folder): ({word: (free, total) or None when it
+        could not be read}, the sentence of those that could not, or None)."""
+        looked, failed = {}, []
+        for word, folder in self._disks():
+            try:
+                usage = shutil.disk_usage(folder)
+                looked[word] = (usage.free, usage.total)
+            except OSError as e:
+                looked[word] = None
+                failed.append("The disk of %s could not be read: %s." % (DISK_SAID[word], e))
+        return looked, " ".join(failed) or None
+
+    def _disks_judged(self, looked):
+        """A disk below resources.DISK_FLOOR: a `disk` state, written at every look that shows it. A disk this look
+        could not read is neither low nor fine: the last look's judgment of it is written again, for as long as it
+        cannot be read (BLIND_LOOKS is the card's: a disk is the machine's, and is as full while unread)."""
+        state = self._state
+        said_now = {}   # {word: fields} of the disks this look shows low
+        try:
+            for word, figures in looked.items():
+                if figures is None:
+                    if word in state.disk_said:
+                        said_now[word] = state.disk_said[word]
+                        self._write("disk", **dict(said_now[word], said=said_now[word]["said"] + (
+                            " This look could not read the disk: the state before it is kept.")))
+                    continue
+                free, total = figures
+                if not resources.disk_low(free, total):
+                    continue
+                said_now[word] = {"disk": word, "free_gb": _gb(free), "total_gb": _gb(total),
+                                  "said": "The disk of %s has %s GB free of %s GB (%d%%): below its floor, %s GB." % (
+                                      DISK_SAID[word], _gb(free), _gb(total), 100 * free // total,
+                                      _gb(resources.disk_floor(total)))}
+                self._write("disk", **said_now[word])
+        finally:
+            state.disk_said = said_now
+
     # ---- The ceilings -----------------------------------------------------------------------------------------------
 
     def _ceilings_judged(self, table, tree, looked, related):
@@ -687,6 +740,10 @@ def _figure(value):
     return "?" if value is None else "{:,}".format(value)
 
 
+def _gb(byte_count):
+    return round(byte_count / 2 ** 30, 1)
+
+
 class _State:
     """What one watch has seen since it started: the judgments' memory."""
 
@@ -703,6 +760,7 @@ class _State:
         self.reserved_since = None
         self.card_said = {}          # {(why, pid): fields} of the card's states the last look showed
         self.growth_said = {}        # {figure: fields} of the growth the last look showed
+        self.disk_said = {}          # {word: fields} of the disks the last look showed low
         self.blind = {}              # {state: n} the looks in a row that could not judge it and kept it
         self.idle = collections.deque()
         self.unexpected = set()      # the children said not started through processes

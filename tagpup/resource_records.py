@@ -44,7 +44,8 @@ LEAK = "leak"                # a test file that left a process or a listening po
 KILL = "kill"                # a tree past a ceiling, stopped
 CAPPED = "capped"            # this file reached FILE_CAP: no more samples in it
 CEILINGS = "ceilings"        # this PC's ceilings.json had an entry that was ignored
-KINDS = (SAMPLE, START, END, CHILD, PORT, GPU, EXHAUSTION, NEAR, GROWTH, LEAK, KILL, CAPPED, CEILINGS)
+DISK = "disk"                # a disk TagPup uses below its floor (resources.DISK_FLOOR)
+KINDS = (SAMPLE, START, END, CHILD, PORT, GPU, EXHAUSTION, NEAR, GROWTH, LEAK, KILL, CAPPED, CEILINGS, DISK)
 
 #: How long a file is kept, by its date (days).
 KEEP_DAYS = 7

@@ -14,7 +14,7 @@ those kinds are the tree's own children and turns, kept for the graphs).
   warning, its count rising.
 - **An event** (a kill, a leak, a Tcpip exhaustion, an unexpected port or child) stays until dismissed. **A state** (near
   a ceiling, growth, the card's two: a TagPup process on it with no work under way, memory the server keeps on it;
-  each its `why`, with a next step of its own) is written by its writer at every look that
+  each its `why`, with a next step of its own; a disk TagPup uses below its floor, its `disk` the subject) is written by its writer at every look that
   shows it, and resolves when the newest look of that writer -- its `sample`, or its tree's `end` -- came without it.
 - **Dismissed** (dismiss(key)): the time of the warning's newest record is kept in DISMISSED, in the records' folder,
   written whole. A record after it shows the warning again, counted from there; for a state, a new spell after it
@@ -101,6 +101,12 @@ MARKED = {
     records.CHILD: "A child not started by TagPup",
 }
 
+#: What the owner does about a disk running low (tagpup.jobs.resource_watch writes `disk`; resources.DISK_FLOOR).
+DISK_STEP = ("Free space on that disk. Status > Resources, under Storage, shows each folder TagPup fills there and how "
+             "much it takes: old snapshots and backups are usually the most, and thumbnails and playable copies are made "
+             "again when they are needed. Other programs' files on the disk count too. The warning goes by itself at the "
+             "server's first look with enough free.")
+
 #: Each kind of record that warns: EVENT or STATE, the field beside the tree's `what` that names its subject (None:
 #: the tree alone), and what the owner does about it (the card's: by its `why`, CARD_STEPS; a near's: NEAR_STEPS).
 WARNED = {
@@ -117,6 +123,7 @@ WARNED = {
                                      "on to what it no longer uses."),
     records.GPU: (STATE, "why", CARD_STEPS),
     records.CEILINGS: (EVENT, None, "Fix the entry named in ceilings.json; the default holds until then."),
+    records.DISK: (STATE, "disk", DISK_STEP),
 }
 
 #: Kinds whose records warn only when they say so: the rest of them are a tree's own children and turns.
