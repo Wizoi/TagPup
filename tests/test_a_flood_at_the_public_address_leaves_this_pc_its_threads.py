@@ -6,13 +6,14 @@ connection of its own, as the proxy in front sends a page's requests at once. A 
 app (a share that reads slowly, a decode): Waitress buffers a body it is handed, so a slow phone reading never held a
 thread; slow work does.
 
-A relative opens a page at a remote door: its module scripts, a screen of covers, its JSON, all asked at once, and as a
-browser asks over six connections, are every one answered, the requests past a share waiting their turn. An invited
-relative's sixteen slow requests at the public address are worked on a handful at a time, the rest waiting, while
-every one of this PC's requests is answered, a second relative there gets the door's remainder and one at the private
-address that address's own share. Past a door's waiting places, or past the wait, a request is told plainly the server
-is busy (503, Retry-After, never as an update). A request answered, closed half read or failing frees its place at
-once. Fictional names only.
+A relative opens a page at a remote door: its module scripts (as many as the desktop page imports at once), a desktop
+grid's screen of covers, its JSON, all asked at once, and as a browser asks over six connections, are every one
+answered, the requests past a share waiting their turn: every request the server holds a connection for has a thread to
+wait on, so none is refused for arriving with the others. An invited relative's sixteen slow requests at the public
+address are worked on a handful at a time, the rest waiting, while every one of this PC's requests is answered, a
+second relative there gets the door's remainder and one at the private address that address's own share. Only past the
+wait is a request told plainly the server is busy (503, Retry-After, never as an update). A request answered, closed
+half read or failing frees its place at once. Fictional names only.
 """
 import collections
 import concurrent.futures
@@ -39,6 +40,15 @@ from tagpup.web import auth, lifecycle as lifecycles, security  # noqa: E402
 DOOR_SHARE = (web.THREADS - web.LOCAL_SHARE) // 2
 #: How long a test waits for the server to do a thing it should do at once.
 PROMPTLY = 30
+#: The desktop page's main.js, whose static imports a browser asks for together once it has parsed it.
+MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "tagpup", "main.js")
+
+
+def widest_wave():
+    """How many files the desktop page asks at once: main.js's static imports, counted from the page itself, so a page
+    that grows is asked as it is."""
+    with open(MAIN, encoding="utf-8") as script:
+        return sum(1 for line in script if line.startswith("import "))
 
 
 class Holds:
@@ -81,7 +91,7 @@ class TheDoorsServed(RemoteDoor):
         self.tern = self.person("tern", {"library.db": accounts.VIEWER})
         self.lark = self.person("lark", {"library.db": accounts.VIEWER})
         self.holds = Holds()
-        self.pool = concurrent.futures.ThreadPoolExecutor(64)
+        self.pool = concurrent.futures.ThreadPoolExecutor(128)
         self.addCleanup(self.pool.shutdown)
 
     def serve(self):
@@ -154,9 +164,27 @@ class ARelativesPageAtARemoteDoor(TheDoorsServed):
         self.serve()
         wren = self.signed_in_at(self.private, "wren")
         thumb = "/library/api/photo-thumb?id=%d" % self.photo_id
+        wave = widest_wave()
+        self.assertGreaterEqual(wave, 62, "the desktop page's own first wave, counted 2026-12-30")
         for path in ("/common/api.js", thumb, "/library/api/tags"):
-            self.assertEqual([200] * 24, self.answered(self.at_once(24, self.private, path, cookie=wren)),
-                             "%s: a page's files and a screen of covers through the proxy, every one answered" % path)
+            for together in (24, wave, 100):
+                answers = collections.Counter(self.answered(self.at_once(together, self.private, path, cookie=wren)))
+                self.assertEqual({200: together}, dict(answers),
+                                 "%s: a page's files and a screen of covers through the proxy, every one answered" % path)
+
+    def test_a_page_asked_while_strangers_hold_its_address_waits_and_is_answered_whole(self):
+        self.serve()
+        lark = self.signed_in_at(self.private, "lark")
+        strangers = self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
+        self.holds.until("stranger", DOOR_SHARE)
+        wave = self.at_once(widest_wave(), self.public, "/signin", hold="stranger")
+        self.assertEqual(200, self.ask(self.private, "/library/api/photo-file?id=%d" % self.photo_id,
+                                       cookie=lark)[0], "the private address answers through it")
+        self.assertEqual(200, self.ask(self.this_pc, "/library/api/tags")[0])
+        self.holds.release()
+        self.assertEqual([200] * DOOR_SHARE, self.answered(strangers))
+        self.assertEqual({200: len(wave)}, dict(collections.Counter(self.answered(wave))), "each waited, none refused")
+        self.assertEqual(DOOR_SHARE, self.holds.most["stranger"], "the address's share at a time")
 
     def test_a_browsers_six_connections_asking_again_and_again_are_each_answered(self):
         self.serve()
@@ -196,25 +224,6 @@ class AFloodAtThePublicAddress(TheDoorsServed):
         self.assertEqual([200] * len(private), self.answered(private))
         self.assertEqual(web.PERSON_SHARE, self.holds.most["wren"], "a handful at a time")
         self.assertLessEqual(DOOR_SHARE * 2, web.THREADS - web.LOCAL_SHARE)
-
-    def test_strangers_past_the_doors_waiting_places_or_past_the_wait_are_told_it_is_busy(self):
-        with mock.patch.object(web, "WAITING", 2):
-            self.serve()
-        lark = self.signed_in_at(self.private, "lark")
-        strangers = self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
-        self.holds.until("stranger", DOOR_SHARE)
-        with mock.patch.object(web, "WAIT_SECONDS", PROMPTLY * 2):
-            more = self.at_once(3, self.public, "/signin", hold="stranger")
-            done, _waiting = concurrent.futures.wait(more, PROMPTLY, return_when=concurrent.futures.FIRST_COMPLETED)
-            self.assertEqual(1, len(done), "two wait their turn, the third is past the door's waiting places")
-            self.assertBusy(done.pop().result())
-            self.assertEqual(200, self.ask(self.private, "/library/api/photo-file?id=%d" % self.photo_id,
-                                           cookie=lark)[0], "the private address answers through it")
-            self.assertEqual(200, self.ask(self.this_pc, "/library/api/tags")[0])
-            self.holds.release()
-            self.assertEqual([200] * DOOR_SHARE, self.answered(strangers))
-            self.assertEqual([200, 200, 503], sorted(self.answered(more)))
-        self.assertEqual(DOOR_SHARE, self.holds.most["stranger"])
 
     def test_a_request_waiting_past_the_wait_is_told_it_is_busy(self):
         self.serve()

@@ -812,12 +812,13 @@ SCENARIOS = {
             "a restart, at most a day from the first time it was held back (a day the admin held updates is not "
             "counted), after which it switches anyway, waiting for what they have in flight."),
     "I100": ("apps", "A relative opens a page at the private or public address, through the real server: its module "
-             "scripts, a screen of covers and its JSON asked all at once, and a folder's grid over a browser's six "
-             "connections, are every one answered. An invited relative's sixteen requests slow inside the app at the "
+             "scripts (as many as the desktop page imports), a grid's screen of covers and its JSON asked all at once, "
+             "the same while strangers hold the address, and a folder's grid over a browser's six connections, are "
+             "every one answered. An invited relative's sixteen requests slow inside the app at the "
              "public address, while the owner works at this PC and strangers hold its sign-in page: this PC's pages "
              "answer every request, the relative's are worked on a handful at a time and the rest wait their turn, a "
              "second relative there gets the address's remainder and one at the private address that address's own "
-             "share; past a door's waiting places or the wait a request is told the server is busy (never as an "
+             "share; only past the wait is a request told the server is busy (never as an "
              "update), and a photo sent, dropped half read or failing frees its place at once."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "

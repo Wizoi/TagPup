@@ -114,14 +114,16 @@ LOCAL_SHARE = 4
 #: Requests one person's may be worked on at once at the remote doors: a handful, fewer than a door's share, so one
 #: viewer cannot hold it; the rest wait their turn.
 PERSON_SHARE = 4
-#: Requests that may wait their turn at each remote door at once, past its share or their person's, each on a thread of
-#: its own that does nothing while it waits (server starts them beyond THREADS): what a page asks at once through the
-#: proxy, its module scripts or a phone's screen of covers, and a browser's six connections, all waiting.
-WAITING = 32
+#: Connections the server holds open at once, over every door (Waitress's own default, said here because the threads
+#: follow from it). A connection carries one request at a time, so a server of remote doors starts this many threads
+#: (server): a request past a share waits its turn on a thread that does nothing meanwhile, and none is refused for
+#: arriving with the others, however many files a page asks at once through the proxy (the desktop page's 62 module
+#: scripts, a grid's screen of covers); nor does this PC's request ever wait for a thread.
+CONNECTIONS = 100
 #: How long a request waits its turn at most: longer than a screen of covers takes from a share, shorter than the
 #: proxy in front waits for an answer.
 WAIT_SECONDS = 20
-#: What a request past a door's waiting places, or that waited WAIT_SECONDS, is answered, 503 with Retry-After as a
+#: What a request that waited WAIT_SECONDS for its turn is answered, 503 with Retry-After as a
 #: share away is (responses.of): one sentence whichever share held, and no X-TagPup-Updating, so a page does not wait
 #: it out as an update.
 BUSY = "TagPup is busy just now: try again in a moment"
@@ -238,7 +240,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
 def _within_the_persons_share():
     """before_request at a remote door, once the Door has named who is asking: the request counted as its person's among
     those in flight (by_port), waiting its turn while they have PERSON_SHARE in flight already, or answered BUSY when it
-    finds no waiting place or waited WAIT_SECONDS. A request nobody is signed in for counts in its door's share alone;
+    waited WAIT_SECONDS. A request nobody is signed in for counts in its door's share alone;
     one not served through by_port (a test's own client) counts nothing."""
     place, who = request.environ.get(IN_FLIGHT), auth.person()
     if place is None or who is None or place.as_person(who.id):
@@ -415,37 +417,23 @@ def _log_failure(error):
 class _InFlight:
     """The requests in flight at the remote doors, each from when by_port hands it to its door's app until its body has
     been sent or closed: at most `share` worked on at each remote door, and at most PERSON_SHARE of one person's across
-    them. A request past either waits its turn, at most WAITING at a door at once and each at most WAIT_SECONDS, then
-    is refused; a person's request waiting for their own gives its door's place back meanwhile, so their requests do
+    them. A request past either waits its turn, at most WAIT_SECONDS, then is refused (server gives every connection
+    a thread to wait on, so the connections it holds bound the waiting); a person's request waiting for their own gives its door's place back meanwhile, so their requests do
     not hold the door against the next person. A refusal's few bytes, sent at once, count nowhere. One for the process,
     which serves every door from one pool of threads (one Waitress server: servers of their own would share asyncore's
     socket map, and the end of an update's switch interrupts the one main thread)."""
 
     def __init__(self, share):
-        self.share, self.waiting = share, WAITING
+        self.share = share
         self._turn = threading.Condition()
         self._at = collections.Counter()        # port -> requests worked on there
-        self._waiters = collections.Counter()   # port -> requests waiting their turn there
         self._of = collections.Counter()        # person id -> requests worked on at the remote doors
-
-    def _wait(self, port, free):
-        """Under the lock: whether `free()` holds, waiting for it as one of `port`'s waiters at most WAIT_SECONDS;
-        False at once when `port` has its waiters already."""
-        if free():
-            return True
-        if self._waiters[port] >= self.waiting:
-            return False
-        self._waiters[port] += 1
-        try:
-            return self._turn.wait_for(free, WAIT_SECONDS)
-        finally:
-            self._waiters[port] -= 1
 
     def enter(self, port):
         """A place for a request at the remote door on `port`, once that door has fewer than its share worked on; None
-        when it finds no waiting place or waits WAIT_SECONDS."""
+        when it waits WAIT_SECONDS."""
         with self._turn:
-            if not self._wait(port, lambda: self._at[port] < self.share):
+            if not self._turn.wait_for(lambda: self._at[port] < self.share, WAIT_SECONDS):
                 return None
             self._at[port] += 1
         return _Place(self, port)
@@ -458,7 +446,8 @@ class _InFlight:
             if self._of[person] >= PERSON_SHARE:
                 self._at[port] -= 1
                 self._turn.notify_all()
-                if not self._wait(port, lambda: self._of[person] < PERSON_SHARE and self._at[port] < self.share):
+                if not self._turn.wait_for(lambda: self._of[person] < PERSON_SHARE and self._at[port] < self.share,
+                                           WAIT_SECONDS):
                     place.left = True   # its door's place already given back
                     return False
                 self._at[port] += 1
@@ -487,7 +476,7 @@ class _Place:
 
     def as_person(self, person):
         """Count the request as `person`'s too, once they have fewer than PERSON_SHARE worked on: False, its place
-        left, when it finds no waiting place or waits WAIT_SECONDS."""
+        left, when it waits WAIT_SECONDS."""
         return self.among._as_person(self, person)
 
     def leave(self):
@@ -668,7 +657,9 @@ def server(apps, sockets, threads=THREADS):
     request that came through no proxy it trusts, and those are what tell tagpup.web.security that a proxy, not
     this PC's own browser, made it (own_browser, #4293). No app reads them as the client's address. A body over
     MOST_BODY is refused by Waitress before it is read in. Each remote door works on at most its share of `threads`
-    (by_port), and WAITING more of its requests wait their turn, each on a thread started for it beyond `threads`."""
-    return waitress.create_server(by_port(apps, threads), sockets=sockets,
-                                  threads=threads + WAITING * len(_remote_ports(apps)), ident="TagPup",
+    (by_port), and the rest wait their turn: a server of remote doors holds at most CONNECTIONS connections and starts
+    a thread for each, so a request that has a connection has a thread to wait on; one of this PC's door alone starts
+    `threads`, where nothing waits."""
+    return waitress.create_server(by_port(apps, threads), sockets=sockets, connection_limit=CONNECTIONS,
+                                  threads=CONNECTIONS if _remote_ports(apps) else threads, ident="TagPup",
                                   clear_untrusted_proxy_headers=False, max_request_body_size=MOST_BODY)
