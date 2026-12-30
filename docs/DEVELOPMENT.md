@@ -114,7 +114,9 @@ where a program was found. It asks gh whether it is signed in (`<tools>\gh\gh.ex
 keeps Python 3.11.9 in `<tools>`; the service's host records `<tools>` in `app\host\tools.json` and gives its server
 a PATH of those folders and System32 alone (I81). Never grant a right inside `<tools>`: if one was granted, remove the
 folder before the next run, since setting its rights again takes out no file put there meanwhile. It downloads the newest
-release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it, says
+release of the channel (or takes `-Release <zip>`), checks its hash and attestation before running any of it (a zip
+given, `-Release`'s with its SHA256SUMS or `-Ffmpeg`'s, is copied first into the run's own folder, administrators-only,
+and only the copy is read: one swapped after its check changes nothing), says
 stops before installing anything when `-Port` is answered by what is no
 server of this install (another install's TagPup, another program: it says which, and to name a free `-Port`) or when
 the disk under uv's cache has no room for a new environment, and hands over to that release's `install_app.py
