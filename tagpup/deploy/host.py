@@ -22,7 +22,7 @@ __init__, never a tagpup layer.
   (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
   version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
 - TOOLS is written whole by the installer alone (`put_tools`: install_app.py --service, given the tools folder
-  Install-TagPup.ps1 set administrators-only and copied each program into) and read before each start, so the
+  Install-TagPup.ps1 set administrators-only and unpacked each program's pinned zip into) and read before each start, so the
   installer run again reaches the next server the host starts. A host that finds no TOOLS (an install from before it,
   a by-hand start of a folder --service never set up) starts nothing and stops for the owner, the reason kept; a
   program no longer in its folder (a tool uninstalled) is said, and the server started all the same: what needs it
@@ -145,15 +145,22 @@ def missing(tools):
             if not os.path.isfile(os.path.join(tools, folder, name + ".exe"))]  # unbounded: a program's folder
 
 
+def tools_refusal(tools):
+    """Why `tools` cannot be recorded as the tools folder (no full path names it, or a program of PROGRAMS is not in its
+    folder there), or None: put_tools refuses by it, and install_app.py --service says it before it writes anything."""
+    if not tools or not os.path.isabs(tools):
+        return "no full path names the tools folder"
+    gone = missing(tools)
+    return "%s.exe is not in %s" % gone[0] if gone else None
+
+
 def put_tools(installed, tools):
     """Record for the host of `installed` the tools folder its servers' programs are in (TOOLS, replaced whole). The
     installer's alone (install_app.py --service, given it by Install-TagPup.ps1, which set it and put them there).
-    ValueError, nothing written, when `tools` is no full path or a program is not in its folder there."""
-    if not tools or not os.path.isabs(tools):
-        raise ValueError("no full path names the tools folder")
-    gone = missing(tools)
-    if gone:
-        raise ValueError("%s.exe is not in %s" % gone[0])
+    ValueError, nothing written, with `tools_refusal`'s sentence."""
+    why = tools_refusal(tools)
+    if why:
+        raise ValueError(why)
     _replace(installed, os.path.join(installed, HOST, TOOLS), json.dumps({"tools": tools}, indent=1).encode("utf-8"))
 
 

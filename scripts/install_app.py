@@ -63,7 +63,7 @@ service's account may write) copied into `host\\` (tagpup.deploy.host.put_host),
 SHA-256 checked; --winsw names one downloaded already) and its XML in `service\\`, naming the host as the program on
 --host-python (the base Python), and `Start TagPup host.cmd`, the host in a window, for a rehearsal on a desktop; and
 the host's record of the tools folder the programs its server runs by name are in (tagpup.deploy.host.put_tools:
---tools, which Install-TagPup.ps1 sets administrators-only and copies them into), refused, nothing written, for a
+--tools, which Install-TagPup.ps1 sets administrators-only and unpacks their pinned zips into), refused, nothing written, for a
 program not there. It installs no service and makes no account: that is an administrator's, by hand
 (`service\\TagPup.exe install`, then the account in Services).
 """
@@ -752,11 +752,10 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     except MachineError as e:
         say("Nothing was written: the host reads this machine's machine.json: %s." % e)
         return 1
-    gone = hosts.missing(tools) if tools and os.path.isabs(tools) else [None]
-    if gone:
-        said = "no full path names it" if gone[0] is None else "%s.exe is not in %s" % gone[0]
+    why = hosts.tools_refusal(tools)
+    if why:
         say("Nothing was written: the host records the tools folder the programs its server runs are in, and %s "
-            "(Install-TagPup.ps1 names it: --tools)." % said)
+            "(Install-TagPup.ps1 names it: --tools)." % why)
         return 1
     folder = os.path.join(destination, SERVICE)
     say("host         %s  (TagPup %s's)" % (os.path.join(destination, hosts.HOST), name))
@@ -790,8 +789,9 @@ def install_service(destination, home, python, port, apply=False, say=print, win
                                                                                                  home, port))))
     say("To install the service (an administrator's, once): %s install, then give it its account in Services. "
         "Only administrators and that account may write %s, and only administrators %s (the installer sets it so): "
-        "whoever can write there runs code as the service." % (os.path.join(folder, SERVICE_ID + ".exe"), destination,
-                                                               tools))
+        "whoever can write there runs code as the service. To remove it: sc.exe delete %s, never that exe once its "
+        "account may write %s." % (os.path.join(folder, SERVICE_ID + ".exe"), destination, tools, SERVICE_ID,
+                                   destination))
     return 0
 
 
