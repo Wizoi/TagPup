@@ -20,8 +20,8 @@ from tagpup.ml import photo_models  # noqa: E402
 VARIABLES = ("TORCH_HOME", "XDG_CACHE_HOME", "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
 SETTINGS = (
     {},
-    {"XDG_CACHE_HOME": "D:/caches"},
-    {"TORCH_HOME": "~/models/torch", "XDG_CACHE_HOME": "D:/caches"},
+    {"XDG_CACHE_HOME": "H:/caches"},
+    {"TORCH_HOME": "~/models/torch", "XDG_CACHE_HOME": "H:/caches"},
     {"HF_HOME": "E:/hf"},
     {"HUGGINGFACE_HUB_CACHE": "F:/legacy-hub", "HF_HOME": "E:/hf"},
     {"HF_HUB_CACHE": "$TAGPUP_TEST_CACHE/hub", "TAGPUP_TEST_CACHE": "G:/cache", "HUGGINGFACE_HUB_CACHE": "F:/x"},
