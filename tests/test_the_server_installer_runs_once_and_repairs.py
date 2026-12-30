@@ -446,6 +446,10 @@ class TheServerInstaller(unittest.TestCase):
     def ran_python(self):
         return os.path.exists(self.py_log)
 
+    def xml(self):
+        """The service's XML, which --service writes in the tools folder."""
+        return os.path.join(self.tools, install_app.SERVICE, install_app.SERVICE_ID + ".xml")
+
     def assert_refused_before_the_release_ran(self, code, said, why):
         self.assertEqual(1, code, said)
         self.assertRegex(said, "(Nothing|No version) was installed: %s" % re.escape(why))
@@ -496,11 +500,14 @@ class TheServerInstaller(unittest.TestCase):
         with open(self.py_log, encoding="utf-8") as handle:
             self.assertTrue(any("tagpup_web.py" in line and "'--check'" in line for line in handle),
                             "the version's own --check ran before current.txt named it")
-        self.assertIn("To install the service (an administrator's, once)", said, "no service is installed")
-        xml = ElementTree.parse(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
+        self.assertIn("No service was registered here", said, "no service is installed")
+        xml = ElementTree.parse(self.xml())
         self.assertEqual(self.python, xml.findtext("executable"), "the host runs on the Python in the tools folder")
-        self.assertIn('--home %s --port %d' % (self.root, port), xml.findtext("arguments"))
-        self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.HOST_BY_HAND)))
+        self.assertIn('--home %s --port %d --tools %s' % (self.root, port, self.tools), xml.findtext("arguments"))
+        self.assertEqual(os.path.join(self.tools, hosts.HOST), xml.findtext("workingdirectory"))
+        self.assertTrue(os.path.isfile(os.path.join(self.tools, hosts.HOST, hosts.START)))
+        self.assertEqual([], [name for name in (hosts.HOST, install_app.SERVICE)
+                              if os.path.exists(os.path.join(self.app, name))], "the service's files: in <Tools>")
         self.assertEqual(read_bytes(self.uv), read_bytes(os.path.join(self.tools, "uv.exe")),
                          "the uv of the zip whose SHA-256 is pinned, kept for the service")
 
@@ -522,10 +529,10 @@ class TheServerInstaller(unittest.TestCase):
 
         # Run again: the newest release of the channel and the service's files again, the home as it was.
         home_before = tree(self.root, leave=("app", "tools", "local", "roaming", "temp", "user", "logs"))
-        os.remove(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml"))
+        os.remove(self.xml())
         code, said = self.run_installer("-Port", str(port), "-WinSW", self.winsw)
         self.assertEqual(0, code, said)
-        self.assertTrue(os.path.isfile(os.path.join(self.app, install_app.SERVICE, install_app.SERVICE_ID + ".xml")))
+        self.assertTrue(os.path.isfile(self.xml()))
         self.assertNotIn("put there now", said, "uv downloaded again and checked, gh's and ffmpeg's copies kept")
         self.assertIn(["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"],
                       self.logged(self.gh_log), "the latest channel's newest release, asked of gh")
@@ -624,7 +631,8 @@ class TheServerInstaller(unittest.TestCase):
         with open(self.ran_log, encoding="utf-8") as handle:
             ran = sorted(set(os.path.dirname(line.strip()) for line in handle if line.strip()))
         self.assertEqual(sorted([copies, gh]), ran, "only <Tools>' programs ran")
-        self.assertEqual((None, self.tools), hosts.read_tools(self.app), "the host's server runs them too")
+        self.assertIn("--tools %s" % self.tools, ElementTree.parse(self.xml()).findtext("arguments"),
+                      "the host's server runs them too")
 
         write_bytes(os.path.join(copies, "avcodec-61.dll"), b"put there since")
         write_bytes(os.path.join(copies, "ffprobe.exe"), b"cut short")

@@ -55,15 +55,16 @@ launcher and hands no server over: a release's server is started by the host (th
 environment it owns (the servers' records in the home, the doors and port from machine.json). --release runs on a
 bare Python, before any environment exists: what it imports is the standard library's and TagPup's own.
 
---service, after a release install into --to, sets up the service that runs its server (the plan's U4): the host's
-files of the release this install_app.py is (the installer's verified copy, never the installed folder's, which the
-service's account may write) copied into `host\\` (tagpup.deploy.host.put_host), WinSW's exe (a pinned release, its
-SHA-256 checked; --winsw names one downloaded already) and its XML in `service\\`, naming the host as the program on
---host-python (the base Python), and `Start TagPup host.cmd`, the host in a window, for a rehearsal on a desktop; and
-the host's record of the tools folder the programs its server runs by name are in (tagpup.deploy.host.put_tools:
---tools, which Install-TagPup.ps1 sets administrators-only and unpacks their pinned zips into), refused, nothing written, for a
-program not there. It installs no service and makes no account: that is an administrator's, by hand
-(`service\\TagPup.exe install`, then the account in Services).
+--service sets up the service that runs a release install's server (the plan's U4 and "The service installs itself")
+in the tools folder --tools names alone, which Install-TagPup.ps1 set administrators-only and unpacked the programs
+its server runs by name into: the host's files of the release this install_app.py is (the installer's verified copy)
+and the start.py the service runs, in `<tools>\\host\\` (tagpup.deploy.host.put_bootstrap), and WinSW's exe (a pinned
+release, its SHA-256 checked; --winsw names one downloaded already) and its XML in `<tools>\\service\\`, naming the host
+as the program on --host-python (the base Python), with the installed folder (--to), the home, the port, the tools
+folder, the repository and channel (--repo, --channel) and the SID of the service's own account, NT SERVICE\\TagPup,
+the one account the host runs as. --to and --home are only named there: nothing under either is read, locked or
+written, since the service's account writes both and an administrator's run never does. A tools folder a program is
+not in is refused, nothing written. It registers no service and never runs WinSW.
 """
 import argparse
 import datetime
@@ -84,7 +85,7 @@ from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
-    ENVS, INSTALL_LOCK, MACHINE_FILE, MachineError, environments, machine, release)
+    CHANNELS, ENVS, INSTALL_LOCK, MACHINE_FILE, MachineError, environments, machine, release)
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.deploy.install import leave_what_is_open, remove_versions, to_remove, versions  # noqa: E402
 
@@ -536,9 +537,9 @@ def main_release(args, say=print):
 
 # ---- The service (docs/plans/server-install-and-updates.md, U4) -----------------------------------------------------
 
-#: The service's name, and its folder in the installed one: WinSW's exe and its XML (named alike: WinSW reads the XML
-#: beside it), its logs, and the host started by hand.
-SERVICE_ID, SERVICE, HOST_BY_HAND = "TagPup", "service", "Start TagPup host.cmd"
+#: The service's name, whose virtual account (NT SERVICE\\TagPup) it runs as, and its folder: in the tools folder, WinSW's
+#: exe and its XML (named alike: WinSW reads the XML beside it); in the installed folder, WinSW's logs.
+SERVICE_ID, SERVICE = "TagPup", hosts.SERVICE
 #: WinSW, pinned (the maintained v2 line; owner, 2026-12-28): the release's x64 exe and its SHA-256, taken from its
 #: download on 2026-12-28 (18,845,338 bytes; GitHub lists the same size and digest). Other bytes are refused.
 WINSW_VERSION = "v2.15.0"
@@ -548,23 +549,26 @@ WINSW_SHA256 = "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a
 LOG_KB, LOGS_KEPT = 10240, 8
 
 
-def host_command(python, destination, home, port):
-    """The host's command line, run in `destination`'s HOST: its START, which runs the host's copy CODE names,
-    `python` ignoring every PYTHON* variable and the user's site packages (-E -s)."""
-    return [python, "-E", "-s", os.path.join(destination, hosts.HOST, hosts.START), "--installed", destination,
-            "--home", home, "--port", str(int(port))]
+def host_command(python, tools, destination, home, port, repo=None, channel=CHANNELS[0]):
+    """The host's command line: the tools folder's START (tagpup.deploy.host.bootstrap), `python` ignoring every
+    PYTHON* variable and the user's site packages (-E -s), given the installed folder, the home, the port, the tools
+    folder, the SID of the service's own account, and where releases come from."""
+    return ([python, "-E", "-s", os.path.join(tools, hosts.HOST, hosts.START), "--installed", destination, "--home",
+             home, "--port", str(int(port)), "--tools", tools, "--service-sid", hosts.service_sid(SERVICE_ID)]
+            + (["--repo", repo] if repo else []) + ["--channel", channel])
 
 
-def service_xml(python, destination, home, port):
-    """WinSW's XML for the service: the host as its program, started again when it fails, its output rolled by size
-    into SERVICE; a stop sends it Ctrl+C and gives it time to have its server finish (serving.STOP_WAIT). No account:
-    the administrator gives it one."""
-    command = host_command(python, destination, home, port)
+def service_xml(python, tools, destination, home, port, repo=None, channel=CHANNELS[0]):
+    """WinSW's XML for the service: the host as its program, run in the tools folder's HOST (nothing in the installed
+    folder need exist at a first start), started again when it fails, its output rolled by size into the installed
+    folder's SERVICE, which WinSW writes as the service's account; a stop sends it Ctrl+C and gives it time to have its
+    server finish (serving.STOP_WAIT). No account: the service manager is given it when the service is registered."""
+    command = host_command(python, tools, destination, home, port, repo, channel)
     service = ElementTree.Element("service")
     for tag, text in (("id", SERVICE_ID), ("name", "TagPup"),
                       ("description", "TagPup's server, started and watched by its host"),
                       ("executable", command[0]), ("arguments", subprocess.list2cmdline(command[1:])),
-                      ("workingdirectory", os.path.join(destination, hosts.HOST)),
+                      ("workingdirectory", os.path.join(tools, hosts.HOST)),
                       ("logpath", os.path.join(destination, SERVICE)),
                       ("startmode", "Automatic"), ("delayedAutoStart", "true"),
                       ("stoptimeout", "%d sec" % (serving.STOP_WAIT + 30)), ("resetfailure", "1 hour")):
@@ -602,82 +606,67 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
 
 
 def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
-                    get=https_json.download, tools=None):
-    """`install_app.py --service` into the release install `destination` (the module's doc): the exit code. `tools`
-    the tools folder the installer put the programs of tagpup.deploy.host.PROGRAMS in."""
-    name = read_current(destination)
+                    get=https_json.download, tools=None, repo=None, channel=CHANNELS[0], name=None):
+    """`install_app.py --service` (the module's doc): the exit code. It writes in the tools folder `tools` alone (the
+    programs of tagpup.deploy.host.PROGRAMS there); the installed folder `destination` and the home `home` are only
+    named in the XML. `name`: the version this code is (its VERSION.txt)."""
+    name = name or tagpup_config.code_version(REPO_ROOT)
     if paths.same(destination, default_destination()):
         say("Nothing was written: %s is this user's installed TagPup, whose servers' records a service's server would "
             "share; the service is a release install's, in a folder of its own (--to)." % destination)
         return 1
-    if name is None or not os.path.isdir(os.path.join(destination, "versions", name)):
-        say("Nothing was written: %s names no installed version; install a release into it first (--release)."
-            % destination)
-        return 1
-    try:
-        machine(home)
-    except MachineError as e:
-        say("Nothing was written: the host reads this machine's machine.json: %s." % e)
+    if name is None:
+        say("Nothing was written: --service puts the host of a release's code, whose VERSION.txt names its version, "
+            "and %s has none." % REPO_ROOT)
         return 1
     why = hosts.tools_refusal(tools)
     if why:
-        say("Nothing was written: the host records the tools folder the programs its server runs are in, and %s "
+        say("Nothing was written: the host's server runs its programs from the tools folder, and %s "
             "(Install-TagPup.ps1 names it: --tools)." % why)
         return 1
-    folder = os.path.join(destination, SERVICE)
-    say("host         %s  (TagPup %s's)" % (os.path.join(destination, hosts.HOST), name))
+    folder, sid = os.path.join(tools, SERVICE), hosts.service_sid(SERVICE_ID)
+    exe, command = os.path.join(folder, SERVICE_ID + ".exe"), host_command(python, tools, destination, home, port,
+                                                                          repo, channel)
+    say("host         %s  (TagPup %s's, which the service starts first)" % (os.path.join(tools, hosts.HOST), name))
     say("tools        %s  (the server's programs, with System32 its PATH; uv's Pythons in %s)"
         % (tools, os.path.join(tools, hosts.UV_PYTHON)))
     say("uv cache     %s  (the servers')" % os.path.join(destination, hosts.UV_CACHE))
-    say("service      %s, %s  (WinSW, from %s)" % (os.path.join(folder, SERVICE_ID + ".exe"),
-                                                    os.path.join(folder, SERVICE_ID + ".xml"), winsw or WINSW_URL))
-    say("by hand      %s" % os.path.join(folder, HOST_BY_HAND))
-    say("runs         %s" % subprocess.list2cmdline(host_command(python, destination, home, port)))
+    say("service      %s, %s  (WinSW, from %s; its log in %s)" % (exe, os.path.join(folder, SERVICE_ID + ".xml"),
+                                                                 winsw or WINSW_URL, os.path.join(destination, SERVICE)))
+    say("account      NT SERVICE\\%s (%s): the one account the host runs as" % (SERVICE_ID, sid))
+    say("runs         %s" % subprocess.list2cmdline(command))
     if not apply:
         say("\nDry run. Nothing was changed. Re-run with --apply to write them.")
         return 0
     try:
-        winsw_exe(os.path.join(folder, SERVICE_ID + ".exe"), winsw, sha256, get)
+        winsw_exe(exe, winsw, sha256, get)
     except (Refused, Unavailable) as e:
         say("Nothing was written: %s." % e)
         return 1
     try:
-        hosts.put_host(REPO_ROOT, destination, name)
-        hosts.put_tools(destination, tools)
-    except (OSError, ValueError) as e:
+        hosts.put_bootstrap(REPO_ROOT, tools, name)
+    except OSError as e:
         say("The host was not put in place, and the service's XML not written: %s." % e)
         return 1
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
-        handle.write(service_xml(python, destination, home, port))
-    with open(os.path.join(folder, HOST_BY_HAND), "w", encoding="utf-8", newline="\r\n") as handle:
-        handle.write("@echo off\nrem %s --service. The host in this window, for a rehearsal on a desktop: Ctrl+C stops "
-                     "it and its server.\ncd /d \"%s\"\n%s\n" % (WRITTEN_BY, os.path.join(destination, hosts.HOST),
-                                                            subprocess.list2cmdline(host_command(python, destination,
-                                                                                                 home, port))))
-    say("To install the service (an administrator's, once): %s install, then give it its account in Services. "
-        "Only administrators and that account may write %s, and only administrators %s (the installer sets it so): "
-        "whoever can write there runs code as the service. To remove it: sc.exe delete %s, never that exe once its "
-        "account may write %s." % (os.path.join(folder, SERVICE_ID + ".exe"), destination, tools, SERVICE_ID,
-                                   destination))
+        handle.write(service_xml(python, tools, destination, home, port, repo, channel))
+    say("No service was registered here, and WinSW is never run as an administrator: it would write its log in %s, "
+        "which the service's account writes. The service is registered with Windows' service manager, its account NT "
+        "SERVICE\\%s and its program %s. Only administrators may write %s: whoever can write there runs code as the "
+        "service." % (os.path.join(destination, SERVICE), SERVICE_ID, exe, tools))
     return 0
 
 
 def main_service(args, say=print):
-    """`install_app.py --service`: the exit code, under the install lock (an install or an update writes the host too)."""
+    """`install_app.py --service`: the exit code. It takes no install lock and reads nothing under --to or --home: it
+    writes only in the tools folder, which Install-TagPup.ps1 runs on one at a time."""
     if args.to is None or args.port is None:
-        say("Nothing was written: --service needs --to, the folder a release was installed into, and --port, the one "
+        say("Nothing was written: --service needs --to, the folder releases are installed into, and --port, the one "
             "its server answers on.")
         return 1
-    destination = os.path.abspath(args.to)
-    lock = take_install_lock(destination, say) if args.apply else None
-    if args.apply and lock is None:
-        return 1
-    try:
-        return install_service(destination, os.path.abspath(args.home), args.host_python, args.port, apply=args.apply,
-                               say=say, winsw=args.winsw, tools=args.tools)
-    finally:
-        if lock is not None:
-            lock.release()
+    return install_service(os.path.abspath(args.to), os.path.abspath(args.home), args.host_python, args.port,
+                           apply=args.apply, say=say, winsw=args.winsw, tools=args.tools, repo=args.repo,
+                           channel=args.channel)
 
 
 def still_running(name, destination=None, hand_over=False):
@@ -730,7 +719,8 @@ def main(argv=None):
     parser.add_argument("--local-build", action="store_true",
                         help="with --release <zip>: a zip built on this machine, which has no attestation")
     parser.add_argument("--service", action="store_true",
-                        help="set up the service of the release install --to names: the host, WinSW's exe and XML")
+                        help="set up the service of the release install --to names, in --tools: the host, WinSW's exe "
+                             "and XML")
     parser.add_argument("--port", type=int, default=None,
                         help="with --service: the port its server answers on (TagPup's own is tagpup_web.PORT)")
     parser.add_argument("--host-python", default=getattr(sys, "_base_executable", sys.executable),
@@ -740,6 +730,10 @@ def main(argv=None):
     parser.add_argument("--tools", default=None,
                         help="with --service: the tools folder the programs its server runs by name are in, which "
                              "Install-TagPup.ps1 set administrators-only (tagpup.deploy.host.PROGRAMS)")
+    parser.add_argument("--repo", default=None,
+                        help="with --service: the GitHub repository releases come from, <owner>/<name>, for the XML")
+    parser.add_argument("--channel", default=CHANNELS[0], choices=CHANNELS,
+                        help="with --service: the channel of releases the server takes (default: %(default)s)")
     args = parser.parse_args(argv)
     if args.release:
         return main_release(args, say=lambda line: print(line, flush=True))
