@@ -563,17 +563,24 @@ service's account alone: a link it plants there steers only itself.
 **What Install-TagPup.ps1 keeps**: `<Tools>` set each run; uv, Python 3.11.9, gh and ffmpeg at their pins; and, new in
 `<Tools>`:
 - `<Tools>\service`: WinSW's exe and XML. The XML names the host's Python, `<Tools>\host\start.py`, the home, the port
-  and the tools folder (`--tools`), so `tools.json` (`host.put_tools`, `read_tools`) goes. WinSW's `logpath` stays
+  and the tools folder (`--tools`), so `tools.json` (`host.put_tools`, `read_tools`) goes; it also carries `--repo`,
+  `--channel` and the service SID the installer computed (`S-1-5-80-...`), and its `workingdirectory` is `<Tools>\host`
+  (at a first start nothing under `<app>` exists; P-I11, P-S2, P-S5). WinSW's `logpath` stays
   `<app>\service`, written only by WinSW running as the account; WinSW is never run elevated (the service is registered,
   stopped and removed through the service manager, SI6), since a WinSW command run elevated appends its log there.
-- `<Tools>\host`: the bootstrap host (`start.py` and HOST_FILES from the verified release). `start.py` refuses LocalSystem
-  and any token whose Administrators group is enabled before it opens anything under `<app>` (a filtered UAC token, the
-  desktop rehearsal's, is not refused), then runs the newer of `<app>\host`'s host (the host's own update, `put_host`, as
+- `<Tools>\host`: the bootstrap host (`start.py` and HOST_FILES from the verified release). `start.py` runs on an allow-list,
+  asked of its own token in-process (ctypes: the user SID, CheckTokenMembership of S-1-5-32-544; no child started
+  before it): only as the service SID the XML names, or, in an install made with `-NoService` (a mark in `<Tools>` the
+  elevated run writes), in the foreground with Administrators not enabled (a filtered UAC token, the desktop
+  rehearsal's). Everything else is refused before it opens anything under `<app>`: LocalSystem, LocalService,
+  NetworkService, an elevated administrator (P-S4, P-S5). The refusal is one function in `host.py` taking the token
+  facts, which `start.py` calls from its own `<Tools>\host` copy (P-I8, P-I9). Then it runs the newer of `<app>\host`'s host (the host's own update, `put_host`, as
   the account) and its own. `put_host`'s proof copy and `_folder`'s link check defended an elevated writer; they go.
 - `<Tools>\drop\<tag>\`: the release the run verified: its zip, SHA256SUMS, its attestation bundle, and the code it
   unpacked. Made anew each run as Put-Pinned makes a folder, older drops removed by the elevated run alone (its own
   folder). The service only reads it. Nothing secret is put in `<Tools>` (Users read it).
-- Repo and channel from its arguments (`-Repo`, a new `-Channel`), never from `machine.json`; whether a server answers,
+- Repo and channel from its arguments (`-Repo`, a new `-Channel`), never from `machine.json`; the host refuses a
+  `machine.json` naming another repo than the XML's `--repo`, nothing fetched, said (P-S2); whether a server answers,
   asked over loopback (`/api/server`), its version printed only when it is named as a version.
 
 **What it stops doing**: `install_app.py --release` (versions, envs, current.txt, launchers, every removal under
@@ -583,13 +590,21 @@ host, `tools.json`, the XML, `Start TagPup host.cmd`). A home with no `machine_r
 first start, not refused by the installer.
 
 **The one install path**: `tagpup/deploy/install.py` `install(...)`: room (the zip, the code, an environment when the lock
-is new), `release.take`, the lock's bytes checked against the checked `release.json` (c13ee3730, carried over), the
-environment built with `uv pip sync --no-build` always (the locks checked wheels-only), the version's own `--check`, then
-the prune of versions and environments no kept version uses. The caller holds INSTALL_LOCK; `install` never writes
+is new), `release.take`, the lock's bytes checked against the checked `release.json` (c13ee3730's 21 lines, which are not on the
+trunk, re-implemented, P-I7), the environment built with `uv pip sync --no-build --require-hashes` always (`--no-build`
+re-implemented too; the locks checked wheels-only: a lock with an sdist-only line is refused), the version's own
+`--check`, then the prune of versions and environments no kept version uses. The prune keeps the newest 3, the new one,
+the current one, and the host state's `previous` and `rolled_back.to` (the rollback's target, P-I14). `to_remove`,
+`versions`, KEEP, `leave_what_is_open` and `open_by_running_pythons` move from `scripts/install_app.py` into
+`install.py` (one copy; `install_app.py` imports them, P-I15). `install` takes INSTALL_LOCK itself, for `take` and for
+the prune only, never over the environment's build, which would block a by-hand install and the switch for an hour
+(P-I13). gh and uv are started by their absolute path, given by one resolver in `tagpup/deploy` from the PATH's
+folders, never the cwd, refused when absent (P-S3). `install` never writes
 current.txt, whose writer stays `serving.write_current`, called by `install_app.py --release` after `install` and by the
 switch (`updater.Switch`). Its callers: `updater._stage` (a download) and `install_app.py --release` (the host's first
-start from the drop; a desktop sandbox). `install_release`, `has_its_programs`, `zip_holds`, the release half of
-`make_current` and RELEASE_LAUNCHERS are deleted: a release install writes no launcher (the server's CLI is U8's, at the
+start from the drop; a desktop sandbox). `install_release`, `zip_holds` (and the ps1's `$RoomAsk`, which imports it),
+`has_its_programs`'s release call, the release half of `make_current` and RELEASE_LAUNCHERS are deleted;
+`has_its_programs` itself stays for the checkout install (the ae726d6 guard, P-I6). A release install writes no launcher (the server's CLI is U8's, at the
 move). It runs on the base Python with the standard library only (probed 2026-12-30: `tagpup.deploy.updater` loads 37
 tagpup modules, no third-party one); `install.py` imports no `job_runs`.
 
@@ -602,7 +617,12 @@ before this) is refused, said.
 
 **The first start** (and a repair's newer zip): with nothing running, the host takes the drop when its release is newer
 than the version current.txt names (any, when it names none) and not as new as the state's `rolled_back` `from`
-(`release.newer` moves to `tagpup/deploy/__init__.py`, which the host and the updater both ask). It runs
+(`release.newer`, with `STAMP` and `VERSION_NAME`, moves to `tagpup/deploy/__init__.py` in SI1, which the host and the
+updater both ask; it says what it compares and what a name that is no version does, P-I10). The drop is found only
+from `--tools` (the XML), never under `<app>`, `<home>` or from a variable (P-S16), and passes the gates a download
+passes (`newer`, `rolled_back` `from`, `libraries_judged`, `take` given the drop's tag, D-7, P-I21); `machine.json` (its
+repo the XML's) is read before the drop is taken (P-I12). The drop of the tag current.txt names is taken again when that
+version's folder is missing or its `--check` fails (a repair, P-I16). It runs
 `<Tools>'s Python -I <drop>\code\scripts\install_app.py --release <drop zip> --to <app> --home <home> --apply` with its
 own `environment()`, then reads current.txt. A failure with no version stops the host with the install's last line,
 kept in its state for Admin; with one, it is said, kept, and the version current.txt names is started. A service stop
@@ -610,21 +630,32 @@ during the install ends the install's tree. A newer release on the channel needs
 check takes it as now. A `-Release` zip (offline, or not the channel's newest) is taken at the host's next start; the
 installer says so.
 
-**The account and the service** (SI6): the installer registers the service in one call with `NT SERVICE\TagPup` as its
-account (never LocalSystem, not for a moment), its required privileges cut to SeChangeNotifyPrivilege (SeImpersonate is
-not kept: a service account holding it is no boundary from SYSTEM), WinSW's exe in `<Tools>\service` as its program.
-It grants that account Modify on `<home>` once: the folders above walked as Get-AboveProblem walks `<Tools>`'s, the grant
-made on the folder's handle, the root's entry without Delete (inherit-only Modify for what is beneath), a root already
-carrying the grant left untouched and said, never `icacls /T`. Python, uv and ffmpeg (NVENC) are checked to run under
-those privileges before the cut is kept.
+**The account and the service** (SI6): the installer creates the service with `NT SERVICE\TagPup` as its account
+(never LocalSystem, not for a moment) and `start= demand`, sets its required privileges to SeChangeNotifyPrivilege alone
+(SeImpersonate is not kept: a service account holding it is no boundary from SYSTEM), reads the account and the
+privileges back, and only then sets it automatic (P-S14); its ImagePath, WinSW's exe in `<Tools>\service`, quoted. Every
+run reads the service's account and privileges and stops when they are not as set (P-S6). WinSW is never run elevated:
+register, stop and remove go through the service manager (D-4).
+The owner, 2026-12-30, to "On the server, may other local accounts read TagPup's home folder (the libraries, accounts
+and backups) and its app folder?": "No other account (Recommended)" (the option: only Administrators, SYSTEM and
+`NT SERVICE\TagPup` (Modify); the owner's own sign-in opens `D:\TagPup` only when elevated, and Explorer's "Continue"
+adds that account to the folder for good). So the installer makes `<home>` and `<app>` (`<home>\app`, always; `-To` is
+refused for a service install, P-I18) itself, once, empty, each refused when it is a reparse point or exists holding
+what the installer did not make, with a protected DACL: Administrators, SYSTEM, and the account Modify, the root's entry
+without Delete (inherit-only Modify for what is beneath), granted on the folder's handle, the folders above walked as
+Get-AboveProblem walks `<Tools>`'s, never `icacls /T` (D-3, P-S11, P-S12, P-S13). A folder it made, already carrying
+the grant, is left untouched and said. Python, uv and ffmpeg (NVENC) are checked to run under those privileges before the
+cut is kept.
 
 **The desktop rehearsal** stays as it was: the installer run elevated into a sandbox home with `-Tools` its own and
 `-NoService` (it registers nothing and grants nothing on this PC), then the host run in the foreground as the owner, not
 elevated.
 
 **How the rows close**: #6040 and #6041 close `fixed` at SI5, where the installer stops running an install (the
-environment is built only by the service's account), with `--no-build` and the checked lock bytes kept by SI1, guarded by
-SI5's test that the installer passes no path under `-To` or `-TagPupHome` to a program and runs nothing from them.
+environment is built only by the service's account), with `--no-build` and the checked lock bytes re-implemented by
+SI1, guarded by SI5's behavioural test (P-S8): the installer run with `-NoService`, `-To` and `-TagPupHome` absent, and
+again with each a junction to a canary folder, exits 0, the absent stay absent, and the canary's listing and stamps are
+unchanged.
 prep-host-tools-envs is not merged: its rows (its pending file, B-1..B-3; round 1's E-I1..E-I5, E-R1..E-R6, S-1..S-5)
 are about code that never reaches the trunk and close with it; what of them applies to the trunk is in the rows recorded
 with this section. Its worktree and branch are removed once SI5 merges.
@@ -632,16 +663,134 @@ with this section. Its worktree and branch are removed once SI5 merges.
 | Unit | What | Depends on | Est. added / removed |
 |---|---|---|---|
 | SI1 | `tagpup/deploy/install.py`, the one install path; `_stage` and `--release` call it; no launcher in a release install; an update prunes and asks room | none | 450 / 300 |
-| SI2 | the attestation bundle: release.yml attaches it, `attested_by --bundle`, `fetch` takes it | SI1 (release.py) | 200 / 60 |
-| SI3 | the service's files in `<Tools>`: `--service` writes WinSW, the XML with `--tools`, the bootstrap `start.py` that refuses SYSTEM and an elevated token; `tools.json` goes | SI1 (install_app.py) | 400 / 350 |
-| SI4 | the host takes the drop at a start, through the updater's gates | SI2, SI3 (release.py, host.py) | 350 / 100 |
+| SI2 | the attestation bundle: release.yml attaches it, `attested_by --bundle`, `fetch` takes it | SI1 (release.py, install_app.py, the ps1, the installer test) | 200 / 60 |
+| SI3 | the service's files in `<Tools>`: `--service` writes WinSW, the XML with `--tools`, `--repo`, `--channel` and the service SID, the bootstrap `start.py` on an allow-list; `tools.json` goes | SI2 (install_app.py, the ps1, the installer test) | 400 / 350 |
+| SI4 | the host takes the drop at a start, through the updater's gates | SI3 (release.py, host.py) | 350 / 100 |
 | SI5 | Install-TagPup.ps1 drops the release and writes nothing under `<home>` or `<app>`; the runbook | SI4 | 350 / 450 |
-| SI6 | the installer grants `<home>`'s rights once and registers the service under `NT SERVICE\TagPup` with its privileges | SI5 (Install-TagPup.ps1) | 300 / 50 |
+| SI6 | the installer makes `<home>` and `<app>` with their rights once and registers the service under `NT SERVICE\TagPup` with its privileges | SI5 (Install-TagPup.ps1) | 300 / 50 |
+
+The chain is linear, SI1 > SI2 > SI3 > SI4 > SI5 > SI6: SI2 and SI3 both edit `install_app.py`, the ps1 and the installer
+test (P-I5). Each unit deletes the scenarios it kills, changes its charter rows (row 105 names `tools.json`, `put_tools`,
+`code.txt`, I81; rows 19, 101-103 `--release` and the stage), ARCHITECTURE.md (:68, :195; Scope gains
+`tagpup/deploy/install.py`) and takes its scenario ids, the next free in `tests/owners.py`, in the same commit (P-I24,
+P-I25). The rows of the sweeps that hold on the trunk are recorded in findings.md, each naming its unit, and closed by its merge:
+SI1 #6101, #6103; SI3 #6097, #6100, and #6099 with SI6; SI5 #6098, #6102.
+
+**Review (2026-12-30).** The sweeps (security D-1..D-10, Integration X-1, X-2) and the written-plan reviews (Integration
+owner P-I1..P-I25, security reviewer P-S1..P-S23), one decision each, by unit:
+
+SI1:
+- P-I1: SI1 is given the ps1 and removes `$RoomAsk` (ps1:156-163, :625), which imports `zip_holds` and `variant_of`; room
+  becomes `install`'s.
+- P-I2: SI1 is given `tests/test_the_server_installer_runs_once_and_repairs.py` (:476, :504-508) and
+  `tests/test_a_server_is_installed_from_a_release.py` (:131, :180-189, :237, :245, :279-283); the repair-of-launcher
+  scenario is deleted there.
+- P-I6: `has_its_programs` is kept for the checkout install (install_app.py:466); only its release call (:590) goes.
+- P-I7, P-S21: c13ee3730 (release.py, install_app.py, their test) and `--no-build` are re-implemented, guarded: the uv
+  argv holds `--no-build` and `--require-hashes`; a lock whose SHA-256 is not `release.json`'s builds nothing; a lock with
+  an sdist-only line is refused.
+- P-I10: `newer`, `STAMP` and `VERSION_NAME` move to `tagpup/deploy/__init__.py`; it says what `newer` compares and what a
+  name that is no version does.
+- P-I13: `install` takes INSTALL_LOCK itself, for `take` and the prune only (updater.py:289-302; install_app.py:98).
+- P-I14: the prune keeps the host state's `previous` and `rolled_back.to` (host.py:484-497); a scenario.
+- P-I15: `to_remove`, `versions`, KEEP, `leave_what_is_open`, `open_by_running_pythons` move to `install.py`; one copy.
+- P-I22: `--release latest` stays (the desktop sandbox); `--local-build` stays for tests and the checkout's own build,
+  never passed by the host.
+- P-S3: one resolver in `tagpup/deploy` gives gh's and uv's absolute path from the PATH's folders, never the cwd,
+  refused when absent (release.py:261, environments.py:128); guard: `attestation_command()[0]` and `_uv`'s argv[0] are
+  absolute.
+- D-9, X-1: a service install writes no launcher under `<app>` (install_app.py:127, :138, :493, :785).
+- X-2 (low, user action: each update with a new lock keeps about 5 GB): an update prunes and asks room through `install`.
+
+SI2:
+- P-I3: SI2 is given the ps1's verify (download the bundle, `--bundle`, ps1:608-609) and the three tests holding it equal
+  to `release.attestation_command` (installer test :494; `test_a_release_is_installed_whole.py`:168;
+  `test_the_server_stages_a_newer_release.py`:210). The ps1's "gh signed in" check stays: the administrator's gh
+  downloads the release.
+- P-I23: the bundle is written into `dist/` after attest and before `gh release create` (release.yml:149-170); its asset
+  name once in release.py; `tests/test_a_release_is_built_from_a_commit.py` holds release.yml to it.
+- P-S17: `attestation_command` keeps `--repo`, `--signer-workflow`, `--source-ref`, `--deny-self-hosted-runners`
+  (release.py:261-263) and adds `--bundle`; never `--custom-trusted-root`; no fallback to the API lookup when the bundle
+  is absent. Guard: the argv test, the ps1-equals-release.py test with `--bundle`, one nightly real-gh case: a valid
+  bundle from another repository refused.
+- P-S18 (low, user action: a release whose bundle asset is replaced): the bundle is capped at MOST_ANSWER, fetched by its
+  fixed name; an oversized one is ReleaseRefused.
+- P-S19 (low, user action: an offline install): `-Release` requires the bundle beside it, copied with it (Copy-Given);
+  `-Release` without one stops before anything is put in `<Tools>`.
+
+SI3:
+- D-1: the bootstrap `start.py` in `<Tools>` refuses before it opens anything under `<app>` (host.py:470 runs only after
+  START_PY imported code code.txt names).
+- D-4, P-S6, P-I19: WinSW is never run elevated; the sentence telling the admin `TagPup.exe install` (install_app.py:783-790)
+  and HOST_BY_HAND under `<app>` go. Guard: no shipped text names `<exe> install`.
+- D-5: `--tools` in the XML in `<Tools>`; TOOLS, `put_tools`, `read_tools` (host.py:164, :169) go.
+- P-I4: SI3 is given installer test :481, :607; `test_the_service_is_set_up_for_winsw.py`:118, :142;
+  `test_the_host_keeps_the_server_running.py`:114-118, :414. `--service` keeps its arguments until SI5.
+- P-I8, P-I9: the refusal is one function in `host.py` taking the token facts, scenario-tested; `start.py` calls its own
+  `<Tools>\host` copy's; Host.run's SYSTEM_SID/`account_sid` check goes or is that call; tests that start the host pass
+  the facts in (GitHub's runner is an elevated administrator).
+- P-I11: the XML's `workingdirectory` is `<Tools>\host`.
+- P-S2: the XML carries `--repo` and `--channel`.
+- P-S4: `start.py` asks its token in-process (ctypes), starts no child before it. Guard: `start.py` with a spy on
+  `processes.run` refuses with zero children; the XML's `workingdirectory` is under `--tools`.
+- P-S5: the allow-list (above). Guard: a table over SYSTEM, LocalService, an elevated admin, a filtered admin, the
+  service SID.
+- P-S7: `--service` takes `--to` and `--home` as strings for the XML only (no `take_install_lock` :805, `read_current`
+  :740, `machine(home)` :751). Guard: `--service --apply` with both naming absent paths exits 0 and neither exists after.
+- P-S22 (low, user action: a first start with a temporary profile): `environment()` sets TEMP, TMP and GH_CONFIG_DIR under
+  `<app>` (host.py:95-98). Guard: an `environment()` test, each under installed.
+
+SI4:
+- D-7, P-I21: the drop passes a download's gates (updater.py:240, :243-246; release.py:406); the host passes the drop's
+  tag (a new argument) and `take` holds the zip to it.
+- D-8 (low): the first install runs the verified unpack in `<Tools>\drop\<tag>\code` with `<Tools>`' Python `-I`; old
+  drops removed only by the elevated run.
+- P-I12: `release_home_problem` changes (install_app.py:525, :635, :653): a home with no `machine_roots.json` is said by
+  the host, not refused; Host.run reads `machine.json` (its repo the XML's `--repo`) before the drop is taken.
+- P-I16: the drop of the tag current.txt names is taken again when that version's folder is missing or its `--check`
+  fails.
+- P-I20 (low): the drop folder is one constant in `tagpup/deploy/__init__.py`; the installer test holds the ps1's equal.
+- P-S2: a `machine.json` naming another repo is refused, nothing fetched, said.
+- P-S15: the host's command holds no `--local-build`, has `-I`, its Python and script under `--tools`; a drop with one
+  changed byte or no bundle leaves no version and no current.txt, the reason in the state.
+- P-S16: the drop is found only from `--tools`. Guard: a drop planted under `<app>` or named by a variable is not taken.
+
+SI5:
+- D-2, S-4/B-3: the elevated run opens, writes and removes nothing under `<home>` or `<app>` (ps1:121-122 via :621/:646,
+  :472-480, :625, :645; install_app.py:493-509, :543, :669, :741, :751; release.py:376, :429; environments.py:149).
+- P-I17 (low): SI5 adds `-NoService` and `-Channel`; the by-hand host command is written only by a `-NoService` run, into
+  `<Tools>\service`, with the `-NoService` mark.
+- P-I18 (low): a service install's app folder is `<home>\app` always; `-To` is refused for it.
+- P-I25 (low): SI5 runs `tools/retro_metrics.py --branch` before its last commit.
+- P-S8: the behavioural guard (above, How the rows close).
+- P-S9: ValidatePattern on `-Repo`, ValidateSet('latest','prerelease') on `-Channel`. Guard: `-Repo "a/b --x"` and
+  `-Channel other` stop before any download.
+- P-S10: the loopback `/api/server` ask is a raw HttpWebRequest, no redirect, no proxy, no credentials, 5 s, a 4 KB cap,
+  the tag matched to `$VersionName`; it decides nothing but a printed line. Guard: fake listeners (302, HTML, 10 MB,
+  ANSI escapes, silent): the same exit, none of their bytes printed.
+- P-S20 (low, user action: a repair by hand): `install` asks the same refusal `start.py` does (one function in
+  `tagpup/deploy/__init__.py`), the token facts injectable for tests.
+- P-S23 (low, user action: the move): the runbook names the grant of `NT SERVICE\TagPup` per photo root (read, or Modify
+  for the roots TagPup writes), never Administrators.
+
+SI6:
+- D-3, P-S11, P-S12, P-S13: `<home>` and `<app>` made by the installer, as above (the owner's answer, "No other account");
+  the junction case observed once in the test. Guard: the DACL read back; a junction planted at `<home>` or `<app>` stops
+  the run.
+- D-4, D-10, P-S6, P-S14: the service created on demand, privileges set, both read back, then automatic; read again each
+  run. Guard: a fake `sc qc` answering LocalSystem stops the run; on GitHub's admin runner only (skipped when not
+  elevated, never on this PC): register a test service, assert its account, the quoted ImagePath and `sc qprivs` =
+  SeChangeNotifyPrivilege alone, then remove it.
+
+What holds (security): a zip replayed under a newer tag (`_manifest(archive, tag)`, release.py:398; ps1:615-616);
+GH_TOKEN, GH_HOST and proxy variables (`environment()`'s allow-list, host.py:125-139); zip slip (`_unsafe`,
+release.py:400-403); `<Tools>` set administrators-only each run (d83166adf). D-6 (low): Users read `<Tools>`; nothing
+secret is put there.
 
 Decision for SI1, SI2, SI3, SI4, SI5, SI6: owner, 2026-12-30: "Service installs itself (Recommended)" (the option
 above: the installer prepares the tools folder, the service account, the folders' rights and the service, and drops the
 checked release; the service installs it through the path of every update); and, for SI6, owner, 2026-12-30: "Virtual
-account (Recommended)". Nothing is installed anywhere (0 services).
+account (Recommended)" and "No other account (Recommended)". Nothing is installed anywhere (0 services).
 
 ## Owner's questions
 
