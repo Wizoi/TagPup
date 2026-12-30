@@ -190,8 +190,9 @@ SHOWN = 20
 
 #: The key of a change's summary naming the one action of the owner's it is a write of: a page's bulk tag write sent in
 #: chunks, each chunk a change of its own (tagpup.services.tagging.change_each, its `group`). History lists the changes
-#: holding one token as one line and undoes them newest first (tagpup.services.journal.lines). No column: the summary is
-#: the change's own free-form account (plan one-queue-for-tag-changes, cut 2).
+#: holding one token, by one maker, as one line and undoes them newest first (tagpup.services.journal.lines; what joins
+#: a line is tagpup.services.journal._line_key's alone). No column: the summary is the change's own free-form account
+#: (plan one-queue-for-tag-changes, cut 2).
 GROUP = "group"
 
 #: What a group token may be: letters, digits and `_.:-`, at most 64, so that it can hold no path, name or tag.

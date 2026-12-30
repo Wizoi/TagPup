@@ -8,7 +8,7 @@ undo one. GET lists the library the URL names' last changes, newest first: what 
 was, when, what it touched by count, and whether it can be undone -- or why not, as the
 journal's one account says it (tagpup.services.journal.why_not, on every entry). No values are
 sent -- a change's rows can name people -- and the summary holds counts only. The writes of one action
-sent in chunks, each a change holding one group token, are one line (tagpup.services.journal.lines). POST
+sent in chunks by one maker, each a change holding one group token, are one line (tagpup.services.journal.lines). POST
 rehearses the undo of one (`apply` false: nothing is written, and the answer says what
 would be put back and what refused) or makes it (`apply` true): a change of rows only
 where the rehearsal restores every row exactly, a change of photo files file by file,
