@@ -1141,18 +1141,28 @@ def _passkey_only(is_admin, door, way):
     return bool(is_admin) and door == PUBLIC_DOOR and way != "passkey"
 
 
-def _open_session(conn, now, person, keep, door, user_agent, address, way, public=False):
-    """A new session's token, its row written and the person's expired ones removed; its event holds the door asked and
-    the way in (`password`, `passkey`, the provider). The session is that door's, or with `public` the public door's
-    wherever it was asked (a phone's passkey), which its event says. The one place every way in ends, so the one rule of who comes in: a
-    person who is not an admin and holds no library gets no session but `_Shut`, `waiting` while they ask to join (the
-    admin has not let them in), else `no-access`, nothing written for it; the admin at the public door by any way but
-    a passkey gets `passkey-only` (`_passkey_only`), its `failed` event written."""
+def _shut(conn, now, person, door, address, way):
+    """Who comes in, the one rule: None when `person` may have a session by `way` at `door`, else the `_Shut` they get:
+    a person who is not an admin and holds no library `waiting` while they ask to join (the admin has not let them in),
+    else `no-access`, nothing written for it; the admin at the public door by any way but a passkey `passkey-only`
+    (`_passkey_only`), its `failed` event written. Asked by `_open_session`, and first by a way in that writes before it
+    opens one (`_accept_with_provider`), so a refusal leaves nothing of it."""
     if not person.is_admin and not person.roles:
         return _Shut("waiting" if store.asked_at(conn, person.id) else "no-access")
     if _passkey_only(person.is_admin, door, way):
         _event(conn, now, person.id, "failed", address, "the admin, by %s" % way, door=door)
         return _Shut("passkey-only")
+    return None
+
+
+def _open_session(conn, now, person, keep, door, user_agent, address, way, public=False):
+    """A new session's token, its row written and the person's expired ones removed; its event holds the door asked and
+    the way in (`password`, `passkey`, the provider). The session is that door's, or with `public` the public door's
+    wherever it was asked (a phone's passkey), which its event says. The one place every way in ends, so the one rule of
+    who comes in is asked here (`_shut`): one it refuses gets its `_Shut`, no session."""
+    shut = _shut(conn, now, person, door, address, way)
+    if shut is not None:
+        return shut
     token, session_door = secrets.token_urlsafe(32), PUBLIC_DOOR if public else door
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
     store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
@@ -2098,13 +2108,17 @@ def _accept_with_provider(conn, now, invite_hash, email, subject, door, user_age
     """The invite of `invite_hash` accepted with the provider account `subject`, in the caller's write: its verified
     `email` and the account bound to the invited person, the invite spent, their other sessions ended, then a session
     (`_open_session`). `_Shut` `invite-gone` when the invite went first (a second browser), `email-taken` when another
-    person has the email; nothing is written for either."""
+    person has the email, and the `_shut` of one who may not come in this way, asked first: nothing is bound and the
+    invite is kept for any of them."""
     person = _person(conn, _invited(conn, invite_hash, now, store.INVITE))
     if person is None:
         return _Shut("invite-gone")
     holder = store.person(conn, email=email)
     if holder is not None and holder["id"] != person.id:
         return _Shut("email-taken")
+    shut = _shut(conn, now, person, door, address, provider)
+    if shut is not None:
+        return shut
     if not store.use_invite(conn, invite_hash, _text(now), store.INVITE):
         return _Shut("invite-gone")
     store.bind_account(conn, person.id, email, subject)
