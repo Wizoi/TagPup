@@ -43,8 +43,9 @@ own --if-changed install does. Two installs take turns (INSTALL_LOCK), and so do
 hand-overs. An install never removes a version a running server runs from.
 
 --release installs a release instead (docs/plans/server-install-and-updates.md, "The service installs itself"), into
-the folder --to names, never by default the checkout install's: its zip (SHA256SUMS beside it, as the release publishes
-them; --local-build for one built here, which has no attestation: tests and the checkout's own build) or "latest", the
+the folder --to names, never by default the checkout install's: its zip (SHA256SUMS and attestation.jsonl beside it, as
+the release publishes them; --local-build for one built here, which has no attestation: tests and the checkout's own
+build) or "latest", the
 newest of machine.json's channel, fetched from GitHub (a desktop sandbox). Its version is the name its VERSION.txt
 gives, never git's. It is installed as an update installs one (tagpup.deploy.install: room, the release checked and
 unpacked, its environment built from its own lock of the variant machine.json names, else cu121, its --check, then the
@@ -723,7 +724,8 @@ def main(argv=None):
                         help="with --apply: install only, leaving a server of an earlier version running for the next "
                              "launch of TagPup to replace (a release install hands no server over)")
     parser.add_argument("--release", metavar="ZIP_OR_LATEST",
-                        help="install a release, not this checkout: its zip (SHA256SUMS beside it) or 'latest', the "
+                        help="install a release, not this checkout: its zip (SHA256SUMS and attestation.jsonl "
+                             "beside it, as the release publishes them) or 'latest', the "
                              "newest of machine.json's channel; needs --to")
     parser.add_argument("--local-build", action="store_true",
                         help="with --release <zip>: a zip built on this machine, which has no attestation")

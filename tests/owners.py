@@ -830,10 +830,11 @@ SCENARIOS = {
     "I83": ("apps", "A release is published and the server's update check finds it, the service's account never signed "
             "in to gh: it is verified against the attestation's bundle the release workflow published beside it, with "
             "no token; a release published without one is refused and said, nothing of it downloaded nor verified "
-            "another way, and the next release with its bundle is staged; a bundle replaced by a file larger than any "
-            "is refused; a valid bundle asked for another repository's release is refused by the real gh; the "
-            "installer given a zip without its bundle stops before anything is put in its tools folder, and one "
-            "downloaded without it runs none of it."),
+            "another way, and the next release with its bundle is staged; a bundle replaced by a file larger than any, "
+            "downloaded or given by hand, is refused before gh reads it; the release workflow publishes no bundle the "
+            "real gh does not verify, and the real gh refuses the published bundle asked for another repository or "
+            "another repository's workflow; the installer given a zip without its bundle stops before anything is put "
+            "in its tools folder, and one downloaded without it runs none of it."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
