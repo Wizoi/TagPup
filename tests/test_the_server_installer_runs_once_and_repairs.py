@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
 import install_app  # noqa: E402
 import own_home  # noqa: E402
+import waiting  # noqa: E402
 from free_port import free_port  # noqa: E402
 
 sys.path.insert(0, ROOT)
@@ -644,8 +645,8 @@ class TheServerInstaller(unittest.TestCase):
         try:
             for thread in threads:
                 thread.start()
-            while not swapped[0].is_set() and run.poll() is None:
-                time.sleep(0.05)
+            waiting.wait_until(lambda: swapped[0].is_set() or run.poll() is not None, timeout=RUN_SECONDS, interval=0.05,
+                               what="ffmpeg's zip swapped, or the run ended")
             folders = glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*"))
             rights = [processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                                      "(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder],
