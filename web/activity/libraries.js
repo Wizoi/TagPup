@@ -66,8 +66,9 @@ function needsOf(row) {
 
 const notRead = () => buildElement('span', { className: 'detail', text: 'not read' });
 
-/** The bytes the library's file takes with its `-wal`, or undefined when its file could not be looked at. */
-const onDisk = row => (row.database && !row.database.error ? row.database.bytes + row.database.wal_bytes : undefined);
+/** The bytes the library's file takes with its `-wal`, or undefined when its file could not be looked at. Every row
+ *  has its `database` (home_status._row). */
+const onDisk = row => (!row.database.error ? row.database.bytes + row.database.wal_bytes : undefined);
 
 /** The sum of `values`, a number of bytes each or undefined where it was not read, as said: "at least" when some were
  *  not read, "not read" when none was; never 0 for a size not read. */
@@ -78,15 +79,16 @@ function summed(values) {
     return read.length < values.length ? `at least ${said}` : said;
 }
 
+/** Its photos and their size as indexed, which the server reads together or not at all (home_status._held). */
 function photosCell(row) {
     if (row.photos === undefined) return [notRead()];
-    const size = typeof row.photos_bytes === 'number' ? `${bytes(row.photos_bytes)} as indexed` : 'size not read';
-    return [row.photos.toLocaleString('en-US'), buildElement('span', { className: 'detail', text: ` \u00b7 ${size}` })];
+    return [row.photos.toLocaleString('en-US'),
+            buildElement('span', { className: 'detail', text: ` \u00b7 ${bytes(row.photos_bytes)} as indexed` })];
 }
 
 function databaseCell(row) {
     const size = onDisk(row);
-    if (size === undefined) return [buildElement('span', { className: 'detail', text: 'not read', title: row.database && row.database.error })];
+    if (size === undefined) return [buildElement('span', { className: 'detail', text: 'not read', title: row.database.error })];
     return [bytes(size)];
 }
 
