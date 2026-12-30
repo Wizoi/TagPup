@@ -49,12 +49,13 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, host, release  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.store import schema  # noqa: E402
+import not_elevated  # noqa: E402
 
 LOCK_A = "flask==3.0.0 --hash=sha256:00\n"
 LOCK_B = "flask==3.0.1 --hash=sha256:11\n"
 #: A token's facts (its user SID, Administrators enabled in it): an account of this machine, not elevated, the
 #: account a desktop sandbox installs as; and the service's own virtual account.
-OWNER = ("S-1-5-21-1111111111-2222222222-3333333333-1001", False)
+OWNER = not_elevated.FACTS
 SERVICE = (host.service_sid("TagPup"), False)
 #: The four releases: (the second of the commit's minute, its cu121 lock). Their versions sort in this order.
 RELEASES = ((11, LOCK_A), (12, LOCK_B), (13, LOCK_B), (14, LOCK_B))
@@ -149,10 +150,10 @@ class AServerInstalledFromARelease(unittest.TestCase):
         for name in ("gh.exe", "uv.exe"):
             open(os.path.join(tools, name), "w").close()
         for patched in (mock.patch.dict(os.environ, {"PATH": tools + os.pathsep + os.environ.get("PATH", "")}),
-                        mock.patch.object(launcher, "starts", side_effect=self.starts),
-                        mock.patch.object(host, "token_facts", return_value=OWNER)):
+                        mock.patch.object(launcher, "starts", side_effect=self.starts)):
             patched.start()
             self.addCleanup(patched.stop)
+        not_elevated.for_test(self)
 
     def starts(self, python, code, home):
         """The version's --check: it starts."""
@@ -545,10 +546,12 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertFalse(os.path.exists(self.app))
 
     def test_the_installer_runs_on_a_bare_python(self):
-        """Before any environment exists: the standard library and TagPup's own modules, no site-packages (-S)."""
+        """Before any environment exists: the standard library and TagPup's own modules, no site-packages (-S). The
+        child asks its own token: the code is a copy whose token is an account not elevated."""
         version, zip_path = self.releases[0]
+        code = not_elevated.copy_code(ROOT, os.path.join(self.home.root, "code"))
         done = processes.run([getattr(sys, "_base_executable", sys.executable), "-I", "-S",
-                              os.path.join(ROOT, "scripts", "install_app.py"), "--release", zip_path, "--to", self.app,
+                              os.path.join(code, "scripts", "install_app.py"), "--release", zip_path, "--to", self.app,
                               "--home", self.home.root, "--local-build"],
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(0, done.returncode, done.stderr)
