@@ -802,17 +802,12 @@ SCENARIOS = {
             "TagPup is refused, nothing is installed or downloaded by a test, and nothing a release ships tells an "
             "administrator to run WinSW's install."),
     "I80": ("apps", "The owner runs the installer a release carries on the server, once: dry, it prints each step and "
-            "runs nothing, a relative path read from where PowerShell stands; it refuses a home without machine.json or "
-            "machine_roots.json, and a machine.json naming another repository than the one the administrator typed; it "
-            "downloads uv and checks its zip on every run, a uv.exe planted in its tools folder replaced and never run; "
-            "it verifies the release (its hash, its attestation, the version GitHub named) before running any of it, a "
-            "changed zip, a refused attestation or a changed uv zip running none of it; says what to install when "
-            "ffmpeg is missing, and hands over to the release's own install_app.py for the version and the service's "
-            "files, installing no service; run again it repairs from the newest release, the home kept; two runs at "
-            "once install one version; on the staging home's prerelease channel it takes the greatest version's tag, "
-            "and a busy server of this install is handed over once its job ends, never ended while it works; a port "
-            "another install's TagPup answers on, or a full disk under uv's cache, is said before anything is "
-            "installed, and a server's record naming a process that is no server of this install has nothing ended."),
+            "runs nothing, a relative path read from where PowerShell stands; it downloads uv and checks its zip on "
+            "every run, a uv.exe planted in its tools folder replaced and never run; it verifies the release (its hash, "
+            "its attestation, the version GitHub named) before running any of it, a changed zip, a refused attestation "
+            "or a changed uv zip running none of it; it drops the release in the tools folder, whole, and hands over to "
+            "its own install_app.py for the service's files, installing no version and no service; run again it "
+            "repairs from the newest release, the same drop kept; two runs at once drop one release, whole."),
     "I81": ("apps", "An update arrives overnight on the server with nobody at the keyboard: the server the host starts "
             "runs gh, uv and ffmpeg from the tools folder the installer set administrators-only and unpacked their "
             "pinned zips into, and none from the PATH the host was started with; run again, the installer sets the "
@@ -854,6 +849,16 @@ SCENARIOS = {
             "named by a variable, is never taken; a machine.json of another repository than the service's stops the "
             "host before anything runs; a version whose folder is gone or whose --check fails is installed again from "
             "the drop; a drop no newer than the version rolled back from, or than the one running, is left."),
+    "I86": ("apps", "The administrator repairs the server by hand, running a drop's install_app.py --release elevated, "
+            "or the service is registered as LocalSystem by mistake: the install is refused before anything under the "
+            "home or the app folder is opened; the service's own account and a window not elevated install."),
+    "I87": ("apps", "The owner runs the installer on the new server, and later again to repair it while the service "
+            "runs: it writes, removes and opens nothing under the home or the app folder, absent or a junction to "
+            "another folder (its listing, stamps and files untouched); -To for a service install, a -Repo carrying a "
+            "flag or a -Channel that is none stop it before anything is downloaded; whatever answers on the port (a "
+            "redirect, a page, 10 MB, terminal escapes, silence) decides nothing and none of it is printed; a drop a "
+            "run left half made is made anew and every other drop removed; a -NoService rehearsal's mark and host "
+            "command are removed by a service install."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1061,6 +1066,8 @@ _SCENARIO_FILES = {
     "I78": "test_the_server_switches_to_a_staged_release",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_and_repairs",
+    "I86": "test_a_server_is_installed_from_a_release",
+    "I87": "test_the_server_installer_runs_once_and_repairs",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",

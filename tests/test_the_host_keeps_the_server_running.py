@@ -72,6 +72,7 @@ from tagpup.core import processes, serving  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.store import schema  # noqa: E402
+import not_elevated  # noqa: E402
 
 V1, V2, V3 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb", "20261227-101300-dddddddddddd"
 #: The cpu lock every version of the stand-in holds, whose environment an install builds (its ready mark).
@@ -87,7 +88,7 @@ SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES"
 #: The SID of the service's own account, NT SERVICE\TagPup, which the XML names.
 SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
 #: An administrator's account of a machine, and the mark of a tools folder an install made with -NoService.
-OWNER = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+OWNER = not_elevated.OWNER
 #: The repository machine.json names and the XML's --repo.
 REPO = "example-owner/tagpup"
 #: A program the stand-in server runs by name, as tagpup.deploy.release runs gh: what it printed, None when not found.
@@ -821,11 +822,10 @@ class TheHost(unittest.TestCase):
 
     def test_a_changed_drop_installs_nothing_and_the_reason_is_kept(self):
         """The real install_app.py of the drop: one byte changed, no attestation's bundle, a zip of another release
-        under the drop's tag (gh, the tools folder's stand-in, says yes: the bundle proves the workflow, not the tag)."""
+        under the drop's tag (gh, the tools folder's stand-in, says yes: the bundle proves the workflow, not the tag).
+        The child asks its own token: the drop's code is a copy whose token is an account not elevated."""
         drop = os.path.join(self.tools, deploy.DROP, V1)
-        for name in ("tagpup", "scripts"):
-            shutil.copytree(os.path.join(ROOT, name), os.path.join(drop, deploy.DROP_CODE, name),
-                            ignore=shutil.ignore_patterns("__pycache__"))
+        not_elevated.copy_code(ROOT, os.path.join(drop, deploy.DROP_CODE))
         lock = LOCK
         ready = self.environment()   # its lock's environment built
         os.makedirs(ready)

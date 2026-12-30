@@ -7,7 +7,9 @@ no gh sign-in; a release published without one is refused, said, never verified 
 GitHub is a small HTTPS server of the test's own on a free port of this machine (a certificate made here, trusted
 through SSL_CERT_FILE), serving releases made as scripts/build_release.py makes one; gh and uv are stand-ins that
 answer as they do (the attestation's command, an environment's folder), and the new version's --check is a stand-in
-too. Nothing switches: a staged version waits for the switch (U5b). Every test runs in a home of its own.
+too. Nothing switches: a staged version waits for the switch (U5b). Every test runs in a home of its own, as an
+account not elevated (tests/not_elevated.py: GitHub's runner is an elevated administrator, whom an install
+refuses).
 """
 import datetime
 import http.server
@@ -45,6 +47,7 @@ from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import job_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db, schema  # noqa: E402
+import not_elevated  # noqa: E402
 
 RUNNING = "20261201-090000-aaaaaaaaaaaa"
 V2, V3, V4 = "20261210-090000-bbbbbbbbbbbb", "20261220-090000-cccccccccccc", "20261227-090000-dddddddddddd"
@@ -129,6 +132,7 @@ class TheServerStagesANewerRelease(unittest.TestCase):
 
     def setUp(self):
         self.home = own_home.for_test(self)
+        not_elevated.for_test(self)
         self.installed = os.path.join(self.home.root, "app")
         self.github = GitHub(*certificate(self.home.root))
         threading.Thread(target=self.github.serve_forever, daemon=True).start()

@@ -14,6 +14,11 @@ install finishes it; a lock changed in the version's folder after the unzip buil
 turns at the unzip and the prune only: one is never kept waiting by the other's build. A disk without room, a home in a
 checkout, GitHub not answering and another install holding the lock each install nothing, saying why; a home with no
 machine_roots.json yet is installed for (the host says it). The installer runs on a bare Python.
+
+I86: an administrator runs a drop's install_app.py --release by hand, elevated, or a service is registered as
+LocalSystem: refused, nothing under the home or the installed folder opened; the service's account and a window not
+elevated install. Every other test here runs as an account not elevated (the token's facts given: GitHub's runner is an
+elevated administrator).
 """
 import contextlib
 import hashlib
@@ -44,9 +49,14 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, host, release  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.store import schema  # noqa: E402
+import not_elevated  # noqa: E402
 
 LOCK_A = "flask==3.0.0 --hash=sha256:00\n"
 LOCK_B = "flask==3.0.1 --hash=sha256:11\n"
+#: A token's facts (its user SID, Administrators enabled in it): an account of this machine, not elevated, the
+#: account a desktop sandbox installs as; and the service's own virtual account.
+OWNER = not_elevated.FACTS
+SERVICE = (host.service_sid("TagPup"), False)
 #: The four releases: (the second of the commit's minute, its cu121 lock). Their versions sort in this order.
 RELEASES = ((11, LOCK_A), (12, LOCK_B), (13, LOCK_B), (14, LOCK_B))
 
@@ -143,6 +153,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
                         mock.patch.object(launcher, "starts", side_effect=self.starts)):
             patched.start()
             self.addCleanup(patched.stop)
+        not_elevated.for_test(self)
 
     def starts(self, python, code, home):
         """The version's --check: it starts."""
@@ -262,6 +273,34 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.hand_over.assert_not_called()
         self.assertNotIn("running ", printed)
         self.assertNotIn("4242", printed)
+
+    def test_an_elevated_or_system_account_installs_nothing_and_opens_nothing_under_the_home_or_the_app(self):
+        """I86 (P-S20): the administrator repairs by hand, running the drop's install_app.py --release elevated: refused
+        before machine.json, current.txt or a version is opened, through main and through install() alike."""
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"repo": "example-owner/TagPup", "channel": "latest", "variant": "cpu"}, handle)
+        real_open, opened = open, []
+
+        def watched(path, *args, **kwargs):
+            opened.append(os.path.abspath(str(path)))
+            return real_open(path, *args, **kwargs)
+        for who, facts, said in (("an administrator, elevated", (OWNER[0], True), "runs as %s, elevated" % OWNER[0]),
+                                 ("LocalSystem", ("S-1-5-18", False), "runs as the system account (LocalSystem)")):
+            with self.subTest(who), mock.patch.object(host, "token_facts", return_value=facts), \
+                    mock.patch("builtins.open", watched):
+                code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", self.home.root,
+                                          "--local-build", "--apply")
+                with self.assertRaisesRegex(release.ReleaseRefused, "written by the service's account alone"):
+                    installs.install(self.app, self.home.root, self.releases[0][1], "cpu", say=self.said.append,
+                                     local_build=True)
+            self.assertEqual(1, code, printed)
+            self.assertIn("Nothing was installed: this install %s, and the installed folder is written by the "
+                          "service's account alone" % said, printed)
+            self.assertEqual([], [path for path in opened if path.startswith(self.home.root)], "nothing opened")
+            self.assertFalse(os.path.exists(self.app), "nothing made")
+        for who, facts in (("the service's own account", SERVICE), ("a window not elevated", OWNER)):
+            with self.subTest(who):
+                self.assertIsNone(installs.refusal(facts))
 
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
@@ -507,10 +546,12 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertFalse(os.path.exists(self.app))
 
     def test_the_installer_runs_on_a_bare_python(self):
-        """Before any environment exists: the standard library and TagPup's own modules, no site-packages (-S)."""
+        """Before any environment exists: the standard library and TagPup's own modules, no site-packages (-S). The
+        child asks its own token: the code is a copy whose token is an account not elevated."""
         version, zip_path = self.releases[0]
+        code = not_elevated.copy_code(ROOT, os.path.join(self.home.root, "code"))
         done = processes.run([getattr(sys, "_base_executable", sys.executable), "-I", "-S",
-                              os.path.join(ROOT, "scripts", "install_app.py"), "--release", zip_path, "--to", self.app,
+                              os.path.join(code, "scripts", "install_app.py"), "--release", zip_path, "--to", self.app,
                               "--home", self.home.root, "--local-build"],
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(0, done.returncode, done.stderr)
