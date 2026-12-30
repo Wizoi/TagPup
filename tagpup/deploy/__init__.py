@@ -5,7 +5,8 @@ environment of a version's lock. This module holds only what the host (U4) also 
 library alone: the variable that says a process runs under the host, the one reader of this machine's deployment
 values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`), the
 line a version's `--check` prints of the libraries, which of two versions is newer (`newer`, by VERSION_NAME's
-STAMP), and where the programs an install runs are (`program`: gh and uv).
+STAMP), where the programs an install runs are (`program`: gh and uv), and where the installer drops the release the
+host installs at a start (DROP).
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
 writes it, no route and no job. Its keys:
@@ -32,6 +33,16 @@ from collections import namedtuple
 UNDER_HOST = "TAGPUP_UNDER_HOST"
 
 MACHINE_FILE = "machine.json"
+#: In the home: where this machine keeps each root of the libraries (tagpup.config.MACHINE_ROOTS_FILE, spelled here
+#: because the host imports no tagpup layer; tests/test_the_host_keeps_the_server_running.py holds the two equal).
+MACHINE_ROOTS_FILE = "machine_roots.json"
+#: A release's zip, by its tag (an asset of the release, and the file of a drop).
+ZIP = "TagPup-%s.zip"
+#: In the tools folder: the releases the installer verified, each in a folder named by its tag (`<Tools>\drop\<tag>`)
+#: holding its zip (ZIP), SHA256SUMS and the attestation's bundle beside it, and in DROP_CODE the code it unpacked from
+#: that zip. The host installs one at a start by that code's scripts/install_app.py (tagpup.deploy.host). Only the
+#: installer's elevated run writes or removes them (scripts/Install-TagPup.ps1); the service's account only reads them.
+DROP, DROP_CODE = "drop", "code"
 #: In the installed folder: held by every install while it writes the versions folder (a checkout's install,
 #: scripts/install_app.py; a release's, tagpup.deploy.install, at `release.take` and at the prune, never over an
 #: environment's build; tagpup.deploy.release.take runs only under it).

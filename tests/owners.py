@@ -843,6 +843,17 @@ SCENARIOS = {
             "it is refused before anything in the installed folder is opened, no program started; allowed, it runs the "
             "newer of its own host and the one a version brought; the server's TEMP, TMP and gh's config are the "
             "installed folder's."),
+    "I85": ("apps", "The installer has dropped the release it verified in the tools folder and the new server starts "
+            "for the first time: the service installs it with its own account, by that release's own install_app.py, "
+            "isolated, on the tools folder's Python, never as a local build, and starts it; run again with a newer zip "
+            "while the server was stopped, the newer is installed and the version before kept to roll back to; the "
+            "service stopped mid-install ends the install's tree, current.txt untouched, and the next start installs "
+            "it; a drop with a changed byte, no attestation's bundle, or another release's zip under its tag installs "
+            "nothing, the reason kept for Admin; an install that fails with no version stops the host with its last "
+            "line, with one it is said and that version started; a drop planted under the app folder or the home, or "
+            "named by a variable, is never taken; a machine.json of another repository than the service's stops the "
+            "host before anything runs; a version whose folder is gone or whose --check fails is installed again from "
+            "the drop; a drop no newer than the version rolled back from, or than the one running, is left."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1053,6 +1064,7 @@ _SCENARIO_FILES = {
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",
+    "I85": "test_the_host_keeps_the_server_running",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
     "I10": "test_a_failed_run_says_what_to_do",

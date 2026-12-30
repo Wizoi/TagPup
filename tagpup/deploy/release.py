@@ -44,14 +44,14 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, MachineError, is_loopback, newer,
+from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, ZIP, MachineError, is_loopback, newer,
                            program)
 from tagpup.services import https_json
 from tagpup.store import schema
 
 #: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
 FORMAT = 1
-MANIFEST, SUMS, ZIP = "release.json", "SHA256SUMS", "TagPup-%s.zip"
+MANIFEST, SUMS = "release.json", "SHA256SUMS"
 #: The attestation's Sigstore bundle, an asset of every release by this name (release.yml copies the attest step's file
 #: to it; scripts/Install-TagPup.ps1 spells it too: the tests hold both equal), and kept beside the zip it attests.
 BUNDLE = "attestation.jsonl"
