@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -218,6 +219,20 @@ class NoTestNamesTheCheckoutsDataOrSettings(unittest.TestCase):
         test = unittest.TestCase()
         home = own_home.for_test(test)
         self.assertTrue(os.path.isdir(home.data))
+        test.doCleanups()
+        self.assertFalse(os.path.exists(home.root))
+
+    def test_one_holding_a_git_repository_goes_too(self):
+        # git writes its objects read-only, and on Windows a removal that ignores errors left each such home
+        # behind: 119 installer_release_* folders in %TEMP%, each its repo/.git (#6095).
+        test = unittest.TestCase()
+        home = own_home.for_test(test)
+        objects = os.path.join(home.root, "repo", ".git", "objects", "01")
+        os.makedirs(objects)
+        held = os.path.join(objects, "9d4e9b34a552518f466c84b3d3004ba0a33f98")
+        with open(held, "wb") as handle:
+            handle.write(b"x")
+        os.chmod(held, stat.S_IREAD)
         test.doCleanups()
         self.assertFalse(os.path.exists(home.root))
 

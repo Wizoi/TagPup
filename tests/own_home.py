@@ -36,6 +36,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -129,8 +130,18 @@ def remove(folder):
     """Delete `folder` now if it can be. Whatever is still held is the reaper's once
     this process has ended: waiting here for a server that never lets go only made
     each class slower (0.4 seconds apiece, twelve classes in one file)."""
-    shutil.rmtree(folder, ignore_errors=True)
+    _rmtree(folder)
     return not os.path.exists(folder)
+
+
+def _rmtree(folder):
+    """Delete `folder` as far as it goes, read-only files too: git writes its objects read-only, and on Windows
+    a removal that only ignored errors left each home holding a repository behind (#6095). What is held stays."""
+    def writable_and_again(function, path, _error):
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+    shutil.rmtree(folder, onerror=writable_and_again)
 
 
 #: The spawn as it was when this was imported: a test that mocks it must not get the reaper.
@@ -224,7 +235,7 @@ def left_by_ended_processes():
                 kept.append(path)
                 continue
             if os.path.isdir(path):
-                shutil.rmtree(path, ignore_errors=True)
+                _rmtree(path)
             else:
                 with contextlib.suppress(OSError):
                     os.remove(path)
@@ -330,7 +341,7 @@ def _reap(pid, listed):
             end_processes(folder)
     for _attempt in range(120):
         for folder in folders:
-            shutil.rmtree(folder, ignore_errors=True)
+            _rmtree(folder)
         folders = [folder for folder in folders if os.path.exists(folder)]
         if not folders:
             break
