@@ -44,9 +44,12 @@ those kinds are the tree's own children and turns, kept for the graphs).
   are said here (FIGURES, WARNED, LIMITS): the page holds no copy. Who has the card's turn is asked at each call (gpu.holder_now), never kept.
 - **Told to the owner's phone** (docs/plans/door-hardening.md, DH4): tell_new, a look a minute on the server's
   background task (tagpup.runtime's RESOURCE_WARNINGS_TOLD), tells each warning shown that began since this process
-  began to tell, once (by its key and its first record): a disk running low as alerts.DISK_LOW with its free GB, any
-  other as alerts.STRUGGLING with how many. The same rule as Needs attention (_shown), so the phone and the page agree;
-  a warning that began before this process began is the process before it's to have told.
+  began to tell and since it last saw it: an event (a kill, a port) at each record newer than the last it saw of its key,
+  a state (a disk low) once a spell, by the spell's first record (_warning's `began`), never again however long the
+  spell outlasts the week read. A disk running low as alerts.DISK_LOW with its free GB, any other as
+  alerts.STRUGGLING with how many; seen once alerts.tell queued it, else asked again at the next look. The same rule
+  as Needs attention (_shown), so the phone and the page agree; a warning that began before this process began is the
+  process before it's to have told.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
   (2026-12-20); it is asked often: Needs attention and the rail's count when shown, when
 the page is looked at again and after an action. The answer is kept by the folder's names, sizes
@@ -205,9 +208,10 @@ _graphed = {}
 
 #: How often tell_new looks, in seconds: the server's resource watch samples once a minute.
 TELL_EVERY = 60
-#: The warnings this process told the phone, by (key, the time of the first record shown), and since when it tells: a
-#: warning that began before is the process before it's (a hand-over, a restart), not told again.
-_told = set()
+#: What this process last saw of each warning, by its key: the time of its newest record, at a look that did not tell it
+#: or once it was told; and since when it tells: a warning that began before is the process before it's (a hand-over,
+#: a restart), not told again. One entry a key: as many as the warnings shown in a week.
+_seen = {}
 _telling_since = datetime.datetime.now(datetime.timezone.utc)
 #: Whether tell_new's last look could not read the records: a failure is logged once, not each minute.
 _unread = False
@@ -239,10 +243,12 @@ def _answered(where):
 
 
 def tell_new(where=None):
-    """Tell the owner's phone each warning shown now (the one rule, _shown) that began since this process began to
-    tell and was not told yet (_told): a disk running low as alerts.DISK_LOW with its free GB, one each; the others as
-    one alerts.STRUGGLING with how many. How many were new. A folder that cannot be read tells nothing: Needs attention
-    says it (warnings' `failed`), and this logs its class once until it is read again."""
+    """Tell the owner's phone each warning shown now (the one rule, _shown) that began (_warning's `began`) since this
+    process began to tell and after the newest record of it this process saw (_seen): a disk running low as
+    alerts.DISK_LOW with its free GB, one each; the others as one alerts.STRUGGLING with how many. How many alerts.tell
+    queued: one it did not (its kind's budget spent, the queue full, no sender) is asked again at the next look. A
+    folder that cannot be read tells nothing: Needs attention says it (warnings' `failed`), and this logs its class once
+    until it is read again."""
     global _unread
     try:
         shown = _answered(where or records.folder())[1]
@@ -253,15 +259,19 @@ def tell_new(where=None):
         _unread = True
         return 0
     _unread = False
-    new = [each for each in shown if each["first"] >= _telling_since and (each["key"], each["first"]) not in _told]
-    _told.update((each["key"], each["first"]) for each in new)
-    disks = [each for each in new if each["kind"] == records.DISK]
-    for each in disks:
-        alerts.tell(alerts.DISK_LOW, int(each["newest"]["free_gb"]))
-    others = len(new) - len(disks)
-    if others:
-        alerts.tell(alerts.STRUGGLING, others if others > 1 else None)
-    return len(new)
+    new = []
+    for each in shown:
+        if each["began"] >= _telling_since and (each["key"] not in _seen or each["began"] > _seen[each["key"]]):
+            new.append(each)
+        else:
+            _seen[each["key"]] = each["through"]
+    told = [each for each in new if each["kind"] == records.DISK
+            and alerts.tell(alerts.DISK_LOW, int(each["newest"]["free_gb"]))]
+    others = [each for each in new if each["kind"] != records.DISK]
+    if others and alerts.tell(alerts.STRUGGLING, len(others) if len(others) > 1 else None):
+        told.extend(others)
+    _seen.update((each["key"], each["through"]) for each in told)
+    return len(told)
 
 
 def graphs(days=DAYS, where=None):
@@ -551,7 +561,7 @@ def _subject(record):
 
 def _shown(listed, dismissed, changed):
     """The warnings `listed` (resource_records.read's records) give, less those `dismissed` covers, newest first; each
-    with `through`, the time of its newest record. A Tcpip port event the PC was not short of ports for is passed over
+    with `through`, the time of its newest record, and `began`, of the record that began it (_warning). A Tcpip port event the PC was not short of ports for is passed over
     (_short, by the ceilings in force: `changed`, ceilings_read's)."""
     timed = sorted(((when, record) for when, record in ((_time(each), each) for each in listed)
                     if when is not None and _whole(record)), key=lambda each: each[0], reverse=True)
@@ -599,6 +609,8 @@ def _shown(listed, dismissed, changed):
 
 
 def _warning(key, group, stays, listed):
+    """The warning of `listed`, its records shown, newest first. `began`: when what is told of it began, an event's
+    newest record (each is one that happened), a state's first (its spell's, which goes on)."""
     newest = listed[0][1]
     sentence = newest.get("said") or "%s: %s." % (group["kind"], group["subject"])
     if group["kind"] == records.EXHAUSTION:
@@ -608,7 +620,8 @@ def _warning(key, group, stays, listed):
             "subject": group["subject"], "stays": stays, "sentence": sentence,
             "next_step": step if isinstance(step, str) else step.get(_step_of(newest), UNKNOWN_STEP), "count": len(listed),
             "since": _said(listed[-1][0]),
-            "last": _said(listed[0][0]), "through": listed[0][0], "first": listed[-1][0], "newest": newest}
+            "last": _said(listed[0][0]), "through": listed[0][0],
+            "began": listed[0][0] if stays == EVENT else listed[-1][0], "newest": newest}
 
 
 def _step_of(record):
@@ -649,8 +662,8 @@ def _said(moment):
     return dates.recorded(moment.timestamp())
 
 
-#: What a warning holds for this module alone, never answered: its newest record's time, its first's and its newest record.
-_OWN = ("through", "first", "newest")
+#: What a warning holds for this module alone, never answered: its newest record's time, when it began, its newest record.
+_OWN = ("through", "began", "newest")
 
 
 def _public(warning):

@@ -4,7 +4,9 @@ Thirty requests to join arrive in an hour, then a sign-in is locked: the phone h
 last saying that kind is paused, and still hears of the lock, which has a budget of its own. The ntfy server stops
 answering: nothing that tells waits for it, and a full queue drops and counts. The ntfy server and topic are set at
 this PC only, by the CLI asking the running server, the one writer; they appear in no answer and no log line. A disk
-running low on the server reaches the phone as 'A disk TagPup uses is running low.' with its free GB alone.
+running low on the server reaches the phone as 'A disk TagPup uses is running low.' with its free GB alone. A job
+stopped at its ceiling, left on Needs attention over an install, and stopped again reaches the phone each time it
+happens; a disk low for longer than the week read is told once.
 
 ntfy is stood in for where TagPup asks it (tagpup.services.https_json.ask): no request leaves the test. The server and
 topic are made up.
@@ -358,7 +360,7 @@ class ADiskRunningLowReachesThePhone(Home):
     def test_a_disk_filled_on_the_server_is_told_once_with_its_free_gb_and_a_test_runs_warning_never(self):
         self.set_here()
         self.sender()
-        self.enterContext(mock.patch.object(resource_health, "_told", set()))
+        self.enterContext(mock.patch.object(resource_health, "_seen", {}))
         self.enterContext(mock.patch.object(resource_health, "_telling_since",
                                             datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=5)))
         free = {"free": 15.4 * self.GB}
@@ -376,6 +378,96 @@ class ADiskRunningLowReachesThePhone(Home):
                 watch._disks_judged(looked)
         self.assertEqual(1, resource_health.tell_new())
         self.assertEqual(0, resource_health.tell_new(), "told once, however many looks show it")
+        self.assertEqual(["A disk TagPup uses is running low: 15 GB free."], self.ntfy.messages(1))
+
+
+class AResourceWarningThatHappensAgainReachesThePhoneAgain(Home):
+    """Told by what began it: a kill at each new one, however many undismissed before it; a disk low once a spell."""
+    GB = 10 ** 9
+
+    def setUp(self):
+        super().setUp()
+        self.set_here()
+        self.clock = Clock()
+        self.sender(self.clock)
+        self.now = datetime.datetime.now().replace(microsecond=0)
+        self.enterContext(mock.patch.object(resource_health, "_seen", {}))
+        self.began(days_ago=1)
+
+    def began(self, days_ago):
+        """This server began to tell `days_ago` (the install that restarted it)."""
+        self.enterContext(mock.patch.object(resource_health, "_telling_since",
+                                            (self.now - datetime.timedelta(days=days_ago)).astimezone()))
+
+    def written_at(self, hours_ago):
+        """resource_records' clock `hours_ago` back: its records written then, into that day's file, as its Writer
+        writes them."""
+        at = self.now - datetime.timedelta(hours=hours_ago)
+
+        class Then(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return at
+
+        class ThatDay(datetime.date):
+            @classmethod
+            def today(cls):
+                return at.date()
+        return mock.patch.object(resource_records, "datetime", types.SimpleNamespace(datetime=Then, date=ThatDay))
+
+    def stopped(self, hours_ago):
+        """The index child stopped past its handles' ceiling, as the watch writes it."""
+        with self.written_at(hours_ago):
+            resource_records.Writer(resources.PROD, "8090").write(
+                resource_records.KILL, tree={"pid": 4242, "what": "python"}, limit="handles", value=24000,
+                ceiling=20000, said="The index child held 24000 handles, past 20000: stopped.")
+
+    def disk_looked(self, hours_ago):
+        """Three looks of the server's watch at a home disk with 15.4 GB free of 999."""
+        usage = types.SimpleNamespace(disk_usage=lambda folder: types.SimpleNamespace(total=999 * self.GB,
+                                                                                       free=15.4 * self.GB))
+        with self.written_at(hours_ago), mock.patch.object(resource_watch, "shutil", usage):
+            watch = resource_watch.Watch(resource_records.Writer(resources.PROD, "8090"), ports=[], work=list,
+                                         card_use=dict, card_holder=lambda: None, card_turns=gpu.listen,
+                                         disks=lambda: [(resource_watch.HOME, self.home.data)])
+            watch._state = resource_watch._State(0)
+            for _look in range(3):
+                looked, said = watch._disks_looked()
+                watch._write(resource_records.SAMPLE, said=said)
+                watch._disks_judged(looked)
+
+    def test_a_job_stopped_before_an_install_and_again_after_it_reaches_the_phone_each_time_it_is_stopped(self):
+        self.stopped(hours_ago=48)   # Monday, left on Needs attention; the server restarted since
+        self.assertEqual(0, resource_health.tell_new(), "the server before this one's to have told")
+        self.stopped(hours_ago=2)
+        self.assertEqual(1, resource_health.tell_new(), "stopped again: the phone told")
+        self.assertEqual(0, resource_health.tell_new(), "once, however many looks show it")
+        self.stopped(hours_ago=1)
+        self.assertEqual(1, resource_health.tell_new(), "and again")
+        self.assertEqual([alerts.sentence(alerts.STRUGGLING)] * 2, self.ntfy.messages(2))
+        self.assertEqual([3], [each["count"] for each in resource_health.warnings()["warnings"]],
+                         "Needs attention shows the three, undismissed")
+
+    def test_a_warning_tell_could_not_queue_is_told_at_a_later_look(self):
+        self.assertEqual([True] * alerts.PER_HOUR, [alerts.tell(alerts.STRUGGLING) for _ in range(alerts.PER_HOUR)])
+        self.stopped(hours_ago=1)
+        self.assertEqual(0, resource_health.tell_new(), "the hour's budget spent: nothing queued, none said told")
+        self.clock.now += alerts.HOUR
+        self.assertEqual(1, resource_health.tell_new(), "asked again once the hour went by")
+        self.assertEqual(alerts.PER_HOUR + 1, len(self.ntfy.messages(alerts.PER_HOUR + 1)))
+
+    def test_a_disk_low_for_longer_than_the_records_kept_is_told_once(self):
+        self.began(days_ago=3)
+        self.disk_looked(hours_ago=30)
+        self.disk_looked(hours_ago=0)
+        self.assertEqual(1, resource_health.tell_new())
+        day = (self.now - datetime.timedelta(hours=30)).strftime("%Y%m%d")
+        folder = resource_records.folder()
+        aged = [name for name in os.listdir(folder) if day in name]
+        self.assertTrue(aged)
+        for name in aged:   # the spell's first day past the week read
+            os.remove(os.path.join(folder, name))
+        self.assertEqual(0, resource_health.tell_new(), "the same spell, its first record now a later one")
         self.assertEqual(["A disk TagPup uses is running low: 15 GB free."], self.ntfy.messages(1))
 
 
