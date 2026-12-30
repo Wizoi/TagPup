@@ -124,8 +124,8 @@ REFUSED_ACCOUNTS = {"S-1-5-18": "the system account (LocalSystem)", "S-1-5-19": 
 VIRTUAL_ACCOUNT, AN_ACCOUNT = "S-1-5-80-", "S-1-5-21-"
 #: WinBuiltinAdministratorsSid (S-1-5-32-544) as CreateWellKnownSid takes it, TOKEN_QUERY, and TokenUser.
 _ADMINISTRATORS, _TOKEN_QUERY, _TOKEN_USER = 26, 0x0008, 1
-#: What `host_files` runs, isolated (-I: no PYTHON* variable, no user site, nor the folder it runs in on sys.path):
-#: the host of the folder given asked which files it is.
+#: What `host_files` runs, isolated (-I: no PYTHON* variable, no user site, nor the folder it runs in on sys.path) and
+#: writing no bytecode beside the files it asks (-B): the host of the folder given asked which files it is.
 FILES_ASK = "import sys; sys.path.insert(0, sys.argv[1]); from tagpup.deploy import host; sys.exit(host.main(['--files']))"
 #: START, which the service runs and nothing writes but the installer (`put_bootstrap`): the host in the folder CODE
 #: names refuses, or runs the newer of it and the installed folder's (`bootstrap`).
@@ -308,7 +308,7 @@ def host_files(code):
     """(why the host of the version at `code` does not run on this Python, or None; the files it says it is). It runs
     `code`'s host: only code the caller trusts (a version the host has started; the copy `put_host` just wrote)."""
     try:
-        done = processes.run([sys.executable, "-I", "-c", FILES_ASK, code], stdin=subprocess.DEVNULL,
+        done = processes.run([sys.executable, "-I", "-B", "-c", FILES_ASK, code], stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, errors="replace", timeout=serving.CHECK_WAIT)
     except (OSError, subprocess.SubprocessError) as e:
         return str(e) or type(e).__name__, ()
