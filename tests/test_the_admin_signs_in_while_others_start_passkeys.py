@@ -11,6 +11,7 @@ Each test in a home of its own, through Flask's test client and the accounts ser
 the documentation addresses only.
 """
 import os
+import re
 import sys
 import unittest
 
@@ -20,6 +21,7 @@ from test_signing_in_with_a_passkey import PASSWORD, REMOTE, SIGNED, PasskeyDoor
 from tagpup.services import accounts, passkeys  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TAILNET = "100.64.0.2"   # the admin's laptop at the private address
 POND = passkeys.RelyingParty("pond.example.org", ("https://pond.example.org",))   # the public address's name
 
@@ -97,6 +99,16 @@ class TheAdminSignsInWhileOthersStartPasskeys(PasskeyDoor):
         _person, token = self.invited("orla")
         self.assertEqual(200, self.from_(self.browser(), "/api/welcome/passkey/options", "198.51.100.5",
                                          {"token": token})[0], "a relative's welcome link still begins")
+
+    def test_a_ceremony_is_written_by_add_ceremony_alone(self):
+        """The pools hold only while every ceremony row comes through store.accounts.add_ceremony, which reads them."""
+        writers = []
+        for folder, _dirs, names in os.walk(os.path.join(ROOT, "tagpup")):
+            for name in (name for name in names if name.endswith(".py")):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    found = len(re.findall(r"\b(?:INSERT|REPLACE)\b[^\"]*\bINTO\s+ceremonies\b", handle.read(), re.I))
+                writers += [os.path.relpath(os.path.join(folder, name), ROOT).replace(os.sep, "/")] * found
+        self.assertEqual(["tagpup/store/accounts.py"], writers)
 
 
 if __name__ == "__main__":
