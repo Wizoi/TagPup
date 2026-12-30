@@ -4,8 +4,12 @@ row for every folder TagPup fills on its own, in the server's order and words, e
 item and its disk's free space; a folder not made yet says so; the write audit, which cannot be read, says why and never
 0; the holding row opens to each gathering a held file waits for, the one whose library is gone said so with no link, and
 a gathering's link opens it in its library; Look again double-clicked asks once, its button disabled while it is on its
-way; the tab's half-minute poll never asks again; a page newer than its server says to reload after the update; a long
-name wraps, never widening the page; at a phone's width each row is a block.
+way; the tab's half-minute poll asks again only while the page has no whole answer -- a Look again the server did not
+answer, or one given the last look while another tab's was under way -- and then shows the new look; a look cut short
+says "at least" and why (its bound or a share that did not answer, what could not be read, files not on this disk), a
+trace file on a share that did not answer "not reached", the recycle copies under OneDrive "not looked at" with why; a
+page newer than its server says to reload after the update; a long name wraps, never widening the page; at a phone's
+width each row is a block.
 
 Chromium (Playwright) loads this PC's pages, every request answered by the app through Flask's test client: no port, no
 thread. The gatherings and their held files made as the gather writers make them, in a home of its own. With
@@ -14,17 +18,18 @@ TAGPUP_SCREENSHOTS naming a folder, each width's section is saved there. Fiction
 import io
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
-from test_the_admin_sees_what_tagpup_keeps_on_disk import AT, ORDER, jpeg, put  # noqa: E402
+from test_the_admin_sees_what_tagpup_keeps_on_disk import AT, ORDER, Marked, jpeg, put  # noqa: E402
 import web_client  # noqa: E402
 
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import shares  # noqa: E402
+from tagpup.files import recycle_bin, shares  # noqa: E402
 from tagpup.services import gather_import, storage  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
@@ -32,6 +37,7 @@ LOCAL = "http://localhost:8090"
 STORAGE = "/api/activity/storage"
 ROW = '#storage-body tr[data-folder="%s"]'
 OLDER = "This server is older than the page: reload after the update."
+UNANSWERED = "The server did not answer: it is asked again with the next refresh of the tab."
 #: A folder of copies before a repair, named long: it wraps in its row.
 LONG = "before-repair-" + "the-photos-of-the-lakeside-regatta-and-the-harbour-picnic-" * 3 + "20261201"
 
@@ -50,6 +56,7 @@ class TheStorageSectionInABrowser(unittest.TestCase):
         self.held = []       # Look again's requests held unanswered, while a test says so
         self.holding = False
         self.older = False   # the server is one before the storage route
+        self.dropped = False   # Look again's requests get no answer (the server restarting, the connection gone)
         storage.forget()
         self.addCleanup(storage.forget)
         caches = mock.patch.dict(os.environ, {"TORCH_HOME": os.path.join(self.home.root, "torch"),
@@ -99,6 +106,9 @@ class TheStorageSectionInABrowser(unittest.TestCase):
             return
         if where.path == STORAGE:
             self.asked.append(where.query)
+            if self.dropped and where.query:
+                route.abort()
+                return
             if self.older:
                 route.fulfill(status=404, headers={"Content-Type": "application/json"},
                               body='{"success": false, "error": "Not found"}')
@@ -206,6 +216,76 @@ class TheStorageSectionInABrowser(unittest.TestCase):
             with page.expect_response(lambda response: "/api/activity/resources?" in response.url, timeout=SETTLED_MS):
                 pass
         self.assertEqual(["", "again=1"], self.asked, "a double click sent one Look again; the poll asked nothing")
+        self.assertEqual([], self.errors)
+
+    def test_a_look_again_with_no_answer_is_asked_again_by_the_poll(self):
+        page = self.opened(DESKTOP, every=100)   # the tab's poll every second
+        self.settled(page)
+        before = self.cells(page, "logs")[1]
+        put(os.path.join(self.data, "logs", "tagpup_web.log"), 5000)
+        self.dropped = True
+        page.locator("#storage-again").click()
+        page.locator("#storage-status", has_text=UNANSWERED).wait_for(timeout=SETTLED_MS)
+        unanswered = len(self.asked)
+        self.assertEqual(before, self.cells(page, "logs")[1], "the answer before it is kept")
+        self.assertEqual({"again=1"}, set(self.asked[1:unanswered]), "Look again, sent again while nothing answered")
+        self.dropped = False
+        page.wait_for_function("() => !document.getElementById('storage-status').textContent", timeout=SETTLED_MS)
+        self.assertIn("", self.asked[unanswered:], "the poll asked once more, as the sentence said")
+        self.assertEqual([], self.errors)
+
+    def test_a_look_again_given_the_last_look_while_another_walks_is_asked_again_until_that_walk_is_shown(self):
+        page = self.opened(DESKTOP, every=100)
+        self.settled(page)
+        walking = threading.Lock()
+        walking.acquire()   # another tab's walk, under way
+        with mock.patch.object(storage, "_walking", walking), mock.patch.object(storage, "WAIT_SECONDS", 0.01):
+            page.locator("#storage-again").click()
+            page.locator("#storage-status", has_text=storage.UNDER_WAY).wait_for(timeout=SETTLED_MS)
+            with page.expect_response(lambda response: response.url.endswith(STORAGE), timeout=SETTLED_MS):
+                pass   # the poll asks while that walk is on its way, and is told so again
+            self.assertEqual(storage.UNDER_WAY, page.locator("#storage-status").inner_text())
+            put(os.path.join(self.data, "logs", "tagpup_web.log"), 5000)
+            walking.release()
+            self.client.get(STORAGE + "?again=1", base_url=LOCAL)   # that walk ends, and is kept
+        page.wait_for_function("() => !document.getElementById('storage-status').textContent", timeout=SETTLED_MS)
+        self.assertIn("5.0 KB", self.cells(page, "logs")[1], "the walk that was under way is shown")
+        self.assertEqual([], self.errors)
+
+    def test_a_look_cut_short_says_at_least_and_why(self):
+        traces = self.library.face_trace_file
+        put(traces, 10)
+        put(os.path.join(self.data, "backups", "away.db"), 20)
+        put(os.path.join(self.data, "backups", "kept", "library-1.db"), 30)
+        put(os.path.join(self.data, "backups", "locked", "library-2.db"), 40)
+        mirror = os.path.join(self.home.root, "OneDrive", "Downloads", recycle_bin.MIRROR_FOLDER)
+        os.makedirs(mirror)
+        real = shares.listing
+
+        def listing(folder):
+            if folder == traces:
+                raise NotADirectoryError(20, "Not a directory")
+            if folder == os.path.dirname(traces):
+                return shares.UNANSWERED   # the trace file's folder is on a share that did not answer
+            if folder.endswith("locked"):
+                raise PermissionError(13, "Access is denied")
+            found = real(folder)
+            return [Marked(entry, 0x400000) if entry.name == "away.db" else entry for entry in found]
+        with mock.patch.object(shares, "listing", listing), mock.patch.object(recycle_bin, "mirror_root", lambda: mirror), \
+                mock.patch.dict(os.environ, {"OneDrive": os.path.join(self.home.root, "OneDrive")}):
+            page = self.opened(DESKTOP)
+            self.settled(page)
+        backups = self.cells(page, "backups")
+        self.assertTrue(backups[1].startswith("at least ") and backups[2].startswith("at least "), backups)
+        self.assertIn("1 could not be read.", backups[0])
+        self.assertIn("1 file not on this disk (OneDrive's on demand): not counted.", backups[0])
+        trace = self.cells(page, "traces")
+        self.assertEqual("not reached", trace[1], "a file on a share that did not answer was not reached, not 'not made yet'")
+        self.assertIn("The look stopped at its bound", trace[0])
+        recycle = self.cells(page, "recycle")
+        self.assertEqual("not looked at", recycle[1])
+        self.assertIn("Under OneDrive", recycle[0])
+        self.look(page, "storage-cut-short")
         self.assertEqual([], self.errors)
 
     def test_a_page_newer_than_its_server_says_to_reload_after_the_update(self):

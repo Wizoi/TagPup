@@ -4,9 +4,10 @@
 // library's snapshots and cache, each folder of copies made before a repair), and the holding row opening to each
 // gathering a held file waits for, linked in its library (web/common/rail.js pageAddress). A folder that could not be
 // read says why, never 0; a walk cut short or a part refused says "at least" and why. Asked once when the tab is first
-// shown, again while no look has answered, and at Look again (sent once, its button disabled while it is on its way),
-// never on the tab's half-minute poll (resources.js loadResources): the server keeps a walk 5 minutes, and "as of" says
-// when it looked. A page newer than its server (a 404) says to reload after the update.
+// shown, at Look again (sent once, its button disabled while it is on its way), and on the tab's half-minute poll
+// (resources.js loadResources) only while the page has no whole answer: none yet, a look under way, or the last ask
+// unanswered. The server keeps a walk 5 minutes, and "as of" says when it looked. A page newer than its server (a 404)
+// says to reload after the update.
 import { api, failureSaid } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { viewAddress } from './common/library.js';
@@ -26,14 +27,19 @@ function files(number) {
     return `${Number(number).toLocaleString('en-US')} file${number === 1 ? '' : 's'}`;
 }
 
+/** The page holds a whole answer: a look's, not one given while another was under way, and the last ask answered. */
+function answered() {
+    return Boolean(state.storage && state.storage.at && !state.storage.under_way && !state.storageSaid);
+}
+
 /**
- * Ask for the storage answer: `again` is Look again (`?again=1`, the server walks now). Unasked otherwise when a look has
- * answered, or the server is older than the page. One request at a time: a second ask while one is on its way sends
- * nothing. Never rejects: what could not be asked or drawn is said, or logged.
+ * Ask for the storage answer: `again` is Look again (`?again=1`, the server walks now). Unasked otherwise when the page
+ * holds a whole answer (answered), or the server is older than the page. One request at a time: a second ask while one
+ * is on its way sends nothing. Never rejects: what could not be asked or drawn is said, or logged.
  */
 export function askStorage(again = false) {
     if (state.storageAsking) return Promise.resolve();
-    if (!again && (state.storageOlder || (state.storage && state.storage.at))) return Promise.resolve();
+    if (!again && (state.storageOlder || answered())) return Promise.resolve();
     state.storageAsking = true;
     renderStorage();
     return api.site.fetch(STORAGE + (again ? '?again=1' : ''))
@@ -45,7 +51,7 @@ export function askStorage(again = false) {
             if (data) state.storage = data;
             state.storageSaid = '';
         }, (err) => {
-            state.storageSaid = failureSaid(err, 'The server did not answer: it is asked again with the next look.');
+            state.storageSaid = failureSaid(err, 'The server did not answer: it is asked again with the next refresh of the tab.');
         })
         .then(() => {
             state.storageAsking = false;
@@ -59,11 +65,13 @@ export function wireStorage() {
     document.getElementById('storage-again').addEventListener('click', () => askStorage(true));
 }
 
-/** Why a row has no numbers, said once (in its Size), or '' when it has them. */
+/** Why a row has no numbers, said once (in its Size), or '' when it has them: one not there whose look was cut (a file's
+ *  folder on a share that did not answer) was not reached, never "not made yet". */
 function unsaid(folder) {
     if (folder.error) return 'not read';
     if (folder.said) return 'not looked at';
-    return folder.there ? '' : 'not made yet';
+    if (folder.there) return '';
+    return folder.cut ? 'not reached' : 'not made yet';
 }
 
 /** A row's size or count: "at least" where the walk was cut or a part refused. */
