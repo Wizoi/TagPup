@@ -1160,7 +1160,8 @@ class TheServerInstaller(unittest.TestCase):
         """I88 (D-3, P-S11, P-S12): the home a junction, under one, or holding files it did not make (the move's data
         drive holding a TagPup folder, inheriting the drive's rights): refused before anything is downloaded, its rights
         unchanged, no service registered. One made empty by hand is made again; then its app folder made a junction is
-        refused."""
+        refused. A home in <Tools>, <Tools> itself, one <Tools> is in, or one on a subst drive: refused before anything
+        is made, <Tools>' rights unchanged."""
         self.machine()
         canary, real = os.path.join(self.root, "canary"), os.path.join(self.root, "real")
         for folder in (canary, real):
@@ -1197,6 +1198,24 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(1, code, said)
         self.assertIn("installed: %s (app folder) is a junction or a link" % self.app, said)
         self.assertEqual(before, self.rights(canary))
+
+        tools = self.rights(self.tools)
+        for home in (os.path.join(self.tools, "home"), self.tools.upper(), self.root):
+            with self.subTest(home=home):
+                code, said = self.run_installer(command=self.command(*self.given(), home=home))
+                self.assertEqual(1, code, said)
+                self.assertIn("Nothing was installed: the home %s (-TagPupHome) and %s (-Tools) are one in the other"
+                              % (home, self.tools), said)
+                self.assertEqual((tools, False), (self.rights(self.tools), os.path.exists(os.path.join(self.tools, "home"))),
+                                 "nothing made, no right changed")
+        letter = next(each + ":" for each in "TUVWXYZ" if not os.path.exists(each + ":\\"))
+        done = processes.run(["subst", letter, real], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.addCleanup(processes.run, ["subst", letter, "/D"], capture_output=True, timeout=60)
+        code, said = self.run_installer(command=self.command(*self.given(), home=letter + "\\home"))
+        self.assertEqual(1, code, said)
+        self.assertIn("Nothing was installed: %s\\home (-TagPupHome) is not on a disk of this machine's own" % letter, said)
+        self.assertEqual(([], tools), (os.listdir(real), self.rights(self.tools)), "nothing made, no right changed")
 
     def test_the_service_is_registered_on_demand_its_privilege_read_back_then_automatic(self):
         """I88 (D-4, D-10, P-S6, P-S14): created as NT SERVICE\\TagPup on demand, its program quoted; its privilege set;

@@ -18,7 +18,8 @@ every update. The run
      TagPup's own, administrators-only on every run (Set-Tools: owner Administrators, a protected root, every file and
      folder beneath reset to inherit it), one run at a time, never asking file by file who may write it; a <Tools> this
      installer did not make that holds anything is refused, since what another account put there would run here. Then,
-     but with -NoService, makes the home and <home>\app (Set-Home), the folders above the home read as <Tools>' are:
+     but with -NoService, makes the home and <home>\app (Set-Home), the home apart from <Tools> (neither in the
+     other), on an NTFS disk of this machine's own as <Tools> is, the folders above the home read as <Tools>' are:
      each made once, empty, its rights given in the call that makes it and never set after: protected, Administrators
      and SYSTEM full control, NT SERVICE\TagPup Modify (on the folder itself without Delete, so that account can
      neither remove nor rename it), no one else. One it made is left as it is, said; one that is a link is refused; one
@@ -685,14 +686,29 @@ $To = if ($To) { Resolve-Here $To } else { Join-Path $TagPupHome 'app' }
 $Tools = if ($Tools) { Resolve-Here $Tools } else { Join-Path $env:ProgramFiles 'TagPup' }
 $Tools = $Tools.TrimEnd('\')
 $Image = '"' + [IO.Path]::Combine($Tools, $ServiceIn, "$ServiceName.exe") + '"'
-# The service's account must reach <Tools> by this path: a drive of this machine's own disks, not one subst or a
-# mapped share gives this session alone.
-$substs = @(& "$env:SystemRoot\System32\subst.exe" | ForEach-Object { "$_".Substring(0, 2).ToUpper() })
-if ($Tools -notmatch '^[A-Za-z]:\\' -or "$(([IO.DriveInfo]$Tools.Substring(0, 2)).DriveType)" -ne 'Fixed' -or
-        $substs -contains $Tools.Substring(0, 2).ToUpper()) {
-    Stop-Install "$Tools (-Tools) is not on a disk of this machine's own, which the service's account reaches by that path"
+# The home and <Tools> apart: every run resets <Tools>' rights through all that is beneath it (Set-Tools), which would
+# give a home in it <Tools>' rights (Users' read) and follow a link the service's account put there; a <Tools> in the
+# home is the service's account's to change.
+$apart = $TagPupHome.TrimEnd('\')
+$within = { param($inner, $outer) $inner.StartsWith("$outer\", [StringComparison]::OrdinalIgnoreCase) }
+if ($apart -eq $Tools -or (& $within $apart $Tools) -or (& $within $Tools $apart)) {   # -eq: ignoring case
+    Stop-Install ("the home $TagPupHome (-TagPupHome) and $Tools (-Tools) are one in the other: every run sets <Tools>' " +
+                  "rights through all that is beneath it. Name two folders apart")
 }
-$why = Get-AboveProblem $Tools '-Tools' 'name a folder in Program Files (-Tools)'
+# The service's account must reach <Tools> and the home by these paths, and each keep the rights it is given: a drive of
+# this machine's own disks (not one subst or a mapped share gives this session alone), formatted to keep rights.
+$substs = @(& "$env:SystemRoot\System32\subst.exe" | ForEach-Object { "$_".Substring(0, 2).ToUpper() })
+function Get-DiskProblem([string]$path, [string]$flag) {
+    if ($path -notmatch '^[A-Za-z]:\\' -or "$(([IO.DriveInfo]$path.Substring(0, 2)).DriveType)" -ne 'Fixed' -or
+            $substs -contains $path.Substring(0, 2).ToUpper()) {
+        return "$path ($flag) is not on a disk of this machine's own, which the service's account reaches by that path"
+    }
+    $format = ([IO.DriveInfo]$path.Substring(0, 2)).DriveFormat
+    if ($format -notin @('NTFS', 'ReFS')) { return "$path ($flag) is on a $format volume, which keeps no rights: name a folder on an NTFS disk" }
+}
+$why = Get-DiskProblem $Tools '-Tools'
+if (-not $why -and -not $NoService) { $why = Get-DiskProblem $TagPupHome '-TagPupHome' }
+if (-not $why) { $why = Get-AboveProblem $Tools '-Tools' 'name a folder in Program Files (-Tools)' }
 if (-not $why -and -not $NoService) {
     $why = Get-AboveProblem $TagPupHome '-TagPupHome' "name a folder at a drive's root (-TagPupHome)"
 }
