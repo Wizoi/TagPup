@@ -21,7 +21,9 @@
 #
 # The attestation says this file, on main, made the assets: a reader (U3) checks the signer workflow and each asset's
 # digest, and takes the commit from the attested release.json, never from the provenance's source commit, which a
-# workflow_run sets to main's tip when the run started (a newer commit, when two pushes' tests overlap).
+# workflow_run sets to main's tip when the run started (a newer commit, when two pushes' tests overlap). Its bundle is
+# published as an asset of its own (tagpup.deploy.release.BUNDLE), so a server verifies a release against it with no
+# token and no sign-in (`gh attestation verify --bundle`); a release without one is refused there.
 name: release
 
 on:
@@ -148,8 +150,18 @@ jobs:
 
       # actions/attest-build-provenance v4.2.2: every asset
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        id: attest
         with:
           subject-path: dist/*
+
+      # The attestation's bundle, an asset beside those it attests, by the name tagpup.deploy.release.BUNDLE spells (the
+      # test holds them equal). After the attest step, which signs what dist/ held, and before the release is made.
+      - name: The attestation's bundle, beside the assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE"
+          cp "$BUNDLE" dist/attestation.jsonl
 
       - name: Publish as a prerelease, drafted first
         env:

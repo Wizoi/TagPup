@@ -10,7 +10,9 @@ the same bytes. The workflow itself cannot run before it is merged; its file is 
 run of a push to main in this repository releases, and only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
 nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
-marks a release latest. The prune deletes only an old prerelease named as a version, never the latest.
+marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
+spells, after the attest step and before the release is made (I83). The prune deletes only an old prerelease named as a
+version, never the latest.
 tests.yml has no pull_request_target.
 """
 import datetime
@@ -34,6 +36,7 @@ import install_app  # noqa: E402
 sys.path.insert(0, ROOT)
 from tagpup import config  # noqa: E402
 from tagpup.core import processes  # noqa: E402
+from tagpup.deploy import release  # noqa: E402
 
 COMMITTED = "2026-12-27T10:11:12+00:00"
 
@@ -248,6 +251,26 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertEqual(1, len(create))
         self.assertIn("--draft", create[0], "drafted first: immutable releases lock what was published")
         self.assertIn("--prerelease", create[0])
+
+    def test_the_attestations_bundle_is_published_beside_the_assets_it_attests(self):
+        """I83: a server verifies a release against its bundle alone (release.attested_by --bundle), so the bundle the
+        attest step wrote is an asset by the name release.BUNDLE, put in dist/ after the attestation signed what dist/
+        held and before `gh release create dist/*` publishes it."""
+        publish = self.release["jobs"]["publish"]["steps"]
+
+        def where(holds):
+            found = [n for n, step in enumerate(publish) if holds(step)]
+            self.assertEqual(1, len(found))
+            return found[0]
+        attest = where(lambda step: "attest-build-provenance" in step.get("uses", ""))
+        bundle = where(lambda step: "bundle-path" in str(step.get("env", {})))
+        create = where(lambda step: "gh release create" in step.get("run", ""))
+        self.assertTrue(attest < bundle < create, "attested, the bundle put in dist/, then published")
+        self.assertEqual("attest", publish[attest].get("id"))
+        self.assertEqual({"BUNDLE": "${{ steps.attest.outputs.bundle-path }}"}, publish[bundle]["env"])
+        self.assertEqual(['test -s "$BUNDLE"', 'cp "$BUNDLE" dist/%s' % release.BUNDLE],
+                         publish[bundle]["run"].splitlines(), "an empty or missing bundle fails the run unpublished")
+        self.assertIn("dist/*", publish[create]["run"])
 
     def test_the_prune_deletes_only_old_prereleases_of_this_workflow_and_never_the_latest(self):
         # The step holds contents: write: a promoted release (no longer a prerelease) and the latest stay, and only a
