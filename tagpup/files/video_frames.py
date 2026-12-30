@@ -30,6 +30,15 @@ starts processes of its own. A problem names no file: a file's name can hold a p
 it is a prerequisite of every process that asks (tagpup.config.ffmpeg_problem), and the one caller, thumbs.poster, is
 reached only through a check that it is there (tagpup.services.thumbnails).
 
+`reading_of` makes the options every run of ffprobe and ffmpeg over a video reads it with, here and in
+tagpup.files.clip_convert. The input is read through the file protocol only (PROTOCOLS), and by one of the readers of the
+library's video endings only (READERS), never by any other ffmpeg would guess from its bytes: a manifest or a list of
+files, whatever its name, is not a video, and none of those readers opens another file a file names (a MOV's outside
+references are off unless asked for). The readers are what bound that: on Windows the file protocol opens a UNC path too.
+A file whose first bytes say it is a MOV or MP4 (containers.format_of; every held clip, which is taken only when they do,
+gather_import) is read by that reader alone (`-f mov`). The look at those bytes is one bounded read (shares.read_span),
+failing as the first look does: a file replaced between the two cannot be read, that moment.
+
 `streams` is the one ffprobe read of what a clip holds, its picture's and its sound's codec names (what a browser needs
 to play it is tagpup.files.convertible's to say) and its length (what a conversion is checked by, tagpup.files.
 clip_convert): one ffprobe run, bounded as the frames are, failing as they do.
@@ -51,7 +60,8 @@ from typing import NamedTuple, Optional, Tuple
 from PIL import Image, ImageFilter, ImageStat
 
 from tagpup.core import processes
-from tagpup.files import shares
+from tagpup.core.result import Unavailable
+from tagpup.files import containers, shares
 from tagpup.core.processes import unnamed
 
 logger = logging.getLogger(__name__)
@@ -67,6 +77,14 @@ KILL_WAIT = 5
 
 #: JPEG quality ffmpeg encodes a frame at (2 best, 31 worst).
 QUALITY = "3"
+
+#: What a run may read its input through.
+PROTOCOLS = ("-protocol_whitelist", "file")
+
+#: The ffmpeg readers a run may read its input by, those of images.VIDEO_TYPES' endings: mov (.mp4 .m4v .mov), asf (.wmv),
+#: avi (.avi), and for .mpg .mpeg .mod an MPEG program stream (mpeg), a transport stream (mpegts) or bare MPEG video
+#: (mpegvideo).
+READERS = ("-format_whitelist", "mov,asf,avi,mpeg,mpegts,mpegvideo")
 
 #: Moments a poster is chosen from: the middle of each fifth of the video, as Suggest's five frames are.
 CANDIDATES = 5
@@ -122,17 +140,24 @@ def _refused(problem, whose=THE_MOMENT):
     return Frames((), problem, whose)
 
 
-def _looked(path):
-    """(sentence, whose) when the file at `path` cannot be read just now or is not there, by one bounded look
-    (shares.stamp_of: a share asleep holds no ffmpeg); None when it is there to read."""
+def reading_of(path):
+    """(the options a run of ffprobe or ffmpeg reads the video at `path` with, to go before its input, None), or (None,
+    (sentence, whose)) when it cannot be read just now or is not there, by one bounded look (shares.stamp_of: a share asleep holds no ffmpeg) and one bounded read of
+    its first bytes."""
     stamp = shares.stamp_of(path)
     if stamp is None:
-        return NOT_THERE, THE_MOMENT
+        return None, (NOT_THERE, THE_MOMENT)
     if stamp is shares.UNANSWERED:
-        return SHARE_AWAY, THE_MOMENT
+        return None, (SHARE_AWAY, THE_MOMENT)
     if stamp is shares.CANNOT_READ:
-        return CANNOT_READ, THE_MOMENT
-    return None
+        return None, (CANNOT_READ, THE_MOMENT)
+    try:
+        start = shares.read_span(path, 0, containers.HEAD, stamp)
+    except Unavailable:
+        return None, (SHARE_AWAY, THE_MOMENT)
+    except OSError:
+        return None, (CANNOT_READ, THE_MOMENT)
+    return list(PROTOCOLS + READERS) + (["-f", "mov"] if containers.format_of(start) == "clip" else []), None
 
 
 def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS, stop=None):
@@ -154,16 +179,16 @@ def _taken(tools, path, which, count, max_side, seconds, keep_had, stop=None):
     """Frames `which` (in that order) of `count` taken at the middle of each n-th of the video, or its first frame
     unsought when it has no duration; with `keep_had`, a problem after a frame was had ends the asking and keeps what
     was had, else it is the answer."""
-    problem = _looked(path)
+    reading, problem = reading_of(path)
     if problem:
         return _refused(*problem)
     deadline = time.monotonic() + seconds
-    span, problem = _span(tools.ffprobe, path, deadline, seconds, stop)
+    span, problem = _span(tools.ffprobe, reading, path, deadline, seconds, stop)
     if problem:
         return _refused(*problem)
     pictures = []
     for at in [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in which]:
-        picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds, stop)
+        picture, problem = _picture(tools.ffmpeg, reading, path, at, max_side, deadline, seconds, stop)
         if problem:
             if keep_had and pictures and problem[0] != STOPPED:
                 break
@@ -197,10 +222,10 @@ def streams(tools, path, seconds=DEFAULT_SECONDS, stop=None):
     """Streams of the video at `path`: its picture's and its sound's codec names, by one ffprobe run within `seconds`
     (`stop`, an Event that ends it: STOPPED); `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. A
     file with no picture stream is NOT_A_VIDEO, the file's."""
-    problem = _looked(path)
+    reading, problem = reading_of(path)
     if problem:
         return Streams(None, None, *problem)
-    done, problem = _run([tools.ffprobe, "-v", "error", "-show_entries",
+    done, problem = _run([tools.ffprobe, "-v", "error"] + reading + ["-show_entries",
                           "stream=codec_type,codec_name:stream_disposition=attached_pic:format=duration", "-of", "json",
                           path],
                          time.monotonic() + seconds, seconds, stop)
@@ -233,10 +258,10 @@ def _rate(said):
         return 0.0
 
 
-def _span(ffprobe, path, deadline, seconds, stop=None):
+def _span(ffprobe, reading, path, deadline, seconds, stop=None):
     """(seconds from the first frame of the video's first picture stream to the start of its last, or None when it
     has no duration; problem: (sentence, whose) or None)."""
-    done, problem = _run([ffprobe, "-v", "error", "-select_streams", "V:0",
+    done, problem = _run([ffprobe, "-v", "error"] + reading + ["-select_streams", "V:0",
                           "-show_entries", "stream=codec_type,duration,r_frame_rate:format=duration", "-of", "json",
                           path],
                          deadline, seconds, stop)
@@ -263,12 +288,12 @@ def _span(ffprobe, path, deadline, seconds, stop=None):
     return None, None
 
 
-def _picture(ffmpeg, path, at, max_side, deadline, seconds, stop=None):
+def _picture(ffmpeg, reading, path, at, max_side, deadline, seconds, stop=None):
     """(JPEG bytes of the frame at `at` seconds -- the first frame, unsought, when None -- b"" when none decodes
     there; problem)."""
     bound = "scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease" % (max_side, max_side)
     seek = [] if at is None else ["-ss", "%.3f" % at]
-    done, problem = _run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error"] + seek + ["-i", path,
+    done, problem = _run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error"] + seek + reading + ["-i", path,
                           "-map", "0:V:0", "-frames:v", "1", "-an", "-sn", "-dn",
                           "-vf", "scale='iw*sar':'ih',setsar=1," + bound,
                           "-c:v", "mjpeg", "-q:v", QUALITY, "-f", "image2pipe", "pipe:1"],
