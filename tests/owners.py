@@ -90,6 +90,11 @@ SCENARIOS = {
             "version in its sentence; an undo across a step it does not know is refused."),
     "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
             "library current, is not refused by its recheck, and both write without losing a row."),
+    "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
+            "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
+            "every Google account bound to them, keeping an email the admin set, and their own invite then works; one "
+            "who signs in by Google alone asks the admin to change their email; an invite accepted with Google by one "
+            "who may not come in yet binds nothing and is kept."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -990,6 +995,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1496,7 +1502,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_disk_running_low_warns_the_admin "
+        "test_a_disk_running_low_warns_the_admin test_a_new_invite_starts_a_persons_ways_in_afresh "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
