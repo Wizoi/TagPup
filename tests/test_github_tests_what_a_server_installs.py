@@ -175,6 +175,14 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
         self.assertIn("uv pip install --python $py --require-hashes %s -r locks/test.txt" % strategy, workflow)
         self.assertNotIn("pip install", workflow.replace("uv pip install", ""), "a package not from a lock")
 
+    def test_github_tests_and_releases_with_the_uv_a_servers_installer_puts(self):
+        """The locks are made and synced by one uv: the one the server's installer pins (scripts/Install-TagPup.ps1)."""
+        pinned = re.search(r"^\$UvVersion = '([0-9.]+)'$", read("scripts/Install-TagPup.ps1"), re.M).group(1)
+        for workflow in (".github/workflows/tests.yml", ".github/workflows/release.yml"):
+            steps = re.findall(r"uses: astral-sh/setup-uv@\w+\n\s+with:\n(?:\s+[\w-]+: .*\n)*?\s+version: \"([^\"]+)\"",
+                               read(workflow))
+            self.assertEqual([pinned], steps, "%s's setup-uv is the installer's uv" % workflow)
+
 
 @unittest.skipUnless(shutil.which("powershell"), "setup.ps1 needs Windows PowerShell")
 class ADevelopersSetupInstallsWhatGithubInstalls(unittest.TestCase):
