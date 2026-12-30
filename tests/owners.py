@@ -854,11 +854,20 @@ SCENARIOS = {
             "home or the app folder is opened; the service's own account and a window not elevated install."),
     "I87": ("apps", "The owner runs the installer on the new server, and later again to repair it while the service "
             "runs: it writes, removes and opens nothing under the home or the app folder, absent or a junction to "
-            "another folder (its listing, stamps and files untouched); -To for a service install, a -Repo carrying a "
+            "another folder (its listing, stamps and files untouched; a service install refuses the junction); -To "
+            "for a service install, a -Repo carrying a "
             "flag or a -Channel that is none stop it before anything is downloaded; whatever answers on the port (a "
             "redirect, a page, 10 MB, terminal escapes, silence) decides nothing and none of it is printed; a drop a "
             "run left half made is made anew and every other drop removed; a -NoService rehearsal's mark and host "
             "command are removed by a service install."),
+    "I88": ("apps", "The owner runs the installer on the new server, its data drive's D:\\TagPup not there yet: it makes "
+            "the home and its app folder once, empty, granting Administrators, SYSTEM and NT SERVICE\\TagPup alone, the "
+            "account unable to remove or rename either, and registers the service as that account on demand, its "
+            "program quoted, SeChangeNotifyPrivilege alone read back before it is set automatic; run again, both are "
+            "read and left, a right Explorer's Continue gave since said, a junction the service put in the home "
+            "untouched; a home or app folder that is a junction or under one, or a home holding what the installer "
+            "did not make, is refused, nothing granted; a run ended between registering and the privilege is "
+            "completed; a service changed to LocalSystem stops the run."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "
             "Fetch, and a week later presses again after more were added: only the new ones come in, each sent by "
             "the contributor Apple names, only those of the event's dates or of no date. The link is taken in its one "
@@ -1068,6 +1077,7 @@ _SCENARIO_FILES = {
     "I80": "test_the_server_installer_runs_once_and_repairs",
     "I86": "test_a_server_is_installed_from_a_release",
     "I87": "test_the_server_installer_runs_once_and_repairs",
+    "I88": "test_the_server_installer_runs_once_and_repairs",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_runs_once_and_repairs",
     "I84": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw",

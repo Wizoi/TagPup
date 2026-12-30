@@ -684,7 +684,7 @@ def install_service(destination, home, python, port, apply=False, say=print, win
             if os.path.lexists(left):
                 os.remove(left)
                 say("removed      %s  (a -NoService install's: the host runs as the service's account alone)" % left)
-    say("No service was registered here, and WinSW is never run as an administrator: it would write its log in %s, "
+    say("No service was registered by this command, and WinSW is never run as an administrator: it would write its log in %s, "
         "which the service's account writes. The service is registered with Windows' service manager, its account NT "
         "SERVICE\\%s and its program %s. A service that stops at once says why in WinSW's log there (%s). Only "
         "administrators must be able to write %s, or whoever can runs code as the service: Install-TagPup.ps1 sets "

@@ -8,16 +8,24 @@ service installs itself").
 Attached to each release (scripts/build_release.py) and attested with it: check it before running it
 (docs/DEVELOPMENT.md, "The server's installer"). Run in an administrator's Windows PowerShell (5.1: it sets rights
 through .NET Framework), it works in <Tools> (default Program Files\TagPup) and in a folder of this run's own alone.
-Nothing under the home (-TagPupHome) or the app folder (<home>\app) is read, written, removed or opened: the service's
-account may write both, and a link it put there would steer an administrator's run. That account installs the release
-itself, at the host's start (tagpup.deploy.host), as it installs every update. The run
+It makes the home (-TagPupHome) and the app folder (<home>\app) once, empty, with their rights, and nothing under either
+is read, written, removed or opened: the service's account writes both, and a link it put there would steer an
+administrator's run. That account installs the release itself, at the host's start (tagpup.deploy.host), as it installs
+every update. The run
 
   1. reads the folders above <Tools> once, and refuses one that is a link or that another account owns or may delete,
      empty or change the rights of: that account could put a folder of its own where <Tools> is. Then sets <Tools>,
      TagPup's own, administrators-only on every run (Set-Tools: owner Administrators, a protected root, every file and
      folder beneath reset to inherit it), one run at a time, never asking file by file who may write it; a <Tools> this
-     installer did not make that holds anything is refused, since what another account put there would run here. Then
-     puts gh (GitHub's CLI, which checks each release's attestation), ffmpeg and ffprobe, and uv there, each downloaded
+     installer did not make that holds anything is refused, since what another account put there would run here. Then,
+     but with -NoService, makes the home and <home>\app (Set-Home), the home apart from <Tools> (neither in the
+     other), on an NTFS disk of this machine's own as <Tools> is, the folders above the home read as <Tools>' are:
+     each made once, empty, its rights given in the call that makes it and never set after: protected, Administrators
+     and SYSTEM full control, NT SERVICE\TagPup Modify (on the folder itself without Delete, so that account can
+     neither remove nor rename it), no one else. One it made is left as it is, said; one that is a link is refused (on
+     every run: that account may empty <home>\app and make the folder itself a junction); one it did not make is made
+     again when empty and refused when it holds anything, nothing granted; one it made whose owner or inheritance was
+     changed since, holding files, is refused, what differs said with the command that puts it back. Then puts gh (GitHub's CLI, which checks each release's attestation), ffmpeg and ffprobe, and uv there, each downloaded
      on every run at the version pinned below (or ffmpeg's zip downloaded already, -Ffmpeg, copied) and refused unless
      its zip's SHA-256 is the publisher's: gh and ffmpeg each unpacked into a folder made anew (<Tools>\gh,
      <Tools>\ffmpeg) unless the one there holds those bytes alone, uv.exe at <Tools>' root. Nothing is taken from where
@@ -36,14 +44,21 @@ itself, at the host's start (tagpup.deploy.host), as it installs every update. T
   6. hands over to the dropped release's own scripts/install_app.py --service, which writes in <Tools> alone: the
      host's start.py and files, WinSW's exe and XML naming -Repo, -Channel, -Port, the home and the app folder (named
      only). With -NoService (a desktop rehearsal) it also marks <Tools> so and writes the host's command for a window
-     that is not elevated beside the XML; a service install removes both. It registers no service and grants no right;
+     that is not elevated beside the XML; a service install removes both. It registers no service and grants no right.
+     Then, but with -NoService, the service is registered through the service manager (Register-TheService, sc.exe;
+     WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's
+     exe quoted its program, on demand until its privilege, SeChangeNotifyPrivilege alone, is set and the account,
+     the program and the privilege are read back; only then automatic, and its restart on failure set last. It is not
+     started: the owner starts it once the home holds machine.json. Every run reads them first, before <Tools> is set,
+     and stops when they are not as set, nothing written; one a run ended part way (without its restart on failure) is
+     completed; one set otherwise since (disabled, or on demand) is left as it is, said;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
      environment is missing; a running server's own update check takes a newer release of the channel as it comes.
 
 Run again, it repairs: gh, ffmpeg, uv, Python, the newest release's drop (kept when it is the same) and the service's
-files again, the server left running. Every program it runs is its own download, verified, in <Tools>: none is run from
+files again, the home, the app folder and the service read and left as they are, the server left running. Every program it runs is its own download, verified, in <Tools>: none is run from
 a folder the service's account (or any other) may write, nor from the folder it was started in, and its children find
 programs in <Tools>' folders and System32 alone. Two runs at once take turns on <Tools> (the second waits, said).
 -WhatIf prints each step and changes nothing: it runs no program and downloads nothing.
@@ -53,8 +68,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-TagPup.ps1 -TagPup
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    # The home: a data folder, named in the service's XML and never read or written here. The owner puts machine.json
-    # and machine_roots.json there before the service's first start (docs/DEVELOPMENT.md).
+    # The home: a data folder, made here once, empty, with its rights, and nothing in it read or written after. The
+    # owner copies machine.json, machine_roots.json and the libraries in after this first run, then starts the service
+    # (docs/DEVELOPMENT.md).
     [Parameter(Mandatory = $true)][string]$TagPupHome,
     # The repository releases come from, <owner>/<name>, as the administrator types it; the host stops when the home's
     # machine.json names another.
@@ -76,7 +92,7 @@ param(
     # ffmpeg's pinned zip (below), downloaded already: checked against the same pin, instead of downloading it.
     [string]$Ffmpeg,
     # A desktop rehearsal: <Tools> marked -NoService, so the host runs in a window that is not elevated, its command
-    # written beside the service's XML. It registers nothing and grants no right.
+    # written beside the service's XML. It makes no home, registers nothing and grants no right.
     [switch]$NoService
 )
 Set-StrictMode -Version 3
@@ -115,6 +131,13 @@ $VersionName = '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$'
 # tagpup.deploy's DROP, DROP_CODE and ZIP (the test holds them equal): where in <Tools> the release this run verified is
 # dropped for the host, the folder of the code it unpacked there, and the zip's name.
 $DropIn, $DropCode, $ZipName = 'drop', 'code', 'TagPup-{0}.zip'
+# The service as install_app.py spells it (SERVICE_ID, SERVICE; the test holds them equal): its name, whose virtual
+# account (NT SERVICE\TagPup) it runs as, and WinSW's folder in <Tools>; the service manager that registers it, by its
+# full path; and the one privilege its account keeps (SeImpersonatePrivilege, a service's by default, is no boundary
+# from SYSTEM).
+$ServiceName, $ServiceIn = 'TagPup', 'service'
+$Sc = "$env:SystemRoot\System32\sc.exe"
+$Privilege = 'SeChangeNotifyPrivilege'
 # <Tools>' folders, as tagpup.deploy.host spells them (PROGRAMS, UV_PYTHON; the test holds them equal).
 $UvIn, $GhIn, $FfmpegIn, $PythonIn = '', 'gh', 'ffmpeg', 'python'
 function Say([string]$line) { Write-Host $line }
@@ -132,9 +155,18 @@ $TrustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478
 function Get-Name($sid) {
     try { return "$($sid.Translate([Security.Principal.NTAccount])) ($sid)" } catch { return "$sid" }   # an account deleted
 }
-# What <Tools> grants, said as it is: an unelevated run gives the account itself full control.
+# The SID of the service's virtual account, as Windows derives it (tagpup.deploy.host.service_sid, which the test holds
+# equal): known before the service is registered, which the home is made before.
+$Account = "NT SERVICE\$ServiceName"
+$AccountSid = & {
+    $digest = [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($ServiceName.ToUpperInvariant()))
+    'S-1-5-80-' + ((0..4 | ForEach-Object { [BitConverter]::ToUInt32($digest, 4 * $_) }) -join '-')
+}
+# What <Tools> grants, and the home, said as it is: an unelevated run gives the account itself full control.
 $Granted = if ($Owner.Value -eq 'S-1-5-32-544') { 'administrators-only' } else {
     "administrators and $(Get-Name $Owner) only: this PowerShell is not run as administrator" }
+$HomeGranted = if ($Owner.Value -eq 'S-1-5-32-544') { "Administrators, SYSTEM and $Account alone" } else {
+    "Administrators, SYSTEM, $(Get-Name $Owner) and $Account alone: this PowerShell is not run as administrator" }
 # What this run put in <Tools> before it stopped: Stop-Install names it.
 $put = @()
 function Stop-Install([string]$why) {
@@ -351,25 +383,25 @@ function Lock-Tools {
     } catch [Threading.AbandonedMutexException] { }   # a run ended part way: this one holds it; what it left is swept
 }
 
-# The folders above <Tools>, to its drive's root, read once before it is set: none a junction or a link, each owned by
-# one $Trusted names or TrustedInstaller, and none granting anyone else on the folder itself the right to delete it
-# (below the root), to delete what is in it, or to change its rights or owner: whoever may could put a folder of their
-# own where <Tools> is, between runs or during one. "Create folders" is no such right (C:\ grants it).
-function Get-AboveProblem {
+# The folders above <Tools> (and above the home), to its drive's root, read once before it is set: none a junction or a
+# link, each owned by one $Trusted names or TrustedInstaller, and none granting anyone else on the folder itself the
+# right to delete it (below the root), to delete what is in it, or to change its rights or owner: whoever may could put
+# a folder of their own where `path` is, between runs or during one. "Create folders" is no such right (C:\ grants it).
+function Get-AboveProblem([string]$path, [string]$flag, [string]$instead) {
     $above = $Trusted + $TrustedInstaller
-    $folder = Split-Path $Tools
+    $folder = Split-Path $path
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-        return "$folder, which $Tools (-Tools) is made in, is not there: make it, in a folder only administrators may change"
+        return "$folder, which $path ($flag) is made in, is not there: make it, in a folder only administrators may change"
     }
     while ($folder) {
         if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            return "$folder, above $Tools, is a junction or a link: name the folder it leads to (-Tools)"
+            return "$folder, above $path, is a junction or a link: name the folder it leads to ($flag)"
         }
         $acl = Get-Acl -LiteralPath $folder
         $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
         if ($owner.Value -notin $above) {
-            return ("$folder, above $Tools, is owned by $(Get-Name $owner), who may change its rights and put a folder " +
-                    "of their own where $Tools is: name a folder in Program Files (-Tools)")
+            return ("$folder, above $path, is owned by $(Get-Name $owner), who may change its rights and put a folder " +
+                    "of their own where $path is: $instead")
         }
         # DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership, GenericAll; Delete below the root.
         $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor $(if (Split-Path $folder) { 0x10000 } else { 0 })
@@ -377,9 +409,9 @@ function Get-AboveProblem {
             if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $above -and
                     -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and
                     ([int]$rule.FileSystemRights -band $rights)) {
-                return ("$folder, above $Tools, lets $(Get-Name $rule.IdentityReference) delete or change it " +
-                        "($($rule.FileSystemRights)), and so put a folder of their own where $Tools is: take that " +
-                        "right away, or name a folder in Program Files (-Tools)")
+                return ("$folder, above $path, lets $(Get-Name $rule.IdentityReference) delete or change it " +
+                        "($($rule.FileSystemRights)), and so put a folder of their own where $path is: take that " +
+                        "right away, or $instead")
             }
         }
         $folder = Split-Path $folder
@@ -444,6 +476,222 @@ function Set-Tools {
     Say "tools        $Tools  (set again, $Granted)"
 }
 
+# The rights the home and the app folder are made with (Set-Home): protected; $Trusted full control; the service's
+# account Modify, on the folder itself without Delete, so it may neither remove nor rename it, and inherit-only on
+# everything beneath. That account keeps WriteData and WriteAttributes on the folder itself, all NTFS asks to make an
+# empty folder a junction, and may empty <home>\app (what is in it inherits Delete): what holds is Set-Home's look on
+# every run, which refuses either folder as a link before anything is read or written. No one else: not Users, not the
+# owner's own sign-in (owner, 2026-12-30, "No other account").
+function New-HomeSecurity {
+    $set = New-Object Security.AccessControl.DirectorySecurity
+    $set.SetOwner($Owner)
+    $set.SetAccessRuleProtection($true, $false)
+    $all = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    foreach ($sid in $Trusted) {
+        $set.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+            (New-Object Security.Principal.SecurityIdentifier($sid)), 'FullControl', $all, 'None', 'Allow')))
+    }
+    $account = New-Object Security.Principal.SecurityIdentifier($AccountSid)
+    $modify = [Security.AccessControl.FileSystemRights]::Modify
+    $root = [Security.AccessControl.FileSystemRights]([int]$modify -band -bnot [int][Security.AccessControl.FileSystemRights]::Delete)
+    $set.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($account, $root, 'None', 'None', 'Allow')))
+    $set.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($account, $modify, $all, 'InheritOnly', 'Allow')))
+    return $set
+}
+
+# A folder's rights against those Set-Home makes one with. Differs: what is not as made (its owner, its protection, an
+# entry it lacks), each said with the command that puts it back, on the folder itself alone; Extra: the ACEs it grants
+# beyond them, as SDDL (Explorer's "Continue" adds one for the account that opens the folder, for good); Ours: whether it
+# carries an entry of the service's account, which only this installer grants, or is protected with every other entry
+# Set-Home gives (the account's taken away since). It reads the folder's own rights alone.
+function Read-Home([string]$folder) {
+    $acl = Get-Acl -LiteralPath $folder
+    $sddl = $acl.GetSecurityDescriptorSddlForm('Access')
+    $held = @([regex]::Matches($sddl, '\([^)]*\)') | ForEach-Object { $_.Value })
+    $made = @([regex]::Matches((New-HomeSecurity).GetSecurityDescriptorSddlForm('Access'), '\([^)]*\)') | ForEach-Object { $_.Value })
+    $owner, $differs = $acl.GetOwner([Security.Principal.SecurityIdentifier]), @()
+    if ($owner.Value -notin $Trusted) {
+        $differs += "its owner is $(Get-Name $owner) (icacls `"$folder`" /setowner *$($Owner.Value) puts it back)"
+    }
+    if ($sddl -notmatch '^D:P') { $differs += "it inherits the folder above's rights (icacls `"$folder`" /inheritance:r puts it back)" }
+    $lacks = @($made | Where-Object { $_ -notin $held })
+    if ($lacks.Count) {
+        $grants = @($lacks | ForEach-Object {   # an entry Set-Home gives, as icacls /grant spells it
+            $ace = (New-Object Security.AccessControl.RawSecurityDescriptor("D:$_")).DiscretionaryAcl[0]
+            $reach = if ([int]$ace.AceFlags -band 2) { '(OI)(CI)' } else { '' }
+            if ([int]$ace.AceFlags -band 8) { $reach += '(IO)' }
+            $right = switch ($ace.AccessMask) { 0x1f01ff { 'F' } 0x1301bf { 'M' } default { '(RX,W)' } }
+            "`"*$($ace.SecurityIdentifier):$reach$right`""
+        })
+        $differs += "it no longer grants $($lacks -join ' ') (icacls `"$folder`" /grant $($grants -join ' ') puts it back)"
+    }
+    $granted = @($held | Where-Object { $_.EndsWith(";$AccountSid)") }).Count
+    $others = @($lacks | Where-Object { -not $_.EndsWith(";$AccountSid)") }).Count
+    return @{ Differs = $differs; Extra = @($held | Where-Object { $_ -notin $made })
+              Ours = [bool]($granted -or ($sddl -match '^D:P' -and -not $others)) }
+}
+
+# The home, then <home>\app: made by this installer once, empty, its rights (New-HomeSecurity) given in the call that
+# makes it, never set on a folder that is there, so no grant reaches through a link to another folder, nor into what the
+# service's account put in it. One it made, carrying them, is left as it is, said, a right given since named with the
+# one command that takes it away (on the folder itself, never /T, whose walk would follow a link); one that is a link
+# is refused; one that differs (another's, or this installer's with its owner or inheritance changed since) is made
+# again when empty, and refused when it holds anything, nothing granted, what differs said: what is in it keeps the
+# rights it has (a data drive's Authenticated Users Modify, inherited). Nothing in either is opened.
+function Set-Home([string]$folder, [string]$what) {
+    $item = Get-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Stop-Install "$folder ($what) is a junction or a link: name the folder itself (-TagPupHome)"
+    }
+    if ($item -and -not $item.PSIsContainer) { Stop-Install "$folder ($what) is a file: name a folder (-TagPupHome)" }
+    if ($item) {
+        $held = Read-Home $folder
+        if (-not $held.Differs.Count) {
+            $also = ''
+            if ($held.Extra.Count) {   # explicit, each: the folder is protected, inheriting nothing
+                $sids = @($held.Extra | ForEach-Object {
+                    "*$((New-Object Security.AccessControl.RawSecurityDescriptor("D:$_")).DiscretionaryAcl[0].SecurityIdentifier)" } |
+                    Select-Object -Unique)
+                $also = ("; it also grants $($held.Extra -join ' '), given since, as Explorer's Continue gives the account " +
+                         "that opens it: icacls `"$folder`" /remove:g $($sids -join ' ') takes it away, on the folder itself " +
+                         "alone, never /T")
+            }
+            Say "$($what.PadRight(13))$folder  (made by this installer, its rights as it made them: left as it is$also)"
+            return
+        }
+        try { [IO.Directory]::Delete($folder, $false) }
+        catch {
+            if ($_.Exception.GetBaseException().HResult -ne -2147024751) {   # not ERROR_DIR_NOT_EMPTY
+                Stop-Install ("$folder ($what) is not as this installer makes it ($($held.Differs -join '; ')) and could " +
+                              "not be removed to be made again: $($_.Exception.GetBaseException().Message)")
+            }
+            if ($held.Ours) {
+                Stop-Install ("$folder ($what) was made by this installer and holds files, but $($held.Differs -join '; '): " +
+                              "nothing is granted or changed on it here. Put that back on the folder itself alone (never " +
+                              "/T), then run this again")
+            }
+            Stop-Install ("$folder ($what) holds files and was not made by this installer ($($held.Differs -join '; ')): " +
+                          "no right is granted on it, since what is in it would keep the rights it has. Name a new " +
+                          "folder (-TagPupHome), or empty it and copy what it held in after this run")
+        }
+    }
+    [IO.Directory]::CreateDirectory($folder, (New-HomeSecurity)) | Out-Null
+    # Another account made it, or a link, between the look and the make: CreateDirectory takes a folder there as made.
+    $item = Get-Item -LiteralPath $folder -Force
+    $held = if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null } else { Read-Home $folder }
+    if (-not $held -or $held.Differs.Count -or $held.Extra.Count) { Stop-Install "$folder was made by another account as this run made it: run this again" }
+    Say "$($what.PadRight(13))$folder  (made now, empty: $HomeGranted)"
+}
+
+# sc.exe, given `arguments`: (its exit code, its output's lines). Its command line is spelled as a C program reads it,
+# each argument quoted when it holds a blank or a quote (a quote in one escaped): PowerShell 5.1 passes a quote inside an
+# argument as it is, which would cut the service's quoted program in two.
+function Invoke-Sc([string[]]$arguments) {
+    $line = ($arguments | ForEach-Object {
+        if ($_ -notmatch '[\s"]') { $_ } else { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+    }) -join ' '
+    $start = New-Object Diagnostics.ProcessStartInfo($Sc, $line)
+    $start.UseShellExecute, $start.CreateNoWindow = $false, $true
+    $start.RedirectStandardOutput, $start.RedirectStandardError = $true, $true
+    $process = [Diagnostics.Process]::Start($start)
+    $errors = $process.StandardError.ReadToEndAsync()
+    $out = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    return @{ Code = $process.ExitCode; Out = @("$out`n$($errors.Result)" -split "`r?`n" | Where-Object { $_.Trim() }) }
+}
+
+# The service as the service manager has it (sc qc, sc qprivs): its account, its program, its start type (2 automatic,
+# 3 on demand, 4 disabled; Said as sc says it), its required privileges and whether it is restarted when it ends
+# failing (sc qfailure); $null when there is none. One it cannot say stops the run.
+function Read-TheService {
+    $done = Invoke-Sc @('qc', $ServiceName)
+    if ($done.Code -eq 1060) { return $null }   # ERROR_SERVICE_DOES_NOT_EXIST
+    if ($done.Code -ne 0) {
+        Stop-Install "the service manager did not say how $ServiceName is set (sc qc, exit $($done.Code)): $($done.Out | Select-Object -Last 1)"
+    }
+    $restarts = Invoke-Sc @('qfailure', $ServiceName)
+    if ($restarts.Code -ne 0) {
+        Stop-Install "the service manager did not say $ServiceName's failure actions (sc qfailure, exit $($restarts.Code)): $($restarts.Out | Select-Object -Last 1)"
+    }
+    $fields = @{}
+    foreach ($each in $done.Out) { if ($each -match '^\s*([A-Z_]+)\s*:\s*(.*)$') { $fields[$Matches[1]] = $Matches[2].Trim() } }
+    $asked = Invoke-Sc @('qprivs', $ServiceName)
+    if ($asked.Code -ne 0) {
+        Stop-Install "the service manager did not say $ServiceName's privileges (sc qprivs, exit $($asked.Code)): $($asked.Out | Select-Object -Last 1)"
+    }
+    return @{ Restarts = [bool]($restarts.Out -match 'RESTART --'); Account = "$($fields['SERVICE_START_NAME'])"; Image = "$($fields['BINARY_PATH_NAME'])"
+              Start = "$($fields['START_TYPE'])".Split(' ')[0]; Said = "$($fields['START_TYPE'])" -replace '\s+', ' '
+              Privileges = (@([regex]::Matches(($asked.Out -join "`n"), '\bSe[A-Za-z]+Privilege\b') | ForEach-Object { $_.Value }) -join ', ') }
+}
+
+# Why the service is not as this installer registers it: its account or its program another (someone changed it, or
+# registered another service under its name), or, `automatic`, its privileges more than $Privilege. '' when it is.
+function Get-ServiceProblem($service, [bool]$automatic) {
+    if ($service.Account -ne $Account) { return "runs as $($service.Account), not $Account" }
+    if ($service.Image -ne $Image) { return "runs $($service.Image), not $Image" }
+    if ($automatic -and $service.Privileges -ne $Privilege) {
+        return "starts automatically holding $(if ($service.Privileges) { $service.Privileges } else { "an account's default privileges" }), not $Privilege alone"
+    }
+    return ''
+}
+# The run stops when the service is not as this installer registers it (Get-ServiceProblem), changing nothing of it:
+# read before <Tools> is set, so nothing is written for a service someone changed, and again as it is registered.
+function Assert-TheService($service) {
+    $why = Get-ServiceProblem $service ($service.Start -eq '2')
+    if ($why) {
+        Stop-Install ("the service $ServiceName $why`: this run changes nothing of it. Stop and remove it (`"$Sc`" stop " +
+                      "$ServiceName, then `"$Sc`" delete $ServiceName), then run this again")
+    }
+}
+
+# The service, through the service manager alone: registered as $Account, never LocalSystem, on demand; its privilege
+# set; the account, the program and the privilege read back; only then automatic (delayed); and last, started again by
+# the service manager when WinSW ends failing (install_app.py's XML says the same delays: the test holds them equal).
+# That restart, set last, is what says a run finished: one without it, on demand or automatic, was ended part way and is
+# completed. A finished one that is automatic is read back and left as it is; one set otherwise since (disabled, or on
+# demand, as an administrator sets it to keep the server shut) left as it is, said, never set automatic here. It is
+# never started here: the owner starts it once the home holds machine.json.
+function Register-TheService {
+    $service, $did = (Read-TheService), 'completed now: left unfinished by a run that ended part way'
+    if (-not $service) {
+        $done = Invoke-Sc @('create', $ServiceName, 'binPath=', $Image, 'obj=', $Account, 'start=', 'demand', 'DisplayName=', 'TagPup')
+        if ($done.Code -ne 0) {
+            Stop-Install "the service manager did not register $ServiceName (sc create, exit $($done.Code)): $($done.Out | Select-Object -Last 1)"
+        }
+        $service, $did = (Read-TheService), 'registered now'
+        if (-not $service) { Stop-Install "the service manager registered $ServiceName, then did not know it" }
+    }
+    Assert-TheService $service
+    if ($service.Start -ne '2' -and ($service.Start -ne '3' -or $service.Restarts)) {
+        Say ("service      $ServiceName  ($Account, its program $Image, START_TYPE $($service.Said) as it was set: left " +
+             "as it is, never set automatic here; `"$Sc`" config $ServiceName start= delayed-auto makes it automatic)")
+        return
+    }
+    if ($service.Start -eq '3') {
+        $done = Invoke-Sc @('privs', $ServiceName, $Privilege)
+        if ($done.Code -ne 0) {
+            Stop-Install "the service manager did not set $ServiceName's privs (exit $($done.Code)), left on demand: $($done.Out | Select-Object -Last 1)"
+        }
+        $service = Read-TheService
+        $why = if ($service) { Get-ServiceProblem $service $true } else { 'is gone' }
+        if ($why) { Stop-Install "the service $ServiceName, read back before it is set automatic, $why`: left on demand" }
+        $done = Invoke-Sc @('config', $ServiceName, 'start=', 'delayed-auto')
+        $service = Read-TheService
+        if ($done.Code -ne 0 -or -not $service -or $service.Start -ne '2' -or (Get-ServiceProblem $service $true)) {
+            Stop-Install "the service manager did not set $ServiceName automatic (sc config, exit $($done.Code)), left on demand: $($done.Out | Select-Object -Last 1)"
+        }
+    } elseif ($service.Restarts) { $did = 'read back, left as it is' }
+    if (-not $service.Restarts) {
+        $done = Invoke-Sc @('failure', $ServiceName, 'reset=', '3600', 'actions=', 'restart/10000')
+        $service = Read-TheService
+        if ($done.Code -ne 0 -or -not $service -or -not $service.Restarts) {
+            Stop-Install ("the service manager did not set $ServiceName's restart on failure (sc failure, exit " +
+                          "$($done.Code)), automatic without it: run this again: $($done.Out | Select-Object -Last 1)")
+        }
+    }
+    Say "service      $ServiceName  ($Account, its program $Image, $Privilege alone, automatic: $did)"
+}
+
 # What answers on -Port over loopback (/api/server), for a printed line alone: nothing it says decides anything. A
 # request of its own (no redirect followed, no proxy, no credentials, 5 s, at most 4 KB read), since any program may hold
 # the port: the version it names, when named as one ($VersionName); '' when what holds the port names none (a
@@ -489,14 +737,33 @@ if ($To -and -not $NoService) {
 $To = if ($To) { Resolve-Here $To } else { Join-Path $TagPupHome 'app' }
 $Tools = if ($Tools) { Resolve-Here $Tools } else { Join-Path $env:ProgramFiles 'TagPup' }
 $Tools = $Tools.TrimEnd('\')
-# The service's account must reach <Tools> by this path: a drive of this machine's own disks, not one subst or a
-# mapped share gives this session alone.
-$substs = @(& "$env:SystemRoot\System32\subst.exe" | ForEach-Object { "$_".Substring(0, 2).ToUpper() })
-if ($Tools -notmatch '^[A-Za-z]:\\' -or "$(([IO.DriveInfo]$Tools.Substring(0, 2)).DriveType)" -ne 'Fixed' -or
-        $substs -contains $Tools.Substring(0, 2).ToUpper()) {
-    Stop-Install "$Tools (-Tools) is not on a disk of this machine's own, which the service's account reaches by that path"
+$Image = '"' + [IO.Path]::Combine($Tools, $ServiceIn, "$ServiceName.exe") + '"'
+# The home and <Tools> apart: every run resets <Tools>' rights through all that is beneath it (Set-Tools), which would
+# give a home in it <Tools>' rights (Users' read) and follow a link the service's account put there; a <Tools> in the
+# home is the service's account's to change.
+$apart = $TagPupHome.TrimEnd('\')
+$within = { param($inner, $outer) $inner.StartsWith("$outer\", [StringComparison]::OrdinalIgnoreCase) }
+if ($apart -eq $Tools -or (& $within $apart $Tools) -or (& $within $Tools $apart)) {   # -eq: ignoring case
+    Stop-Install ("the home $TagPupHome (-TagPupHome) and $Tools (-Tools) are one in the other: every run sets <Tools>' " +
+                  "rights through all that is beneath it. Name two folders apart")
 }
-$why = Get-AboveProblem
+# The service's account must reach <Tools> and the home by these paths, and each keep the rights it is given: a drive of
+# this machine's own disks (not one subst or a mapped share gives this session alone), formatted to keep rights.
+$substs = @(& "$env:SystemRoot\System32\subst.exe" | ForEach-Object { "$_".Substring(0, 2).ToUpper() })
+function Get-DiskProblem([string]$path, [string]$flag) {
+    if ($path -notmatch '^[A-Za-z]:\\' -or "$(([IO.DriveInfo]$path.Substring(0, 2)).DriveType)" -ne 'Fixed' -or
+            $substs -contains $path.Substring(0, 2).ToUpper()) {
+        return "$path ($flag) is not on a disk of this machine's own, which the service's account reaches by that path"
+    }
+    $format = ([IO.DriveInfo]$path.Substring(0, 2)).DriveFormat
+    if ($format -notin @('NTFS', 'ReFS')) { return "$path ($flag) is on a $format volume, which keeps no rights: name a folder on an NTFS disk" }
+}
+$why = Get-DiskProblem $Tools '-Tools'
+if (-not $why -and -not $NoService) { $why = Get-DiskProblem $TagPupHome '-TagPupHome' }
+if (-not $why) { $why = Get-AboveProblem $Tools '-Tools' 'name a folder in Program Files (-Tools)' }
+if (-not $why -and -not $NoService) {
+    $why = Get-AboveProblem $TagPupHome '-TagPupHome' "name a folder at a drive's root (-TagPupHome)"
+}
 if ($why) { Stop-Install $why }
 # -WhatIf is this script's alone (Step): the modules a cmdlet loads would otherwise each print the aliases they set.
 $dry = [bool]$WhatIfPreference
@@ -512,7 +779,11 @@ if ($Release) {
         "bundle the release publishes: its attestation is checked against it alone (gh release download <tag> " +
         "downloads it with the zip)")
 }
-Say "home         $TagPupHome  (named in the service's XML: this run reads and writes nothing there)"
+if ($NoService) {
+    Say "home         $TagPupHome  (named in the service's XML: this run makes, reads and writes nothing there)"
+} else {
+    Say "home         $TagPupHome  (made once, empty, with its rights and $To in it: nothing in either is read or written here)"
+}
 Say "install      $To  (the service's account installs the release there at the host's start)"
 Say "releases     $Repo, channel $Channel"
 if ($Ffmpeg) {
@@ -522,6 +793,11 @@ if ($Ffmpeg) {
     }
 }
 Say "tools        $Tools  (uv, Python, gh and ffmpeg: $Granted)"
+# The service read first: one someone changed stops the run before <Tools> is set. Not in a dry run, which runs nothing.
+if (-not $NoService -and -not $dry) {
+    $service = Read-TheService
+    if ($service) { Assert-TheService $service }
+}
 
 # Every child runs in a folder of this run's own: never the one the installer was started in, whose programs Windows
 # would otherwise find before PATH's and whose modules a `python -c` would import. Made with <Tools>' rights, less
@@ -539,6 +815,10 @@ try {
     if ((Step $Tools 'set it administrators-only, one run at a time')) {
         Lock-Tools
         Set-Tools
+    }
+    if (-not $NoService -and (Step $TagPupHome "make it and $To, each once, empty, granting $Account Modify, Administrators and SYSTEM, no one else")) {
+        Set-Home $TagPupHome 'home'
+        Set-Home $To 'app folder'
     }
     if ((Step (Split-Path $gh) "download gh $GhVersion ($GhZip), check its SHA-256 and unpack gh.exe into a folder made anew")) {
         Put-Pinned 'gh' $GhVersion (Get-Pinned 'gh' $GhVersion $GhZip $GhSha256 '') $GhFiles (Split-Path $gh)
@@ -659,7 +939,11 @@ try {
         # -B: no bytecode written beside the code dropped, which stays the release's bytes alone.
         if ((Invoke-Shown $python (@('-I', '-B', $installApp) + $serviceArgs)) -ne 0) { exit 1 }
     }
-    if ($lock) { $lock.ReleaseMutex() }   # <Tools> is set, its programs, the drop and the service's files put
+    # ... and the service, registered with the service manager, never by WinSW.
+    if (-not $NoService -and (Step $ServiceName "register it as $Account, its program $Image, on demand; set $Privilege alone and read both back; then automatic")) {
+        Register-TheService
+    }
+    if ($lock) { $lock.ReleaseMutex() }   # <Tools> is set, the home made, its programs, the drop, the service's files put
 
     # 7. What answers on -Port, said: nothing here decides anything by it.
     if ((Step "port $Port" "ask over loopback whether a server answers (/api/server), and say when the host takes the drop")) {
