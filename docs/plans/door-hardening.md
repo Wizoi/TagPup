@@ -94,11 +94,16 @@ storage-view I107-I110).
 | DN3 | ffmpeg reads only files | - | Media, security | none |
 | DN5 | A title and a tag have a size | - | Files, security | none |
 | DV7 | A viewer's photo panel withholds by the row | - | Views/AI, security | V85 |
+| DH11 | The public address watched: a regular look at the install's public address; not answering alerts | DH4 | Integration, security | I115 |
 
 Decision for DV1, DV2, DV3, DV4, DV5, DV6, DV7, DC1, DC2, DC3: owner, 2026-12-30: "Can we do a deep dive on those and model ways things may attempt to work around and look for holes?", and the same day's answers on passkeys, links, views and undo (each brief quotes them).
+Decision for DH11: owner, 2026-12-30: "Yes, add it (Recommended)" (a fifth alert kind, "The public address is not answering.", from a regular check of the public address).
 
-Waiting on the owner (no decision yet, not in this stage): DH11, the public address watched (a new alert kind), I115;
-DN6, who may take the hidden tag off a photo.
+DH11's mechanism: `jobs/resource_watch.py` looks at the public address through `services/https_json.py`;
+`services/resource_health.py`'s rule calls `alerts.tell` after three looks unanswered. Why the address can go dark (the
+node that serves it stops at a Windows session change) is the deployment's to fix, not the product's.
+Decided the same day, no unit: who may take the hidden tag off a photo ("Contributors too"); a link's passcode lock
+across addresses stays ("Keep it (Recommended)").
 
 The files that stack them: `services/accounts.py` (DV1, DV2, DH2, DH3, DH5a, DV6, DV3, DV5), `web/auth.py` (DH1, DH4,
 DH8, DH5a, DV3, DH10), `web/app.py` (DH1, DH6a, DH7, DN4, DV4, DH10), `tagpup_cli.py` (DH4, DC2, DH5a),
