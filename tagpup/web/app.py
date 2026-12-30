@@ -498,9 +498,15 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
         accounts.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
-    if ready is not None:
-        ready()
-    server(apps, sockets, threads).run()
+    # An interrupt ends the serve -- Ctrl+C, or the update's switch (tagpup.deploy.updater.Switch, which ready()
+    # starts) -- and Waitress catches it only inside run(). One arriving before that, while a loaded machine is still
+    # starting Waitress's threads, ends the serve the same way (docs/findings.md, #6296).
+    try:
+        if ready is not None:
+            ready()
+        server(apps, sockets, threads).run()
+    except KeyboardInterrupt:
+        logger.info("Stopped while still starting.")
 
 
 def server(apps, sockets, threads=THREADS):
