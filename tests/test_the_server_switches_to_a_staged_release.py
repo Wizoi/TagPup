@@ -12,9 +12,9 @@ library the release cannot open switch nothing and the server takes work again; 
 drain, a failure waits for the next check rather than draining once a minute, and is said after three in a row
 across the checks between; drained longer than its lease, it switches nothing. A release the host rolled back from
 is not staged again, nor switched to, until a newer one is published. The job's own run never holds off its switch;
-tagpup_web.main returns serving.START_NEW once it has switched, a server that switched ends whatever its way out waits
-for, and the host (U4's stand-in servers) starts the
-new version at once, the one before kept to roll back to, even after a power cut before it saw the old one end.
+tagpup_web.main returns serving.START_NEW once it has switched, the server still starting or not, a server that
+switched ends whatever its way out waits for, and the host (U4's stand-in servers) starts the new version at once, the
+one before kept to roll back to, even after a power cut before it saw the old one end.
 """
 import os
 import socket
@@ -42,6 +42,7 @@ from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import batches  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db, schema  # noqa: E402
+from tagpup.web import app as web_app  # noqa: E402
 from tagpup.web import lifecycle as lifecycles  # noqa: E402
 import tagpup_web  # noqa: E402
 
@@ -379,7 +380,8 @@ class TheServerEnds(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_main_returns_start_new_once_it_has_switched(self):
+    def serve_until_switched(self):
+        """tagpup_web.main under the host, with V2 staged before it starts: (what it returned, its port)."""
         self.github.publish(V2)
         self.github.check()
         registry = recurring.Registry()
@@ -391,11 +393,27 @@ class TheServerEnds(unittest.TestCase):
                 mock.patch.object(tagpup_web.updater, "installed_of", lambda: self.installed), \
                 mock.patch.object(tagpup_web.tagpup_config, "code_version", lambda: RUNNING), \
                 mock.patch.object(updater, "FIRST_SWITCH_AFTER", 0.5):
-            code = tagpup_web.main(["--tagpup-port", str(port)])
+            return tagpup_web.main(["--tagpup-port", str(port)]), port
+
+    def test_main_returns_start_new_once_it_has_switched(self):
+        code, port = self.serve_until_switched()
         self.assertEqual((serving.START_NEW, V2), (code, serving.read_current(self.installed)))
         with socket.socket() as again:
             again.bind(("127.0.0.1", port))   # its ports let go, for the version the host starts
 
+    def test_a_switch_while_the_server_is_still_starting_ends_it_the_same_way(self):
+        def slow_to_start(*args):
+            """A loaded machine: the switch ends the serve before Waitress's loop is reached."""
+            wait_until(lambda: serving.read_current(self.installed) == V2, 30, what="the switch")
+            for _ in range(200):   # its end() is the next thing the switch does: it arrives here
+                time.sleep(0.05)
+            raise AssertionError("the switch never ended the serve")
+
+        with mock.patch.object(web_app, "server", slow_to_start):
+            code, port = self.serve_until_switched()
+        self.assertEqual((serving.START_NEW, V2), (code, serving.read_current(self.installed)))
+        with socket.socket() as again:
+            again.bind(("127.0.0.1", port))
 
     def test_a_server_that_switched_ends_whatever_its_way_out_waits_for(self):
         started = time.monotonic()
