@@ -13,7 +13,7 @@ import { buildElement } from './common/dom.js';
 import { viewAddress } from './common/library.js';
 import { pageAddress } from './common/rail.js';
 import { state } from './state.js';
-import { bytes } from './format.js';
+import { bytes, count } from './format.js';
 import { badge, cell, fill, none, rowsTable } from './view.js';
 
 const STORAGE = '/api/activity/storage';
@@ -22,10 +22,6 @@ const STORAGE = '/api/activity/storage';
 export const OLDER_SERVER = 'This server is older than the page: reload after the update.';
 
 const COLUMNS = ['Folder', 'Size', 'Files', 'Oldest', 'Its disk'];
-
-function files(number) {
-    return `${Number(number).toLocaleString('en-US')} file${number === 1 ? '' : 's'}`;
-}
 
 /** The page holds a whole answer: a look's, not one given while another was under way, and the last ask answered. */
 function answered() {
@@ -89,7 +85,7 @@ function notes(folder) {
     const said = [];
     if (folder.cut) said.push('The look stopped at its bound (200,000 entries or 5 seconds), or where a share did not answer.');
     if (folder.refused) said.push(`${folder.refused.toLocaleString('en-US')} could not be read.`);
-    if (folder.elsewhere) said.push(`${files(folder.elsewhere)} not on this disk (OneDrive's on demand): not counted.`);
+    if (folder.elsewhere) said.push(`${count(folder.elsewhere, 'file')} not on this disk (OneDrive's on demand): not counted.`);
     return said.map((text) => buildElement('p', { className: 'about', text }));
 }
 
@@ -97,13 +93,13 @@ function lines(folder) {
     if (!folder.lines || !folder.lines.length) return null;
     return buildElement('ul', { className: 'storage-lines' }, folder.lines.map((line) => buildElement('li', {}, [
         buildElement('span', { className: 'path', text: line.name }),
-        ` ${bytes(line.bytes)}, ${files(line.files)}`])));
+        ` ${bytes(line.bytes)}, ${count(line.files, 'file')}`])));
 }
 
 /** One gathering a held file waits for: a link to it in its library, or its library gone, and its files. */
 function gathering(line) {
     const name = `Gathering ${line.gathering}`;
-    const facts = `${files(line.files)}, ${bytes(line.bytes)}` + (line.shared ? `, ${line.shared.toLocaleString('en-US')} also in another gathering` : '');
+    const facts = `${count(line.files, 'file')}, ${bytes(line.bytes)}` + (line.shared ? `, ${line.shared.toLocaleString('en-US')} also in another gathering` : '');
     if (!line.library) {
         return buildElement('li', {}, [name, ' ', badge('library gone', 'bad'), ` ${facts}. ${line.said || ''}`]);
     }
@@ -120,10 +116,9 @@ function held(folder) {
     if (folder.arriving) parts.push(buildElement('p', { className: 'about', text: `${bytes(folder.arriving)} arriving now.` }));
     if (!gatherings.length && !unwanted) return parts;
     const open = state.storageOpen;
-    const count = gatherings.length;
     const button = buildElement('button', {
         className: 'link open-row open-held',
-        text: count ? `Waiting for ${count} gathering${count === 1 ? '' : 's'}` : 'Held for no gathering',
+        text: gatherings.length ? `Waiting for ${count(gatherings.length, 'gathering')}` : 'Held for no gathering',
         attrs: { type: 'button', 'aria-expanded': open ? 'true' : 'false' } });
     button.addEventListener('click', () => {
         state.storageOpen = !state.storageOpen;
@@ -133,7 +128,7 @@ function held(folder) {
     parts.push(button);
     if (open) {
         const items = gatherings.map(gathering);
-        if (unwanted) items.push(buildElement('li', { text: `${files(unwanted.files)}, ${bytes(unwanted.bytes)}: ${unwanted.said}` }));
+        if (unwanted) items.push(buildElement('li', { text: `${count(unwanted.files, 'file')}, ${bytes(unwanted.bytes)}: ${unwanted.said}` }));
         parts.push(buildElement('ul', { className: 'storage-lines storage-gatherings' }, items));
     }
     return parts;
