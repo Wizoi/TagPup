@@ -405,9 +405,8 @@ class TheServerEnds(unittest.TestCase):
         def slow_to_start(*args):
             """A loaded machine: the switch ends the serve before Waitress's loop is reached."""
             wait_until(lambda: serving.read_current(self.installed) == V2, 30, what="the switch")
-            for _ in range(200):   # its end() is the next thing the switch does: it arrives here
-                time.sleep(0.05)
-            raise AssertionError("the switch never ended the serve")
+            # its end() is the next thing the switch does: the interrupt arrives inside this wait
+            wait_until(lambda: False, 10, what="the switch's end() to interrupt the serve")
 
         with mock.patch.object(web_app, "server", slow_to_start):
             code, port = self.serve_until_switched()
