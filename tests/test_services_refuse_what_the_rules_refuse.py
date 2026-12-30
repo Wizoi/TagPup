@@ -36,7 +36,7 @@ from tagpup.services import indexing, libraries, photos, tagging, tags  # noqa: 
 
 PIPE = 'A tag cannot contain "|": other programs read it as a break between levels. Use "/" instead.'
 EMPTY_LEVEL = 'A tag cannot have an empty level, as in "A//B" or "A/".'
-#: A save's title is held to the "title" kind: a caption's 2,000 bytes are not its rule (IPTC cuts a title at 64).
+#: A save's title is held to the "title" kind: its own words, not the caption's (IPTC cuts a title at 64).
 TITLE = "A title cannot contain a control character other than a tab or a line break."
 BELL = chr(7)
 
@@ -139,14 +139,6 @@ class Tagging(unittest.TestCase):
         before = self.holding({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays"})
         self.assertEqual(self.save("Relays" + BELL).refused, TITLE)
         self.assertEqual(before, bytes_of(self.photo))
-
-    def test_a_title_longer_than_a_caption_may_be_is_saved(self):
-        # A title was held to the caption's 2,000 bytes, IPTC Caption-Abstract's; its own IPTC copy is cut at 64 by the
-        # write (fields.as_written) and XMP keeps it whole (89 photo_index titles are over 64 bytes, 2026-12-04).
-        self.holding()
-        result = self.save("Relay " * 400)
-        self.assertIsNone(result.refused)
-        self.assertTrue(result.ok, result.message())
 
     def test_a_caption_with_a_line_break_and_a_dollar_is_saved_like_any_other(self):
         # It was refused while ExifTool wrote some photos (its C string gave "$" and "@" a backslash); the library writes

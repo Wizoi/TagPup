@@ -117,9 +117,14 @@ MONTH_DAY = "(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0
 #: Orientation table knows, so a direction is accepted exactly when it has a row there.
 ROTATE_DIRECTIONS = tuple(ROTATED_ORIENTATION)
 
-#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes. A title has no such rule: IPTC's ObjectName keeps
-#: 64 and a write cuts it there (fields.as_written), XMP's keeps it whole (89 photo_index titles are longer, 2026-12-04).
+#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes.
 CAPTION_BYTES = 2000
+
+#: The longest title and the longest tag that may be set, far above any a library holds (the longest title 135 bytes,
+#: the longest tag 42, 2026-12-30). A tag's size is of its whole path, and so a name's, one level of it, is no longer. IPTC's ObjectName keeps 64 bytes of a title and a write cuts it there
+#: (fields.as_written); XMP's keeps it whole (89 photo_index titles are longer than 64, 2026-12-04).
+TITLE_BYTES = 2000
+TAG_BYTES = 500
 
 #: What is blank: trimmed from around a value, and all a blank value holds. Python's
 #: str.strip() and JavaScript's String.trim() strip different characters -- Python the
@@ -159,6 +164,7 @@ def _text_rules(what, levels):
     else:
         rules.append({"rule": "forbid_text", "text": vocabulary.SEPARATOR,
                       "message": 'A name cannot contain "/": it separates the levels of a tag.'})
+    rules.append(_max_bytes(what, TAG_BYTES))
     return rules
 
 
@@ -187,6 +193,10 @@ def _at_most(what, low, high):
             "message": "%s is at most {:,} characters.".format(high) % what}
 
 
+def _max_bytes(what, high):
+    return {"rule": "max_bytes", "max": high, "message": "%s cannot be longer than {:,} bytes.".format(high) % what}
+
+
 def _between(what, low, high):
     return {"rule": "range", "min": low, "max": high,
             "message": "%s must be between %s and %s." % (what, low, high)}
@@ -210,7 +220,7 @@ KINDS = {
          "message": "A caption cannot be longer than 2,000 bytes, the most IPTC keeps."},
     ]},
     # A photo's title (fields.title_fields): written to XMP and IPTC, which cuts it at 64 bytes (fields.as_written).
-    "title": {"rules": [_in_xml("A title")]},
+    "title": {"rules": [_in_xml("A title"), _max_bytes("A title", TITLE_BYTES)]},
     # A collection's name (tagpup.services.collections), trimmed: text to show, at most 80 characters.
     "collection name": {"rules": [
         _required("A collection's name"), _no_controls("A collection's name"), _no_invisible("A collection's name"),
@@ -559,6 +569,12 @@ def problem(kind, value):
     """Why `value` cannot be set as a `kind`, or None if it can. An unknown kind is a
     KeyError: a misspelt kind would otherwise allow everything."""
     return _check(KINDS[kind]["rules"], value)
+
+
+def path_size_problem(path):
+    """Why the tag `path`, joined from levels each checked alone (a name under a parent, a branch at its new place), is too
+    long to be made, or None. The size alone: a level another program wrote keeps what else it holds."""
+    return _check([_max_bytes("A tag", TAG_BYTES)], path)
 
 
 def first_problem(kind, values):

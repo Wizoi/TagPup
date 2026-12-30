@@ -53,9 +53,10 @@ describe("web/common/validate.js", () => {
     assert.match(captionProblem("\ud83d\udc36".repeat(500) + "x"), /longer than 2,000 bytes/);
     assert.equal(captionProblem("\ud83d\udc36".repeat(500)), null);
     assert.equal(captionProblem("Heat 2\nLane $4"), null, "a line break beside a $ is a caption like any other");
-    // A title is held to its control characters alone: the server takes a long one, or one of two lines with a $ (#3731).
+    // A title has its own size and control characters, not a caption's other rules: two lines with a $ are one (#3731).
     assert.match(titleProblem("Relays\u0007"), /control character/);
-    assert.equal(titleProblem("\u00e9".repeat(1001)), null);
+    assert.equal(titleProblem("\u00e9".repeat(1000)), null, "2,000 bytes is the most, and allowed");
+    assert.match(titleProblem("\u00e9".repeat(1001)), /A title cannot be longer than 2,000 bytes/);
     assert.equal(titleProblem("Heat 2\nLane $4"), null);
   });
 

@@ -128,6 +128,39 @@ class TagPupRefuses(TagPupCase):
                          ["Activity", "Activity/Hiking"])
 
 
+LONG_TAG = "A tag cannot be longer than 500 bytes."
+LONG_NAME = "A name cannot be longer than 500 bytes."
+
+
+class ATagMadeOfItsLevelsHasASize(TagPupCase):
+    """A tag's size is of its whole path: a name joined under a parent, or a branch renamed, made one of any length."""
+
+    def tree(self):
+        return sorted(t for (t,) in self.rows("SELECT tag FROM tag_taxonomy"))
+
+    def make(self, name, parent=None):
+        status, reply = self.call("/api/taxonomy/create", {"name": name, "parent_id": parent})
+        self.assertEqual(200, status, reply)
+        return reply["id"]
+
+    def test_a_tag_added_under_a_long_one_is_refused(self):
+        parent = self.make("Places/" + "q" * 480)
+        before = self.tree()
+        status, reply = self.call("/api/taxonomy/create", {"name": "r" * 100, "parent_id": parent})
+        self.assertEqual((400, LONG_TAG), (status, reply))
+        self.assertEqual(before, self.tree())
+
+    def test_a_rename_that_grows_a_branch_past_the_size_writes_nothing(self):
+        self.make("Places/Harbour wall")
+        (node_id,), = self.rows("SELECT id FROM tag_taxonomy WHERE tag = 'Places'")
+        before = self.holding(["Places/Harbour wall"]), self.tree()
+        status, reply = self.call("/api/taxonomy/rename", {"tag_id": node_id, "new_name": "p" * 495})
+        self.assertEqual((400, LONG_TAG), (status, reply))
+        status, reply = self.call("/api/taxonomy/rename", {"tag_id": node_id, "new_name": "p" * 100000})
+        self.assertEqual((400, LONG_NAME), (status, reply))
+        self.assertEqual(before, (bytes_of(self.photo), self.tree()))
+
+
 class ANewTagIsWrittenInItsOneSpelling(TagPupCase):
     """As the tag tree spells it. A typed "People / Rowan" was written with its spaces,
     beside the tree's People/Rowan -- two tags where there should be one."""
@@ -216,6 +249,17 @@ class FacesRefuses(FacesPageCase):
         self.assertIn("control character", reply)
         self.assertEqual(self.rows("SELECT name FROM faces WHERE id = ?", face_id),
                          [("Rowan Thackeray",)])
+
+    def test_a_face_named_with_a_name_past_the_size_names_nobody(self):
+        # A name of a few hundred bytes is within a name's size and past a tag's once filed under People.
+        face_id = self.seed_face()
+        for name, why in (("y" * 100000, LONG_NAME), ("y" * 495, LONG_TAG)):
+            for path, body in (("/api/face/match", {"face_id": face_id}),
+                               ("/api/faces/match-bulk", {"face_ids": [face_id]})):
+                status, reply = self.call(path, dict(body, person_name=name))
+                self.assertEqual((400, why), (status, reply), path)
+        self.assertEqual(self.rows("SELECT name FROM faces WHERE id = ?", face_id), [(None,)])
+        self.assertEqual([], self.rows("SELECT tag FROM tag_taxonomy WHERE length(tag) > 500"))
 
     def test_merging_into_a_bad_tag_is_refused_before_the_plan(self):
         status, reply = self.call("/api/tags/merge", {"from": "Activity/Hiking", "into": "Activity|Trail"})

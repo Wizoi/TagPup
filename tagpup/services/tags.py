@@ -87,6 +87,10 @@ def create(library, name, parent_id=None, has_face=0):
         if [vocabulary.key(p) for p in levels[:len(above)]] == [vocabulary.key(p) for p in above]:
             levels = levels[len(above):]
     typed, made = vocabulary.SEPARATOR.join(above + levels), {}
+    problem = validation.path_size_problem(typed)
+    if problem:
+        result.refuse(problem)
+        return result
 
     def add(conn):
         # As the tree spells it (taxonomy.spelling, the fold give_nodes makes): "private" beside Private is Private, never a
@@ -420,7 +424,7 @@ def _retag(library, old, new, carrying, fields, result, always_move=False, add_u
     """
     rewritten = unwritten = 0
     stopped = None
-    why = _hidden_refusal(library, old)
+    why = _hidden_refusal(library, old) or (new and _size_refusal(library, old, new))
     if why:
         result.refuse(why)
         return False
@@ -463,6 +467,12 @@ def _retag(library, old, new, carrying, fields, result, always_move=False, add_u
         return False
     result.changed = 1
     return True
+
+
+def _size_refusal(library, old, new):
+    """Why the branch `old` cannot go to `new`: the longest path it would then hold is past a tag's size. Or None."""
+    tails = [node["tag"][len(old):] for node in taxonomy.branch(library.path, old)]
+    return validation.path_size_problem(new + max(tails, key=lambda tail: len(tail.encode("utf-8")), default=""))
 
 
 def _move(conn, old, new):

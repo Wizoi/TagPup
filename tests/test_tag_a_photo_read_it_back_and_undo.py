@@ -308,6 +308,28 @@ class TaggingAPhoto(ReadFilesCase):
         self.assertEqual((False, 0, None), (failed.ok, failed.changed, failed.refused))
         self.assertIn("the new file was removed and the photo is as it was", failed.message())
 
+    def test_a_title_or_tag_past_its_size_is_refused_and_a_long_real_one_is_saved(self):
+        a = self.undated("a.jpg")
+        base = page_writes.base(self.library, a)
+        before = os.stat(a).st_mtime_ns
+
+        def save(title, tags):
+            return tagging.save_photo(self.library, a, title, tags, None, field_values.opened(), "", base=base)
+
+        title = save("x" * (2 * 1024 * 1024), ["Beach"])
+        one_over = save("x" * 2001, ["Beach"])
+        tag = save("Start", ["Beach", "Places/" + "y" * 600])
+
+        self.assertEqual("A title cannot be longer than 2,000 bytes.", title.refused)
+        self.assertEqual("A title cannot be longer than 2,000 bytes.", one_over.refused)
+        self.assertEqual("A tag cannot be longer than 500 bytes.", tag.refused)
+        self.assertEqual(before, os.stat(a).st_mtime_ns, "a refused save wrote")
+        # The most a title holds: XMP keeps it whole, IPTC's copy is cut at 64 by the write (fields.as_written).
+        long_title = ("The relay at the harbour, " * 77)[:2000]
+        saved = save(long_title, ["Beach", "Places/The long pier beyond the harbour wall"])
+        self.assertTrue(saved.ok, saved.message())
+        self.assertEqual(long_title, str(field_of(a, "XMP:Title")))
+
     def test_a_save_stopped_once_its_file_is_done_leaves_the_row_whole_as_the_indexer_makes_it(self):
         """#1368: a save's row is recorded once, whole and stamped, in the transaction that marks its file done. It was
         recorded a second time after the write, so a save stopped in between left a row of the fields written alone."""
