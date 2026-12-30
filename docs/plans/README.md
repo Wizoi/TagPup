@@ -75,7 +75,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [confirm-in-place.md](confirm-in-place.md) | planned 2026-12-20 (owner's decision; security-reviewed) | CIP1, CIP2 |
 | [video-help.md](video-help.md) | planned 2026-12-20 (owner's decision; Integration- and security-reviewed) | VH1 |
 | [passkey-help.md](passkey-help.md) | planned 2026-12-21 (owner's decision) | PH1 |
-| [storage-view.md](storage-view.md) | planned 2026-12-30 (owner's decision; Integration-, Data-, Views- and Files-reviewed) | SV1, SV2, SV3, then SV4 |
+| [storage-view.md](storage-view.md) | done 2026-12-30 (SV1-SV4 merged, 1423ab9a7; fix c4592f6f7) | nothing |
 | [icloud-shared-album-link.md](icloud-shared-album-link.md) | decided 2026-12-22 (DECISIONS 2026-12-22; Integration- and security-reviewed; the owner answered the 4 questions) | SA1, then SA2 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |

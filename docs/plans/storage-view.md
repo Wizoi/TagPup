@@ -1,5 +1,6 @@
 # Storage view: what each library takes on disk, and every folder TagPup fills on its own, with a warning when a disk runs low
-Status: planned 2026-12-30 (owner's decision); measured read-only by the stage's orchestrator 2026-12-30; the written plan
+Status: built 2026-12-30: SV1 27467ef89, SV2 486d32588, SV3 cdb470b7c, SV4 1423ab9a7, stage-end fix c4592f6f7; findings
+#6192-#6214, #6219-#6228, #6262-#6270 each closed. Planned 2026-12-30 (owner's decision); measured read-only by the stage's orchestrator 2026-12-30; the written plan
 reviewed by the Integration, Data, Views/AI and Files owners 2026-12-30 (17 wrong, 1 data and 23 lows, every row folded
 below; the rows are listed at the end).
 Live count (2026-12-30, read-only): 8 libraries, files 1.2 MB to 4.16 GB; their photos' stored sizes sum to 3.3 GB ..
