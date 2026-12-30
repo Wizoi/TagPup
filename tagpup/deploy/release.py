@@ -283,7 +283,7 @@ def attested_by(repo, run=processes.run):
         if not os.path.isfile(bundle):   # unbounded: the download's own folder, or a zip given here
             raise ReleaseRefused("%s has no %s beside it, the attestation's bundle its release publishes: it is not "
                                  "verified any other way" % (os.path.basename(zip_path), BUNDLE))
-        if os.path.getsize(bundle) > MOST_ANSWER:
+        if os.path.getsize(bundle) > MOST_ANSWER:   # unbounded: the download's own folder, or a zip given here
             raise ReleaseRefused("%s is larger than any attestation's bundle (%d bytes): gh is not given it"
                                  % (BUNDLE, MOST_ANSWER))
         try:
