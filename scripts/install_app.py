@@ -584,9 +584,10 @@ def install_release(destination, home, zip_path, variant, apply=False, say=print
         say("\nDry run. Nothing was changed. Re-run with --apply to install.")
         return name, [], python
     environments.room(envs, code_bytes, lock)
-    folder = release.take(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS), name, versions_folder, home,
-                          verify=verify, local_build=local_build)[0]
-    python = environments.python_of(build(envs, os.path.join(folder, LOCKS, variant + ".txt")))
+    folder, manifest, _verdicts = release.take(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS), name,
+                                               versions_folder, home, verify=verify, local_build=local_build)
+    python = environments.python_of(build(envs, os.path.join(folder, LOCKS, variant + ".txt"),
+                                          sha256=(manifest.get("locks") or {}).get(variant + ".txt")))
     has_its_programs(destination, name, previous)
     removed = make_current(destination, home, python, name, removing, say, RELEASE_LAUNCHER,
                            launchers=RELEASE_LAUNCHERS)

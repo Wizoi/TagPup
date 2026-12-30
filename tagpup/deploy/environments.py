@@ -5,9 +5,12 @@ No program inside the folder being built is ever run: the installer is elevated 
 there, so uv is given the base interpreter (`uv python find`) and installs with `--prefix` (the entry-point launchers
 in its `Scripts` therefore start the base Python: run a package as `-m`).
 
-`envs/<sha256 of the lock's bytes>/` is built with `uv venv` and `uv pip sync --require-hashes` from a copy of the
-lock taken in the same read the name was computed from: the name is never taken from a manifest, and a lock changed
-while it is read cannot be installed under another's name. The index the packages come from is the lock's own
+`envs/<sha256 of the lock's bytes>/` is built with `uv venv` and `uv pip sync --require-hashes --no-build` from a copy
+of the lock taken in the same read the name was computed from: the name is never taken from a manifest, and a lock
+changed while it is read cannot be installed under another's name. Those bytes are built only when their SHA-256 is the
+one the caller was given, the checked release.json's (a lock changed in the version's folder after `take` checked the
+zip builds nothing), and only from wheels: no package's own code runs at an install, and a lock naming a package that
+has no wheel here is refused by uv (tools/lock_packages.py locks with --no-build too). The index the packages come from is the lock's own
 (`--index-url` lines, written by tools/lock_packages.py). A `ready` mark holding the name is written last: a version
 uses an environment only when it is there, and a folder without it, an interrupted build's or one a full disk
 stopped, is removed and built again. Two builds of one lock take turns on `<sha256>.lock` (tagpup.core.byte_lock,
@@ -137,13 +140,17 @@ def _uv(run, args):
     return done
 
 
-def environment(envs, lock_path, python=PYTHON, run=processes.run):
+def environment(envs, lock_path, *, sha256, python=PYTHON, run=processes.run):
     """The folder of the ready environment of the lock at `lock_path`, under `envs`: the one there, or built now.
-    EnvironmentRefused when uv fails (a full disk, no network, a hash that does not match)."""
+    EnvironmentRefused, nothing built nor used, when the lock's bytes are not `sha256`'s (the checked release.json's
+    for it), and when uv fails (a full disk, no network, a hash that does not match, a package with no wheel)."""
     with open(lock_path, "rb") as handle:
         lock = handle.read()
     folder = folder_of(envs, lock)
     digest = os.path.basename(folder)
+    if digest != sha256:
+        raise EnvironmentRefused("the lock %s is not the one its release's release.json names: it changed after the "
+                                 "release was checked, and nothing was built" % os.path.basename(lock_path))
     if _is_ready(folder, digest):
         return folder
     held = build_lock(folder)
@@ -161,7 +168,7 @@ def environment(envs, lock_path, python=PYTHON, run=processes.run):
         _uv(run, ["venv", "--python", base, folder])
         with open(os.path.join(folder, LOCK_COPY), "wb") as handle:
             handle.write(lock)
-        _uv(run, ["pip", "sync", "--python", base, "--prefix", folder, "--require-hashes",
+        _uv(run, ["pip", "sync", "--python", base, "--prefix", folder, "--require-hashes", "--no-build",
                   "--index-strategy", "unsafe-best-match", os.path.join(folder, LOCK_COPY)])
         with open(os.path.join(folder, READY + ".writing"), "w", encoding="ascii") as handle:
             handle.write(digest)

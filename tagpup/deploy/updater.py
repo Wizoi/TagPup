@@ -290,7 +290,7 @@ def _stage(taking, machine, installed, home, go_on, get, run, starts):
         if not held.acquire(wait=INSTALL_WAIT):   # an install under way: nothing wrong, the next check goes on
             raise _NotNow(WAITS_FOR_INSTALL)
         try:
-            version, _manifest, _verdicts = release.take(
+            version, manifest, _verdicts = release.take(
                 paths[release.ZIP % taking.tag], paths[release.SUMS], taking.tag, os.path.join(installed, VERSIONS),
                 home, verify=release.attested_by(machine.repo, run))
         finally:
@@ -299,7 +299,8 @@ def _stage(taking, machine, installed, home, go_on, get, run, starts):
         shutil.rmtree(download, ignore_errors=True)   # what is left, the next check removes
     go_on()
     environment = environments.environment(os.path.join(installed, ENVS),
-                                           os.path.join(version, LOCKS, machine.variant + ".txt"), run=run)
+                                           os.path.join(version, LOCKS, machine.variant + ".txt"),
+                                           sha256=(manifest.get("locks") or {}).get(machine.variant + ".txt"), run=run)
     go_on()
     why = starts(environments.python_of(environment), version, home)
     if why:
