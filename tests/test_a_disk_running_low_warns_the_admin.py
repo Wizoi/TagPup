@@ -30,13 +30,14 @@ from tagpup.files import recycle_bin  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import resource_health  # noqa: E402
+from tagpup.services import resource_health, storage  # noqa: E402
 
-GB = 2 ** 30
+#: A GB as Status says every size (web/activity/format.js `bytes`), the warning and the Storage rows alike.
+GB = 10 ** 9
 Usage = collections.namedtuple("Usage", "total used free")
-#: The owner's disk as it was measured (2026-12-30): 931 GB, its floor a tenth of it.
-TOTAL = 931 * GB
-FINE, LOW = 156 * GB, 15 * GB
+#: The owner's disk as it was measured (2026-12-30): 999 GB (Explorer's 930.5 GB of 2**30), its floor a tenth of it.
+TOTAL = 999 * GB
+FINE, LOW = 164 * GB, 15 * GB
 
 
 class Clock:
@@ -62,10 +63,13 @@ class ADiskRunningLowWarnsTheAdmin(unittest.TestCase):
         self.free = {"home": FINE, "downloads": FINE}   # each disk's free bytes now; an exception: it cannot be read
         self.folders = {"home": os.path.join(self.home.root, "data"), "downloads": os.path.join(self.home.root, "D")}
         self.enterContext(mock.patch.object(resource_watch, "shutil", types.SimpleNamespace(disk_usage=self.usage)))
+        self.enterContext(mock.patch.object(storage, "shutil", types.SimpleNamespace(disk_usage=self.usage)))
+        storage.forget()
+        self.addCleanup(storage.forget)
         self.watch = self.watch_of(resources.PROD, ["home"])
 
     def usage(self, folder):
-        word = next(word for word, there in self.folders.items() if there == folder)
+        word = next((word for word, there in self.folders.items() if there == folder), "home")   # Storage's: the home's
         free = self.free[word]
         if isinstance(free, Exception):
             raise free
@@ -99,7 +103,7 @@ class ADiskRunningLowWarnsTheAdmin(unittest.TestCase):
     def test_a_disk_filled_overnight_is_one_warning_through_sixty_looks_and_resolves_when_space_is_freed(self):
         for _ in range(3):
             self.look()
-        self.assertEqual(([], 0), self.attention(), "156 GB free of 931 GB is above the floor")
+        self.assertEqual(([], 0), self.attention(), "164 GB free of 999 GB is above the floor")
         self.free["home"] = LOW   # the snapshot filled it
         for _ in range(60):   # an hour of the watch's looks, nobody looking
             self.look()
@@ -107,11 +111,14 @@ class ADiskRunningLowWarnsTheAdmin(unittest.TestCase):
         self.assertEqual((1, 1), (len(items), count), "one warning, never one a minute")
         warning = self.told()["home"]
         self.assertEqual((60, "state"), (warning["count"], warning["stays"]))
-        self.assertIn("15.0 GB free of 931.0 GB", warning["sentence"])
-        self.assertIn("93.1 GB", warning["sentence"], "its floor: a tenth of the disk")
+        self.assertIn("15.0 GB free of 999.0 GB", warning["sentence"])
+        self.assertIn("99.9 GB", warning["sentence"], "its floor: a tenth of the disk")
         self.assertIn("Storage", warning["next_step"], "where to see what TagPup keeps on it")
+        row = self.client.get("/api/activity/storage").get_json()["folders"][0]   # the row the step sends the owner to
+        self.assertIn("%.1f GB free of %.1f GB" % (row["free"] / GB, row["total"] / GB), warning["sentence"],
+                      "the warning says the disk in the unit its Storage row does (format.js: '15 GB free of 999 GB')")
         written = [record for record in resource_records.read()["records"] if record["kind"] == resource_records.DISK]
-        self.assertEqual({("home", 15.0, 931.0)}, {(each["disk"], each["free_gb"], each["total_gb"]) for each in written})
+        self.assertEqual({("home", 15.0, 999.0)}, {(each["disk"], each["free_gb"], each["total_gb"]) for each in written})
         self.assertNotIn(self.home.root.lower(), str(written).lower().replace("\\\\", "\\"), "no path in a record")
         self.free["home"] = FINE   # the admin freed space
         self.look()

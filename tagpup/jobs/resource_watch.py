@@ -741,7 +741,9 @@ def _figure(value):
 
 
 def _gb(byte_count):
-    return round(byte_count / 2 ** 30, 1)
+    """Bytes as the GB every size on Status is said in (10**9, web/activity/format.js `bytes`): the warning names the
+    disk in the unit of the Storage rows its step sends the owner to, never Explorer's 2**30."""
+    return round(byte_count / 10 ** 9, 1)
 
 
 class _State:

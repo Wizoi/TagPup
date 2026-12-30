@@ -230,8 +230,9 @@ GROWTH_SAMPLES = 3
 
 #: A disk TagPup uses running low (the server's watch writes the `disk` state, tagpup.jobs.resource_watch;
 #: docs/plans/storage-view.md, SV3): free below DISK_FLOOR's share of the disk or its bytes, whichever is more. A
-#: floor, not a ceiling: no tree is judged by it and no PC changes it (not in CEILINGS or ceilings.json).
-DISK_FLOOR = (0.10, 20 * 2 ** 30)
+#: floor, not a ceiling: no tree is judged by it and no PC changes it (not in CEILINGS or ceilings.json). Its GB is
+#: 10**9 bytes, as every size on Status says it (web/activity/format.js `bytes`).
+DISK_FLOOR = (0.10, 20 * 10 ** 9)
 
 #: How the server is named in the resource records (a `tree` entry's `what`).
 SERVER = "server"
