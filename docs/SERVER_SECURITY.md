@@ -126,7 +126,7 @@ A connected account's tokens are sealed with Windows DPAPI (`tagpup/core/dpapi.p
 
 | Rule | Owner | Test |
 |---|---|---|
-| The installer writes nothing under `<home>` or `<app>` | `scripts/Install-TagPup.ps1` | `tests/test_the_server_installer_runs_once_and_repairs.py` (I87) |
+| The installer writes nothing under `<home>` or `<app>` | `scripts/Install-TagPup.ps1` | `tests/test_the_server_installer_repairs_trusting_only_its_tools_folder.py` (I87) |
 | The home's and the app's rights; the service's account and privileges | `scripts/Install-TagPup.ps1` | `tests/test_the_server_installer_makes_the_home_and_registers_the_service.py` (I88) |
 | The host runs only as the service's account | `tagpup/deploy/host.py` `refusal` | `tests/test_the_host_keeps_the_server_running.py` |
 | A release is verified (hash, attestation, lock bytes, wheels only) | `tagpup/deploy/release.py`, `environments.py`, `install.py` | `tests/test_a_release_is_installed_whole.py` |
