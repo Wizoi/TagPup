@@ -1,0 +1,9 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-29 tagpup-worker (SI2, the attestation bundle) | low: `gh attestation verify --bundle` needs no token but does need the network: it reads GitHub's and Sigstore's trusted roots from their TUF hosts at each verify (observed 2026-12-29 with GH_DEBUG: tuf-repo.github.com roots 1..11 and timestamp.json; with HTTPS_PROXY pointed at a dead port it exits 1, "error creating Sigstore verifier: no valid Sigstore verifiers could be initialized"). So `-Release <zip>` (P-S19's "offline install") installs nothing on a server with no network at all; it did not before this unit either (the API lookup needed GitHub too). user action: an install with the network away. Decided: `--custom-trusted-root` is refused (P-S17), so a verify reaches those hosts; the ps1's `-Release` parameter comment says so, and gh's own sentence is what the installer prints when it cannot | decided: a verify needs the TUF hosts; said at -Release |
+| B-2 | 2026-12-29 tagpup-worker (SI2, the attestation bundle) | low: two texts outside this unit's files still say a zip given by hand needs only SHA256SUMS beside it, while `release.attested_by` now also needs `attestation.jsonl` (release.BUNDLE) there: `scripts/install_app.py` `--release` help (:726, "its zip (SHA256SUMS beside it)") and docs/DEVELOPMENT.md's server-installer paragraph (:117, "or takes `-Release <zip>`"). A by-hand run without the bundle is refused with release.py's sentence naming the missing file, so nothing is installed wrong; only the help text is short. user action: `install_app.py --release <zip>` or `-Release <zip>` with the zip and SHA256SUMS alone. For the unit that next edits install_app.py (SI3) or the runbook (SI5) | open |
