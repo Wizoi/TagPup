@@ -117,9 +117,14 @@ MONTH_DAY = "(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0
 #: Orientation table knows, so a direction is accepted exactly when it has a row there.
 ROTATE_DIRECTIONS = tuple(ROTATED_ORIENTATION)
 
-#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes. A title has no such rule: IPTC's ObjectName keeps
-#: 64 and a write cuts it there (fields.as_written), XMP's keeps it whole (89 photo_index titles are longer, 2026-12-04).
+#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes.
 CAPTION_BYTES = 2000
+
+#: The longest title and the longest tag that may be set, far above any a library holds (the longest title 135 bytes,
+#: the longest tag 42, 2026-12-30). IPTC's ObjectName keeps 64 bytes of a title and a write cuts it there
+#: (fields.as_written); XMP's keeps it whole (89 photo_index titles are longer than 64, 2026-12-04).
+TITLE_BYTES = 2000
+TAG_BYTES = 500
 
 #: What is blank: trimmed from around a value, and all a blank value holds. Python's
 #: str.strip() and JavaScript's String.trim() strip different characters -- Python the
@@ -187,6 +192,10 @@ def _at_most(what, low, high):
             "message": "%s is at most {:,} characters.".format(high) % what}
 
 
+def _max_bytes(what, high):
+    return {"rule": "max_bytes", "max": high, "message": "%s cannot be longer than {:,} bytes.".format(high) % what}
+
+
 def _between(what, low, high):
     return {"rule": "range", "min": low, "max": high,
             "message": "%s must be between %s and %s." % (what, low, high)}
@@ -195,7 +204,7 @@ def _between(what, low, high):
 #: Each kind of input, by the name the services and the pages ask for it by.
 KINDS = {
     # Set on a photo, created in the tree, merged into, moved to.
-    "tag": {"rules": _text_rules("A tag", levels=True)},
+    "tag": {"rules": _text_rules("A tag", levels=True) + [_max_bytes("A tag", TAG_BYTES)]},
     # A person's name, and one level of a tag: a tree node's own name.
     "name": {"rules": [
         # Before the rest, as the server always asked: a person called one of the Faces page's
@@ -210,7 +219,7 @@ KINDS = {
          "message": "A caption cannot be longer than 2,000 bytes, the most IPTC keeps."},
     ]},
     # A photo's title (fields.title_fields): written to XMP and IPTC, which cuts it at 64 bytes (fields.as_written).
-    "title": {"rules": [_in_xml("A title")]},
+    "title": {"rules": [_in_xml("A title"), _max_bytes("A title", TITLE_BYTES)]},
     # A collection's name (tagpup.services.collections), trimmed: text to show, at most 80 characters.
     "collection name": {"rules": [
         _required("A collection's name"), _no_controls("A collection's name"), _no_invisible("A collection's name"),
