@@ -407,8 +407,10 @@ def photo(library, photo_id, fields, withheld=None):
     size are the FILE's, which a write then names (tagpup.services.tagging.save_photo). A file that is gone is the
     row's record with `missing` set.
 
-    For a viewer (`withheld`) the file is never read: the row decides what they are not shown, so it is also what they
-    are told of a photo, as the grid and its bytes follow it until a sync brings the row up to the file."""
+    With `withheld` (a viewer in a library with a hidden tag) the file's metadata is never read: the row decides what
+    they are not shown, so it is also what they are told of a photo, as the grid and its bytes follow it until a sync
+    brings the row up to the file, whether the file says more or less. With no hidden tag, `withheld` is None for a
+    viewer too."""
     conn = _open(library, withheld)
     try:
         row = store.photo_row(conn, photo_id) if 0 < photo_id < 2 ** 62 else None

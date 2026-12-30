@@ -166,6 +166,21 @@ class AViewerAndTheHiddenTag(RemoteDoor):
         self.assertEqual(404, panel(viewer).status_code)
         self.assertEqual(404, viewer.get("/library/api/photo-file?id=%d" % coast, base_url=REMOTE).status_code)
 
+    def test_a_tag_taken_off_a_file_elsewhere_reaches_a_viewer_at_the_sync(self):
+        corpus.jpeg(os.path.join(self.home.root, "coast.jpg"), JUNE, EXIFTOOL, size=(64, 32))
+        viewer, _ = self.signed_in("wren")
+        contributor, _ = self.signed_in("tern")
+
+        def tags(client):
+            url = "/library/api/library/photo?id=%d" % self.made["coast"]
+            return client.get(url, base_url=REMOTE).get_json()["photo"]["tags"]
+
+        self.assertEqual(["Places/Coast"], tags(viewer))
+        self.assertEqual([], tags(contributor), "who sees every photo reads the file")
+        synced = sync_service.sync(self.library, apply=True)
+        self.assertIsNone(synced.refused, synced.refused)
+        self.assertEqual([], tags(viewer))
+
     def test_a_photo_tagged_private_while_a_viewers_grid_is_half_read(self):
         viewer, _ = self.signed_in("wren")
         listed = self.ids(viewer, REMOTE, kind="all")["ids"]

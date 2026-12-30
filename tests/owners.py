@@ -303,9 +303,10 @@ SCENARIOS = {
             "and face answer 404 as an unknown id; a contributor and this PC see it; the owner changing the tag, or tagging "
             "a photo, while the viewer's page is open holds from their next request; a library with no such tag reads as "
             "before."),
-    "V85": ("views", "A photo's file is tagged with the hidden tag by another program while its row does not say so yet: "
-            "a viewer's grid, photo panel and bytes follow the row, the panel reading no file, and the next sync withholds "
-            "all three."),
+    "V85": ("views", "In a library with a hidden tag, a photo's file is changed by another program while its row does "
+            "not say so yet: a viewer's grid, photo panel and bytes follow the row, the panel reading no file, until the "
+            "next sync -- which withholds all three of a photo tagged hidden, and shows a tag, caption or name taken off "
+            "as gone."),
     "V42": ("views", "The owner shares a day of Today as one picture: a photo, a year or the window, square, phone or wide, "
             "the year and how long ago alone unless the date, the caption or names are ticked for that share, the file "
             "named with neither name nor caption, a clip its poster, tilted as the wall (none under Calm), nothing written "
