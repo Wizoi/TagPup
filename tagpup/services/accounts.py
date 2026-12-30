@@ -82,8 +82,8 @@ PHONE_LINK_ADMINS_ONLY = "Only an admin makes a link to add a phone."
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
-#: Why one with no password and no passkey of the private address (store.signs_in_without) may not change their own
-#: email: it is their provider's way in, and the admin's to change (owner, 2026-12-30).
+#: Why one with no password may not change their own email: it is their provider's way in, the admin's to change
+#: (owner, 2026-12-30, Q-H8), and they have no password to confirm it by.
 EMAIL_BY_THE_ADMIN = "Only the admin can change your email: ask them to."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
@@ -343,7 +343,7 @@ def has_people(path):
 def people(path):
     """Everyone with an account, by login, for Admin, People: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
-    None) and locked (the
+    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (the
     sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
     may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
     in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
@@ -364,7 +364,8 @@ def people(path):
     return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
              "disabled": row[5], "has_password": bool(row[6]), "passkeys": row[8], "last_seen": row[7],
              "locked": row[1] in locked, "asked": row[9], "may_share": bool(row[4] or row[10]),
-             "last_admin": row[0] in last, "grants": held.get(row[0], {})} for row in rows]
+             "last_admin": row[0] in last, "email_theirs": bool(row[11]), "grants": held.get(row[0], {})}
+            for row in rows]
 
 
 def asking(path):
@@ -902,8 +903,8 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email and admin. None when the
-    token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email, admin and has_password
+    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN). None when the token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -911,7 +912,7 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"])}
+                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"])}
     return store.read(path, look)
 
 
@@ -971,7 +972,7 @@ def change_your_details(path, token, display_name, email, door, password=None, a
     """The signed-in person's display name and email. A new email is how an identity add-on finds them, so it asks for
     their password first, ends their other sessions (whoever changed it holds the one it was changed from) and its event
     names the old and the new; it is no provider's way in until the admin sets it (store.SET_BY_THEMSELVES), and one
-    with no password and no passkey of the private address is refused EMAIL_BY_THE_ADMIN, nothing checked or counted
+    with no password, who has none to confirm it by, is refused EMAIL_BY_THE_ADMIN, nothing checked or counted
     (owner, 2026-12-30); one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
     times. An email changed elsewhere meanwhile is refused EMAIL_CHANGED, never written back. Changed: 0 or 1. Details:
     elsewhere_ended."""
@@ -981,7 +982,7 @@ def change_your_details(path, token, display_name, email, door, password=None, a
     def work(found, token_hash):
         asked = email != found["email"]
         why = _person_refusal(found["login"], display_name, email)
-        if why is None and asked and not store.read(path, lambda cur: store.signs_in_without(cur, found["id"], None)):
+        if why is None and asked and not found["password_hash"]:
             why = EMAIL_BY_THE_ADMIN
         if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN):
             why = NOT_YOUR_PASSWORD
