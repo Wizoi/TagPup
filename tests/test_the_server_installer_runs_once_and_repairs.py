@@ -540,7 +540,8 @@ class TheServerInstaller(unittest.TestCase):
         self.assertEqual(0, code, said)
         self.assert_dropped()
         self.assertIn("port         %d  (nothing answers: the host takes %s from the drop at its next start only when "
-                      "it is newer than the version current.txt names, and says in WinSW's log when it leaves it)"
+                      "it is newer than the version current.txt names, or mends it when it is that version and its "
+                      "folder or environment is missing, and says in WinSW's log when it leaves it)"
                       % (port, self.version), said)
         self.assertIn("No service was registered here", said, "no service is installed")
         xml = ElementTree.parse(self.xml())

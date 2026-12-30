@@ -39,8 +39,8 @@ itself, at the host's start (tagpup.deploy.host), as it installs every update. T
      that is not elevated beside the XML; a service install removes both. It registers no service and grants no right;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
-     the version the app folder's current.txt names; a running server's own update check takes a newer release of the
-     channel as it comes.
+     the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
+     environment is missing; a running server's own update check takes a newer release of the channel as it comes.
 
 Run again, it repairs: gh, ffmpeg, uv, Python, the newest release's drop (kept when it is the same) and the service's
 files again, the server left running. Every program it runs is its own download, verified, in <Tools>: none is run from
@@ -666,7 +666,8 @@ try {
         $answering = Get-Answering $Port
         # This run reads no current.txt (the service's account's): the host's condition is said, not judged.
         $takes = ("the host takes $tag from the drop at its next start only when it is newer than the version " +
-                  "current.txt names, and says in WinSW's log when it leaves it")
+                  "current.txt names, or mends it when it is that version and its folder or environment is " +
+                  "missing, and says in WinSW's log when it leaves it")
         if ($null -eq $answering) {
             Say "port         $Port  (nothing answers: $takes)"
         } elseif ($answering) {
