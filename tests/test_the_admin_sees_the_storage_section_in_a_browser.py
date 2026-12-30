@@ -56,7 +56,7 @@ class TheStorageSectionInABrowser(unittest.TestCase):
         self.held = []       # Look again's requests held unanswered, while a test says so
         self.holding = False
         self.older = False   # the server is one before the storage route
-        self.dropped = False   # Look again's requests get no answer (the server restarting, the connection gone)
+        self.dropped = False   # no storage request gets an answer (the server restarting, the connection gone)
         storage.forget()
         self.addCleanup(storage.forget)
         caches = mock.patch.dict(os.environ, {"TORCH_HOME": os.path.join(self.home.root, "torch"),
@@ -106,7 +106,7 @@ class TheStorageSectionInABrowser(unittest.TestCase):
             return
         if where.path == STORAGE:
             self.asked.append(where.query)
-            if self.dropped and where.query:
+            if self.dropped:
                 route.abort()
                 return
             if self.older:
@@ -225,10 +225,13 @@ class TheStorageSectionInABrowser(unittest.TestCase):
         put(os.path.join(self.data, "logs", "tagpup_web.log"), 5000)
         self.dropped = True
         page.locator("#storage-again").click()
-        page.locator("#storage-status", has_text=UNANSWERED).wait_for(timeout=SETTLED_MS)
-        unanswered = len(self.asked)
+        page.locator("#storage-status", has_text=UNANSWERED).wait_for(timeout=SETTLED_MS)   # stays while nothing answers
+        self.assertEqual(["again=1", "again=1"], self.asked[1:3], "Look again, sent again while nothing answered")
+        with page.expect_event("requestfailed", lambda request: request.url.endswith(STORAGE), timeout=SETTLED_MS):
+            pass   # the tab's poll asks too, and is not answered either
+        self.assertEqual(UNANSWERED, page.locator("#storage-status").inner_text())
         self.assertEqual(before, self.cells(page, "logs")[1], "the answer before it is kept")
-        self.assertEqual({"again=1"}, set(self.asked[1:unanswered]), "Look again, sent again while nothing answered")
+        unanswered = len(self.asked)
         self.dropped = False
         page.wait_for_function("() => !document.getElementById('storage-status').textContent", timeout=SETTLED_MS)
         self.assertIn("", self.asked[unanswered:], "the poll asked once more, as the sentence said")
