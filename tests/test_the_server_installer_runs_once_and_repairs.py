@@ -68,9 +68,9 @@ from free_port import free_port  # noqa: E402
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
-from tagpup.services import https_json  # noqa: E402
 
 POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
@@ -953,36 +953,44 @@ class TheServerInstaller(unittest.TestCase):
 class TheRealGh(unittest.TestCase):
     """I83 (P-S17): gh as the service's account runs it, with no token and a config of its own, never signed in."""
 
-    def test_a_valid_bundle_from_another_repository_is_refused(self):
-        """The newest release of the repository this run is of: its release.json and the bundle of its attestation as
-        GitHub serves them to anyone (its attestations API, by the file's SHA-256), beside it as a release publishes
-        them. release.attested_by proves this repository's release workflow made it; that same valid bundle, asked for
-        another repository's release (a fork's, whose workflow is the same file), is refused."""
+    def test_the_published_bundle_proves_this_repositorys_workflow_and_no_other(self):
+        """The newest release of the repository this run is of, fetched as the updater fetches it (release.fetch: the
+        bundle is the asset release.yml published, never the attestations API's). release.attested_by proves this
+        repository's release workflow built its zip; the same valid bundle asked with another repository, or with
+        another repository's signer workflow, each alone, is refused. Skipped, saying why, when GitHub does not answer
+        (a runner's shared address past its limit without a token), when the repository has published no release (a
+        fork) or when its newest was published before release.yml attached the bundle."""
         home = own_home.for_test(self, prefix="real_gh_")
-        repo, github = os.environ["GITHUB_REPOSITORY"], lambda host: host == "github.com" or host.endswith(
-            ".githubusercontent.com")
-        newest = release.find(deploy.Machine(repo, "prerelease", "cpu", deploy.GITHUB_API, {}))
-        self.assertIsNotNone(newest, "%s has published a release" % repo)
-        manifest = os.path.join(home.root, "release", release.MANIFEST)
-        os.makedirs(os.path.dirname(manifest))
-        status, body = https_json.download(newest.assets[release.MANIFEST], lambda stream: stream.read(release.MOST_ANSWER),
-                                           hosts=github)
-        self.assertEqual(200, status)
-        write_bytes(manifest, body)
-        status, body = https_json.download("%s/repos/%s/attestations/sha256:%s" % (deploy.GITHUB_API, repo,
-                                                                                  release.sha256(manifest)),
-                                           lambda stream: stream.read(release.MOST_ANSWER),
-                                           hosts=lambda host: host == "api.github.com")
-        self.assertEqual(200, status)
-        write_bytes(release.bundle_of(manifest), json.dumps(json.loads(body)["attestations"][0]["bundle"]).encode() + b"\n")
+        repo = os.environ["GITHUB_REPOSITORY"]
+        machine = deploy.Machine(repo, "prerelease", "cpu", deploy.GITHUB_API, {})
+        try:
+            newest = release.find(machine)
+        except Unavailable as e:
+            self.skipTest("GitHub did not answer about %s's releases: %s" % (repo, e))
+        if newest is None:
+            self.skipTest("%s has published no release named as a version (a fork): nothing to verify" % repo)
+        if release.BUNDLE not in newest.assets:
+            self.skipTest("release %s was published before release.yml attached its %s" % (newest.tag, release.BUNDLE))
+        try:
+            zip_path = release.fetch(newest, os.path.join(home.root, "release"), machine)[release.ZIP % newest.tag]
+        except Unavailable as e:
+            self.skipTest("GitHub did not serve release %s: %s" % (newest.tag, e))
+        other = "example-owner/" + repo.split("/")[1]
+        workflow = "%s/%s" % (repo, release.SIGNER_WORKFLOW)
+
+        def changed(swap):
+            """processes.run of attestation_command with one argument changed."""
+            return lambda argv, **kwargs: processes.run([swap.get(each, each) for each in argv], **kwargs)
         config_dir = os.path.join(home.root, "gh")
         os.makedirs(config_dir)
         environ = {name: value for name, value in os.environ.items()
                    if name not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")}
         with unittest.mock.patch.dict(os.environ, dict(environ, GH_CONFIG_DIR=config_dir), clear=True):
-            release.attested_by(repo)(manifest)
-            with self.assertRaisesRegex(release.ReleaseRefused, "gh refused the release's attestation"):
-                release.attested_by("example-owner/" + repo.split("/")[1])(manifest)
+            release.attested_by(repo)(zip_path)
+            for swap in ({repo: other}, {workflow: "%s/%s" % (other, release.SIGNER_WORKFLOW)}):
+                with self.subTest(swap=swap), self.assertRaisesRegex(release.ReleaseRefused,
+                                                                      "gh refused the release's attestation"):
+                    release.attested_by(repo, run=changed(swap))(zip_path)
 
 
 if __name__ == "__main__":
