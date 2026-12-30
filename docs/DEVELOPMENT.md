@@ -124,7 +124,10 @@ it holds those bytes), every other drop removed. Then that release's own `instal
 drop at its start, as the service's account, by the path every update takes (`tagpup.deploy.install`), when it is newer
 than the version `<home>\app\current.txt` names. Last it asks over loopback what answers on `-Port` (`/api/server`) and
 says so; that decides nothing. Run again it repairs, the server left running: the host takes a newer drop at its next
-start, and the server's own update check takes a newer release of the channel as it comes. `-WhatIf` prints each step
+start, and the server's own update check takes a newer release of the channel as it comes. Let the service's first
+start finish (WinSW's log says `TagPup <tag> is installed from <drop>`) before running it again: a run that fetches a
+newer release removes the drop the host is installing from, that install fails, and the service stops until it is
+started again, when it takes the newer drop. `-WhatIf` prints each step
 and runs nothing. A service's `<app>` is `<home>\app`, always (`-To` names a rehearsal's alone); `<tools>` is
 `Program Files\TagPup` unless `-Tools` names another, a new or empty folder on this machine's own disk (not a `subst`
 or mapped drive) in a folder only administrators may write: an administrator's run of the installer runs what is
