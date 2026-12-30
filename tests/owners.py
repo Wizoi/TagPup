@@ -813,10 +813,12 @@ SCENARIOS = {
             "another install's TagPup answers on, or a full disk under uv's cache, is said before anything is "
             "installed, and a server's record naming a process that is no server of this install has nothing ended."),
     "I81": ("apps", "An update arrives overnight on the server with nobody at the keyboard: the server the host starts "
-            "runs gh, uv and ffmpeg from the tools folder the installer set administrators-only and copied them into, "
-            "and none from the PATH the host was started with; run again, the installer sets the folder again and "
-            "changes nothing, a right someone added there taken away; an ffmpeg or gh given from a folder another "
-            "account may write is copied, and the copy is what runs; a tools folder it did not make is refused "
+            "runs gh, uv and ffmpeg from the tools folder the installer set administrators-only and unpacked their "
+            "pinned zips into, and none from the PATH the host was started with; run again, the installer sets the "
+            "folder again and changes nothing, a right someone added there taken away, a file put beside a program "
+            "gone; an ffmpeg, a gh or a DLL in a folder another account may write is neither copied nor run; a "
+            "download that fails or differs stops it before anything runs, saying what it put; a tools folder it "
+            "did not make, or under a folder another account may change, a junction or a subst drive, is refused "
             "before anything runs; a program gone from its folder is said, never looked for on the host's PATH; a "
             "host with no record starts nothing and stops, saying why."),
     "I62": ("apps", "A family member texts an iCloud shared album's link; the admin pastes it into a gathering, presses "

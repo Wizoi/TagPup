@@ -1,33 +1,37 @@
+#Requires -PSEdition Desktop
 <#
 .SYNOPSIS
 TagPup's one-time installer on a server, and its repair mode (docs/plans/server-install-and-updates.md, U6).
 
 .DESCRIPTION
 Attached to each release (scripts/build_release.py) and attested with it: check it before running it
-(docs/DEVELOPMENT.md, "The server's installer"). Run once, in an administrator's PowerShell, it
+(docs/DEVELOPMENT.md, "The server's installer"). Run once, in an administrator's Windows PowerShell (5.1: it sets
+rights through .NET Framework), it
 
   1. reads the home: machine.json (copied from the private repository: the repo and channel releases come from) and
-     machine_roots.json (where this machine keeps each root); a home without either is refused, and so is a
+     machine_roots.json (where this machine keeps each root of the libraries); a home without either is refused, and so is a
      machine.json whose repo is not the one -Repo names: the service's account may write the home, and whose
      signature an elevated run accepts is the administrator's to say;
-  2. sets <Tools> (default Program Files\TagPup), TagPup's own, administrators-only on every run (Set-Tools: owner
-     Administrators, a protected root, every file and folder beneath reset to inherit it), never asking file by file
-     who may write it; a <Tools> this installer did not make that holds anything is refused, since what another account
-     put there would run here. Then copies gh, GitHub's CLI (it checks each release's attestation: install it first),
-     into <Tools>\gh and asks the copy whether it is signed in;
-  3. downloads uv, pinned, on every run: its release zip, refused unless its SHA-256 is the one below; never a script
-     piped from the network, and never a uv.exe found on the disk. This run uses the one it downloaded; a copy goes
-     to <Tools>, for the service's updates;
+  2. reads the folders above <Tools> (default Program Files\TagPup) once, and refuses one that is a link or that
+     another account owns or may delete, empty or change the rights of: that account could put a folder of its own
+     where <Tools> is. Then sets <Tools>, TagPup's own, administrators-only on every run (Set-Tools: owner
+     Administrators, a protected root, every file and folder beneath reset to inherit it), one run at a time, never
+     asking file by file who may write it; a <Tools> this installer did not make that holds anything is refused, since
+     what another account put there would run here. Then puts gh (GitHub's CLI, which checks each release's
+     attestation), ffmpeg and ffprobe, and uv there, each downloaded on every run at the version pinned below (ffmpeg's
+     zip downloaded already, -Ffmpeg) and refused unless its zip's SHA-256 is the publisher's, pinned below: gh and
+     ffmpeg each unpacked into a folder made anew (<Tools>\gh, <Tools>\ffmpeg) unless the one there holds those bytes
+     alone, uv.exe at <Tools>' root. Nothing is taken from where a program was found, and no script from the network;
+  3. asks each by its full path: gh whether it is signed in, ffmpeg and ffprobe whether they run, uv its version;
   4. has uv install Python 3.11.9 into <Tools>\python (tagpup.deploy.environments.PYTHON), the one each version's
      environment is made with and the host runs on: the service's account reads it and cannot change it;
   5. downloads the newest release of machine.json's channel with gh (or takes the zip -Release names, SHA256SUMS
      beside it), and checks its SHA-256 and its attestation (this repository's release workflow, on main) before
      anything in it runs;
-  6. copies ffmpeg and ffprobe (the folder -Ffmpeg names, else where the release's tagpup.config.locate_ffmpeg finds
-     them, which runs nothing), with the DLLs beside each, into <Tools>\ffmpeg; asks the release's own code whether
-     that copy runs (tagpup.config.ffmpeg_problem), and stops saying what to install when it does not; whether -Port is held by what is no server of this install (another install's TagPup, another
-     program), and stops saying so before a service file names that port; and whether the disk of uv's cache has room
-     for a new environment's packages (on another disk than the environments, uv copies them where it would link);
+  6. asks the release's own code whether -Port is held by what is no server of this install (another install's
+     TagPup, another program), and stops saying so before a service file names that port; and whether the disk of uv's
+     cache has room for a new environment's packages (on another disk than the environments, uv copies them where it
+     would link);
   7. hands over to the release's own scripts/install_app.py: --release (the version, its environment from its lock,
      the CLI's launcher), then --service (the host's files, WinSW's exe and XML, and the host's record of <Tools>, whose
      programs are the one PATH its server is given: tagpup.deploy.host.put_tools). It installs no service and makes no
@@ -39,11 +43,11 @@ Attached to each release (scripts/build_release.py) and attested with it: check 
      version of <To>: the server's record is a file the service's account writes, and names no other process to an
      administrator's run.
 
-Run again, it repairs: uv, Python, the newest release and the service's files again. The home's data folder and its
+Run again, it repairs: gh, ffmpeg, uv, Python, the newest release and the service's files again. The home's data folder and its
 two json files are never written; the installed folder (-To) is <home>\app unless named. Every program it runs is its
-own download, verified, or in <Tools>: none is run from a folder the service's account (or any other) may write, nor
-from the folder it was started in. Two runs at once each download uv into a folder of their own and take turns on
-install_app's install lock. -WhatIf prints each step and changes nothing: it runs no program and downloads nothing.
+own download, verified, in <Tools>: none is run from a folder the service's account (or any other) may write, nor
+from the folder it was started in, and its children find programs in <Tools>' folders and System32 alone. Two
+runs at once take turns on <Tools> (the second waits, said) and on install_app's install lock. -WhatIf prints each step and changes nothing: it runs no program and downloads nothing.
 
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-TagPup.ps1 -TagPupHome D:\TagPup -Repo <owner>/<repo> -WhatIf
@@ -56,7 +60,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Repo,
     # The installed folder (the versions, their environments, the host, the service's files); default <home>\app.
     [string]$To,
-    # uv and the base Python, in a folder only administrators may write; default Program Files\TagPup.
+    # uv, the base Python, gh and ffmpeg, in a folder only administrators may change; default Program Files\TagPup.
     [string]$Tools,
     # A release's zip already downloaded (SHA256SUMS beside it), instead of the newest of machine.json's channel.
     [string]$Release,
@@ -64,17 +68,31 @@ param(
     [int]$Port = 8090,
     # WinSW-x64.exe v2.15.0, downloaded already (install_app.py checks its SHA-256); else install_app fetches it.
     [string]$WinSW,
-    # The folder holding ffmpeg.exe and ffprobe.exe to copy into <Tools>, instead of the ones the release's code finds.
+    # ffmpeg's pinned zip (below), downloaded already: checked against the same pin, instead of downloading it.
     [string]$Ffmpeg
 )
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Windows PowerShell's progress bar slows a download many times over
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 # uv at the version the locks were made with (.github/workflows/tests.yml); the SHA-256 of its Windows zip, taken from
 # its release on 2026-12-27 (and the .sha256 file published beside it). Other bytes are refused.
 $UvVersion = '0.11.24'
 $UvZip = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"
 $UvSha256 = 'af9573a2e36f7020b18ec5fdde20117aae74bbad3f4acb3dc3fc03319f1aa083'
+# gh and ffmpeg alike, each by its publisher's SHA-256, checked 2026-12-29: gh's in its release's checksums.txt and
+# GitHub's digest of the asset; ffmpeg's (gyan.dev's full build, which carries NVENC) GitHub's digest of the asset
+# and winget's manifest of Gyan.FFmpeg 9.0.2. The files taken from each zip: their name in <Tools>' folder -> the entry.
+$GhVersion = '2.102.0'
+$GhZip = "https://github.com/cli/cli/releases/download/v$GhVersion/gh_${GhVersion}_windows_amd64.zip"
+$GhSha256 = 'ae64e556ecc240b200f7eba60d550e4bb60d78e860e69dd88c449405b86067f4'
+$GhFiles = @{ 'gh.exe' = 'bin/gh.exe' }
+$FfmpegVersion = '9.0.2'
+$FfmpegZip = "https://github.com/GyanD/codexffmpeg/releases/download/$FfmpegVersion/ffmpeg-$FfmpegVersion-full_build.zip"
+$FfmpegSha256 = '759d0a9831c436a0eb331ad36f236c06cb04aaa0005da46571f0e9d3d9206f6b'
+$FfmpegFiles = @{ 'ffmpeg.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffmpeg.exe";
+                  'ffprobe.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffprobe.exe" }
 # tagpup.deploy.environments.PYTHON.
 $PythonVersion = '3.11.9'
 # What tagpup.deploy.release spells, here because nothing of the release runs before it is verified
@@ -83,21 +101,8 @@ $PythonVersion = '3.11.9'
 $SignerWorkflow = '.github/workflows/release.yml'
 $SourceRef = 'refs/heads/main'
 $VersionName = '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$'
-$FfmpegAsk = 'import sys; sys.path.insert(0, sys.argv[1]); from tagpup import config; ' +
-             'problem = config.ffmpeg_problem(); print(problem or ''ffmpeg runs''); sys.exit(1 if problem else 0)'
-# Where ffmpeg and ffprobe are, as the release's code finds them (it runs neither), <Tools>' copy left out: the files.
-$FfmpegFind = @'
-import os, sys
-sys.path.insert(0, sys.argv[1])
-os.environ['PATH'] = os.pathsep.join(each for each in os.environ.get('PATH', '').split(os.pathsep)
-                                     if os.path.normcase(os.path.normpath(each or '.')) != os.path.normcase(sys.argv[2]))
-from tagpup import config
-found = config.locate_ffmpeg()
-print(found.problem or '%s%s%s' % (os.path.realpath(found.ffmpeg), os.pathsep, os.path.realpath(found.ffprobe)))
-sys.exit(1 if found.problem else 0)
-'@
 # <Tools>' folders, as tagpup.deploy.host spells them (PROGRAMS, UV_PYTHON; the test holds them equal).
-$GhIn, $FfmpegIn, $PythonIn = 'gh', 'ffmpeg', 'python'
+$UvIn, $GhIn, $FfmpegIn, $PythonIn = '', 'gh', 'ffmpeg', 'python'
 # What answers on -Port, in the release's own code, before step 7 and as step 8. A server of this install has its
 # record in <To>\servers, written before it answers, and is a process Windows shows running a version of <To> (the
 # record is a file the service's account writes: what it names is ended only when it is that). Anything else is
@@ -169,11 +174,11 @@ function Get-Key($object, [string]$name) {
     $property = $object.PSObject.Properties[$name]
     if ($property) { return "$($property.Value)" } else { return '' }
 }
-# What this run wrote before it stopped: Stop-Install says so.
-$wrote = $false
+# What this run put in <Tools> before it stopped: Stop-Install names it.
+$put = @()
 function Stop-Install([string]$why) {
-    if ($script:wrote) {
-        Say "No version was installed: $why. uv $UvVersion and Python $PythonVersion are in $Tools, for the next run."
+    if ($script:put) {
+        Say "No version was installed: $why. Put in $Tools for the next run: $($script:put -join ', ')."
     } else {
         Say "Nothing was installed: $why."
     }
@@ -207,24 +212,148 @@ function Invoke-Shown([string]$program, [string[]]$arguments) {
     } finally { $ErrorActionPreference = $saved }
 }
 
-# A program's bytes into <Tools>, when they are not there already: a name of this run's own, then one move, so two
-# runs never write one file. Not replaced while it runs (the service's update may be running it): said, and the run
-# goes on with the copy there.
-function Put-Program([string]$from, [string]$to, [string]$label) {
-    if ((Test-Path -LiteralPath $to -PathType Leaf) -and
-            (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash) {
-        return
-    }
-    $new = "$to.$([guid]::NewGuid().ToString('N')).new"
+# A program's files from its pinned zip (Get-Pinned): unpacked into a folder of this run's own beside <Tools>\<folder>,
+# each read back against its entry; kept when the folder there holds those bytes alone, else that folder moved aside and
+# this one moved in whole, so nothing else stays (a file put beside them, a half folder a run ended part way left). A
+# failure stops the install, saying it; a line says "put there now" only for the bytes read back.
+function Put-Pinned([string]$name, [string]$version, [string]$zip, [hashtable]$files, [string]$folder) {
+    $id = [guid]::NewGuid().ToString('N')
+    $new, $old, $same = "$folder.$id.new", "$folder.$id.old", $false
     try {
-        New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
-        Copy-Item -LiteralPath $from -Destination $new -Force
-        Move-Item -LiteralPath $new -Destination $to -Force
-        $script:wrote = $true
-        Say "$label$to  (put there now)"
+        [IO.Directory]::CreateDirectory($new) | Out-Null
+        Save-Entries $zip $files $new
+        $same = Test-Same $folder $new
+        if (-not $same) {
+            if (Test-Path -LiteralPath $folder) { Rename-Item -LiteralPath $folder -NewName (Split-Path $old -Leaf) }
+            Rename-Item -LiteralPath $new -NewName (Split-Path $folder -Leaf)
+        }
+    } catch {
+        Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
+        Stop-Install "$folder could not be put ($name $version): $($_.Exception.Message)"
+    }
+    Remove-Item -LiteralPath $(if ($same) { $new } else { $old }) -Recurse -Force -ErrorAction SilentlyContinue
+    if ($same) { $said = 'kept' } else { $said = 'put there now'; $script:put += "$name $version" }
+    Say "$($name.PadRight(13))$folder  ($name $version, the bytes of the zip whose SHA-256 is pinned: $said)"
+}
+
+# uv.exe from its pinned zip into <Tools>' root, as Put-Pinned puts a folder: the one there moved aside, never
+# overwritten (the service's update may be running it: a program running can be moved), when it is not those bytes.
+function Put-File([string]$zip, [string]$entry, [string]$to) {
+    $id = [guid]::NewGuid().ToString('N')
+    $new, $old, $same = "$to.$id.new", "$to.$id.old", $false
+    try {
+        Save-Entries $zip @{ (Split-Path $new -Leaf) = $entry } (Split-Path $to)
+        $same = (Test-Path -LiteralPath $to -PathType Leaf) -and (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -eq
+                (Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash
+        if (-not $same) {
+            if (Test-Path -LiteralPath $to) { Move-Item -LiteralPath $to -Destination $old }
+            Move-Item -LiteralPath $new -Destination $to
+        }
     } catch {
         Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
-        Say "$label$to was not replaced ($($_.Exception.Message)): it may be running. Run this again to put it."
+        Stop-Install "$to could not be put (uv $UvVersion): $($_.Exception.Message)"
+    }
+    Remove-Item -LiteralPath $(if ($same) { $new } else { $old }) -Force -ErrorAction SilentlyContinue
+    if ($same) { $said = 'kept' } else { $said = 'put there now'; $script:put += "uv $UvVersion" }
+    Say "uv           $to  (uv $UvVersion, the bytes of the zip whose SHA-256 is pinned: $said)"
+}
+
+# A pinned zip: the one given (-Ffmpeg), else downloaded into this run's folder; refused unless its SHA-256 is the pin.
+function Get-Pinned([string]$name, [string]$version, [string]$url, [string]$sha256, [string]$given) {
+    $zip = $given
+    if (-not $zip) {
+        $zip = Join-Path $staging "$name.zip"
+        try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip }
+        catch { Stop-Install "$name $version could not be downloaded ($url): $($_.Exception.Message)" }
+    }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+        $which = if ($given) { "$given (-Ffmpeg)" } else { 'downloaded' }
+        Stop-Install "the $name zip $which is not $name ${version}'s: its SHA-256 is not the one pinned"
+    }
+    return $zip
+}
+
+# The entries `files` names (its name in `into` -> the entry), each read back: its file's SHA-256 the entry's.
+function Save-Entries([string]$zip, [hashtable]$files, [string]$into) {
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($leaf in $files.Keys) {
+            $entry, $to = $archive.GetEntry($files[$leaf]), (Join-Path $into $leaf)
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $to)
+            $stream = $entry.Open()
+            try { $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') }
+            finally { $stream.Dispose() }
+            if ((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ne $sha) { throw "$to, read back, is not the zip's $($files[$leaf])" }
+        }
+    } finally { $archive.Dispose() }
+}
+
+# Whether the folder `there` holds exactly the files of the folder `new`, byte for byte.
+function Test-Same([string]$there, [string]$new) {
+    if (-not (Test-Path -LiteralPath $there -PathType Container)) { return $false }
+    $names = @(Get-ChildItem -LiteralPath $new -Force | ForEach-Object { $_.Name } | Sort-Object)
+    $held = @(Get-ChildItem -LiteralPath $there -Force -Recurse | ForEach-Object { $_.FullName.Substring($there.Length + 1) } | Sort-Object)
+    if (($names -join '|') -ne ($held -join '|')) { return $false }
+    foreach ($leaf in $names) {
+        if ((Get-FileHash -LiteralPath (Join-Path $there $leaf) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $new $leaf) -Algorithm SHA256).Hash) { return $false }
+    }
+    return $true
+}
+
+# One run at a time sets <Tools> and puts its programs (steps 2-4): a lock named for the folder, which a second run
+# waits for, said, and which Windows lets go of when a run holding it ends part way.
+$lock = $null
+function Lock-Tools {
+    $digest = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Tools.ToLowerInvariant()))
+    $script:lock = New-Object Threading.Mutex($false, ('Global\TagPup-installer-' + [BitConverter]::ToString($digest, 0, 8).Replace('-', '')))
+    $began, $said = [Diagnostics.Stopwatch]::StartNew(), $false
+    try {
+        while (-not $script:lock.WaitOne(1000)) {
+            if (-not $said) { Say "tools        $Tools  (another run of this installer is setting it: waiting for it)"; $said = $true }
+            if ($began.Elapsed.TotalMinutes -ge 60) {
+                Stop-Install "another run of this installer has been setting $Tools for an hour: let it finish, or end it, and run this again"
+            }
+        }
+    } catch [Threading.AbandonedMutexException] { }   # a run ended part way: this one holds it; what it left is swept
+}
+
+# The folders above <Tools>, to its drive's root, read once before it is set: none a junction or a link, each owned by
+# Administrators, SYSTEM, TrustedInstaller or this run's account, and none granting anyone else on the folder itself the
+# right to delete it (below the root), to delete what is in it, or to change its rights or owner: whoever may could put
+# a folder of their own where <Tools> is, between runs or during one. "Create folders" is no such right (C:\ grants it).
+function Get-Name($sid) {
+    try { return "$($sid.Translate([Security.Principal.NTAccount])) ($sid)" } catch { return "$sid" }   # an account deleted
+}
+function Get-AboveProblem {
+    $Trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+                 $Owner.Value, [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    $folder = Split-Path $Tools
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        return "$folder, which $Tools (-Tools) is made in, is not there: make it, in a folder only administrators may change"
+    }
+    while ($folder) {
+        if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            return "$folder, above $Tools, is a junction or a link: name the folder it leads to (-Tools)"
+        }
+        $acl = Get-Acl -LiteralPath $folder
+        $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+        if ($owner.Value -notin $Trusted) {
+            return ("$folder, above $Tools, is owned by $(Get-Name $owner), who may change its rights and put a folder " +
+                    "of their own where $Tools is: name a folder in Program Files (-Tools)")
+        }
+        # DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership, GenericAll; Delete below the root.
+        $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor $(if (Split-Path $folder) { 0x10000 } else { 0 })
+        foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $Trusted -and
+                    -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and
+                    ([int]$rule.FileSystemRights -band $rights)) {
+                return ("$folder, above $Tools, lets $(Get-Name $rule.IdentityReference) delete or change it " +
+                        "($($rule.FileSystemRights)), and so put a folder of their own where $Tools is: take that " +
+                        "right away, or name a folder in Program Files (-Tools)")
+            }
+        }
+        $folder = Split-Path $folder
     }
 }
 
@@ -249,7 +378,7 @@ function New-ToolsSecurity {
 }
 function Test-Ours {
     $acl = Get-Acl -LiteralPath $Tools
-    $owner = (New-Object Security.Principal.NTAccount($acl.Owner)).Translate([Security.Principal.SecurityIdentifier])
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
     return ($owner -eq $Owner -or $owner.Value -eq 'S-1-5-32-544') -and
            $acl.GetSecurityDescriptorSddlForm('Access') -eq (New-ToolsSecurity).GetSecurityDescriptorSddlForm('Access')
 }
@@ -267,8 +396,9 @@ function Set-Tools {
         $item = $null
     }
     if (-not $item) {   # made with its rights, never a moment with its parent's (which it would give a folder made on the way)
-        New-Item -ItemType Directory -Force -Path (Split-Path $Tools) | Out-Null
         [IO.Directory]::CreateDirectory($Tools, (New-ToolsSecurity)) | Out-Null
+        # Another account made it between the delete and the create: one may, in a folder granting "create
+        # folders" (a drive's root does), which Get-AboveProblem does not refuse.
         if (-not (Test-Ours)) { Stop-Install "$Tools was made by another account as this run made it: run this again" }
         Say "tools        $Tools  (made now, administrators-only)"
         return
@@ -279,6 +409,10 @@ function Set-Tools {
             if ($done.Code -ne 0) { Stop-Install "the rights of $Tools could not be set: $($done.Out | Select-Object -Last 1)" }
         }
     }
+    # What a run ended part way left beside the programs (a folder or file it was putting, one moved aside): never
+    # taken, removed; a uv.exe moved aside while the service's update runs it stays for the next run.
+    Get-ChildItem -LiteralPath $Tools -Force | Where-Object { $_.Name -match '\.[0-9a-f]{32}\.(new|old)$' } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     Say "tools        $Tools  (set again, administrators-only)"
 }
 
@@ -299,6 +433,8 @@ if ($Tools -notmatch '^[A-Za-z]:\\' -or "$(([IO.DriveInfo]$Tools.Substring(0, 2)
         $substs -contains $Tools.Substring(0, 2).ToUpper()) {
     Stop-Install "$Tools (-Tools) is not on a disk of this machine's own, which the service's account reaches by that path"
 }
+$why = Get-AboveProblem
+if ($why) { Stop-Install $why }
 # -WhatIf is this script's alone (Step): the modules a cmdlet loads would otherwise each print the aliases they set.
 $dry = [bool]$WhatIfPreference
 $WhatIfPreference = $false
@@ -335,8 +471,8 @@ Say "home         $TagPupHome  (machine.json: $repo, channel $channel)"
 Say "install      $To"
 if ($Ffmpeg) {
     $Ffmpeg = Resolve-Here $Ffmpeg
-    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $Ffmpeg $name) -PathType Leaf)) { Stop-Install "there is no $name in $Ffmpeg (-Ffmpeg)" }
+    if (-not (Test-Path -LiteralPath $Ffmpeg -PathType Leaf)) {
+        Stop-Install "there is no file at $Ffmpeg (-Ffmpeg names ffmpeg $FfmpegVersion's zip, downloaded already: $FfmpegZip)"
     }
 }
 Say "tools        $Tools  (uv, Python, gh and ffmpeg: only administrators may write it)"
@@ -348,60 +484,62 @@ $env:NoDefaultCurrentDirectoryInExePath = '1'
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Push-Location -LiteralPath $staging
 try {
-    # 2. <Tools> set; gh copied into it, the copy run, signed in.
-    $found = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $found) {
-        Stop-Install ("gh, GitHub's CLI, is not on PATH, and it is what checks each release's attestation: install it " +
-                      "(winget install --id GitHub.cli), open a new PowerShell, sign in (gh auth login) and run this again")
-    }
+    # 2. <Tools> set, one run at a time; gh, ffmpeg and uv put there from their pinned zips before any of them runs.
     $gh = Join-Path $Tools "$GhIn\gh.exe"
-    if ((Step $Tools "set it administrators-only, and copy gh ($($found.Source)) into $GhIn")) {
+    $ffmpegFolder = Join-Path $Tools $FfmpegIn
+    $kept = [IO.Path]::Combine($Tools, $UvIn, 'uv.exe')
+    if ((Step $Tools 'set it administrators-only, one run at a time')) {
+        Lock-Tools
         Set-Tools
-        Put-Program $found.Source $gh 'gh           '
     }
-    Say "gh           $gh  (a copy of $($found.Source))"
-    if (-not $dry -and (Invoke-Program $gh @('auth', 'status')).Code -ne 0) {
-        Stop-Install "gh is not signed in: run gh auth login, then this again"
+    if ((Step (Split-Path $gh) "download gh $GhVersion ($GhZip), check its SHA-256 and unpack gh.exe into a folder made anew")) {
+        Put-Pinned 'gh' $GhVersion (Get-Pinned 'gh' $GhVersion $GhZip $GhSha256 '') $GhFiles (Split-Path $gh)
     }
-
-    # 3. uv, pinned: downloaded and checked on every run, run from this run's folder, copied into <Tools>.
-    $uv = Join-Path $staging 'uv\uv.exe'
-    $kept = Join-Path $Tools 'uv.exe'
+    $from = if ($Ffmpeg) { "take ffmpeg $FfmpegVersion's zip $Ffmpeg (-Ffmpeg)" } else { "download ffmpeg $FfmpegVersion ($FfmpegZip)" }
+    if ((Step $ffmpegFolder "$from, check its SHA-256 and unpack ffmpeg.exe and ffprobe.exe into a folder made anew")) {
+        Put-Pinned 'ffmpeg' $FfmpegVersion (Get-Pinned 'ffmpeg' $FfmpegVersion $FfmpegZip $FfmpegSha256 $Ffmpeg) $FfmpegFiles $ffmpegFolder
+    }
     if ((Step $kept "download uv $UvVersion ($UvZip), check its SHA-256 and put uv.exe")) {
-        $zip = Join-Path $staging 'uv.zip'
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        try { Invoke-WebRequest -UseBasicParsing -Uri $UvZip -OutFile $zip }
-        catch { Stop-Install "uv $UvVersion could not be downloaded ($UvZip): $($_.Exception.Message)" }
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $UvSha256) {
-            Stop-Install "the uv zip downloaded is not uv $UvVersion's: its SHA-256 is not the one pinned"
-        }
-        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $staging 'uv')
-        if (-not (Test-Uv $uv)) { Stop-Install "the uv in uv $UvVersion's zip does not run as uv $UvVersion" }
-        Put-Program $uv $kept 'uv           '
-        Say "uv           $kept  ($UvVersion, the bytes of the zip whose SHA-256 is pinned)"
+        Put-File (Get-Pinned 'uv' $UvVersion $UvZip $UvSha256 '') 'uv.exe' $kept
     }
 
-    # What this run's children find: uv, gh and ffmpeg by these folders first (install_app.py runs them by name), and
-    # uv's Python and cache in <Tools>, which the service's account reads and cannot write.
-    $env:PATH = "$(Split-Path $uv);$(Split-Path $gh);$(Join-Path $Tools $FfmpegIn);$env:PATH"
+    # 3. Each asked by its full path, never found by name: gh signed in, ffmpeg and ffprobe run, uv says its version.
+    if ((Step $Tools 'ask gh whether it is signed in, ffmpeg and ffprobe whether they run and uv its version')) {
+        if ((Invoke-Program $gh @('auth', 'status')).Code -ne 0) {
+            Stop-Install "gh is not signed in: run `"$gh`" auth login, then this again"
+        }
+        foreach ($name in @('ffmpeg', 'ffprobe')) {
+            $done = Invoke-Program (Join-Path $ffmpegFolder "$name.exe") @('-version')
+            if ($done.Code -ne 0) { Stop-Install "$ffmpegFolder\$name.exe does not run (exit $($done.Code)): $($done.Out | Select-Object -Last 1)" }
+        }
+        if (-not (Test-Uv $kept)) { Stop-Install "the uv in uv $UvVersion's zip does not run as uv $UvVersion" }
+    }
+
+    # What this run's children find by name (install_app.py runs uv and gh so): <Tools>' programs and Windows' own,
+    # never a folder of the PATH this run was started with; uv's Python and cache in <Tools>, which the service's
+    # account reads and cannot write.
+    $env:PATH = "$(Split-Path $kept);$(Split-Path $gh);$ffmpegFolder;$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $Tools $PythonIn
     $env:UV_PYTHON_PREFERENCE = 'only-managed'
     $env:UV_CACHE_DIR = Join-Path $Tools 'cache\uv'
 
     # 4. Python, through uv.
     $python = "the Python $PythonVersion uv installs into $env:UV_PYTHON_INSTALL_DIR"
-    if ((Step $env:UV_PYTHON_INSTALL_DIR "uv python install $PythonVersion")) {
-        $wrote = $wrote -or -not (Test-Path -LiteralPath $env:UV_PYTHON_INSTALL_DIR)
-        $done = Invoke-Program $uv @('python', 'install', $PythonVersion)
+    if ((Step $env:UV_PYTHON_INSTALL_DIR "uv python install $PythonVersion --no-bin")) {
+        $fresh = -not (Test-Path -LiteralPath $env:UV_PYTHON_INSTALL_DIR)
+        # --no-bin: no python3.11.exe in the administrator's own %USERPROFILE%\.local\bin.
+        $done = Invoke-Program $kept @('python', 'install', $PythonVersion, '--no-bin')
         if ($done.Code -ne 0) { Stop-Install "uv could not install Python ${PythonVersion}: $($done.Out | Select-Object -Last 1)" }
-        $done = Invoke-Program $uv @('python', 'find', $PythonVersion)
+        $done = Invoke-Program $kept @('python', 'find', $PythonVersion)
         $python = "$($done.Out | Select-Object -Last 1)".Trim()
         if ($done.Code -ne 0 -or -not $python.StartsWith($env:UV_PYTHON_INSTALL_DIR + '\', [StringComparison]::OrdinalIgnoreCase) -or
                 -not (Test-Path -LiteralPath $python -PathType Leaf)) {
             Stop-Install "uv installed Python $PythonVersion but does not find it in $env:UV_PYTHON_INSTALL_DIR"
         }
+        if ($fresh) { $put += "Python $PythonVersion" }
         Say "python       $python"
     }
+    if ($lock) { $lock.ReleaseMutex() }   # <Tools> is set and its programs put: another run may take its turn
 
     # 5. The release: downloaded or given, verified before anything in it runs.
     $zip = 'the release downloaded'
@@ -426,8 +564,6 @@ try {
     $verify = "check its SHA-256 against SHA256SUMS and its attestation ($repo's $SignerWorkflow on $SourceRef)"
     if ($dry) {
         Step $zip $verify | Out-Null
-        Step (Join-Path $Tools $FfmpegIn) ('copy ffmpeg and ffprobe (-Ffmpeg, else where the release finds them), ' +
-                                             'and ask the release whether the copy runs') | Out-Null
     } else {
         $name = Split-Path $zip -Leaf
         $listed = Get-Content -LiteralPath (Join-Path (Split-Path $zip) 'SHA256SUMS') |
@@ -445,25 +581,7 @@ try {
         $named = "$(Get-Content -LiteralPath (Join-Path $code 'VERSION.txt') -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
         if (-not $Release -and $named -ne $tag) { Stop-Install "the zip GitHub served as release $tag is version $named" }
 
-        # 6. ffmpeg copied into <Tools>, and the copy asked, as the release's own code says it: isolated (-I), so no
-        # module of the folder it runs in is read.
-        $copies = Join-Path $Tools $FfmpegIn
-        if ($Ffmpeg) {
-            $sources = @((Join-Path $Ffmpeg 'ffmpeg.exe'), (Join-Path $Ffmpeg 'ffprobe.exe'))
-        } else {
-            $done = Invoke-Program $python @('-I', '-c', $FfmpegFind, $code, $copies)
-            if ($done.Code -ne 0) { $why = ($done.Out -join ' ').TrimEnd('.'); Stop-Install $why }
-            $sources = "$($done.Out | Select-Object -Last 1)".Trim() -split ';'
-        }
-        foreach ($source in $sources) {   # with the DLLs beside it: a shared build loads them from its own folder
-            $beside = @(Get-ChildItem -LiteralPath (Split-Path $source) -Filter '*.dll' -File | ForEach-Object { $_.FullName })
-            foreach ($each in @($source) + $beside) { Put-Program $each (Join-Path $copies (Split-Path $each -Leaf)) 'ffmpeg       ' }
-        }
-        Say "ffmpeg       $copies  (a copy of $(($sources | ForEach-Object { Split-Path $_ } | Select-Object -Unique) -join ', '))"
-        $done = Invoke-Program $python @('-I', '-c', $FfmpegAsk, $code)
-        if ($done.Code -ne 0) { $why = ($done.Out -join ' ').TrimEnd('.'); Stop-Install $why }
-        Say "ffmpeg       runs"
-        # Before anything is installed: what holds -Port ('-': no version to hand over to yet), and the cache's room.
+        # 6. Before anything is installed: what holds -Port ('-': no version to hand over to yet), and the cache's room.
         $pinned = Join-Path $staging 'servers'
         if ((Invoke-Shown $python @('-I', '-c', $HandOver, $code, "$Port", '-', $To, $pinned)) -ne 0) {
             Stop-Install ("port $Port is held by what this install does not end (above): end it, or run this again " +
