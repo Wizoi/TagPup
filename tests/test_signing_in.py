@@ -188,28 +188,32 @@ class SigningIn(AccountsCase):
         self.assertEqual(1, len(counted), "the second was refused while the first was being checked")
         self.assertEqual(accounts.FAILED, self.sign_in("ines.calloway").refused, "the fifth failure locked it")
 
-    def test_a_viewer_stays_signed_in_thirty_days_a_contributor_twelve_hours_unless_they_keep_it(self):
+    def test_a_session_not_kept_ends_twelve_hours_unseen_a_viewer_s_too_and_one_kept_thirty_days(self):
         self.admin()
         self.person_with_password("maren.holt", {"Harbour.db": accounts.VIEWER})
         self.person_with_password("tobias.wren", {"Harbour.db": accounts.CONTRIBUTOR})
         viewer = self.sign_in("maren.holt").details["token"]
         contributor = self.sign_in("tobias.wren").details["token"]
+        kept_viewer = self.sign_in("maren.holt", keep=True).details["token"]
         kept = self.sign_in("tobias.wren", keep=True).details["token"]
         self.advance(hours=11)
         self.assertIsNotNone(accounts.session(self.path, contributor), "sliding: seen at 11 hours")
+        self.assertIsNotNone(accounts.session(self.path, viewer), "a viewer's slides as a contributor's")
         self.advance(hours=11)
         self.assertIsNotNone(accounts.session(self.path, contributor))
+        self.assertIsNotNone(accounts.session(self.path, viewer))
         self.advance(hours=12, seconds=1)
         self.assertIsNone(accounts.session(self.path, contributor), "twelve hours unseen")
+        self.assertIsNone(accounts.session(self.path, viewer), "a viewer's not kept too: no thirty days for it")
         self.assertIsNotNone(accounts.session(self.path, kept), "kept signed in")
-        self.assertIsNotNone(accounts.session(self.path, viewer))
+        self.assertIsNotNone(accounts.session(self.path, kept_viewer))
         self.advance(days=30, seconds=1)
-        self.assertIsNone(accounts.session(self.path, viewer))
+        self.assertIsNone(accounts.session(self.path, kept_viewer), "thirty days unseen, kept")
 
     def test_a_session_used_every_day_still_ends_ninety_days_after_its_sign_in(self):
         self.admin()
         self.person_with_password("maren.holt", {"Harbour.db": accounts.VIEWER})
-        token = self.sign_in("maren.holt").details["token"]
+        token = self.sign_in("maren.holt", keep=True).details["token"]
         for _ in range(89):
             self.advance(days=1)
             self.assertIsNotNone(accounts.session(self.path, token))

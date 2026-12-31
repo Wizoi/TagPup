@@ -148,11 +148,13 @@ PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
 #: How recently a session must have been opened or confirmed to make a way in (confirmed_lately).
 RECENT_SIGN_IN = datetime.timedelta(minutes=10)
-#: A viewer's session, and anyone's who asked to stay signed in, sliding.
+#: The session of anyone who asked to stay signed in ("keep"), sliding.
 LONG_SESSION = datetime.timedelta(days=30)
 #: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
 MOST_SESSION = datetime.timedelta(days=90)
-#: A contributor's or an admin's session, sliding.
+#: Anyone's session not kept, a viewer's too, sliding: a session taken from a browser that did not ask to stay signed
+#: in is over half a day after its last use (owner, 2026-12-30; bound to no address or browser, since phones roam and
+#: a user agent is copied).
 SHORT_SESSION = datetime.timedelta(hours=12)
 #: A session's last sight is written at most this often.
 SEEN_EVERY = datetime.timedelta(minutes=1)
@@ -1117,15 +1119,15 @@ def sign_out_elsewhere(path, token, address=None):
 
 # --- sessions ---
 
-def _lifetime(person, keep):
-    if keep or not (person.is_admin or CONTRIBUTOR in person.roles.values()):
-        return LONG_SESSION
-    return SHORT_SESSION
+def _lifetime(keep):
+    """A session's sliding lifetime: LONG_SESSION when its sign-in asked to stay signed in, else SHORT_SESSION, whoever
+    the person is."""
+    return LONG_SESSION if keep else SHORT_SESSION
 
 
-def _expiry(now, created, person, keep):
+def _expiry(now, created, keep):
     """Where a session seen at `now` ends: its sliding lifetime on, never past MOST_SESSION from `created`."""
-    return _text(min(now + _lifetime(person, keep), created + MOST_SESSION))
+    return _text(min(now + _lifetime(keep), created + MOST_SESSION))
 
 
 class _Shut(NamedTuple):
@@ -1166,7 +1168,7 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way, publi
         return shut
     token, session_door = secrets.token_urlsafe(32), PUBLIC_DOOR if public else door
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
-    store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
+    store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, keep), keep,
                       session_door, user_agent, address)
     _event(conn, now, person.id, "signed in", address,
            "by %s%s" % (way, "" if session_door == door else ", as a public session"), door=door)
@@ -1191,7 +1193,7 @@ def session(path, token):
     seen = _instant(row[1])
     if now - seen >= SEEN_EVERY:
         store.write(path, lambda conn: store.touch_session(
-            conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
+            conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), row[3])))
     opened = _instant(row[4])
     return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened, door=row[5])
 
