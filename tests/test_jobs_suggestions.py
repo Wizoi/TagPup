@@ -102,6 +102,52 @@ class WhoStartedARun(RunsCase):
         self.wait_for("completed")
         self.assertEqual(["tern"], seen, "what the run writes is theirs, not this PC's")
 
+    def test_each_photo_is_suggested_for_as_the_person_who_started_the_run(self):
+        # In the library, and of a folder only looked at: each suggests on threads of its own.
+        for looking in (False, True):
+            seen = []
+
+            class Watched(Model):
+                def suggest(self, photo, meta):
+                    seen.append(actor.login())
+                    return super().suggest(photo, meta)
+            work = Work(self.photos)
+            work.looking = looking
+            work.begin = Watched
+            with actor.acting(self.TERN):
+                self.runs.start(self.folder, work)
+            self.wait_for("completed")
+            self.assertEqual(["tern", "tern"], seen, "looking=%s" % looking)
+
+    def test_their_next_start_is_taken_as_soon_as_the_page_says_their_run_is_over(self):
+        # The run has said how it ended and is still letting its models go.
+        letting_go = threading.Event()
+        self.addCleanup(letting_go.set)
+
+        class SlowToEnd(Model):
+            def end(self):
+                letting_go.wait(10)
+        work = Work(self.photos)
+        work.begin = SlowToEnd
+        other = os.path.join(self.lib.photos, "Lakes")
+        with actor.acting(self.TERN):
+            self.runs.start(self.folder, work)
+            self.wait_for("completed")
+            self.assertEqual("running", self.runs.start(other, Work({})))
+        self.wait_for_folder(other, "error")
+
+    def test_the_admin_s_run_at_this_pc_is_not_the_capped_admin_s_one(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        with actor.acting(actor.Actor("tern", True)):
+            self.runs.start(self.folder, Work(self.photos, gate))
+        other = os.path.join(self.lib.photos, "Lakes")
+        with actor.acting(self.TERN):
+            self.assertEqual("running", self.runs.start(other, Work({})))
+        gate.set()
+        self.wait_for("completed")
+        self.wait_for_folder(other, "error")
+
     def test_their_place_is_let_go_when_the_run_ends_however_it_ends(self):
         work = Work(self.photos)
 
@@ -114,22 +160,14 @@ class WhoStartedARun(RunsCase):
         with actor.acting(self.TERN):
             self.runs.start(self.folder, work)
             self.wait_for("error")
-            wait_until(lambda: self.started(other), what="their next start taken once the broken run has ended")
+            self.runs.start(other, Work({}))
             self.wait_for_folder(other, "error")
-            wait_until(lambda: self.started(self.folder, Work(self.photos, gate)),
-                       what="their next start taken once the empty folder's run has ended")
+            self.runs.start(self.folder, Work(self.photos, gate))
             with self.assertRaises(Conflict) as refused:
                 self.runs.start(other, Work({}))
         self.assertEqual(suggestion_jobs.ONE_OF_YOURS, str(refused.exception))
         gate.set()
         self.wait_for("completed")
-
-    def started(self, folder, work=None):
-        """Whether a start of `folder` is taken now (not refused)."""
-        try:
-            return self.runs.start(folder, work or Work({}))
-        except Conflict:
-            return False
 
     def wait_for_folder(self, folder, status):
         wait_until(lambda: self.runs.status(folder).get("status") == status, 10, what="the run " + status)
