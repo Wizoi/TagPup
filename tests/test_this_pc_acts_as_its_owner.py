@@ -310,7 +310,7 @@ class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):
 
 
 class TheServerListensOnThisPcOnly(unittest.TestCase):
-    def test_the_local_door_binds_only_loopback_whatever_is_asked(self):
+    def test_the_server_binds_only_loopback(self):
         asked = []
 
         def listening(family, host, port, **_how):
@@ -318,12 +318,7 @@ class TheServerListensOnThisPcOnly(unittest.TestCase):
             return mock.Mock(**{"getsockname.return_value": (host, port)})
 
         with mock.patch.object(web, "_listening", listening):
-            for listen in (web.LOCAL, "lan", "everywhere"):
-                with self.subTest(listen=listen):
-                    try:
-                        web.bind(8090, listen)
-                    except ValueError:
-                        self.assertNotEqual(web.LOCAL, listen)
+            web.bind_all([8090], remote=[8091])
         self.assertIn("127.0.0.1", asked)
         self.assertLessEqual(set(asked), {"127.0.0.1", "::1"}, "a socket beyond this PC")
 

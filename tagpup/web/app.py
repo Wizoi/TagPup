@@ -384,11 +384,6 @@ def by_port(apps):
     return dispatch
 
 
-#: Where the server listens: this PC only *(owner, 2026-09-26)*. There is no other choice; who is away reaches it
-#: through a proxy on this PC, which forwards to the remote door's ports.
-LOCAL = "local"
-LISTEN = (LOCAL,)
-
 #: The errors that mean this machine has no IPv6 loopback, not that the port is taken:
 #: the server then listens on 127.0.0.1 alone.
 _NO_IPV6 = {errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, getattr(errno, "WSAEADDRNOTAVAIL", -1),
@@ -421,7 +416,7 @@ def _no_ipv6(error):
     return error.errno in _NO_IPV6 or getattr(error, "winerror", None) in _NO_IPV6
 
 
-def bind(port, listen=LOCAL):
+def bind(port):
     """The listening sockets for `port` -- a list -- that fail loudly if the port is in use.
 
     Waitress sets SO_REUSEADDR on a socket it binds itself. On POSIX that only skips
@@ -431,16 +426,13 @@ def bind(port, listen=LOCAL):
     server (scripts/localserver.py). So the sockets are bound here, with
     SO_EXCLUSIVEADDRUSE where there is one, and handed to Waitress bound.
 
-    127.0.0.1 and ::1, one socket each, so `localhost` answers at
+    127.0.0.1 and ::1 *(owner, 2026-09-26)*, one socket each, so `localhost` answers at
     once whichever address the browser tries first -- losing IPv6 cost two seconds a
     request from a browser that tries it first (tests/test_local_server_socket.py) --
     and nothing off this machine can connect at all. A machine without an IPv6 loopback
-    gets 127.0.0.1 alone; a port another holds on either address is refused.
-
-    Any other `listen` than LOCAL is refused (ValueError): no socket is bound beyond this PC.
+    gets 127.0.0.1 alone; a port another holds on either address is refused. Nothing widens it: who is away comes
+    through a proxy on this PC, to the remote door's ports.
     """
-    if listen != LOCAL:
-        raise ValueError("listen is %s, not %r" % (LOCAL, listen))
     for _attempt in range(5 if port == 0 else 1):
         v4 = _listening(socket.AF_INET, "127.0.0.1", port)
         chosen = v4.getsockname()[1]
@@ -459,7 +451,7 @@ def bind(port, listen=LOCAL):
     raise OSError("could not find a port free on both 127.0.0.1 and ::1")
 
 
-def bind_all(ports, listen=LOCAL, remote=()):
+def bind_all(ports, remote=()):
     """The listening sockets for every port of `ports`, in order, then for every port of `remote`, the remote door's,
     on this PC's loopback like the rest (the proxy that forwards to it is on this PC): all of them, or none --
     a port another holds closes the ones already bound, and raises. What a launcher binds
@@ -467,10 +459,8 @@ def bind_all(ports, listen=LOCAL, remote=()):
     (tagpup.launcher)."""
     sockets = []
     try:
-        for port in ports:
-            sockets += bind(port, listen)
-        for port in remote:
-            sockets += bind(port, LOCAL)
+        for port in [*ports, *remote]:
+            sockets += bind(port)
     except BaseException:
         for sock in sockets:
             sock.close()

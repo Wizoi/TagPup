@@ -1,7 +1,7 @@
 """Every route answers this PC only, or is listed here with why it may answer another address (Integration; #2745).
 
-The server listens on this PC's loopback (DECISIONS 2026-09-26); `tagpup_web.py --listen lan`, phase 10's, listens on
-every interface, and then what is this PC's alone is refused to any other address by one hook, tagpup.web.security.guard,
+The server listens on this PC's loopback and nothing widens it (DECISIONS 2026-09-26, 2026-12-30). A second guard
+beside those sockets refuses what is this PC's alone to any other address, by one hook, tagpup.web.security.guard,
 over one list, security.THIS_PC_ONLY. The rule used to be written at each place that needed it (a helper called at the
 top of ten routes and three blueprints' hooks, each by its own test of the path), so a route added without it served
 paths and faces to the network. Now a route is in THIS_PC_ONLY by its path, or in OPEN below with the reason, or it fails
@@ -25,8 +25,8 @@ THIS_PC = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 #: The startup library of web_client.app_for, and a second library of the same home: a page switching between them.
 LIBRARIES = ("", "/library", "/meadow")
 
-A_LIBRARYS_PAGES = ("one library's own pages and what they ask, answered to whoever the server answers: who may, once "
-                    "it listens beyond this PC, is phase 10's logins' to decide (DECISIONS 2026-09-26)")
+A_LIBRARYS_PAGES = ("one library's own pages and what they ask, answered to whoever the server answers: this PC, and "
+                    "at the remote door a signed-in person by role (tagpup.web.auth.NEEDS)")
 
 #: The routes that answer another address, by why. Keyed as Flask names the route.
 OPEN = {
