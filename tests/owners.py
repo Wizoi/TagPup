@@ -776,7 +776,8 @@ SCENARIOS = {
              "Sign out on the relative's laptop, then Sign out everywhere else, again and again; each asks Confirm it's "
              "you over the page and the laptop stays signed in, until the relative's password confirms and it is "
              "signed out once. The device in use and one gone already ask nothing, nor does anything in the 10 "
-             "minutes after signing in; the admin at the public address is told to use the private one, no box. At "
+             "minutes after signing in; the admin at the public address is told to sign in again there or use the "
+             "private one, no box. At "
              "the private address, an hour after signing in, the admin's own page in Admin, People asks the same box "
              "before Sign out ends their tablet, and before New invite link resets a relative's ways in; another "
              "person's sessions end with nothing asked."),

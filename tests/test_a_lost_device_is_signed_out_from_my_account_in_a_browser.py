@@ -9,7 +9,8 @@ the row, and at neither width does the page run off the side.
 A session an hour old, as a phone taken from its person would be, signs out no other device until "Confirm it's you"
 is answered over the page, at each width (I106; docs/plans/door-hardening.md, DV6): the box opens once, the buttons
 held while it is open, the other device still signed in; the password typed, it is signed out. The admin at the public
-address, whose session confirms nothing there, is told under the list to use the private address, and no box opens.
+address, whose session confirms nothing there, is told under the list to sign in again there or use the private
+address, and no box opens.
 
 Chromium (Playwright) loads the pages, each browser's requests answered by its door's app through Flask's test client
 with that browser's session: no port, no thread. The home and its devices as tests/test_managing_your_own_account makes
@@ -139,13 +140,13 @@ class ALostDeviceIsSignedOut(unittest.TestCase):
                 self.assertIsNone(accounts.session(self.accounts, tablet[1]))
                 self.assertEqual(0, page.locator(".confirm-box").count())
 
-    def test_the_admin_at_the_public_address_is_told_to_use_the_private_one(self):
+    def test_the_admin_at_the_public_address_is_told_to_sign_in_again_there_or_use_the_private_one(self):
         tablet, phone = self.device("warden", "remote", TABLET), self.device("warden", "public", IPHONE, "passkey")
         self.an_hour_later()
         page = self.my_account(phone, PHONE)
         self.pressed(page, PHONE)
         page.locator("#account-devices-said").filter(
-            has_text=accounts.CONFIRM_AT_THE_PRIVATE_ADDRESS).wait_for(timeout=SETTLED_MS)
+            has_text=accounts.SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE).wait_for(timeout=SETTLED_MS)
         self.assertEqual(0, page.locator(".confirm-box").count(), "no box: nothing confirms there")
         self.assertIsNotNone(accounts.session(self.accounts, tablet[1]))
         self.seen(page, "phone-capped")

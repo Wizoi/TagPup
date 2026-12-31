@@ -6,8 +6,8 @@ hands; from My account they press Sign out on the relative's laptop, then Sign o
 409 `confirm` with the ways the relative may confirm by, and the laptop stays signed in, however often it is pressed;
 the relative's password, typed in the box, confirms the phone's session and the laptop is signed out once. The device
 in use is signed out with nothing asked, and so is one gone already; in the 10 minutes after signing in nothing is
-asked. The admin signed in at the public address, whose session confirms nothing there, is told to use the private
-address, where the same press asks the box, or to sign in again there; at the private address their own person page in
+asked. The admin signed in at the public address, whose session confirms nothing there, is told to sign in again there
+(ten minutes in which the press works) or to use the private address, where the same press asks the box; at the private address their own person page in
 Admin, People asks it too (its Sign out and Sign out everywhere end the same sessions), and another person's sessions
 end with nothing asked: that is the admin's power.
 
@@ -102,14 +102,14 @@ class AnotherDeviceIsSignedOutOnceConfirmed(unittest.TestCase):
             status, reply = self.ended(phone, self.listed(phone)[1][1])
             self.assertEqual((200, 1, 401), (status, reply["changed"], self.listed(laptop)[0]))
 
-    def test_the_admin_at_the_public_address_is_told_to_use_the_private_one_where_the_box_asks(self):
+    def test_the_admin_at_the_public_address_is_told_to_sign_in_again_there_or_use_the_private_one(self):
         phone = self.opened("warden", "public", "a phone", "passkey")
         desk, laptop = self.opened("warden", "remote", "a desk"), self.opened("warden", "remote", "a laptop")
         with at(60):
             sessions = self.listed(phone)[1]
-            self.assertEqual((400, {"success": False, "error": accounts.CONFIRM_AT_THE_PRIVATE_ADDRESS}),
+            self.assertEqual((400, {"success": False, "error": accounts.SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE}),
                              self.ended(phone, sessions[1]), "never the box: a capped session confirms nothing")
-            self.assertEqual((400, {"success": False, "error": accounts.CONFIRM_AT_THE_PRIVATE_ADDRESS}),
+            self.assertEqual((400, {"success": False, "error": accounts.SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE}),
                              self.post(phone, "/api/account/sign-out-elsewhere"))
             self.assertEqual(200, self.listed(laptop)[0])
             status, said = self.ended(desk, [s for s in self.listed(desk)[1] if s["user_agent"] == "a laptop"][0])

@@ -1113,21 +1113,26 @@ def your_sessions(path, token):
 #: Why another device of the person is not signed out by a session not proven in the last RECENT_SIGN_IN: a session
 #: taken from them must not sign the person out of the devices they would take it back from. Refused as CONFIRM, so
 #: the page asks in place; a session capped at the public door, which confirms nothing there, is refused
-#: CONFIRM_AT_THE_PRIVATE_ADDRESS.
+#: SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE.
 CONFIRM_TO_SIGN_OUT_ELSEWHERE = ("Confirm it's you first, or sign out and sign in again: another device is signed out "
                                  "only in the 10 minutes after you sign in or confirm.")
+#: The same, said to the admin capped at the public door: no box there, but a new sign-in there is proven as any is,
+#: so the phone in hand still signs the other device out (a lost laptop while away from the private address).
+SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE = ("Sign out and sign in again here first, or do this at the private address: "
+                                       "another device is signed out only in the 10 minutes after you sign in, and "
+                                       "here nothing asks you to confirm it's you.")
 
 
 def _may_end_others(path, asker):
     """Why the signed-in `asker` ends none of their other sessions now, as a refused Result, or None: their session was
-    proven in the last RECENT_SIGN_IN (confirmed_lately); else CONFIRM_AT_THE_PRIVATE_ADDRESS when it is capped, and
+    proven in the last RECENT_SIGN_IN (confirmed_lately); else SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE when it is capped, and
     CONFIRM_TO_SIGN_OUT_ELSEWHERE as CONFIRM (`unconfirmed`) otherwise. The one rule every write that ends another
     session of the one asking asks: end_your_session and sign_out_elsewhere (My account), end_session and
     sign_out_everywhere when the admin names themselves (Admin, People); the session one is using is ended freely."""
     if confirmed_lately(asker):
         return None
     if asker.capped:
-        return Result.refusing(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+        return Result.refusing(SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE)
     return unconfirmed(path, asker, CONFIRM_TO_SIGN_OUT_ELSEWHERE)
 
 
