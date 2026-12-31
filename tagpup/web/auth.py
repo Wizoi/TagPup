@@ -45,7 +45,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.http import parse_cookie
 
 from tagpup import config as tagpup_config
-from tagpup import launcher
+from tagpup import launcher, logs
 from tagpup.core import actor
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
@@ -60,6 +60,8 @@ logger = logging.getLogger(__name__)
 PERSON = "tagpup.person"
 #: Where acting() keeps whom this PC acts as, once asked in a request at the local door.
 ACTING = "tagpup.acting"
+#: Where a refusal names the rule that refused the request (Door, require), for Dressed's count; never a sentence.
+REFUSED = "tagpup.refused"
 #: The session cookie: `__Host-` so a browser takes it only Secure, for this host, at Path=/.
 COOKIE = "__Host-tagpup"
 #: The cookie that binds a provider's sign-in to the browser that began it: `__Host-`, and SameSite=Lax so the
@@ -487,6 +489,7 @@ class Door:
         # The Host first: a request for a name that is not this door's reads nothing (security.guard says it again).
         problem = security.refusal(environ.get("HTTP_HOST", ""), environ.get("HTTP_ORIGIN"), security.remote_hosts())
         if problem:
+            environ[REFUSED] = "host_or_origin"
             return _answer(start_response, "403 FORBIDDEN", problem, "text/plain; charset=utf-8")
         method = environ.get("REQUEST_METHOD", "GET")
         path = environ.get("PATH_INFO") or "/"
@@ -494,10 +497,12 @@ class Door:
         rule = self._rule(named[1] if named else path, method)
         if (method not in ("GET", "HEAD") and environ.get("HTTP_X_TAGPUP") != "1"
                 and not ((rule, method) in FORM_POSTS and not named and environ.get("HTTP_ORIGIN"))):
+            environ[REFUSED] = "not_from_a_page"
             return _error(start_response, "403 FORBIDDEN", NOT_FROM_A_PAGE)
         if rule is None and ((named[1] if named else path) + "/").startswith(SHARED):
             # A public link's path at a door that serves none (the private one): the plain 404 an unknown link has,
             # never the sign-in page, whose `next=` would carry the token.
+            environ[REFUSED] = "no_such_link"
             return _answer(start_response, "404 NOT FOUND", link_tokens.NO_SUCH, "text/plain; charset=utf-8")
         need = need_of(rule, method) if rule else None
         token = parse_cookie(environ).get(COOKIE)
@@ -511,12 +516,15 @@ class Door:
                 who = None
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
+            environ[REFUSED] = "unavailable"
             return _error(start_response, "503 SERVICE UNAVAILABLE", UNAVAILABLE)
         if who is not None and (self.capped or who.door == accounts.PUBLIC_DOOR):
             who = who.capped_here()   # the public door, or a session opened there: an admin is a contributor
         if who is None and need != PUBLIC:
+            environ[REFUSED] = "sign_in_first"
             return self._sign_in_first(environ, start_response)
         if named and (who is None or who.role_in(self.inner.file_name(named[0])) is None):
+            environ[REFUSED] = "no_such_library"
             return self.inner.no_such_library(start_response, named[0])
         environ[PERSON] = who
         return self.inner(environ, start_response)
@@ -537,19 +545,43 @@ class Door:
 class Dressed:
     """WSGI, outermost at the remote door, outside the drain's gate: every answer, the gate's own 503 included, carries
     HARDENING, and the version answering (X-TagPup-Version, the launcher's) is told only to a person signed in: the
-    repository is public, so a version names the code a stranger faces."""
+    repository is public, so a version names the code a stranger faces. Every answer refused (a rule named it, REFUSED)
+    or failed (400 or more, or an exception that leaves it) is counted (`_count`), its first status alone, as asked at
+    `at` (accounts.PUBLIC_DOOR or security.REMOTE_DOOR): told here, since the gate answers before the Door runs."""
 
-    def __init__(self, inner):
-        self.inner = inner
+    def __init__(self, inner, at):
+        self.inner, self.at = inner, at
 
     def __call__(self, environ, start_response):
+        answered = []
+
         def dressed(status, headers, exc_info=None):
+            if not answered:
+                answered.append(status)
+                _count(self.at, environ, status)
             have = {name.lower() for name, _ in headers}
             if environ.get(PERSON) is None:
                 headers = [(name, value) for name, value in headers if name.lower() != launcher.VERSION_HEADER.lower()]
             headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
             return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
-        return self.inner(environ, dressed)
+        try:
+            return self.inner(environ, dressed)
+        except Exception:
+            if not answered:   # the server's own 500, which this answer never started
+                answered.append("500")
+                _count(self.at, environ, "500")
+            raise
+
+
+def _count(at, environ, status):
+    """An answer counted among the refusals (tagpup.logs.Refusals), if a rule refused it or its status is 400 or more:
+    at which address (accounts.door_words of `at`), its status, the rule's name (never the path asked: a path may hold a link's token), and the client's address."""
+    code = int(str(status).split(" ", 1)[0])
+    rule = environ.get(REFUSED)
+    if rule is None and code < 400:
+        return
+    logs.REFUSALS_COUNTED.count(accounts.door_words(at), code, rule,
+                                client_address(environ) or environ.get("REMOTE_ADDR"))
 
 
 def require():
@@ -559,7 +591,7 @@ def require():
         return None   # no such route: Flask answers it
     need = need_of(request.url_rule.rule, request.method)
     if need is None:
-        return responses.error(403, NOT_OFFERED)
+        return _refuse("not_offered", NOT_OFFERED)
     if need == PUBLIC:
         return None
     by_op = BY_OP.get((request.url_rule.rule, request.method))
@@ -570,20 +602,26 @@ def require():
     who = person()
     if need == SHARE:
         if not who.shares_publicly:
-            return responses.error(403, NOT_A_SHARER)
+            return _refuse("not_a_sharer", NOT_A_SHARER)
         need = VIEW
     library = request.environ.get("tagpup.library")
     if library is None:
         if request.url_rule.rule not in LIBRARY_FREE:
-            return responses.error(403, NAME_A_LIBRARY)
+            return _refuse("name_a_library", NAME_A_LIBRARY)
         role = accounts.ADMIN if who.is_admin else accounts.VIEWER
     else:
         role = who.role_in(os.path.basename(library.path))
     if _RANK[role] < _RANK[_ROLE[need]]:
-        return responses.error(403, NOT_YOUR_ROLE)
+        return _refuse("not_your_role", NOT_YOUR_ROLE)
     if role != accounts.ADMIN:
         return _own_folders(library, need)
     return None
+
+
+def _refuse(rule, sentence):
+    """require's 403 with `sentence`, the rule that refused it named for Dressed's count (REFUSED)."""
+    request.environ[REFUSED] = rule
+    return responses.error(403, sentence)
 
 
 def _own_folders(library, need):
@@ -592,18 +630,18 @@ def _own_folders(library, need):
     if not asked:
         return None
     if library is None:
-        return responses.error(403, OUTSIDE_ROOTS)
+        return _refuse("outside_roots", OUTSIDE_ROOTS)
     if need != VIEW and request.url_rule.rule not in LOOKS:
         folders = [path for is_folder, path in asked if is_folder]
         photos = [path for is_folder, path in asked if not is_folder]
         if library_actions.split(library, photos)[1] or not all(library_actions.holds(library, f) for f in folders):
-            return responses.error(403, NOT_HELD)
+            return _refuse("not_held", NOT_HELD)
         return None
     if request.url_rule.rule in ROWS_ONLY:
         return None
     if not all(library_actions.offers(library, path, roots_ingress.within_roots(library, path), is_folder)
                for is_folder, path in asked):
-        return responses.error(403, OUTSIDE_ROOTS)
+        return _refuse("outside_roots", OUTSIDE_ROOTS)
     return None
 
 
