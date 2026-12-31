@@ -3,7 +3,7 @@
  * DECISIONS 2026-11-13). The scenario is the one the retro found: Convert briefed as two worker halves the same
  * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
  * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
- * And a worker launched from a main session past 250k of context, or one that has compacted (#5058): the 2026-12-18
+ * And a worker launched from a main session past 200k of context, or one that has compacted (#5058): the 2026-12-18
  * retro counted 17 compactions of main sessions in a week. And a brief for a plan unit the owner never chose (#5059): the Google Takeout reader, built
  * as a unit of the approved event gathering plan on 2026-12-15 with no decision choosing it, removed 2026-12-18.
  */
@@ -235,13 +235,13 @@ function transcript(dir, context, before = []) {
   return file;
 }
 
-test("a main session past 250k of context launches no worker: it writes its handoff and the owner clears", () => {
+test("a main session past 200k of context launches no worker: it writes its handoff and the owner clears", () => {
   const none = () => false;
-  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT + 1 });
-  assert.match(refused, /250k tokens of context, over 250k/);
+  const refused = reasonToBlock("tagpup-worker", ONE, none, { context: 200001 });
+  assert.match(refused, /200k tokens of context, over 200k/);
   assert.match(refused, /Write the handoff memory; the owner clears/);
   assert.match(reasonToBlock("tagpup-worker-small", ONE, none, { context: 400000 }), /400k tokens/);
-  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: LAUNCH_LIMIT }), null);
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: 200000 }), null);
   assert.equal(reasonToBlock("tagpup-worker", ONE, none, { context: null }), null);
   assert.equal(reasonToBlock("tagpup-reviewer", ONE, none, { context: 400000 }), null, "a reviewer is not a worker");
   assert.equal(reasonToBlock("tagpup-owner-files", ONE, none, { context: 400000 }), null);
@@ -269,7 +269,7 @@ test("a session that has compacted launches no worker, however small its context
   assert.equal(sessionState(transcript(dir, 40000, [quoted])).compacted, false, "a message quoting the records");
 });
 
-test("as a hook: refused with exit 2 from a session past 250k; a transcript that cannot be read allows", () => {
+test("as a hook: refused with exit 2 from a session past 200k; a transcript that cannot be read allows", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "plan-first-context-"));
   const env = { ...process.env };
   delete env.CLAUDE_PROJECT_DIR;
@@ -279,8 +279,8 @@ test("as a hook: refused with exit 2 from a session past 250k; a transcript that
   });
   const refused = run(transcript(dir, 312000));
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /312k tokens of context, over 250k.*the owner clears/s);
-  assert.equal(run(transcript(dir, 249000)).status, 0);
+  assert.match(refused.stderr, /312k tokens of context, over 200k.*the owner clears/s);
+  assert.equal(run(transcript(dir, 199000)).status, 0);
   const afterCompaction = run(transcript(dir, 30000, [BOUNDARY, SUMMARY]));
   assert.equal(afterCompaction.status, 2);
   assert.match(afterCompaction.stderr, /has compacted its context.*the owner clears/s);
@@ -308,7 +308,7 @@ test("a launch from a subagent is judged by its own transcript, not the main ses
   own("big1", 300000);
   const refused = run("big1");
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /300k tokens of context, over 250k.*Checkpoint its state file and stop.*relaunches/s);
+  assert.match(refused.stderr, /300k tokens of context, over 200k.*Checkpoint its state file and stop.*relaunches/s);
   assert.doesNotMatch(refused.stderr, /\/clear/);
   own("comp1", 40000, [BOUNDARY, SUMMARY]);
   assert.match(run("comp1").stderr, /has compacted its context.*Checkpoint its state file/s);

@@ -20,14 +20,15 @@
  * subagent's own transcript (`<session>/subagents/agent-<id>.jsonl`, whose records are sidechain) and tells the
  * worker to commit what it has and report.
  *
- * LIMIT is 250k, the context at which plan-first.mjs refuses the main session a worker launch (DECISIONS 2026-12-18,
- * the retro's action 1): the main session is told to hand over at the point it can no longer delegate. `compacted`
- * says whether a session's transcript records a compaction, which plan-first.mjs refuses a launch after as well.
+ * LIMIT is 200k, the context at which plan-first.mjs refuses the main session a worker launch (DECISIONS 2026-12-18,
+ * the retro's action 1; moved from 250k by DECISIONS 2026-12-30, #6305): the main session is
+ * told to hand over at the point it can no longer delegate. `compacted` says whether a session's transcript records a
+ * compaction, which plan-first.mjs refuses a launch after as well.
  */
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
 
-export const LIMIT = 250000;
+export const LIMIT = 200000;
 export const WORKER_LIMIT = 250000;
 export const COMMIT_POINT = 175000;
 /** A design agent (its brief carries DESIGN_MARK) writes a whole plan from many reads: a design must be complete,
@@ -113,7 +114,8 @@ export function compacted(file) {
 export function advice(context) {
   if (context === null || context <= LIMIT) return null;
   return `Context budget: the last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
-    `${LIMIT / 1000}k (DECISIONS 2026-10-16, the first retro). Before more work, write the memory handoff and ` +
+    `${LIMIT / 1000}k (DECISIONS 2026-10-16, the first retro; 2026-12-30, #6305). ` +
+    "Before more work, write the memory handoff and " +
     "suggest /clear to the owner.";
 }
 
