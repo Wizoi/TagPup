@@ -1736,11 +1736,12 @@ def put_back_edits(db_path, change_id):
 
 def put_back_by(db_path, change_ids, login):
     """{undone change id: the keys (paths.key) of the photo files put back again} of each of `change_ids` that a change
-    naming it (PUT_BACK) puts back, a change of rows with an empty set: what is put back is asked per photo file, never
+    naming it (PUT_BACK) puts back, a change of rows with an empty set, or that has a file a put back found held again
+    (file_journal.HELD_AGAIN: no change writes it, and what the photo is edited to later changes nothing): what is put back is asked per photo file, never
     per change, so that a put back stopped part way, or one that left a file, is finished by the next undo --by. A put
     back counts while it stands, and once undone by anyone but `login` (the admin's decision that it was unwanted); one
     `login` undid is that person's undo again, and its change is put back again. A scan of `changes`, no BLOB, then the
-    put backs' files by their change (idx_change_files_change)."""
+    put backs' files and the changes' own by their change (idx_change_files_change)."""
     if not change_ids:
         return {}
     conn = db.connect(db.readonly_uri(db_path), uri=True)
@@ -1750,11 +1751,14 @@ def put_back_by(db_path, change_ids, login):
             " AND json_extract(summary, '$.%s') IN (SELECT value FROM json_each(?))" % (PUT_BACK, PUT_BACK),
             (login, json.dumps(list(change_ids)))))
         written = file_journal.written(conn, list(puts))
+        held = file_journal.held_again(conn, list(change_ids))
     finally:
         conn.close()
     found = {}
     for put, undone in puts.items():
         found.setdefault(undone, set()).update(paths.key(path) for path in written.get(put, ()))
+    for undone, kept in held.items():
+        found.setdefault(undone, set()).update(paths.key(path) for path in kept)
     return found
 
 

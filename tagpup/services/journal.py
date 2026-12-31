@@ -759,7 +759,7 @@ def undo_by(library, login, since, apply=False, fields=None, busy=None):
     (put_back, a new change of whoever runs this) after the undos, refused and named where a row or a photo file moved
     on since. What is put back is asked per photo file (store.journal.put_back_by, _left): a change is PUT_BACK only once
     every file its undo put back is written again or holds what the change gave it already (the edit made again by hand:
-    file_changes.put_back's held_already, never written), PUT_BACK_BEFORE when it was before the run, and REFUSED while
+    file_changes.put_back's held_already, never written, and noted so by a run that applies), PUT_BACK_BEFORE when it was before the run, and REFUSED while
     any is left (a file changed since, one that could not be written, the rest of a run stopped part way), so the same
     call again tries the files left and writes none twice. A change that rides with another listed (a put back of it, the
     unnaming of the faces its files took a person off: removals.FILES_CHANGE) is not listed: putting back the change it
@@ -891,16 +891,14 @@ def _would_put_back(library, undid, fields, login):
 
 
 def _put_back_read(library, undid, lefts, before, login, dones):
-    """undo_by's report of `undid` read from the journal again now (_left), less the files each put back of this run
-    (`dones`, by id) found holding what the change gave them already: PUT_BACK by this run (every file of it put back
+    """undo_by's report of `undid` read from the journal again now (_left), `dones` (by id) what each put back of this run
+    did: PUT_BACK by this run (every file of it put back
     again), PUT_BACK_BEFORE it (nothing left in `before`, read before the run, or nothing written and nothing left), else
     REFUSED with `lefts`' reason (by id), or how many of its files are left (NOT_ALL_PUT_BACK)."""
     now = _left(library, undid, journal.put_back_by(library.path, [entry["id"] for entry in undid], login))
     said = []
     for entry in undid:
         done = dones.get(entry["id"])
-        if done is not None:
-            now[entry["id"]] -= done.details.get("held_already", 0)
         if not before[entry["id"]] or (not now[entry["id"]] and done is not None and not done.changed):
             said.append(_put_said(entry, PUT_BACK_BEFORE))
         elif not now[entry["id"]]:

@@ -479,6 +479,25 @@ def written(conn, change_ids):
     return found
 
 
+#: The note of an undone file that a put back found holding what its change gave it already, the edit made again by hand
+#: (tagpup.services.file_changes.put_back): put back, never written and never judged from the live file again.
+HELD_AGAIN = "held again when put back"
+
+
+def held_again(conn, change_ids):
+    """{change id: [the paths of its undone files noted HELD_AGAIN]} of `change_ids`, in the paths of this machine. Asked by
+    their change (idx_change_files_change), CHUNK ids a query."""
+    roots = store_roots.roots_for(conn)
+    found = {}
+    for start in range(0, len(change_ids), CHUNK):
+        part = change_ids[start:start + CHUNK]
+        for change_id, path in conn.execute(
+                "SELECT change_id, path FROM change_files WHERE change_id IN (%s) AND state = 'undone' AND note = ?"
+                % ",".join("?" * len(part)), [*part, HELD_AGAIN]):
+            found.setdefault(change_id, []).append(_native(path, roots))
+    return found
+
+
 def change(db_path, change_id):
     """Change `change_id` (Change), or None."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)

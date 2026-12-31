@@ -300,6 +300,15 @@ class AContributorsSessionUndone(RemoteDoor):
             self.assertIn("(1 put back before)", said)
         self.assertEqual([put], self.put_backs(change), "nothing written twice")
 
+        reply = self.warden.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED, json={
+            "op": "tags", "changes": {self.path("pier_2.jpg"): {"id": self.photos["pier_2.jpg"], "add": ["Harbour"]}}})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        for arguments in ((), ("--apply",)):
+            status, said = self.cli("--by", "tern", "--since", self.since, *arguments)
+            self.assertEqual(0, status, "recorded as put back, whatever the photo is edited to later: " + said)
+            self.assertIn("(1 put back before)", said)
+        self.assertIn("Harbour", self.held()[1]["pier_2.jpg"], "the admin's later edit stays")
+
     def test_a_put_back_stopped_between_two_photos_is_finished_by_the_same_call_again(self):
         with self.months_ago():
             change = self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg", "pier_2.jpg"])

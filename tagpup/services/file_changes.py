@@ -2186,8 +2186,8 @@ def put_back(library, change_id, fields, apply=False, done=frozenset()):
     change it puts back (store.journal.PUT_BACK), through write_fields: its row follows, the faces follow as they followed
     the change (FACES_FOLLOW: a person taken off unnames their faces again, an unnaming of the new change's, which its own
     undo takes back), its keywords have their nodes (_keywords_named), and it is undone in turn as any change of its kind.
-    A file holding what the change gave it already (the edit made again by hand) is not written, and counted in
-    details["held_already"]; one holding anything else than what the undo left or the change gave (a later edit, the
+    A file holding what the change gave it already (the edit made again by hand) is not written, counted in
+    details["held_already"] and, applied, noted so (file_journal.HELD_AGAIN): put back from then on; one holding anything else than what the undo left or the change gave (a later edit, the
     file changed elsewhere) is left as it is and named by id in the Result's errors, never written over; refused whole
     when none is left to put back and one is named, and for a rename or a bulk assignment of faces (RENAMES_NOT_PUT_BACK,
     FACES_NOT_PUT_BACK). A dry run unless `apply`: the files read, none written. details["put_back_as"] the new change's
@@ -2211,7 +2211,7 @@ def put_back(library, change_id, fields, apply=False, done=frozenset()):
         return Result.refusing("putting back change %d rewrites photo files, and needs ExifTool" % change_id)
     wanted = sorted({name for row in rows for name in row.after})
     held = fields.read([row.path for row in rows], wanted)
-    ready, already = [], 0
+    ready, already = [], []
     for row in rows:
         now = held.get(paths.key(row.path))
         if now is None or isinstance(now, Exception):
@@ -2219,11 +2219,13 @@ def put_back(library, change_id, fields, apply=False, done=frozenset()):
         elif core_fields.reads_same(now, row.before):
             ready.append(row)
         elif core_fields.reads_same(now, row.after):
-            already += 1
+            already.append(row.id)
         else:
             result.fail(row.named(), CHANGED_SINCE_UNDO)
     result.attempted = len(rows)
-    result.details["held_already"] = already
+    result.details["held_already"] = len(already)
+    if apply and already:
+        file_journal.mark(library.path, already, "undone", file_journal.HELD_AGAIN)
     if not ready and result.errors:
         result.refuse("Nothing can be put back: %s" % "; ".join("%s: %s" % each for each in result.errors))
         return result
