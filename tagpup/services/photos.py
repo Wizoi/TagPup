@@ -466,18 +466,33 @@ class _Decodes:
         self._of = collections.Counter()        # person id -> their decodes under way
         self._links = collections.Counter()     # address -> the links' decodes under way there, together
         self._making = set()                    # the pictures being made on a turn that named one
+        self._asking = collections.Counter()    # (address, link) -> its requests waiting for a turn there
 
     @contextlib.contextmanager
-    def turn(self, door, person, making=None):
+    def turn(self, door, person, making=None, wait=None):
         a_link = isinstance(person, tuple) and person[0] == A_LINK
+
+        def another_link_waits():
+            return any(at == door and link != person and not self._of[link] for at, link in self._asking)
 
         def free():
             return (self._at[door] < DECODES_AT_A_DOOR and self._of[person] < DECODES_A_PERSON
                     and not (a_link and self._links[door] >= DECODES_AT_A_DOOR - 1)
+                    and not (a_link and self._of[person] and another_link_waits())
                     and (making is None or making not in self._making))
         with self._turn:
-            if not self._turn.wait_for(free, DECODE_WAIT_SECONDS):
-                raise Unavailable(BUSY)
+            if a_link:
+                self._asking[door, person] += 1
+            try:
+                if not self._turn.wait_for(free, DECODE_WAIT_SECONDS if wait is None else
+                                           min(wait, DECODE_WAIT_SECONDS)):
+                    raise Unavailable(BUSY)
+            finally:
+                if a_link:
+                    self._asking[door, person] -= 1
+                    if not self._asking[door, person]:
+                        del self._asking[door, person]
+                    self._turn.notify_all()
             self._at[door] += 1
             self._of[person] += 1
             self._links[door] += a_link
@@ -497,16 +512,17 @@ class _Decodes:
 _DECODES = _Decodes()
 
 
-def decoding(door, person, making=None):
+def decoding(door, person, making=None, wait=None):
     """A turn to decode at the remote address `door` (accounts.PUBLIC_DOOR or the private address's) for `person` (an id):
     entered once that address has fewer than DECODES_AT_A_DOOR under way and the person fewer than DECODES_A_PERSON, held
     until the block ends however it ends (a share gone mid-read included). Raises Unavailable BUSY when no turn came in
-    DECODE_WAIT_SECONDS. One for the process: the addresses' requests are all its server's.
+    DECODE_WAIT_SECONDS, or in `wait` seconds where that is less. One for the process: the addresses' requests are all its server's.
 
     A public link's pictures take these turns too, its `person` (A_LINK, id): the links together hold at most one turn
-    fewer than an address has, so a person signed in there always finds one. `making` names the picture the turn makes
+    fewer than an address has, so a person signed in there always finds one; a link holding one already takes no other
+    while another link with none waits at that address, so one busy link never keeps them all. `making` names the picture the turn makes
     and keeps: the next turn to name it waits for this one to end, then finds it kept."""
-    return _DECODES.turn(door, person, making)
+    return _DECODES.turn(door, person, making, wait)
 
 
 def page_copy(photo_path, max_size=None, upright=True):

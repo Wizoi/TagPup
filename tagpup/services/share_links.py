@@ -585,16 +585,27 @@ def download(data_folder, link, address, turn=None):
     digits = max(4, len(str(len(held))))
     waited = 0.0
 
-    def made(n, photo_id, document):
+    @contextlib.contextmanager
+    def within_the_wait(making):
+        """`turn`, waiting no longer than the ZIP has left to wait (none left: only a turn free now)."""
         nonlocal waited
+        asked, entered = time.monotonic(), False
+        try:
+            with turn(making, wait=max(0, ZIP_WAITS_SECONDS - waited)):
+                waited, entered = waited + time.monotonic() - asked, True
+                yield
+        finally:
+            if not entered:
+                waited += time.monotonic() - asked
+
+    def made(n, photo_id, document):
         while True:
             if not _still_given(data_folder, library, link, photo_id):
                 raise NotFound(NO_PICTURE)
-            asked = time.monotonic()
             try:
-                return _made(data_folder, link, n, photo_id, document, False, turn=turn)
+                return _made(data_folder, link, n, photo_id, document, False,
+                             turn=None if turn is None else within_the_wait)
             except Unavailable as why:
-                waited += time.monotonic() - asked
                 if str(why) != photos.BUSY or waited >= ZIP_WAITS_SECONDS:
                     raise
     pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: made(n, photo_id, document))

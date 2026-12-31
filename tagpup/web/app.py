@@ -247,10 +247,13 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
 def _within_the_persons_share():
     """before_request at a remote door, once the Door has named who is asking: the request counted as its person's among
     those in flight (by_port), waiting its turn while they have PERSON_SHARE in flight already, or answered BUSY when it
-    waited WAIT_SECONDS. A request nobody is signed in for counts in its door's share alone;
+    waited WAIT_SECONDS. The requests nobody is signed in for are counted as one person's at their door (_InFlight);
     one not served through by_port (a test's own client) counts nothing."""
-    place, who = request.environ.get(IN_FLIGHT), auth.person()
-    if place is None or who is None or place.as_person(who.id):
+    place = request.environ.get(IN_FLIGHT)
+    if place is None:
+        return None
+    who = auth.person()
+    if place.as_person(who.id if who is not None else None):
         return None
     return responses.of(Unavailable(BUSY))
 
@@ -440,7 +443,9 @@ def _log_failure(error):
 class _InFlight:
     """The requests in flight at the remote doors, each from when by_port hands it to its door's app until its body has
     been sent or closed: at most `share` worked on at each remote door, and at most PERSON_SHARE of one person's across
-    them. A request past either waits its turn, at most WAIT_SECONDS, then is refused (the remote doors' server gives
+    them. The requests nobody is signed in for hold at most a door's share less one there, whatever they wait on
+    (a public link's picture its decode turn, photos.decoding), so a person signed in there always finds a place. A
+    request past any of these waits its turn, at most WAIT_SECONDS, then is refused (the remote doors' server gives
     every connection a thread to wait on, so the connections it holds bound the waiting); a person's request waiting for
     their own gives its door's place back meanwhile, so their requests do not hold the door against the next person. A
     refusal's few bytes, sent at once, count nowhere. One for the remote doors' server, so a person is counted across
@@ -463,13 +468,16 @@ class _InFlight:
 
     def _as_person(self, place, person):
         port = place.port
+        most = PERSON_SHARE
+        if person is None:   # nobody signed in: all of them at this door, as one
+            person, most = (None, port), self.share - 1
         with self._turn:
             if place.person is not None:
                 return True
-            if self._of[person] >= PERSON_SHARE:
+            if self._of[person] >= most:
                 self._at[port] -= 1
                 self._turn.notify_all()
-                if not self._turn.wait_for(lambda: self._of[person] < PERSON_SHARE and self._at[port] < self.share,
+                if not self._turn.wait_for(lambda: self._of[person] < most and self._at[port] < self.share,
                                            WAIT_SECONDS):
                     place.left = True   # its door's place already given back
                     return False
@@ -498,8 +506,8 @@ class _Place:
         self.among, self.port, self.person, self.left = among, port, None, False
 
     def as_person(self, person):
-        """Count the request as `person`'s too, once they have fewer than PERSON_SHARE worked on: False, its place
-        left, when it waits WAIT_SECONDS."""
+        """Count the request as `person`'s too (None: nobody signed in), once they have fewer worked on than they
+        may: False, its place left, when it waits WAIT_SECONDS."""
         return self.among._as_person(self, person)
 
     def leave(self):
@@ -524,8 +532,8 @@ def _remote_ports(apps):
 def by_port(apps, threads=THREADS):
     """A WSGI app answering each request with the app for the port it arrived on: `apps` maps port to app. The local
     door's requests are let through as they come; the remote doors share `threads` less LOCAL_SHARE equally, a request
-    past its door's share waiting its turn (_InFlight), and each person there at most PERSON_SHARE worked on
-    (_within_the_persons_share)."""
+    past its door's share waiting its turn (_InFlight), each person there at most PERSON_SHARE worked on, and nobody
+    signed in at most the door's share less one (_within_the_persons_share)."""
     remote = _remote_ports(apps)
     in_flight = _InFlight((threads - LOCAL_SHARE) // len(remote) if remote else 0)
 

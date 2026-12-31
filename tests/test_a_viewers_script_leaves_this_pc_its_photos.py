@@ -8,8 +8,10 @@ fewer of one person's (photos.decoding); the next waits its turn, and past the w
 Retry-After and never as an update. The other address and this PC's door open theirs meanwhile, and a share gone
 mid-decode frees its turn. A public link's pictures wait their turn too (DH6c): the link's, whoever asks, the links
 together never an address's last one; a picture kept, a token no link has and this PC's preview take none; a picture
-many ask at once is made once; and a ZIP asks again while there is no turn, so it holds every picture. Each test in a home of its own, through Flask's test client (test_the_remote_door's
-RemoteDoor); a turn is held by entering photos.decoding as a request does. Fictional names only.
+many ask at once is made once; and a ZIP asks again while there is no turn, so it holds every picture, and past its
+bound waits no more. Links' requests waiting their turns leave a relative a place among the door's requests in flight,
+and a link holding every turn links may hands the next to another link waiting. Each test in a home of its own,
+through Flask's test client (test_the_remote_door's RemoteDoor), the places through by_port; a turn is held by entering photos.decoding as a request does. Fictional names only.
 """
 import concurrent.futures
 import contextlib
@@ -21,10 +23,12 @@ import unittest
 import zipfile
 from unittest import mock
 
+from werkzeug.test import Client
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
 from test_a_stranger_opens_a_public_link import STRANGER, PublicLinks  # noqa: E402
-from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
+from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
@@ -244,6 +248,82 @@ class APublicLinksPicturesWaitTheirTurn(PublicLinks):
         with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), \
                 mock.patch.object(share_links, "ZIP_WAITS_SECONDS", 0):
             self.assertEqual([photos.NOT_INCLUDED], self.zipped(path))
+
+    def test_links_waiting_their_turns_leave_a_relative_a_place_at_the_door(self):
+        token, _made = self.link()
+        threads = web.LOCAL_SHARE + 3   # the public door's share alone: 3 requests in flight
+        served = web.by_port({443: self.app(public=True)}, threads=threads)
+        relative = Client(served)
+        signed = relative.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                               json={"login": "wren", "password": PASSWORD})
+        self.assertEqual(200, signed.status_code, signed.get_data(as_text=True))
+        real, parked = threading.Condition.wait_for, []
+
+        def seen(condition, predicate, timeout=None):
+            if not predicate():
+                parked.append(1)   # still under the condition's lock: whoever takes it next finds this one waiting
+            return real(condition, predicate, timeout)
+
+        def stranger(n):
+            return Client(served).get("/s/%s/i/%d" % (token, n), base_url=REMOTE, headers=STRANGER,
+                                      buffered=True).status_code
+        self.hold_the_links_turns()
+        with mock.patch.object(threading.Condition, "wait_for", seen), \
+                mock.patch.object(photos, "DECODE_WAIT_SECONDS", 60), mock.patch.object(web, "WAIT_SECONDS", 5), \
+                concurrent.futures.ThreadPoolExecutor(3) as pool:
+            asked = [pool.submit(stranger, n) for n in (1, 2, 1)]
+            try:
+                wait_until(lambda: len(parked) >= 3, what="every stranger's request is waiting for something")
+                mine = relative.get("/library/api/photo-file", base_url=REMOTE, buffered=True,
+                                    query_string={"id": self.kept[0], "size": 300})
+                self.assertEqual(200, mine.status_code, "a place, and the turn links may not hold")
+            finally:
+                self.turns.close()
+            self.assertEqual([200] * 3, [each.result(60) for each in asked], "each waited, none refused")
+
+    def test_a_link_holding_every_turn_links_may_gives_the_next_to_another_link_waiting(self):
+        first, second = (photos.A_LINK, 1), (photos.A_LINK, 2)
+        one = contextlib.ExitStack()
+        self.addCleanup(one.close)
+        one.enter_context(photos.decoding(accounts.PUBLIC_DOOR, first))
+        self.turns.enter_context(photos.decoding(accounts.PUBLIC_DOOR, first))
+        lock = photos._DECODES._turn
+        real, waiting = lock.wait_for, threading.Event()
+
+        def seen(predicate, timeout=None):
+            if not predicate():
+                waiting.set()
+            return real(predicate, timeout)
+
+        def other_link():
+            with photos.decoding(accounts.PUBLIC_DOOR, second):
+                return "decoded"
+        with mock.patch.object(lock, "wait_for", seen), mock.patch.object(photos, "DECODE_WAIT_SECONDS", 60), \
+                concurrent.futures.ThreadPoolExecutor(1) as pool:
+            asked = pool.submit(other_link)
+            self.assertTrue(waiting.wait(PROMPTLY))
+            with lock:   # held: the other link's cannot wake between one turn's end and the first link's next ask
+                one.close()
+                with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), self.assertRaises(Unavailable):
+                    with photos.decoding(accounts.PUBLIC_DOOR, first):
+                        pass
+            self.assertEqual("decoded", asked.result(PROMPTLY))
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), photos.decoding(accounts.PUBLIC_DOOR, first):
+            pass   # nobody else waiting: the link has both again
+
+    def test_a_zip_past_its_wait_asks_for_turns_without_waiting(self):
+        path = self.published()
+        self.hold_the_links_turns()
+        real, waits = photos._DECODES._turn.wait_for, []
+
+        def seen(predicate, timeout=None):
+            waits.append(timeout)
+            return real(predicate, timeout)
+        with mock.patch.object(photos._DECODES._turn, "wait_for", seen), \
+                mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0.05), \
+                mock.patch.object(share_links, "ZIP_WAITS_SECONDS", 0):
+            self.assertEqual([photos.NOT_INCLUDED], self.zipped(path))
+        self.assertEqual({0}, set(waits), "asked, and waited for not at all")
 
     def test_a_passcode_cards_picture_waits_its_turn(self):
         path = self.published(visibility="passcode", passcode="harbor-lights")
