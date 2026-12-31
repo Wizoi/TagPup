@@ -139,12 +139,12 @@ class ATitleAndACaption(S.Fresh):
         self.assertEqual(("", ""), (body["base"]["title"], self.record(cleared_id)["title"]), "it stays cleared")
         self.saved(self.save(record, path=body["new_path"], title="", tags=["Trips/Coast", "Trips/Lakes"], **after))
         # Undo of both saves, the latest first, puts the Description back: the page shows it as the title again. The
-        # undo writes the caption's XMP copy alone, IPTC's left as the save cleared it (fields.XMP_ONLY).
+        # clear wrote IPTC's copy too (XMP holding none), so a patch of XMP alone would leave IPTC as the save wrote
+        # it: the undo is the rewrite, and the file holds every copy it held before (fd73e8b24).
         for change in range(self.last_change(), earlier, -1):
             undone = self.client.post("/library/api/history/%d/undo" % change, json={"apply": True})
             self.assertEqual(200, undone.status_code, undone.data)
-        self.assertEqual({**{field: "" for field in TITLE_FIELDS + CAPTION_FIELDS}, "XMP:Description": "Harbour at dawn",
-                          **kept}, self.held(cleared))
+        self.assertEqual({**{field: "" for field in TITLE_FIELDS + CAPTION_FIELDS}, **moved, **kept}, self.held(cleared))
         self.assertEqual("Harbour at dawn", self.record(cleared_id)["title"])
 
     def last_change(self):
