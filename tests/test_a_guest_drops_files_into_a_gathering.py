@@ -851,6 +851,42 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual([("photo", "IMG_1801.jpg", len(photo))], [row[2:] for row in self.candidates()])
         self.assertEqual([], self.unfinished())
 
+    def test_a_note_held_open_as_its_file_is_taken_in_is_swept_and_holds_nothing_meanwhile(self):
+        """The fetch job takes a whole file in while another program (a guest's chunk reading every note, an
+        antivirus) holds its note open: the part is removed and the note left. It waits for nothing: the next pass
+        passes it by, it claims none of the disk, and the sweep removes it a quarter of an hour on."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(19)
+        fetch_job.FETCHER.stop()   # the file waits whole for the job's pass
+        upload = self.begin(token, guest, "IMG_1901.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        self.assertEqual(200, self.chunk(token, upload, offset, photo[offset:])[0])
+        removed = os.remove
+
+        def note_held_open(path):
+            if path.endswith(drop.META):
+                raise PermissionError(32, "The process cannot access the file", path)
+            return removed(path)
+        fetch_job.FETCHER.start()
+        with mock.patch.object(drop.os, "remove", note_held_open), self.assertLogs(drop.logger, "WARNING") as logged:
+            self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False))
+        self.assertIn("left for the sweep", " ".join(logged.output))
+        self.assertEqual([upload + drop.META], self.unfinished(), "its part removed, its note left")
+        with self.assertNoLogs(drop.logger, "WARNING"):
+            self.assertEqual(0, drop.take_in_whole(self.home.data, self.gathering, lambda: False),
+                             "the next pass passes it by")
+        self.assertEqual([0], [upload_open.claim() for upload_open in drop._unfinished(self.home.data)],
+                         "it claims none of the disk")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        drop.sweep(self.home.data)
+        self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
+        self.assertEqual([("photo", "IMG_1901.jpg", len(photo))], [row[2:] for row in self.candidates()],
+                         "taken in once")
+
     def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")

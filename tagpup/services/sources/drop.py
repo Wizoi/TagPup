@@ -833,9 +833,17 @@ def waiting(data_folder):
 
 
 def _whole_note(base, gathering_id):
-    """The note of the whole upload at `base` of the gathering, or None for one not whole (or gone)."""
+    """The note of the whole upload at `base` of the gathering waiting for its take-in, or None for one not whole, gone
+    or left without its part (`_waiting`)."""
     meta = _read_meta(base + META)
-    return meta if meta is not None and meta.get("gathering") == gathering_id and meta.get("whole") else None
+    return meta if meta is not None and meta.get("gathering") == gathering_id and _waiting(meta, base) else None
+
+
+def _waiting(meta, base):
+    """Is the upload of `meta` at `base` whole and waiting for the fetch job's take-in: marked whole, its part there? A
+    whole note left without its part (its take-in's or its refusal's remove met another program holding the note open)
+    is settled: the sweep removes it as it does any upload left."""
+    return meta is not None and bool(meta.get("whole")) and _held(base + PART) > 0
 
 
 def take_in_whole(data_folder, gathering_id, stopping):
@@ -894,9 +902,10 @@ def _admitted(conn, gathering_id, mark):
 
 
 def _remove(base, keep_done=False):
-    """Remove the upload's files at `base`. One another program holds open (an antivirus, a backup: PermissionError on
-    Windows) is left for the sweep, and the log says so."""
-    for ending in (PART, META) + (() if keep_done else (DONE,)):
+    """Remove the upload's files at `base`, its note first, so one cut off part way leaves no note but a part (or a DONE
+    note) the sweep removes. One another program holds open (an antivirus, a backup: PermissionError on Windows) is left
+    for the sweep, and the log says so: a whole note left without its part waits for nothing (`_waiting`)."""
+    for ending in (META, PART) + (() if keep_done else (DONE,)):
         try:
             os.remove(base + ending)
         except FileNotFoundError:
@@ -922,8 +931,9 @@ def remove_unfinished(data_folder, gathering_id):
 
 def sweep(data_folder):
     """Remove every upload, finished or not, no chunk has reached for PARTIAL_SECONDS (its note's and its part's last
-    write) and no request is writing, and so free its place and its claim; never a whole one, which leaves by its
-    take-in (`take_in_whole`) or its link's end. The number of unfinished ones removed."""
+    write) and no request is writing, and so free its place and its claim; never a whole one waiting with its part
+    (`_waiting`), which leaves by its take-in (`take_in_whole`) or its link's end. The number of unfinished ones
+    removed."""
     incoming, removed = incoming_folder(data_folder), 0
     try:
         gatherings = os.listdir(incoming)   # unbounded: the home's own folder, not a photo's
@@ -946,7 +956,7 @@ def sweep(data_folder):
             if touched < stale and _take(upload):
                 try:
                     meta = _read_meta(base + META)
-                    if meta is not None and meta.get("whole"):
+                    if _waiting(meta, base):
                         continue
                     removed += meta is not None
                     _remove(base)
