@@ -1,8 +1,9 @@
 """A route says what failed only through tagpup.web.responses (Integration, guard; docs/plans/door-hardening.md, DH7): the
 text of an exception it caught -- an OSError names the file, the share and the home's folders; a database error the
 library's file -- reaches an answer only through responses.told, which says one fixed sentence and a reference at a
-remote door, or as a status of 500 or more, which responses.error says through it. Logging it, raising from it and
-asking its kind are not answers.
+remote door, or as a failure's status (a 5xx but 503), which responses.error says through it. A 503 is try again, said
+as written: an exception's text in one goes through told too. Logging it, raising from it and asking its kind are not
+answers.
 
 Read from the source of every module of tagpup/web: a handler of a kind whose text the code did not write (Exception,
 BaseException, OSError and its kinds, RuntimeError, sqlite3's) that puts the exception in anything else fails here,
@@ -54,7 +55,8 @@ def _called(node):
 
 def _a_failure_status(call):
     first = call.args[0] if call.args else None
-    return isinstance(first, ast.Constant) and isinstance(first.value, int) and first.value >= 500
+    return isinstance(first, ast.Constant) and isinstance(first.value, int) and first.value >= 500 \
+        and first.value != 503
 
 
 def _logs(call):
@@ -125,6 +127,13 @@ class ARouteTellsAFailureThroughResponses(unittest.TestCase):
                   "        logger.warning('x %s', e)\n        return responses.error(400, str(e))\n")
         handler = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler)][0]
         self.assertEqual(["route.py:6"], [each.replace(os.sep, "/").split("/")[-1] for each in
+                                          _said(handler, os.path.join(ROOT, "route.py"))])
+
+    def test_the_guard_sees_a_try_again_that_says_the_text(self):
+        source = ("def route():\n    try:\n        pass\n    except OSError as e:\n"
+                  "        return responses.error(503, 'Could not: %s' % e)\n")
+        handler = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler)][0]
+        self.assertEqual(["route.py:5"], [each.replace(os.sep, "/").split("/")[-1] for each in
                                           _said(handler, os.path.join(ROOT, "route.py"))])
 
     def test_told_a_failure_status_and_a_log_pass(self):

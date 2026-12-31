@@ -109,6 +109,12 @@ def folder_state(folder):
     return shares.folder_state(folder)
 
 
+def share_unnamed(sentence):
+    """`sentence`, a refusal's or an Unavailable's, naming no network share (tagpup.files.shares.unnamed): what a person
+    at a remote door is told of a share that did not answer."""
+    return shares.unnamed(sentence)
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, 503's for a share that did
     not answer (tagpup.files.shares.folder_refusal): the refusal of a folder for the pages, the jobs and the CLI."""

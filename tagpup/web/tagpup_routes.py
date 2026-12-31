@@ -452,7 +452,7 @@ def folder_suggest_start():
         # in the library.
         logger.error("Could not ask %s whether it holds %s: %s", library.name, folder, e)
         return responses.error(503, "Could not ask %s what it holds just now (%s): nothing was started. Try again."
-                               % (picker_name(os.path.basename(library.path)), e))
+                               % (picker_name(os.path.basename(library.path)), responses.told(e)))
     if refusal:
         return responses.error(409, refusal)
 

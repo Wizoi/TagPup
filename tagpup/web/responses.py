@@ -35,23 +35,33 @@ def is_row_id(value):
 WENT_WRONG = "Something went wrong (ref %s)"
 
 
+def _at_home():
+    from tagpup.web import security   # here, not at the top: security imports this module
+    return security.door() == security.LOCAL_DOOR
+
+
 def told(detail):
     """What the person who made the request is told of a failure whose own text is `detail` (an exception, or a sentence
     built from one or from a path): at this PC's door the text itself, as ever; at a remote door WENT_WRONG, the text
-    going to the server's log under its reference. The one place: error and photo answer a status of 500 or more through
-    it (_for_the_door), and a route that would say an exception's text in a 4xx or a 200 says it through it."""
-    from tagpup.web import security   # here, not at the top: security imports this module
+    going to the server's log under its reference. The one place: error and photo answer a failure (a 5xx but 503)
+    through it (_for_the_door), and a route that would say an exception's text in a 4xx, a 503 or a 200 says it through
+    it. The line is a warning: what failed is logged at ERROR where it failed (Flask, a route's own log), and a
+    reference asked for again and again (a page polling a library that cannot be read) is no new failure."""
     text = str(detail)
-    if security.door() == security.LOCAL_DOOR:
+    if _at_home():
         return text
     ref = secrets.token_hex(2)
-    logger.error("ref %s, told a remote person: %s", ref, text)
+    logger.warning("ref %s, told a remote person: %s", ref, text)
     return WENT_WRONG % ref
 
 
 def _for_the_door(status, message):
-    """`message` as a reply of `status` says it: a failure of the server (500 or more) through told, anything else as it
-    is (a refusal's sentence is the service's own, written for the person)."""
+    """`message` as a reply of `status` says it: a failure of the server (5xx) through told; a 503, try again in a moment,
+    is a sentence the code wrote for the person (a share away, busy, sign-in unavailable: ANSWERS), said as written and
+    logged nowhere, but at a remote door naming no network share (photos.share_unnamed); anything else as it is (a
+    refusal's sentence is the service's own, written for the person)."""
+    if status == 503:
+        return message if _at_home() else photo_actions.share_unnamed(message)
     return told(message) if status >= 500 else message
 
 
@@ -59,8 +69,9 @@ def error(status, message, **extra):
     """The JSON error every page reads: {"success": false, "error": message}, with
     `status`. The Faces page reads `data.success` on every reply, refusals included,
     and the others treat the key missing as false; one shape, so none has to know.
-    `extra` goes in beside them (a bulk write's `written`). At a remote door a status of
-    500 or more says WENT_WRONG and its reference, the message going to the log (told)."""
+    `extra` goes in beside them (a bulk write's `written`). At a remote door a failure (a
+    5xx but 503) says WENT_WRONG and its reference, the message going to the log (told); a
+    503 says its sentence, naming no share (_for_the_door)."""
     return jsonify({"success": False, "error": _for_the_door(status, message), **extra}), status
 
 

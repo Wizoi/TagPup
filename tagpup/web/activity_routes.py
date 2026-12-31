@@ -290,7 +290,7 @@ def dismiss_resource_warning():
     try:
         dismissed = resource_health.dismiss(key)
     except (OSError, ValueError) as e:
-        return responses.error(503, "TagPup could not dismiss the warning: %s" % e)
+        return responses.error(503, "TagPup could not dismiss the warning: %s" % responses.told(e))
     return jsonify({"success": True, "dismissed": dismissed})
 
 

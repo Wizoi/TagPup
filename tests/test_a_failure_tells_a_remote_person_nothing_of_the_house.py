@@ -1,8 +1,9 @@
 """A failure tells a person at a remote door nothing of the house (Integration, I101; docs/plans/door-hardening.md,
 DH7): a relative opens a photo while the share it is on is away, or drops mid-read, and is told one fixed sentence with
 a short reference, never the share's address, the home's folders or the photo's path; the server's log holds the
-detail under that reference. At this PC's own door the detail is said as it always was. Each test in a home of its
-own, through Flask's test client (test_the_remote_door's RemoteDoor).
+detail under that reference. A 503 is not a failure: try again is said as written and logs nothing, so a share asleep
+or a flood turned away writes no line a request, naming no share at a remote door. At this PC's own door the detail is
+said as it always was. Each test in a home of its own, through Flask's test client (test_the_remote_door's RemoteDoor).
 """
 import os
 import re
@@ -49,10 +50,10 @@ class AShareAwayMidRead(RemoteDoor):
 
     def test_a_photo_whose_share_is_away_is_try_again_never_not_there(self):
         client, _ = self.signed_in()
-        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED):
+        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED), self.assertNoLogs(level="WARNING"):
             reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
         self.assertEqual(503, reply.status_code, "the share did not answer: no verdict on the file")
-        self.says_nothing_of_the_house(reply)
+        self.assertIn("away just now: try again", self.says_nothing_of_the_house(reply), "said as written")
 
     def test_a_photo_whose_file_is_gone_is_not_named_back(self):
         client, _ = self.signed_in()
@@ -64,7 +65,7 @@ class AShareAwayMidRead(RemoteDoor):
     def test_a_photo_whose_share_drops_mid_read_says_a_reference_the_log_holds(self):
         client, _ = self.signed_in()
         with mock.patch("tagpup.services.photos.open", create=True, side_effect=dropped(self.on_the_share)), \
-                self.assertLogs("tagpup.web.responses", "ERROR") as logged:
+                self.assertLogs("tagpup.web.responses", "WARNING") as logged:
             reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
         self.assertEqual(500, reply.status_code)
         self.says_nothing_of_the_house(reply)
@@ -73,15 +74,23 @@ class AShareAwayMidRead(RemoteDoor):
         self.assertEqual(1, len(line), logged.output)
         self.assertIn("nas.example", line[0], "the owner finds what failed under the reference")
 
-    def test_a_thumbnail_whose_share_is_away_says_try_again_and_no_address(self):
+    def test_a_thumbnail_whose_share_is_away_says_try_again_naming_no_share(self):
         client, _ = self.signed_in()
         away = Unavailable(shares.SHARE_AWAY_SENTENCE % SHARE)
-        with mock.patch.object(thumbnails, "serve", side_effect=away):
+        with mock.patch.object(thumbnails, "serve", side_effect=away), self.assertNoLogs(level="WARNING"):
+            replies = [self.get(client, "/library/api/photo-thumb", query_string={"id": self.photo_id}) for _ in range(3)]
+        for reply in replies:   # the page asking again while the share sleeps: no line a thumbnail a retry
+            self.assertEqual(503, reply.status_code)
+            self.assertEqual(str(responses.RETRY_AFTER_SECONDS), reply.headers["Retry-After"], "the page asks again")
+            self.says_nothing_of_the_house(reply)
+            self.assertEqual(shares.SHARE_AWAY_UNNAMED, reply.get_json()["error"])
+
+    def test_a_request_turned_away_is_told_try_again_as_written_and_logs_nothing(self):
+        busy = "TagPup is busy just now: try again in a moment."   # a turn-away's sentence, as a flood's is answered
+        client, _ = self.signed_in()
+        with mock.patch.object(thumbnails, "serve", side_effect=Unavailable(busy)), self.assertNoLogs(level="WARNING"):
             reply = self.get(client, "/library/api/photo-thumb", query_string={"id": self.photo_id})
-        self.assertEqual(503, reply.status_code)
-        self.assertEqual(str(responses.RETRY_AFTER_SECONDS), reply.headers["Retry-After"], "the page asks again")
-        self.says_nothing_of_the_house(reply)
-        self.ref_in(reply)
+        self.assertEqual((503, {"success": False, "error": busy}), (reply.status_code, reply.get_json()))
 
     def test_a_thumbnail_that_cannot_be_made_names_no_path(self):
         client, _ = self.signed_in()
