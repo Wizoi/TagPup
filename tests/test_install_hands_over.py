@@ -434,7 +434,7 @@ class AReplyThatIsNotHttp(unittest.TestCase):
     traceback, the old server ended and nothing started."""
 
     def test_is_no_answer(self):
-        with mock.patch("urllib.request.urlopen", side_effect=http.client.BadStatusLine("GET /api/server HTTP/1.1")):
+        with mock.patch.object(serving.LOCAL, "open", side_effect=http.client.BadStatusLine("GET /api/server HTTP/1.1")):
             self.assertIsNone(launcher.ask(5, timeout=1))
             self.assertFalse(launcher.drain(5, "t", quiet=0, seconds=1)["drained"])
             self.assertIn("no_answer", launcher.drain(5, "t", quiet=0, seconds=1))

@@ -22,6 +22,8 @@ import time
 import types
 import unittest
 import urllib.error
+import urllib.parse
+import urllib.request
 from unittest import mock
 
 from click.testing import CliRunner
@@ -33,7 +35,7 @@ import own_home  # noqa: E402
 import tagpup_cli  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import resource_records  # noqa: E402
-from tagpup.core import resources  # noqa: E402
+from tagpup.core import resources, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
@@ -305,19 +307,22 @@ class TheCLIAsksTheRunningServer(Home):
         made = web.create_app(startup=None, runtime=Runtime())
         made.testing = True
         self.client = made.test_client()
+        self.asked = []
 
     def urlopen(self, request, timeout=None):
         """The CLI's request to the server, answered by the server's app: its transport alone stood in for."""
-        path = request.full_url.split("8090", 1)[1]
-        reply = self.client.open(path, method=request.get_method(), data=request.data,
+        address = urllib.parse.urlsplit(request.full_url)
+        self.asked.append(address.port)
+        reply = self.client.open(address.path, method=request.get_method(), data=request.data,
                                  content_type=request.get_header("Content-type"))
         body = reply.get_data()
         if reply.status_code != 200:
             raise urllib.error.HTTPError(request.full_url, reply.status_code, "", {}, io.BytesIO(body))
         return types.SimpleNamespace(status=200, read=lambda: body)
 
-    def run_cli(self, *args, typed=None, running=True):
-        records = [{"pid": 1, "ports": {"tagpup": 8090}}] if running else []
+    def run_cli(self, *args, typed=None, records=None):
+        """The CLI run with `records` the live servers' (one of this home on 8090 when not given)."""
+        records = [{"pid": 1, "ports": {"tagpup": 8090}, "home": tagpup_config.home()}] if records is None else records
 
         class Reply:
             def __init__(reply, made):
@@ -330,8 +335,7 @@ class TheCLIAsksTheRunningServer(Home):
                 return False
 
         with mock.patch.object(tagpup_cli.launcher, "running", lambda: records), \
-                mock.patch.object(tagpup_cli.urllib.request, "urlopen",
-                                  lambda request, timeout=None: Reply(self.urlopen(request, timeout))):
+                mock.patch.object(serving.LOCAL, "open", lambda request, timeout=None: Reply(self.urlopen(request, timeout))):
             return CliRunner().invoke(tagpup_cli.cli, list(args), input=typed)
 
     def test_set_reads_the_topic_from_a_prompt_and_the_server_writes_it(self):
@@ -348,10 +352,37 @@ class TheCLIAsksTheRunningServer(Home):
         self.assertIn("Phone alerts are removed.", removed.output)
 
     def test_with_no_server_running_it_says_so_and_writes_nothing(self):
-        result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n", running=False)
+        result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n", records=[])
         self.assertEqual(1, result.exit_code)
-        self.assertIn("No TagPup server is running on this PC", result.output)
+        self.assertIn("No TagPup server of this home is running on this PC", result.output)
+        self.assertIn("TAGPUP_SERVERS", result.output, "where a service's server is recorded")
         self.assertEqual("not set", alerts.shown(tagpup_config.data_dir()))
+
+    def test_with_servers_of_two_homes_recorded_it_asks_its_own_and_never_another_homes(self):
+        """A server run from the repository under another home, and one of a version from before records named their
+        home, recorded in the same folder: the first record was asked, and wrote another home's settings."""
+        another = {"pid": 2, "ports": {"tagpup": 8190},
+                   "home": os.path.join(os.path.dirname(tagpup_config.home()), "another-home")}
+        older = {"pid": 3, "ports": {"tagpup": 8290}}
+        mine = {"pid": 1, "ports": {"tagpup": 8090}, "home": tagpup_config.home().upper()}   # one folder, its case aside
+        result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n", records=[another, older, mine])
+        self.assertEqual(0, result.exit_code, result.output)
+        self.assertEqual([8090], self.asked)
+        refused = self.run_cli("alerts", "remove", records=[another, older])
+        self.assertEqual(1, refused.exit_code)
+        self.assertIn("No TagPup server of this home is running on this PC", refused.output)
+        self.assertEqual(([8090], "set"), (self.asked, alerts.shown(tagpup_config.data_dir())), "nothing asked")
+
+    def test_this_pcs_server_is_asked_through_no_proxy_whatever_this_pc_sets(self):
+        """urllib passes no loopback address by a proxy HTTP_PROXY or Windows names: the topic, or the launcher's
+        drain token, would go to it over plain http."""
+        def proxies(opener):
+            return [handler.proxies for handler in opener.handlers if isinstance(handler, urllib.request.ProxyHandler)]
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9"}):
+            self.assertEqual([{"http": "http://127.0.0.1:9"}],
+                             [{"http": each["http"]} for each in proxies(urllib.request.build_opener())],
+                             "what urlopen would have used")
+            self.assertEqual([], proxies(serving.LOCAL), "this PC's server is asked through none")
 
 
 class ADiskRunningLowReachesThePhone(Home):

@@ -6,9 +6,6 @@ math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (t
 import contextlib
 import functools
 import http.client
-import json
-import urllib.error
-import urllib.request
 from collections import Counter
 import os
 import sys
@@ -2024,34 +2021,26 @@ def snapshots_restore(ctx, name, apply_):
 
 # ---- Phone alerts: asked of the running server, their settings' one writer ----------------------------------------
 
-#: What a command that asks the running server says when none runs on this PC.
-NO_SERVER = ("No TagPup server is running on this PC: start TagPup, then run this again. The server keeps the phone "
-             "alert settings, so it is the one asked.")
+#: What a command that asks the running server says when none of this home runs on this PC: with the folder it looked in.
+NO_SERVER = ("No TagPup server of this home is running on this PC (none is recorded in %s): start TagPup, then run this "
+             "again. The server keeps the phone alert settings, so it is the one asked. A server the TagPup service "
+             "started is recorded in its installed folder's servers folder: set TAGPUP_SERVERS to that folder.")
 #: The most a command waits for the server, in seconds: a test alert waits for ntfy (alerts.TIMEOUT, TRIES).
 ASK_SECONDS = 60
 
 
 def _ask_the_server(path, body):
-    """POST `body` to `path` of the TagPup server running on this PC (its record, tagpup.launcher.running; its local
-    port, the record's "tagpup"): (status, the JSON object answered, {} when none). NO_SERVER, as click's error, when no
-    server runs; a server that does not answer said with its failure's class alone."""
-    found = launcher.running()
-    if not found:
-        raise click.ClickException(NO_SERVER)
-    request = urllib.request.Request("http://127.0.0.1:%d%s" % (found[0]["ports"]["tagpup"], path), method="POST",
-                                     data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+    """POST `body` to `path` of the TagPup server of this home running on this PC (tagpup.launcher.ask_this_homes_server):
+    (status, the JSON object answered, {} when none). NO_SERVER, as click's error, when none runs; a server that does
+    not answer said with its failure's class alone."""
     try:
-        with urllib.request.urlopen(request, timeout=ASK_SECONDS) as reply:
-            status, raw = reply.status, reply.read()
-    except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read()
+        asked = launcher.ask_this_homes_server(path, body, ASK_SECONDS)
     except (OSError, http.client.HTTPException) as e:
         raise click.ClickException("The TagPup server did not answer (%s)." % type(e).__name__) from None
-    try:
-        answer = json.loads(raw)
-    except ValueError:
-        answer = None
-    return status, answer if isinstance(answer, dict) else {}
+    if asked is None:
+        raise click.ClickException(NO_SERVER % launcher.folder())
+    status, answer = asked
+    return status, answer or {}
 
 
 def _say_alerts(status, answer, done):
