@@ -103,6 +103,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [phone-viewer.md](phone-viewer.md) | built; cut 4 optional | cut 4 (optional) |
 | [photo-caption-field.md](photo-caption-field.md) | built | nothing |
 | [photos-written.md](photos-written.md) | built (2026-11-22) | nothing |
+| [security-page.md](security-page.md) | planned 2026-12-31; build after the door-hardening release, owner Q1-Q4 open | SP1-SP4c |
 | [server-side-queue-review.md](server-side-queue-review.md) | review, decided | nothing |
 | [set-roots-for-a-library.md](set-roots-for-a-library.md) | built (cuts A-C merged 2026-12-04, D the docs) | nothing |
 | [stopped-change-follows-faces.md](stopped-change-follows-faces.md) | built | nothing |
