@@ -107,10 +107,10 @@ While you work, run only the tests you touched and `python tools/affected_tests.
 own (the scenario and slow tiers when your change is in one), plus what `affected_tests.py` names
 when that is a short list; never `--fast` (owner, 2026-12-30: a build spent 8-11 minutes on it).
 **A fix round, a quick review's lows or any change after a review** runs only the files it touched
-and what `affected_tests.py` names, never `--fast`. The stage ends with one `--fast` run on the
-merged trunk and GitHub runs it on every push (#5350; fix agents spent 260 of 465 minutes in tests,
-2026-12-18..19). Do NOT run the whole suite: it runs
-only on GitHub, nightly on the trunk, and what it breaks comes back to you (owner, 2026-10-11; 2026-12-11).
+and what `affected_tests.py` names, never `--fast`. A stage ends with one run of the whole suite on
+its merged trunk, here, by its stage-end task, and GitHub's nightly run of the trunk is the safety net and gates a
+release (owner, 2026-12-30, #6306; fix agents spent 260 of 465 minutes in tests, 2026-12-18..19). Run the whole suite
+ONLY when your task is that stage end, never in a build or a fix round; what a nightly run breaks comes back to you.
 A docs-only commit needs no run.
 
 **Show it working** (owner, 2026-12-19): a `web/` change merges only with a `tests/*_in_a_browser.py` test of it (guard:

@@ -334,8 +334,8 @@ affected.)
 `tools/affected_tests.py` picks the test files that import what changed since the last
 commit (`--since` for another point), directly or through other modules, or name a
 changed file; use it while working. A change to a core module (`paths`, `db`, `schema`)
-reaches most of the suite anyway. The full suite still runs each night on GitHub (never on this PC,
-owner 2026-12-11): what a test reaches through a subprocess or a file named at run time is not an
+reaches most of the suite anyway. The full suite runs once at each stage end on this PC and each night on
+GitHub (owner, 2026-12-30): what a test reaches through a subprocess or a file named at run time is not an
 import.
 
 For a file of `tagpup/`, it asks the per-test coverage map first (`tests/coverage_map.txt.xz`, made by

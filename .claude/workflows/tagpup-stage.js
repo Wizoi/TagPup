@@ -207,7 +207,10 @@ if (mergedShas.length) {
 to 60 minutes and checking every minute, until no other \`tools/run_tests.py\` or \`node --test\` process is running on
 this PC (a loop with that deadline, never an open one; past it, say so and run anyway). Then in ${A.mergeWorktree}
 (fetched, on origin/main): run the whole suite ONCE, \`.venv/Scripts/python.exe tools/run_tests.py\` (every tier, the page
-tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less). A file it
+tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less). A foreground
+command is cut at 10 minutes, less than the run takes: start it in the background, its output to a log in your scratch
+folder followed by \`echo "exit $?"\` into the same log, and wait for that \`exit\` line with a loop that has a deadline, each
+call under 10 minutes; a wait that runs out is followed by another wait, never by a second run. A file it
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
 merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
