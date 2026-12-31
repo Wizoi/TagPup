@@ -38,10 +38,12 @@ class TheAdminSeesWhatWasSent(activity.TwoLibraries, StatusInABrowser):
         robin, _ = self.signed_in("robin")
         tern, _ = self.signed_in("tern")
         library, meadow = self.photos["library"][1], self.photos["meadow"][1]
+        # Larger than a page's 300, so its copy at 300 is a view, not the photo whole.
+        lake = self.photo_in("meadow", file="lake.jpg", size=(600, 300))[1]
         sent = (self.sent(robin, "/library/api/photo-file", query_string={"id": library})
                 + self.sent(robin, "/library/api/photo-thumb", query_string={"id": library})
                 + self.sent(tern, "/meadow/api/photo-file", query_string={"id": meadow})
-                + self.sent(tern, "/meadow/api/photo-file", query_string={"id": meadow, "size": 300}))
+                + self.sent(tern, "/meadow/api/photo-file", query_string={"id": lake, "size": 300}))
         self.assertEqual(200, self.client.get("/library/api/photo-file", base_url=LOCAL,
                                               query_string={"id": library}).status_code, "this PC: never counted")
         usage.flush(usage.file_of(self.library))

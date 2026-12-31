@@ -60,9 +60,9 @@ class Recording(RemoteDoor):
         no_thread.start()
         self.addCleanup(no_thread.stop)
 
-    def add_photo(self, name, subjects=()):
+    def add_photo(self, name, subjects=(), size=(40, 20)):
         path = os.path.join(self.home.root, name)
-        Image.new("RGB", (40, 20)).save(path)
+        Image.new("RGB", size).save(path)
         conn = db.connect(self.library.path)
         try:
             photo_id = photo_rows.add_read(conn, path, {"XMP:Subject": list(subjects)} if subjects else {})
@@ -239,6 +239,11 @@ class AUsageFileThatIsNotADatabase(Recording):
 
 class WhatTheServerSentEachDay(Recording):
     """The home's one total a UTC day of what the remote doors sent (sent_days), people and links together."""
+
+    def setUp(self):
+        super().setUp()
+        # Larger than a page's 300: a copy at 300 is made smaller (a view); at or past its long side it is whole.
+        self.photo_id = self.add_photo("estuary.jpg", size=(600, 300))
 
     def sent(self, client, path, **kwargs):
         reply = self.get(client, path, **kwargs)
