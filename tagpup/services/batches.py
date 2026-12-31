@@ -9,8 +9,10 @@ closed tab must not lose; the panel reads its place in line here and its end fro
 
 * **Claim.** More than CHUNK photos are a batch (`claim`), and a clip's conversion. One runs at a time in a process, whichever library: two libraries can hold
   one folder, and two batches planned from the files before the other wrote them. The next waits its turn, at most MOST_WAITING of
-  them; one more is refused, saying how many are ahead. A batch still waiting when the server restarts is lost, by design: it had
-  written nothing. Single saves and small writes are not batches; they wait on the lock of changes of photo files as always.
+  them; one more is refused, saying how many are ahead. A person who is not the admin (the admin capped at the public address
+  among them; tagpup.core.actor) holds one batch at a time, running or waiting: their next is refused while it is in line, so
+  one login never fills the line ahead of the owner's. The admin, this PC and the server's own threads are not held so. A
+  batch still waiting when the server restarts is lost, by design: it had written nothing. Single saves and small writes are not batches; they wait on the lock of changes of photo files as always.
 * **Chunks.** Every CHUNK files `file_changes` lets a writer that waits in and asks the batch whether it is to stop; a batch asked to
   stop (Cancel, a hand-over to a new version) ends after its chunk with what it wrote applied and undoable. A batch asked to stop
   while it waits never starts. Which of the two asked is the batch's own (`for_an_update`), the owner's Cancel winning.
@@ -26,7 +28,7 @@ import logging
 import threading
 import time
 
-from tagpup.core import paths
+from tagpup.core import actor, paths
 from tagpup.core.result import Conflict, Refused, Result
 from tagpup.store import db, file_journal, journal
 
@@ -38,6 +40,8 @@ CHUNK = 25
 MAX_BATCH = 5_000
 #: How many batches wait behind the one running before another is refused.
 MOST_WAITING = 8
+#: What a person who is not the admin is told of a batch they ask for while one of theirs runs or waits.
+ONE_OF_YOURS = "A photo batch you started is still running or waiting; start the next when it has finished."
 
 
 def group_problem(group, photos):
@@ -65,6 +69,10 @@ class Batch:
         self.change_id = None
         #: The thread that claimed it, which carries it out: a request's, or the settle's or a conversion's (no request).
         self.thread = threading.get_ident()
+        #: The login of the person who is not the admin who asked for it, held to one batch at a time (claim); None for
+        #: the admin, this PC and a thread of the server's own.
+        who = actor.current()
+        self.held_to_one = who.login if who is not None and not who.admin else None
         #: `told(result)`, handed what the batch wrote a chunk at a time (tell), or None: a bulk edit's, for the server's
         #: kept scans (tagpup.web.tagpup_routes.records_written).
         self.told = told
@@ -105,7 +113,8 @@ def current():
 @contextlib.contextmanager
 def claim(library, operation, photos, wait=True, change_id=None, on_line=None, told=None):
     """Wait for this process's turn to carry out a batch of `photos` photos, and hold it. Conflict, nothing begun, when MOST_WAITING
-    are waiting already; Refused when it was cancelled while it waited. Inside a batch's own claim it is that batch. Without `wait`
+    are waiting already, or (ONE_OF_YOURS) when the person who is not the admin acting now has one in line; Refused when it was
+    cancelled while it waited. Inside a batch's own claim it is that batch. Without `wait`
     (a caller holding the lock of changes of photo files, which the batch ahead needs) any batch ahead is a Conflict at once.
     `change_id`: the journal's change it carries out, known before it waits (a settle's: file_changes._settle_in_turn), so that
     listing names it once, waiting. `on_line(batch)`: told the batch once it is in the line, before it waits (a conversion's
@@ -118,6 +127,8 @@ def claim(library, operation, photos, wait=True, change_id=None, on_line=None, t
     with _turn:
         if _line and not wait:
             raise Conflict("A batch of photo files is running; try again when it has finished.")
+        if batch.held_to_one is not None and any(other.held_to_one == batch.held_to_one for other in _line):
+            raise Conflict(ONE_OF_YOURS)
         if len(_line) > MOST_WAITING:
             raise Conflict("%d photo batches are ahead of this one (one running, %d waiting). Try again when one has finished."
                            % (len(_line), len(_line) - 1))
