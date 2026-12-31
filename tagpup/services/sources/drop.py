@@ -1002,7 +1002,8 @@ def remove_unfinished(data_folder, gathering_id, whole_too):
     that ended its link (one being written removes itself when it finds its link closed): the whole ones too when
     `whole_too` (`make`, gatherings.end: one being taken in is refused by take_in's `admit`), else only the ones being
     sent (`close`: a whole one is left for its take-in). Whole is asked of each note once it is held (`_waiting`, as the
-    sweep asks it), so a last chunk's mark landing before is seen. The number removed."""
+    sweep asks it), so a last chunk's mark landing before is seen. One whose note another program holds open past
+    NOTE_HELD_SECONDS is left for the sweep and the log says so, never a failed Close or Finish. The number removed."""
     removed = 0
     for upload in _uploads(data_folder, gathering_id):
         if _take(upload):
@@ -1011,6 +1012,8 @@ def remove_unfinished(data_folder, gathering_id, whole_too):
                 if whole_too or not _waiting(_read_meta(base + META), base):
                     _remove(base)
                     removed += 1
+            except Unavailable:
+                logger.warning("A drop upload's note of gathering %d is held open: left for the sweep", gathering_id)
             finally:
                 _let_go(upload)
     return removed

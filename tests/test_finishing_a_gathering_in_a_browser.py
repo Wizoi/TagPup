@@ -8,7 +8,8 @@ presses it twice, quickly: one finish is sent and each kept one saved once. A Sa
 leaves it open, the step saying what was saved, what waits and why (in the danger colour, the step's size: it showed as
 plain larger text), its button now "Save 1 and finish"; pressed again it finishes. A guest's photo told "Sent." and not
 yet taken in as the owner presses (DECISIONS 2026-12-31): the step says, as a problem within the window at both
-widths, that it is being taken in, the gathering stays open, and once it is in the review the next press finishes.
+widths, that it is being taken in and that the guest link is closed, the gathering stays open; with no further press the
+step reads again once it is in the review, and counts it among the undecided ones; the next press finishes.
 
 Chromium (Playwright) loads this PC's TagPup page, every request answered by the app through Flask's test client: no
 port, no thread. A library in a home of its own, Google faked (the I39 file's AGathering). Fictional names only. With
@@ -16,6 +17,7 @@ TAGPUP_SCREENSHOTS naming a folder, each width's step 4 is saved there before an
 """
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +29,7 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SE
 
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
 
 FINISHED = "Finished: nothing more is saved into it."
 
@@ -200,24 +203,43 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertEqual(2, len(self.finishes_sent()))
 
     def refused_while_taken_in(self, viewport, phone=False):
-        """A guest's photo waiting as Save 2 and finish is pressed: the page, its step saying it is being taken in."""
+        """A guest's photo waiting as Save 2 and finish is pressed, its take-in held back until `self.taken.set()`, so the
+        step is first drawn before it: the page, its step saying it is being taken in."""
+        self.taken = threading.Event()
+        real = drop.take_in_whole
+
+        def held(*args):
+            self.taken.wait(30)
+            return real(*args)
+        patched = mock.patch.object(drop, "take_in_whole", held)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.addCleanup(fetch_job.FETCHER.wait, 30)
+        self.addCleanup(self.taken.set)   # cleanups run last first: let go, waited for, unpatched
         self.a_guests_photo_waiting()
         page = self.at_step_4(viewport, phone)
         page.locator("#btn-gather-finish-now").click()
         problem = page.locator("#gather-finish .gather-problem", has_text="being taken in")
         problem.wait_for(timeout=SETTLED_MS)
-        self.assertEqual(gatherings.TAKING_IN[1], problem.inner_text())
+        self.assertEqual(gatherings.TAKING_IN[1] + " Its guest link is closed.", problem.inner_text())
         self.within(page, "#gather-finish .gather-problem", viewport)
         self.assertNotIn(FINISHED, self.step_says(page))
+        self.assertIn("1 undecided will be let go.", self.step_says(page), "read before the take-in")
         self.assertTrue(self.shown()["open"], "nothing ended by the first press")
         self.assertEqual([], self.errors, "nothing thrown")
         return page
 
     def test_a_guests_photo_being_taken_in_is_said_and_the_next_press_finishes(self):
         page = self.refused_while_taken_in(DESKTOP)
-        self.look(page, "desktop-step4-taking-in")
-        self.assertTrue(fetch_job.FETCHER.wait(30), "the take-in the press asked ended")
+        # the index the Save queued ends and reads the view again too: let go after it, so only the step's own read tells
+        page.locator("#status-text", has_text="Folder indexed.").wait_for(timeout=SETTLED_MS)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(500)
+        self.taken.set()
+        page.locator("#gather-finish", has_text="2 undecided will be let go.").wait_for(timeout=SETTLED_MS)
         self.assertEqual({"imported": 2, "pending": 2}, self.counts(), "the guest's photo in the review")
+        self.assertEqual(1, len(self.finishes_sent()), "no press made the step read again")
+        self.look(page, "desktop-step4-taking-in")
         page.locator("#btn-gather-finish-now").click()
         page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
         self.assertFalse(self.shown()["open"])

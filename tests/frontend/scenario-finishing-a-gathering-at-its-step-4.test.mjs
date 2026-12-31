@@ -119,6 +119,19 @@ describe("finishing a gathering at its step 4", () => {
     assert.ok(!ctx.el("btn-gather-step-finish").classList.contains("gather-step-done"), "not finished");
   });
 
+  test("refused for a guest's file being taken in: the closed link and the removed uploads are said too", async (t) => {
+    const ctx = await open(t, gathering({ pending: 1 }, { guest_link: { files: 1 } }));
+    await ctx.press("btn-gather-step-finish");
+    ctx.server.first("/api/gather/finish", () => {
+      ctx.g.held = gathering({ pending: 1 });
+      return answer(REPLIES.finish_taking_in.status, { ...REPLIES.finish_taking_in.reply, link_closed: 1, uploads: 2 });
+    });
+    click(ctx.window, ctx.button());
+    await ctx.settle(300);
+    assert.equal(ctx.step4().querySelector(".gather-problem").textContent, "1 file a guest sent is being taken in: look at it in "
+      + "the review, then Finish. Its guest link is closed. 2 uploads still being sent were removed.");
+  });
+
   test("nothing kept: a plain Finish; Back to Approve shows the grid's every one again", async (t) => {
     const ctx = await open(t, gathering({ imported: 3, pending: 2 }));
     await ctx.press("btn-gather-step-finish");

@@ -90,6 +90,7 @@ export function readHead() {
     return api.fetch(`/api/gather/one?id=${id}`).then(res => api.answered(res, NO_ANSWER)).then((answer) => {
         if (asked !== h.asked) return;
         h.shown = answer.gathering;
+        h.fetching = Boolean(answer.fetching);
         h.problem = '';
         drawHead();
     }, (err) => {

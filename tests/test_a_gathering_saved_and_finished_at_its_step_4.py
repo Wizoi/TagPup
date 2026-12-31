@@ -205,6 +205,56 @@ class AGuestsPhotoTakenIn(AGatheringAtItsStep4):
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
 
 
+class ANoteHeldOpen(AGatheringAtItsStep4):
+    """Another program (an antivirus) holds a guest's upload note open past NOTE_HELD_SECONDS as the owner presses."""
+
+    def held_open(self, when=lambda: True):
+        """Every upload note refuses to open, as Windows refuses a held one, while `when()`."""
+        real = open
+
+        def opened(path, *args, **kwargs):
+            if str(path).endswith(drop.META) and when():
+                raise PermissionError(13, "Access is denied", path)
+            return real(path, *args, **kwargs)
+        return mock.patch.multiple(drop, create=True, open=opened, NOTE_HELD_SECONDS=0.02)
+
+    def test_the_save_is_answered_and_the_next_press_finishes(self):
+        self.a_guests_photo_waiting()
+        with self.held_open():
+            refused = self.finish(503)
+        self.assertEqual((2, True, gatherings.GUEST_NOTE_BUSY), (refused["saved"], refused["indexing"], refused["error"]))
+        self.assertTrue(self.shown()["open"], "whether one waits cannot be said: nothing ended")
+        self.assertEqual(1, self.finish(409)["taking_in"])
+        self.assertTrue(fetch_job.FETCHER.wait(30), "the take-in the press asked ended")
+
+    def test_a_note_held_as_the_uploads_being_sent_are_removed_still_asks_the_take_in(self):
+        self.a_guests_photo_waiting()
+        counted = []
+        real = drop.waiting_in
+
+        def waiting_in(*args):
+            counted.append(real(*args))
+            return counted[-1]
+        with mock.patch.object(drop, "waiting_in", waiting_in), self.held_open(lambda: bool(counted)), \
+                mock.patch.object(fetch_job.FETCHER, "settle") as settle:
+            refused = self.finish(409)
+        self.assertEqual((2, 1, 1, 0), (refused["saved"], refused["taking_in"], refused["link_closed"], refused["uploads"]))
+        settle.assert_called_once_with(self.home.data, self.gathering)
+
+
+class TheTakeInEndsAsTheStepIsRead(AGatheringAtItsStep4):
+
+    def test_the_read_says_to_read_again(self):
+        read, real = [], gatherings.one
+
+        def one(*args, **kwargs):
+            read.append(real(*args, **kwargs))
+            return read[-1]
+        with mock.patch.object(gatherings, "one", one), \
+                mock.patch.object(fetch_job.FETCHER, "fetching", lambda gathering_id: not read):
+            self.assertTrue(self.get("one", id=self.gathering)["fetching"], "it ran as the read began")
+
+
 class NothingKept(AGatheringAtItsStep4):
 
     def test_a_plain_finish_saves_nothing_and_a_finished_gathering_is_read_only(self):

@@ -98,9 +98,11 @@ def gather_dates():
 def gather_one():
     def read():
         gathering_id = _int(request.args.get("id"))
+        # asked before and after the read, so a settle ending during it is not missed: the page reads again while True
+        before = fetch_job.FETCHER.fetching(gathering_id)
         return {"gathering": gatherings.one(state.require(), _data(), gathering_id, held=fetch_job.FETCHER.held,
                                             asker=_asker()),
-                "fetching": fetch_job.FETCHER.fetching(gathering_id)}
+                "fetching": before or fetch_job.FETCHER.fetching(gathering_id)}
     return _answered(read)
 
 

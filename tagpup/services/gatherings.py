@@ -51,6 +51,8 @@ STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or
 #: KEEP EVERY FILE A GUEST WAS TOLD WAS SENT"): the guest link closed by that press, the next press finishes. Many, one.
 TAKING_IN = ("%d files a guest sent are being taken in: look at them in the review, then Finish.",
              "1 file a guest sent is being taken in: look at it in the review, then Finish.")
+#: Finish while a guest's upload note is held open by another program: whether one waits cannot be said, so nothing ends.
+GUEST_NOTE_BUSY = "What a guest sent could not be looked at just now: press Finish again in a moment."
 #: Finish while kept ones are not saved: kept in another tab since this Save read them, or another tab's Save of them
 #: still under way (each stays approved until its file is written).
 STILL_APPROVED = ("%d kept are not saved yet: kept, or being saved, in another tab meanwhile. Save them, or move them "
@@ -94,10 +96,11 @@ class Told(Conflict):
 class Finished(NamedTuple):
     """What step 4's one button did (finish): `saved` the Save's Result (None when no kept one waited), `ended` end's
     Result (None when it did not finish), `refused` the Conflict end raised after a whole Save (its fetch under way, a
-    kept one added meanwhile, ended already in another tab), None when it ended or was not asked."""
+    kept one added meanwhile, ended already in another tab) or its Unavailable (a guest's upload note held open), None
+    when it ended or was not asked."""
     saved: Optional[Result]
     ended: Optional[Result]
-    refused: Optional[Conflict]
+    refused: Optional[Exception]
 
 
 class AlreadyGathering(Told):
@@ -737,7 +740,10 @@ def end(library, data_folder, gathering_id, how, fetching, settle=None):
             raise _Ended(ended)
         # A last chunk's whole mark is written in a gather write that finds the link open (drop._whole): one landing
         # before this write is counted here, one after it finds the link closed and its guest is not told "Sent."
-        sent = drop.waiting_in(data_folder, gathering_id) if how == FINISH else 0
+        try:
+            sent = drop.waiting_in(data_folder, gathering_id) if how == FINISH else 0
+        except Unavailable as why:
+            raise Unavailable(GUEST_NOTE_BUSY) from why
         if sent:
             return gather_drop.close(conn, gathering_id, _now()), False, sent
         busy = fetching(gathering_id)
@@ -800,7 +806,7 @@ def finish(library, data_folder, gathering_id, fields, fetching, indexing=None, 
         return Finished(saved, None, None)
     try:
         return Finished(saved, end(library, data_folder, gathering_id, FINISH, fetching, settle), None)
-    except Conflict as why:   # Told among them: its fetch, a kept one added meanwhile, ended already
+    except (Conflict, Unavailable) as why:   # Told among them: its fetch, a kept one added meanwhile, ended already
         return Finished(saved, None, why)
 
 

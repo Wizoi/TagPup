@@ -106,6 +106,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
     begin = drops.AGuestDrops.begin
     chunk = drops.AGuestDrops.chunk
     send = drops.AGuestDrops.send
+    chunk_on = drops.AGuestDrops.chunk_on   # send's
 
     def pass_cut_off_before_its_settle(self):
         """The fetch job's pass over the gathering's whole uploads, taken in and cut off before its settle."""
@@ -401,9 +402,10 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
             self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))   # its settle runs, held up
             self.assertTrue(running.wait(30))
             fetch_job.FETCHER.settle(self.home.data, other)   # another gathering's drop: its settle waits behind
-            for gathering_id in (self.gathering, other):
+            # its take-in not run: the guest's file waits, said first (DECISIONS 2026-12-31); the other's settle waits
+            for gathering_id, why in ((self.gathering, gatherings.TAKING_IN[1]), (other, gatherings.STILL_FETCHING)):
                 refused = self.post("finish", expect=409, id=gathering_id)
-                self.assertEqual(gatherings.STILL_FETCHING, refused["error"], gathering_id)
+                self.assertEqual(why, refused["error"], gathering_id)
             release.set()
             self.assertTrue(fetch_job.FETCHER.wait(30))
         for gathering_id in (self.gathering, other):
