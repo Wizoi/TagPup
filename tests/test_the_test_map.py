@@ -51,6 +51,9 @@ IN_THE_MAP = dict(zip(CHARTERS, owners.OWNERS))
 PATH = re.compile(r"^(?:(?:tagpup|tests|web|scripts|tools|docs|\.claude)/\S+|tagpup_cli\.py|tagpup_web\.py)$")
 TICKED = re.compile(r"`([^`\n]+)`")
 SCOPE_HEAD = "## Scope"
+#: The integration owner's contract table, moved out of its charter so the charter is read without it: its paths
+#: are held to exist like a charter's.
+CONTRACT_TABLE = os.path.join(ROOT, "docs", "domains", "integration-contracts.md")
 #: A Scope line that names what is not the domain's, or is gone.
 NOT_CLAIMED = ("Not yours", "Gone")
 
@@ -203,11 +206,11 @@ class OwnerCharters(unittest.TestCase):
                 self.assertGreaterEqual(len(paths_in(scope_of(text))), 5, "a Scope that names almost nothing")
 
     def test_every_path_a_charter_names_exists(self):
-        for owner in CHARTERS:
-            text = read(charter_path(owner))
+        for path in [charter_path(owner) for owner in CHARTERS] + [CONTRACT_TABLE]:
+            text = read(path)
             for token in paths_in(text):
-                with self.subTest(owner=owner, path=token):
-                    self.assertTrue(exists(token), "%s names %s, which is not there: change the charter in the commit that moves it" % (os.path.basename(charter_path(owner)), token))
+                with self.subTest(file=os.path.basename(path), path=token):
+                    self.assertTrue(exists(token), "%s names %s, which is not there: change it in the commit that moves it" % (os.path.basename(path), token))
 
     def test_a_charter_reviews_and_edits_nothing(self):
         for owner in CHARTERS:

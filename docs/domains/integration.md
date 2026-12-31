@@ -1,8 +1,8 @@
 # Integration and apps: the state of the domain
 
-The domain's charter is `.claude/agents/tagpup-owner-integration.md` (its Scope, the cross-domain contract table, the
-scenario list). This page states each of the seven conditions of health (docs/OWNERS.md) with its evidence and date. A
-condition not met is the domain's queue.
+The domain's charter is `.claude/agents/tagpup-owner-integration.md` (its Scope, the scenario list); its cross-domain
+contract table is `docs/domains/integration-contracts.md`. This page states each of the seven conditions of health
+(docs/OWNERS.md) with its evidence and date. A condition not met is the domain's queue.
 
 ## The seven conditions (2026-11-08)
 
