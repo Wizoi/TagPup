@@ -42,8 +42,8 @@ joins it (`store.faces.WITH_VECTOR`).
 
 ## The seven conditions (2026-12-09)
 
-1. **No reach-ins.** Met. The uses of People's internals by other domains are rows of the Integration charter's contract
-   table: `core/vocabulary` (row 60), `people_vocabulary` / `read_people_vocabulary` (61), `face_refs` / `crop_of` /
+1. **No reach-ins.** Met. The uses of People's internals by other domains are rows of Integration's contract table
+   (`docs/domains/integration-contracts.md`): `core/vocabulary` (row 60), `people_vocabulary` / `read_people_vocabulary` (61), `face_refs` / `crop_of` /
    `cache_crop` (62), `taxonomy.seed` (63), each with its guard test.
 2. **No rule written twice.** Met.
    - Who is a person and who a group: `person_ids.People`, alone. Who makes a new person: `face_people.made`, the tag first

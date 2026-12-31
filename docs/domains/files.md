@@ -28,8 +28,8 @@ stamp (0 of each in every library).
 Each is stated with today's evidence; the long sections after this one (the census, the editors) are the evidence the
 scenario tests cite.
 
-1. **No reach-ins.** Met. Every use of a Files module by another domain is a row of the Integration charter's contract
-   table (read 2026-12-09). Files is the callee of rows 1, 6, 7, 9, 38, 46 to 48, 50, 51, 53 to 59, 69 to 72, 74, 77, 79
+1. **No reach-ins.** Met. Every use of a Files module by another domain is a row of Integration's contract table
+   (`docs/domains/integration-contracts.md`, read 2026-12-09). Files is the callee of rows 1, 6, 7, 9, 38, 46 to 48, 50, 51, 53 to 59, 69 to 72, 74, 77, 79
    and 82 (among them a video's bytes through `read_span`; the web server's settling of a half-done change; the page
    record's `writes`; the delete check and the Recycle Bin's keeping; the thumbnail cache and a clip's poster; Convert's
    reach of a clip's packet; the one photo write route; the daily picture review). Files is the caller of rows 2, 3, 32,

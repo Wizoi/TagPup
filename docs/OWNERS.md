@@ -13,7 +13,7 @@ paths are checked by `tests/test_the_test_map.py`: a commit that moves a module 
 | Files and sync | `.claude/agents/tagpup-owner-files.md` | every touch of a photo file, the journaled write path, indexing, sync and the watcher, following a renamed file, shares |
 | Media (clips) | `.claude/agents/tagpup-owner-media.md` | a clip's own code: its frames and codecs through ffmpeg, what it needs to play, where its patch in place goes, Convert and Make smaller (the camera boxes their copy carries), the video panel; the clip parts of Files' modules, reviewed beside Files |
 | Views, search and AI | `.claude/agents/tagpup-owner-views-ai.md` | which photos in what order and how many, the navigator and grid, search, photo vectors, Suggest, the models and the one graphics card |
-| Integration and apps | `.claude/agents/tagpup-owner-integration.md` | the seams: the cross-domain contract table, scenario tests, servers and routes, jobs' lifecycle and the background tasks (the Unknown Faces grid built ahead: contract row 91), update hand-over and install, CLI and MCP (a command's flow is its domain's: `index` Files'), a route's reply against the page that reads it |
+| Integration and apps | `.claude/agents/tagpup-owner-integration.md` | the seams: the cross-domain contract table (`docs/domains/integration-contracts.md`, opened when a review needs it), scenario tests, servers and routes, jobs' lifecycle and the background tasks (the Unknown Faces grid built ahead: contract row 91), update hand-over and install, CLI and MCP (a command's flow is its domain's: `index` Files'), a route's reply against the page that reads it |
 
 Beside the owners, one reviewer that is not a domain: **security**, `.claude/agents/tagpup-security-reviewer.md`, the red
 team and blue team for anything that decides who can reach the servers, who a request is, what a role may do, or what a
@@ -25,10 +25,10 @@ in; its findings go to that domain's file.
 A worker's brief says: "Domain: Files and sync. Load `.claude/agents/tagpup-owner-files.md` and read its charter
 before you start." The worker reads the charter's scope, contract and checklist; a reviewer's brief names the
 same file so the review is made against it. A branch in one domain gets that owner's review. A branch that crosses
-two lists, in its description, the rows of the integration owner's contract table it touches, each as unchanged,
-changed or new, with its guard named. A one-off program (a script run once) has a domain like any branch and its
-owner's review; a feature that touches two domains has one plan naming the single place of each mechanism before a
-second worker starts it (retro 2026-11-13).
+two lists, in its description, the rows of the integration owner's contract table
+(`docs/domains/integration-contracts.md`) it touches, each as unchanged, changed or new, with its guard named. A
+one-off program (a script run once) has a domain like any branch and its owner's review; a feature that touches two
+domains has one plan naming the single place of each mechanism before a second worker starts it (retro 2026-11-13).
 
 ## How a test file gets its owner
 
