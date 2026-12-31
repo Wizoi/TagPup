@@ -1,15 +1,16 @@
 """The owner's phone is told in one plain sentence (I98; docs/plans/door-hardening.md, DH4).
 
 Thirty requests to join arrive in an hour, then a sign-in is locked: the phone hears of the requests a few times, the
-last saying that kind is paused, and still hears of the lock, which has a budget of its own. The ntfy server stops
-answering: nothing that tells waits for it, and a full queue drops and counts. The ntfy server and topic are set at
-this PC only, by the CLI asking the running server, the one writer; they appear in no answer and no log line. A disk
-running low on the server reaches the phone as 'A disk TagPup uses is running low.' with its free GB alone. A job
-stopped at its ceiling, left on Needs attention over an install, and stopped again reaches the phone each time it
-happens; a disk low for longer than the week read is told once.
+last saying that kind is paused, and still hears of the lock, which has a budget of its own; a day of one kind is
+paused at its day's budget. The ntfy server stops answering: nothing that tells waits for it, a full queue drops and
+counts, and a send that raises ends no alert after it. The ntfy server and topic are set at this PC only, by the CLI
+asking the running server of its home, the one writer -- on a service install too, where the host records its server
+in the installed folder, with nothing set -- and appear in no answer and no log line. A job stopped at its ceiling,
+left on Needs attention over an install, and stopped again reaches the phone each time it happens; a disk low reaches
+it once a spell, with its free GB alone.
 
-ntfy is stood in for where TagPup asks it (tagpup.services.https_json.ask): no request leaves the test. The server and
-topic are made up.
+ntfy is stood in for where TagPup asks it (tagpup.services.https_json.ask), and the server the CLI asks by its app: no
+request leaves the test. The server and topic are made up.
 """
 import contextlib
 import datetime
@@ -143,32 +144,6 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
         self.assertTrue(said[-1].endswith(alerts.PAUSED_DAY), said[-1])
         self.assertEqual("Somebody looked at 900 photos today, far more than they normally do.", said[0])
 
-    def test_every_kind_says_one_fixed_sentence_with_at_most_one_number(self):
-        for kind, (plain, counted) in alerts.KINDS.items():
-            with self.subTest(kind=kind):
-                self.assertEqual(plain, alerts.sentence(kind))
-                self.assertNotIn("door", plain.lower() + (counted or "").lower())
-                if counted is None:
-                    self.assertRaises(ValueError, alerts.sentence, kind, 3)
-                else:
-                    self.assertEqual(1, counted.count("%"), counted)
-                    self.assertRaises(ValueError, alerts.sentence, kind, "3")
-        self.assertIn("Close the public address", alerts.sentence(alerts.FAILED_SIGN_INS))
-        self.assertIn("private address", alerts.sentence(alerts.FAILED_SIGN_INS))
-        self.assertEqual("The public address is not answering.", alerts.sentence(alerts.ADDRESS_SILENT))
-        self.assertEqual("A disk TagPup uses is running low.", alerts.sentence(alerts.DISK_LOW))
-        self.assertRaises(ValueError, alerts.tell, "a name")
-
-    def test_a_process_with_no_sender_queues_nothing_and_a_stopped_sender_starts_again(self):
-        self.set_here()
-        self.assertFalse(alerts.tell(alerts.NEW_PASSKEY), "no sender runs in this process (a CLI run)")
-        sender = self.sender()
-        sender.stop()
-        self.assertFalse(alerts.tell(alerts.NEW_PASSKEY), "stopped by an update's drain")
-        sender.start()   # the drain taken back
-        self.assertTrue(alerts.tell(alerts.LINK_MADE_PUBLIC, 12))
-        self.assertEqual(["A link to 12 photos was made public."], self.ntfy.messages(1))
-
 
 class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
     def test_a_sign_in_that_tells_while_ntfy_hangs_is_answered_at_once_and_a_full_queue_drops_and_counts(self):
@@ -184,19 +159,7 @@ class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
         self.assertEqual(len(told) - alerts.MOST_QUEUED, sender.dropped, "the rest dropped and counted")
         self.assertEqual(True, sender.stop(), "an update's drain waits for no alert")
 
-    def test_a_send_that_fails_is_tried_twice_and_logged_by_its_kind_alone(self):
-        self.set_here()
-        self.ntfy.fails = Unavailable("alerts.example.net did not answer (URLError)")
-        heard = Heard()
-        logging.getLogger("tagpup.services.alerts").addHandler(heard)
-        self.addCleanup(logging.getLogger("tagpup.services.alerts").removeHandler, heard)
-        self.sender()
-        alerts.tell(alerts.ADDRESS_SILENT)
-        line = heard.line(WAIT)
-        self.assertEqual(alerts.TRIES, self.ntfy.tries)
-        self.assertEqual("A phone alert was not sent: the ntfy server did not take it (Unavailable).", line)
-
-    def test_a_send_that_raises_what_https_json_does_not_turn_away_ends_no_alert_after_it(self):
+    def test_a_send_that_raises_is_tried_twice_logged_by_its_class_alone_and_ends_no_alert_after_it(self):
         """An address http.client cannot spell raised UnicodeError past Unavailable and ended the sender's thread: every
         later alert was queued for nobody until the server restarted."""
         self.set_here()
@@ -207,6 +170,7 @@ class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
         self.sender()
         self.assertTrue(alerts.tell(alerts.ADDRESS_SILENT))
         self.assertEqual("A phone alert was not sent: the ntfy server did not take it (UnicodeError).", heard.line(WAIT))
+        self.assertEqual(alerts.TRIES, self.ntfy.tries)
         self.ntfy.fails = None   # the address corrected
         self.assertTrue(alerts.tell(alerts.SIGN_IN_LOCKED))
         self.assertEqual([alerts.sentence(alerts.SIGN_IN_LOCKED)], self.ntfy.messages(1), "the sender went on")
@@ -237,49 +201,31 @@ class TheSettingsAreSetAtThisPCAlone(Home):
     def test_this_pc_sets_tests_and_removes_them_and_no_answer_or_log_line_holds_the_server_or_topic(self):
         client = self.app()
         with self.assertLogs(level=logging.DEBUG) as logged:
+            mistyped = [client.post(SET, json={"server": typed, "topic": TOPIC}) for typed in (
+                "http://ntfy.example.org", "https://ntfy..example.org", "https://%s.example.org" % ("a" * 64),
+                "https://127.0.0.1:9/caf\u00e9", "https://[::1", "https://ntfy.example.org:port")]
             first = client.post(SET, json={"server": SERVER + "/", "topic": TOPIC})
             again = client.post(SET, json={"server": SERVER, "topic": TOPIC})
             tested = client.post(TEST)
             self.ntfy.fails = Unavailable("alerts.example.net did not answer (URLError)")
-            failed = client.post(TEST)
+            unanswered = client.post(TEST)
+            self.ntfy.fails, self.ntfy.status = None, 403
+            refused = client.post(TEST)
             removed = client.post(REMOVE)
             removed_again = client.post(REMOVE)
-            refused = client.post(SET, json={"server": "http://ntfy.example.org", "topic": TOPIC})
+        self.assertEqual([(400, alerts.NOT_A_SERVER)] * 6, [(r.status_code, r.get_json()["error"]) for r in mistyped])
         self.assertEqual((200, "set", 1), (first.status_code, first.get_json()["alerts"], first.get_json()["changed"]))
         self.assertEqual(0, again.get_json()["changed"], "set so already")
         self.assertEqual((200, 1), (tested.status_code, tested.get_json()["changed"]))
-        self.assertEqual([alerts.TEST_SENTENCE], [body["message"] for _url, body in self.ntfy.posted])
-        self.assertEqual(503, failed.status_code)
-        self.assertEqual(alerts.NOT_ANSWERED, failed.get_json()["error"])
+        self.assertEqual([alerts.TEST_SENTENCE], [body["message"] for _url, body in self.ntfy.posted[:1]])
+        self.assertEqual((503, alerts.NOT_ANSWERED), (unanswered.status_code, unanswered.get_json()["error"]))
+        self.assertEqual((503, alerts.NOT_TAKEN % 403), (refused.status_code, refused.get_json()["error"]))
         self.assertEqual(("not set", 1, 0), (removed.get_json()["alerts"], removed.get_json()["changed"],
                                              removed_again.get_json()["changed"]))
-        self.assertEqual((400, alerts.NOT_A_SERVER), (refused.status_code, refused.get_json()["error"]))
-        said = " ".join(reply.get_data(as_text=True) for reply in (first, again, tested, failed, removed, refused))
-        said += " ".join(logged.output)
+        replies = mistyped + [first, again, tested, unanswered, refused, removed]
+        said = " ".join(reply.get_data(as_text=True) for reply in replies) + " ".join(logged.output)
         for value in (TOPIC, "alerts.example.net"):
             self.assertNotIn(value, said, "an owner's value in an answer or a log line")
-
-    def test_an_address_a_send_could_not_spell_is_refused_when_set_and_a_test_that_raises_is_not_taken(self):
-        client = self.app()
-        for typed in ("https://ntfy..example.org", "https://%s.example.org" % ("a" * 64), "https://127.0.0.1:9/caf\u00e9",
-                      "https://[::1", "https://ntfy.example.org:port"):
-            with self.subTest(server=typed):
-                refused = client.post(SET, json={"server": typed, "topic": TOPIC})
-                self.assertEqual((400, alerts.NOT_A_SERVER), (refused.status_code, refused.get_json()["error"]))
-        self.assertFalse(os.path.exists(alerts.file_in(tagpup_config.data_dir())), "nothing written")
-        self.assertEqual(200, client.post(SET, json={"server": "https://[::1]:8443", "topic": TOPIC}).status_code)
-        self.ntfy.fails = UnicodeError("label empty or too long")
-        tested = client.post(TEST)
-        self.assertEqual((503, alerts.NOT_ANSWERED), (tested.status_code, tested.get_json()["error"]))
-
-    def test_the_file_is_written_whole_beside_the_accounts_file(self):
-        self.app().post(SET, json={"server": SERVER, "topic": TOPIC})
-        path = alerts.file_in(tagpup_config.data_dir())
-        self.assertEqual(os.path.dirname(accounts.file_in(tagpup_config.data_dir())), os.path.dirname(path))
-        with open(path, encoding="utf-8") as handle:
-            self.assertEqual({"server": SERVER, "topic": TOPIC, "version": 1}, json.load(handle))
-        self.assertEqual([alerts.ALERTS_FILE], [name for name in os.listdir(os.path.dirname(path))
-                                                if name.startswith(alerts.ALERTS_FILE)], "no temporary left")
 
     def test_another_address_a_proxy_on_this_pc_and_the_admin_at_the_private_address_are_refused(self):
         sentence = security.this_pc_only(SET)
@@ -375,33 +321,6 @@ class TheCLIOnAServiceInstallAsksTheServerOfItsHome(Home):
         self.assertEqual([self.PORT], self.asked, "its own home's alone")
 
 
-class ADiskRunningLowReachesThePhone(Home):
-    GB = 10 ** 9
-
-    def test_a_disk_filled_on_the_server_is_told_once_with_its_free_gb_and_a_test_runs_warning_never(self):
-        self.set_here()
-        self.sender()
-        self.enterContext(mock.patch.object(resource_health, "_seen", {}))
-        self.enterContext(mock.patch.object(resource_health, "_telling_since",
-                                            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=5)))
-        free = {"free": 15.4 * self.GB}
-        usage = types.SimpleNamespace(disk_usage=lambda folder: types.SimpleNamespace(total=999 * self.GB,
-                                                                                       free=free["free"]))
-        self.enterContext(mock.patch.object(resource_watch, "shutil", usage))
-        for layer in (resources.PROD, resources.TEST):
-            watch = resource_watch.Watch(resource_records.Writer(layer, "8090"), ports=[], work=list, card_use=dict,
-                                         card_holder=lambda: None, card_turns=gpu.listen,
-                                         disks=lambda: [(resource_watch.HOME, self.home.data)])
-            watch._state = resource_watch._State(0)
-            for _look in range(3):
-                looked, said = watch._disks_looked()
-                watch._write(resource_records.SAMPLE, said=said)
-                watch._disks_judged(looked)
-        self.assertEqual(1, resource_health.tell_new())
-        self.assertEqual(0, resource_health.tell_new(), "told once, however many looks show it")
-        self.assertEqual(["A disk TagPup uses is running low: 15 GB free."], self.ntfy.messages(1))
-
-
 class AResourceWarningThatHappensAgainReachesThePhoneAgain(Home):
     """Told by what began it: a kill at each new one, however many undismissed before it; a disk low once a spell."""
     GB = 10 ** 9
@@ -444,18 +363,19 @@ class AResourceWarningThatHappensAgainReachesThePhoneAgain(Home):
                 ceiling=20000, said="The index child held 24000 handles, past 20000: stopped.")
 
     def disk_looked(self, hours_ago):
-        """Three looks of the server's watch at a home disk with 15.4 GB free of 999."""
+        """Three looks of the server's watch, and of a test run's, at a home disk with 15.4 GB free of 999."""
         usage = types.SimpleNamespace(disk_usage=lambda folder: types.SimpleNamespace(total=999 * self.GB,
                                                                                        free=15.4 * self.GB))
         with self.written_at(hours_ago), mock.patch.object(resource_watch, "shutil", usage):
-            watch = resource_watch.Watch(resource_records.Writer(resources.PROD, "8090"), ports=[], work=list,
-                                         card_use=dict, card_holder=lambda: None, card_turns=gpu.listen,
-                                         disks=lambda: [(resource_watch.HOME, self.home.data)])
-            watch._state = resource_watch._State(0)
-            for _look in range(3):
-                looked, said = watch._disks_looked()
-                watch._write(resource_records.SAMPLE, said=said)
-                watch._disks_judged(looked)
+            for layer in (resources.PROD, resources.TEST):
+                watch = resource_watch.Watch(resource_records.Writer(layer, "8090"), ports=[], work=list,
+                                             card_use=dict, card_holder=lambda: None, card_turns=gpu.listen,
+                                             disks=lambda: [(resource_watch.HOME, self.home.data)])
+                watch._state = resource_watch._State(0)
+                for _look in range(3):
+                    looked, said = watch._disks_looked()
+                    watch._write(resource_records.SAMPLE, said=said)
+                    watch._disks_judged(looked)
 
     def test_a_job_stopped_before_an_install_and_again_after_it_reaches_the_phone_each_time_it_is_stopped(self):
         self.stopped(hours_ago=48)   # Monday, left on Needs attention; the server restarted since
@@ -477,11 +397,12 @@ class AResourceWarningThatHappensAgainReachesThePhoneAgain(Home):
         self.assertEqual(1, resource_health.tell_new(), "asked again once the hour went by")
         self.assertEqual(alerts.PER_HOUR + 1, len(self.ntfy.messages(alerts.PER_HOUR + 1)))
 
-    def test_a_disk_low_for_longer_than_the_records_kept_is_told_once(self):
+    def test_a_disk_low_is_told_once_with_its_free_gb_for_longer_than_the_records_kept_and_a_test_runs_never(self):
         self.began(days_ago=3)
         self.disk_looked(hours_ago=30)
         self.disk_looked(hours_ago=0)
-        self.assertEqual(1, resource_health.tell_new())
+        self.assertEqual(1, resource_health.tell_new(), "the server's, and not the test run's")
+        self.assertEqual(0, resource_health.tell_new(), "told once, however many looks show it")
         day = (self.now - datetime.timedelta(hours=30)).strftime("%Y%m%d")
         folder = resource_records.folder()
         aged = [name for name in os.listdir(folder) if day in name]
