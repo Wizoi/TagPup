@@ -215,19 +215,22 @@ class ManagingYourOwnAccount(unittest.TestCase):
         self.signed_in(password=NEW_PASSWORD)
 
     def test_the_current_password_is_guessed_only_as_often_as_a_sign_in(self):
-        phone = self.signed_in()
-        for _guess in range(accounts.ACCOUNT_LIMIT.failures):
-            self.post(phone, "/api/account/password", {"current": "a wrong guess here", "new": NEW_PASSWORD})
-        locked = self.post(phone, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD})
-        self.assertEqual(400, locked.status_code, "the right one is refused while the login is locked")
-        self.assertEqual(400, self.post(phone, "/api/account/details", {"display_name": "Wren", "email": "w@example.org",
-                                                                        "password": PASSWORD}).status_code)
+        phone, laptop = self.signed_in(), self.signed_in()
+        for guess in range(accounts.ACCOUNT_LIMIT.failures):
+            moved = {**SIGNED, "X-Forwarded-For": "203.0.113.%d" % (40 + guess)}   # a new address each guess
+            self.post(phone, "/api/account/password", {"current": "a wrong guess here", "new": NEW_PASSWORD}, moved)
+        self.assertEqual(401, self.mine(phone)[0], "the fifth ended the session that guessed")
+        locked = self.post(laptop, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD})
+        self.assertEqual(400, locked.status_code, "the right one is refused while the login is locked, in every session")
+        self.assertEqual(400, self.post(laptop, "/api/account/details", {"display_name": "Wren", "email": "w@example.org",
+                                                                         "password": PASSWORD}).status_code)
         failed = [detail for _at, _id, kind, _address, detail, *_ in accounts.events(self.accounts) if kind == "failed"]
         self.assertEqual(accounts.ACCOUNT_LIMIT.failures, len(failed))
         self.assertTrue(all("asked again while signed in" in detail for detail in failed))
-        accounts.forget_limits()
-        self.assertEqual(200, self.post(phone, "/api/account/password",
-                                        {"current": PASSWORD, "new": NEW_PASSWORD}).status_code)
+        accounts.forget_limits()   # as a restart: the lock is read back from its event
+        elsewhere = {**SIGNED, "X-Forwarded-For": "203.0.113.44"}
+        self.assertEqual(400, self.post(laptop, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD},
+                                        headers=elsewhere).status_code, "kept across a restart, at every address")
 
     def test_sign_out_everywhere_else_keeps_this_device(self):
         phone, laptop, tablet = self.signed_in(), self.signed_in(), self.signed_in()

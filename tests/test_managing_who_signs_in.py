@@ -223,6 +223,7 @@ class ManagingWhoSignsIn(unittest.TestCase):
 
     def test_a_login_locked_by_failures_is_shown_locked(self):
         self.first_admin()
+        self.signed_in()   # from AWAY: an address of the admin's own, where a lock keeps them out
         door = self.app(security.REMOTE_DOOR)
         for _ in range(accounts.ACCOUNT_LIMIT.failures):
             door.post("/api/signin", base_url=REMOTE, headers=AWAY, json={"login": "warden", "password": "not the one!"})

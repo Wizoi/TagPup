@@ -7,7 +7,8 @@ options follow; ten minutes later it asks again. The same confirm opens a phone 
 the Google client, and a new invite made on a person's page in Admin, People (a reset hands over a way in: an hour-old
 session taken at the desk makes none, of the admin's own account or anyone's). A passkey of the private address confirms
 too, once; a sign-in's ceremony never confirms and a
-confirm's never signs in. Five wrong passwords end the session that guessed and lock the login, as a sign-in's do; a
+confirm's never signs in. Five wrong passwords end the session that guessed and hold the login's confirms from every
+session and address for the lock's length, while a sign-in is counted by its own address (DH2); a
 session capped at the public door is never offered the box; a confirm moves no session's 90-day end and counts for no
 other session of the person; the person who signs in by Google alone is offered no way. An accounts file of version 5
 is brought to 6 as the remote door starts, its sessions still signed in; an older door meeting version 6 says so.
@@ -272,7 +273,7 @@ class ByPasskey(ConfirmInPlace):
             self.assertEqual(401, self.post(self.desk, "/api/account/confirm/passkey",
                                             {"ceremony": began["ceremony"], "credential": {}})[0])
             self.assertEqual(401, self.post(self.desk, "/api/passkeys/options")[0], "signed out")
-        self.assertEqual(["the login, after repeated failures, and the session that asked ended"],
+        self.assertEqual(["the login while signed in, after repeated failures, and the session that asked ended"],
                          self.events("locked"))
 
 
@@ -287,7 +288,7 @@ class WhatIsRefused(ConfirmInPlace):
         self.assertEqual(was, store.read(self.accounts, lambda cur: cur.execute(
             "SELECT COUNT(*) FROM ceremonies").fetchone()), "nothing begun")
 
-    def test_five_wrong_passwords_end_the_session_that_guessed_and_lock_the_login(self):
+    def test_five_wrong_passwords_end_the_session_that_guessed_and_hold_the_logins_confirms(self):
         with at(0):
             desk = self.signed_in()
             laptop = self.signed_in()
@@ -297,11 +298,14 @@ class WhatIsRefused(ConfirmInPlace):
                                  (lambda s, r: (s, r["error"]))(*self.confirmed(desk, "a wrong guess")))
             self.assertEqual(401, self.confirmed(desk, "a fifth guess")[0], "the fifth ends this session")
             self.assertEqual(401, self.post(desk, "/api/passkeys/options")[0], "signed out, as any ended session")
-            refused = self.post(self.private.test_client(), "/api/signin", {"login": "warden", "password": PASSWORD})
-            self.assertEqual((400, accounts.FAILED), (refused[0], refused[1]["error"]), "the login is locked")
             self.assertEqual(200, laptop.get("/api/account", base_url=REMOTE).status_code,
                              "the person's other session is not the one that guessed")
-        self.assertEqual(["the login, after repeated failures, and the session that asked ended"],
+            self.assertEqual((400, accounts.NOT_YOUR_PASSWORD),
+                             (lambda s, r: (s, r["error"]))(*self.confirmed(laptop, PASSWORD)),
+                             "the login's confirms are held, the right password too")
+            signed = self.post(self.private.test_client(), "/api/signin", {"login": "warden", "password": PASSWORD})
+            self.assertEqual(200, signed[0], "a sign-in is counted by its own address")
+        self.assertEqual(["the login while signed in, after repeated failures, and the session that asked ended"],
                          self.events("locked"))
 
     def test_a_session_capped_at_the_public_door_is_never_offered_the_box(self):

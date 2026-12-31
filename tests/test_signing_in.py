@@ -1,8 +1,9 @@
 """Signing in (tagpup.services.accounts; docs/plans/logins-roles-and-public-access.md, "Accounts and sign-in").
 
 What a person lives through: they sign in with their login in any case and are known by their session until they sign
-out; a wrong password and a login nobody has answer the same sentence after the same work; five wrong guesses lock the
-login for fifteen minutes and twenty from one address refuse it for an hour, two guesses at once on a login one short
+out; a wrong password and a login nobody has answer the same sentence after the same work; five wrong guesses from one
+address lock the login there for fifteen minutes and twenty from one address refuse it for an hour (the flood's own:
+tests/test_sign_in_holds_under_a_flood.py), two guesses at once on a login one short
 of its lock being one guess; a viewer stays signed in thirty days, a contributor twelve hours unless they ask to stay
 signed in, the session sliding on, its last sight written at most once a minute, and a clock that went back never
 stretching it; a grant taken away is gone at the next look; a password hashed at older parameters still signs in and
@@ -112,7 +113,7 @@ class SigningIn(AccountsCase):
         self.assertEqual(["wrong password", "unknown login"],
                          [detail for _at, _who, kind, _a, detail, *_ in accounts.events(self.path) if kind == "failed"])
 
-    def test_five_failures_lock_the_login_for_fifteen_minutes_an_unknown_one_too(self):
+    def test_five_failures_from_one_address_lock_the_login_there_for_fifteen_minutes_an_unknown_one_too(self):
         admin = self.admin()
         for _ in range(5):
             self.sign_in("ines.calloway", "a wrong guess, again")

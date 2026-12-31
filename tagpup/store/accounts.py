@@ -693,6 +693,20 @@ def events(conn, person_id=None, newest=None, kind=None, door=None, since=None, 
                         [value for _, value in asked] + most).fetchall()
 
 
+def signed_in_from(conn, person_id):
+    """The addresses the person signed in from, each once, by their "signed in" events (a way in's, kept a year). By
+    the events' person index; a file of every version reads it."""
+    return [address for address, in conn.execute(
+        "SELECT DISTINCT address FROM events WHERE person_id = ? AND kind = 'signed in'", (person_id,))]
+
+
+def locks_since(conn, kind, since):
+    """The events of `kind` (a lock's, tagpup.services.accounts.LOCKED) at `since` or later, oldest first: (at, the
+    login of its person or None, address, detail). By the events' time index; a file of every version reads it."""
+    return conn.execute("SELECT e.at, p.login, e.address, e.detail FROM events e LEFT JOIN people p "
+                        "ON p.id = e.person_id WHERE e.kind = ? AND e.at >= ? ORDER BY e.at", (kind, since)).fetchall()
+
+
 def first_door(conn):
     """When the oldest event that holds a door was, or None."""
     return conn.execute("SELECT MIN(at) FROM events WHERE door IS NOT NULL").fetchone()[0]

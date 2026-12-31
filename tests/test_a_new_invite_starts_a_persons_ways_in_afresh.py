@@ -178,12 +178,17 @@ class AnInviteAcceptedWithGoogleByOneWhoMayNotComeIn(GoogleDoor):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME + ", pond.example.org"}))
         self.enterContext(mock.patch.object(accounts, "ADDRESS_LIMIT", accounts.Limit(2, 15 * 60.0, 60 * 60.0)))
         token = accounts.invite(self.accounts, self.admin).details["token"]
+
+        def stranger():   # an address of its own: its lock is kept across forget_limits, the private client's is not it
+            client = self.app(public=True).test_client()
+            client.environ_base["HTTP_X_FORWARDED_FOR"] = "198.51.100.31"
+            return client
         for _ in range(2):
-            self.said(self.with_google(self.app(public=True).test_client(), email="someone@example.net",
+            self.said(self.with_google(stranger(), email="someone@example.net",
                                        sub="5000000005", base=self.POND, query={"invite": token}), "passkey-only")
         self.assertEqual(("ada.warden@example.org", None), store.read(self.accounts, lambda cur: (
             store.person(cur, person_id=self.admin)["email"], store.subject_of(cur, self.admin))), "nothing bound")
-        self.said(self.from_the_welcome_page(self.app(public=True).test_client(), token, self.POND), "failed")
+        self.said(self.from_the_welcome_page(stranger(), token, self.POND), "failed")
         kinds = [kind for _at, _w, kind, *_ in accounts.events(self.accounts, self.admin)]
         self.assertEqual(["failed", "failed"], [k for k in kinds if k == "failed"])
         self.assertIn("locked", [kind for _at, _w, kind, *_ in accounts.events(self.accounts)], "the address locked")

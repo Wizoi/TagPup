@@ -11,9 +11,11 @@ every call: a disable, a grant taken away or a sign-out is seen by the next look
 
 Passwords are scrypt at OWASP's minimum (COST), its parameters stored with the hash and a hash of older ones made
 again at the next sign-in. At most two are hashed at once (_HASHING), and the sign-in limits are asked before
-hashing: 5 failures of one login in 15 minutes lock it for 15 minutes, 20 from one address in 15 minutes refuse that
-address for an hour. Those counters are this process's, in memory: a restart clears them (the plan accepts it). Every
-failure, an unknown login's too, says FAILED after one hash.
+hashing: 5 failures of one login from one address in 15 minutes lock that pair for 15 minutes, 20 from one address in
+15 minutes refuse that address for an hour; a password sign-in from an address never signed in to its login is also held
+by the login's budget of such failures (NEW_ADDRESS_LIMIT) and its door's ceiling (CEILING). The counters are this
+process's, in memory; the locks are read back from their events at a restart (`_locks_kept`). Every failure, an unknown
+login's too, says FAILED after one hash.
 
 Passkeys (docs/plans/passkeys-and-google-sign-in.md): a person adds and removes their own; one signs in with no login
 typed, under the same limits (its person's login, once the passkey names one, and its address) and into the same
@@ -422,8 +424,9 @@ def has_people(path):
 def people(path):
     """Everyone with an account, by login, for Admin, People: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
-    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (the
-    sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
+    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (a
+    way in of their own is held now, _held_out: Admin, People says "Locked for a while"), asked (when they asked to
+    join, or None: not asking),
     may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
     in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
     when the file is not there yet; Unavailable when it cannot be read."""
@@ -434,9 +437,7 @@ def people(path):
         rows = store.everyone(cur, _expired_before(_now()))
         return rows, store.every_grant(cur), {row[0] for row in rows if _last_admin(cur, row[0], row[4], row[5])}
     rows, grants, last = store.read(path, look)
-    home, now = paths.key(path), _tick()
-    with _limits_guard:
-        locked = {key[2] for key, until in _locked_until.items() if key[0] == "login" and key[1] == home and until > now}
+    locked = _held_out(path, {row[1]: row[0] for row in rows})
     held = {}
     for person_id, library, role in grants:
         held.setdefault(person_id, {})[library] = role
@@ -1094,18 +1095,20 @@ def your_account(path, token):
     return store.read(path, look)
 
 
-def _confirmed(path, found, password, address, door, why=None, login=None, ending=None):
+def _confirmed(path, found, password, address, door, why=None, login=None, ending=None, keys=None):
     """Is `password` the person's own? The one check of a password, a sign-in's and one asked again while signed in:
     `found` their row, or None when no one has the login typed (`login`). Asked under the login's and the address's
     limits (a key locked: False, nothing counted or written), so a session left open on a shared computer is no way to
     guess it; checked against a decoy when there is nothing to check (no such login, disabled, no password), so each
-    takes as long. A wrong one is a failed sign-in at `door` in the events, `why` (else which it was); with `ending`, the token
-    hash of the session that asked, that session is ended in the same write when the login locks: a session that
-    guesses is taken to be stolen."""
-    keys = _keys(path, login if found is None else found["login"], address)
-    if not _admit(keys):
+    takes as long. A wrong one is a failed sign-in at `door` in the events, `why` (else which it was). `keys` a password
+    sign-in's (sign_in); else it is asked again while signed in, `ending` the token hash of the session that asked,
+    counted by the login's key while signed in (whatever the address: _keys) and the address's, and that session is
+    ended in the same write when the login locks: a session that guesses is taken to be stolen."""
+    keys = keys or _keys(path, found["login"], address, signed_in=True)
+    if not _admit(keys, decoy=True):
         return False
-    usable = bool(found and found["password_hash"] and not found["disabled_at"])
+    back = _held_back(keys)
+    usable = bool(found and found["password_hash"] and not found["disabled_at"]) and not back
     try:
         right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
     except BaseException:
@@ -1113,8 +1116,9 @@ def _confirmed(path, found, password, address, door, why=None, login=None, endin
         raise
     locked = _settle(keys, failed=not right)
     if not right:
-        why = why or ("unknown login" if found is None else "disabled" if found["disabled_at"] else
-                      "no password yet" if not found["password_hash"] else "wrong password")
+        why = why or ("unknown login" if found is None else "locked, kept across a restart" if back else
+                      "disabled" if found["disabled_at"] else "no password yet" if not found["password_hash"] else
+                      "wrong password")
         _record_failure(path, found, address, door, why, locked, ending)
     return right
 
@@ -1162,8 +1166,9 @@ def change_your_details(path, token, display_name, email, door, password=None, a
         why = _person_refusal(found["login"], display_name, email)
         if why is None and asked and not found["password_hash"]:
             why = EMAIL_BY_THE_ADMIN
-        if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN):
-            why = NOT_YOUR_PASSWORD
+        if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN,
+                                                    ending=token_hash):
+            why = _still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD
         taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
         if why is None and asked and not _admit(taken):
             why = NOT_YOUR_PASSWORD   # the lock's own: as many taken emails as wrong passwords
@@ -1214,8 +1219,8 @@ def change_your_password(path, token, current, new, door, address=None):
     stays. Changed: 1. Details: elsewhere_ended, and new_passkeys (`_new_passkeys`), which a new password does not end."""
     def work(found, token_hash):
         why = password_refusal(new, found["login"])
-        if why is None and not _confirmed(path, found, current, address, door, _ASKED_AGAIN):
-            why = NOT_YOUR_PASSWORD
+        if why is None and not _confirmed(path, found, current, address, door, _ASKED_AGAIN, ending=token_hash):
+            why = _still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD
         if why:
             result = Result(attempted=1)
             result.refuse(why)
@@ -1456,8 +1461,24 @@ class Limit(NamedTuple):
     lock: float
 
 
+#: A login's failures from one address (address_key) lock that pair, not the login from every address: a stranger who
+#: knows a login keeps nobody else out of it.
 ACCOUNT_LIMIT = Limit(5, 15 * 60.0, 15 * 60.0)
 ADDRESS_LIMIT = Limit(20, 15 * 60.0, 60 * 60.0)
+#: A login's password failures from addresses never signed in to it, in an hour: past it a sign-in from a new address
+#: is refused before its hash, one from an address it signed in from goes on. No lock: the window's oldest leaving lets
+#: the next one in.
+NEW_ADDRESS_LIMIT = Limit(20, 60 * 60.0, 0.0)
+#: A door's password failures from addresses never signed in to their login (owner, 2026-12-30, Q-H3: "A"): so many in
+#: a minute hold the door's sign-ins from new addresses for a minute, refused before the hash, while known addresses,
+#: passkeys, providers and open sessions go on. The most event rows it lets a flood write at a door is CEILING.failures
+#: failed events a minute and the locks they make (the ceiling's one, at most six pairs' and one address's): 38 a
+#: minute, 54,720 a day at a door, 109,440 at the two remote doors, twice that while two servers hand over; Admin,
+#: People (everyone()) read in 18 ms at 106,570 of them (timed 2026-12-31).
+CEILING = Limit(30, 60.0, 60.0)
+#: How long the addresses a person signed in from are kept before they are read again (_known): one read a minute of
+#: each person's sign-ins, whatever the flood. A sign-in of this process forgets its person's at once.
+KNOWN_KEPT = 60.0
 #: The passkey ceremonies one address may begin before it signs in (a sign-in's or an invite's), in its window; each is
 #: a row of the file. No lock: the window's oldest leaving lets the next one in.
 BEGUN_LIMIT = Limit(30, 15 * 60.0, 0.0)
@@ -1489,15 +1510,45 @@ _failures = {}     # key -> deque of ticks
 _in_flight = {}    # key -> sign-ins being checked now
 _locked_until = {}  # key -> tick
 _sweep_at = [MOST_KEYS]
+_kept_read = set()  # homes whose lock events were read back in this process (_locks_kept)
+_read_back = set()  # pair keys whose lock was read back from its event, checked against a decoy while held (_admit)
+_known_kept = {}    # (home, person id) -> (tick it is kept until, the address keys they signed in from)
+
+#: The kind of the event a lock writes, and what its detail calls the key it locked, by the key's kind: the one table a
+#: lock event is built from (_record_failure) and read back by (_locks_kept).
+LOCKED = "locked"
+_LOCKED_WHAT = {"login": "the login", "asked again": "the login while signed in", "address": "the address",
+                "ceiling": "sign-ins from new addresses"}
+_LOCKED_AFTER = ", after repeated failures"
+_LOCKED_ENDING = ", and the session that asked ended"
+
+
+def _lock_detail(what, ended=False):
+    """A lock event's detail: the key's kind it locked, by _LOCKED_WHAT."""
+    return _LOCKED_WHAT[what] + _LOCKED_AFTER + (_LOCKED_ENDING if ended else "")
+
+
+def _lock_of(detail):
+    """The kind of key a lock event's detail says it locked, by _LOCKED_WHAT; None for any other."""
+    return next((what for what, said in _LOCKED_WHAT.items() if (detail or "").startswith(said + _LOCKED_AFTER)), None)
+
+
+def _kept_limit(what):
+    """The limit whose lock a lock event of `what` holds after a restart, None for a lock kept in memory alone."""
+    return {"login": ACCOUNT_LIMIT, "asked again": ACCOUNT_LIMIT, "address": ADDRESS_LIMIT}.get(what)
+
+
+#: The one key of every address given that is not an IP address (address_key).
+NOT_AN_ADDRESS = "not an address"
 
 
 def address_key(address):
-    """The address a limit counts: an IPv6 address by its /64, as one phone or home holds the whole of one; any other
-    as given (None for none)."""
+    """The address a limit counts: an IPv6 address by its /64, as one phone or home holds the whole of one; an IPv4
+    address as given; any other value given NOT_AN_ADDRESS, one key for them all (None for none)."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
-        return address or None
+        return NOT_AN_ADDRESS if address else None
     if ip.version == 6 and ip.ipv4_mapped is None:
         return str(ipaddress.ip_network((ip, 64), strict=False))
     return address
@@ -1508,26 +1559,133 @@ def _seen(key, now):
     if key not in _failures and len(_failures) + len(_locked_until) >= _sweep_at[0]:
         for old in [old for old, until in _locked_until.items() if until <= now]:
             del _locked_until[old]
+            _read_back.discard(old)
         for old in [old for old, seen in _failures.items() if not seen or seen[-1] <= now - LONGEST_WINDOW]:
             del _failures[old]
         _sweep_at[0] = max(MOST_KEYS, 2 * (len(_failures) + len(_locked_until)))
     return _failures.setdefault(key, deque())
 
 
-def _keys(path, login, address):
-    """The counters a sign-in is limited by: its login's and its address's; a passkey that names no person, its
-    address's alone. A sign-in with no address is counted under one key shared by every such sign-in, limited like an
-    address."""
+def _keys(path, login, address, door=None, person_id=None, signed_in=False):
+    """The counters a sign-in is limited by: its login's from its address (the pair) and its address's; a passkey that
+    names no person, its address's alone. `signed_in`, a check asked again while signed in (a confirm, a password or
+    an email change): the login's from every address in the pair's place, one key of ACCOUNT_LIMIT whose lock ends the
+    session that asked (_record_failure), so a session held is no way to guess its person's password by moving address;
+    its lock holds their checks while signed in, not their sign-ins. With `door`, a password sign-in's (sign_in's
+    alone: an invite, a passkey, a provider and a confirm while signed in neither feed nor are refused by these), from
+    an address `person_id` never signed in from (None: nobody's), also the login's NEW_ADDRESS_LIMIT and the door's
+    CEILING. The home's kept locks are read back first (_locks_kept)."""
+    _locks_kept(path)
+    home, at = paths.key(path), address_key(address)
+    own = ("asked again", home, login) if signed_in else ("login", home, login, at)
+    keys = [(own, ACCOUNT_LIMIT)] if login is not None else []
+    keys.append((("address", home, at), ADDRESS_LIMIT))
+    if door is not None and not _known(path, person_id, at):
+        if login is not None:
+            keys.append((("new addresses", home, login), NEW_ADDRESS_LIMIT))
+        keys.append((("ceiling", home, door), CEILING))
+    return keys
+
+
+def _known(path, person_id, at):
+    """Has the person of `person_id` signed in from the address key `at` (address_key), by their "signed in" events?
+    Read before the hash and kept KNOWN_KEPT seconds a person (_forget_known after this process signs them in)."""
+    if person_id is None:
+        return False
+    key, now = (paths.key(path), person_id), _tick()
+    with _limits_guard:
+        kept = _known_kept.get(key)
+    if kept is None or kept[0] <= now:
+        found = store.read(path, lambda cur: store.signed_in_from(cur, person_id))
+        kept = (now + KNOWN_KEPT, frozenset(address_key(address) for address in found))
+        with _limits_guard:
+            _known_kept[key] = kept
+    return at in kept[1]
+
+
+def _forget_known(path, person_id):
+    """The addresses kept of a person this process just signed in: read again at their next sign-in."""
+    with _limits_guard:
+        _known_kept.pop((paths.key(path), person_id), None)
+
+
+def _locks_kept(path):
+    """The locks the home's lock events (LOCKED) still hold, read back once a home in this process: at its start and
+    after forget_limits, as a restart is. A pair's key is its person's login (by person_id) and address_key(address), a
+    login's while signed in its person's login, an address's its address_key; each is held its limit's lock less its
+    age by the wall clock, never longer than the lock (a clock gone back). Two servers at once agree: each reads the
+    events the other wrote before it started. A pair whose login nobody has is not read back (the login typed is kept
+    nowhere), so a pair read back is held by a decoy (_read_back): a password asked at it is checked against a decoy and
+    fails, counted, as the unknown login's is checked and counted afresh. At the limit either is refused before the
+    hash: a login nobody has does the same work after a restart. The pair read back keeps the end it was read back with,
+    no new lock, event or alert: a person retrying their own password is not held longer (the unknown login's fresh
+    lock runs on past that end). Kept in memory alone and forgotten at a restart, by
+    design: the ceiling (a minute of this process's own count: a server starting counts afresh), a login's
+    NEW_ADDRESS_LIMIT (a budget, not a lock: a restart, which an install alone makes, hands a flood at most one more
+    budget a login, while every pair and address lock is read back; its failures in the file could be told from a known
+    address's only by reading each person's sign-ins at the start), a public link's passcode and unknown-token locks
+    and an email-taken lock (each locks one address at one link or one person, and the person signs in again)."""
     home = paths.key(path)
-    by_login = [(("login", home, login), ACCOUNT_LIMIT)] if login is not None else []
-    return by_login + [(("address", home, address_key(address)), ADDRESS_LIMIT)]
+    with _limits_guard:
+        if home in _kept_read:
+            return
+    now, tick = _now(), _tick()
+    since = _text(now - datetime.timedelta(seconds=max(ACCOUNT_LIMIT.lock, ADDRESS_LIMIT.lock)))
+    rows = store.read(path, lambda cur: store.locks_since(cur, LOCKED, since))
+    with _limits_guard:
+        if home in _kept_read:
+            return
+        for at, login, address, detail in rows:
+            what = _lock_of(detail)
+            limit = _kept_limit(what)
+            if limit is None or (what != "address" and login is None):
+                continue
+            left = min(limit.lock, limit.lock - (now - _instant(at)).total_seconds())
+            key = {"login": ("login", home, login, address_key(address)), "asked again": ("asked again", home, login),
+                   "address": ("address", home, address_key(address))}[what]
+            if left > 0:
+                _locked_until[key] = max(_locked_until.get(key, 0), tick + left)
+                if what == "login":
+                    _read_back.add(key)
+        _kept_read.add(home)
+
+
+def _held(key, now):
+    """Is `key` locked at the tick `now`? Under the guard: the one reader of a lock, for _locked, _admit and people()."""
+    return _locked_until.get(key, 0) > now
+
+
+def _held_back(keys):
+    """Is a pair among the keys held by a lock read back from its event (_locks_kept, _read_back)?"""
+    now = _tick()
+    with _limits_guard:
+        return any(key in _read_back and _held(key, now) for key, _limit in keys)
+
+
+def _held_out(path, ids):
+    """The logins of `ids` ({login: person id}) kept out of a way in of their own now, for Admin, People: their checks
+    while signed in locked, a pair of theirs locked at an address they signed in from (_known), or their sign-ins from
+    new addresses past NEW_ADDRESS_LIMIT (a new device waits out the hour). A pair held at a stranger's address alone
+    keeps nobody out, and is not said; nor is a door's ceiling, which is no person's."""
+    _locks_kept(path)
+    home, now = paths.key(path), _tick()
+    since = now - NEW_ADDRESS_LIMIT.window
+    with _limits_guard:
+        held = [key for key in list(_locked_until) if key[1] == home and _held(key, now)]
+        out = {key[2] for key, seen in _failures.items() if key[:2] == ("new addresses", home)
+               and sum(1 for tick in seen if tick > since) >= NEW_ADDRESS_LIMIT.failures}
+    out.update(key[2] for key in held if key[0] == "asked again")
+    for key in held:
+        if key[0] == "login" and key[2] not in out and key[2] in ids and _known(path, ids[key[2]], key[3]):
+            out.add(key[2])
+    return out
 
 
 def _locked(keys):
     """Is any of the keys locked now? Asked before a ceremony is begun for a sign-in, which counts nothing."""
     now = _tick()
     with _limits_guard:
-        return any(_locked_until.get(key, 0) > now for key, _limit in keys)
+        return any(_held(key, now) for key, _limit in keys)
 
 
 def _pruned(key, limit, now):
@@ -1536,6 +1694,7 @@ def _pruned(key, limit, now):
         raise ValueError("a limit's window is at most LONGEST_WINDOW")
     if _locked_until.get(key, now + 1) <= now:
         del _locked_until[key]
+        _read_back.discard(key)
     seen = _failures.get(key)
     while seen and seen[0] <= now - limit.window:
         seen.popleft()
@@ -1545,12 +1704,13 @@ def _pruned(key, limit, now):
     return len(seen or ())
 
 
-def _admit(keys):
+def _admit(keys, decoy=False):
     """Is a sign-in let through to its hash? One being checked counts as a failure until it is known, so two at once
-    on a login one failure short of its lock are one guess, not two."""
+    on a login one failure short of its lock are one guess, not two. `decoy`, a password's (_confirmed): a pair held by
+    a lock read back is let through, to be checked against a decoy (_locks_kept)."""
     now = _tick()
     with _limits_guard:
-        if any(_locked_until.get(key, 0) > now for key, _limit in keys):
+        if any(_held(key, now) and not (decoy and key in _read_back) for key, _limit in keys):
             return False
         for key, limit in keys:
             if _pruned(key, limit, now) + _in_flight.get(key, 0) >= limit.failures:
@@ -1569,7 +1729,7 @@ def _settle(keys, failed):
             if not _in_flight[key]:
                 del _in_flight[key]
             if not failed:
-                if key[0] == "login":
+                if key[0] in ("login", "asked again"):
                     _failures.pop(key, None)
                 continue
             if _counted(key, limit, now):
@@ -1578,11 +1738,15 @@ def _settle(keys, failed):
 
 
 def _counted(key, limit, now):
-    """One failure of `key` kept, under the guard; True when it locked the key."""
+    """One failure of `key` kept, under the guard; True when it locked the key (a limit of no lock never does: its
+    failures leave by its window alone)."""
     _seen(key, now).append(now)
-    if len(_failures[key]) >= limit.failures:
-        _locked_until[key] = now + limit.lock
+    if limit.lock and len(_failures[key]) >= limit.failures:
         _failures[key].clear()
+        if key in _read_back:
+            _read_back.discard(key)   # no new lock: refused before the hash, until the end it was read back with
+            return False
+        _locked_until[key] = now + limit.lock
         return True
     return False
 
@@ -1658,11 +1822,15 @@ def _door_has_room(path, door, full, purpose, invite_hash, challenge, options):
 
 
 def forget_limits():
-    """Every counter forgotten, as a restart does."""
+    """Every counter forgotten, as a restart does: the locks their events hold are read back at the next look
+    (_locks_kept)."""
     with _limits_guard:
         _failures.clear()
         _in_flight.clear()
         _locked_until.clear()
+        _kept_read.clear()
+        _read_back.clear()
+        _known_kept.clear()
         _sweep_at[0] = MOST_KEYS
 
 
@@ -1671,22 +1839,26 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
     once), person_id. Every failure is refused with FAILED; the events say which it was. At the public door
     (PUBLIC_DOOR) the admin's login is refused ADMIN_BY_PASSKEY before any password is checked (`_passkey_only`), so
     the internet learns nothing of the admin's password, counted against the address alone: strangers typing it lock out neither the
-    admin's passkey there nor their password at the private address."""
+    admin's passkey there nor their password at the private address. A sign-in from an address the login never signed
+    in from is counted by the login's NEW_ADDRESS_LIMIT and the door's CEILING too, and refused before its hash while
+    either holds."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
         result.refuse(FAILED)   # no account has such a login: nothing counted, nothing written
         return result
     found = store.read(path, lambda cur: store.person(cur, login=login))
+    person_id = found["id"] if found else None
     if found and _passkey_only(found["is_admin"], door, "password"):
-        keys = _keys(path, None, address)
+        keys = _keys(path, None, address, door, person_id)
         if not _admit(keys):
             result.refuse(FAILED)   # the lock's own event was written when it locked
             return result
         _record_failure(path, found, address, door, "the admin, by password", _settle(keys, failed=True))
         result.refuse(ADMIN_BY_PASSKEY)
         return result
-    if not _confirmed(path, found, password, address, door, login=login):
+    keys = _keys(path, login if found is None else found["login"], address, door, person_id)
+    if not _confirmed(path, found, password, address, door, login=login, keys=keys):
         result.refuse(FAILED)   # a locked key's own event was written when it locked
         return result
     stored = found["password_hash"]
@@ -1705,15 +1877,17 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
     if token is None or isinstance(token, _Shut):
         result.refuse(FAILED if token is None else SAID[token.code])
         return result
+    _forget_known(path, found["id"])
     result.changed = 1
     result.details.update(token=token, person_id=found["id"])
     return result
 
 
 def _record_failure(path, found, address, door, why, locked=(), ending=None):
-    """A failed way in at `door` in the events (none when `why` is None: written already), with a "locked" event for
-    each key it locked; with `ending`, the token hash of the session that asked, that session ended in the same write
-    when the login locked."""
+    """A failed way in at `door` in the events (none when `why` is None: written already), with a LOCKED event for each
+    key it locked (_lock_detail; the ceiling's names no person); with `ending`, the token hash of the session that
+    asked, that session ended in the same write when the login's key while signed in locked. After the write, the owner's phone is told of a
+    lock (alerts.SIGN_IN_LOCKED) and of the ceiling engaging (alerts.FAILED_SIGN_INS)."""
     now = _now()
     person_id = found["id"] if found else None
 
@@ -1721,10 +1895,14 @@ def _record_failure(path, found, address, door, why, locked=(), ending=None):
         if why is not None:
             _event(conn, now, person_id, "failed", address, why, door=door)
         for what in locked:
-            ended = ending is not None and what == "login" and store.end_session(conn, ending)
-            _event(conn, now, person_id, "locked", address, "the %s, after repeated failures%s" % (
-                what, ", and the session that asked ended" if ended else ""), door=door)
+            ended = ending is not None and what == "asked again" and store.end_session(conn, ending)
+            _event(conn, now, None if what == "ceiling" else person_id, LOCKED, address, _lock_detail(what, ended),
+                   door=door)
     store.write(path, record)
+    if "ceiling" in locked:
+        alerts.tell(alerts.FAILED_SIGN_INS, CEILING.failures)
+    if set(locked) - {"ceiling"}:
+        alerts.tell(alerts.SIGN_IN_LOCKED)
 
 
 # --- invites ---
@@ -2175,8 +2353,8 @@ def confirm_by_passkey(path, person, token, ceremony, credential, party, door, a
     def work(found, token_hash):
         credential_id = passkeys.credential_id_of(credential)
         row = store.read(path, lambda cur: store.passkey(cur, credential_id)) if credential_id else None
-        count = _asserted(path, _keys(path, found["login"], address), PASSKEY_CONFIRM, ceremony, credential, party, row,
-                          found, address, door, confirming=True, ending=token_hash)
+        count = _asserted(path, _keys(path, found["login"], address, signed_in=True), PASSKEY_CONFIRM, ceremony,
+                          credential, party, row, found, address, door, confirming=True, ending=token_hash)
         if count is None:
             return Result.refusing(_still_signed_in(path, token_hash) or PASSKEY_NOT_CONFIRMED)
         return _confirm_session(path, found, token_hash, address, "by passkey %s" % row[5], used=(row[0], count))
