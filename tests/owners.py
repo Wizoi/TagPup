@@ -839,6 +839,18 @@ SCENARIOS = {
             "upload mid-chunk is not waited for and the switch's end cuts it, and the relative holds it back, across "
             "a restart, at most a day from the first time it was held back (a day the admin held updates is not "
             "counted), after which it switches anyway, waiting for what they have in flight."),
+    "I100": ("apps", "A relative opens a page at the private or public address, through the real server: its module "
+             "scripts (as many as the desktop page imports), a grid's screen of covers and its JSON asked all at once, "
+             "the same while strangers hold the address, and a folder's grid over a browser's six connections, are "
+             "every one answered. An invited relative's sixteen requests slow inside the app at the "
+             "public address, while the owner works at this PC and strangers hold its sign-in page: this PC's pages "
+             "answer every request, the relative's are worked on a handful at a time and the rest wait their turn, a "
+             "second relative there gets the address's remainder and one at the private address that address's own "
+             "share; only past the wait is a request told the server is busy (never as an "
+             "update), and a photo sent, dropped half read or failing frees its place at once. While the requests "
+             "waiting their turn at the public address and remote browsers' idle connections fill every connection "
+             "the remote doors' server holds, this PC's page answers at once; an interrupt (Ctrl+C, the update's "
+             "switch) or one door's loop failing stops every door, no port left held."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
@@ -1157,6 +1169,7 @@ _SCENARIO_FILES = {
     "I77": "test_the_service_is_set_up_for_winsw",
     "I78": "test_the_server_switches_to_a_staged_release",
     "I97": "test_a_person_holds_back_an_update_at_most_a_day",
+    "I100": "test_a_flood_at_the_public_address_leaves_this_pc_its_threads",
     "I101": "test_a_failure_tells_a_remote_person_nothing_of_the_house",
     "I102": "test_a_flood_of_refusals_leaves_its_count",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
@@ -1589,7 +1602,8 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_a_disk_running_low_warns_the_admin test_a_new_invite_starts_a_persons_ways_in_afresh "
+        "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
+        "test_a_new_invite_starts_a_persons_ways_in_afresh "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
