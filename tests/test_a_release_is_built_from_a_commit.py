@@ -1,4 +1,4 @@
-"""I71: a stage end starts the release of main's tip once its whole run is green here, and GitHub makes a prerelease
+"""I71: a feature's last stage end starts the release of main's tip once its whole run is green here, and GitHub makes a prerelease
 of that commit (.github/workflows/release.yml, scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
 
 A small repository of a test's own is released: the zip holds that commit's programs and locks and nothing else -- not
@@ -193,7 +193,7 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertEqual({"workflow_dispatch": {"inputs": {"commit": {
             "description": "The commit the whole suite was green on: refused unless it is main's tip",
             "required": True, "type": "string"}}}}, self.release["on"],
-            "a stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
+            "a feature's last stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
         condition = self.release["jobs"]["build"]["if"]
         self.assertEqual("github.ref == 'refs/heads/main'", condition)
         self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
@@ -329,8 +329,8 @@ class TheReleaseWorkflow(unittest.TestCase):
 
 
 class WhatTheTestsWorkflowRuns(unittest.TestCase):
-    """tests.yml runs every tier each night and a tier by hand, never on a push (owner, 2026-12-30: a stage end runs the
-    whole suite here), and no release follows a run of it (owner, 2026-12-31)."""
+    """tests.yml runs every tier each night and a tier by hand, never on a push (owner, 2026-12-30: a stage end runs its
+    tests here, a feature's last the whole suite), and no release follows a run of it (owner, 2026-12-31)."""
 
     @classmethod
     def setUpClass(cls):

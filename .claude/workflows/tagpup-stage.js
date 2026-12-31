@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs"): pass that file\'s JSON object as args, not its path.',
   phases: [
     { title: 'Units', detail: 'per unit, no barrier: build, reviews, fix, quick review, merge as it passes' },
-    { title: 'Stage end', detail: 'one whole-suite run on the merged trunk, bisect a red run, start the release' },
+    { title: 'Stage end', detail: 'the owners\' picked tests on the merged trunk (the whole suite and the release at a feature\'s end), bisect a red run' },
   ],
 }
 
@@ -14,13 +14,23 @@ export const meta = {
 // through one promise chain, each as its unit passes; a unit waits only for the units it depends on (R2, R7).
 //
 // args: { stage, plan, repo, mergeWorktree, stateDir, units: [{ id, branch, worktree, brief, agentType, reviewers,
-//         dependsOn }] } -- written by the planning run; `brief` is a file path; `reviewers` are agent types beside
-//         tagpup-reviewer (the owners of the domains the unit touches); `dependsOn` lists unit ids, overlapping files
-//         included.
+//         dependsOn }], endTests, featureEnd } -- written by the planning run; `brief` is a file path; `reviewers` are
+//         agent types beside tagpup-reviewer (the owners of the domains the unit touches); `dependsOn` lists unit ids,
+//         overlapping files included; `endTests` the test files (tests/*.py, tests/frontend/*.test.mjs) the owners named
+//         at planning as the ones the stage's units can affect; `featureEnd` true when the stage merges its feature's last
+//         unit: only then does its end run the whole suite and start the release (owner, 2026-12-31).
 
 // A path given as args failed at `A.units.map` with nothing said (2026-12-29): the script cannot read a file.
 if (typeof args === 'string') throw new Error('tagpup-stage: args must be the JSON object in the args file, not its path: ' + args)
 const A = args
+const PICKED = A.endTests === undefined ? [] : A.endTests
+// A string, or a module name the runner reads as a file, failed only at the stage end, after every merge (B-2).
+if (!Array.isArray(PICKED) || PICKED.some(f => typeof f !== 'string' || !(f.endsWith('.py') || f.endsWith('.test.mjs')))) {
+  throw new Error('tagpup-stage: endTests is a list of test files, each tests/<x>.py or tests/frontend/<x>.test.mjs: ' + JSON.stringify(A.endTests))
+}
+if (!A.featureEnd && !PICKED.length) {
+  throw new Error('tagpup-stage: a stage that does not end its feature needs endTests, the test files its owners named at planning (owner, 2026-12-31)')
+}
 const REPO = A.repo
 const TIMES = 'Run `date +%T` when you start and when you finish; give them as started and ended.'
 
@@ -232,23 +242,37 @@ const results = await pipeline(order,
 
 phase('Stage end')
 const mergedShas = results.filter(Boolean).filter(s => s.m && s.m.merged).map(s => `${s.u.id} ${s.m.sha}`)
+// The merge worktree has no .venv of its own: the interpreter is the repository's, the runner the worktree's (B-1).
+const PY = `${REPO}/.venv/Scripts/python.exe`
+const RUN = A.featureEnd
+  ? `This stage ends its feature: run the whole suite ONCE, \`${PY} tools/run_tests.py\` (every tier, the page
+tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less).`
+  : `This stage does not end its feature: run ONCE only the test files its owners named at planning, with the guards that
+read the tree's text (owner, 2026-12-31: the whole suite runs at a feature's end). The pick, as planned: ${PICKED.join(' ')}.
+Before running, bring it up to date and say what changed: add each test file (tests/test_*.py, tests/frontend/*.test.mjs)
+the stage's merges added or changed (\`git diff --name-only --diff-filter=AMR <the oldest merge above>^1 HEAD -- tests/\`, a renamed file by its new name),
+and drop each named file that no longer exists. Then, as one line:
+\`${PY} tools/run_tests.py --with-guards <the pick>\` (the runner takes the page tests' names too). Give its summary line
+and its time. After a fix, this command again, not only the file that failed.`
+const RELEASE = A.featureEnd
+  ? `Last, once a whole run is green on main's tip (a fix commit means a new whole run first: the release is of the sha a
+whole run passed on, never of a fix it did not run on): \`gh workflow run release.yml --ref main -f commit=<that full
+sha>\` (a green whole run here is what lets a release be made; no GitHub run of the suite gates it; the workflow refuses
+a main whose tip has moved past that sha). Give its run id; do not wait for it: the closing run reads its conclusion.`
+  : `Start no release: one is made only after the whole run at a feature's end.`
 let end = null
 if (mergedShas.length) {
   end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. Another stage may be running beside this one: first wait, up
 to 60 minutes and checking every minute, until no other \`tools/run_tests.py\` or \`node --test\` process is running on
 this PC (a loop with that deadline, never an open one; past it, say so and run anyway). Then in ${A.mergeWorktree}
-(fetched, on origin/main): run the whole suite ONCE, \`.venv/Scripts/python.exe tools/run_tests.py\` (every tier, the page
-tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less). A foreground
-command is cut at 10 minutes, less than the run takes: start it in the background, its output to a log in your scratch
+(fetched, on origin/main): ${RUN} A foreground
+command is cut at 10 minutes, less than a whole run takes: start a long one in the background, its output to a log in your scratch
 folder followed by \`echo "exit $?"\` into the same log, and wait for that \`exit\` line with a loop that has a deadline, each
 call under 10 minutes; a wait that runs out is followed by another wait, never by a second run. A file it
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
-merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
+merge that broke it, fix it as a commit of its own (a test with it), push, and run again what failed (a picked stage end: its whole command). A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
-Last, once a whole run is green on main's tip (a fix commit means a new whole run first: the release is of the sha a
-whole run passed on, never of a fix it did not run on): \`gh workflow run release.yml --ref main -f commit=<that full
-sha>\` (a green whole run here is what lets a release be made; no GitHub run of the suite gates it; the workflow refuses
-a main whose tip has moved past that sha). Give its run id; do not wait for it: the closing run reads its conclusion.
+${RELEASE}
 Quote \`tools/add_findings.py --open\`. ${TIMES}`,
     { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
 }

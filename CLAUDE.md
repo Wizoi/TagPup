@@ -21,7 +21,7 @@ module that moves takes every importer with it and leaves nothing at its old nam
 
 ```
 .venv/Scripts/python.exe tools/run_tests.py --fast      # the fast tier, the loop while editing
-.venv/Scripts/python.exe tools/run_tests.py             # every tier: once at each stage end, on its merged trunk
+.venv/Scripts/python.exe tools/run_tests.py             # every tier: once at a feature's end, on its merged trunk
 # add --real-exiftool only after an ExifTool version change or a change to code that shapes its commands (owner, 2026-11-24)
 .venv/Scripts/python.exe tools/affected_tests.py        # the test files a change reaches
 .venv/Scripts/python.exe -m unittest discover -s tests -t . -p "test_*.py"
@@ -31,9 +31,10 @@ node --test tests/frontend/*.test.mjs                   # the glob: `node --test
 
 No `pip.exe`, no `Activate.ps1`, no pytest: invoke the interpreter by path. `ruff.toml` selects rules that catch defects;
 one wrong for this codebase is turned off there with a comment saying why, rather than working around it. What a worker
-runs: `.claude/agents/tagpup-worker.md`. **A stage ends with one run of the whole suite on its merged trunk, here**,
-never beside another run (owner, 2026-12-30, #6306), and its green run is what lets the stage end start a release; GitHub's
-nightly run is a safety net no release waits on (owner, 2026-12-31). The tiers, the flaky re-run and the logs: docs/DEVELOPMENT.md, "Running things".
+runs: `.claude/agents/tagpup-worker.md`. **A stage ends with one run, here, on its merged trunk, of the tests its owners
+named at planning; a feature's last stage runs the whole suite instead**, never beside another run (owner, 2026-12-30,
+#6306; 2026-12-31), and only that green whole run lets a release be started; GitHub's nightly run is a safety net no
+release waits on (owner, 2026-12-31). The tiers, the flaky re-run and the logs: docs/DEVELOPMENT.md, "Running things".
 
 **The owner runs the apps from an installed copy** (`%LOCALAPPDATA%\TagPup\*.cmd`, made by `scripts/install_app.py`),
 with `TAGPUP_HOME` set to the repository: saving a file here changes nothing they are running, and a merge reaches them

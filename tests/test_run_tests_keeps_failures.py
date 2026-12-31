@@ -407,5 +407,31 @@ class AnOwnersQuickLoop(unittest.TestCase):
         self.assertEqual(["test_vocabulary"], self.chosen("test_vocabulary", "test_schema", "--size", "pure")[0])
 
 
+class AStageEndRunsItsPickWithTheGuards(unittest.TestCase):
+    """A stage end that is not its feature's end runs the files its owners picked and the guards that read the tree's
+    text (owner, 2026-12-31): one flag, so the command is one line and no shell expansion can come back empty and run
+    the pick bare (B-1, stage-end-picked-tests)."""
+
+    def chosen(self, *argv):
+        with mock.patch.object(run_tests, "run", side_effect=lambda modules, jobs, accept_fewer=False: (
+                [(m, True, 1, 0.1, "") for m in modules])) as ran, contextlib.redirect_stdout(io.StringIO()):
+            run_tests.main(list(argv))
+        return ran.call_args.args[0]
+
+    def test_the_pick_runs_with_every_text_guard_a_page_test_too(self):
+        import affected_tests
+        modules = self.chosen("--with-guards", "tests/test_schema.py", "tag-vocabulary.test.mjs")
+        self.assertEqual(["test_schema", "tag-vocabulary.test.mjs"], modules[:2])
+        self.assertEqual(set(affected_tests.TEXT_GUARDS), set(modules[2:]))
+
+    def test_guards_without_a_pick_is_refused_and_runs_nothing(self):
+        said = io.StringIO()
+        with mock.patch.object(run_tests, "run") as ran, self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(said):
+            run_tests.main(["--with-guards"])
+        self.assertIn("--with-guards", said.getvalue())
+        ran.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

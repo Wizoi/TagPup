@@ -45,7 +45,7 @@ removes that whole class of attack, and leaves one install path where there were
 
 ## The steps, and who does each
 
-1. **The release is built on GitHub.** `main`'s newest commit, when a stage end starts the release workflow once the
+1. **The release is built on GitHub.** `main`'s newest commit, when a feature's last stage end starts the release workflow once the
    whole suite is green on the owner's PC, becomes a prerelease, not each push: a zip of the code,
    `release.json` (the commit, the schema version, each lock file's SHA-256), the installer, `SHA256SUMS`, and an
    attestation bundle for every asset (`actions/attest-build-provenance`, pinned by commit). The workflow starts with
