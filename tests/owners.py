@@ -1091,7 +1091,9 @@ SCENARIOS = {
              "passkey, told once."),
     "I104": ("apps", "A script signed in as a relative lists the library's ids and fetches every original: every answer "
              "is sent, nothing refused, the owner's phone hears of it once that day (again the next day), and Usage "
-             "holds only what the page counted as looked at; the admin and this PC are not counted, and a public link is counted by its link. "
+             "holds only what the page counted as looked at; the admin and this PC are not counted, and a public "
+             "link is counted by its link, through the public door. An album's ZIP, or a link's, is each photo it "
+             "holds taken whole, as it begins, even when cut half way. "
              "Every answer also adds to the home's total of the day, which the admin reads at the top of Looked at "
              "(today and the last 30 days): recording off still adds, clearing a person leaves it, a clip's later "
              "parts and a ZIP add their bytes alone, a version 1 usage file keeps its rows, a day past 90 is deleted."),
