@@ -15,9 +15,10 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_signing_in_with_google import GoogleDoor  # noqa: E402
+from test_signing_in_with_google import PASSWORD, GoogleDoor  # noqa: E402
 
 from tagpup.services import accounts, alerts  # noqa: E402
+from tagpup.web import security  # noqa: E402
 
 HERE = "http://localhost"
 
@@ -96,6 +97,16 @@ class ARequestIsKeptAWeek(RequestsToJoin):
         added = accounts.add_person(self.accounts, "rowan", "Rowan Pike", email=self.ROWAN, grants={"library.db": "viewer"})
         self.assertTrue(added.ok, added.refused)
         self.assertEqual([("rowan", None)], [(p["login"], p["asked"]) for p in self.listed(self.ROWAN)])
+
+    def test_the_admin_and_a_person_themselves_set_an_email_an_expired_request_held(self):
+        self.said(self.asks(self.ROWAN, "41"), "waiting")
+        self.said(self.asks("juniper.oakes@example.org", "42"), "waiting")
+        self.at(days=8)
+        self.assertEqual(1, accounts.set_email(self.accounts, self.relative, self.ROWAN).changed, "the admin's")
+        token = accounts.sign_in(self.accounts, "warden", PASSWORD, security.LOCAL_DOOR).details["token"]
+        changed = accounts.change_your_details(self.accounts, token, "Ada Warden", "juniper.oakes@example.org",
+                                               security.LOCAL_DOOR, password=PASSWORD)
+        self.assertEqual(1, changed.changed, changed.refused)
 
     def test_an_invite_accepted_with_google_by_an_email_an_expired_request_held(self):
         self.said(self.asks(self.ROWAN, "41"), "waiting")
