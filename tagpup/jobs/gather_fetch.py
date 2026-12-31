@@ -18,6 +18,11 @@ is the log's, and its candidates wait for the next settle. A settle is the gathe
 refused meanwhile, and the review reads the gathering again until it ends. Each settle logs how many it settled, and
 what stopped it part way. A drain stops a settle between candidates and
 forgets one asked, as it does a fetch; the next server's start settles what is left (`settle_left`).
+
+A settle or fetch first takes in the gathering's guests' files received whole (drop.take_in_whole); one whose note,
+part or copy could not be read or written just now is left whole, and the job asks the gathering's settle once more at
+once (`_again_if_left`): its guest was told it was received, and once nothing waits Finish would remove it. Once only:
+one that fails again waits for the next guest's file, a Fetch or the server's start, the log saying why each time.
 """
 import collections
 import logging
@@ -25,6 +30,7 @@ import threading
 
 from tagpup.core.result import Conflict
 from tagpup.services import gather_fetch, gatherings, job_runs
+from tagpup.services.sources import drop
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +46,7 @@ class Fetcher:
         # (data folder, gathering id, the source's key) -> the library to fetch it in; (..., None) -> None: a settle
         self._asked = collections.OrderedDict()
         self._now = None
+        self._again = set()   # (data folder, gathering id) of a settle the job asked once more itself (_again_if_left)
         self._thread = None
         self._stop = threading.Event()
         self._closed = False
@@ -94,6 +101,8 @@ class Fetcher:
                     return
                 self._now, library = self._asked.popitem(last=False)
                 data_folder, gathering_id, keyed = self._now
+                again = (data_folder, gathering_id) in self._again
+                self._again.discard((data_folder, gathering_id))
             what = "fetch"
             try:
                 if library is not None and not gather_fetch.to_fetch(data_folder, gathering_id, keyed):
@@ -112,7 +121,21 @@ class Fetcher:
             finally:
                 with self._lock:
                     self._now = None
+            if not again:
+                self._again_if_left(data_folder, gathering_id)
             self._let_go_if_ended(data_folder, gathering_id)
+
+    def _again_if_left(self, data_folder, gathering_id):
+        """The gathering's settle asked once more when its pass left a guest's file whole (drop.waiting): the module."""
+        try:
+            left = gathering_id in drop.waiting(data_folder)
+        except Exception:   # its notes not read just now: the next guest's file, a Fetch or the start passes again
+            logger.exception("The drop uploads of gathering %d left by its pass were not read", gathering_id)
+            return
+        if left:
+            with self._lock:
+                self._again.add((data_folder, gathering_id))
+            self.settle(data_folder, gathering_id)
 
     def _let_go_if_ended(self, data_folder, gathering_id):
         """The held files of the gathering let go when it ended while it was fetched (a Cancel: the module), once no
@@ -148,6 +171,7 @@ class Fetcher:
             self._closed = True
             self._stop.set()
             self._asked.clear()
+            self._again.clear()
             thread = self._thread
         if thread is not None:
             thread.join(timeout)

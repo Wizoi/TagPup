@@ -922,6 +922,29 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual([("IMG_2002.jpg",)], [row[3:4] for row in self.candidates()], "the pass went on past it")
         self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False), "and the next takes it")
 
+    def test_a_file_whose_take_in_fails_is_tried_once_more_at_once_and_then_waits(self):
+        """The fetch job's pass cannot read a guest's file just now (another program holds it): its guest was told it
+        was received, so the job asks the gathering's settle once more at once, which takes it in. One that fails
+        every time is tried twice, then waits whole for the next guest's file, a Fetch or the start: no loop."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        real, looks = drop.kind_of, []
+
+        def held_once(path, name):
+            looks.append(name)
+            if len(looks) <= failures[0]:
+                raise PermissionError(32, "The process cannot access the file", path)
+            return real(path, name)
+        for failures, colour, sent, taken in (([1], 21, "IMG_2101.jpg", ["IMG_2101.jpg"]),
+                                      ([10 ** 6], 22, "IMG_2102.jpg", ["IMG_2101.jpg"])):
+            looks.clear()
+            with mock.patch.object(drop, "kind_of", held_once), self.assertLogs(drop.logger, "WARNING"):
+                self.assertTrue(self.send(token, guest, sent, jpeg(colour))["taking_in"])
+                self.taken_in()
+            self.assertEqual(taken, [row[3] for row in self.candidates()], sent)
+            self.assertEqual([sent] * 2, looks, "tried once more, and only once")
+        self.assertEqual([self.gathering], drop.waiting(self.home.data), "the one that failed twice waits whole")
+
     def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
