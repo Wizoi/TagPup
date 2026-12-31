@@ -1461,9 +1461,11 @@ def _locks_kept(path):
     nowhere), so a pair read back is held by a decoy (_read_back): a password asked at it is checked against a decoy and
     fails, counted, as the unknown login's is checked and counted afresh, and the next lock of either refuses it before
     the hash: a login nobody has does the same work after a restart. Kept in memory alone and forgotten at a restart, by
-    design: the ceiling (a minute of this process's own count: a server starting counts afresh), a public link's
-    passcode and unknown-token locks and an email-taken lock (each locks one address at one link or one person, and the
-    person signs in again)."""
+    design: the ceiling (a minute of this process's own count: a server starting counts afresh), a login's
+    NEW_ADDRESS_LIMIT (a budget, not a lock: a restart, which an install alone makes, hands a flood at most one more
+    budget a login, while every pair and address lock is read back; its failures in the file could be told from a known
+    address's only by reading each person's sign-ins at the start), a public link's passcode and unknown-token locks
+    and an email-taken lock (each locks one address at one link or one person, and the person signs in again)."""
     home = paths.key(path)
     with _limits_guard:
         if home in _kept_read:
