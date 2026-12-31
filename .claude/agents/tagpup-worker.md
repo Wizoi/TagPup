@@ -40,7 +40,15 @@ Everything below holds for every task; the brief does not repeat it.
 - Search with Grep and its `head_limit`, not `grep -rn` or `sed -n` through Bash; docs/ARCHITECTURE.md by its section.
 - Test and lint output through `tail -n 40`. No Read after an Edit or a patch: it failed loudly or it holds.
 - Read what the brief names, your cut of the plan and the ARCHITECTURE.md section it touches, then write (retro
-  2026-11-26). Commit at your first green test; the context hook says so again at 175k, and report at 250k.
+  2026-11-26). Commit at your first green test.
+- **The commit point is a stop** (#6303): at 175k of context the hook tells you to hand off, and past 190k it refuses
+  every call but the handoff's (git add/commit/status/log/diff/show, `date`, a Write or Edit in your scratch folder, the
+  report). Commit what you have, staged by path, as it is; the handoff is that commit's message, never a file in the
+  tree: a first line `Handoff: <unit>, green` (or `, failing: <the test>`: work in progress, which never merges as it
+  is), then what is done, what remains of the brief's items, the next step, and the decisions not yet in the repo
+  (written in your scratch folder, `git commit -F`; nothing left to stage: `--allow-empty`). Report `HANDED_OFF` (where
+  the report's statuses have none: `BLOCKED: handed off at the commit point`). The stage relaunches a fresh worker in
+  the same worktree, at most twice, and it starts from `git log --format=%B origin/main..HEAD`.
 
 ## Before you build: how it fails
 Answer each of these in the design, not after a review asks. Most review rounds were one
@@ -118,8 +126,8 @@ A docs-only commit needs no run.
 `tests/test_a_stranger_sees_the_shared_page_in_a_browser.py` does; save a screenshot of each width to your scratch
 folder, Read it, and say what you saw.
 
-Report: a first line `DONE`, `DONE_WITH_CONCERNS: <which>`, `NEEDS_CONTEXT: <the question>` or
-`BLOCKED: <why>`; then your commits, the decisions you made, the exact output of each run
+Report: a first line `DONE`, `DONE_WITH_CONCERNS: <which>`, `NEEDS_CONTEXT: <the question>`,
+`BLOCKED: <why>` or `HANDED_OFF` (stopped at the commit point, above); then your commits, the decisions you made, the exact output of each run
 (not "tests pass"), the screenshots you read, anything left undone and why. Every number you
 report about the live libraries is one you counted yourself this task. Keep it to what the
 main session needs to review and commit.
@@ -133,7 +141,7 @@ reach-in), work in this order and say so in your report:
 2. **Verify each named item against the trunk first.** A finding or brief that no longer holds (the code is gone, the
    count is zero) is reported as stale, not fixed; the main session closes the row.
 3. **Do the whole sweep in the branch**, cut into commits one concern each, within the branch size rule. One cut
-   per run (design and build are two runs); at 250k of context the hook says commit what you have and report.
+   per run (design and build are two runs); at the commit point the hook stops you: hand off, as above.
 4. **Check your own diff against the seven health conditions** (docs/OWNERS.md) before you report, for EVERY brief: a
    feature, a domain pass, a removal: reach-ins, a rule written twice, hidden coupling, a concept that could collapse, a
    branch with no live instance, scenario tests mapped, an open data/wrong finding. Name each as met (with the evidence)
