@@ -182,5 +182,26 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
             tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
 
 
+class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
+    """Six links past the mark in one hour spend the kind's budget (alerts.PER_HOUR): the one not queued is asked again
+    at its next picture, never lost for the day."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
+        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
+                        mock.patch.object(usage._Writer, "_start", return_value="not started")):
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_the_next_thing_taken_asks_again_until_it_is_queued(self):
+        link = (usage.LINK, "a link's hash")
+        with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
+            usage.served(link, usage.FULL, ("item", 1), home=self.home)
+            self.assertEqual([], usage.served(link, usage.FULL, ("item", 2), home=self.home), "not queued: not told")
+            self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], usage.served(link, usage.FULL, ("item", 3), home=self.home))
+            usage.served(link, usage.FULL, ("item", 4), home=self.home)
+        self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
+
+
 if __name__ == "__main__":
     unittest.main()

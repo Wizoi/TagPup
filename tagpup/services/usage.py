@@ -194,7 +194,8 @@ def report(login, library, batch, withheld=None):
 
 class _Taken:
     """The distinct things each person or link was sent this UTC day, by kind, in memory: a kind's set stops growing once
-    its alert is told (at most its MOST plus one a person and kind), and every set is let go at a new day."""
+    its alert is queued (its MOST plus one a person and kind when the first ask is), and every set is let go at a new
+    day. An alert that was not queued (`untold`) is asked again at the next thing taken."""
 
     TELLS = {FULL: alerts.MANY_DOWNLOADS, VIEW: alerts.MANY_VIEWS}
 
@@ -203,7 +204,8 @@ class _Taken:
         self._day, self._things, self._told = None, {}, set()
 
     def add(self, who, kind, thing):
-        """[(alert kind, n)] to tell now: each kind `thing` takes `who` past its MOST, the first time today."""
+        """[(key, alert kind, n)] to tell now: each kind `thing` takes `who` past its MOST, the first time today (or the
+        first since the last was `untold`)."""
         day = _now().date()
         tell = []
         with self._lock:
@@ -217,9 +219,13 @@ class _Taken:
                 things.add(thing)
                 if len(things) > (MOST_FULL if each == FULL else MOST_VIEWS):
                     self._told.add(key)
-                    del self._things[key]
-                    tell.append((self.TELLS[each], len(things)))
+                    tell.append((key, self.TELLS[each], len(things)))
         return tell
+
+    def untold(self, key):
+        """`key`'s alert was not queued (alerts.tell answered False): ask again at its next thing taken today."""
+        with self._lock:
+            self._told.discard(key)
 
 
 _taken = _Taken()
@@ -234,11 +240,16 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
     past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock), and a person's photo queued
     for the usage file unless recording is off: both are sets by thing, so a clip's parts are one clip, and a script that
-    never asks byte 0 is counted as any other. Answers at once and refuses nothing. The alerts told, [(alert kind, n)]."""
+    never asks byte 0 is counted as any other. An alert alerts.tell did not queue (no sender yet, its queue full, the
+    kind's budget spent) is asked again at the next thing taken. Answers at once and refuses nothing. The alerts told
+    (queued), [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
-    told = _taken.add(who, kind, thing) if taken else []
-    for alert, n in told:
-        alerts.tell(alert, n)
+    told = []
+    for key, alert, n in _taken.add(who, kind, thing) if taken else []:
+        if alerts.tell(alert, n):
+            told.append((alert, n))
+        else:
+            _taken.untold(key)
     writer = _writer(file_of(library) if library is not None else store.file_in(home))
     writer.put_sent(kind if taken and start == 0 else None, sent)
     if taken and library is not None and who[0] == PERSON and thing[0] == "photo":
