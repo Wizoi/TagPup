@@ -171,7 +171,7 @@ function waysIn(person, passkeys, link, you) {
     const invite = person.disabled || person.id === you ? null : button('New invite link',
         person.email_theirs ? 'A new one-time link; the email they set themselves is removed'
             : 'A new one-time link; Continue with Google by their email still works until the email is cleared',
-        () => write(key, () => ask('/api/accounts/invite', { person_id: person.id }),
+        () => write(key, () => confirmedIfAsked(() => ask('/api/accounts/invite', { person_id: person.id })),
             () => `A new invite for ${person.display_name}: their old link, password and sessions no longer work.`), 'btn-secondary', key);
     return [
         buildElement('div', { className: 'users-actions' }, [
@@ -187,7 +187,7 @@ function waysIn(person, passkeys, link, you) {
 function sessionRow(person, { id, created_at: created, user_agent: agent, door, address, last_seen_at: seen, yours }) {
     const key = `session|${id}|${created}`;
     const device = deviceOf(agent);
-    const end = () => write(key, () => ask('/api/accounts/sessions/end', { person_id: person.id, id, created_at: created }),
+    const end = () => write(key, () => confirmedIfAsked(() => ask('/api/accounts/sessions/end', { person_id: person.id, id, created_at: created })),
         answer => changed(answer, `${device} is signed out.`, 'Already signed out.'));
     return [[buildElement('span', { text: yours ? `${device} (this one)` : device, title: agent || '' }), doorName(door), address || '', utc(seen),
         button(yours ? 'Sign out here' : 'Sign out', `Sign out ${device}`, end, 'btn-secondary', key)], { session: id }];
@@ -197,7 +197,7 @@ function signedIn(person, sessions) {
     if (!sessions.length) return [muted('Not signed in anywhere.')];
     const key = `everywhere|${person.id}`;
     const everywhere = () => asked(`Sign ${person.display_name} out on every device?`, 'Sign out everywhere', key,
-        () => ask('/api/accounts/sign-out-everywhere', { person_id: person.id }),
+        () => confirmedIfAsked(() => ask('/api/accounts/sign-out-everywhere', { person_id: person.id })),
         answer => changed(answer, `${person.display_name}: ${answer.changed} session(s) ended.`, 'Already signed out.'));
     return [table(['Device', 'Signed in at', 'From', 'Last active', ''], sessions.map(each => sessionRow(person, each)), 'person-sessions'),
         muted('Sign out ends that one session; the device asks for a sign-in next time.'),

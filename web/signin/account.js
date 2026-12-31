@@ -12,7 +12,9 @@
  * Where you're signed in lists the session of this browser first, with no button of its own (Sign out below is its way),
  * then the others, each with Sign out (GET /api/account/sessions, POST /api/account/sessions/end; docs/plans/admin-redesign.md,
  * AR14): one is ended at a time, and the list drawn from the answer. A list that cannot be read says so in its place, and
- * everything else on the page goes on working.
+ * everything else on the page goes on working. Signing out another device, one or all, more than 10 minutes after
+ * signing in asks to confirm it's you first, in place (web/common/confirm.js), and is then sent once more; a press
+ * while the box is open does nothing.
  *
  * The admin signed in at the private address, with a public address set, is offered "Add a phone for the public
  * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
@@ -100,7 +102,8 @@ async function endDevice(session, device) {
     const held = [...byId('account-devices').querySelectorAll('button'), byId('account-sign-out-elsewhere')];
     held.forEach(button => { button.disabled = true; });
     said.textContent = '';
-    const reply = await post('/api/account/sessions/end', { id: session.id, created_at: session.created_at });
+    const reply = await confirmedIfAsked(() => posted('/api/account/sessions/end', { id: session.id, created_at: session.created_at }))
+        .catch(err => ({ success: false, error: failureSaid(err, 'That did not work.') }));
     ending = false;
     held.forEach(button => { button.disabled = false; });
     if (!reply.success) {
@@ -233,7 +236,8 @@ function wire() {
     wireOnce(null, elsewhere, async () => {
         const said = byId('account-devices-said');
         said.textContent = '';
-        const reply = await post('/api/account/sign-out-elsewhere');
+        const reply = await confirmedIfAsked(() => posted('/api/account/sign-out-elsewhere'))
+            .catch(err => ({ success: false, error: failureSaid(err, 'That did not work.') }));
         if (!reply.success) {
             say(said, reply.error || 'That did not work.', 'error');
             return;

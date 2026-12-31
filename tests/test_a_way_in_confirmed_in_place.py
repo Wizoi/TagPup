@@ -4,7 +4,9 @@ docs/plans/confirm-in-place.md, CIP1: the server).
 What the owner lives through: My account opened an hour after signing in at the private address, Add a passkey; the
 server answers 409 `confirm` with the ways they may confirm by, the password confirms this session, and the passkey's
 options follow; ten minutes later it asks again. The same confirm opens a phone link, an email set on the Users page and
-the Google client. A passkey of the private address confirms too, once; a sign-in's ceremony never confirms and a
+the Google client, and a new invite made on a person's page in Admin, People (a reset hands over a way in: an hour-old
+session taken at the desk makes none, of the admin's own account or anyone's). A passkey of the private address confirms
+too, once; a sign-in's ceremony never confirms and a
 confirm's never signs in. Five wrong passwords end the session that guessed and lock the login, as a sign-in's do; a
 session capped at the public door is never offered the box; a confirm moves no session's 90-day end and counts for no
 other session of the person; the person who signs in by Google alone is offered no way. An accounts file of version 5
@@ -141,6 +143,29 @@ class TheOwnersScenario(ConfirmInPlace):
                 *self.post(desk, "/library/api/accounts/email", email)))
             self.assertEqual((200, 1), (lambda s, r: (s, r["changed"]))(
                 *self.post(desk, "/api/accounts/sign-in-providers", google)))
+
+    def test_a_new_invite_waits_on_the_confirm_and_the_person_keeps_their_ways_in_meanwhile(self):
+        relative = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway",
+                                       grants={"library.db": "viewer"}).details["person_id"]
+        accounts.accept_invite(self.accounts, accounts.invite(self.accounts, relative).details["token"], PASSWORD,
+                               "remote")
+        with at(0):
+            desk, laptop = self.signed_in(), self.signed_in()
+        with at(30):
+            for _press in range(2):
+                for whose in (relative, self.admin):
+                    self.asked_to_confirm(self.post(desk, "/library/api/accounts/invite", {"person_id": whose}),
+                                          accounts.SIGN_IN_TO_INVITE, ["password"])
+            self.assertEqual((1, 0), (len(self.events("invited", relative)), len(self.events("invited"))),
+                             "no invite made: only the one that first let them in")
+            self.assertEqual(200, self.post(self.private.test_client(), "/api/signin",
+                                            {"login": "tamsin", "password": PASSWORD})[0], "their password still works")
+            self.assertEqual(200, laptop.get("/api/account/sessions", base_url=REMOTE).status_code,
+                             "the admin's other device still signed in")
+            self.assertEqual(200, self.confirmed(desk)[0])
+            status, made = self.post(desk, "/library/api/accounts/invite", {"person_id": relative})
+            self.assertEqual((200, 1, 2), (status, made["changed"], len(self.events("invited", relative))))
+            self.assertIn("/welcome#", made["link"])
 
     def test_two_tabs_of_one_session_share_the_confirm_and_a_second_confirm_is_harmless(self):
         with at(0):
