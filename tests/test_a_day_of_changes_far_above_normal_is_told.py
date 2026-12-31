@@ -12,14 +12,16 @@ import sys
 import unittest
 from unittest import mock
 
+import numpy
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from tagpup.files import field_values  # noqa: E402
 from tagpup.services import accounts, alerts, tagging  # noqa: E402
-from tagpup.services import journal as journal_service  # noqa: E402
-from tagpup.store import db  # noqa: E402
+from tagpup.services import days_changes  # noqa: E402
+from tagpup.store import db, faces  # noqa: E402
 
 PHOTOS = 600
 SOME = 400
@@ -28,8 +30,8 @@ SOME = 400
 class ADayOfManyChanges(RemoteDoor):
     def setUp(self):
         super().setUp()
-        journal_service.forget_days_changes()
-        self.addCleanup(journal_service.forget_days_changes)
+        days_changes.forget()
+        self.addCleanup(days_changes.forget)
         self.person("tern", {"library.db": accounts.CONTRIBUTOR})
         self.tern, _ = self.signed_in("tern")
         self.warden, _ = self.signed_in("warden")
@@ -74,9 +76,51 @@ class ADayOfManyChanges(RemoteDoor):
             self.assertEqual(4, self.changes_of("tern"), "nothing is refused")
 
             tomorrow = datetime.date.today() + datetime.timedelta(days=1)
-            with mock.patch.object(journal_service, "_today", return_value=tomorrow):
+            with mock.patch.object(days_changes, "_today", return_value=tomorrow):
                 self.bulk(self.tern, "Trips/Heath")
             self.assertEqual(2, told.call_count)
+
+    def faces_of_the_photos(self):
+        """One unnamed face on each photo, stored as the detector's are."""
+        conn = db.connect(self.library.path)
+        try:
+            vector = numpy.zeros(512, dtype=numpy.float32)
+            made = [faces.insert(conn, path, (1, 1, 20, 20), vector.tobytes(), model="vggface2", name=None, crop=None,
+                                 prob=0.99) for path in self.paths]
+            conn.commit()
+            return made
+        finally:
+            conn.close()
+
+    def post(self, client, url, body):
+        reply = client.post("/library" + url, base_url=REMOTE, headers=SIGNED, json=body)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+
+    def test_faces_ignored_or_restored_with_no_file_to_write_are_counted_too(self):
+        ids = self.faces_of_the_photos()
+        for how in ({"bulk": True}, {"bulk": False}):
+            days_changes.forget()
+            with mock.patch.object(alerts, "tell", return_value=True) as told:
+                self.post(self.warden, "/api/faces/exclude", dict(how, face_ids=ids))
+                self.post(self.warden, "/api/faces/restore", {"face_ids": ids})
+                told.assert_not_called()
+
+                self.post(self.tern, "/api/faces/exclude", dict(how, face_ids=ids[:SOME]))
+                self.post(self.tern, "/api/faces/restore", {"face_ids": ids})    # changes only the 400 ignored
+                told.assert_not_called()
+
+                self.post(self.tern, "/api/faces/exclude", dict(how, face_ids=ids))
+                told.assert_called_once_with(alerts.MANY_CHANGES)
+                self.post(self.tern, "/api/faces/restore", {"face_ids": ids})
+                told.assert_called_once()
+
+    def test_a_restart_between_a_days_changes_keeps_the_count(self):
+        with mock.patch.object(alerts, "tell", return_value=True) as told:
+            self.bulk(self.tern, "Trips/Dunes", SOME)
+            days_changes.forget()       # the server is updated: the count in memory is gone
+            self.post(self.tern, "/api/library/bulk-edit",
+                      {"op": "tags", "selection": {"ids": self.ids[SOME:]}, "params": {"add": ["Trips/Fen"]}})
+            told.assert_called_once_with(alerts.MANY_CHANGES)
 
 
 if __name__ == "__main__":

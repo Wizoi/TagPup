@@ -284,7 +284,7 @@ _watching = []
 def watch_plans(told):
     """Call `told(db_path, [FileRow])` after every plan commits, in the thread that planned it: every journaled change of
     photo files is planned here (plan), so this is where what a person's changes touch is counted (tagpup.services.
-    journal). `told` must not raise: the change is already planned."""
+    days_changes). `told` must not raise: the change is already planned."""
     if told not in _watching:
         _watching.append(told)
 
@@ -475,6 +475,19 @@ def change(db_path, change_id):
     if found is None:
         return None
     return Change(found[0], found[1], found[2], found[3], found[4], json.loads(found[5] or "{}"))
+
+
+def photos_changed_by(db_path, login, since):
+    """[(photo id or None, path)] of the files of `login`'s changes made at or after `since` (a recorded time or a date).
+    The changes are walked, the smaller table, and each one's files found by idx_change_files_change."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        roots = store_roots.roots_for(conn)
+        return [(photo_id, _native(path, roots)) for photo_id, path in conn.execute(
+            "SELECT f.photo_id, f.path FROM changes c CROSS JOIN change_files f ON f.change_id = c.id"
+            " WHERE c.actor = ? AND c.created >= ?", (login, since))]
+    finally:
+        conn.close()
 
 
 def writes_files(db_path, change_id):

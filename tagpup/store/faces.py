@@ -717,6 +717,11 @@ def restore(conn, face_ids):
     return _rebuilt(conn, _photos_of(conn, face_ids), changed)
 
 
+def ids_on(conn, photo_path):
+    """The ids of the faces on one photo."""
+    return [face_id for face_id, _person, _source, _excluded in _of_photo(conn, photo_path)]
+
+
 def named_elsewhere_in_photo(conn, photo_path, person, face_id, decided_only=False):
     """Does a face in the photo other than `face_id` carry the person (an id, a tag path or a name: person_ids.target)? By
     the node's id; a name no person is called is carried by no face. With `decided_only`, only a person somebody decided

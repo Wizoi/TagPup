@@ -22,7 +22,7 @@ import numpy as np
 from tagpup.core import clustering, orientation, paths, validation
 from tagpup.files import images, shares
 from tagpup.core.result import Conflict, NotFound, Refused, Result
-from tagpup.services import identify
+from tagpup.services import days_changes, identify
 from tagpup.services import people as people_service
 from tagpup.services import photos as photo_files
 from tagpup.services import thumbnails
@@ -68,6 +68,28 @@ def who_is(library, person, result):
     return found.id, found.name
 
 
+def _decide(library, face_ids, write, label, accounted=False):
+    """A person's face write of `write(conn)` on the faces `face_ids` (or `face_ids(conn)`), the photos of those it changed
+    counted against their day (days_changes): a face write leaves no plan that would. What `write` returned; `accounted`,
+    with the fingerprints either side (faces.accounted_write)."""
+    def work(conn):
+        if not accounted:
+            db.begin(conn, immediate=True)
+        ids = face_ids(conn) if callable(face_ids) else face_ids
+        before = faces.planning(conn, ids)
+        done = write(conn)
+        after = faces.decisions_of(conn, ids)
+        return done, [photo for face_id, (photo, _path, was) in before.items() if after.get(face_id) != was]
+
+    if not accounted:
+        done, changed = db.write_with_connection(library.path, work, label=label)
+        days_changes.count(library.path, changed)
+        return done
+    (done, changed), before, after = faces.accounted_write(library.path, work, label)
+    days_changes.count(library.path, changed)
+    return done, before, after
+
+
 def name_face(library, face_id, person):
     """Name one face as the person whose node is `person` (face_people.name_face makes a new person's node first, the tag
     first): an id that is no person is NotFound and makes nobody, a group is refused.
@@ -104,7 +126,7 @@ def name_face(library, face_id, person):
         return 1, None
 
     try:
-        (changed, refused), before, after = faces.accounted_write(library.path, name, "name a face")
+        (changed, refused), before, after = _decide(library, [face_id], name, "name a face", accounted=True)
     except person_ids.PersonProblem as problem:
         people_service.translate(problem)
     if refused:
@@ -233,7 +255,7 @@ def unname_face(library, face_id):
         faces.unname(conn, [face_id])
         return 1
 
-    result.changed = db.write_with_connection(library.path, unname, label="unname a face")
+    result.changed = _decide(library, [face_id], unname, "unname a face")
     return result
 
 
@@ -246,7 +268,7 @@ def unname_faces(library, face_ids):
     def unname(conn):
         return faces.unname(conn, face_ids, "manual")
 
-    result.changed = db.write_with_connection(library.path, unname, label="unname faces")
+    result.changed = _decide(library, face_ids, unname, "unname faces")
     return result
 
 
@@ -258,7 +280,7 @@ def unname_photo(library, photo_path):
     def unname(conn):
         return faces.unname_photo(conn, photo_path)
 
-    result.changed = db.write_with_connection(library.path, unname, label="unname a photo's faces")
+    result.changed = _decide(library, lambda conn: faces.ids_on(conn, photo_path), unname, "unname a photo's faces")
     return result
 
 
@@ -281,8 +303,8 @@ def exclude(library, face_ids, reason=None):
     if refused:
         result.refuse(refused)
         return result
-    result.changed, before, after = faces.accounted_write(
-        library.path, lambda conn: faces.exclude(conn, face_ids, reason), "exclude faces")
+    result.changed, before, after = _decide(
+        library, face_ids, lambda conn: faces.exclude(conn, face_ids, reason), "exclude faces", accounted=True)
     result.details.update(face_ids=list(face_ids), fingerprints=(before, after))
     return result
 
@@ -296,8 +318,7 @@ def restore(library, face_ids):
     """
     _library_there(library)
     result = Result(attempted=len(face_ids))
-    result.changed = db.write_with_connection(
-        library.path, lambda conn: faces.restore(conn, face_ids), label="restore faces")
+    result.changed = _decide(library, face_ids, lambda conn: faces.restore(conn, face_ids), "restore faces")
     return result
 
 
@@ -447,8 +468,12 @@ def _automatch(library, named, photo_path=None, folder=None, rehearse=False, ids
             conn.close()
         done = [(person, face_photo) for _fid, person, face_photo in chosen]
     else:
-        done, gone, named_ids, shown = db.write_with_connection(
-            library.path, lambda conn: _write_guesses(conn, proposed), label="automatch faces")
+        def write(conn):
+            written = _write_guesses(conn, proposed)
+            return written, [photo for photo, _path, _was in faces.planning(conn, list(written[2])).values()]
+
+        (done, gone, named_ids, shown), changed = db.write_with_connection(library.path, write, label="automatch faces")
+        days_changes.count(library.path, changed)
         result.changed = len(done)
         result.details["named_ids"] = named_ids
     result.details.update(faces=len(done), photos=len({face_photo for _person, face_photo in done}),

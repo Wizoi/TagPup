@@ -44,13 +44,11 @@ the admin's and this PC's alone, recorded as a run of the library's jobs.
 import datetime
 import logging
 import re
-import threading
 
 from tagpup.core import actor, dates, paths
 from tagpup.core.result import NotFound, Result, Unavailable
 from tagpup.services import (
     accounts,
-    alerts,
     baking,
     bulk_edit,
     convert,
@@ -71,56 +69,6 @@ from tagpup.store import accounts as accounts_store
 from tagpup.store import db, file_journal, journal, roots_convert
 
 logger = logging.getLogger(__name__)
-
-# ---- A day of changes far above normal ------------------------------------------------------------------------------
-
-#: A person's changes touching more photos than this in one day are told to the owner's phone (alerts.MANY_CHANGES), once
-#: that day. The busiest day of the admin, the one person with changes, was 64 (counted 2026-12-30). Nothing is refused
-#: (owner, 2026-12-30: an alert, no write limit).
-MANY_PHOTOS_A_DAY = 500
-
-_days_lock = threading.Lock()
-_counted_day = None
-_days_photos = {}       # {login: {(library, photo)} touched on _counted_day, or None once the owner was told}
-
-
-def _today():
-    return datetime.date.today()
-
-
-def _count_days_photos(db_path, rows):
-    """Count the photos a plan touches (file_journal.watch_plans) against its maker's day: each photo once, however many
-    changes touch it. The admin and this PC are not counted (actor.Actor.admin: an admin's session capped at the public address
-    is a contributor's there, and counts). Kept in this process's memory alone: a restart, or an
-    update's hand-over, starts the day's count again, and two processes each count their own (accepted for an alert)."""
-    global _counted_day
-    who = actor.current()
-    if who is None or who.admin:
-        return
-    library = paths.key(db_path)
-    with _days_lock:
-        today = _today()
-        if today != _counted_day:
-            _counted_day = today
-            _days_photos.clear()
-        photos = _days_photos.setdefault(who.login, set())
-        if photos is None:
-            return
-        photos.update((library, paths.key(row.path) if row.photo_id is None else row.photo_id) for row in rows)
-        # Asked again at the next change when not queued (no sender yet, or the kind's budget spent).
-        if len(photos) > MANY_PHOTOS_A_DAY and alerts.tell(alerts.MANY_CHANGES):
-            _days_photos[who.login] = None
-
-
-def forget_days_changes():
-    """Start every person's day again (a test's)."""
-    global _counted_day
-    with _days_lock:
-        _counted_day = None
-        _days_photos.clear()
-
-
-file_journal.watch_plans(_count_days_photos)
 
 #: The retiring of the old detector's faces, by its operation's name with the model key: a kind no code makes any more
 #: (RETIRED), which a face pass's undo still asks of (pass_check).
