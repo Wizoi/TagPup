@@ -14,6 +14,7 @@ dates, of the commit date (git) and of the record's timestamp (transcripts).
 The transcripts hold real names. Of each record only the usage numbers, the model, the timestamp, the session id, the
 sidechain flag and the app that ran it (`entrypoint`, a short lowercase name or masked) are taken, of a compaction its trigger and token count, and of a subagent's meta file its agent type,
 its worktree branch (a `worktree-agent-<hex>` name, any other is masked) and whether the owner stopped it
+(with no meta file, the agent type its records name, `attributionAgent`)
 (`transcript_facts`); no message text, tool input or output, brief or description is kept, printed or written, with
 one exception: of the result of a subagent's own `git commit` call (a Bash call whose command holds `git commit`) the
 commit sha of the `[<branch> <sha>]` line git prints (or, a commit made with `-q` printing nothing, the leading sha of
@@ -85,9 +86,10 @@ COMMIT_POINTS = (("2026-10-18", 150000), ("2026-11-26", 175000))
 #: A branch adds about this many lines or fewer (CLAUDE.md, "Keeping the project small"; DECISIONS 2026-10-16: added
 #: lines, a deletion is never over budget).
 BRANCH_BUDGET = 1200
-#: A main session's agent type; a subagent's is the `agentType` of its meta file, by its own name.
+#: A main session's agent type; a subagent's is the `agentType` of its meta file (with no meta file, the
+#: `attributionAgent` of its transcript's records), by its own name.
 MAIN = "main session"
-#: The type of a subagent run that names none (no meta file, or no name of this shape: nothing else is printed).
+#: The type of a subagent run that names none (in neither place, or no name of this shape: nothing else is printed).
 UNNAMED = "other"
 AGENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_:-]{0,39}")
 WORK_TYPES = ("tagpup-worker", "tagpup-worker-small")
@@ -322,6 +324,21 @@ def worktree_branch_of(path):
     return None
 
 
+def attribution_of(path):
+    """The agent type a subagent's transcript names itself, the `attributionAgent` of its records, or None."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if '"attributionAgent"' not in line:
+                continue
+            try:
+                name = json.loads(line).get("attributionAgent")
+            except (ValueError, AttributeError):
+                continue
+            if name:
+                return name
+    return None
+
+
 def agent_meta(path):
     """Of the meta file beside a subagent's transcript (all but a worker resumed in a later session have one: 438 of 438 on 2026-10-16) only its facts:
     {agent_type, branch, stopped}. Its text fields (the description, the request) are never taken. A run whose meta
@@ -330,7 +347,7 @@ def agent_meta(path):
         with open(path[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as handle:
             meta = json.load(handle)
     except FileNotFoundError:   # a worker resumed in a later session (2026-10-17): its transcript has no meta file
-        meta = {}
+        meta = {"agentType": attribution_of(path)}
     branch = meta.get("worktreeBranch") or worktree_branch_of(path)
     kind = meta.get("agentType")
     return {"agent_type": kind if isinstance(kind, str) and AGENT_NAME.fullmatch(kind) else UNNAMED,
@@ -594,16 +611,16 @@ def worker_restarts(records):
 
 def review_yield(rows, days, by_type):
     """{by_agent_type: {type: {wrong, data}}, names_no_agent_type: {wrong, data}}: the `wrong` and `data` rows of
-    the ledger (`ledger`: one row a number) dated in `days`, by the subagent type their Found column names
-    (`<date> <agent type> on <unit>`). Only an exact name of a type that ran in the window counts; a looser one
+    the ledger (`ledger`: one row a number) dated in `days`, by the agent type their Found column names
+    (`<date> <agent type> on <unit>`; `main session` is the one of two words). Only an exact name of a type that ran in the window counts; a looser one
     ("security review") is not guessed at."""
-    by_name = {t: {"wrong": 0, "data": 0} for t in by_type if t not in (MAIN, UNNAMED)}
+    by_name = {t: {"wrong": 0, "data": 0} for t in by_type if t != UNNAMED}
     unnamed = {"wrong": 0, "data": 0}
     for found, finding, _status in rows.values():
         severity = SEVERITY.match(finding)
         if found[:10] not in days or not severity or severity.group(1).lower() == "low":
             continue
-        named = re.match(r"\S+ +([^ ,;:(]+)", found)
+        named = re.match(r"\S+ +(%s\b|[^ ,;:(]+)" % MAIN, found)
         by_name.get(named.group(1) if named else "", unnamed)[severity.group(1).lower()] += 1
     return {"by_agent_type": by_name, "names_no_agent_type": unnamed}
 
@@ -905,7 +922,8 @@ def agents_markdown(a, split, other_merges):
     head = ["", "runs", "calls", "tokens", "share", "cost USD"]
     out = ["\n## 5. Agents and branches (subagent meta files)\n\nEach subagent transcript's `.meta.json` gives its "
            "agent type (`agentType`), its worktree branch (`worktreeBranch`) and whether the owner stopped it "
-           "(`stoppedByUser`); no other field is read. Tokens are all four kinds; share is of all tokens in the window; "
+           "(`stoppedByUser`). A transcript with no meta file gives its agent type in its records "
+           "(`attributionAgent`); no other field is read. Tokens are all four kinds; share is of all tokens in the window; "
            "cost as in the model table (low..high).\n\n### TOKENS BY AGENT TYPE\n\n",
            table(head, [row(t, v) for t, v in a["by_agent_type"].items()])]
     out.append("\n%d runs name no agent type (`%s`).\n"

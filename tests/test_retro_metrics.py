@@ -285,6 +285,20 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         self.assertEqual("worktree-agent-abc1", facts["branch"], "the branch is still tied by the cwd")
         self.assertFalse(facts["stopped"])
 
+    def test_a_run_with_no_meta_file_takes_the_type_its_own_records_name(self):
+        # The harness writes `attributionAgent` in a transcript's records; a resumed worker was counted as `other`.
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            def type_of(name):
+                path = os.path.join(folder, "agent-abc1.jsonl")
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps({"type": "user", "message": {"content": CANARY}}) + "\n")
+                    handle.write('not json "attributionAgent"\n')
+                    handle.write(json.dumps({"type": "assistant", "attributionAgent": name}) + "\n")
+                return retro_metrics.agent_meta(path)["agent_type"]
+            self.assertEqual("tagpup-worker", type_of("tagpup-worker"))
+            self.assertEqual("other", type_of("not a type name " + CANARY), "nothing of another shape is printed")
+
     def test_workers_that_passed_the_hook_and_the_relaunches_that_finished_them(self):
         def call(file, kind, branch, at, context):
             return {"agent_type": kind, "agent_file": file, "branch": branch, "at": at, "model": "fable-test-1",
@@ -330,7 +344,8 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
                     + found(4, "2026-10-03", "tagpup-reviewer on U1", "low: a thing")
                     + found(5, "2026-10-03", "owner review")
                     + found(6, "2026-10-03", "security review of U1")
-                    + found(7, "2026-10-01", "tagpup-reviewer on U0")),
+                    + found(7, "2026-10-01", "tagpup-reviewer on U0")
+                    + found(9, "2026-10-02", "main session (the stage's check)")),
                     ("docs/history/findings_closed_0001-0250.md", HEAD
                      + found(1, "2026-10-02", "tagpup-reviewer on U1")
                      + found(8, "2026-10-02", "tagpup-orchestrator on U1")))
@@ -341,7 +356,8 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
             y = json.load(handle)["usage"]["agents"]["yield"]
         found_by = {t: (v["wrong"], v["data"]) for t, v in y["by_agent_type"].items() if v["wrong"] or v["data"]}
         self.assertEqual({"tagpup-reviewer": (1, 0), "tagpup-security-reviewer": (1, 1),
-                          "tagpup-orchestrator": (1, 0)}, found_by, "a row in both files is one row")
+                          "tagpup-orchestrator": (1, 0), "main session": (1, 0)}, found_by,
+                         "a row in both files is one row; the main session is a finder under its two words")
         self.assertEqual({"wrong": 2, "data": 0}, y["names_no_agent_type"],
                          "a loose name is not guessed; a row before the window is not counted")
         self.assertIn("tagpup-quick-reviewer", y["by_agent_type"], "a type that found nothing still shows its cost")
