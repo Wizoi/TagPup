@@ -50,6 +50,10 @@ those kinds are the tree's own children and turns, kept for the graphs).
   alerts.STRUGGLING with how many; seen once alerts.tell queued it, else asked again at the next look. The same rule
   as Needs attention (_shown), so the phone and the page agree; a warning that began before this process began is the
   process before it's to have told.
+- **The public address** (DH11; PublicAddress): the server's watch hands each of its looks here, not through the
+  records. SILENT_LOOKS in a row unanswered tell alerts.ADDRESS_SILENT once, and again only after it has answered; no
+  address to ask (none set, or closed by the owner) begins the count again. Kept in this process's memory: a server
+  started while the address is still dark tells it once more.
 - **Read again only when the folder changed.** A week of the server's samples is about 10,000 records, 0.1 s to read
   (2026-12-20); it is asked often: Needs attention and the rail's count when shown, when
 the page is looked at again and after an action. The answer is kept by the folder's names, sizes
@@ -215,6 +219,33 @@ _seen = {}
 _telling_since = datetime.datetime.now(datetime.timezone.utc)
 #: Whether tell_new's last look could not read the records: a failure is logged once, not each minute.
 _unread = False
+
+
+#: The looks in a row the public address does not answer before the phone is told.
+SILENT_LOOKS = 3
+
+
+class PublicAddress:
+    """What the looks at the public address have found (the module's "The public address")."""
+
+    def __init__(self):
+        self._unanswered, self._told = 0, False
+
+    def looked(self, answered):
+        """One look: True answered, False not, None nothing to ask. Whether this look told the phone: an alert that
+        was not queued is asked again at the next look."""
+        if answered is not False:
+            self._unanswered = 0
+            if answered:
+                self._told = False
+            return False
+        self._unanswered += 1
+        if self._told or self._unanswered < SILENT_LOOKS:
+            return False
+        self._told = alerts.tell(alerts.ADDRESS_SILENT)
+        if self._told:
+            logger.warning("The public address did not answer %d looks in a row.", self._unanswered)
+        return self._told
 
 
 def warnings(where=None):

@@ -142,6 +142,13 @@ def tell(line):
         pass   # no console (pythonw.exe)
 
 
+def public_address_looks():
+    """What the resource watch looks at the public address by (tagpup.jobs.resource_watch): its name, asked only where
+    a remote door answers it, and whether the owner closed it."""
+    return {"public_name": lambda: security.public_host() if security.public_is_remote() else None,
+            "public_closed": lambda: public_door.closed(tagpup_config.data_dir())}
+
+
 def served_libraries(startup=None):
     """The libraries whose models are warmed at start: the startup library, or else each
     one the picker offers in the data folder, of which the warm-up loads the one set of
@@ -357,7 +364,7 @@ def main(argv=None):
             sweep_writer=resource_records.Writer(resources.DEV, "sweep") if checkout else None, checkout=checkout,
             related=[(home, "home"), (ROOT, "code"), (launcher.default_installed(), "installed")],
             runners=lambda: recorded_runs.owners_running(served_libraries(startup)),
-            disks=runtimes.watched_disks(tagpup_config.data_dir())))
+            disks=runtimes.watched_disks(tagpup_config.data_dir()), **public_address_looks()))
     background.start()
     # A public address found closed is closed again (its phone alert told by the sender just started, if anything was
     # left): a close a crash cut after its switch file leaves no session opened there signed in.
