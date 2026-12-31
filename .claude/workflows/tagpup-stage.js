@@ -217,7 +217,8 @@ const results = await pipeline(order,
         `\nYou are a fresh worker: read the plan ${A.plan} Unit ${u.id}, the brief ${u.brief} and the rows; the earlier fix did not hold.`,
         { label: `restart:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker', model: 'fable' })
       if (r && r.status === 'HANDED_OFF') return { ...s, f, q, r, state: handedOff('fresh fix worker', r) }
-      if (!r || r.status !== 'DONE') return { ...s, f, q, r, state: 'blocked: the quick review\'s finding survived a fresh worker' }
+      if (!r || r.status === 'BLOCKED' || r.status === 'NEEDS_CONTEXT')
+        return { ...s, f, q, r, state: `blocked: the fresh worker said ${r ? r.status : 'nothing'}` }
       const q2 = await agent(quickPrompt(u, head, r.head_sha), {
         label: `qr2:${u.id}`, phase: 'Units', schema: REVIEW, agentType: 'tagpup-quick-reviewer',
       })
