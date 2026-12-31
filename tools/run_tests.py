@@ -9,6 +9,7 @@
     .venv/Scripts/python.exe tools/run_tests.py --scenarios files   # only that owner's scenario files
     .venv/Scripts/python.exe tools/run_tests.py --owner people --size sqlite   # its files that start no process
     .venv/Scripts/python.exe tools/run_tests.py --slowest 20    # the 20 slowest files and tests recorded; runs nothing
+    .venv/Scripts/python.exe tools/run_tests.py --with-guards tests/test_schema.py x.test.mjs   # a stage end's pick
 
 The whole suite is the default and is what a commit and a merge run; --all says so. Each
 file is in one of four tiers (tests/tiers.py): fast, scenario, slow and page, the last the page tests
@@ -18,7 +19,8 @@ tests and seconds, and each owner's (tests/owners.py gives every test file one o
 run one owner's Python files, and print the `node --test` command for that owner's page tests, which they leave out.
 --size runs the files of that size or smaller (tests/owners.py SIZES: pure, then sqlite, subprocess, browser; a
 page test is browser): `--size sqlite` is the pure and sqlite files, a loop of seconds; it goes with --owner,
---scenarios, --fast and file names.
+--scenarios, --fast and file names. --with-guards runs the files named and the guards that read the tree's text
+(tools/affected_tests.py TEXT_GUARDS): a stage end that is not its feature's end runs its owners' pick so.
 
 A file that fails is run once more, alone, after the others have ended: a file that passes
 then is reported "flaky: passed alone" with the first run's output kept in the log, and does
@@ -1141,6 +1143,8 @@ def main(argv=None, exclusive=False):
                         help="run the real ExifTool for every command and keep each answer "
                              "(the gate before a release); "
                              "without it, a command kept before is answered from this machine's kept answers")
+    parser.add_argument("--with-guards", action="store_true",
+                        help="add the guards that read the tree's text (affected_tests.TEXT_GUARDS) to the files named")
     parser.add_argument("--slowest", type=int, metavar="N",
                         help="print the N slowest files and tests of the recorded runs, and run nothing")
     args = parser.parse_args(argv)
@@ -1152,6 +1156,12 @@ def main(argv=None, exclusive=False):
     if args.owner and args.scenarios and args.owner != args.scenarios:
         parser.error("--owner and --scenarios name one owner")
     chosen = args.owner or args.scenarios
+    if args.with_guards and not args.files:
+        parser.error("--with-guards adds to the files named: without them the run would be the whole suite")
+    if args.with_guards:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import affected_tests
+        args.files = list(args.files) + ["tests/%s.py" % m for m in affected_tests.TEXT_GUARDS]
     if chosen and args.files:
         parser.error("--owner and --scenarios take the place of file names")
     modules = owners.files_of(chosen, "scenario" if args.scenarios else None) if chosen else test_files(args.files)

@@ -75,7 +75,9 @@ runs as the saved workflow `.claude/workflows/tagpup-stage.js`, which the main s
    "agentType", "reviewers", "dependsOn" }], "endTests", "featureEnd" }`. **The stage end's tests are the owners'
    pick** (owner, 2026-12-31): each owner's sweep names the test files of its domain (`tests/*.py`,
    `tests/frontend/*.test.mjs`) the stage's units can affect, the scenario files first (`tests/owners.py` says whose a
-   file is; `tools/affected_tests.py` is an aid, not the answer); their union is `endTests`. `featureEnd` is true when
+   file is; `tools/affected_tests.py` is an aid, not the answer); their union is `endTests`, a list of file paths. A
+   planning run that launches no sweep (a later stage of a swept plan, a findings batch) asks each touched domain's
+   owner for its pick in a foreground call; the stage end adds the test files the stage's merges added or changed. `featureEnd` is true when
    the stage merges the last unit of its plan, or when the main session says the feature ends there: only that stage
    end runs the whole suite and starts the release. Then tell the main session "stage planned: <args file>" and end.
 2. **The workflow** (run by the main session) takes each unit through build, reviews, fix, quick review and merge on

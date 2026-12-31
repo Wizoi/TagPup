@@ -23,7 +23,11 @@ export const meta = {
 // A path given as args failed at `A.units.map` with nothing said (2026-12-29): the script cannot read a file.
 if (typeof args === 'string') throw new Error('tagpup-stage: args must be the JSON object in the args file, not its path: ' + args)
 const A = args
-const PICKED = A.endTests || []
+const PICKED = A.endTests === undefined ? [] : A.endTests
+// A string, or a module name the runner reads as a file, failed only at the stage end, after every merge (B-2).
+if (!Array.isArray(PICKED) || PICKED.some(f => typeof f !== 'string' || !(f.endsWith('.py') || f.endsWith('.test.mjs')))) {
+  throw new Error('tagpup-stage: endTests is a list of test files, each tests/<x>.py or tests/frontend/<x>.test.mjs: ' + JSON.stringify(A.endTests))
+}
 if (!A.featureEnd && !PICKED.length) {
   throw new Error('tagpup-stage: a stage that does not end its feature needs endTests, the test files its owners named at planning (owner, 2026-12-31)')
 }
@@ -238,14 +242,18 @@ const results = await pipeline(order,
 
 phase('Stage end')
 const mergedShas = results.filter(Boolean).filter(s => s.m && s.m.merged).map(s => `${s.u.id} ${s.m.sha}`)
-const pyPicked = PICKED.filter(f => f.endsWith('.py'))
-const pagesPicked = PICKED.filter(f => f.endsWith('.mjs'))
+// The merge worktree has no .venv of its own: the interpreter is the repository's, the runner the worktree's (B-1).
+const PY = `${REPO}/.venv/Scripts/python.exe`
 const RUN = A.featureEnd
-  ? `This stage ends its feature: run the whole suite ONCE, \`.venv/Scripts/python.exe tools/run_tests.py\` (every tier, the page
+  ? `This stage ends its feature: run the whole suite ONCE, \`${PY} tools/run_tests.py\` (every tier, the page
 tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less).`
   : `This stage does not end its feature: run ONCE only the test files its owners named at planning, with the guards that
-read the tree's text (owner, 2026-12-31: the whole suite runs at a feature's end): \`.venv/Scripts/python.exe tools/run_tests.py
-${pyPicked.join(' ')} $(.venv/Scripts/python.exe -c "import sys; sys.path.insert(0, 'tools'); import affected_tests; print(' '.join('tests/%s.py' % m for m in affected_tests.TEXT_GUARDS))")\`${pagesPicked.length ? `, and \`node --test ${pagesPicked.join(' ')}\`` : ''}. Give each summary line and its time.`
+read the tree's text (owner, 2026-12-31: the whole suite runs at a feature's end). The pick, as planned: ${PICKED.join(' ')}.
+Before running, bring it up to date and say what changed: add each test file (tests/test_*.py, tests/frontend/*.test.mjs)
+the stage's merges added or changed (\`git diff --name-only --diff-filter=AM <the oldest merge above>^1 HEAD -- tests/\`),
+and drop each named file that no longer exists. Then, as one line:
+\`${PY} tools/run_tests.py --with-guards <the pick>\` (the runner takes the page tests' names too). Give its summary line
+and its time. After a fix, this command again, not only the file that failed.`
 const RELEASE = A.featureEnd
   ? `Last, once a whole run is green on main's tip (a fix commit means a new whole run first: the release is of the sha a
 whole run passed on, never of a fix it did not run on): \`gh workflow run release.yml --ref main -f commit=<that full
