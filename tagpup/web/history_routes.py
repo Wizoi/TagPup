@@ -62,6 +62,7 @@ def _listed(entry):
     return {"id": entry["id"], "operation": entry["operation"], "status": entry["status"],
             "created": entry["created"], "applied": entry["applied"], "undone": entry["undone"],
             "summary": entry["summary"], "rows": entry["rows"], "files": entry["files"], "actor": entry["actor"],
+            "undone_by": entry["undone_by"],
             "undoable": why_not is None, "why_not": why_not, **group}
 
 
