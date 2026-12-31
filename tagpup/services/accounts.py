@@ -513,8 +513,8 @@ def _expired_before(now):
 
 def _expire(conn, now):
     """Every request to join past ASKING_KEPT deleted with its rows (store.expire_askers), in the caller's write: the
-    write of a request, of a Let in, and of each change that asks who holds an email. One event, REQUESTS_EXPIRED, says
-    how many. How many."""
+    write of a request, of a Let in, of each change about one person (_change), so none lets in or brings back an expired
+    request, and of each that asks who holds an email. One event, REQUESTS_EXPIRED, says how many. How many."""
     gone = store.expire_askers(conn, _expired_before(now))
     if gone:
         _event(conn, now, None, REQUESTS_EXPIRED, None, "%d removed, %d days after they asked or were turned away"
@@ -604,11 +604,13 @@ def add_person(path, login, display_name, email=None, grants=None, is_admin=Fals
 
 
 def _change(path, person_id, change, by, address):
-    """A write about one person who must be there: `change(conn, now)` -> rows changed, or a refusal sentence."""
+    """A write about one person who must be there, one whose request expired deleted first (_expire): `change(conn,
+    now)` -> rows changed, or a refusal sentence."""
     result = Result(attempted=1)
     now = _now()
 
     def run(conn):
+        _expire(conn, now)
         if store.person(conn, person_id=person_id) is None:
             return "There is no such person."
         return change(conn, now)
@@ -772,7 +774,6 @@ def set_email(path, person_id, email, by=None, address=None, asker=None):
         if was["email"] == email and store.subject_of(conn, person_id) is None:
             return 0
         if email is not None and was["email"] != email:
-            _expire(conn, now)
             if store.person(conn, email=email) is not None:
                 return EMAIL_TAKEN
         changed = store.set_email(conn, person_id, email)
@@ -2153,7 +2154,8 @@ LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor fo
 #: fill Admin, People.
 ASKING_LIMIT = 20
 #: How long a request to join is kept, from when it was asked, or turned away (owner, 2026-12-30, Q-H4 and Q-H6): then
-#: it is deleted (_expire), so twenty requests fill the list for a week at most.
+#: it is deleted (_expire). Turning requests away frees their places among the ASKING_LIMIT waiting while they stay
+#: listed under Turned away, so ASKS_AN_HOUR is then what bounds that list.
 ASKING_KEPT = datetime.timedelta(days=7)
 #: The event of the requests deleted past ASKING_KEPT: one a sweep, its detail how many.
 REQUESTS_EXPIRED = "requests expired"

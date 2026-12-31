@@ -187,7 +187,8 @@ class ManagingWhoSignsIn(unittest.TestCase):
     def test_one_turned_away_while_asking_is_let_in_not_turned_on(self):
         self.first_admin()
         asked = store.write(self.accounts, lambda conn: store.add_person(
-            conn, "rowan", "rowan@example.org", "Rowan Pike", False, "2026-12-12T09:00:00Z", subject="google 7"))
+            conn, "rowan", "rowan@example.org", "Rowan Pike", False, accounts._text(accounts._now()),
+            subject="google 7"))
         here = self.local()
         here.post("/api/accounts/disable", base_url=LOCAL, json={"person_id": asked})
         refused = here.post("/api/accounts/enable", base_url=LOCAL, json={"person_id": asked})

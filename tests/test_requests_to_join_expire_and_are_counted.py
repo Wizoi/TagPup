@@ -89,6 +89,24 @@ class ARequestIsKeptAWeek(RequestsToJoin):
         self.assertEqual([], self.listed(self.ROWAN))
         self.assertEqual(1, len(self.expired_events()), "deleted in Let in's own write")
 
+    def test_no_other_press_from_that_page_lets_in_or_brings_back_an_expired_request(self):
+        presses = [("grant", {"library": "library.db", "role": "viewer"}), ("disable", {}),
+                   ("may-share", {"may_share": True}), ("admin", {"admin": True}), ("enable", {}), ("invite", {}),
+                   ("sign-out-everywhere", {}), ("email", {"email": "someone@example.org"})]
+        here = self.this_pc()
+        for n, (route, body) in enumerate(presses):
+            with self.subTest(route=route):
+                email, address = "caller%d@example.net" % n, "203.0.113.%d" % n
+                self.at(days=9 * n)
+                self.said(self.asks(email, str(n), address=address), "waiting")
+                [person] = self.listed(email)
+                self.at(days=9 * n + 8)
+                pressed = here.post("/api/accounts/" + route, base_url=HERE, json=dict(body, person_id=person["id"]))
+                self.assertEqual((400, "There is no such person."),
+                                 (pressed.status_code, pressed.get_json().get("error")))
+                self.assertEqual([], self.listed(email))
+                self.said(self.asks(email, str(n), address=address), "waiting")
+
     def test_an_expired_request_holds_its_email_for_no_one(self):
         """The admin adds the relative by the email their old request held, and an invite accepted with that Google
         account binds it: neither is told the email is someone's."""
