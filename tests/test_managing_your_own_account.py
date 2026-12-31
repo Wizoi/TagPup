@@ -225,9 +225,12 @@ class ManagingYourOwnAccount(unittest.TestCase):
         failed = [detail for _at, _id, kind, _address, detail, *_ in accounts.events(self.accounts) if kind == "failed"]
         self.assertEqual(accounts.ACCOUNT_LIMIT.failures, len(failed))
         self.assertTrue(all("asked again while signed in" in detail for detail in failed))
-        accounts.forget_limits()
-        self.assertEqual(200, self.post(phone, "/api/account/password",
-                                        {"current": PASSWORD, "new": NEW_PASSWORD}).status_code)
+        accounts.forget_limits()   # as a restart: the lock is read back from its event
+        self.assertEqual(400, self.post(phone, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD}
+                                        ).status_code, "the lock is kept across a restart")
+        elsewhere = {**SIGNED, "X-Forwarded-For": "203.0.113.44"}
+        self.assertEqual(200, self.post(phone, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD},
+                                        headers=elsewhere).status_code, "the login is locked at that address alone")
 
     def test_sign_out_everywhere_else_keeps_this_device(self):
         phone, laptop, tablet = self.signed_in(), self.signed_in(), self.signed_in()

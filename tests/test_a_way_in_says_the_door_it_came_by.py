@@ -134,8 +134,10 @@ class EveryWayInSaysItsDoor(EachDoor):
         self.back(thief, asked, "a-code", base=base)
         self.assertEqual([("failed", "google: another browser's ceremony", door)], self.last(1))
         accounts.forget_limits()
+        stranger = app.test_client()   # an address of its own at each door: its lock is kept across forget_limits
+        stranger.environ_base["HTTP_X_FORWARDED_FOR"] = "198.51.100.%d" % self.made
         with mock.patch.object(accounts, "ADDRESS_LIMIT", accounts.Limit(1, 900.0, 3600.0)):
-            self.with_google(app.test_client(), "rowan.%s@example.org" % door, base, sub="rowan-" + door)
+            self.with_google(stranger, "rowan.%s@example.org" % door, base, sub="rowan-" + door)
         self.assertEqual([("failed", "google: asked to join", door),
                           ("locked", "the address, after repeated failures", door)], self.last(2))
         accounts.forget_limits()

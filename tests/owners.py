@@ -56,7 +56,7 @@ SCENARIOS = {
     "D8": ("data", "A library kept at the baseline meets an additive and a destructive step: interrupted, two openers, a failing check, a backup, an older app, undoable; one below the baseline is refused untouched; the owner's library at 32 meets the real 33, at 33 the real 34, at 34 the real 35, at 35 the real 36, at 36 the real 37, and at 37 the real 38."),
     "D11": ("data", "The write audit's files read back whole after a kill cut a record short, a byte gone bad (that record passed over and said, the next ones read) and a newer format refused; a review's record read back beside the writes', what is owed a review by time and path, never by change id, and a record of a kind a newer TagPup wrote read and left out, never raised; two processes keep one library's at once, none interleaved; an audit folder that cannot be written raises nothing; the library's cap, lowered by a journaled change and undone, removes the oldest files at the next new file, never the one being written; years of saves hold only each path's stamps since its newest trusted record."),
     "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, the Faces page, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
-    "D13": ("data", "Signing in: any case of the login, one sentence and one hash for every failure, five guesses a login and twenty an address before a lock, two at once one guess; a session as long as the role allows, sliding, seen at most once a minute, never stretched by a clock gone back; a grant taken away gone at the next look; an older hash rehashed; an accounts file away or unreadable never open."),
+    "D13": ("data", "Signing in: any case of the login, one sentence and one hash for every failure, five guesses a login from one address and twenty an address before a lock, two at once one guess; a session as long as the role allows, sliding, seen at most once a minute, never stretched by a clock gone back; a grant taken away gone at the next look; an older hash rehashed; an accounts file away or unreadable never open."),
     "D14": ("data", "Inviting a person: the first admin made once; a family member added, invited, signs in on their phone and is disabled, gone at the next look; an invite works once, for seven days, only the newest, two presses one password; an identity add-on finds only an account the admin made."),
     "D15": ("data", "The admin publishes a collection as an album and family see it on shelves, by day: a viewer without "
             "the hidden tag; a draft the owner's alone and 404 to family; another library's or person's album 404 as "
@@ -90,6 +90,12 @@ SCENARIOS = {
             "version in its sentence; an undo across a step it does not know is refused."),
     "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
             "library current, is not refused by its recheck, and both write without losing a row."),
+    "D25": ("data", "A hundred addresses guess one person's password: the person still signs in from where they signed "
+            "in before, each guessing address is locked out of that login alone and a phone moving inside its /64 is "
+            "one address, the guesses from new addresses held to a budget an hour; a lock is kept across a restart "
+            "and a server started afresh and ends on time; a flood from many addresses holds its door's ceiling a "
+            "minute, new addresses refused before any hash and the owner's phone told, while link passcodes and a "
+            "signed-in confirm are neither counted nor refused."),
     "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
             "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
             "every Google account bound to them, keeping an email the admin set, and their own invite then works; "
@@ -1081,6 +1087,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D25": "test_sign_in_holds_under_a_flood",
     "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D28": "test_the_admin_signs_in_while_others_start_passkeys",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
@@ -1755,6 +1762,7 @@ _SIZES = {
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_the_admin_sees_what_tagpup_keeps_on_disk "
         "test_the_admin_signs_in_while_others_start_passkeys "
+        "test_sign_in_holds_under_a_flood "
         "test_a_failure_tells_a_remote_person_nothing_of_the_house "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
