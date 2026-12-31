@@ -27,7 +27,8 @@ its nonce, PKCE verifier and where to go after kept in the row with the hash of 
 the provider vouches for a verified email is the caller's to say (tagpup.web.identity.oidc, through `check`); the
 email is matched case-folded to an account, under the address's limit, into the same `_open_session`. An email no account
 has asks to join (docs/plans/ask-to-join-with-google.md): a person made with no library, their provider account bound and
-`asked_at` set, at most ASKING_LIMIT waiting at once, and no session; the admin lets them in (`let_in`) or turns them
+`asked_at` set, at most ASKING_LIMIT waiting at once, ASKS_OF_AN_ADDRESS an address a day and ASKS_AN_HOUR from
+everyone (`_asks_held`, counted from the file's own ASKED_TO_JOIN events, so two servers count alike), and no session; the admin lets them in (`let_in`) or turns them
 away (`disable`). A request is kept ASKING_KEPT, waiting or turned away, then deleted by the next write that asks who
 holds an email (`_expire`), and passed over by every read meanwhile. A ceremony begun from an invite's welcome page carries the invite's hash, and its way back binds that
 provider account and its email to the invited person, spending the invite in the same write.
@@ -56,7 +57,7 @@ from tagpup.core import dates
 from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import CONFIRM, Result, Unavailable
-from tagpup.services import passkeys
+from tagpup.services import alerts, passkeys
 from tagpup.store import accounts as store
 
 logger = logging.getLogger(__name__)
@@ -521,11 +522,24 @@ def _expire(conn, now):
     return gone
 
 
+def _asks_held(conn, now, address):
+    """Is a request to join from `address` held, in `_add`'s write: ASKING_LIMIT waiting, ASKS_AN_HOUR asked in the
+    last hour by everyone, or ASKS_OF_AN_ADDRESS in the last day from its address (address_key's). Counted from the
+    ASKED_TO_JOIN events of the last day (at most a day's ceiling of them), never from memory: a restart or a second
+    server counts the same. An invite is never held by it."""
+    if store.waiting(conn, _expired_before(now)) >= ASKING_LIMIT:
+        return True
+    asked = store.events(conn, kind=ASKED_TO_JOIN, since=_text(now - datetime.timedelta(days=1)))
+    hour, key = _text(now - datetime.timedelta(hours=1)), address_key(address)
+    return (sum(1 for at, *_ in asked if at >= hour) >= ASKS_AN_HOUR
+            or sum(1 for _at, _who, _kind, there, *_ in asked if address_key(there) == key) >= ASKS_OF_AN_ADDRESS)
+
+
 def _add(path, login, display_name, email, is_admin, grants, password, make, by, address, subject=None):
     """A person written. With `subject` (`<provider> <sub>`), one who asks to join by that account: their login `login`
     made unique, refused with a `_Shut` code in details["said"] when the email is someone's already (`waiting` while
-    they ask, `turned-away` once disabled) or ASKING_LIMIT are waiting. A request expired is deleted first (_expire),
-    so its email and login are free again."""
+    they ask, `turned-away` once disabled) and `full` while the requests are held (_asks_held); details["waiting"]
+    how many wait once it is made. A request expired is deleted first (_expire), so its email and login are free again."""
     result = Result(attempted=1)
     login, email = _folded(login or ""), _folded(email) or None
     why = _person_refusal(login, display_name, email) or (password_refusal(password, login) if make else None)
@@ -539,6 +553,7 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
         return result
     hashed = hash_password(password) if make else None
     now = _now()
+    told = {}
 
     def add(conn):
         if make and store.count_people(conn):
@@ -550,7 +565,7 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
             if row is not None:
                 return _Shut("turned-away" if row["disabled_at"]
                              else "waiting" if store.asked_at(conn, row["id"]) else "failed")
-            if store.waiting(conn, _expired_before(now)) >= ASKING_LIMIT:
+            if _asks_held(conn, now, address):
                 return _Shut("full")
             made = store.free_login(conn, login)
         elif store.person(conn, login=login) or (email and store.person(conn, email=email)):
@@ -561,7 +576,8 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
         if subject is None:
             _event(conn, now, person_id, "added", address, ("admin " if is_admin else "") + _by(by))
         else:
-            _event(conn, now, person_id, "asked to join", address, "by %s" % subject.partition(" ")[0])
+            _event(conn, now, person_id, ASKED_TO_JOIN, address, "by %s" % subject.partition(" ")[0])
+            told["waiting"] = store.waiting(conn, _expired_before(now))
         return person_id
     answer = store.write(path, add, make=make)
     if isinstance(answer, _Shut):
@@ -571,7 +587,7 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
         result.refuse(answer)
     else:
         result.changed = 1
-        result.details["person_id"] = answer
+        result.details.update(person_id=answer, **told)
     return result
 
 
@@ -2096,8 +2112,10 @@ WAITING = "Thanks, you've asked to join. The admin will let you in."
 TURNED_AWAY = "The admin hasn't let this account in."
 #: What a person who is not an admin and holds no library is told, by any way in: no session (`_open_session`).
 NO_ACCESS = "Your account has no library to show yet. Ask the admin to give you one."
-#: What a request to join answers while ASKING_LIMIT people are asking.
-NOT_TAKING_REQUESTS = "The admin is not taking requests to join just now. Try again another day."
+#: What a request to join answers while requests are held (_asks_held), whichever ceiling holds it: an invite is never
+#: held by them.
+NOT_TAKING_REQUESTS = ("The admin is not taking requests to join just now: ask the person who runs this site for an "
+                       "invite.")
 #: Why Let in was refused: it names the libraries and a role in each.
 LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor for it."
 #: The most people waiting to join at once: past it a request is refused (NOT_TAKING_REQUESTS), so a stranger cannot
@@ -2108,6 +2126,12 @@ ASKING_LIMIT = 20
 ASKING_KEPT = datetime.timedelta(days=7)
 #: The event of the requests deleted past ASKING_KEPT: one a sweep, its detail how many.
 REQUESTS_EXPIRED = "requests expired"
+#: The event of a request to join made: what `_asks_held` counts.
+ASKED_TO_JOIN = "asked to join"
+#: The most requests to join taken from one address (address_key) a day, and from everyone an hour (owner, 2026-12-30,
+#: Q-H4).
+ASKS_OF_AN_ADDRESS = 2
+ASKS_AN_HOUR = 10
 SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED, "waiting": WAITING,
         "turned-away": TURNED_AWAY, "no-access": NO_ACCESS, "full": NOT_TAKING_REQUESTS, "invite-gone": INVITE_GONE,
         "email-taken": EMAIL_TAKEN, "passkey-only": ADMIN_BY_PASSKEY}
@@ -2269,11 +2293,15 @@ _ASKER_LOGIN = 56
 def _ask_to_join(path, provider, label, values, email, name, subject, address, door, locked):
     """A request to join by the provider account `subject` whose verified `email` no account has: the person made
     (`_add`, no library), named `name` as the provider gives it (else the email's local part), their login the local
-    part made unique; refused `waiting` either way, `turned-away` or `full` as `_add` says."""
+    part made unique; refused `waiting` either way, `turned-away` or `full` as `_add` says. A request made is told to
+    the owner's phone once its write committed (alerts.REQUEST_TO_JOIN, with how many wait when more than one)."""
     local = email.partition("@")[0]
     login = re.sub(r"[^\w.-]", "", local)[:_ASKER_LOGIN] or "guest"
     shown = shown_only(name or "").strip()[:100].strip()
     made = _add(path, login, shown or local[:100], email, False, None, None, False, None, address, subject=subject)
+    if made.changed:
+        waiting = made.details["waiting"]
+        alerts.tell(alerts.REQUEST_TO_JOIN, waiting if waiting > 1 else None)
     if locked:
         _record_failure(path, None, address, door, "%s: asked to join" % provider, locked)
     return _oidc_refused(made.details.get("said", "failed") if made.refused else "waiting", label, values)

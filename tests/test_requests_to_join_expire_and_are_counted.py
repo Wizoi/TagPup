@@ -15,9 +15,9 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_signing_in_with_google import REMOTE, GoogleDoor  # noqa: E402
+from test_signing_in_with_google import GoogleDoor  # noqa: E402
 
-from tagpup.services import accounts  # noqa: E402
+from tagpup.services import accounts, alerts  # noqa: E402
 
 HERE = "http://localhost"
 
@@ -107,6 +107,66 @@ class ARequestIsKeptAWeek(RequestsToJoin):
         reply = self.back(browser, asked, self.google.grant(asked, self.ROWAN, sub="41"))
         self.assertEqual(302, reply.status_code)
         self.assertEqual("rpike", self.me(browser).get_json()["login"])
+
+
+class TwentyThrowawayAccountsAsk(RequestsToJoin):
+    """The scenario: a flood of requests is held by the counts, an invite is not, and the week's expiry lets the next
+    relative ask."""
+    JUNIPER = "juniper.oakes@example.org"
+
+    def setUp(self):
+        super().setUp()
+        self.told = []
+        self.enterContext(mock.patch.object(alerts, "tell", lambda kind, n=None: self.told.append((kind, n)) or True))
+
+    def throwaway(self, n):
+        return self.asks("caller%d@example.net" % n, "7%d" % n, address="203.0.113.%d" % n)
+
+    def test_twenty_ask_a_relatives_invite_still_works_and_a_week_later_the_relative_asks(self):
+        for n in range(10):
+            self.said(self.throwaway(n), "waiting")
+        self.said(self.throwaway(10), "full")   # ten an hour from everyone
+        accounts.forget_limits()   # a restart: the counts are the file's, not the process's
+        self.at(hours=1, minutes=1)
+        for n in range(10, 20):
+            self.said(self.throwaway(n), "waiting")
+        self.at(hours=3)
+        self.said(self.throwaway(20), "full")   # twenty wait
+        self.assertEqual(accounts.NOT_TAKING_REQUESTS, self.sentence("full"))
+        self.assertIn("ask the person who runs this site for an invite", self.sentence("full"))
+        self.assertEqual(20, accounts.asking(self.accounts))
+        self.assertEqual([(alerts.REQUEST_TO_JOIN, None)] + [(alerts.REQUEST_TO_JOIN, n) for n in range(2, 21)],
+                         self.told, "each new request told, with how many wait")
+
+        made = accounts.add_person(self.accounts, "rpike", "Rowan Pike", grants={"library.db": "viewer"}).details["person_id"]
+        token = accounts.invite(self.accounts, made).details["token"]
+        browser = self.app().test_client()
+        browser.environ_base["HTTP_X_FORWARDED_FOR"] = "198.51.100.40"
+        _target, asked = self.start(browser, invite=token)
+        self.assertEqual(302, self.back(browser, asked, self.google.grant(asked, self.ROWAN, sub="40")).status_code)
+        self.assertEqual("rpike", self.me(browser).get_json()["login"], "a full list never holds an invite")
+
+        self.at(days=1)
+        self.said(self.asks(self.JUNIPER, "50"), "full")
+        [turned] = self.listed("caller3@example.net")
+        self.assertEqual(200, self.this_pc().post("/api/accounts/disable", base_url=HERE,
+                                                  json={"person_id": turned["id"]}).status_code)
+        self.at(days=7, hours=2)
+        self.said(self.throwaway(3), "turned-away")   # kept a week from its turning away
+        self.said(self.asks(self.JUNIPER, "50"), "waiting")
+        self.assertEqual([("caller3@example.net", True), (self.JUNIPER, False)],
+                         [(p["email"], bool(p["disabled"])) for p in accounts.people(self.accounts) if p["asked"]])
+        self.assertEqual(["19 removed, 7 days after they asked or were turned away"], self.expired_events())
+
+    def test_an_address_is_taken_twice_a_day(self):
+        for n in range(2):
+            self.said(self.asks("caller%d@example.net" % n, str(n)), "waiting")
+        self.said(self.asks("caller2@example.net", "2"), "full")
+        self.said(self.asks("caller2@example.net", "2", address="2001:db8:4:7::1"), "waiting")
+        self.said(self.asks("caller3@example.net", "3", address="2001:db8:4:7::2"), "waiting")
+        self.said(self.asks("caller4@example.net", "4", address="2001:db8:4:7:a::9"), "full")   # one /64
+        self.at(days=1, minutes=1)
+        self.said(self.asks("caller4@example.net", "4"), "waiting")
 
 
 if __name__ == "__main__":

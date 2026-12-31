@@ -773,9 +773,10 @@ class AStrangerAsksToJoin(GoogleDoor):
 
     def test_a_stranger_cannot_fill_the_list(self):
         self.enterContext(mock.patch.object(accounts, "ASKING_LIMIT", 2))
-        for n in range(2):
-            self.said(self.with_google(self.app().test_client(), email="caller%d@example.net" % n, sub=str(n)), "waiting")
-        self.said(self.with_google(self.app().test_client(), email="caller9@example.net", sub="9"), "full")
+        for n in (0, 1, 9):   # each from an address of its own: the list holds the third, not the address's count
+            browser = self.app().test_client()
+            browser.environ_base["HTTP_X_FORWARDED_FOR"] = "203.0.113.%d" % n
+            self.said(self.with_google(browser, email="caller%d@example.net" % n, sub=str(n)), "full" if n == 9 else "waiting")
         self.assertEqual(4, len(accounts.people(self.accounts)), "the admin, the relative and two asking")
 
     def test_no_library_no_session_by_any_way_in(self):
