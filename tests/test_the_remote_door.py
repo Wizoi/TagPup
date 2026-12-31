@@ -124,6 +124,41 @@ class AProxyAtTheWrongDoor(RemoteDoor):
         session.assert_not_called()
 
 
+class TheBrowsersRules(RemoteDoor):
+    """What a browser is told to refuse, spelled here and not read from auth.HARDENING, so a rule taken out of it or
+    widened turns this red: a hostile page framing the library to take the owner's clicks (scenario 11), a script
+    injected into a page run by it (scenario 12)."""
+
+    def policy_of(self, reply):
+        """{directive: [its sources]} of the reply's Content-Security-Policy."""
+        said = reply.headers.get("Content-Security-Policy", "")
+        return {words[0]: words[1:] for words in (part.split() for part in said.split(";")) if words}
+
+    def test_every_door_forbids_a_frame_a_foreign_script_eval_and_a_guessed_type(self):
+        answers = {
+            "this PC's door": self.app(security.LOCAL_DOOR).test_client().get("/library/api/tags"),
+            "the private door, signed in": self.get(self.signed_in()[0], "/library/mobile.html"),
+            "the private door, a stranger": self.get(self.app().test_client(), "/signin"),
+            "the public door, a link no one made": self.get(self.app(public=True).test_client(), "/s/no-such-link"),
+        }
+        for door, reply in answers.items():
+            with self.subTest(door):
+                self.assertEqual("DENY", reply.headers.get("X-Frame-Options"))
+                self.assertEqual("no-referrer", reply.headers.get("Referrer-Policy"))
+                self.assertEqual("nosniff", reply.headers.get("X-Content-Type-Options"))
+                policy = self.policy_of(reply)
+                for directive, sources in (("default-src", ["'self'"]), ("object-src", ["'none'"]),
+                                           ("frame-ancestors", ["'none'"]), ("form-action", ["'self'"]),
+                                           ("base-uri", ["'self'"])):
+                    self.assertEqual(sources, policy.get(directive), directive)
+                self.assertNotIn("script-src", policy, "a page's scripts are default-src's: its own alone")
+                for directive, sources in policy.items():
+                    self.assertNotIn("'unsafe-eval'", sources, directive)
+                    self.assertNotIn("*", sources, directive)
+                    if directive != "style-src":
+                        self.assertNotIn("'unsafe-inline'", sources, directive)
+
+
 class AStranger(RemoteDoor):
     def test_a_forged_identity_header_is_ignored(self):
         client = self.app().test_client()
