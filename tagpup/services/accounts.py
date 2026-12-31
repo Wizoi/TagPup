@@ -42,6 +42,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import threading
@@ -57,6 +58,7 @@ from tagpup.core import paths
 from tagpup.core.result import CONFIRM, Result, Unavailable
 from tagpup.services import passkeys
 from tagpup.store import accounts as store
+from tagpup.store import db
 
 logger = logging.getLogger(__name__)
 
@@ -329,6 +331,27 @@ def signed_in_by_door(path):
 
 #: The events of the public address's switch (tagpup.services.public_door), by the admin of `by` or this PC.
 PUBLIC_ADDRESS_CLOSED, PUBLIC_ADDRESS_OPENED = "public address closed", "public address opened"
+#: The public address's switch, a file beside the accounts file: there, the public address is closed (public_door).
+PUBLIC_SWITCH_FILE = "public-address-closed.txt"
+
+
+def public_switch_in(path):
+    """The public address's switch file of the accounts file at `path`: beside it."""
+    return os.path.join(os.path.dirname(path), PUBLIC_SWITCH_FILE)
+
+
+def public_address_closed(path):
+    """Is the public address of the accounts file at `path` closed? One stat, never a parse: the switch file there, or
+    one that cannot be stat'ed, is closed (a read that fails closes, never opens). Asked by the Door of every request
+    there (public_door.closed) and by `_open_session` inside its write, so a sign-in that passed the Door before the
+    close opens no session there after the close's accounts write."""
+    try:
+        os.stat(public_switch_in(path))   # unbounded: the home's own switch file, not a photo
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def public_address_switched(path, closed, by=None, address=None):
@@ -1232,7 +1255,8 @@ def _expiry(now, created, person, keep):
 
 class _Shut(NamedTuple):
     """No session: what the person is told, by its code (SAID). A way in that was right for a person who may not come
-    in (`waiting`, `no-access`, `passkey-only`), or a request to join or an invite that went no further."""
+    in (`waiting`, `no-access`, `passkey-only`), or at the public address closed meanwhile (`address-closed`), or a
+    request to join or an invite that went no further."""
     code: str
 
 
@@ -1262,11 +1286,17 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way, publi
     """A new session's token, its row written and the person's expired ones removed; its event holds the door asked and
     the way in (`password`, `passkey`, the provider). The session is that door's, or with `public` the public door's
     wherever it was asked (a phone's passkey), which its event says. The one place every way in ends, so the one rule of
-    who comes in is asked here (`_shut`): one it refuses gets its `_Shut`, no session."""
+    who comes in is asked here (`_shut`): one it refuses gets its `_Shut`, no session. A session of the public door
+    while the public address is closed is `_Shut` `address-closed`, nothing written: asked inside the write, after the
+    switch file a close writes before its own accounts write, so a sign-in that passed the Door while it was open
+    either committed before that write, which ends it, or sees the file (owner, 2026-12-30, Q-H2)."""
+    session_door = PUBLIC_DOOR if public else door
+    if session_door == PUBLIC_DOOR and public_address_closed(db.file_of(conn)):
+        return _Shut("address-closed")
     shut = _shut(conn, now, person, door, address, way)
     if shut is not None:
         return shut
-    token, session_door = secrets.token_urlsafe(32), PUBLIC_DOOR if public else door
+    token = secrets.token_urlsafe(32)
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
     store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
                       session_door, user_agent, address)
@@ -2070,7 +2100,8 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
         store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now),
                           door=PUBLIC_DOOR)
         _event(conn, now, person.id, "passkey added", address, "%s, from a phone link" % name)
-        return {"token": _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")}
+        opened = _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")
+        return SAID[opened.code] if isinstance(opened, _Shut) else {"token": opened}   # added; closed meanwhile
     answer = store.write(path, add)
     if isinstance(answer, str):
         return Result.refusing(answer)
@@ -2095,6 +2126,8 @@ WAITING = "Thanks, you've asked to join. The admin will let you in."
 TURNED_AWAY = "The admin hasn't let this account in."
 #: What a person who is not an admin and holds no library is told, by any way in: no session (`_open_session`).
 NO_ACCESS = "Your account has no library to show yet. Ask the admin to give you one."
+#: What a way in at the public address answers when the owner closed it while it was checked: no session.
+ADDRESS_CLOSED = "This address was closed just now, so you were not signed in. Please try again later."
 #: What a request to join answers while ASKING_LIMIT people are asking.
 NOT_TAKING_REQUESTS = "The admin is not taking requests to join just now. Try again another day."
 #: Why Let in was refused: it names the libraries and a role in each.
@@ -2104,7 +2137,7 @@ LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor fo
 ASKING_LIMIT = 20
 SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED, "waiting": WAITING,
         "turned-away": TURNED_AWAY, "no-access": NO_ACCESS, "full": NOT_TAKING_REQUESTS, "invite-gone": INVITE_GONE,
-        "email-taken": EMAIL_TAKEN, "passkey-only": ADMIN_BY_PASSKEY}
+        "email-taken": EMAIL_TAKEN, "passkey-only": ADMIN_BY_PASSKEY, "address-closed": ADDRESS_CLOSED}
 
 
 def _oidc(provider):

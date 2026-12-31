@@ -2,14 +2,16 @@
 docs/plans/door-hardening.md, DH5a): closed, the public address answers one short sentence to every request, at once,
 across restarts until it is opened again; this PC and the private address keep working.
 
-- **The switch is a file** beside the accounts file (SWITCH_FILE), holding the sentence visitors are told. `closed()`
-  is a stat a request, never a parse: the file there means closed, and so does a file that cannot be stat'ed (a read
+- **The switch is a file** beside the accounts file (accounts.PUBLIC_SWITCH_FILE), holding the sentence visitors are
+  told. `closed()` is a stat a request, never a parse (accounts.public_address_closed, the one rule, which the accounts
+  write of every new session asks too): the file there means closed, and so does a file that cannot be stat'ed (a read
   that fails closes, never opens). Every process of the home (a hand-over's two servers) stats the same file.
 - **close(sentence)** writes the file first, then the one accounts write (accounts.public_address_switched) that ends
   every session opened at the public address (Q-H2: those sessions are a contributor's at the private address too, so
   ending them is what signs them out) and records the event. Killed between the two, the file holds: the address is
   closed, and the next start runs close again (`settle`), which ends what was left and records the event once.
-  Run again, it changes nothing and records nothing.
+  Run again, it changes nothing and records nothing. A sign-in that passed the Door before the file was written opens
+  no session after it (accounts._open_session asks the file inside its write).
 - **reopen()** is the direction that lets the internet in again: the admin signed in at the private address confirms it
   is them first (accounts.unconfirmed); the CLI asks at the terminal. It records the event, then removes the file.
 - **The sentence** a stranger is served is one line of printable characters, at most MOST of them, text/plain: the
@@ -27,8 +29,6 @@ from tagpup.services import accounts, alerts
 
 logger = logging.getLogger(__name__)
 
-#: The switch's file, beside the accounts file: there, the public address is closed.
-SWITCH_FILE = "public-address-closed.txt"
 #: The most characters the sentence visitors are told holds.
 MOST = 200
 #: What visitors are told when the owner gave no sentence of their own, or the file's cannot be read.
@@ -45,18 +45,13 @@ _kept = {}
 
 def file_in(data_folder):
     """The switch's file of the home whose data folder is `data_folder`: beside its accounts file."""
-    return os.path.join(os.path.dirname(accounts.file_in(data_folder)), SWITCH_FILE)
+    return accounts.public_switch_in(accounts.file_in(data_folder))
 
 
 def closed(data_folder):
-    """Is the public address closed? One stat: the file there, or one that cannot be stat'ed, is closed."""
-    try:
-        os.stat(file_in(data_folder))   # unbounded: the home's own switch file, not a photo
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return True
+    """Is the public address closed? One stat (accounts.public_address_closed): the file there, or one that cannot be
+    stat'ed, is closed."""
+    return accounts.public_address_closed(accounts.file_in(data_folder))
 
 
 def _one_line(text):

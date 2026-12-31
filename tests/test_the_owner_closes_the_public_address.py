@@ -2,8 +2,8 @@
 this PC asks the running server, the switch's one writer (owner, 2026-12-30, Q-H10); the next request at the public
 address is answered one short sentence as plain text, before anything of the accounts is read; a relative signed in
 through it is signed out, at the private address too (Q-H2); the private address and this PC keep working; it stays
-closed across a restart; reopening, which asks first, brings back no session. A close a crash cut after its switch
-file is finished by the next start; a switch file that cannot be looked at is closed; what a stranger is told is one
+closed across a restart; reopening, which asks first, brings back no session. A sign-in already past the Door when
+it closes opens no session there; a close a crash cut after its switch file is finished by the next start; a switch file that cannot be looked at is closed; what a stranger is told is one
 line of a bounded length. Each test in a home of its own, through Flask's test client. Fictional names only.
 """
 import contextlib
@@ -211,6 +211,33 @@ class TheAdminAtThePrivateAddress(AHomeWithAPublicAddress):
         refused = self.at_the_private_address(relative).post(CLOSE, base_url=REMOTE, headers=SIGNED, json={})
         self.assertEqual(403, refused.status_code, "a contributor is no admin")
         self.assertFalse(public_door.closed(tagpup_config.data_dir()))
+
+
+class ASignInInFlightAsItCloses(AHomeWithAPublicAddress):
+    """A relative's password sign-in passed the Door while the address was open; the owner closes it while their
+    password is checked, and the close's one accounts write ends nothing yet: the sign-in's own write comes after it."""
+
+    def test_the_sign_in_that_passed_the_door_before_the_close_opens_no_session_and_reopening_brings_none(self):
+        checked, closes = accounts._confirmed, []
+
+        def checked_then_closed(*args, **kwargs):
+            answer = checked(*args, **kwargs)
+            closes.append(public_door.close(tagpup_config.data_dir(), SENTENCE))   # the owner, in the check's window
+            return answer
+        relative = self.public.test_client()
+        with mock.patch.object(accounts, "_confirmed", checked_then_closed):
+            reply = relative.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                  json={"login": "tamsin", "password": PASSWORD})
+        self.assertEqual(0, closes[0].details["ended"], "nothing was signed in there when the close wrote")
+        self.assertNotEqual(200, reply.status_code, "no session opened after the close")
+        self.assertEqual(accounts.ADDRESS_CLOSED, reply.get_json()["error"])
+        self.assertIsNone(relative.get_cookie(auth.COOKIE, domain=HOST))
+        self.assertEqual(0, accounts.signed_in_by_door(self.accounts).get(accounts.PUBLIC_DOOR, 0))
+        self.assertEqual([], self.events("signed in")[1:], "only the invite's own sign-in, at another door")
+
+        public_door.reopen(tagpup_config.data_dir())
+        self.assertEqual(0, accounts.signed_in_by_door(self.accounts).get(accounts.PUBLIC_DOOR, 0), "none comes back")
+        self.signed_in(self.public, "tamsin")   # open again: the next sign-in there is let in
 
 
 class ACloseCutHalfWay(AHomeWithAPublicAddress):
