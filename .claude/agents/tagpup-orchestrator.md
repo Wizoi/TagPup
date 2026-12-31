@@ -72,7 +72,12 @@ runs as the saved workflow `.claude/workflows/tagpup-stage.js`, which the main s
    brief to `<state dir>/briefs/<unit>.md` (see "A unit's brief"), commit any plan or decision line its brief cites
    (a worktree is made from HEAD), and write `<state dir>/stage-args.json`:
    `{ "stage", "plan", "repo", "mergeWorktree", "stateDir", "units": [{ "id", "branch", "worktree", "brief",
-   "agentType", "reviewers", "dependsOn" }] }`. Then tell the main session "stage planned: <args file>" and end.
+   "agentType", "reviewers", "dependsOn" }], "endTests", "featureEnd" }`. **The stage end's tests are the owners'
+   pick** (owner, 2026-12-31): each owner's sweep names the test files of its domain (`tests/*.py`,
+   `tests/frontend/*.test.mjs`) the stage's units can affect, the scenario files first (`tests/owners.py` says whose a
+   file is; `tools/affected_tests.py` is an aid, not the answer); their union is `endTests`. `featureEnd` is true when
+   the stage merges the last unit of its plan, or when the main session says the feature ends there: only that stage
+   end runs the whole suite and starts the release. Then tell the main session "stage planned: <args file>" and end.
 2. **The workflow** (run by the main session) takes each unit through build, reviews, fix, quick review and merge on
    its own, with no barrier between units; a unit starts only when the units it depends on have merged; merges go one
    at a time, each as its unit passes; when the last has merged it runs the stage's one test run. It returns a table.
@@ -125,10 +130,11 @@ merge before it, and two test runs on this PC (they flake each other; CLAUDE.md)
 
 - A unit starts when what it depends on has merged, not when a session or a batch ends.
 - Merges go back to back as units pass, with no test run of their own, and no GitHub run to wait for (no push starts
-  one); the stage ends with one run of the whole suite on the merged trunk here (`tools/run_tests.py`, every tier, the
-  page tests with it; 15 minutes or less). A red run: the failing file again alone, then `git bisect` over the
-  stage's merges to name the merge that broke it, fixed as a commit of its own, then a new whole run. Last, once a
-  whole run is green on main's tip, the stage end starts the release of main (`gh workflow run release.yml --ref main
+  one); the stage ends with one run, on the merged trunk here, of the test files its owners named at planning
+  (`endTests`) and the guards that read the tree's text; the stage that ends its feature runs the whole suite instead
+  (`tools/run_tests.py`, every tier, the page tests with it; 15 minutes or less). A red run: the failing file again alone, then `git bisect` over the
+  stage's merges to name the merge that broke it, fixed as a commit of its own, then a new run. Last, at a feature's end
+  only, once a whole run is green on main's tip, the stage end starts the release of main (`gh workflow run release.yml --ref main
   -f commit=<that sha>`) and does not wait for it; your closing run reads that release run's conclusion.
 - **Measure**: each unit's stage times go in the Units table and Tuning; your closing report ends with two or three
   concrete proposals (a rule, hook or step that costs time for little catch). Keep the reviewer counts: a reviewer that
