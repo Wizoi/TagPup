@@ -20,6 +20,10 @@
  * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
  * its QR code (web/common/qr.js, drawn here) and Copy; the phone that opens it makes a passkey at the public address.
  * More than 10 minutes after signing in, the box that confirms it's you comes first (web/common/confirm.js).
+ *
+ * A passkey added lately (`new_passkeys`: the server's window, accounts.NEW_PASSKEY_SHOWN) is shown in the Passkeys card,
+ * each by its name, where it signs in and when it was added: whoever holds the password may have added it, and neither
+ * Sign out everywhere else nor a new password ends it, so their answers name it again.
  */
 import { api, failureSaid } from '../common/api.js';
 import { confirmedIfAsked, posted } from '../common/confirm.js';
@@ -37,6 +41,30 @@ const byId = (id) => document.getElementById(id);
 function say(said, text, tone = 'ok') {
     said.dataset.tone = tone;
     said.textContent = text;
+}
+
+/** A passkey as the Passkeys card names it: its name, the public address's said, and when it was added. */
+function passkeyNamed(passkey) {
+    const where = passkey.door === 'public' ? ` (for the ${doorName('public')})` : '';
+    return `${passkey.name}${where}, added ${utc(passkey.created)}`;
+}
+
+/** The passkeys added lately, shown in the Passkeys card; none, the notice hidden. */
+function drawNewPasskeys(passkeys) {
+    const shown = passkeys || [];
+    byId('account-new-passkeys').hidden = !shown.length;
+    byId('account-new-passkeys-title').textContent = shown.length === 1
+        ? 'A passkey was added to your account recently:' : 'Passkeys were added to your account recently:';
+    replaceContent(byId('account-new-passkeys-list'), ...shown.map(passkey => buildElement('li', { text: passkeyNamed(passkey) })));
+}
+
+/** What an answer that ends no passkey adds to its sentence: the ones added lately, which still sign in. */
+function stillSignsIn(passkeys) {
+    drawNewPasskeys(passkeys);
+    if (!passkeys || !passkeys.length) return '';
+    return passkeys.length === 1
+        ? ` A passkey added recently still signs you in: ${passkeyNamed(passkeys[0])}.`
+        : ` Passkeys added recently still sign you in: ${passkeys.map(passkeyNamed).join('; ')}.`;
 }
 
 /** What is saved, as the server last said. */
@@ -165,6 +193,7 @@ async function show() {
         byId('account-email-hint').textContent = 'Only the admin can change your email: ask them to.';
     }
     askForPasswordIfEmailChanged();
+    drawNewPasskeys(reply.new_passkeys);
 }
 
 /**
@@ -227,8 +256,9 @@ function wire() {
             return;
         }
         password.reset();
-        say(said, reply.elsewhere_ended
-            ? 'Your password is changed, and your other devices are signed out.' : 'Your password is changed.');
+        say(said, (reply.elsewhere_ended
+            ? 'Your password is changed, and your other devices are signed out.' : 'Your password is changed.')
+            + stillSignsIn(reply.new_passkeys));
         readDevices();
     });
 
@@ -243,7 +273,7 @@ function wire() {
             return;
         }
         readDevices();
-        say(said, 'Signed out everywhere else.');
+        say(said, 'Signed out everywhere else.' + stillSignsIn(reply.new_passkeys));
     });
 
     const phone = byId('account-phone-make');

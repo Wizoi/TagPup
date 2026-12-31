@@ -55,7 +55,7 @@ from tagpup.core import dates
 from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import CONFIRM, Result, Unavailable
-from tagpup.services import passkeys
+from tagpup.services import alerts, passkeys
 from tagpup.store import accounts as store
 
 logger = logging.getLogger(__name__)
@@ -162,6 +162,9 @@ PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
 #: How recently a session must have been opened or confirmed to make a way in (confirmed_lately).
 RECENT_SIGN_IN = datetime.timedelta(minutes=10)
+#: How long a new passkey is shown to its person as one added lately (`_new_passkeys`): on My account, and in what Sign
+#: out everywhere else and a new password answer, since neither ends it.
+NEW_PASSKEY_SHOWN = datetime.timedelta(days=7)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
 LONG_SESSION = datetime.timedelta(days=30)
 #: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
@@ -953,8 +956,9 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email, admin and has_password
-    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN). None when the token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email, admin, has_password
+    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN) and new_passkeys, those added lately
+    (`_new_passkeys`). None when the token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -962,7 +966,8 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"])}
+                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"]),
+                "new_passkeys": _new_passkeys(cur, found["id"], now)}
     return store.read(path, look)
 
 
@@ -1082,7 +1087,7 @@ def change_your_details(path, token, display_name, email, door, password=None, a
 
 def change_your_password(path, token, current, new, door, address=None):
     """The signed-in person's password changed, asked for the current one first; their other sessions end, this one
-    stays. Changed: 1. Details: elsewhere_ended."""
+    stays. Changed: 1. Details: elsewhere_ended, and new_passkeys (`_new_passkeys`), which a new password does not end."""
     def work(found, token_hash):
         why = password_refusal(new, found["login"])
         if why is None and not _confirmed(path, found, current, address, door, _ASKED_AGAIN):
@@ -1099,12 +1104,13 @@ def change_your_password(path, token, current, new, door, address=None):
             if row is None or not store.set_password(conn, row["id"], hashed, _text(now), was=found["password_hash"]):
                 return SIGNED_OUT   # signed out, disabled, or the password changed meanwhile
             ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+            ended["new_passkeys"] = _new_passkeys(conn, row["id"], now)
             _event(conn, now, row["id"], "password changed", address,
                    "by themselves, %d other sessions ended" % ended["n"])
             return 1
         result = _written(path, run)
         if result.ok:
-            result.details["elsewhere_ended"] = ended["n"]
+            result.details.update(elsewhere_ended=ended["n"], new_passkeys=ended["new_passkeys"])
         return result
     return _for_yourself(path, token, work)
 
@@ -1187,7 +1193,9 @@ def end_your_session(path, asker, token, session_id, created_at, address=None):
 
 def sign_out_elsewhere(path, asker, token, address=None):
     """Every session of the signed-in person but this one ended, when `asker`, the Person `token` is, may end others
-    (_may_end_others); nothing written otherwise. Changed: how many."""
+    (_may_end_others); nothing written otherwise. Changed: how many. Details: new_passkeys (`_new_passkeys`), which
+    signing out does not end."""
+    left = {}
     def work(found, token_hash):
         refusal = _may_end_others(path, asker)
         if refusal:
@@ -1198,8 +1206,12 @@ def sign_out_elsewhere(path, asker, token, address=None):
                 return SIGNED_OUT
             ended = store.end_sessions_of(conn, found["id"], but=token_hash)
             _event(conn, now, found["id"], "signed out everywhere", address, "by themselves, %d other sessions" % ended)
+            left["new_passkeys"] = _new_passkeys(conn, found["id"], now)
             return ended
-        return _written(path, run)
+        result = _written(path, run)
+        if result.ok:
+            result.details.update(left)
+        return result
     return _for_yourself(path, token, work)
 
 
@@ -1753,16 +1765,41 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
     def add(conn):
         if _person(conn, store.person(conn, person_id=person_id)) is None or store.passkey(conn, made.credential_id):
             return None
-        passkey_id = store.add_passkey(conn, person_id, made.credential_id, made.public_key, made.sign_count, name,
-                                       _text(now))
-        _event(conn, now, person_id, "passkey added", address, name)
-        return passkey_id
+        return _passkey_added(conn, now, person_id, made, name, address, name)
     passkey_id = store.write(path, add)
     if passkey_id is None:
         return Result.refusing(PASSKEY_NOT_ADDED)
     result = Result(attempted=1, changed=1)
     result.details["passkey_id"] = passkey_id
+    return _passkey_announced(result)
+
+
+def _passkey_added(conn, now, person_id, made, name, address, detail, door=None):
+    """The passkey `made` (passkeys.checked_new) written as the person's, named `name`, and its "passkey added" event,
+    which Admin's events list, saying `detail`: the one write of a new passkey, which add_passkey, accept_invite_with_passkey
+    and add_passkey_from_phone_link make inside their own write. Its id. The person's phone and the owner's are told by
+    `_passkey_announced` once that write committed."""
+    passkey_id = store.add_passkey(conn, person_id, made.credential_id, made.public_key, made.sign_count, name,
+                                   _text(now), door=door)
+    _event(conn, now, person_id, "passkey added", address, detail)
+    return passkey_id
+
+
+def _passkey_announced(result):
+    """`result`, a passkey's add, told to the owner's phone (alerts.NEW_PASSKEY) when it added one: after its write
+    committed, never inside it. Whoever holds the password passes the confirm, so the announcement, beside My account's
+    and Admin's events, is the control."""
+    if result.changed:
+        alerts.tell(alerts.NEW_PASSKEY)
     return result
+
+
+def _new_passkeys(cur, person_id, now):
+    """The person's passkeys added in the last NEW_PASSKEY_SHOWN, oldest first: dicts of name, created, door (None for the
+    private address's, PUBLIC_DOOR for one made by a phone link)."""
+    since = now - NEW_PASSKEY_SHOWN
+    return [{"name": row[1], "created": row[2], "door": row[5]} for row in store.passkeys_of(cur, person_id)
+            if _instant(row[2]) >= since]
 
 
 def passkeys_of(path, person_id):
@@ -1916,8 +1953,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         if person is None or not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)
-        store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now))
-        _event(conn, now, person.id, "passkey added", address, "%s, from an invite" % name)
+        _passkey_added(conn, now, person.id, made, name, address, "%s, from an invite" % name)
         opened = _open_session(conn, now, person, False, door, user_agent, address, "passkey")
         return opened if isinstance(opened, _Shut) else {"token": opened}
     answer = store.write(path, accept)
@@ -1925,7 +1961,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         return Result.refusing(answer if isinstance(answer, str) else SAID[answer.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
-    return result
+    return _passkey_announced(result)
 
 
 # --- confirm in place: the signed-in person proves it is them again (docs/plans/confirm-in-place.md) ---
@@ -2082,16 +2118,14 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
         person = _person(conn, store.person(conn, person_id=used[0]))
         if person is None or not person.is_admin or not store.use_invite(conn, token_hash, _text(now), store.PHONE_LINK):
             return PHONE_LINK_GONE
-        store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now),
-                          door=PUBLIC_DOOR)
-        _event(conn, now, person.id, "passkey added", address, "%s, from a phone link" % name)
+        _passkey_added(conn, now, person.id, made, name, address, "%s, from a phone link" % name, door=PUBLIC_DOOR)
         return {"token": _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")}
     answer = store.write(path, add)
     if isinstance(answer, str):
         return Result.refusing(answer)
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
-    return result
+    return _passkey_announced(result)
 
 
 # --- a provider's sign-in (OpenID Connect) ---
