@@ -19,7 +19,11 @@
  *     each, naming it and saying its dry run's `0 left` (#2871: a script deleted while 7 rows still needed it), or
  *   - merges a branch (not one already in `main` or `origin/main`: a trunk merged into a working branch) that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
  *     and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19: a page change merges only with a
- *     browser scenario test of it). No line lets it through.
+ *     browser scenario test of it). No line lets it through, or
+ *   - merges a branch (not one already in `main` or `origin/main`, as above) that adds more test files
+ *     (`tests/**\/test_*.py`, `tests/frontend/*.test.mjs`) than it deletes, a rename counting as neither (`-M`), with no
+ *     `Tests added: <reason>` line and no `Lifted: <file>` line naming a test file it had before and changed (#6307;
+ *     DECISIONS 2026-12-30, the retro: 652 -> 745 test files in the window).
  * A deletion is never over budget: only added lines count.
  *
  * Git runs the hook on every commit that makes a merge, however the merge was typed (piped, #4205; finished by a later
@@ -42,6 +46,10 @@ const OVER_BUDGET = /^Over budget: \S/m;
 const WORKTREE = /^Worktree: \S/;
 const MAIN_BLOCK = /__name__\s*==\s*["']__main__["']/;
 const BROWSER_TEST = /^tests\/[^/]*_in_a_browser\.py$/;
+const TEST_FILE = /^tests\/(?!fixtures\/)(?:.*\/)?test_[^/]*\.py$|^tests\/frontend\/[^/]*\.test\.mjs$/;
+const TESTS_ADDED = /^Tests added: \S/m;
+const LIFTED = /^Lifted: (\S+)/gm;
+const NO_TESTS = Object.freeze({ net: 0, added: [], changed: [] });
 const NO_ONE_OFF = Object.freeze({ added: [], deleted: [], pages: [], browserTest: false });
 
 /** Whether a merge is in progress in `cwd`: its MERGE_HEAD is there (a worktree's own, wherever its git folder is). */
@@ -69,10 +77,11 @@ function citesUncuttable(message, readPlan, grammar) {
 /**
  * The reason to refuse a merge of `added` lines with this message, or null. `oneOff` holds the one-offs the branch
  * adds and deletes (`oneOffs`); `removed` the lines it removes, `readPlan(rel)` a cited plan's text, null when absent,
- * `grammar` plan-first.mjs's exports, which read a message's and a plan's lines.
+ * `grammar` plan-first.mjs's exports, which read a message's and a plan's lines, `tests` the test files the branch
+ * adds and changes (`testFiles`).
  */
 export function reasonToBlock(message, added, oneOff = NO_ONE_OFF,
-                              { removed = 0, readPlan = () => null, grammar = null } = {}) {
+                              { removed = 0, readPlan = () => null, grammar = null, tests = NO_TESTS } = {}) {
   const subject = (message || "").split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
   if (WORKTREE.test(subject.trim())) {
     return "The merge subject is only a `Worktree:` line. Write the subject first (what the merge does), then the " +
@@ -107,6 +116,14 @@ export function reasonToBlock(message, added, oneOff = NO_ONE_OFF,
       "and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19, \"A page change merges only with " +
       "a browser scenario test of it\"). Add or extend a scenario test that opens the page in Chromium at 1440x900 and " +
       "390x844, as tests/test_a_stranger_sees_the_shared_page_in_a_browser.py does, and merge again.";
+  }
+  const lifted = [...(message || "").matchAll(LIFTED)].some(([, file]) => tests.changed.includes(file));
+  if (tests.net > 0 && !TESTS_ADDED.test(message || "") && !lifted) {
+    return `This branch adds ${tests.net} test file${tests.net === 1 ? "" : "s"} net ` +
+      `(${tests.added.slice(0, 6).join(", ")}${tests.added.length > 6 ? ", ..." : ""}). Add or lift a scenario in a ` +
+      "test file that is there and delete the granular ones it makes redundant (CLAUDE.md, \"Keeping the project " +
+      "small\"), or put one of these lines in the merge message: `Tests added: <reason>`, or `Lifted: <file>` naming " +
+      "a test file the branch changed (#6307; DECISIONS 2026-12-30).";
   }
   return null;
 }
@@ -153,6 +170,25 @@ export function oneOffs(ref, cwd) {
   return { added, deleted, pages, browserTest };
 }
 
+/**
+ * The test files the branch `ref` brings against its merge base with HEAD, renames detected: `net`, how many more
+ * there are; `added`, the new ones; `changed`, those there before whose text it changes (under their new names).
+ */
+export function testFiles(ref, cwd) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const base = git("merge-base", "HEAD", ref).trim();
+  const found = { net: 0, added: [], changed: [] };
+  for (const line of git("diff", "--name-status", "-M", base, ref).split(/\r?\n/).filter(Boolean)) {
+    const [status, ...names] = line.split("\t");
+    const before = status !== "A" && TEST_FILE.test(names[0]);
+    const after = status !== "D" && TEST_FILE.test(names.at(-1));
+    found.net += Number(after) - Number(before);
+    if (after && !before) found.added.push(names.at(-1));
+    if (after && before && status !== "R100") found.changed.push(names.at(-1));
+  }
+  return found;
+}
+
 /** Lines the branch `ref` adds and removes against its merge base with HEAD (a binary file counts none). */
 export function changedLines(ref, cwd) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -192,7 +228,8 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
     .filter((line) => !line.startsWith("#")).join("\n");
   const { added, removed } = changedLines("MERGE_HEAD", cwd);
   const found = oneOffs("MERGE_HEAD", cwd);
-  // a trunk merged into a working branch brings others' pages, not its own: the page rule skips a merged ref already in main
+  // a trunk merged into a working branch brings others' pages and tests, not its own: the page and test-file rules skip a
+  // merged ref already in main
   // (the stage workflow merges on a branch of its own, so the branch's name says nothing; a ref missing counts as not in)
   const inTrunk = ["main", "origin/main"].some((trunk) => {
     try {
@@ -203,7 +240,8 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
     }
   });
   return reasonToBlock(message, added, inTrunk ? { ...found, pages: [] } : found,
-                       { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar });
+                       { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar,
+                         tests: inTrunk ? NO_TESTS : testFiles("MERGE_HEAD", cwd) });
 }
 
 const STILL_IN_PROGRESS = "The merge is not committed and is still in progress: fix the message and `git commit` " +

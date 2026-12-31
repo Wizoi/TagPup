@@ -9,7 +9,8 @@
  * repository's own history in a clone whose `core.hooksPath` is this tree's `.githooks`: one finished by a later
  * `git commit` after its conflicts (85aaa017, #4202) and two typed with their output piped (c533ade9, cac143ea,
  * #4205); the Claude hook that read the typed command let all three through. Then the shapes a merge takes (at once,
- * `--no-commit`, in a worktree), the one-offs, and the hook failing: node missing, the judge throwing.
+ * `--no-commit`, in a worktree), the one-offs, test files added net (#6307), and the hook failing: node missing, the
+ * judge throwing.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -339,8 +340,9 @@ test("a one-off is deleted only with its dry run's 0 left in the merge message; 
 });
 
 test("a change to a page merges into main only with a browser scenario test of it (#5383)", (t) => {
-  const { dir, git, branch, merge } = repository(t, { "web/a.js": "a\n", "web/b.js": "b\n", "README": "x\n" });
   const BROWSER = "tests/test_the_page_in_a_browser.py";
+  const { dir, git, branch, merge } = repository(t, { "web/a.js": "a\n", "web/b.js": "b\n", "README": "x\n",
+                                                     [BROWSER]: "as it was\n" });
   branch("page", { "web/a.js": "changed\n" });
   const refused = merge("page", "Merge: a page change");
   assert.equal(refused.refused, true);
@@ -378,6 +380,45 @@ test("a change to a page merges into main only with a browser scenario test of i
   const plain = gitIn(path.resolve(git("rev-parse", "--show-toplevel").trim()),
                       ["commit", "-q", "--allow-empty", "-m", "a plain commit"]);
   assert.equal(plain.status, 0, "a commit that makes no merge is not looked at");
+});
+
+test("test files added net merge only with a `Tests added:` line, or a `Lifted:` naming a test file the branch " +
+     "changed (#6307)", (t) => {
+  const CHANGED = "tests/test_a_person_tags_a_folder.py";
+  const UNTOUCHED = "tests/frontend/a-person-clicks-twice.test.mjs";
+  const BODY = (name) => `${name}: a scenario\n`.repeat(20);
+  const { dir, git, write, branch, merge } = repository(t, { [CHANGED]: BODY("tags"), [UNTOUCHED]: BODY("clicks") });
+  const ADDED = "tests/frontend/a-person-switches-library.test.mjs";
+
+  branch("one-more", { [ADDED]: "t\n", [CHANGED]: BODY("tags") + "lifted\n" });
+  const refused = merge("one-more", "Merge: one more");
+  assert.equal(refused.refused, true);
+  assert.match(refused.stderr, /adds 1 test file net \(tests\/frontend\/a-person-switches-library\.test\.mjs\)/);
+  assert.match(refused.stderr, /`Tests added: <reason>`.*`Lifted: <file>`.*#6307/s);
+  assert.equal(merge("one-more", "Merge: one more", "Tests added: a new scenario, two libraries").refused, false);
+  assert.equal(merge("one-more", "Merge: one more", `Lifted: ${CHANGED}`).refused, false);
+  assert.equal(merge("one-more", "Merge: one more", `Lifted: ${UNTOUCHED}`).refused, true, "the branch never touched it");
+  assert.equal(merge("one-more", "Merge: one more", `Lifted: ${ADDED}`).refused, true, "a new file lifts nothing");
+  assert.equal(merge("one-more", "Merge: one more", "Tests added:").refused, true, "a line with no reason");
+
+  branch("swapped", { "tests/deep/test_two_at_once.py": "t\n" }, [UNTOUCHED]);
+  assert.equal(merge("swapped", "Merge: one for one").refused, false, "one added, one deleted");
+  branch("renamed", { "tests/test_a_person_tags_two_folders.py": BODY("tags") }, [CHANGED]);
+  assert.equal(merge("renamed", "Merge: renamed").refused, false, "a rename is no new test");
+  branch("helpers", { "tests/clip_layouts.py": "h\n", "tests/fixtures/box.json": "{}\n",
+                      "tests/frontend/harness.mjs": "h\n", "scripts/test_speed.py": "t\n" });
+  assert.equal(merge("helpers", "Merge: helpers").refused, false, "helpers and fixtures are no test files");
+
+  // main, gaining a test file, merged into a working branch: others' tests, not the branch's own
+  git("checkout", "-q", "-b", "work", "main");
+  write({ "README": "work\n" });
+  git("add", "-A"); git("commit", "-q", "-m", "work");
+  git("checkout", "-q", "main");
+  write({ [ADDED]: "t\n" });
+  git("add", "-A"); git("commit", "-q", "-m", "main's new test");
+  git("checkout", "-q", "work");
+  assert.equal(gitIn(dir, ["merge", "--no-ff", "main", "-m", "Merge main"]).status, 0);
+  assert.equal(state(dir).parents, 2);
 });
 
 /** A PATH holding git and its shell but no node, or null when node shares a folder with them. */
