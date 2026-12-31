@@ -24,7 +24,6 @@ import threading
 
 from tagpup.core.result import Result, Unavailable
 from tagpup.services import accounts, alerts
-from tagpup.store import accounts as accounts_store
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +45,7 @@ _kept = {}
 
 def file_in(data_folder):
     """The switch's file of the home whose data folder is `data_folder`: beside its accounts file."""
-    return os.path.join(os.path.dirname(accounts_store.file_in(data_folder)), SWITCH_FILE)
+    return os.path.join(os.path.dirname(accounts.file_in(data_folder)), SWITCH_FILE)
 
 
 def closed(data_folder):
