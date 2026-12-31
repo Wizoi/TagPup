@@ -35,7 +35,7 @@ const RANKS = [['', 'Opened'], ['seen', 'Seen'], ['ms', 'Time open']];
 const NOTHING = 'Nothing has been recorded yet. What people look at is counted when someone signed in away from this PC opens a library.';
 const COUNTED = 'Counted by each person\'s browser: a photo half on screen for a second is seen, one shown large is opened. This PC is never counted.';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const SENT = 'People and links together, in every library; you and this PC are never counted. Kept while recording is off, up to a minute behind.';
+const SENT = 'People and links together, in every library; you and this PC are never counted. A day runs midnight to midnight UTC. Kept while recording is off, up to a minute behind.';
 
 const u = () => state.looked;
 
@@ -250,12 +250,13 @@ function listOf(title, columns, rows, none) {
         : buildElement('p', { className: 'usage-muted', text: none })]);
 }
 
-/** What the server sent: today and the last `days` days, each its photos sent whole, views and bytes. */
+/** What the server sent: today and the last `days` days, UTC days as the usage file keys them (said: the admin
+ * west of UTC reads Today after midnight UTC), each its photos sent whole, views and bytes. */
 function sentTable({ today, days, last_days: lastDays }) {
     const cells = (when, counts) => [when, String(counts.full), String(counts.views), bytesSaid(counts.bytes)];
     return buildElement('div', { className: 'usage-sent' }, [
         listOf('What was sent', ['', 'Photos sent whole', 'Smaller views', 'Data'],
-            [cells('Today', today), cells(`Last ${days} days`, lastDays)], ''),
+            [cells('Today (UTC)', today), cells(`Last ${days} days`, lastDays)], ''),
         buildElement('p', { className: 'usage-muted', text: SENT })]);
 }
 

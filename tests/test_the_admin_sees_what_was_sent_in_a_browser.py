@@ -52,13 +52,14 @@ class TheAdminSeesWhatWasSent(activity.TwoLibraries, StatusInABrowser):
                 rows = page.locator(".usage-sent tbody tr")
                 rows.first.wait_for(timeout=SETTLED_MS)
                 said = [rows.nth(at).locator("td").all_inner_texts() for at in range(rows.count())]
-                self.assertEqual([["Today", "2", "2"], ["Last 30 days", "2", "2"]], [each[:3] for each in said])
+                self.assertEqual([["Today (UTC)", "2", "2"], ["Last 30 days", "2", "2"]], [each[:3] for each in said])
                 self.assertEqual(said[0][3], said[1][3])
                 self.assertRegex(said[0][3], r"^\d+(\.\d)? (bytes|KB)$")
                 self.assertTrue(page.locator(".usage-sent").evaluate(
                     "sent => sent.compareDocumentPosition(document.querySelector('.usage-lists')) & Node.DOCUMENT_POSITION_FOLLOWING"),
                     "above the lists")
                 self.assertNotIn("door", page.locator(".usage-sent").inner_text().lower())
+                self.assertIn("midnight to midnight UTC", page.locator(".usage-sent").inner_text(), "the day said")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"], page.url)
                 self.look(page, "sent-" + name)
         self.assertEqual([], self.errors)
