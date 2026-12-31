@@ -77,6 +77,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [video-help.md](video-help.md) | planned 2026-12-20 (owner's decision; Integration- and security-reviewed) | VH1 |
 | [passkey-help.md](passkey-help.md) | planned 2026-12-21 (owner's decision) | PH1 |
 | [storage-view.md](storage-view.md) | done 2026-12-30 (SV1-SV4 merged, 1423ab9a7; fix c4592f6f7) | nothing |
+| [door-hardening.md](door-hardening.md) | built 2026-12-31 (33 units, stages H0-H8, 35-121 min each; whole suite green and released at 8ad1d65bc; DN6/DV8 fix rounds af2d9f0fb) | DV4's review fixes (d8a1882c9, 8 wrong), never merged |
 | [icloud-shared-album-link.md](icloud-shared-album-link.md) | decided 2026-12-22 (DECISIONS 2026-12-22; Integration- and security-reviewed; the owner answered the 4 questions) | SA1, then SA2 |
 | [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
 | [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |

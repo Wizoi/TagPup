@@ -1,7 +1,8 @@
 # Door hardening: the remote doors hold under an automated flood, a session in the wrong hands does little, and a person hears of it on their phone
 
 Status: planned 2026-12-30 (owner's decisions; Integration, Data, Views/AI and security swept; the written plan reviewed
-by Integration, Data and security; three security reads). Nothing built.
+by Integration, Data and security; three security reads). Built 2026-12-31: 33 units merged, the whole suite green on
+8ad1d65bc and released from it, but for DV4's review fixes, which never reached the trunk ("As built", below).
 Domains: Integration (doors, routes, jobs, the hand-over, the CLI), Data (the accounts file, the journal, stored
 switches), Views/AI (Suggest, what a view withholds), Files and Media beside them for photo copies and clips; the
 security reviewer red- and blue-teams every unit.
@@ -170,6 +171,34 @@ Decision for DV5b: owner, 2026-12-31: "Cap: 10 live links (Recommended)" (offere
   counted in the write that adds one, so two at once never make an eleventh; `limits()` tells the page the number. A
   link revoked, expired or whose collection is deleted frees its place at once; a link paused while its maker is away
   counts; changing a link is not capped; drop links are not counted. The admin and this PC are not capped. Closes #6547.
+
+## As built (2026-12-31)
+
+| Stage | Units: merge | Wall | Stage end (picked tests) |
+|---|---|---|---|
+| before the stages | DV1 969e38552, DH1 9328a7f2a, DN3 67b4fcf22, DV2 e191d801d, DC1 b6bd5214f, DN2 9cc3cbade, DN5 aa6ada1a9, DV7 ff8e392a8 | - | - |
+| H0 (hand-run) | DH6a 9e68f8834, DH4 36c3fb6d2 | - | - |
+| H1 | DH7 1ad28a9a7, DH9 ee63eec47; DH6b NEEDS_CONTEXT, run again as H1b: 52b0e195f | 49.5m; H1b 35.3m | 4.5m; 1.2m |
+| H2 | DH8 32bcd2542, DN4 cae8dd39e, DH10 d1658ea7c | 65.2m | 1.6m |
+| H3 | DC2 4cc8a9f74, DV6 620d3072a; DC2b (#6395) 1eb25ddea as H3b | 53.4m; H3b 77.5m | 2.7m; 2.5m |
+| H4 | DH2 5a78e4ab5, DH3 265909f26, DC3 21700cbcf | 85.2m | 5.7m |
+| H5 | DH5a 032c2277c, DH5b 047635caa, DH11 67695861b | 74.8m | 1.5m |
+| H6 | DV4 682053d86, DN1 2913bb4d1 | 86.6m | 5.5m |
+| H7 | DV3 d2db1c228, DV5 855e37beb (a first run blocked at DV3's quick review) | 121.2m | 4.2m |
+| H8 | DV5b 713f139d8, DH6c 3a4a3f93d, DV8 405206681 (fix round 58f9849a6), DN6 fca3b8566 (fix round af2d9f0fb) | 50.1m | 5.2m, red once: d2588ae97, 44c222cee |
+
+Wave 0 (H1-H3) ran 01:16-02:21, wave 1 (H4-H7, H1b, H3b) 07:34-09:35, H8 11:39-12:29, all on 2026-12-31. A unit's
+steps across the stages: build 5-31 min, reviews 1.6-7.6, fix 2.8-38, quick review 1-20, merge 0.5-3.3; reviews found
+43 `data`/`wrong` rows. The whole suite ran alone on 8ad1d65bc (after fix-6400): 773 files, 10205 tests, 0 failed;
+release run 53035140210 (success) and the install are of that commit.
+
+Three units' fix rounds were committed on a detached head in their worktrees, so the workflow merged their builds only:
+DN6's (27ad76e72, #6574-#6578) and DV8's (f4dd01af1..22a4b6115, #6569-#6573, two `wrong`) were merged by the closing
+run as 58f9849a6 and af2d9f0fb, after the release (their picked tests and the whole node suite green on af2d9f0fb).
+DV4's (d8a1882c9: 16 rows, 8 `wrong`: an original sent for a `size` counted a view, a look counted twice in Usage, one
+photo id of two libraries counted once, an alert not queued lost for the day; its ZIP rows DV8 has since built) is not
+on the trunk and conflicts with DV8 in 11 files: it is to be landed again on the trunk as DV4's, then the suite and a
+release.
 
 ## How it fails, across the units
 
