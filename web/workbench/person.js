@@ -11,6 +11,10 @@
  *
  * An invite's link is kept only while this page is shown, and goes when the person is turned off. An id nobody has says
  * so and offers People.
+ *
+ * Their public links each have Revoke (POST /api/shares/revoke), the links read again after it. A new invite or Sign out
+ * everywhere ends their sessions and leaves their links open (the owner's decision of 2026-12-30: no automatic revoke),
+ * so its answer names the links still open, as last read, and where to revoke them.
  */
 import { confirmedIfAsked } from './common/confirm.js';
 import { deviceOf, utc } from './common/devices.js';
@@ -71,6 +75,14 @@ function asked(question, yes, ...written) {
 }
 
 const changed = (answer, words, none = 'Nothing to change.') => (answer.changed ? words : none);
+
+/** `words`, and the person's public links still open as last read, which a session ended leaves open. */
+function stillOpen(words) {
+    const open = (shown().links || []).filter(link => link.live);
+    if (!open.length) return words;
+    const named = open.map(link => `"${link.collection || 'A deleted collection'}"`).join(', ');
+    return `${words} Their public links still open: ${named}. Revoke them under Sharing.`;
+}
 
 // --- The sections ---
 
@@ -172,7 +184,8 @@ function waysIn(person, passkeys, link, you) {
         person.email_theirs ? 'A new one-time link; the email they set themselves is removed'
             : 'A new one-time link; Continue with Google by their email still works until the email is cleared',
         () => write(key, () => confirmedIfAsked(() => ask('/api/accounts/invite', { person_id: person.id })),
-            () => `A new invite for ${person.display_name}: their old link, password and sessions no longer work.`), 'btn-secondary', key);
+            () => stillOpen(`A new invite for ${person.display_name}: their old link, password and sessions no longer work.`)),
+        'btn-secondary', key);
     return [
         buildElement('div', { className: 'users-actions' }, [
             buildElement('span', { text: person.has_password ? `A password, for ${person.login}` : 'No password' }), invite]),
@@ -198,7 +211,7 @@ function signedIn(person, sessions) {
     const key = `everywhere|${person.id}`;
     const everywhere = () => asked(`Sign ${person.display_name} out on every device?`, 'Sign out everywhere', key,
         () => confirmedIfAsked(() => ask('/api/accounts/sign-out-everywhere', { person_id: person.id })),
-        answer => changed(answer, `${person.display_name}: ${answer.changed} session(s) ended.`, 'Already signed out.'));
+        answer => stillOpen(changed(answer, `${person.display_name}: ${answer.changed} session(s) ended.`, 'Already signed out.')));
     return [table(['Device', 'Signed in at', 'From', 'Last active', ''], sessions.map(each => sessionRow(person, each)), 'person-sessions'),
         muted('Sign out ends that one session; the device asks for a sign-in next time.'),
         button('Sign out everywhere', 'End every session of theirs', everywhere, 'btn-secondary', key)];
@@ -264,10 +277,28 @@ function drawPerson() {
         person.disabled ? null : section('Turn off', 'turn-off', ...turnOff(person)));
 }
 
-function shareLine({ collection, title, count, expires_at: ends, paused }) {
-    return buildElement('li', { text: `${collection}${title ? ` "${title}"` : ''}: `
-        + (paused ? 'paused, it opens for no one while they may not share' : `${count.toLocaleString()} photos`)
-        + (ends ? `, until ${ends.slice(0, 10)}` : ', no end') });
+/** Revoke the link `id` to `what`, asked first; the links read again after, whatever the answer. */
+function revoke(id, what) {
+    const at = shown();
+    return askYes(`Revoke the public link to ${what}? Anyone holding it sees "This link has ended" from now on. The collection stays as it is.`,
+        { yes: 'Revoke' }).then((agreed) => {
+        const sent = agreed && shown() === at && sendFor(`link|${id}`, () => ask('/api/shares/revoke', { id }));
+        if (!sent) return;
+        sent.then(answer => {
+            if (shown() === at) say(answer.changed ? `The link to ${what} is revoked.` : `The link to ${what} had ended already.`);
+        }, err => {
+            if (shown() === at) say(err.message || 'The server did not answer.');
+        }).then(() => { if (shown() === at) readBeside(at); });
+    });
+}
+
+function shareLine({ id, collection, title, count, expires_at: ends, paused }) {
+    const what = collection || 'A deleted collection';
+    return buildElement('li', { data: { link: id } }, [
+        buildElement('span', { text: `${what}${title ? ` "${title}"` : ''}: `
+            + (paused ? 'paused, it opens for no one while they may not share' : `${count.toLocaleString()} photos`)
+            + (ends ? `, until ${ends.slice(0, 10)}` : ', no end') }), ' ',
+        button('Revoke', 'End this link for everyone who holds it', () => revoke(id, what), 'btn-secondary', `link|${id}`)]);
 }
 
 /** Their events and their public links, each read on its own. */
@@ -276,8 +307,10 @@ function readBeside(at) {
         muted('The latest, newest first.'),
         events.length ? buildElement('ul', { className: 'users-events person-events', attrs: { tabindex: '0', 'aria-label': 'Their events' } },
             events.map(event => eventLine(event, at.names))) : muted('Nothing yet.')]);
-    readPart(at, 'shares', 'Their links', () => linksOf(at.said.person.login), links => [
-        links.length ? buildElement('ul', { className: 'users-events' }, links.map(shareLine)) : muted('No public link.')]);
+    readPart(at, 'shares', 'Their links', () => linksOf(at.said.person.login), (links) => {
+        at.links = links;
+        return [links.length ? buildElement('ul', { className: 'users-events person-links' }, links.map(shareLine)) : muted('No public link.')];
+    });
 }
 
 function read() {
@@ -304,7 +337,7 @@ function showPerson(main, { query, named }) {
     const parts = { status: buildElement('p', { className: 'users-status', attrs: { role: 'status', tabindex: '-1' } }),
         notice: buildElement('div'), body: part(), events: part(), shares: part() };
     const id = Number(new URLSearchParams(query).get('id'));
-    state.adminPeople.person = { id, parts, named, said: null, link: null, reads: 0, partReads: {}, out: 0, crossed: false };
+    state.adminPeople.person = { id, parts, named, said: null, link: null, links: null, reads: 0, partReads: {}, out: 0, crossed: false };
     main.append(buildElement('div', { className: 'users-page person-page' }, [parts.notice, parts.body, parts.status]));
     if (Number.isSafeInteger(id) && id > 0) read();
     else {
