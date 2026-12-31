@@ -171,15 +171,22 @@ class ASharerHoldsAtMostTenLiveLinks(links.PublicLinks):
         return made
 
     def refused_an_eleventh(self):
+        """The sentence the eleventh link is refused with."""
         status, body = self.asked(self.event())
-        self.assertEqual((400, link_tokens.TOO_MANY_LIVE), (status, body.get("error")), body)
+        said = body.get("error", "")
+        self.assertEqual(400, status, body)
+        self.assertTrue(said.startswith("You have 10 live links: end or revoke one first"), said)
+        return said
 
     def live(self):
         return sum(share["live"] for share in share_links.listed(data_dir())["shares"])
 
     def test_at_ten_an_eleventh_is_refused_update_still_works_and_a_revoked_or_deleted_one_frees_its_place(self):
         made = self.given(10)
-        self.refused_an_eleventh()
+        said = self.refused_an_eleventh()
+        for number in range(1, 11):   # no page lists a sharer's links: the refusal says which collections hold them
+            self.assertIn("Event %d (library)" % number, said)
+        self.assertNotIn("Event 11 ", said)
         self.assertEqual(10, self.live(), "nothing made")
         reply = self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED, json={"id": made[0][1]})
         self.assertEqual(200, reply.status_code, "changing a link is not capped")
@@ -241,7 +248,9 @@ class ASharerHoldsAtMostTenLiveLinks(links.PublicLinks):
         self.assertEqual(1, accounts.set_grant(self.accounts, wren, "meadow.db", None).changed)
         self.assertEqual([True], [share["paused"] for share in share_links.listed(data_dir())["shares"]])
         self.given(9)
-        self.refused_an_eleventh()
+        said = self.refused_an_eleventh()
+        self.assertIn("Event 1 (meadow)", said, "the one she can no longer open")
+        self.assertIn("The admin can revoke one in a library you can no longer open.", said)
 
     def test_the_admin_has_no_cap(self):
         for n in range(11):

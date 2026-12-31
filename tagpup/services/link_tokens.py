@@ -45,7 +45,10 @@ SHARER_DAYS = 30
 SHARER_MOST = 500
 SHARER_OPEN = 100
 SHARER_LIVE = 10
-TOO_MANY_LIVE = "You have %d live links: end or revoke one first" % SHARER_LIVE
+#: Refused an eleventh: no page lists a sharer's links, so it names each link's collection and library; a paused one
+#: may be in a library its maker can no longer open, which the admin alone can then revoke (too_many).
+TOO_MANY_LIVE = ("You have %d live links: end or revoke one first. They are of: %s. "
+                 "The admin can revoke one in a library you can no longer open.")
 ENDS_WITHIN = "A link you make ends within %d days" % SHARER_DAYS
 AT_MOST = "A link you make holds at most %d photos" % SHARER_MOST
 NEEDS_A_PASSCODE = "A link of more than %d photos needs a passcode" % SHARER_OPEN
@@ -87,18 +90,23 @@ def ended(row, instant):
     return revoked_at is not None or (expires_at is not None and expires_at <= text(instant)) or row[5] is None
 
 
+def too_many(live):
+    """TOO_MANY_LIVE of `live`, [(collection name, library file key)] as store.live_of_maker gives them."""
+    return TOO_MANY_LIVE % (len(live), ", ".join("%s (%s)" % (name, os.path.splitext(key)[0]) for name, key in live))
+
+
 def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None):
     """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
     revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
     or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
     (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
-    give None. `live`, given only for a link being added, is how many live links its maker gives already: SHARER_LIVE
-    or more is refused (TOO_MANY_LIVE), read in the write that adds it."""
+    give None. `live`, given only for a link being added, is the live links its maker gives already (store.live_of_maker):
+    SHARER_LIVE or more is refused (too_many), read in the write that adds it."""
     if actor.sees_all():
         return
-    if live is not None and live >= SHARER_LIVE:
-        raise Refused(TOO_MANY_LIVE)
+    if live is not None and len(live) >= SHARER_LIVE:
+        raise Refused(too_many(live))
     if ends is None or ends > (at or now()) + datetime.timedelta(days=SHARER_DAYS):
         raise Refused(ENDS_WITHIN)
     if count > SHARER_MOST:

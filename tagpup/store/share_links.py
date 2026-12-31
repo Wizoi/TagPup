@@ -103,15 +103,17 @@ def refreeze(conn, share_id, photos, now):
 
 
 #: A frozen link (the Share sheet's, never an album's) not ended at the instant given: not revoked, not expired. With
-#: its collection joined, so a deleted collection's link is none: the one predicate live_of and live_count share.
+#: its collection joined, so a deleted collection's link is none: the one predicate live_of and live_of_maker share.
 _LIVE = ("FROM shares s JOIN collections c ON c.id = s.collection_id "
          "WHERE s.revoked_at IS NULL AND s.live = 0 AND (s.expires_at IS NULL OR s.expires_at > ?)")
 
 
-def live_count(conn, made_by, now):
-    """How many links of _LIVE's kind `made_by` gives at `now` (its text), in every library of the home: what a link's
-    maker is capped by (link_tokens.may_give), asked in the write that adds one."""
-    return conn.execute("SELECT COUNT(*) %s AND s.made_by = ?" % _LIVE, (now, made_by)).fetchone()[0]
+def live_of_maker(conn, made_by, now):
+    """[(its collection's name, the library's file key)] of the links of _LIVE's kind `made_by` gives at `now` (its
+    text), in every library of the home, by library then name: what a link's maker is capped by and told when refused
+    (link_tokens.may_give), asked in the write that adds one."""
+    return conn.execute("SELECT c.name, c.library %s AND s.made_by = ? ORDER BY c.library, c.name" % _LIVE,
+                        (now, made_by)).fetchall()
 
 
 def live_of(conn, owner, library, collection_id, now):

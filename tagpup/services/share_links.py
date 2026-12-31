@@ -222,7 +222,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
             raise Conflict(ONE_LIVE)
         # Counted in this write, so two at once never make one more than link_tokens.SHARER_LIVE.
         link_tokens.may_give(ends, len(frozen), passcode_hash is not None, now,
-                             live=store.live_count(conn, owner, link_tokens.text(now)))
+                             live=store.live_of_maker(conn, owner, link_tokens.text(now)))
         secret = store.secret_in(place, make=True)
         share_id = store.add(conn, lambda made_id: link_tokens.hash_of(link_tokens.token_of(secret, made_id, link_tokens.text(now))), collection_id, owner,
                              link_tokens.text(now), expires_at, title, frozen, passcode_hash, show_name is True)
