@@ -1046,6 +1046,12 @@ SCENARIOS = {
              "the browser's rules the remote doors send (its own pages' code only, never in a frame, no address sent "
              "on, a file read only as the type it was sent as) and the version answering: each page and each of "
              "Status's tabs opens and works as before, nothing refused by the policy."),
+    "I111": ("apps", "A viewer's script at the private or public address asks every photo at a size of its own while "
+             "the owner opens photos at this PC: a copy is made only at the sizes the pages ask, any other refused "
+             "before anything is decoded; the copies and the clips' looks a person has made at once are a few at "
+             "each address and fewer of one person's, the rest waiting their turn and told busy past the wait (never "
+             "as an update), the other address and this PC opening theirs meanwhile, and a share gone mid-decode "
+             "frees its turn."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1257,6 +1263,7 @@ _SCENARIO_FILES = {
     "I109": "test_a_disk_running_low_warns_the_admin",
     "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
     "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
+    "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1758,6 +1765,7 @@ _SIZES = {
         "test_the_admin_sees_what_tagpup_keeps_on_disk "
         "test_the_admin_signs_in_while_others_start_passkeys "
         "test_a_failure_tells_a_remote_person_nothing_of_the_house "
+        "test_a_viewers_script_leaves_this_pc_its_photos "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (

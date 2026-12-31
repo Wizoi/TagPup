@@ -435,6 +435,55 @@ def page_size(asked):
     return size
 
 
+#: Decodes worked on at once at each remote address (a photo's copy made, a clip's header read by ffprobe; decoding): a
+#: few, so copies asked at one address hold a few of this PC's cores and never another address's turns. This PC's own
+#: door takes no turn of them: its pages are bounded by its own server's threads (tagpup.web.app, by_port).
+DECODES_AT_A_DOOR = 3
+#: Of them, one person's at once across the remote addresses; their next waits its turn.
+DECODES_A_PERSON = 2
+#: How long a decode waits its turn at most: past it the request is told BUSY.
+DECODE_WAIT_SECONDS = 10
+#: What a decode that found no turn in DECODE_WAIT_SECONDS is told: 503 with Retry-After, never as an update. The
+#: sentence tagpup.web.app's BUSY says for a request past its address's share, so nobody is told which turn held.
+BUSY = "TagPup is busy just now: try again in a moment"
+
+
+class _Decodes:
+    """The decodes under way at the remote addresses (decoding): how many at each address, and of each person's."""
+
+    def __init__(self):
+        self._turn = threading.Condition()
+        self._at = collections.Counter()        # address -> decodes under way there
+        self._of = collections.Counter()        # person id -> their decodes under way
+
+    @contextlib.contextmanager
+    def turn(self, door, person):
+        with self._turn:
+            if not self._turn.wait_for(lambda: self._at[door] < DECODES_AT_A_DOOR and self._of[person] < DECODES_A_PERSON,
+                                       DECODE_WAIT_SECONDS):
+                raise Unavailable(BUSY)
+            self._at[door] += 1
+            self._of[person] += 1
+        try:
+            yield
+        finally:
+            with self._turn:
+                self._at[door] -= 1
+                self._of[person] -= 1
+                self._turn.notify_all()
+
+
+_DECODES = _Decodes()
+
+
+def decoding(door, person):
+    """A turn to decode at the remote address `door` (accounts.PUBLIC_DOOR or the private address's) for `person` (an id):
+    entered once that address has fewer than DECODES_AT_A_DOOR under way and the person fewer than DECODES_A_PERSON, held
+    until the block ends however it ends (a share gone mid-read included). Raises Unavailable BUSY when no turn came in
+    DECODE_WAIT_SECONDS. One for the process: the addresses' requests are all its server's."""
+    return _DECODES.turn(door, person)
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
