@@ -213,7 +213,6 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     frozen = _frozen(library, owner, collection_id)
     now, place = _now(), collections.file_of(library)
     ends = now + datetime.timedelta(days=days) if days else None
-    link_tokens.may_give(ends, len(frozen), passcode_hash is not None, now)
     expires_at = link_tokens.text(ends) if ends else None
 
     def made(conn):
@@ -221,6 +220,9 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
         if store.live_of(conn, owner, library.file_key, collection_id, link_tokens.text(now)) is not None:
             raise Conflict(ONE_LIVE)
+        # Counted in this write, so two at once never make one more than link_tokens.SHARER_LIVE.
+        link_tokens.may_give(ends, len(frozen), passcode_hash is not None, now,
+                             live=store.live_count(conn, owner, link_tokens.text(now)))
         secret = store.secret_in(place, make=True)
         share_id = store.add(conn, lambda made_id: link_tokens.hash_of(link_tokens.token_of(secret, made_id, link_tokens.text(now))), collection_id, owner,
                              link_tokens.text(now), expires_at, title, frozen, passcode_hash, show_name is True)
