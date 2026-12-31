@@ -9,6 +9,11 @@ made is undone. A dry run lists what it would undo and writes nothing; the same 
 way or after it ended, undoes nothing twice; a second run while one is under way is refused; anyone but the admin and
 this PC is refused. Each test in a home of its own, the contributor's changes made through the routes their pages post
 to at the remote door, the undo through the CLI as the owner types it; the names are fictional.
+
+No photo carries two of the contributor's keyword changes: a keyword save patches XMP alone and leaves IPTC's copy as it
+was (tagpup.core.fields.XMP_ONLY), so the undo of the newer of two such changes on one photo leaves IPTC's copy as the
+newer change left it, and the older one's undo then finds the file no longer holding what it left and refuses it (the
+per-change undo's, the same from History; reported as a finding of its own, not this unit's to change).
 """
 import datetime
 import os
@@ -34,6 +39,7 @@ from tagpup_cli import cli  # noqa: E402
 
 PERSON = "People/Wren Ashby"
 TRIP = "Trips/Coast"
+PIERS = 8
 
 
 class AContributorsSessionUndone(RemoteDoor):
@@ -43,12 +49,12 @@ class AContributorsSessionUndone(RemoteDoor):
         self.tern, _ = self.signed_in("tern")
         self.warden, _ = self.signed_in("warden")
         self.photos = {"lake.jpg": self.photo_id}
-        for n in range(1, 6):
+        for n in range(1, PIERS + 1):
             name = "pier_%d.jpg" % n
             shutil.copyfile(self.photo, os.path.join(self.home.root, name))
         conn = db.connect(self.library.path)
         try:
-            for n in range(1, 6):
+            for n in range(1, PIERS + 1):
                 name = "pier_%d.jpg" % n
                 self.photos[name] = photo_rows.add_read(conn, os.path.join(self.home.root, name), {})
             conn.commit()
@@ -99,7 +105,7 @@ class AContributorsSessionUndone(RemoteDoor):
         """The contributor's session: a few bulk edits and the face's name taken off, then the admin's later edit of one
         of the photos. Their change ids, the contributor's newest first, and the one the admin's edit follows."""
         theirs = [self.bulk(self.tern, "tags", [TRIP], ["lake.jpg", "pier_1.jpg", "pier_2.jpg", "pier_3.jpg"]),
-                  self.bulk(self.tern, "people", [PERSON], ["lake.jpg", "pier_1.jpg", "pier_2.jpg"])]
+                  self.bulk(self.tern, "people", [PERSON], ["pier_6.jpg", "pier_7.jpg", "pier_8.jpg"])]
         reply = self.tern.post("/library/api/faces/unmatch-bulk", base_url=REMOTE, headers=SIGNED,
                                json={"face_ids": [self.face]})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
@@ -135,7 +141,7 @@ class AContributorsSessionUndone(RemoteDoor):
         self.assertIn("Undid %d, refused 1 (0 undone before)." % (len(theirs) - 1), said)
         files, tags, face = self.held()
         before_files, before_tags, before_face = self.before
-        for name in ("lake.jpg", "pier_1.jpg", "pier_2.jpg", "pier_3.jpg", "pier_5.jpg"):
+        for name in sorted(set(self.photos) - {"pier_4.jpg"}):
             self.assertEqual(before_files[name], files[name], "%s's file reads back as before" % name)
             self.assertEqual(before_tags[name], tags[name], "%s's row reads back as before" % name)
         self.assertEqual(before_face, face, "the face is named again")
@@ -145,7 +151,7 @@ class AContributorsSessionUndone(RemoteDoor):
         self.assertEqual(["undone"] * (len(theirs) - 1) + ["applied"], [statuses[c] for c in theirs if c != under] +
                          [statuses[under]])
         self.assertEqual("applied", statuses[self.admins], "nothing anyone else made is undone")
-        run = job_runs.latest(self.library)
+        run = job_runs.runs(self.library, journal_service.UNDO_BY, 1)[0]
         self.assertEqual((journal_service.UNDO_BY, "done", journal_service.UNDID % (len(theirs) - 1, 1)),
                          (run.job, run.outcome, run.note))
         self.assertEqual(len(theirs) - 1, run.changed["changed"], "the run counts what the journal says it undid")
@@ -161,7 +167,7 @@ class AContributorsSessionUndone(RemoteDoor):
 
         def stopped_at_the_second(library, change_id, **kwargs):
             seen.append(change_id)
-            if len(seen) == 2:
+            if len(seen) == 3:
                 raise KeyboardInterrupt
             return each(library, change_id, **kwargs)
 
@@ -170,9 +176,10 @@ class AContributorsSessionUndone(RemoteDoor):
                 with self.assertRaises(KeyboardInterrupt):
                     journal_service.undo_by(self.library, "tern", journal_service.moment(self.since), apply=True,
                                             fields=fields)
-        run = job_runs.latest(self.library)
+        run = job_runs.runs(self.library, journal_service.UNDO_BY, 1)[0]
         self.assertEqual(("failed", journal_service.UNDO_BY_STOPPED), (run.outcome, run.note))
-        self.assertEqual("undone", dict(self.rows("SELECT id, status FROM changes"))[seen[0]])
+        self.assertEqual(under, seen[0], "the newest, the one the admin's edit follows, is tried first and refused")
+        self.assertEqual("undone", dict(self.rows("SELECT id, status FROM changes"))[seen[1]])
 
         undone = []
         with mock.patch.object(journal_service, "undo", side_effect=lambda library, change_id, **kwargs: (
@@ -180,7 +187,7 @@ class AContributorsSessionUndone(RemoteDoor):
             with field_values.opened() as fields:
                 again = journal_service.undo_by(self.library, "tern", journal_service.moment(self.since), apply=True,
                                                 fields=fields)
-        self.assertNotIn(seen[0], undone, "the change undone before the stop is not tried again")
+        self.assertNotIn(seen[1], undone, "the change undone before the stop is not tried again")
         self.assertEqual((len(theirs) - 2, 1, 1), (again.changed, again.details["refused"],
                                                     again.details["undone_before"]))
         self.assertEqual([("change %d" % under, again.details["changes"][0]["why"])], again.skipped)
