@@ -2021,10 +2021,8 @@ def snapshots_restore(ctx, name, apply_):
 
 # ---- Phone alerts: asked of the running server, their settings' one writer ----------------------------------------
 
-#: What a command that asks the running server says when none of this home runs on this PC: with the folder it looked in.
-NO_SERVER = ("No TagPup server of this home is running on this PC (none is recorded in %s): start TagPup, then run this "
-             "again. The server keeps the phone alert settings, so it is the one asked. A server the TagPup service "
-             "started is recorded in its installed folder's servers folder: set TAGPUP_SERVERS to that folder.")
+#: What a command that asks the running server says when none of this home runs on this PC.
+NO_SERVER = "No TagPup server of this home is running on this PC: start TagPup, then run this again."
 #: The most a command waits for the server, in seconds: a test alert waits for ntfy (alerts.TIMEOUT, TRIES).
 ASK_SECONDS = 60
 
@@ -2038,7 +2036,7 @@ def _ask_the_server(path, body):
     except (OSError, http.client.HTTPException) as e:
         raise click.ClickException("The TagPup server did not answer (%s)." % type(e).__name__) from None
     if asked is None:
-        raise click.ClickException(NO_SERVER % launcher.folder())
+        raise click.ClickException(NO_SERVER)
     status, answer = asked
     return status, answer or {}
 

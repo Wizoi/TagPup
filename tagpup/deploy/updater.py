@@ -110,8 +110,8 @@ BROKEN_AFTER = 3600
 
 
 def installed_of(code_root=config.CODE_ROOT):
-    """The installed folder a version runs from: `<installed>\\versions\\<version>\\` (the host starts only such)."""
-    return os.path.dirname(os.path.dirname(os.path.abspath(code_root)))
+    """The installed folder a version runs from (serving.installed_of; the host starts only such)."""
+    return serving.installed_of(code_root)
 
 
 # --- what U5c reads and asks ---------------------------------------------------------------------------------------
