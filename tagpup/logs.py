@@ -251,18 +251,19 @@ def to_file(program, level=logging.INFO, quiet=False):
 #
 # A flood of refused requests at a remote door left no record of its volume or its addresses, and a line a request in
 # the server's own log would rotate that log away in minutes. tagpup.web.auth.Dressed counts every answer it sends
-# refused or failed here, in memory, by (door, status, the rule that refused it, the address it came from); one line a
+# refused or failed here, in memory, by (door, status, the rule that refused it) and by the address it came from; one line a
 # minute that had any is written to a log of this process's own, refusals-<pid>.log (run_log's name for a process's), never
 # the server's, so a flood rotates only its own copies and two processes (an update's hand-over) never write one file.
 # A line names the rule, never the path asked (a path may hold a link's token), and the TOP_ADDRESSES addresses that
-# asked most, the rest as OTHERS; an address that is not an IP is OTHER. Its files rotate as a program's own (MAX_BYTES,
+# asked most, the rest as OTHERS; an address that is not a bare IP is OTHER. Its files rotate as a program's own (MAX_BYTES,
 # KEEP), each file opened for its line and closed after (a home of a test is removed with nothing held open), and are
 # kept REFUSALS_KEPT_DAYS from their last line: older ones are removed when a process first writes into the folder.
 
 #: How many addresses a line names; the rest are OTHERS.
 TOP_ADDRESSES = 10
-#: How many addresses a minute keeps apart in memory: one past them is counted as OTHERS at once, so a flood from many
-#: addresses holds no more than this many keys.
+#: How many addresses a minute keeps apart in memory, so a flood from many addresses holds no more than this many keys.
+#: One more than them takes one off each held, and those at none are let go (Misra-Gries): an address that asked more
+#: than the minute's total / (ADDRESSES_HELD + 1) times is held however late it came, counted short by at most that.
 ADDRESSES_HELD = 1000
 #: How long a refused requests' log is kept from its last line: as long as the account events (a year).
 REFUSALS_KEPT_DAYS = 365
@@ -273,9 +274,13 @@ REFUSALS_LOGGER = "tagpup.refusals"
 
 
 def address_key(address):
-    """The address a refusal is counted under: the IP as Python spells it, or OTHER for anything else (none, a name)."""
+    """The address a refusal is counted under: the IP as Python spells it, or OTHER for anything else (none, a name, an
+    IPv6 address with a scope id: Python takes any words as one, and the sender chooses them)."""
+    address = (address or "").strip()
+    if "%" in address:
+        return OTHER
     try:
-        return str(ipaddress.ip_address((address or "").strip()))
+        return str(ipaddress.ip_address(address))
     except ValueError:
         return OTHER
 
@@ -294,14 +299,14 @@ class Refusals:
         # One line written at a time: the timer's and a request's at a minute's turn would rotate one file twice.
         self._writing = threading.Lock()
         self._held = None            # (minute, folder) the counts are of
-        self._counts = collections.Counter()
-        self._addresses = set()
+        self._rules = collections.Counter()      # {(where, status, rule): n}
+        self._addresses = collections.Counter()  # {address: at least n}, at most ADDRESSES_HELD
         self._timer = None
         self._retired = set()        # the folders whose old files this process removed
         self._at_exit = False
 
     def count(self, where, status, rule, address):
-        """One answer at `where` (the address asked at, in words, or None) with `status` (an int, or a WSGI status
+        """One answer at `where` (the address asked at, in words) with `status` (an int, or a WSGI status
         line), refused by `rule` (or None), asked from `address` (or None)."""
         now, folder = self._clock(), log_dir()
         status = int(str(status).split(" ", 1)[0])
@@ -310,12 +315,14 @@ class Refusals:
             over = self._take(int(now // 60), folder)
             if self._held is None:
                 self._held = (int(now // 60), folder)
-            if key not in self._addresses:
-                if len(self._addresses) < ADDRESSES_HELD:
-                    self._addresses.add(key)
-                else:
-                    key = OTHERS
-            self._counts[(where or NO_RULE, status, rule or NO_RULE, key)] += 1
+            self._rules[(where, status, rule or NO_RULE)] += 1
+            if key in self._addresses or len(self._addresses) < ADDRESSES_HELD:
+                self._addresses[key] += 1
+            else:
+                for held in list(self._addresses):
+                    self._addresses[held] -= 1
+                    if not self._addresses[held]:
+                        del self._addresses[held]
             self._arm(now)
         if over:
             self._write(*over)
@@ -328,15 +335,15 @@ class Refusals:
             self._write(*over)
 
     def _take(self, minute, folder):
-        """The counts held, as (minute, folder, counts), let go of, if their minute is before `minute` or their folder is
+        """The counts held, as (minute, folder, rules, addresses), let go of, if their minute is before `minute` or their folder is
         not `folder` (None: any minute, any folder); else None. Under the lock."""
         if self._held is None:
             return None
         if minute is not None and self._held[0] >= minute and folder in (None, self._held[1]):
             return None
-        (held_minute, held_folder), counts = self._held, self._counts
-        self._held, self._counts, self._addresses = None, collections.Counter(), set()
-        return held_minute, held_folder, counts
+        (held_minute, held_folder), rules, addresses = self._held, self._rules, self._addresses
+        self._held, self._rules, self._addresses = None, collections.Counter(), collections.Counter()
+        return held_minute, held_folder, rules, addresses
 
     def _arm(self, now):
         """A timer for the end of the minute held, if none is set; and the process's end. Under the lock."""
@@ -357,11 +364,11 @@ class Refusals:
         if over:
             self._write(*over)
 
-    def _write(self, minute, folder, counts):
+    def _write(self, minute, folder, rules, addresses):
         with self._writing:
-            self._write_line(minute, folder, counts)
+            self._write_line(minute, folder, rules, addresses)
 
-    def _write_line(self, minute, folder, counts):
+    def _write_line(self, minute, folder, rules, addresses):
         if not os.path.isdir(folder):
             return
         if folder not in self._retired:
@@ -370,8 +377,8 @@ class Refusals:
         handler = logging.handlers.RotatingFileHandler(os.path.join(folder, run_log(REFUSALS, ())), maxBytes=MAX_BYTES,
                                                        backupCount=KEEP, encoding="utf-8", delay=True)
         handler.setFormatter(logging.Formatter(FORMAT))
-        record = logging.LogRecord(REFUSALS_LOGGER, logging.WARNING if _errors_in(counts) else logging.INFO, __file__, 0,
-                                   "%s", (refusals_line(minute, counts),), None)
+        record = logging.LogRecord(REFUSALS_LOGGER, logging.WARNING if _errors_in(rules) else logging.INFO, __file__, 0,
+                                   "%s", (refusals_line(minute, rules, addresses),), None)
         record.run_tag = ""
         try:
             handler.handle(record)
@@ -379,29 +386,24 @@ class Refusals:
             handler.close()
 
 
-def refusals_line(minute, counts):
-    """The line a minute's counts ({(where, status, rule, address): n}) are written as: the total, the errors (500 or
-    more), each address asked at (tagpup.services.accounts.door_words), status and rule with its count, and the
-    TOP_ADDRESSES addresses asked from with theirs, the rest OTHERS."""
-    rules, addresses = collections.Counter(), collections.Counter()
-    for (where, status, rule, address), n in counts.items():
-        rules["%s %d %s" % (where, status, rule)] += n
-        addresses[address] += n
+def refusals_line(minute, rules, addresses):
+    """The line a minute's counts are written as: the total, the errors (500 or more), each address asked at
+    (tagpup.services.accounts.door_words), status and rule with its count (`rules`, {(where, status, rule): n}), and
+    the TOP_ADDRESSES addresses asked from with theirs (`addresses`, {address: n}), the rest of the total OTHERS."""
     total = sum(rules.values())
-    errors = _errors_in(counts)
-    others = addresses.pop(OTHERS, 0)
-    top = sorted(addresses.items(), key=lambda each: (-each[1], each[0]))
-    others += sum(n for _address, n in top[TOP_ADDRESSES:])
-    named = ["%s %d" % each for each in top[:TOP_ADDRESSES]] + (["%s %d" % (OTHERS, others)] if others else [])
-    by_rule = ["%s %d" % each for each in sorted(rules.items(), key=lambda each: (-each[1], each[0]))]
+    top = sorted(addresses.items(), key=lambda each: (-each[1], each[0]))[:TOP_ADDRESSES]
+    others = total - sum(n for _address, n in top)
+    named = ["%s %d" % each for each in top] + (["%s %d" % (OTHERS, others)] if others else [])
+    by_rule = ["%s %d %s %d" % (*key, n) for key, n in sorted(rules.items(), key=lambda each: (-each[1], each[0]))]
     return ("in the minute from %s: %d refused or failed, %d of them errors; by the address asked at, status and rule: "
             "%s; by the address asked from: %s") % (
-        time.strftime("%Y-%m-%d %H:%M", time.localtime(minute * 60)), total, errors, ", ".join(by_rule), ", ".join(named))
+        time.strftime("%Y-%m-%d %H:%M", time.localtime(minute * 60)), total, _errors_in(rules), ", ".join(by_rule),
+        ", ".join(named))
 
 
-def _errors_in(counts):
+def _errors_in(rules):
     """How many of a minute's counts are errors: a status of 500 or more."""
-    return sum(n for (_where, status, _rule, _address), n in counts.items() if status >= 500)
+    return sum(n for (_where, status, _rule), n in rules.items() if status >= 500)
 
 
 def retire_refusal_logs(folder):
@@ -481,7 +483,7 @@ SECTIONS = (
     (INDEXER, "Indexer runs", False),
     (SCRIPTS, "One-off scripts", True),
     (TESTS, "Test runs", True),
-    (REFUSALS, "Refused requests", False),
+    (REFUSALS, "Refused requests", True),
 )
 
 

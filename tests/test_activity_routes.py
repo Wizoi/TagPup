@@ -754,7 +754,7 @@ class Logs(Base):
         # set aside. The indexer's section is the kind its runs' logs are written as.
         self.assertEqual([("system", "The programs' own logs", False), ("indexer", "Indexer runs", False),
                           ("scripts", "One-off scripts", True), ("run_tests", "Test runs", True),
-                          ("refusals", "Refused requests", False)],
+                          ("refusals", "Refused requests", True)],
                          [(each["section"], each["words"], each["aside"]) for each in listing["sections"]])
         self.assertEqual(indexing_service.INDEXER_LOG, logs.INDEXER)
 

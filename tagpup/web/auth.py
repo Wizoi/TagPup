@@ -62,8 +62,6 @@ PERSON = "tagpup.person"
 ACTING = "tagpup.acting"
 #: Where a refusal names the rule that refused the request (Door, require), for Dressed's count; never a sentence.
 REFUSED = "tagpup.refused"
-#: Where Door puts which remote door it is (accounts.PUBLIC_DOOR or security.REMOTE_DOOR), for Dressed's count.
-AT = "tagpup.at"
 #: The session cookie: `__Host-` so a browser takes it only Secure, for this host, at Path=/.
 COOKIE = "__Host-tagpup"
 #: The cookie that binds a provider's sign-in to the browser that began it: `__Host-`, and SameSite=Lax so the
@@ -474,7 +472,6 @@ class Door:
         if self.door == security.LOCAL_DOOR:
             environ[PERSON] = None
             return self.inner(environ, start_response)
-        environ[AT] = accounts.PUBLIC_DOOR if self.capped else security.REMOTE_DOOR
         # No PERSON until who is asking is known: the gate outside (tagpup.web.lifecycle) reads it as undecided.
         try:
             return self._remote(environ, start_response)
@@ -549,10 +546,11 @@ class Dressed:
     """WSGI, outermost at the remote door, outside the drain's gate: every answer, the gate's own 503 included, carries
     HARDENING, and the version answering (X-TagPup-Version, the launcher's) is told only to a person signed in: the
     repository is public, so a version names the code a stranger faces. Every answer refused (a rule named it, REFUSED)
-    or failed (400 or more, or an exception that leaves it) is counted (`_count`), its first status alone."""
+    or failed (400 or more, or an exception that leaves it) is counted (`_count`), its first status alone, as asked at
+    `at` (accounts.PUBLIC_DOOR or security.REMOTE_DOOR): told here, since the gate answers before the Door runs."""
 
-    def __init__(self, inner):
-        self.inner = inner
+    def __init__(self, inner, at):
+        self.inner, self.at = inner, at
 
     def __call__(self, environ, start_response):
         answered = []
@@ -560,7 +558,7 @@ class Dressed:
         def dressed(status, headers, exc_info=None):
             if not answered:
                 answered.append(status)
-                _count(environ, status)
+                _count(self.at, environ, status)
             have = {name.lower() for name, _ in headers}
             if environ.get(PERSON) is None:
                 headers = [(name, value) for name, value in headers if name.lower() != launcher.VERSION_HEADER.lower()]
@@ -571,20 +569,18 @@ class Dressed:
         except Exception:
             if not answered:   # the server's own 500, which this answer never started
                 answered.append("500")
-                _count(environ, "500")
+                _count(self.at, environ, "500")
             raise
 
 
-def _count(environ, status):
+def _count(at, environ, status):
     """An answer counted among the refusals (tagpup.logs.Refusals), if a rule refused it or its status is 400 or more:
-    at which address (accounts.door_words, or none for one turned away before the Door ran: the drain's gate), its
-    status, the rule's name (never the path asked: a path may hold a link's token), and the client's address."""
+    at which address (accounts.door_words of `at`), its status, the rule's name (never the path asked: a path may hold a link's token), and the client's address."""
     code = int(str(status).split(" ", 1)[0])
     rule = environ.get(REFUSED)
     if rule is None and code < 400:
         return
-    at = environ.get(AT)
-    logs.REFUSALS_COUNTED.count(accounts.door_words(at) if at else None, code, rule,
+    logs.REFUSALS_COUNTED.count(accounts.door_words(at), code, rule,
                                 client_address(environ) or environ.get("REMOTE_ADDR"))
 
 

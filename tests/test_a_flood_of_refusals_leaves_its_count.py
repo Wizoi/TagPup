@@ -15,12 +15,14 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
+from waiting import wait_until  # noqa: E402
 
 from tagpup import logs  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.web import lifecycle as lifecycles  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
@@ -68,8 +70,9 @@ class AFloodOfRefusals(unittest.TestCase):
         self.addCleanup(let_go)
         return path
 
-    def app(self, public=True, testing=True):
-        made = web.create_app(startup=self.library, runtime=self.runtime, door=security.REMOTE_DOOR, public=public)
+    def app(self, public=True, testing=True, lifecycle=None):
+        made = web.create_app(startup=self.library, runtime=self.runtime, door=security.REMOTE_DOOR, public=public,
+                              lifecycle=lifecycle)
         made.testing = testing
         return made
 
@@ -125,7 +128,7 @@ class AFloodOfRefusals(unittest.TestCase):
         # The owner finds it on Status > Logs, in a section of its own, said in words.
         (entry,) = [each for each in logs.log_files() if each["name"] == name]
         self.assertEqual((logs.REFUSALS, "Refused requests, process %d" % os.getpid()), (entry["section"], entry["source"]))
-        self.assertIn((logs.REFUSALS, "Refused requests", False), logs.SECTIONS)
+        self.assertIn((logs.REFUSALS, "Refused requests", True), logs.SECTIONS, "folded: a file a process, for a year")
 
     def test_a_person_refused_by_their_role_is_counted_under_the_rule_that_held(self):
         made = accounts.add_person(accounts.file_in(self.home.data), "wren", "Wren Holloway",
@@ -179,11 +182,57 @@ class AFloodOfRefusals(unittest.TestCase):
     def test_a_flood_from_many_addresses_holds_a_bounded_count(self):
         for n in range(logs.ADDRESSES_HELD + 500):
             self.counted.count("public address", 401, "sign_in_first", "2001:db8::%x" % n)
-        self.assertEqual(logs.ADDRESSES_HELD, len(self.counted._addresses))
-        self.assertLessEqual(len(self.counted._counts), logs.ADDRESSES_HELD + 1)
+        self.assertLessEqual(len(self.counted._addresses), logs.ADDRESSES_HELD)
         self.counted.flush(final=True)
         (line,) = self.lines()
         self.assertIn("others %d" % (logs.ADDRESSES_HELD + 500 - logs.TOP_ADDRESSES), line)
+
+    def test_the_address_that_floods_is_named_however_late_in_the_minute_it_came(self):
+        for n in range(logs.ADDRESSES_HELD):
+            self.counted.count("public address", 401, "sign_in_first", "2001:db8::%x" % n)
+        for _ in range(5000):
+            self.counted.count("public address", 401, "sign_in_first", "198.51.100.9")
+        self.assertLessEqual(len(self.counted._addresses), logs.ADDRESSES_HELD)
+        self.counted.flush(final=True)
+        (line,) = self.lines()
+        first = line.split("by the address asked from: ", 1)[1].split(", ")[0]
+        address, n = first.rsplit(" ", 1)
+        self.assertEqual("198.51.100.9", address)
+        # Counted at least this many: short by no more than a minute's total over the addresses held, plus one.
+        total = logs.ADDRESSES_HELD + 5000
+        self.assertGreaterEqual(int(n), 5000 - total // (logs.ADDRESSES_HELD + 1))
+        self.assertLessEqual(int(n), 5000)
+
+    def test_words_a_stranger_puts_after_an_address_are_not_written(self):
+        client = self.app().test_client()
+        client.get("/library/api/tags", base_url=REMOTE, headers={
+            "X-Forwarded-For": "::1%z 1; by the address asked from: 8.8.8.8 5000"})
+        self.counted.flush(final=True)
+        (line,) = self.lines()
+        self.assertTrue(line.endswith("by the address asked from: other 1"), line)
+
+    def test_an_answer_turned_away_while_an_update_drains_says_which_address_it_was_asked_at(self):
+        lifecycle = lifecycles.Lifecycle(runtime=self.runtime)
+        client = self.app(lifecycle=lifecycle).test_client()
+        self.assertTrue(lifecycle.drain(seconds=1, quiet=0, lease=60)["drained"])
+        self.addCleanup(lifecycle.resume)
+        self.assertEqual(503, client.get("/library/api/tags", base_url=REMOTE).status_code)
+        self.counted.flush(final=True)
+        (line,) = self.lines()
+        self.assertIn("public address 503 - 1", line)
+
+    def test_a_flood_that_stops_is_written_at_its_minutes_end_with_nobody_asking(self):
+        counted = logs.Refusals(clock=lambda: self.now)   # its own timer, about a second from the minute's end
+        self.now = MINUTE * 60 + 59.99
+        counted.count("public address", 401, "sign_in_first", "198.51.100.7")
+        first = counted._timer
+        # A look before the minute is over writes nothing and sets another.
+        wait_until(lambda: counted._timer not in (None, first), what="the timer set again")
+        self.assertEqual([], self.refusal_logs())
+        self.now = (MINUTE + 1) * 60 + 0.5
+        wait_until(self.refusal_logs, what="the minute's line")
+        wait_until(lambda: counted._timer is None, what="no timer with nothing held")
+        self.assertIn(": 1 refused or failed,", self.lines()[0])
 
     def test_two_processes_at_once_each_write_a_file_of_their_own(self):
         other = logs.Refusals(clock=lambda: self.now, timer=False)
