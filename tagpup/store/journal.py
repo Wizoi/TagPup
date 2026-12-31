@@ -1364,6 +1364,7 @@ def _undo_rows(conn, change_id):
         except sqlite3.IntegrityError as e:
             raise _integrity(e) from e
     conn.execute("UPDATE changes SET status = 'derived_pending', undone = ? WHERE id = ?", (_now(), change_id))
+    file_journal.undone_by(conn, change_id)
     return changes
 
 
@@ -1578,7 +1579,7 @@ def _shown(value):
 
 
 def history(db_path, limit=20, change_id=None, values=False, before=None, groups=(), actors=False, by=None,
-            operations=None, since=None, until=None, among=None):
+            operations=None, since=None, until=None, among=None, undid=None):
     """The library's changes, newest first (or change `change_id` alone): id, operation,
     status, schema version, when made, applied and undone, its summary, how many rows
     of each table it inserted, updated and deleted, and how many photo files it planned
@@ -1589,18 +1590,24 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
     changes whose summary's GROUP is one of these tokens, every one of them (no `limit`): History completing a group's
     line (tagpup.services.journal.lines). A scan of `changes`, which holds no BLOB (10,296 rows, 1.1 MB of summaries
     in the largest library, counted 2026-11-16), asked only when a line listed is a group. `actors`: each entry
-    also says who made it (`actor`, a login or None: migration 41), and `by` lists only the changes that login made --
+    also says who made it (`actor`, a login or None: migration 41) and who undid it (`undone_by`, a login,
+    file_journal.UNDONE_HERE, or None: migration 43), and `by` lists only the changes that login made --
     asked by History's page alone, whose library is open and so migrated (the MCP server's look reads one that may not
     be). A scan of `changes` too, 11,771 rows in the largest library (counted 2026-12-11).
 
     History's filters (tagpup.services.journal.lines): `operations`, only changes made as one of these; `since` and
     `until`, only those made from and before these recorded times (tagpup.core.dates.recorded); `among`, only the
-    changes of these ids (a folder's, changes_under: read once a request, not once a batch)."""
+    changes of these ids (a folder's, changes_under: read once a request, not once a batch); `undid`, (login, time), only
+    the changes undone still that login undid from that recorded time on, whenever made (undo --by: migration 43), each
+    with its `actor` and `undone_by`."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
         internal, params = file_journal.not_internal("operation")
         query = ("SELECT id, operation, status, schema_version, created, applied, undone, summary%s FROM changes"
-                 " WHERE " % (", actor" if actors or by is not None else ", NULL") + internal)
+                 " WHERE " % (", actor, undone_by" if actors or by is not None or undid is not None else ", NULL, NULL")
+                 + internal)
+        if undid is not None:
+            query, params = query + " AND status = 'undone' AND undone_by = ? AND undone >= ?", params + tuple(undid)
         if by is not None:
             query, params = query + " AND actor = ?", params + (by,)
         if operations is not None:
@@ -1623,12 +1630,12 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
             query, params = query + " ORDER BY id DESC LIMIT ?", params + (max(0, limit),)
         found = conn.execute(query + (" ORDER BY id DESC" if groups else ""), params).fetchall()
         entries = []
-        for cid, operation, status, version, created, applied, undone, summary, made_by in found:
+        for cid, operation, status, version, created, applied, undone, summary, made_by, undone_by in found:
             entries.append({"id": cid, "operation": operation, "status": status, "schema_version": version,
                             "created": created, "applied": applied, "undone": undone,
                             "summary": json.loads(summary) if summary else {}, "rows": {}, "files": {}})
-            if actors or by is not None:
-                entries[-1]["actor"] = made_by
+            if actors or by is not None or undid is not None:
+                entries[-1].update(actor=made_by, undone_by=undone_by)
         by_id = {entry["id"]: entry for entry in entries}
         ids = list(by_id)
         for cid, states in file_journal.counts(conn, ids).items():
@@ -1693,6 +1700,66 @@ def changes_under(db_path, folders):
         return sorted(row[0] for row in conn.execute(under, params))
     finally:
         conn.close()
+
+
+#: The key of a change's summary naming the undone change it puts back (put_back_edits, and the photo files'
+#: tagpup.services.file_changes.put_back): the change put back again, by a run of undo --by (migration 43).
+PUT_BACK = "put_back"
+
+#: Why an undone change's rows are not put back: a change that added or deleted rows (an id handed out once is never
+#: handed out again for another row: put back by hand). A kind going forward by a rule of its own (the roots, the
+#: settings) is refused before, by tagpup.services.journal.put_back.
+ROWS_NOT_PUT_BACK = "it added or deleted rows (%s): put back by hand, not by undo --by"
+
+
+def put_back_edits(db_path, change_id):
+    """(operation, [Edit]) of putting back change `change_id`, undone: each row it updated given again the values the change
+    gave it, held to the values the change found there (but for the derived columns and a face's cache: DERIVED_COLUMNS,
+    cache_columns), so that apply refuses a row moved on since its undo, named. Refusal for a change that added or
+    deleted a row (ROWS_NOT_PUT_BACK)."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        operation = described(conn, change_id)[0]
+        recorded = _load(conn, change_id)
+    finally:
+        conn.close()
+    added = sorted({change.table for change in recorded if change.action != "update"})
+    if added:
+        raise Refusal([ROWS_NOT_PUT_BACK % ", ".join(added)])
+    edits = []
+    for change in recorded:
+        loose = set(DERIVED_COLUMNS.get(change.table, ())) | set(cache_columns(change.table, change.old))
+        edits.append(update(change.table, change.key, {k: v for k, v in change.old.items() if k not in loose},
+                            change.new, change.kind))
+    return operation, edits
+
+
+def put_back_by(db_path, change_ids, login):
+    """{undone change id: the keys (paths.key) of the photo files put back again} of each of `change_ids` that a change
+    naming it (PUT_BACK) puts back, a change of rows with an empty set, or that has a file a put back found held again
+    (file_journal.HELD_AGAIN: no change writes it, and what the photo is edited to later changes nothing): what is put back is asked per photo file, never
+    per change, so that a put back stopped part way, or one that left a file, is finished by the next undo --by. A put
+    back counts while it stands, and once undone by anyone but `login` (the admin's decision that it was unwanted); one
+    `login` undid is that person's undo again, and its change is put back again. A scan of `changes`, no BLOB, then the
+    put backs' files and the changes' own by their change (idx_change_files_change)."""
+    if not change_ids:
+        return {}
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        puts = dict(conn.execute(
+            "SELECT id, json_extract(summary, '$.%s') FROM changes WHERE (status != 'undone' OR undone_by IS NOT ?)"
+            " AND json_extract(summary, '$.%s') IN (SELECT value FROM json_each(?))" % (PUT_BACK, PUT_BACK),
+            (login, json.dumps(list(change_ids)))))
+        written = file_journal.written(conn, list(puts))
+        held = file_journal.held_again(conn, list(change_ids))
+    finally:
+        conn.close()
+    found = {}
+    for put, undone in puts.items():
+        found.setdefault(undone, set()).update(paths.key(path) for path in written.get(put, ()))
+    for undone, kept in held.items():
+        found.setdefault(undone, set()).update(paths.key(path) for path in kept)
+    return found
 
 
 def made(db_path, by=None):

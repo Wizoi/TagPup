@@ -437,8 +437,10 @@ def unname_for_removed_tags(library, removed, files_change=None):
                             {"name": None, "tag_id": None, "name_source": "manual"}, kind="face unnamed", skippable=True)
              for face_id, person, source in found]
     try:
-        # `files_change`: the change of photo files this follows, so that undoing THAT change can undo this one (undo_unnaming).
-        applied = journal.apply(library.path, UNNAMED, edits, summary={"faces": len(edits), "files_change": files_change})
+        # The change of photo files this follows (removals.FILES_CHANGE), so that undoing THAT change can undo this one
+        # (undo_unnaming).
+        applied = journal.apply(library.path, UNNAMED, edits,
+                                summary={"faces": len(edits), removals.FILES_CHANGE: files_change})
     except journal.Refusal as why:
         result.fail("the faces of the photos a tag was taken off", why)
         return result

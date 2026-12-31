@@ -99,7 +99,7 @@ from tagpup.files import field_values, images, in_place, lock_owners, names, sha
 from tagpup.services import baking, batches, clip_makings, face_batch, rotation
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
-from tagpup.store import db, derived, file_journal, journal as store_journal, photos, schema, write_audit
+from tagpup.store import db, derived, face_batches, file_journal, journal as store_journal, photos, schema, write_audit
 
 logger = logging.getLogger(__name__)
 
@@ -1865,7 +1865,7 @@ def _finish(library, change, fields):
     file_journal.finish(library.path, change.id, also=face_batch.tidy)
     # An undo a stop (or a crash) left part-way, finished: the keywords it put back have their nodes, and the faces follow
     # every file it put back (_faces_follow).
-    _undone_keywords_named(library, change.id)
+    _keywords_named(library, change.id)
     _faces_follow(library, change.id, undone=True)
     return True
 
@@ -2166,16 +2166,97 @@ def undo(library, change_id, fields, check, apply=False):
         logger.error("Undoing change %d of %s stopped: %s", change_id, library.path, e, exc_info=True)
         answer = _stopped(result, begun, "It stopped on an error: %s." % e)
     if begun and answer.changed:
-        _undone_keywords_named(library, change_id)
+        _keywords_named(library, change_id)
         _faces_follow(library, change_id, answer, undone=True)
     return answer
 
 
-def _undone_keywords_named(library, change_id):
-    """Give the keywords an undo of change `change_id` put back their nodes (derived.make_nodes_of): a tag taken off, its node
-    deleted on the Tags page, then the take-off undone, is on the photos again and every tag has an id (#4276). The undo of
-    a tag-tree edit, which would make a node at the old place, is refused before (journal.tree_edit_check). Logged, never
-    raised: the files are back whatever this does."""
+#: Why an undone change of photo files is not put back by undo --by: a rename (Smart Rename), whose names are not fields,
+#: and a bulk assignment of faces, whose faces are rows beside its files (face_batch).
+RENAMES_NOT_PUT_BACK = "it renamed photo files: name them again with Smart Rename, not undo --by"
+FACES_NOT_PUT_BACK = "it named or unnamed faces with its files: do it again on the Faces page, not undo --by"
+#: Why one file of an undone change is not put back: it holds something else than its undo left.
+CHANGED_SINCE_UNDO = "no longer holds what the undo left"
+
+
+def put_back(library, change_id, fields, apply=False, done=frozenset()):
+    """Put back undone change `change_id`'s photo files (undo --by, tagpup.services.journal.put_back): each file its undo put
+    back, but those `done` names (paths.key: put back again already, store.journal.put_back_by), read now, written again
+    with what the change gave it, as a NEW change of the same operation made by whoever runs it, its summary naming the
+    change it puts back (store.journal.PUT_BACK), through write_fields: its row follows, the faces follow as they followed
+    the change (FACES_FOLLOW: a person taken off unnames their faces again, an unnaming of the new change's, which its own
+    undo takes back), its keywords have their nodes (_keywords_named), and it is undone in turn as any change of its kind.
+    A file holding what the change gave it already (the edit made again by hand) is not written, counted in
+    details["held_already"] and, applied, noted so (file_journal.HELD_AGAIN): put back from then on; one holding anything else than what the undo left or the change gave (a later edit, the
+    file changed elsewhere) is left as it is and named by id in the Result's errors, never written over; refused whole
+    when none is left to put back and one is named, and for a rename or a bulk assignment of faces (RENAMES_NOT_PUT_BACK,
+    FACES_NOT_PUT_BACK). A dry run unless `apply`: the files read, none written. details["put_back_as"] the new change's
+    id."""
+    result = Result(details={"dry_run": not apply, "change": change_id, "files": True})
+    change = file_journal.change(library.path, change_id)
+    rows = [row for row in file_journal.files_of(library.path, change_id)
+            if row.state == "undone" and paths.key(row.path) not in done]
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        faced = face_batches.photos_of(conn, change_id)
+    finally:
+        conn.close()
+    if any(row.is_rename for row in rows):
+        return Result.refusing(RENAMES_NOT_PUT_BACK)
+    if faced:
+        return Result.refusing(FACES_NOT_PUT_BACK)
+    if change is None or not rows:
+        return Result.refusing("none of its photo files was put back by its undo: nothing to put back")
+    if fields is None:
+        return Result.refusing("putting back change %d rewrites photo files, and needs ExifTool" % change_id)
+    wanted = sorted({name for row in rows for name in row.after})
+    held = fields.read([row.path for row in rows], wanted)
+    ready, already = [], []
+    for row in rows:
+        now = held.get(paths.key(row.path))
+        if now is None or isinstance(now, Exception):
+            result.fail(row.named(), "could not be read: %s" % now)
+        elif core_fields.reads_same(now, row.before):
+            ready.append(row)
+        elif core_fields.reads_same(now, row.after):
+            already.append(row.id)
+        else:
+            result.fail(row.named(), CHANGED_SINCE_UNDO)
+    result.attempted = len(rows)
+    result.details["held_already"] = len(already)
+    if apply and already:
+        file_journal.mark(library.path, already, "undone", file_journal.HELD_AGAIN)
+    if not ready and result.errors:
+        result.refuse("Nothing can be put back: %s" % "; ".join("%s: %s" % each for each in result.errors))
+        return result
+    if not apply or not ready:
+        return result
+    by_key = {paths.key(row.path): row for row in ready}
+
+    def plan_one(path, now):
+        row = by_key[paths.key(path)]
+        return Plan(after=row.after) if core_fields.reads_same(now, row.before) else skip(CHANGED_SINCE_UNDO)
+
+    written = write_fields(library, change.operation, fields, [row.path for row in ready], wanted, plan_one,
+                           summary={store_journal.PUT_BACK: change_id},
+                           faces_follow=bool(change.summary.get(FACES_FOLLOW)))
+    result.changed = written.changed
+    result.errors += [(by_key[paths.key(what)].named() if paths.key(what) in by_key else what, why)
+                      for what, why in written.errors]
+    put_as = result.details["put_back_as"] = written.details.get("change")
+    if put_as and written.changed:
+        _keywords_named(library, put_as)
+    if written.refused:
+        result.refuse(written.refused)
+    return result
+
+
+def _keywords_named(library, change_id):
+    """Give the keywords change `change_id` put on its photos their nodes (derived.make_nodes_of): an undo, a tag taken off,
+    its node deleted on the Tags page, then the take-off undone (#4276), and a put back by undo --by, a tag put on, taken
+    off by an undo and deleted from the tree, then put back (put_back): the photos carry it again and every tag has an id.
+    The undo of a tag-tree edit, which would make a node at the old place, is refused before (journal.tree_edit_check).
+    Logged, never raised: the files are written whatever this does."""
     ids = [row.photo_id for row in file_journal.files_of(library.path, change_id) if row.photo_id is not None]
     if not ids:
         return

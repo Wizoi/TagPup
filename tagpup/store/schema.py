@@ -117,7 +117,8 @@ SUPPORT_DAYS = 183
 #: date written when the step shipped, not one typed at the raise. A new step adds a line; no line is ever removed
 #: (tests/test_migrations.py).
 SHIPPED = {32: "2026-10-15", 33: "2026-10-18", 34: "2026-10-24", 35: "2026-10-27", 36: "2026-10-28", 37: "2026-11-02",
-           38: "2026-11-06", 39: "2026-11-09", 40: "2026-12-09", 41: "2026-12-11", 42: "2026-12-27"}
+           38: "2026-11-06", 39: "2026-11-09", 40: "2026-12-09", 41: "2026-12-11", 42: "2026-12-27",
+           43: "2026-12-31"}
 
 
 class NewerLibrary(Exception):
@@ -856,6 +857,16 @@ def _a_library_names_the_oldest_code_that_may_open_it(conn):
     conn.execute("ALTER TABLE schema_version ADD COLUMN oldest_reader INTEGER")
 
 
+def _a_change_names_who_undid_it(conn):
+    """Migration 43 (owner, 2026-12-31: "Record + redo (Recommended)"; docs/plans/door-hardening.md, DC2):
+    `changes.undone_by`, who undid a change, written beside `undone` by the undo (tagpup.store.file_journal.undone_by): the
+    login of the person signed in at the remote door, or file_journal.UNDONE_HERE for this PC. NULL in every row there was,
+    and in a row older code undoes, which reads "not recorded". No backfill: who undid a change before it is not known.
+    Spelled here, not imported: a migration is frozen. Additive: one column at the end of a table the journal does not
+    key, so a change made at 42 stays undoable."""
+    conn.execute("ALTER TABLE changes ADD COLUMN undone_by TEXT")
+
+
 MIGRATIONS = (
     Migration(BASELINE, "the baseline: a new library, as migration 32 left one", _baseline, ADDITIVE,
               "makes every table, index and trigger of a new library in one transaction; a library below it is refused, not "
@@ -940,6 +951,16 @@ MIGRATIONS = (
               "code before it cannot read; nothing that was there changes, so no backup",
               (),
               (RowsKept("schema_version"),) + STANDARD),
+    # It touches no table (Migration, `touches`): a column NULL in every row there was, which reads "not recorded", as it
+    # reads in a row the code before it undoes -- so that code may go on opening the library (older_writes), its undo
+    # leaving the column NULL. `changes` is counted by name.
+    Migration(43, "a change names who undid it", _a_change_names_who_undid_it, ADDITIVE,
+              "adds changes.undone_by (NULL in every row there was: not recorded); nothing that was there changes, so no "
+              "backup",
+              (),
+              (RowsKept("changes"),) + STANDARD,
+              older_writes="the undo of a change, which writes who undid it beside when (tagpup.store.file_journal."
+                           "undone_by); an undo by the code before it leaves the column NULL, which reads \"not recorded\""),
 )
 
 LATEST = MIGRATIONS[-1].version

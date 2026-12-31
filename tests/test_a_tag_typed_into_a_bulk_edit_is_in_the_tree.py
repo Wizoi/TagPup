@@ -5,7 +5,7 @@ Every tag has an id (owner, 2026-10-10): a keyword with no node of the tag tree 
 tag view, counted nowhere and not on the Tags page. The index makes the node of a keyword it reads (derived.make_nodes);
 the single photo's editor asked the tree for one before its save, but Add to all selected did not, and six tags written
 that way on 38 photos of a live library had no node (2026-12-03). The owner's writes now make it themselves
-(tagging.give_nodes), and an undo gives the keywords it put back theirs (file_changes._undone_keywords_named, #4276).
+(tagging.give_nodes), and an undo gives the keywords it put back theirs (file_changes._keywords_named, #4276).
 The writes here are the page's, through their routes, on JPEGs made here whose rows are as the indexer makes them.
 """
 import os

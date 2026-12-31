@@ -190,6 +190,21 @@ def made_by(conn, table, row_id):
         conn.execute(_MADE_BY[table], (who, row_id))
 
 
+#: What `changes.undone_by` holds for an undo this PC made as no one (migration 43: the CLI, a job, a home with no admin;
+#: at the local door this PC acts as the home's admin, whose login it holds, as `actor` does): never a login, whose
+#: characters it is not (letters, digits, `.`, `@`, `-`: tagpup.services.accounts), so that NULL means only "not recorded"
+#: -- undone before migration 43, or by the code before it.
+UNDONE_HERE = "(this PC)"
+
+
+def undone_by(conn, change_id):
+    """Stamp change `change_id`, which the caller's transaction has just marked undone, with who undid it: the login of the
+    person signed in at the remote door (tagpup.core.actor.login), else UNDONE_HERE. The one writer of `changes.undone_by`,
+    called by the two statements that set `undone`: an undo of rows (tagpup.store.journal._undo_rows) and the start of an
+    undo of photo files (begin_undo)."""
+    conn.execute("UPDATE changes SET undone_by = ? WHERE id = ?", (actor.login() or UNDONE_HERE, change_id))
+
+
 def owner_parts(named):
     """(host, pid, start) of an owner `named` by owner(), "host:pid:start"; pid and start
     None for a name that is not."""
@@ -464,6 +479,40 @@ def files_of(db_path, change_id):
         conn.close()
 
 
+def written(conn, change_ids):
+    """{change id: [the paths of its files it wrote]} of `change_ids`, each file written (`done`, or `undone` since: its
+    write was made, and an undo put it back) in the paths of this machine. Asked by their change
+    (idx_change_files_change), CHUNK ids a query."""
+    roots = store_roots.roots_for(conn)
+    found = {}
+    for start in range(0, len(change_ids), CHUNK):
+        part = change_ids[start:start + CHUNK]
+        for change_id, path in conn.execute(
+                "SELECT change_id, path FROM change_files WHERE change_id IN (%s) AND state IN ('done', 'undone')"
+                % ",".join("?" * len(part)), part):
+            found.setdefault(change_id, []).append(_native(path, roots))
+    return found
+
+
+#: The note of an undone file that a put back found holding what its change gave it already, the edit made again by hand
+#: (tagpup.services.file_changes.put_back): put back, never written and never judged from the live file again.
+HELD_AGAIN = "held again when put back"
+
+
+def held_again(conn, change_ids):
+    """{change id: [the paths of its undone files noted HELD_AGAIN]} of `change_ids`, in the paths of this machine. Asked by
+    their change (idx_change_files_change), CHUNK ids a query."""
+    roots = store_roots.roots_for(conn)
+    found = {}
+    for start in range(0, len(change_ids), CHUNK):
+        part = change_ids[start:start + CHUNK]
+        for change_id, path in conn.execute(
+                "SELECT change_id, path FROM change_files WHERE change_id IN (%s) AND state = 'undone' AND note = ?"
+                % ",".join("?" * len(part)), [*part, HELD_AGAIN]):
+            found.setdefault(change_id, []).append(_native(path, roots))
+    return found
+
+
 def change(db_path, change_id):
     """Change `change_id` (Change), or None."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
@@ -544,8 +593,11 @@ def begin_undo(db_path, change_id):
     """Mark an applied change as being undone, by this process. False when it is not
     applied (any more)."""
     def work(conn):
-        return conn.execute("UPDATE changes SET status = 'planned', undone = ?, owner = ?"
-                            " WHERE id = ? AND status = 'applied'", (_now(), owner(), change_id)).rowcount == 1
+        begun = conn.execute("UPDATE changes SET status = 'planned', undone = ?, owner = ?"
+                             " WHERE id = ? AND status = 'applied'", (_now(), owner(), change_id)).rowcount == 1
+        if begun:
+            undone_by(conn, change_id)
+        return begun
 
     return db.write_with_connection(db_path, work, label="begin undoing change %d" % change_id)
 
