@@ -112,7 +112,8 @@ class AProxyAtTheWrongDoor(RemoteDoor):
         client = self.app(security.LOCAL_DOOR).test_client()
         reply = client.get("/library/api/tags")
         self.assertEqual(200, reply.status_code)
-        self.assertNotIn("Content-Security-Policy", reply.headers)
+        for header, value in auth.HARDENING:   # the browser's rules, as at the remote doors
+            self.assertEqual(value, reply.headers.get(header), header)
         self.assertEqual(404, client.post("/api/signin", json={"login": "wren", "password": PASSWORD}).status_code)
         self.assertEqual(200, client.get("/library/api/photo-file", query_string={"path": self.photo}).status_code)
 

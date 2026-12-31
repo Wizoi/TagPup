@@ -98,13 +98,15 @@ CAPABILITIES = (VIEW, CONTRIBUTE, ADMIN, SHARE, THIS_PC)
 _ROLE = {VIEW: accounts.VIEWER, CONTRIBUTE: accounts.CONTRIBUTOR, ADMIN: accounts.ADMIN}
 _RANK = {accounts.VIEWER: 1, accounts.CONTRIBUTOR: 2, accounts.ADMIN: 3}
 
-#: The headers every remote-door answer carries: its own pages' code only, never in a frame, no address sent on.
+#: The headers every answer carries at every door (Hardened): its own pages' code only, never in a frame, no address
+#: sent on, and a file read only as the type it was sent as.
 HARDENING = (
     ("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
                                 "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; "
                                 "form-action 'self'; frame-ancestors 'none'"),
     ("X-Frame-Options", "DENY"),
     ("Referrer-Policy", "no-referrer"),
+    ("X-Content-Type-Options", "nosniff"),
 )
 
 
@@ -542,10 +544,25 @@ class Door:
                        [("Location", "/signin?next=" + urllib.parse.quote(asked, safe=""))])
 
 
+class Hardened:
+    """WSGI, outermost at every door, outside the drain's gate: every answer, the gate's own 503 included, carries
+    HARDENING, each header the answer did not set itself."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __call__(self, environ, start_response):
+        def hardened(status, headers, exc_info=None):
+            have = {name.lower() for name, _ in headers}
+            headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
+            return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
+        return self.inner(environ, hardened)
+
+
 class Dressed:
-    """WSGI, outermost at the remote door, outside the drain's gate: every answer, the gate's own 503 included, carries
-    HARDENING, and the version answering (X-TagPup-Version, the launcher's) is told only to a person signed in: the
-    repository is public, so a version names the code a stranger faces. Every answer refused (a rule named it, REFUSED)
+    """WSGI at the remote door, outside the drain's gate (Hardened outside it): the version answering (X-TagPup-Version,
+    the launcher's) is told only to a person signed in, where this PC's door always tells it: the repository is public,
+    so a version names the code a stranger faces. Every answer refused (a rule named it, REFUSED)
     or failed (400 or more, or an exception that leaves it) is counted (`_count`), its first status alone, as asked at
     `at` (accounts.PUBLIC_DOOR or security.REMOTE_DOOR): told here, since the gate answers before the Door runs."""
 
@@ -559,10 +576,8 @@ class Dressed:
             if not answered:
                 answered.append(status)
                 _count(self.at, environ, status)
-            have = {name.lower() for name, _ in headers}
             if environ.get(PERSON) is None:
                 headers = [(name, value) for name, value in headers if name.lower() != launcher.VERSION_HEADER.lower()]
-            headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
             return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
         try:
             return self.inner(environ, dressed)

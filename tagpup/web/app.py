@@ -203,6 +203,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
         seen=_person_made if door == security.REMOTE_DOOR else None)
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app, accounts.PUBLIC_DOOR if public else security.REMOTE_DOOR)
+    app.wsgi_app = auth.Hardened(app.wsgi_app)   # the browser's rules on every answer, this PC's door's too
     return app
 
 

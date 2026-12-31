@@ -1002,6 +1002,10 @@ SCENARIOS = {
              "it; it resolves by itself at the first look after space is freed, a dismissal holds until a new spell, "
              "two disks low are two warnings, a disk that could not be read is said and neither warns nor resolves, "
              "and the home and Downloads on one disk are one look."),
+    "I114": ("apps", "The owner goes through every page at this PC, at a desk and at a phone's width, each answered with "
+             "the browser's rules the remote doors send (its own pages' code only, never in a frame, no address sent "
+             "on, a file read only as the type it was sent as) and the version answering: each page and each of "
+             "Status's tabs opens and works as before, nothing refused by the policy."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1205,6 +1209,7 @@ _SCENARIO_FILES = {
     "I56": "test_the_server_watches_its_own_tree",
     "I109": "test_a_disk_running_low_warns_the_admin",
     "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
+    "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1572,6 +1577,7 @@ _SIZES = {
         "test_resource_warnings_reach_the_owner test_a_resource_warning_reaches_the_owner_in_a_browser "
         "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
         "test_the_admin_sees_the_storage_section_in_a_browser "
+        "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "
