@@ -8,7 +8,8 @@ answers.
 Read from the source of every module of tagpup/web: a handler of a kind whose text the code did not write (Exception,
 BaseException, OSError and its kinds, RuntimeError, sqlite3's) that puts the exception in anything else fails here,
 named by file and line. A refusal the services raise (tagpup.core.result's, the links', a sign-in provider's) is a
-sentence written for the person and is not read here.
+sentence written for the person and is not read here. The exception itself appended to a list (`failed.append(error)`,
+a server's loop keeping it to raise) says no text and passes; its text put there is read.
 """
 import ast
 import builtins
@@ -68,6 +69,12 @@ def _logs(call):
     return "log" in named.lower()
 
 
+def _keeps(call, name):
+    """Whether `call` appends the exception itself, not its text: kept, to be raised or asked of later."""
+    return _called(call) == "append" and len(call.args) == 1 \
+        and isinstance(call.args[0], ast.Name) and call.args[0].id == name
+
+
 def _said(handler, path):
     """Where `handler`'s exception is put in words or in an answer (a str, a %, an f-string, a dict, an error, a refusal)
     but through told, a failure status, a log, a raise's cause or a question of its kind: "path:line" each."""
@@ -80,7 +87,7 @@ def _said(handler, path):
             if called in ("told", "isinstance", "type") or _logs(node) or (
                     called in ("error", "abort") and _a_failure_status(node)):
                 safe = True
-            elif called in WORDS:
+            elif called in WORDS and not _keeps(node, name):
                 worded = True
         elif isinstance(node, (ast.JoinedStr, ast.Dict)) or (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod)):
             worded = True
@@ -121,6 +128,13 @@ def said_anywhere():
 class ARouteTellsAFailureThroughResponses(unittest.TestCase):
     def test_no_route_says_an_exceptions_own_text_but_through_told(self):
         self.assertEqual([], said_anywhere())
+
+    def test_the_exception_kept_is_no_answer_but_its_text_in_a_list_is(self):
+        for kept, seen in (("failed.append(error)", 0), ("unread.append(str(error))", 1),
+                           ("unread.append({'error': error})", 1)):
+            source = "try:\n    pass\nexcept BaseException as error:\n    %s\n" % kept
+            handler = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler)][0]
+            self.assertEqual(seen, len(_said(handler, os.path.join(ROOT, "route.py"))), kept)
 
     def test_the_guard_sees_an_answer_that_says_the_text(self):
         source = ("def route():\n    try:\n        pass\n    except OSError as e:\n"
