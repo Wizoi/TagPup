@@ -1,14 +1,16 @@
-# A release of every push to main that passes `tests` (docs/plans/server-install-and-updates.md, U2): a PRERELEASE on
-# this repository, its zip, release.json and SHA256SUMS made by scripts/build_release.py from that push's commit and
-# attested. Nothing here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
+# A release of each green run of every tier of `tests` on main's tip, the nightly one or one started by hand, as each stage
+# end starts one (docs/plans/server-install-and-updates.md, U2; owner, 2026-12-30): a PRERELEASE on this repository,
+# its zip, release.json and SHA256SUMS made by scripts/build_release.py from the commit that run tested and attested. Nothing here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
 # be the latest, so promoting is two steps, clearing the pre-release mark and setting it latest. A server takes only
 # the latest.
 #
-# Only a `tests` run of a push to main, in this repository, that succeeded: a branch's push, the nightly run and a run by
-# hand also succeed, and make no release. The commit is checked out by the run's head_sha and refused unless main holds
-# it. Every value of the run reaches a step through env:, never written into a script.
+# Only a `tests` run of every tier, of main, in this repository, that succeeded. A workflow_run carries no dispatch inputs:
+# the run's name says its tier (tests.yml's run-name, `tests, tier <tier>`, read here as display_title), so a run by hand
+# of tier fast or map, a run of a branch and a fork's run succeed and make no release. The commit is checked out by the
+# run's head_sha, the commit it tested (tests.yml checks out its own github.sha), and refused unless main holds it.
+# Every value of the run reaches a step through env:, never written into a script.
 #
-# Two pushes close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
+# Two runs close together (the nightly one and a stage end's): one release group, never cancelled part-way, so the newer waits for the older; a pending
 # run is replaced by a newer one, whose commit is then the one released. Only a run that releases is in that group: every
 # other `tests` completion has a group of its own run, so it never replaces a release waiting there. A tag already
 # released is left alone (a re-run).
@@ -33,12 +35,12 @@ on:
 
 # The group is `release` only when the build job's `if` holds: its four clauses, word for word (the test holds the two
 # equal). GitHub keeps one pending run a group and cancels it when another queues, and a run takes its group when it
-# is queued, before any job's `if` is read: a branch's push, the nightly run, a failed or cancelled `tests` run each
-# start a release run too, and in a shared group one would cancel main's waiting release and then skip its build.
+# is queued, before any job's `if` is read: a run of a branch or of tier fast or map, a failed or cancelled `tests` run
+# each start a release run too, and in a shared group one would cancel main's waiting release and then skip its build.
 concurrency:
   group: >-
     ${{ (github.event.workflow_run.conclusion == 'success' &&
-    github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.display_title == 'tests, tier all' &&
     github.event.workflow_run.head_branch == 'main' &&
     github.event.workflow_run.head_repository.full_name == github.repository) &&
     'release' || format('not-a-release-{0}', github.run_id) }}
@@ -53,7 +55,7 @@ jobs:
   build:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.display_title == 'tests, tier all' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: windows-latest

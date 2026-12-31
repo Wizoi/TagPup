@@ -1,5 +1,5 @@
-"""I71: a push to main passes its tests and GitHub makes a prerelease of it (.github/workflows/release.yml,
-scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
+"""I71: a run of every tier of main's tip passes on GitHub and GitHub makes a prerelease of the commit it tested
+(.github/workflows/release.yml, scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
 
 A small repository of a test's own is released: the zip holds that commit's programs and locks and nothing else -- not
 tests/, not docs/, not a file of the repository's top, not a file left untracked (the libraries' folder is never in git:
@@ -7,13 +7,14 @@ tests/, not docs/, not a file of the repository's top, not a file left untracked
 names the commit as install_app.commit_of reads it. A commit whose zip lacks a program is refused by the zip's own
 --check, and one missing a launcher by its file list, each leaving the output folder empty. Two builds of one commit are
 the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a successful `tests`
-run of a push to main in this repository releases, and only such a run is in the releasing group, every run value
+run of every tier of main in this repository releases (its tier read from the run's name, which tests.yml gives it), and
+only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
 nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
 marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
 spells, after the attest step and before the release is made (I83). The prune deletes only an old prerelease named as a
 version, never the latest.
-tests.yml has no pull_request_target.
+tests.yml runs nightly and by hand only (no push, no pull_request_target), on its own commit.
 """
 import datetime
 import hashlib
@@ -189,11 +190,11 @@ class TheReleaseWorkflow(unittest.TestCase):
         cls.release = workflow("release.yml")
         cls.steps = [(job, step) for job, body in cls.release["jobs"].items() for step in body["steps"]]
 
-    def test_only_a_successful_tests_run_of_a_push_to_main_here_releases(self):
+    def test_only_a_successful_tests_run_of_every_tier_of_main_here_releases(self):
         self.assertEqual({"workflow_run": {"workflows": ["tests"], "types": ["completed"]}}, self.release["on"])
         condition = self.release["jobs"]["build"]["if"]
         for clause in ("github.event.workflow_run.conclusion == 'success'",
-                       "github.event.workflow_run.event == 'push'",
+                       "github.event.workflow_run.display_title == 'tests, tier all'",
                        "github.event.workflow_run.head_branch == 'main'",
                        "github.event.workflow_run.head_repository.full_name == github.repository"):
             self.assertIn(clause, condition)
@@ -322,8 +323,43 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertIn('--json isDraft --jq .isDraft 2> /dev/null)" = "true" ]', publish[at - 1],
                       "the publish step deletes only a draft")
 
-    def test_tests_has_no_pull_request_target(self):
-        self.assertNotIn("pull_request_target", workflow("tests.yml")["on"])
+
+class WhatTheTestsWorkflowRuns(unittest.TestCase):
+    """tests.yml runs every tier each night and a tier by hand, never on a push (owner, 2026-12-30: a stage end runs the
+    whole suite here and starts one there); release.yml, which sees no dispatch input, reads the tier from its name."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tests = workflow("tests.yml")
+        cls.steps = cls.tests["jobs"]["suite"]["steps"]
+
+    def test_it_runs_nightly_and_by_hand_only(self):
+        self.assertEqual(["schedule", "workflow_dispatch"], sorted(self.tests["on"]),
+                         "no push and no pull_request_target: a stage end starts a run by hand")
+        tier = self.tests["on"]["workflow_dispatch"]["inputs"]["tier"]
+        self.assertEqual(("choice", ["all", "fast", "map"], "all"), (tier["type"], tier["options"], tier["default"]),
+                         "GitHub refuses a tier not listed")
+
+    def test_the_runs_name_says_its_tier_and_only_every_tiers_name_releases(self):
+        plan = [step for step in self.steps if step.get("id") == "plan"][0]
+        expression = plan["env"]["TIER"]
+        self.assertEqual("${{ inputs.tier || 'all' }}", expression, "the nightly run, with no inputs, is every tier")
+        self.assertEqual("tests, tier " + expression, self.tests["run-name"], "the name is the tier the plan runs")
+        args = dict(re.findall(r'^\s*(\w+)\) echo "args=(.*)" ;;$', plan["run"], re.M))
+        self.assertEqual({"all": "", "fast": "--fast", "map": "map"}, args, "all is tools/run_tests.py with no tier")
+        suite = [step for step in self.steps if step.get("name") == "The suite"][0]
+        self.assertEqual(".venv/Scripts/python.exe -u tools/run_tests.py ${{ steps.plan.outputs.args }}", suite["run"])
+        released = re.findall(r"display_title == '([^']*)'", workflow("release.yml")["jobs"]["build"]["if"])
+        names = {tier: self.tests["run-name"].replace(expression, tier) for tier in args}
+        self.assertEqual([names["all"]], released, "a run of every tier releases")
+        self.assertNotIn(released[0], [names["fast"], names["map"]], "a run by hand of another tier never does")
+
+    def test_it_tests_its_own_commit_the_one_a_release_builds(self):
+        checkout = [step for step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
+        self.assertEqual(1, len(checkout))
+        self.assertNotIn("ref", checkout[0]["with"],
+                         "the run's own github.sha, its workflow_run's head_sha: a branch named would be its tip "
+                         "when the checkout happens, which a push between could move past the commit released")
 
 
 if __name__ == "__main__":
