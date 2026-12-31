@@ -86,7 +86,7 @@ change and the result with it after ("Performance work", below).
 **The suite's tiers.** `tools/run_tests.py --fast` runs only the fast tier (`tests/tiers.py`): scenario tests, which run
 a whole job, a crash or two writers at once, slow ones, the hand-over and the 68,000-photo library, and the page tier,
 the `tests/frontend/*.test.mjs` files (175 on 2026-12-09) (each run as `node --test <file>`; never the folder, which holds `harness.mjs`),
-are left out; `--no-slow` leaves out slow and page. The default is every tier, run only by GitHub's nightly run on the trunk, never on the owner's PC (owner, 2026-12-11): about 3,600
+are left out; `--no-slow` leaves out slow and page. The default is every tier, run once at each stage end on its merged trunk here (owner, 2026-12-30) and by GitHub's nightly run on the trunk: about 3,600
 Python tests and 2,200 page tests; the page tier alone is about 2,550 file-seconds, about 320 s across 8 processes
 (2026-11-24; four at most from 2026-12-10, twelve since 2026-12-30). `--fast` took 215 s with four (306 files, 2026-12-10); every tier took 716 s with twelve (744 files, 2026-12-30). `--owner` and `--scenarios` run an owner's Python files and print the `node --test` line for its page
 tests. `--size sqlite` runs only the files that start no process (pure and sqlite; `tests/owners.py` SIZES, derived
@@ -244,9 +244,9 @@ count, `_tests`) and each Python test's in `tests/.test_durations.json`; both ar
 and never edited by hand. A file run again alone keeps its second time; a deleted file's key goes at the next run. Each
 save merges into the file on disk under a lock and replaces it whole, so a run stopped part-way leaves the last whole file
 and a second run at once does not spoil the first's. `tools/run_tests.py --slowest 20` prints the 20 slowest files and
-tests recorded, and runs nothing: the numbers a speed change is measured against (docs/plans/fast-trustworthy-test-suite.md). The main session runs `--fast` and the affected files once on the merged trunk and never beside another
-run (two or three at once on one machine tripped load-sensitive tests); the whole suite runs only on GitHub, nightly
-(owner, 2026-12-11). A break either finds goes back to the worker
+tests recorded, and runs nothing: the numbers a speed change is measured against (docs/plans/fast-trustworthy-test-suite.md). A stage ends with one run of the whole suite on its merged trunk, here (the page tests with it; owner,
+2026-12-30), never beside another run (two or three at once on one machine tripped load-sensitive tests); it then starts
+GitHub's run of every tier on main without waiting for it, and GitHub runs it again each night. A break either finds goes back to the worker
 with the file names, and a change made after a review runs only the files it touched.
 
 **ExifTool's answers are kept for the tests** (owner, 2026-11-24; `tests/exiftool_replay.py`, scenario I16).
