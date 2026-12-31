@@ -1352,14 +1352,25 @@ def _say_rehearsal(result):
 
 
 @cli.command()
-@click.argument("change_id", type=int)
-@click.option("--apply", "apply_", is_flag=True, help="Write the undo. Without it, only rehearses it.")
+@click.argument("change_id", type=int, required=False)
+@click.option("--by", "login", default=None,
+              help="With --since, instead of CHANGE_ID: every change this login made since then, newest first.")
+@click.option("--since", default=None,
+              help="With --by: a date (2026-12-30) or a date and time (2026-12-30 14:05), by this PC's clock.")
+@click.option("--apply", "apply_", is_flag=True,
+              help="Write the undo. Without it, only rehearses it (with --by, lists what it would undo).")
 @click.pass_context
-def undo(ctx, change_id, apply_):
+def undo(ctx, change_id, login, since, apply_):
     """Undo change CHANGE_ID of the library's journal (`history` lists them): only where
     every row is still what the change left, and no newer change touched the same rows.
-    A rehearsal unless --apply."""
+    A rehearsal unless --apply. With --by LOGIN --since TIME instead: every change that
+    person made since then, newest first, each as CHANGE_ID would be (_undo_by)."""
+    if (login is None) != (since is None) or (change_id is None) == (login is None):
+        raise click.UsageError("Give CHANGE_ID, or --by and --since together.")
     library = _existing_library(ctx)
+    if login is not None:
+        _undo_by(library, login, since, apply_)
+        return
     with runtimes.fields(library) as fields:
         result = library_journal.undo(library, change_id, apply=apply_, fields=fields)
     _say_rehearsal(result)
@@ -1372,6 +1383,36 @@ def undo(ctx, change_id, apply_):
         change_id, result.changed, "file(s)" if result.details.get("files") else "row(s)"))
     for what, error in result.errors:
         console.print("[yellow]%s: %s[/yellow]" % (what, error))
+
+
+def _undo_by(library, login, since, apply_):
+    """`undo --by LOGIN --since TIME`: tagpup.services.journal.undo_by, this PC acting: each change by id, newest first,
+    with what became of it, then "Undid N, refused M" read back from the journal; a dry run's list unless `apply_`.
+    Exit status 1 when it is refused, or refused any change."""
+    try:
+        start = library_journal.moment(since)
+    except ValueError as e:
+        raise click.BadParameter("not a date, or a date and time: %s" % since, param_hint="--since") from e
+    with runtimes.fields(library) as fields:
+        result = library_journal.undo_by(library, login, start, apply=apply_, fields=fields)
+    if result.refused:
+        console.print("Refused: %s" % result.refused, markup=False, soft_wrap=True)
+        raise SystemExit(1)
+    found = result.details
+    if not found["changes"]:
+        console.print("No change by %s since %s in %s." % (login, start, library.name), markup=False, soft_wrap=True)
+        return
+    for entry in found["changes"]:
+        console.print("%d  %s  made %s  %s%s" % (entry["id"], entry["operation"], entry["created"], entry["status"],
+                                                 ": " + entry["why"] if entry["why"] else ""),
+                      markup=False, soft_wrap=True)
+    if not apply_:
+        console.print("Would undo %d, refuse %d (%d undone before). Nothing changed. --apply undoes them, newest first."
+                      % (found["would_undo"], found["refused"], found["undone_before"]))
+        return
+    console.print("Undid %d, refused %d (%d undone before)." % (found["undone"], found["refused"], found["undone_before"]))
+    if found["refused"]:
+        raise SystemExit(1)
 
 
 
