@@ -409,11 +409,12 @@ def page_copy(photo_path, max_size=None, upright=True):
     a JPEG no larger than that on a side -- turned upright by its Orientation when
     `upright`. A copy that cannot be made falls back to the file.
 
-    Refused for a file the servers do not send: the path is the page's to name.
+    Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
+    or one there that cannot be read, is Unavailable, try again (shares.reachable_stamp), never NotFound.
     """
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
-    if not shares.there(photo_path):
+    if shares.reachable_stamp(photo_path) is None:
         raise NotFound(NO_FILE)
     if max_size:
         try:

@@ -16,7 +16,6 @@ from test_the_remote_door import RemoteDoor  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.services import activity, thumbnails  # noqa: E402
-from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import tags as tags_service  # noqa: E402
 from tagpup.web import responses, security, state  # noqa: E402
 
@@ -48,10 +47,17 @@ class AShareAwayMidRead(RemoteDoor):
         self.assertIsNotNone(found, reply.get_json())
         return found.group(1)
 
-    def test_a_photo_whose_share_is_away_is_not_named_back(self):
+    def test_a_photo_whose_share_is_away_is_try_again_never_not_there(self):
         client, _ = self.signed_in()
-        with mock.patch.object(photo_actions.shares, "there", return_value=False):
+        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED):
             reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
+        self.assertEqual(503, reply.status_code, "the share did not answer: no verdict on the file")
+        self.says_nothing_of_the_house(reply)
+
+    def test_a_photo_whose_file_is_gone_is_not_named_back(self):
+        client, _ = self.signed_in()
+        os.remove(self.photo)
+        reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
         self.assertEqual(404, reply.status_code)
         self.says_nothing_of_the_house(reply)
 
