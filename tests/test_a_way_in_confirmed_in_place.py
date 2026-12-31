@@ -383,6 +383,28 @@ class WhatIsRefused(ConfirmInPlace):
             status, said = self.confirmed(browser)
             self.assertEqual((400, accounts.NOT_YOUR_PASSWORD), (status, said["error"]), "no password to type")
 
+    def test_one_with_no_password_whose_passkey_is_on_another_device_signs_in_again_by_google(self):
+        made = accounts.add_person(self.accounts, "linnea", "Linnea Brook", email="linnea@example.org",
+                                   grants={"library.db": "viewer"}).details["person_id"]
+        person = accounts.person_by_identity(self.accounts, login="linnea")
+
+        def by_google():
+            token = store.write(self.accounts, lambda conn: accounts._open_session(   # as a Google sign-in opens one
+                conn, accounts._now(), person, False, security.REMOTE_DOOR, None, None, "google"))
+            browser = self.private.test_client()
+            browser.set_cookie(auth.COOKIE, token, domain=RP_ID)
+            return browser
+        with at(0):
+            self.assertEqual(200, self.add_passkey(by_google(), Phone())[0], "the laptop's, her first")
+        with at(60):
+            phone = by_google()   # the phone holds no passkey of the laptop's
+            status, said = self.add_passkey(phone, Phone())
+            self.assertEqual(200, status, "her sign-in by Google just now is her confirm: %s" % said)
+        with at(60 + 30):
+            self.asked_to_confirm(self.post(phone, "/api/passkeys/options"), accounts.CONFIRM_TO_ADD_A_PASSKEY,
+                                  ["passkey"])
+        self.assertEqual(2, len(accounts.passkeys_of(self.accounts, made)))
+
 
 class AVersionFiveAccountsFile(AnOlderAccountsFile):
     def test_the_remote_door_brings_it_to_version_six_its_sessions_still_signed_in(self):

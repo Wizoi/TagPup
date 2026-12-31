@@ -1712,9 +1712,10 @@ def _passkeys_proven(path, person, why):
     """None when the signed-in `person` may add or remove a passkey of their own now, else its refusal. A passkey is a
     way in that outlives Sign out everywhere and a new password, so a session that has a way to confirm it is them
     (confirm_ways: their password, a passkey of theirs) confirms with it first, in the RECENT_SIGN_IN before, however
-    lately it was opened (owner, 2026-12-30: "always confirm"): refused `why` as CONFIRM, with those ways. One with
-    none, a person who signs in by Google alone, confirms by signing in again (its provider asked again): refused
-    SIGN_IN_AGAIN as CONFIRM when it was not opened lately. A session capped at the public door, which confirms nothing
+    lately it was opened (owner, 2026-12-30: "always confirm"): refused `why` as CONFIRM, with those ways. One with no
+    password confirms by signing in again (Google asked again, or a passkey used), since the device in hand may hold no
+    passkey of theirs (Google, then a passkey on the laptop, then the phone): it passes when opened lately, and when not
+    is refused `why` with its passkey to confirm by, or SIGN_IN_AGAIN with none (Google alone). A session capped at the public door, which confirms nothing
     there and was opened by a passkey, SIGN_IN_AGAIN when not opened lately. Whoever holds the password passes, so a
     new passkey is also announced (`_passkey_added`). The one rule `_may_add_passkey` and remove_passkey ask."""
     if person.capped:
@@ -1722,7 +1723,7 @@ def _passkeys_proven(path, person, why):
     if person.confirmed_in_place and confirmed_lately(person):
         return None
     ways = confirm_ways(path, person)
-    if not ways and confirmed_lately(person):
+    if "password" not in ways and confirmed_lately(person):
         return None
     return Result.refusing(why if ways else SIGN_IN_AGAIN, CONFIRM, ways)
 
