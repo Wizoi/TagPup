@@ -113,7 +113,9 @@ SET, NOT_SET = "set", "not set"
 NOT_A_SERVER = "The ntfy server is an https address, like https://ntfy.example.org."
 NOT_A_TOPIC = "A topic is 1 to 64 letters, digits, - or _."
 NONE_SET = "Phone alerts are not set: set them first (tagpup_cli.py alerts set)."
-NOT_TAKEN = "The ntfy server did not take the test alert (%s): check its address, and that it answers."
+#: What the owner is told when the test alert was not taken: by what they can act on, never the address.
+NOT_ANSWERED = "The ntfy server did not answer the test alert: check its address, and that it is up."
+NOT_TAKEN = "The ntfy server refused the test alert (status %d): check that its topic takes alerts with no login."
 
 _TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _file_lock = threading.Lock()
@@ -213,15 +215,15 @@ def remove(data_folder):
 
 def send_test(data_folder):
     """TEST_SENTENCE sent now, on the caller's thread (this PC's own request, which waits for it): a Result, changed 1
-    when the ntfy server took it; refused NONE_SET with none set. Unavailable, NOT_TAKEN with the failure's class or
-    status, when it did not take it."""
+    when the ntfy server took it; refused NONE_SET with none set. Unavailable when it did not take it: NOT_TAKEN with
+    the status it answered, NOT_ANSWERED when it gave none (no answer, a 5xx, an address it could not be asked at)."""
     with _file_lock:
         settings = _read(file_in(data_folder))
     if settings is None:
         return Result.refusing(NONE_SET)
     failure = _deliver(settings, TEST_SENTENCE)
     if failure is not None:
-        raise Unavailable(NOT_TAKEN % failure)
+        raise Unavailable(NOT_TAKEN % failure if isinstance(failure, int) else NOT_ANSWERED)
     logger.info("A test phone alert was sent.")
     return Result(attempted=1, changed=1)
 
@@ -239,9 +241,9 @@ THREAD = "PhoneAlertsThread"
 
 def _deliver(settings, text):
     """Post `text` to the ntfy server of `settings`, at most TRIES times: None when it took it (a 2xx), else the last
-    failure as it may be logged -- the exception's class or "status N", never the address. Whatever a send raises is
-    a failure like another: the sender's thread goes on to the next alert (_server refuses the addresses known to
-    raise past https_json's Unavailable; this holds for any it does not know)."""
+    failure as it may be logged -- the exception's class, or the status it answered, never the address. Whatever a
+    send raises is a failure like another: the sender's thread goes on to the next alert (_server refuses the addresses
+    known to raise past https_json's Unavailable; this holds for any it does not know)."""
     failure = None
     for _try in range(TRIES):
         try:
@@ -252,7 +254,7 @@ def _deliver(settings, text):
             continue
         if 200 <= status < 300:
             return None
-        failure = "status %d" % status
+        failure = status
     return failure
 
 
@@ -364,4 +366,5 @@ class Sender:
             return
         failure = _deliver(settings, text)
         if failure is not None:
-            self._say("send", "A phone alert was not sent: the ntfy server did not take it (%s).", failure)
+            self._say("send", "A phone alert was not sent: the ntfy server did not take it (%s).",
+                      "status %d" % failure if isinstance(failure, int) else failure)

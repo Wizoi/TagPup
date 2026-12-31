@@ -252,7 +252,7 @@ Phone alerts through ntfy (`tagpup.services.alerts`): one plain sentence to the 
 Stops phone alerts: their settings removed by the running server (`POST /api/alerts/remove`); says so, or that none were set.
 
 ### `alerts test`
-Sends a test alert now through the running server (`POST /api/alerts/test`): said once the ntfy server took it, or why it did not (the failure's class or status), exit status 1.
+Sends a test alert now through the running server (`POST /api/alerts/test`): said once the ntfy server took it, or what to check when it did not (its address when it gave no answer, its topic when it refused it with a status), exit status 1.
 
 ### `snapshots list`
 The library's snapshots (`tagpup.services.snapshots`), its backup: three dailies, one weekly and one monthly in `data/backups/<library>/daily|weekly|monthly`, and the last two `before-restore` copies. Each by name (`daily/20260926_090000`), when it was taken, its size and how many of the journal's changes were made since -- what restoring it would lose -- and the disk they take together. A daily is taken when the newest is a day old, the weekly and the monthly from that same copy when theirs are 7 and 30 days old; each is copied in one step of SQLite's backup API, one read transaction, while writers go on, checked (`PRAGMA quick_check`) under a temporary name and only then renamed into place, and an old one is removed only after its replacement passed. photo_index (2.5 GB) takes about 12 s to copy and about 13 GB for five.

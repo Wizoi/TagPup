@@ -249,7 +249,7 @@ class TheSettingsAreSetAtThisPCAlone(Home):
         self.assertEqual((200, 1), (tested.status_code, tested.get_json()["changed"]))
         self.assertEqual([alerts.TEST_SENTENCE], [body["message"] for _url, body in self.ntfy.posted])
         self.assertEqual(503, failed.status_code)
-        self.assertEqual(alerts.NOT_TAKEN % "Unavailable", failed.get_json()["error"])
+        self.assertEqual(alerts.NOT_ANSWERED, failed.get_json()["error"])
         self.assertEqual(("not set", 1, 0), (removed.get_json()["alerts"], removed.get_json()["changed"],
                                              removed_again.get_json()["changed"]))
         self.assertEqual((400, alerts.NOT_A_SERVER), (refused.status_code, refused.get_json()["error"]))
@@ -269,7 +269,7 @@ class TheSettingsAreSetAtThisPCAlone(Home):
         self.assertEqual(200, client.post(SET, json={"server": "https://[::1]:8443", "topic": TOPIC}).status_code)
         self.ntfy.fails = UnicodeError("label empty or too long")
         tested = client.post(TEST)
-        self.assertEqual((503, alerts.NOT_TAKEN % "UnicodeError"), (tested.status_code, tested.get_json()["error"]))
+        self.assertEqual((503, alerts.NOT_ANSWERED), (tested.status_code, tested.get_json()["error"]))
 
     def test_the_file_is_written_whole_beside_the_accounts_file(self):
         self.app().post(SET, json={"server": SERVER, "topic": TOPIC})
