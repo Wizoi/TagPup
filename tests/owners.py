@@ -688,7 +688,9 @@ SCENARIOS = {
             "its own source alone."),
     "I41": ("apps", "The owner makes a drop link for an event's gathering; guests at the public door give their names "
             "and send photos and a video in chunks, one cut off and resumed from where it stopped, two at once; a "
-            "link closed mid-upload keeps none of it; a file named .jpg that is no photo is refused; a passcode "
+            "link closed mid-upload keeps none of it, but a file its guest was told was sent reaches the review; a "
+            "Finish while one is taken in closes the link, says how many and ends on the next press, a guest "
+            "sending every few seconds never holding it off; a file named .jpg that is no photo is refused; a passcode "
             "guessed too often locks the guesser; the admin's routes are not served at the public door."),
     "I42": ("apps", "The owner gathers one event from every source and files the keepers: a guest's photo, PNG and video "
             "sent at the public door, one cut off and resumed, are tagged, approved or turned down and imported into "

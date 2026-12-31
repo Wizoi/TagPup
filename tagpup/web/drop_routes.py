@@ -33,7 +33,8 @@ A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
 `admin`: the admin's JSON, at this PC's door and the private door, never the public one (not registered there; the
 admin is capped there): GET /api/drop (every drop link), POST /api/drop/make {gathering, closes_at} (its passcode made
 for it, given once),
-/api/drop/close {gathering}, /api/drop/reopen {gathering, closes_at}.
+/api/drop/close {gathering} (its whole uploads left to the fetch job's take-in, asked here), /api/drop/reopen
+{gathering, closes_at}.
 """
 from flask import Blueprint, jsonify, request
 
@@ -186,9 +187,15 @@ def drop_make():
 
 @admin.post("/api/drop/close")
 def drop_close():
+    """The link closed (drop.close): {changed, removed: the uploads being sent removed, taking_in: the files its guests
+    were told were sent, left to reach the review}; the gathering's settle asked of the fetch job while any wait, as a
+    last chunk asks it, so a take-in that failed before is tried again."""
     def closed():
         body = _body()
-        return drop.close(_data_folder(), body.get("gathering"))
+        answer = drop.close(_data_folder(), body.get("gathering"))
+        if answer["taking_in"]:
+            fetch_job.FETCHER.settle(_data_folder(), body.get("gathering"))
+        return answer
     return _answered(closed)
 
 

@@ -6,23 +6,34 @@ count right, and the next press carries on and finishes; a Save the share does n
 presses at once, one Save and one finish; one kept in another tab between the Save and the end, stopped at
 `still_approved` with its held file kept; the server stopping between the Save and the end, never finished half; a
 gathering not there, 404 saying nothing saved; the
-guest link open, closed by the finish and said; nothing kept, a plain Finish; a finished gathering opened again is
+guest link open, closed by the finish and said; a guest's photo told "Sent." and not yet taken in as the owner presses
+Save 2 and finish: the two saved, the end refused with its count and the link closed, the photo in the review, and the
+next press finishes (DECISIONS 2026-12-31); nothing kept, a plain Finish; a finished gathering opened again is
 read-only. A library in a home of its own, Flask's test client; Google faked (the I39 file's AGathering). Fictional
 names only.
 """
+import datetime
+import io
 import os
 import sys
 from unittest import mock
 
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_a_gathering_fetched_reviewed_and_imported import AGathering  # noqa: E402
+from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather, gather_drop  # noqa: E402
+
+#: The guest's phone, as the drop's limits key it.
+GUEST_ADDRESS = "203.0.113.7"
 
 NO_INDEX = mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result())
 
@@ -54,6 +65,23 @@ class AGatheringAtItsStep4(AGathering):
 
     def saved_files(self):
         return sorted(os.listdir(self.folder))
+
+    def a_guests_photo_waiting(self):
+        """A guest's photo received whole through the gathering's drop link, its guest told "Sent.", and not yet taken
+        in: the link made by the admin's route, the photo sent through the drop's own writers, whose take-in (the fetch
+        job's, asked by the chunk's route) is not asked."""
+        fetch_job.FETCHER.start()   # as the server starts it: a server a test before ran stopped it
+        closes = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        made = self.client.post("/api/drop/make", base_url=LOCAL, json={"gathering": self.gathering, "closes_at": closes})
+        token = self.check(made)["token"]
+        link = drop.lookup(self.home.data, token, GUEST_ADDRESS)
+        guest = drop.welcome(self.home.data, link, token, "Ida Marchbank", GUEST_ADDRESS)["guest"]
+        out = io.BytesIO()
+        Image.new("RGB", (64, 48), (40, 90, 160)).save(out, "JPEG")
+        photo = out.getvalue()
+        upload = drop.begin(self.home.data, link, token, guest, "IMG_7001.jpg", len(photo), GUEST_ADDRESS)["upload"]
+        self.assertTrue(drop.receive(self.home.data, link, upload, 0, photo, GUEST_ADDRESS)["taking_in"], "told Sent.")
+        self.assertEqual([self.gathering], drop.waiting(self.home.data))
 
 
 class SaveAndFinish(AGatheringAtItsStep4):
@@ -157,6 +185,24 @@ class TheGuestLinkOpen(AGatheringAtItsStep4):
         done = self.finish()
         self.assertEqual((2, 1), (done["saved"], done["link_closed"]))
         self.assertIsNone(self.shown()["guest_link"])
+
+
+class AGuestsPhotoTakenIn(AGatheringAtItsStep4):
+
+    def test_save_2_and_finish_saves_them_says_the_guests_photo_is_taken_in_and_the_next_press_finishes(self):
+        self.a_guests_photo_waiting()
+        refused = self.finish(409)
+        self.assertEqual((2, gatherings.TAKING_IN[1], 1, 1),
+                         (refused["saved"], refused["error"], refused["taking_in"], refused["link_closed"]), refused)
+        shown = self.shown()
+        self.assertEqual((True, None), (shown["open"], shown["guest_link"]), "open, its guest link closed")
+        self.assertTrue(fetch_job.FETCHER.wait(30), "the take-in the press asked ended")
+        self.assertEqual({"imported": 2, "pending": 2}, self.counts(), "the guest's photo in the review")
+        self.assertEqual([], drop.waiting(self.home.data))
+        done = self.finish()
+        self.assertEqual((0, 0, 2), (done["saved"], done["link_closed"], done["files"]))
+        self.assertFalse(self.shown()["open"])
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
 
 
 class NothingKept(AGatheringAtItsStep4):
