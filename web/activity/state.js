@@ -41,6 +41,9 @@ export const state = {
     updates: null,
     updatesAsking: '',
     updatesSaid: null,
+    //: A press of the public address's button under way, from its question to the home read again (home.js): a second
+    //: click sends nothing.
+    addressAsking: false,
     //: What ran, as far back as asked, and the libraries whose runs could not be read: [{ library, error }].
     runs: { limit: 50, entries: [], more: false, unreadable: [] },
     //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section

@@ -3,6 +3,7 @@ is asleep (Integration, I63; docs/plans/admin-redesign.md, AR2): /api/activity/h
 at once, say which version runs and which is installed, and name what did not answer; nothing is written by looking.
 Through Flask's test client, in a home of its own; the installed app's folder is the test's too.
 """
+import logging
 import os
 import sys
 import unittest
@@ -16,7 +17,7 @@ from tagpup import launcher  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import shares  # noqa: E402
-from tagpup.services import accounts, home_status  # noqa: E402
+from tagpup.services import accounts, alerts, home_status, public_door  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db, schema, snapshots  # noqa: E402
@@ -186,6 +187,41 @@ class TheAdminOpensStatus(AHomeBeingUpdated):
         for name, sentence in said.items():
             self.assertEqual(({"name", "error", "schema", "database"}, sentence), (set(rows[name]), rows[name]["error"]))
         self.assertIsNone(rows["library"]["error"])
+
+    def test_the_admin_who_set_phone_alerts_is_told_set_and_never_where_they_go(self):
+        server, topic = "https://alerts.example.net", "meadow-lark-0412"
+        data = self.home.data
+        self.assertEqual(1, alerts.save(data, server, topic).changed)
+        client = self.signed_in("warden", app=self.app(lifecycle=self.lifecycle))[0]
+        with self.assertLogs(level="DEBUG") as log:
+            logging.getLogger("tagpup").debug("read")
+            reply = self.get(client, HOME)
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual("set", reply.get_json()["phone_alerts"])
+        said = reply.get_data(as_text=True) + " ".join(log.output)
+        for secret in ("alerts.example.net", topic):
+            self.assertNotIn(secret, said)
+
+    def test_the_public_address_is_said_with_whether_this_request_may_switch_it(self):
+        client = self.here()
+        self.assertEqual({"closed": False, "may_switch": True}, self.asked(client, HOME)["public_address"])
+        for how in ({"headers": {"X-Forwarded-For": "203.0.113.7"}}, {"base_url": "http://den.example.org"}):
+            with self.subTest(**how):
+                said = client.get(HOME, **how).get_json()["public_address"]
+                self.assertEqual({"closed": False, "may_switch": False}, said)
+        admin = self.signed_in("warden", app=self.app(lifecycle=self.lifecycle))[0]
+        self.assertTrue(self.get(admin, HOME).get_json()["public_address"]["may_switch"])
+
+        with mock.patch.dict(os.environ, {"TAGPUP_PUBLIC_HOST": ""}):
+            self.assertIsNone(self.asked(client, HOME)["public_address"], "no public address, no line")
+        switch, stat = public_door.file_in(self.home.data), os.stat
+
+        def denied(path, *args, **kwargs):
+            if os.fspath(path) == switch:
+                raise PermissionError("denied")
+            return stat(path, *args, **kwargs)
+        with mock.patch.object(os, "stat", denied):
+            self.assertTrue(self.asked(client, HOME)["public_address"]["closed"], "unread is closed")
 
     def test_only_the_admin_at_this_pc_or_the_private_door(self):
         self.person("robin", {"library.db": accounts.CONTRIBUTOR})

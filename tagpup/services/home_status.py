@@ -1,5 +1,6 @@
 """What the home is now, as Status shows it to the admin (docs/plans/admin-redesign.md, AR2): `home`, its doors and who is
-signed in at each, the version running and the one installed, and the values fixed outside the pages; `libraries`, a row
+signed in at each, the version running and the one installed, the public address's switch, whether phone alerts are
+set, and the values fixed outside the pages; `libraries`, a row
 a library; and `overview`, the facts of the Admin overview's four cards (AR5). Each fact is asked of its owner and none
 is decided here. What this module owns is the join: which door is which address, and which server's record is this one's.
 
@@ -15,7 +16,7 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import resources
-from tagpup.services import accounts, activity, resource_health, settings, usage
+from tagpup.services import accounts, activity, alerts, public_door, resource_health, settings, usage
 from tagpup.store import db, generations, job_runs, photos, schema, snapshots
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ class Here(NamedTuple):
     public_name: Optional[str]      # None when no public door is reached
     private_door: str               # what a session opened at the private door is recorded as
     run_logs: int                   # how many runs' logs are kept of a library and kind
+    may_switch: bool                # may this request close or open the public address
 
 
 def _part(name, work, *given):
@@ -61,10 +63,14 @@ def _part(name, work, *given):
 # ---- The home -------------------------------------------------------------------------------
 
 def home(here, libraries):
-    """{"doors", "version", "fixed"} of the server `here` (Here) over `libraries`, each {"error"} alone when it fails."""
+    """{"doors", "version", "public_address", "phone_alerts", "fixed"} of the server `here` (Here) over `libraries`, each
+    {"error"} alone when it fails. `public_address` is {"closed" (public_door), "may_switch" (by who asks)}, None when
+    this server has no public address and none is closed; `phone_alerts` is "set" or "not set", never the server or the topic (alerts.shown)."""
     servers = launcher.running()
     return {"doors": _part("the addresses", _doors, here, servers),
             "version": _part("the version", _version, here, servers, libraries),
+            "public_address": _part("the public address's switch", _public_address, here),
+            "phone_alerts": _part("the phone alerts' setting", alerts.shown, here.data),
             "fixed": _part("the values fixed outside the pages", _fixed, here)}
 
 
@@ -85,6 +91,11 @@ def _doors(here, servers):
     if here.public_name:
         doors.append(row(PUBLIC, accounts.door_words(accounts.PUBLIC_DOOR).capitalize(), here.public_name, (), accounts.PUBLIC_DOOR))
     return doors
+
+
+def _public_address(here):
+    closed = public_door.closed(here.data)
+    return {"closed": closed, "may_switch": here.may_switch} if closed or here.public_name else None
 
 
 def _version(here, servers, libraries):
