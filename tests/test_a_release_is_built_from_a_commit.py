@@ -191,8 +191,10 @@ class TheReleaseWorkflow(unittest.TestCase):
         cls.steps = [(job, step) for job, body in cls.release["jobs"].items() for step in body["steps"]]
 
     def test_only_a_run_of_main_started_by_hand_releases(self):
-        self.assertEqual({"workflow_dispatch": None}, self.release["on"],
-                         "a stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
+        self.assertEqual({"workflow_dispatch": {"inputs": {"commit": {
+            "description": "The commit the whole suite was green on: refused unless it is main's tip",
+            "required": True, "type": "string"}}}}, self.release["on"],
+            "a stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
         condition = self.release["jobs"]["build"]["if"]
         self.assertEqual("github.ref == 'refs/heads/main'", condition)
         self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
@@ -208,6 +210,11 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertIs(False, checkout[0]["with"]["persist-credentials"])
         self.assertTrue(any("merge-base --is-ancestor" in step.get("run", "") for _job, step in self.steps),
                         "the commit is refused unless main holds it")
+        tested = [step for _job, step in self.steps if step.get("env", {}).get("TESTED")]
+        self.assertEqual(1, len(tested))
+        self.assertEqual({"HEAD_SHA": "${{ github.sha }}", "TESTED": "${{ inputs.commit }}"}, tested[0]["env"])
+        self.assertTrue(tested[0]["run"].startswith('[ "$TESTED" = "$HEAD_SHA" ] || {'),
+                        "the built commit is refused, before anything else, unless it is the one the suite was green on")
 
     def test_only_the_publish_job_writes(self):
         self.assertEqual({}, self.release["permissions"])

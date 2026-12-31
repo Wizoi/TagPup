@@ -108,9 +108,9 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
 
 ## The research, one choice each
 
-1. **Release pipeline: GitHub Releases, built by a workflow that runs after `tests.yml` succeeds on `main`.**
-   `on: workflow_run` of `tests` with `conclusion == success` and `head_branch == main`, building that run's
-   `head_sha`. Releases are public, permanent and downloadable without a token; turned on, immutable releases stop an
+1. **Release pipeline: GitHub Releases, built by a workflow a stage end starts on `main` once the whole suite is green
+   on the owner's PC** (`on: workflow_dispatch`, its `commit` input the sha that run was green on, refused unless it is
+   `main`'s tip; owner, 2026-12-31; it followed a green `tests` run on `main` until then). Releases are public, permanent and downloadable without a token; turned on, immutable releases stop an
    asset or tag being changed after it is published. Integrity: `SHA256SUMS` in the release, checked by the updater in
    Python, plus `actions/attest-build-provenance`, checked with `gh attestation verify --repo <owner>/<repo>`, which
    proves the zip was built by this repository's workflow and not uploaded by hand.

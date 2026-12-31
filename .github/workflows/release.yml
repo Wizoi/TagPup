@@ -7,7 +7,8 @@
 # the latest.
 #
 # Only a run of main: one started on another branch makes no release. The commit is checked out by the run's own
-# github.sha, main's tip when the run was started, and refused unless main holds it. Every value of the run reaches a
+# github.sha, main's tip when the run was started, and refused unless main holds it and it is the run's `commit`, the
+# commit the stage end's whole run was green on (`-f commit=<sha>`): a merge pushed during that run is not released. Every value of the run reaches a
 # step through env:, never written into a script.
 #
 # Two runs close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
@@ -29,6 +30,11 @@ name: release
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "The commit the whole suite was green on: refused unless it is main's tip"
+        required: true
+        type: string
 
 # The group is `release` only when the build job's `if` holds (the test holds the two equal): GitHub keeps one pending
 # run a group and cancels it when another queues, so a run of another branch in a shared group would cancel main's
@@ -62,10 +68,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: The commit is main's
+      - name: The commit is main's, and the one the suite was green on
         env:
           HEAD_SHA: ${{ github.sha }}
+          TESTED: ${{ inputs.commit }}
         run: |
+          [ "$TESTED" = "$HEAD_SHA" ] || {
+            echo "::error::main's tip is $HEAD_SHA, not $TESTED, the commit the suite was green on: no release"; exit 1; }
           git merge-base --is-ancestor "$HEAD_SHA" origin/main || {
             echo "::error::$HEAD_SHA is not on main: no release"; exit 1; }
 

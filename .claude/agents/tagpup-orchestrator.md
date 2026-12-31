@@ -128,7 +128,8 @@ merge before it, and two test runs on this PC (they flake each other; CLAUDE.md)
   one); the stage ends with one run of the whole suite on the merged trunk here (`tools/run_tests.py`, every tier, the
   page tests with it; 15 minutes or less). A red run: the failing file again alone, then `git bisect` over the
   stage's merges to name the merge that broke it, fixed as a commit of its own. Last, once that run is green, the
-  stage end starts the release of main (`gh workflow run release.yml --ref main`) and does not wait for it.
+  stage end starts the release of main (`gh workflow run release.yml --ref main -f commit=<the sha it was green
+  on>`) and does not wait for it.
 - **Measure**: each unit's stage times go in the Units table and Tuning; your closing report ends with two or three
   concrete proposals (a rule, hook or step that costs time for little catch). Keep the reviewer counts: a reviewer that
   finds no `data` or `wrong` in three stages is a proposal to drop it for that kind of unit.
