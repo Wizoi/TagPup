@@ -45,6 +45,8 @@ SHARER_OPEN = 100
 ENDS_WITHIN = "A link you make ends within %d days" % SHARER_DAYS
 AT_MOST = "A link you make holds at most %d photos" % SHARER_MOST
 NEEDS_A_PASSCODE = "A link of more than %d photos needs a passcode" % SHARER_OPEN
+#: The same of a link already given, which no writer gives a passcode: the way out (share_links.update).
+NEEDS_A_NEW_LINK = NEEDS_A_PASSCODE + ": revoke this link and make a new one with a passcode"
 
 
 def now():
@@ -81,11 +83,11 @@ def ended(row, instant):
     return revoked_at is not None or (expires_at is not None and expires_at <= text(instant)) or row[5] is None
 
 
-def may_give(ends, count, passcode, at=None):
+def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE):
     """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
     revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
     or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
-    (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (NEEDS_A_PASSCODE).
+    (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
     give None."""
     if actor.sees_all():
@@ -95,7 +97,13 @@ def may_give(ends, count, passcode, at=None):
     if count > SHARER_MOST:
         raise Refused(AT_MOST)
     if count > SHARER_OPEN and not passcode:
-        raise Refused(NEEDS_A_PASSCODE)
+        raise Refused(unprotected)
+
+
+def limits():
+    """{days, most, open}: may_give's limits on whoever acts now, told so a page offers no more than them; None for who
+    has none (the admin, this PC)."""
+    return None if actor.sees_all() else {"days": SHARER_DAYS, "most": SHARER_MOST, "open": SHARER_OPEN}
 
 
 def an_id(share_id):

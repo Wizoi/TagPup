@@ -13,6 +13,7 @@ the page. Fictional names. With TAGPUP_SCREENSHOTS naming a folder, each width's
 import os
 import sys
 import unittest
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_the_admin_manages_a_person_in_a_browser as person_page  # noqa: E402 -- its fixture, none of its tests run here
@@ -62,6 +63,46 @@ class TheAdminRevokesAPersonsLinks(person_page.TheAdminManagesAPerson):
         press('[data-part="ways"] button', has_text="New invite link")
         self.said(page, "A new invite for Wren Ashdown")
         self.assertNotIn("still open", page.locator(".users-status").inner_text(), "no link left to name")
+
+    def signs_out_before_their_links_are_read(self, viewport, phone, fails):
+        context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
+        self.addCleanup(context.close)
+        page, held, holding = context.new_page(), [], [True]
+        page.route("**/*", self.answer)
+
+        def links(route):
+            if fails:
+                route.fulfill(status=503, content_type="application/json", body='{"error": "The links are busy."}')
+            elif holding[0]:
+                held.append(route)
+            else:
+                self.answer(route)
+
+        page.route(lambda url: urlsplit(url).path.endswith("/api/shares"), links)
+        page.goto(REMOTE + "/harbour/workbench/#admin/people/person?id=%d" % self.wren)
+
+        def press(where, **named):
+            target = page.locator(where, **named)
+            (target.tap if phone else target.click)(timeout=SETTLED_MS)
+
+        press('[data-part="sessions"] button', has_text="Sign out everywhere")
+        press(".page-question .btn-primary")
+        ended = "Wren Ashdown: 2 session(s) ended. "
+        if fails:
+            self.said(page, ended + "Their public links could not be read: any they made stay open.")
+        else:
+            self.said(page, ended + "Reading their public links...")
+            holding[0] = False
+            for route in held:
+                self.answer(route)
+            self.said(page, ended + STILL_OPEN)
+        self.seen(page, ("phone" if phone else "desktop") + "-signed-out-before-the-links")
+
+    def test_a_press_before_their_links_are_drawn_still_names_them(self):
+        self.signs_out_before_their_links_are_read(DESKTOP, False, fails=False)
+
+    def test_on_a_phone_links_that_cannot_be_read_are_said(self):
+        self.signs_out_before_their_links_are_read(PHONE, True, fails=True)
 
     def test_on_the_desktop(self):
         self.revokes(DESKTOP, False, "desktop")

@@ -14,7 +14,7 @@
  *
  * Their public links each have Revoke (POST /api/shares/revoke), the links read again after it. A new invite or Sign out
  * everywhere ends their sessions and leaves their links open (the owner's decision of 2026-12-30: no automatic revoke),
- * so its answer names the links still open, as last read, and where to revoke them.
+ * so its answer names the links still open, read for it, and where to revoke them.
  */
 import { confirmedIfAsked } from './common/confirm.js';
 import { deviceOf, utc } from './common/devices.js';
@@ -76,12 +76,19 @@ function asked(question, yes, ...written) {
 
 const changed = (answer, words, none = 'Nothing to change.') => (answer.changed ? words : none);
 
-/** `words`, and the person's public links still open as last read, which a session ended leaves open. */
+/** Says `words` with the person's public links still open, which a session ended leaves open: read for this answer, so
+ * a press made before Their links was drawn, or after it failed, still names them or says they could not be read.
+ * Answers what to say until then; the answer replaces it, unless something else was said meanwhile. */
 function stillOpen(words) {
-    const open = (shown().links || []).filter(link => link.live);
-    if (!open.length) return words;
-    const named = open.map(link => `"${link.collection || 'A deleted collection'}"`).join(', ');
-    return `${words} Their public links still open: ${named}. Revoke them under Sharing.`;
+    const at = shown();
+    const waiting = `${words} Reading their public links...`;
+    linksOf(at.said.person.login).then((links) => {
+        const named = links.filter(link => link.live).map(link => `"${link.collection || 'A deleted collection'}"`).join(', ');
+        return named ? ` Their public links still open: ${named}. Revoke them under Sharing.` : '';
+    }, () => ' Their public links could not be read: any they made stay open.').then((rest) => {
+        if (shown() === at && at.parts.status.textContent === waiting) say(words + rest);
+    });
+    return waiting;
 }
 
 // --- The sections ---
@@ -308,7 +315,6 @@ function readBeside(at) {
         events.length ? buildElement('ul', { className: 'users-events person-events', attrs: { tabindex: '0', 'aria-label': 'Their events' } },
             events.map(event => eventLine(event, at.names))) : muted('Nothing yet.')]);
     readPart(at, 'shares', 'Their links', () => linksOf(at.said.person.login), (links) => {
-        at.links = links;
         return [links.length ? buildElement('ul', { className: 'users-events person-links' }, links.map(shareLine)) : muted('No public link.')];
     });
 }
@@ -337,7 +343,7 @@ function showPerson(main, { query, named }) {
     const parts = { status: buildElement('p', { className: 'users-status', attrs: { role: 'status', tabindex: '-1' } }),
         notice: buildElement('div'), body: part(), events: part(), shares: part() };
     const id = Number(new URLSearchParams(query).get('id'));
-    state.adminPeople.person = { id, parts, named, said: null, link: null, links: null, reads: 0, partReads: {}, out: 0, crossed: false };
+    state.adminPeople.person = { id, parts, named, said: null, link: null, reads: 0, partReads: {}, out: 0, crossed: false };
     main.append(buildElement('div', { className: 'users-page person-page' }, [parts.notice, parts.body, parts.status]));
     if (Number.isSafeInteger(id) && id > 0) read();
     else {

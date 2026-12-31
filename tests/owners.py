@@ -1298,7 +1298,8 @@ _SCENARIO_FILES = {
     "I113": "test_the_owner_closes_the_public_address_in_a_browser",
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
-    "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser",
+    "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
+            "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",

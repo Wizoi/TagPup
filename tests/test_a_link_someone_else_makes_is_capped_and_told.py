@@ -90,6 +90,29 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
                      link_tokens.AT_MOST)
         self.assertEqual(1, len(self.told), "a refusal tells nothing")
 
+    def test_a_link_grown_by_update_is_told_and_one_grown_past_the_open_size_says_the_way_out(self):
+        few = self.holding(self.wren, "Few", self.seeded("Few", 0, 1))
+        status, made = self.make(self.wren, collection=few, base_url=REMOTE, days=30)
+        self.assertEqual((200, 1), (status, made.get("count")), made)
+        status, offered = self.get(self.wren, "/photos", id=few)
+        self.assertEqual({"days": 30, "most": 500, "open": 100}, offered["link_limits"], "what her sheet may offer")
+        status, mine = self.get(self.warden, "/photos", id=self.made(self.warden, "Mine"))
+        self.assertIsNone(mine["link_limits"], "the admin has none")
+
+        def update():
+            reply = self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED, json={"id": made["id"]})
+            return reply.status_code, reply.get_json()
+
+        self.assertEqual(200, update()[0])
+        self.assertEqual(1, len(self.told), "nothing gained, nothing told")
+        self.seeded("Few", 1, 98)
+        self.assertEqual(200, update()[0])
+        self.assertEqual([(alerts.LINK_MADE_PUBLIC, 1, 1), (alerts.LINK_MADE_PUBLIC, 99, 1)], self.told)
+        self.seeded("Few", 99, 12)
+        self.refused(update(), link_tokens.NEEDS_A_NEW_LINK)
+        self.assertEqual(99, self.listed(made["id"])["count"], "the link holds what it held")
+        self.assertEqual(2, len(self.told), "a refusal tells nothing")
+
     def test_the_admins_link_has_no_cap_and_is_told_and_so_is_an_album_made_public(self):
         self.seeded("Hall", 150, 360)
         hall = self.holding(self.warden, "Hall", self.hall)

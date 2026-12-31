@@ -1,6 +1,6 @@
 /**
  * What the person may do in the page's library, as the server says (GET /api/me's `can`, tagpup/web/auth.py
- * CAPABILITIES: 'view', 'contribute', 'admin', and 'this-pc' at this PC's own door, which may do everything). The page
+ * CAPABILITIES: 'view', 'contribute', 'share' (may make public links), 'admin', and 'this-pc' at this PC's own door, which may do everything). The page
  * never states the role table: a control names the capability it needs and is hidden while the person lacks it
  * (docs/plans/logins-roles-and-public-access.md, "The pages"). Two of them mean one thing each (DECISIONS 2026-12-20):
  * 'admin' is the home admin's powers, this PC's and the admin's signed in at the private door (Status, roots, a library
@@ -27,7 +27,7 @@ import { api } from './api.js';
 const ASK_AGAIN_MS = 15000;
 
 /** The capabilities a control may name (tagpup/web/auth.py CAPABILITIES). */
-const CAPABILITIES = ['view', 'contribute', 'admin', 'this-pc'];
+const CAPABILITIES = ['view', 'contribute', 'share', 'admin', 'this-pc'];
 
 /** A control naming a capability the root's data-may lacks is not shown, whatever its own code says of it. */
 const HIDING = CAPABILITIES.map(capability => `:root:not([data-may~="${capability}"]) [data-needs~="${capability}"]`)

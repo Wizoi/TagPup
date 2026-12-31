@@ -66,7 +66,7 @@ KINDS = {
                  "TagPup's server needs attention, %d things: Admin, Needs attention says what and what to do."),
     DISK_LOW: ("A disk TagPup uses is running low.", "A disk TagPup uses is running low: %d GB free."),
     NEW_PASSKEY: ("A new passkey was added to an account.", None),
-    LINK_MADE_PUBLIC: ("A link was made public.", "A link to %d photos was made public."),
+    LINK_MADE_PUBLIC: ("A link was made public.", "A link was made public; photos it shows: %d."),
     MANY_VIEWS: ("Somebody looked at far more photos today than they normally do.",
                  "Somebody looked at %d photos today, far more than they normally do."),
     MANY_DOWNLOADS: ("Somebody downloaded far more full-size photos today than they normally do.",

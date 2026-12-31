@@ -241,7 +241,8 @@ def update(library, share_id, asker):
     the link left as it was, for a
     collection that holds no photo to share now, Refused(NO_IDENTITY) for one whose photos have no document id yet: a
     photo of none is left out (_held), so `count` can be smaller than the collection; refused, the link left as it was,
-    past the limits of whoever asks (link_tokens.may_give: its end, the photos it would hold, its passcode). Two at once
+    past the limits of whoever asks (link_tokens.may_give: its end, the photos it would hold, its passcode). One that
+    gained a photo is told to the owner's phone as `make` tells it. Two at once
     are one after the other: the second changes nothing."""
     if not link_tokens.an_id(share_id):
         raise NotFound(link_tokens.NO_SUCH)
@@ -253,7 +254,8 @@ def update(library, share_id, asker):
     owner, collection_id = row[5], row[1]
     frozen = _frozen(library, owner, collection_id)
     now = _now()
-    link_tokens.may_give(datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen), bool(row[10]), now)
+    link_tokens.may_give(datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen), bool(row[10]), now,
+                         link_tokens.NEEDS_A_NEW_LINK)
 
     def refrozen(conn):
         if link_tokens.ended(store.by_id(conn, share_id), now):   # revoked, or its collection deleted, while the photos were read
@@ -268,6 +270,8 @@ def update(library, share_id, asker):
             thumbs.remove(whole, n)
             thumbs.remove(os.path.join(whole, GRID), n)
     was, now_held = {photo_id for _n, photo_id, _document in old}, {photo_id for photo_id, _document in frozen}
+    if now_held - was:
+        alerts.tell(alerts.LINK_MADE_PUBLIC, len(frozen))
     return {"added": len(now_held - was), "removed": len(was - now_held), "count": len(frozen)}
 
 
