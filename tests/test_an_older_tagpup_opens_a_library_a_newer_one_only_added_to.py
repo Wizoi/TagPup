@@ -62,6 +62,9 @@ class OneLibrary(unittest.TestCase):
         self.path = own_home.for_test(self).library("harbour.db")
         library_actions.create(self.path)
         self.addCleanup(schema.forget)
+        # The oldest code a new library names: the last step that moved it, never LATEST by assumption (migration 43
+        # only added, so a library made today still names 42).
+        self.oldest = self.numbers()[1]
 
     def write(self, tag, **values):
         """A journaled change, as each version of the app makes one: a node of the tree."""
@@ -96,7 +99,7 @@ class AnUpdateRolledBackAndForwardWithTheLibraryOpen(OneLibrary):
         with migration_names.ahead(added):                             # updated
             self.assertEqual([added.name], schema.ensure(self.path))
             self.write("Birch", tagpup_test_note="noted Birch")
-        self.assertEqual((schema.LATEST + 1, schema.LATEST), self.numbers(), "the step left the oldest reader where it was")
+        self.assertEqual((schema.LATEST + 1, self.oldest), self.numbers(), "the step left the oldest reader where it was")
         # Rolled back, the library open: the code before the step opens it as it is and writes it.
         self.assertIsNone(schema.newer_problem(self.path))
         self.assertEqual([], schema.ensure(self.path), "nothing migrated")
@@ -112,17 +115,17 @@ class AnUpdateRolledBackAndForwardWithTheLibraryOpen(OneLibrary):
             self.write("Dogwood", tagpup_test_note="noted Dogwood")
         self.assertEqual({"Alder": "noted Alder", "Birch": "noted Birch", "Cedar": "noted Cedar", "Dogwood": "noted Dogwood"},
                          self.notes())
-        self.assertEqual(((schema.LATEST + 1, schema.LATEST), []), (self.numbers(), self.backups()))
+        self.assertEqual(((schema.LATEST + 1, self.oldest), []), (self.numbers(), self.backups()))
 
     def test_the_updater_judges_a_library_by_a_releases_numbers_before_a_rollback(self):
         added = noting()
         with migration_names.ahead(added):
             schema.ensure(self.path)
-            # Asked by the newer code, of the release before it, and of one two steps older than the step's reader.
+            # Asked by the newer code, of the release before it, and of one older than the library's oldest reader.
             self.assertEqual((schema.OPENS, added.version),
                              schema.judged(self.path, schema.BASELINE, added.version - 1))
             self.assertEqual((schema.NEWER, added.version),
-                             schema.judged(self.path, schema.BASELINE, added.version - 2))
+                             schema.judged(self.path, schema.BASELINE, self.oldest - 1))
             self.assertEqual((schema.TOO_OLD, added.version),
                              schema.judged(self.path, added.version + 1, added.version + 1))
 
@@ -192,7 +195,7 @@ class AHandOverWhileTheNewServerMigrates(OneLibrary):
             fill_notes(self.path)
         self.assertEqual({"Alder": "noted Alder", "Birch": "noted Birch", "Cedar": "noted Cedar", "Dogwood": "noted Dogwood"},
                          self.notes())
-        self.assertEqual(((added.version, schema.LATEST), []), (self.numbers(), self.backups()))
+        self.assertEqual(((added.version, self.oldest), []), (self.numbers(), self.backups()))
 
 
 class TheOneJudge(unittest.TestCase):
