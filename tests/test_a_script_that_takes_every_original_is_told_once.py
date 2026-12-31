@@ -125,7 +125,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         with mock.patch.object(usage, "MOST_VIEWS", MOST):
             for photo_id in listed:
                 self.assertEqual(200, self.get(client, "/library/api/photo-file",
-                                               query_string={"id": photo_id, "size": 20}).status_code)
+                                               query_string={"id": photo_id, "size": 300}).status_code)
         self.assertEqual([(alerts.MANY_VIEWS, MOST + 1)], self.told)
 
 
