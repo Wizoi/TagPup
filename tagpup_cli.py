@@ -2149,8 +2149,11 @@ def public_address_command():
               "200 characters. A plain sentence that TagPup is closed for now when not given.")
 def public_address_close(sentence):
     """Close the public address: visitors there are told one sentence, everyone signed in through it is signed out."""
-    answer = _switched(*_ask_the_server("/api/activity/public-address/close",
-                                        {} if sentence is None else {"sentence": sentence}))
+    status, answer = _ask_the_server("/api/activity/public-address/close", {} if sentence is None else {"sentence": sentence})
+    if status == 503 and answer.get("closed") is True:   # the switch file written, the accounts write not
+        raise click.ClickException("The public address is closed, but the sessions opened there could not be signed "
+                                   "out yet: %s Run close again." % answer.get("error"))
+    answer = _switched(status, answer)
     console.print("The public address is closed." if answer.get("changed") else "The public address was closed already.",
                   markup=False)
     console.print("Visitors there are told: %s" % answer.get("sentence"), markup=False)

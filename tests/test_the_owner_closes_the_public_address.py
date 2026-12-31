@@ -167,6 +167,17 @@ class TheCLIClosesItAtThisPC(AHomeWithAPublicAddress):
         self.assertEqual(401, stranger.get("/library/api/tags", base_url=REMOTE).status_code, "the address answers")
         self.assertIn("was open already", self.run_cli("public-address", "open", "--yes").output)
 
+    def test_a_close_whose_accounts_write_fails_says_it_is_closed_and_to_run_it_again(self):
+        self.signed_in(self.public, "tamsin")
+        with mock.patch.object(accounts, "public_address_switched", side_effect=Unavailable("The accounts are busy.")):
+            cut = self.run_cli("public-address", "close", "--sentence", SENTENCE)
+        self.assertEqual(1, cut.exit_code, cut.output)
+        self.assertIn("The public address is closed", cut.output)
+        self.assertIn("The accounts are busy.", cut.output)
+        self.assertIn("Run close again.", cut.output)
+        again = self.run_cli("public-address", "close", "--sentence", SENTENCE)
+        self.assertIn("Sessions opened there signed out: 1.", again.output)
+
     def test_a_proxy_on_this_pc_and_another_address_change_nothing(self):
         sentence = security.this_pc_only(CLOSE)
         elsewhere = self.this_pc.post(CLOSE, json={}, environ_base={"REMOTE_ADDR": "192.168.1.20"})
@@ -245,7 +256,7 @@ class ACloseCutHalfWay(AHomeWithAPublicAddress):
         relative = self.signed_in(self.public, "tamsin")
         with mock.patch.object(accounts, "public_address_switched", side_effect=Unavailable("the accounts file is busy")):
             failed = self.local.test_client().post(CLOSE, json={"sentence": SENTENCE})
-        self.assertEqual(503, failed.status_code)
+        self.assertEqual((503, True), (failed.status_code, failed.get_json()["closed"]), "told it is closed all the same")
         self.assert_told_the_sentence(relative.get("/api/me", base_url=REMOTE), SENTENCE)
         self.assertEqual(200, self.at_the_private_address(relative).get("/api/me", base_url=REMOTE).status_code,
                          "left signed in by the cut")

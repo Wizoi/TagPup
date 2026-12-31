@@ -451,7 +451,8 @@ def _public_address_said(data, **more):
 
 def _switch_public_address(act):
     """`act(data folder, who asks)`'s Result answered as _public_address_said with `changed` and what its details hold;
-    refused with its sentence (a confirm with its ways). At this PC, before `act` runs, a 403 with THIS_PC_ONLY's
+    refused with its sentence (a confirm with its ways), and an Unavailable with its own; both say `closed`, since a
+    close whose accounts write failed has closed the address by its file already. At this PC, before `act` runs, a 403 with THIS_PC_ONLY's
     sentence to anything but this PC's own browser (security.own_browser): a proxy on this PC reaches the local door
     from this PC's address. At the private address the Door let only the admin in (auth.NEEDS)."""
     if security.door() == security.LOCAL_DOOR and not security.own_browser():
@@ -461,7 +462,7 @@ def _switch_public_address(act):
         result = act(data, auth.person())
     except Unavailable as e:
         logger.warning("The public address's switch: %s", e)
-        return responses.of(e)
+        return responses.of(e, closed=public_door.closed(data))
     if result.refused:
         return responses.refused(result, closed=public_door.closed(data))
     return _public_address_said(data, changed=result.changed, ended=result.details.get("ended", 0))
