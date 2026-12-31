@@ -1400,15 +1400,17 @@ def _undo_by(library, login, since, apply_):
         raise SystemExit(1)
     found = result.details
     if not found["changes"]:
-        console.print("No change by %s since %s in %s." % (login, start, library.name), markup=False, soft_wrap=True)
+        console.print("No change by %s since %s in %s." % (found["login"], start, library.name), markup=False,
+                      soft_wrap=True)
         return
     for entry in found["changes"]:
         console.print("%d  %s  made %s  %s%s" % (entry["id"], entry["operation"], entry["created"], entry["status"],
                                                  ": " + entry["why"] if entry["why"] else ""),
                       markup=False, soft_wrap=True)
     if not apply_:
-        console.print("Would undo %d, refuse %d (%d undone before). Nothing changed. --apply undoes them, newest first."
-                      % (found["would_undo"], found["refused"], found["undone_before"]))
+        console.print("Would undo %d, refuse %d (%d undone before). Nothing changed. --apply undoes them, newest first,"
+                      " reading each photo file as it goes." % (found["would_undo"], found["refused"],
+                                                                found["undone_before"]))
         return
     console.print("Undid %d, refused %d (%d undone before)." % (found["undone"], found["refused"], found["undone_before"]))
     if found["refused"]:

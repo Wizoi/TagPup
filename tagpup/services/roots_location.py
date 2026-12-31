@@ -143,11 +143,14 @@ def _running_here(library):
     its job runs (a sync, a scheduled job, an index, of which two processes can each have one beside a newer one that
     ended), each job once, and its batches of photo files (tagpup.services.batches.listing: this process's, running,
     waiting or stopping, and another's running change), each by its photos, operation and state. A run whose process has
-    ended is not counted (it is abandoned when the next one claims; its change is settled at the next open). Never
-    raises for a library whose journal cannot be read (listing logs it)."""
+    ended is not counted (it is abandoned when the next one claims; its change is settled at the next open), nor the run
+    this thread is in (job_runs.this_threads): the run that asks, an undo of a person's changes undoing a root's change
+    among them (tagpup.services.journal.undo_by), is not in its own way. Never raises for a library whose journal cannot
+    be read (listing logs it)."""
     said = []
+    asking = runs_service.this_threads(library)
     for run in job_runs.under_way(library.path):
-        if run.job.startswith(MOVE_JOB % ""):
+        if run.job.startswith(MOVE_JOB % "") or run.id == asking:
             continue
         if run.owner and not file_journal.owner_alive(run.owner):
             continue

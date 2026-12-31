@@ -272,6 +272,15 @@ def recording(library, run_id):
         _under_way.reset(token)
 
 
+def this_threads(library):
+    """The id of the run of `library` whose block this thread is in (`recording`), or None: the run that asks, which is
+    never in its own way (tagpup.services.roots_location._running_here)."""
+    held = _under_way.get()
+    if held is None or held[0] is None or db.key(held[0].path) != db.key(library.path):
+        return None
+    return held[1]
+
+
 def tell(phase, counts):
     """Record how far the run under way on this thread (`recording`) has got, through `progress`: nothing when none is.
     A write that fails -- a library gone, unreadable, its job_runs not there -- is logged, a warning the first time in a
