@@ -2,7 +2,8 @@
 sent (nothing is refused), the owner's phone hears of it once that day, and the usage file holds what was taken
 (tagpup.services.usage.served, read from tagpup.web.bytes_served by tagpup.web.app's after_request). The admin and this
 PC are not counted; a public link is counted by its link. In a home of its own, through Flask's test client at the
-remote door; the counter's day and the writer's flush are the test's.
+remote door; the counter's day and the writer's flush are the test's. What the server sent each day, which recording
+off and a library gone still add to, is tests/test_recording_what_family_look_at.py's (DV8).
 """
 import datetime
 import os
@@ -69,7 +70,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.take_every_original(client)
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told, "told once, as the count went past")
         said = usage.flush(self.place)
-        self.assertEqual({"seen", "folded", "forgotten"}, set(said))
+        self.assertEqual({"seen", "folded", "forgotten", "sent", "sent_deleted"}, set(said))
         rows = usage_store.read(self.place, lambda cursor: cursor.execute(
             "SELECT photo_id, who, seen, opened FROM seen_days ORDER BY photo_id").fetchall(), nothing=[])
         self.assertEqual([(photo_id, "wren", 1, 1) for photo_id in sorted(listed)], rows,
@@ -95,19 +96,20 @@ class AScriptTakesEveryOriginal(RemoteDoor):
             "SELECT seen, opened, ms FROM seen_days WHERE photo_id = ?", (self.photo_id,)).fetchall(), nothing=[])
         self.assertEqual([(1, 1, 1000)], rows)
 
-    def test_recording_off_writes_nothing_and_still_tells(self):
+    def test_recording_off_records_no_photo_and_still_tells(self):
         usage.set_recording(self.place, False, self.accounts)
         client, _ = self.signed_in()
         self.take_every_original(client)
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told)
-        self.assertIsNone(usage.flush(self.place))
+        self.assertEqual(0, usage.flush(self.place)["seen"], "the day's total alone")
 
-    def test_a_library_taken_out_of_the_data_folder_before_the_fold_writes_nothing(self):
+    def test_a_library_taken_out_of_the_data_folder_before_the_fold_records_none_of_its_photos(self):
         client, _ = self.signed_in()
         self.take_every_original(client)
         os.replace(self.library.path, os.path.join(self.home.root, "library.db"))
-        self.assertIsNone(usage.flush(self.place), "nothing written for a library no longer there")
-        self.assertFalse(os.path.isfile(self.place), "no usage file made for it")
+        self.assertEqual(0, usage.flush(self.place)["seen"], "no photo recorded for a library no longer there")
+        rows = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM seen_days").fetchall())
+        self.assertEqual([], rows, "the day's total alone: what was sent was sent")
 
     def test_the_admin_and_this_pc_are_not_counted(self):
         admin, _ = self.signed_in("warden")

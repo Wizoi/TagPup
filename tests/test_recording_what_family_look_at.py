@@ -3,6 +3,13 @@ cut 1): two people browsing at once are folded into their own rows; a photo of t
 dropped; recording off writes nothing; this PC's own door records nothing; a full queue drops and counts; the first
 write of a new day folds detail older than 90 days into months and forgets a photo the library no longer has; a usage
 file that is not a database says so, as the collections file does (tagpup.store.home_file). Each in a home of its own, through Flask's test client at the remote door; the writer's flush is asked on the test's thread.
+
+What the server sent each day (I104, lifted; docs/plans/door-hardening.md, DV8): family browse and download all day while
+recording is off and the day's total still adds up; a usage file of version 1, rows and all, is brought up by the first
+flush with its rows kept; clearing a person leaves the total; a clip's later parts add their bytes alone; the admin and
+this PC add nothing; an album's ZIP adds its bytes; two servers at once (an update's hand-over) each add their own, and
+a write that fails keeps its delta for the next; a day past 90 is deleted by the fold; the admin reads today and the last
+30 days.
 """
 import datetime
 import os
@@ -22,6 +29,18 @@ from tagpup.services import usage  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as store_usage  # noqa: E402
 from tagpup.web import security  # noqa: E402
+
+#: A usage file as version 1 made it: the tables of the code before sent_days, word for word.
+VERSION_1 = (
+    """CREATE TABLE seen_days (library TEXT NOT NULL, photo_id INTEGER NOT NULL, who TEXT NOT NULL, day TEXT NOT NULL,
+           seen INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (library, photo_id, who, day)) WITHOUT ROWID""",
+    "CREATE INDEX seen_days_by_day ON seen_days(library, day)",
+    """CREATE TABLE seen_months (library TEXT NOT NULL, photo_id INTEGER NOT NULL, who TEXT NOT NULL, month TEXT NOT NULL,
+           seen INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (library, photo_id, who, month)) WITHOUT ROWID""",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+)
 
 HIDDEN = "Sequestered"
 DAY = datetime.datetime(2026, 3, 2, 10, 0, tzinfo=datetime.timezone.utc)
@@ -76,7 +95,8 @@ class TwoPeopleBrowsingAtOnce(Recording):
             self.assertEqual(b"", reply.data)
         self.assertFalse(os.path.exists(self.place), "a request wrote: the writer writes")
         said = usage.flush(self.place)
-        self.assertEqual({"seen": 3, "folded": 0, "forgotten": 0}, said)
+        self.assertEqual({"seen": 3, "folded": 0, "forgotten": 0, "sent": 0, "sent_deleted": 0}, said,
+                         "a page's report is no answer the server sent")
         day = "2026-03-02"
         self.assertEqual(sorted([
             ("library.db", self.photo_id, "tern", day, 1, 1, 4000),
@@ -215,6 +235,152 @@ class AUsageFileThatIsNotADatabase(Recording):
         with self.assertRaises(Unavailable) as caught:
             usage.set_recording(self.place, False, self.accounts)
         self.assertTrue(str(caught.exception).startswith("The usage file cannot be"), caught.exception)
+
+
+class WhatTheServerSentEachDay(Recording):
+    """The home's one total a UTC day of what the remote doors sent (sent_days), people and links together."""
+
+    def sent(self, client, path, **kwargs):
+        reply = self.get(client, path, **kwargs)
+        self.assertIn(reply.status_code, (200, 206), reply.data[:300])
+        return len(reply.get_data())
+
+    def a_morning(self, client):
+        """A person's morning: a photo whole, its thumbnail and a smaller copy. The bytes sent."""
+        return (self.sent(client, "/library/api/photo-file", query_string={"id": self.photo_id})
+                + self.sent(client, "/library/api/photo-thumb", query_string={"id": self.photo_id})
+                + self.sent(client, "/library/api/photo-file", query_string={"id": self.photo_id, "size": 300}))
+
+    def test_recording_off_still_adds_each_answer_to_the_day(self):
+        usage.set_recording(self.place, False, self.accounts)
+        wren, _ = self.signed_in("wren")
+        tern, _ = self.signed_in("tern")
+        sent = self.a_morning(wren) + self.a_morning(wren) + self.a_morning(tern)
+        said = usage.flush(self.place)
+        self.assertEqual((0, 1), (said["seen"], said["sent"]), said)
+        self.assertEqual([("2026-03-02", 3, 6, sent)], self.rows("sent_days"),
+                         "each answer once: three photos whole, six views, the bytes of all nine")
+        self.assertEqual([], self.rows("seen_days"), "recording off: nobody's photos")
+        self.assertIsNone(usage.flush(self.place), "written once: the counter holds nothing after")
+
+    def test_a_version_1_file_with_rows_is_brought_up_by_the_first_flush_and_keeps_them(self):
+        os.makedirs(os.path.dirname(self.place))
+        conn = db.connect(self.place)
+        try:
+            for statement in VERSION_1:
+                conn.execute(statement)
+            conn.execute("INSERT INTO seen_days VALUES ('library.db', ?, 'wren', '2026-03-01', 4, 2, 900)", (self.photo_id,))
+            conn.execute("INSERT INTO seen_months VALUES ('library.db', ?, 'tern', '2025-12', 7, 3, 4000)", (self.photo_id,))
+            conn.execute("INSERT INTO settings VALUES ('recording', 'off')")
+            conn.execute("PRAGMA user_version = 1")
+            conn.commit()
+        finally:
+            conn.close()
+        wren, _ = self.signed_in("wren")
+        sent = self.sent(wren, "/library/api/photo-file", query_string={"id": self.photo_id})
+        self.assertEqual(1, usage.flush(self.place)["sent"])
+        self.assertEqual([("2026-03-02", 1, 0, sent)], self.rows("sent_days"))
+        self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-01", 4, 2, 900)], self.rows("seen_days"))
+        self.assertEqual([("library.db", self.photo_id, "tern", "2025-12", 7, 3, 4000)], self.rows("seen_months"))
+        self.assertFalse(usage.recording(self.place), "its setting kept")
+        version = store_usage.read(self.place, lambda cursor: cursor.execute("PRAGMA user_version").fetchone()[0])
+        self.assertEqual(store_usage.SCHEMA_VERSION, version)
+
+    def test_clearing_a_person_leaves_the_days_total(self):
+        wren, _ = self.signed_in("wren")
+        first = self.a_morning(wren)
+        usage.flush(self.place)
+        then = self.a_morning(wren)   # counted, not yet written, as the admin clears
+        self.assertGreater(usage.clear(self.place, "wren", self.accounts), 0, "wren's photos were recorded")
+        usage.clear(self.place, None, self.accounts)
+        usage.flush(self.place)
+        self.assertEqual([("2026-03-02", 2, 4, first + then)], self.rows("sent_days"))
+        self.assertEqual([], self.rows("seen_days"))
+
+    def test_a_clips_later_parts_add_their_bytes_alone(self):
+        clip = os.path.join(self.home.root, "estuary.mp4")
+        with open(clip, "wb") as handle:
+            handle.write(bytes(range(256)) * 40)
+        conn = db.connect(self.library.path)
+        try:
+            clip_id = photo_rows.add_read(conn, clip, {})
+            conn.commit()
+        finally:
+            conn.close()
+        wren, _ = self.signed_in("wren")
+        parts = [self.sent(wren, "/library/api/video-file", query_string={"id": clip_id}, headers={"Range": asked})
+                 for asked in ("bytes=0-", "bytes=4000-", "bytes=9000-")]
+        usage.flush(self.place)
+        self.assertEqual([("2026-03-02", 1, 0, sum(parts))], self.rows("sent_days"), "the clip once, every part's bytes")
+
+    def test_the_admin_and_this_pc_add_nothing(self):
+        warden, _ = self.signed_in("warden")
+        self.a_morning(warden)
+        here = self.app(door=security.LOCAL_DOOR).test_client()
+        self.assertEqual(200, here.get("/library/api/photo-file", query_string={"id": self.photo_id}).status_code)
+        self.assertIsNone(usage.flush(self.place))
+        self.assertFalse(os.path.exists(self.place))
+
+    def test_an_albums_zip_adds_its_bytes_alone(self):
+        warden, _ = self.signed_in("warden")
+        made = warden.post("/library/api/collections/create", base_url=REMOTE, headers=SIGNED, json={"name": "Shore days"})
+        album = made.get_json()["id"]
+        added = warden.post("/library/api/collections/add", base_url=REMOTE, headers=SIGNED,
+                            json={"id": album, "photos": [self.photo_id]})
+        self.assertEqual(200, added.status_code, added.get_data(as_text=True))
+        published = warden.post("/library/api/albums/publish", base_url=REMOTE, headers=SIGNED, json={"id": album})
+        self.assertEqual(200, published.status_code, published.get_data(as_text=True))
+        wren, _ = self.signed_in("wren")
+        # Buffered: the answer is closed, as the server closes it, which is when its bytes are counted.
+        zipped = wren.get("/library/api/albums/download", base_url=REMOTE, query_string={"id": str(album)}, buffered=True)
+        self.assertEqual(("application/zip", None), (zipped.mimetype, zipped.content_length), "streamed, no length")
+        self.assertEqual(200, warden.get("/library/api/albums/download", base_url=REMOTE, query_string={"id": str(album)},
+                                         buffered=True).status_code)
+        usage.flush(self.place)
+        self.assertEqual([("2026-03-02", 0, 0, len(zipped.get_data()))], self.rows("sent_days"),
+                         "a ZIP adds its bytes alone, the admin's none")
+
+    def test_two_servers_at_once_each_add_their_own_and_a_failed_write_keeps_its_delta(self):
+        """An update's hand-over: the old server and the new one each count in memory and add in their own write."""
+        old, new = usage._Writer(self.place), usage._Writer(self.place)
+        old.put_sent(usage.FULL, 1000)
+        new.put_sent(usage.VIEW, 30)
+        with mock.patch.object(store_usage, "write", side_effect=Unavailable("The usage file cannot be written")):
+            self.assertIsNone(new.flush())
+        new.put_sent(None, 70)
+        self.assertEqual(1, old.flush()["sent"])
+        self.assertEqual(1, new.flush()["sent"])
+        self.assertEqual([("2026-03-02", 1, 1, 1100)], self.rows("sent_days"))
+
+    def test_a_day_past_ninety_is_deleted_by_the_fold(self):
+        wren, _ = self.signed_in("wren")
+        first = self.a_morning(wren)
+        usage.flush(self.place)
+        self.now = DAY + datetime.timedelta(days=usage.DETAIL_DAYS - 1)
+        later = self.a_morning(wren)
+        usage.flush(self.place)
+        self.assertEqual([("2026-03-02", 1, 2, first), ("2026-05-30", 1, 2, later)], self.rows("sent_days"))
+        self.now = DAY + datetime.timedelta(days=usage.DETAIL_DAYS + 1)
+        last = self.a_morning(wren)
+        said = usage.flush(self.place)
+        self.assertEqual(1, said["sent_deleted"], said)
+        self.assertEqual([("2026-05-30", 1, 2, later), ("2026-06-01", 1, 2, last)], self.rows("sent_days"))
+
+    def test_the_admin_reads_today_and_the_last_thirty_days(self):
+        wren, _ = self.signed_in("wren")
+        old = self.a_morning(wren)
+        usage.flush(self.place)
+        self.now = DAY + datetime.timedelta(days=usage.SENT_DAYS)   # the first day is past the thirty now
+        before = self.a_morning(wren)
+        usage.flush(self.place)
+        self.now += datetime.timedelta(days=1)
+        today = self.sent(wren, "/library/api/photo-file", query_string={"id": self.photo_id})
+        usage.flush(self.place)
+        warden, _ = self.signed_in("warden")
+        found = self.get(warden, "/api/activity/looked").get_json()
+        self.assertEqual({"today": {"full": 1, "views": 0, "bytes": today}, "days": 30,
+                          "last_days": {"full": 2, "views": 2, "bytes": before + today}}, found["sent"],
+                         "%d bytes thirty-one days ago left out" % old)
 
 
 if __name__ == "__main__":
