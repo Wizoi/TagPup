@@ -1598,12 +1598,8 @@ _SIZES = {
         "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
-<<<<<<< HEAD
         "test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time "
-        "test_history_keeps_each_makers_changes_apart "
-=======
         "test_history_keeps_each_makers_changes_apart test_undoing_one_persons_changes_since_a_time "
->>>>>>> b684f25e3
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
