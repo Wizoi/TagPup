@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-31 worker on DC2b | low: the DC2b brief says an undo marks a change undone in "the one place" in `tagpup/store/journal.py`; there are two statements that set `changes.undone`: `journal._undo_rows` (a change of rows) and `file_journal.begin_undo` (a change of photo files, then finished by the settle). Both call `file_journal.undone_by`, the column's one writer, in the transaction that sets `undone`; a grep of `undone = ?` in `tagpup/` finds no third. user action: every undo of a change of photo files from History or the CLI. | decided: one writer (`file_journal.undone_by`) called by the two statements; the brief's wording, not the code, was off |
+| B-2 | 2026-12-31 worker on DC2b | low: `undo --by` does not put back every kind it lists: a Smart Rename (`file_changes.RENAMES_NOT_PUT_BACK`), a bulk naming or unnaming of faces, whose faces are rows beside its files (`FACES_NOT_PUT_BACK`), a change of the roots (`journal.OWN_NOT_PUT_BACK`) and a change of rows that added or deleted rows (`journal.ROWS_NOT_PUT_BACK`) are each refused in one sentence saying how to do it again, and the command exits 1 while one is left. user action: a stolen contributor session undoes a Smart Rename or a bulk naming of faces from History. | open |
+| B-3 | 2026-12-31 worker on DC2b | low: a put back whose photo files already hold what it would write (the admin redid the edit by hand after the undo) writes nothing and so records no change naming it (`journal.PUT_BACK`): every later `undo --by` run lists it again as `would put back` and exits 1. user action: the admin re-applies a contributor's undone edit by hand, then runs `undo --by`. | open |
+| B-4 | 2026-12-31 worker on DC2b | low: the dry run of `undo --by` reads each change it would put back against the library as it holds now (`services.journal._would_put_back`): of two undone changes of one photo, the older is said `refused` (its file does not hold what its undo left until the newer is put back), though `--apply`, newest undo first, puts both back. user action: a session undoes two changes of the same photo. | open |
