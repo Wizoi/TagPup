@@ -642,6 +642,10 @@ UNDO_BY_STOPPED = "stopped before its end: the changes it undid stay undone, and
 #: The note of a run of undo_by that ended: how many it undid and refused.
 UNDID = "undid %d, refused %d"
 
+#: What undo_by says of a change it undid but for some of its photo files, which the per-change undo left as they were
+#: (each named, with why: a file changed since by something else): how many, then each.
+PART_LEFT = "%d of its photo file(s) left as they were: %s"
+
 #: What undo_by says of each change: undone by this run, undone before it (an earlier run, a History Undo), refused,
 #: and in a dry run one it would undo.
 UNDONE, UNDONE_BEFORE, REFUSED, WOULD_UNDO = "undone", "undone before", "refused", "would undo"
@@ -697,8 +701,10 @@ def undo_by(library, login, since, apply=False, fields=None, busy=None):
                              exc_info=True)
                 whys[entry["id"]] = "%s: %s" % (type(e).__name__, e)
                 continue
-            if not done.ok:
-                whys[entry["id"]] = done.message()
+            if done.refused:
+                whys[entry["id"]] = done.refused
+            elif done.errors:
+                whys[entry["id"]] = PART_LEFT % (len(done.errors), "; ".join("%s: %s" % each for each in done.errors))
         _counted(result, _read_back(library, listed, whys))
         run.ends(result=result, note=UNDID % (result.details["undone"], result.details["refused"]))
     return result

@@ -192,6 +192,20 @@ class AContributorsSessionUndone(RemoteDoor):
                                                     again.details["undone_before"]))
         self.assertEqual([("change %d" % under, again.details["changes"][0]["why"])], again.skipped)
 
+    def test_a_photo_changed_elsewhere_since_is_left_as_it_is_and_named_and_the_rest_undone(self):
+        change = self.bulk(self.tern, "tags", [TRIP], ["lake.jpg", "pier_1.jpg"])
+        with field_values.opened() as fields:
+            fields.write(self.path("pier_1.jpg"), {"XMP:Subject": ["Harbour"]})
+        elsewhere = self.held()[0]["pier_1.jpg"]
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Undid 1, refused 0 (0 undone before).", said)
+        self.assertIn("%d  bulk tags  made" % change, said)
+        self.assertIn("undone: " + journal_service.PART_LEFT % (1, "photo %d: " % self.photos["pier_1.jpg"]), said)
+        files, _tags, _face = self.held()
+        self.assertEqual(self.before[0]["lake.jpg"], files["lake.jpg"], "the other photo reads back as before")
+        self.assertEqual(elsewhere, files["pier_1.jpg"], "the photo changed elsewhere is left as it is")
+
     def test_a_second_run_while_one_is_under_way_is_refused_and_writes_nothing(self):
         self.session()
         stripped = self.held()
