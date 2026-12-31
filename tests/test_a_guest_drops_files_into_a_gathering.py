@@ -686,7 +686,10 @@ class AGuestDrops(RemoteDoor):
                            ("scan of 49 MP.tiff", tiff(7000, 7000)),
                            ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
             self.assertTrue(self.send(token, guest, name, data)["done"], name)
-        self.assertEqual(["photo", "photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
+        self.assertEqual([("IMG_9001.jpg", "photo"), ("IMG_9002.png", "photo"), ("IMG_9004.mov", "video"),
+                          ("MVI_9003.mp4", "video"), ("scan of 49 MP.tiff", "photo"), ("scan.tif", "photo")],
+                         sorted((row[3], row[2]) for row in self.candidates()),
+                         "files waiting whole at once are taken in in no set order")
 
     def test_a_file_of_a_million_tiny_boxes_is_told_in_a_few_reads(self):
         """A stranger's file is never walked box by box or segment by segment: its check reads it a bounded number
