@@ -14,6 +14,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
@@ -135,6 +136,7 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
     """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up."""
 
     def setUp(self):
+        self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
         for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1)):
             patched.start()
             self.addCleanup(patched.stop)
@@ -144,10 +146,10 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
         self.assertEqual(((usage.LINK, bytes_served.link_tokens.hash_of("aaaa")), usage.FULL, ("item", 1)), first)
         self.assertEqual(usage.VIEW, bytes_served.taken("/s/<token>/t/<int:n>", {}, {"token": "aaaa", "n": 1}, None)[1])
         with mock.patch.object(alerts, "tell", return_value=True) as tell:
-            usage.served(*first)
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "bbbb", "n": 2}, None))
+            usage.served(*first, home=self.home)
+            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "bbbb", "n": 2}, None), home=self.home)
             self.assertEqual(0, tell.call_count, "one each: two links count apart")
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None))
+            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None), home=self.home)
             tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
 
 

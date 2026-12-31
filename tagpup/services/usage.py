@@ -63,7 +63,6 @@ import threading
 import time
 from typing import NamedTuple, Optional, Tuple
 
-from tagpup import config as tagpup_config
 from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
 from tagpup.services import accounts as accounts_service
@@ -226,11 +225,12 @@ class _Taken:
 _taken = _Taken()
 
 
-def served(who, kind, thing, library=None, sent=0, start=0):
+def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     """Count that `who`, (PERSON, a login) or (LINK, a link's token hash), was sent `thing` (("photo", id), ("face", id),
     a link's ("item", n)) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
     file's byte `start` (a range's; 0 for an answer from the first): the answer added to the day's total of the home's
-    usage file (the library's; the home's, tagpup.config, for none), and, for an answer from the first byte of a FULL or
+    usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
+    the web's), and, for an answer from the first byte of a FULL or
     a VIEW, the owner's phone told past MOST_FULL or MOST_VIEWS, once a day (outside the counter's lock), and a person's
     photo queued for the usage file unless recording is off. A later part of a range, and a ZIP, add their bytes alone.
     Answers at once and refuses nothing. The alerts told, [(alert kind, n)]."""
@@ -238,7 +238,7 @@ def served(who, kind, thing, library=None, sent=0, start=0):
     told = _taken.add(who, kind, thing) if first else []
     for alert, n in told:
         alerts.tell(alert, n)
-    writer = _writer(file_of(library) if library is not None else store.file_in(tagpup_config.data_dir()))
+    writer = _writer(file_of(library) if library is not None else store.file_in(home))
     writer.put_sent(kind if first else None, sent)
     if first and library is not None and who[0] == PERSON and thing[0] == "photo":
         writer.put_served(who[1], library, thing[1], kind == FULL)

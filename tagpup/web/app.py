@@ -397,11 +397,11 @@ def _count_what_is_served(response):
         return response
     taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who)
     if taken is not None:
-        library = state.current()
+        library, home = state.current(), tagpup_config.data_dir()
         if isinstance(response.response, bytes_served.Counted):
-            response.response.told = lambda sent: usage.served(*taken, library=library, sent=sent)
+            response.response.told = lambda sent: usage.served(*taken, home=home, library=library, sent=sent)
         else:
-            usage.served(*taken, library=library, sent=response.content_length or 0,
+            usage.served(*taken, home=home, library=library, sent=response.content_length or 0,
                          start=response.content_range.start or 0)
     return response
 
