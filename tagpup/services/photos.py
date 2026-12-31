@@ -410,6 +410,83 @@ def rederive_texts(record):
 NO_FILE = "The photo's file is not there."
 
 
+#: The sizes, in pixels on a photo's long side, the pages ask a copy at (web/: a folder's grid 300, the photo panel 800,
+#: the phone's Photo screen 1024, Today's and an album's headers, the slideshow's SIZES, the Faces page's 512 and 1024,
+#: Looked at's 240): a copy is made at these alone (page_size), so the copies a person can have made of a photo are
+#: these few, each the browser keeps a day. tests/test_the_pages_ask_copies_at_the_servers_sizes.py reads the pages'
+#: sizes and holds them equal to this list. A program's sizes are PROGRAM_SIZES'.
+PAGE_SIZES = frozenset((240, 300, 512, 800, 1024, 1080, 1280, 1600, 2048, 2560, 3200, 3840))
+#: The sizes a program that is not a page asks /api/photo-file at, kept whatever the pages come to ask: 2048, a picture
+#: frame's sync at this PC's door.
+PROGRAM_SIZES = frozenset((2048,))
+#: Why a copy at any other size is not made: a 400.
+NOT_A_PAGE_SIZE = "A photo's copy is made only at the sizes the pages show it at."
+
+
+def page_size(asked):
+    """The long side a request's copy of a photo is made at, `asked` as the request sent it: None (no size, or an empty
+    one) for the file itself; else one of PAGE_SIZES or PROGRAM_SIZES, or Refused NOT_A_PAGE_SIZE for anything else (another number, no
+    number at all)."""
+    if not asked:
+        return None
+    try:
+        size = int(asked)
+    except ValueError:
+        raise Refused(NOT_A_PAGE_SIZE) from None
+    if size not in PAGE_SIZES | PROGRAM_SIZES:
+        raise Refused(NOT_A_PAGE_SIZE)
+    return size
+
+
+#: Decodes worked on at once at each remote address (a photo's copy made, a clip's header read by ffprobe; decoding): a
+#: few, so copies asked at one address hold a few of this PC's cores and never another address's turns. This PC's own
+#: door takes no turn of them: its pages are bounded by its own server's threads (tagpup.web.app, by_port).
+DECODES_AT_A_DOOR = 3
+#: Of them, one person's at once across the remote addresses; their next waits its turn.
+DECODES_A_PERSON = 2
+#: How long a decode waits its turn at most: past it the request is told BUSY.
+DECODE_WAIT_SECONDS = 10
+#: What a decode that found no turn in DECODE_WAIT_SECONDS is told: 503 with Retry-After, never as an update. The
+#: sentence tagpup.web.app's BUSY says for a request past its address's share, so nobody is told which turn held.
+BUSY = "TagPup is busy just now: try again in a moment"
+
+
+class _Decodes:
+    """The decodes under way at the remote addresses (decoding): how many at each address, and of each person's."""
+
+    def __init__(self):
+        self._turn = threading.Condition()
+        self._at = collections.Counter()        # address -> decodes under way there
+        self._of = collections.Counter()        # person id -> their decodes under way
+
+    @contextlib.contextmanager
+    def turn(self, door, person):
+        with self._turn:
+            if not self._turn.wait_for(lambda: self._at[door] < DECODES_AT_A_DOOR and self._of[person] < DECODES_A_PERSON,
+                                       DECODE_WAIT_SECONDS):
+                raise Unavailable(BUSY)
+            self._at[door] += 1
+            self._of[person] += 1
+        try:
+            yield
+        finally:
+            with self._turn:
+                self._at[door] -= 1
+                self._of[person] -= 1
+                self._turn.notify_all()
+
+
+_DECODES = _Decodes()
+
+
+def decoding(door, person):
+    """A turn to decode at the remote address `door` (accounts.PUBLIC_DOOR or the private address's) for `person` (an id):
+    entered once that address has fewer than DECODES_AT_A_DOOR under way and the person fewer than DECODES_A_PERSON, held
+    until the block ends however it ends (a share gone mid-read included). Raises Unavailable BUSY when no turn came in
+    DECODE_WAIT_SECONDS. One for the process: the addresses' requests are all its server's."""
+    return _DECODES.turn(door, person)
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when

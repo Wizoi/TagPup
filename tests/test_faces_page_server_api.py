@@ -254,10 +254,10 @@ class TestPhotoFile(FacesAPITestBase):
         photo = self.make_photo_file("a.jpg", size=(400, 300))
         self.add_photo(photo)
         _, _, body = self.get_raw(
-            f"/api/photo-file?path={urllib.parse.quote(photo)}&size=100"
+            f"/api/photo-file?path={urllib.parse.quote(photo)}&size=300"
         )
         with Image.open(io.BytesIO(body)) as img:
-            self.assertLessEqual(max(img.size), 100, "resize parameter was ignored")
+            self.assertLessEqual(max(img.size), 300, "resize parameter was ignored")
 
     def test_rejects_non_image_extension(self):
         """Path traversal / arbitrary file reads must not be servable as images."""

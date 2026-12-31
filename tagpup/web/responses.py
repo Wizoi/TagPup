@@ -4,10 +4,12 @@ The old handlers had send_json, send_json_error and send_error each, and the two
 apps' photo route differed in two settings; scripts/localserver.py held the one copy
 of the photo route for both. The shapes are kept exactly: the pages read them.
 """
+import contextlib
 import logging
 import secrets
 
 from flask import Response, abort, jsonify, make_response
+from werkzeug.exceptions import ServiceUnavailable
 from werkzeug.datastructures import Range
 
 from tagpup.core import paths
@@ -205,13 +207,24 @@ def ranged(asked, size, content_type, send, span):
     return reply
 
 
+def decoding():
+    """The turn the request decodes a photo's copy or reads a clip's header on (photos.decoding): at a remote door its
+    address's and its person's (auth.door_here, auth.person: the routes that decode need a person signed in); at this
+    PC's door none to wait for, its pages bounded by their own server's threads (tagpup.web.app, by_port)."""
+    if _at_home():
+        return contextlib.nullcontext()
+    from tagpup.web import auth   # here, not at the top: auth imports this module
+    return photo_actions.decoding(auth.door_here(), auth.person().id)
+
+
 #: What /api/photo-file answers a request naming its photo by neither or both of `id` and `path`.
 ONE_OF_ID_OR_PATH = "Name the photo by its 'id' or by its 'path': one of the two."
 
 
 def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_of, own_browser, withheld=None):
     """GET /api/photo-file?id=<photo id>|path=<photo>[&size=<pixels>]: a photo for an <img>, or a
-    smaller copy of it (tagpup.services.photos.page_copy). `wanted_id`, `wanted_path` and `size` are
+    smaller copy of it (tagpup.services.photos.page_copy) at one of the sizes the pages ask (photos.page_size; any
+    other size, a number or not, 400). `wanted_id`, `wanted_path` and `size` are
     the request's `id`, `path` and `size`, or None. The photo
     is named by exactly one of `id`, a photo row of the library `library_of()` gives
     (tagpup.services.photos.photo_path), and `path`, any image this PC opens: a photo of a folder no
@@ -224,27 +237,30 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
     photo is asked for again. The Faces page draws face boxes over its photos in the
     stored pixels' coordinates (docs/findings.md, #1), so it asks for them as stored
     (`stored=1`), and keeps nothing.
+
+    A copy is made on the request's turn to decode (decoding): past the wait, 503 with Retry-After, as a share away is.
     """
     if bool(wanted_id) == bool(wanted_path):
         abort(400, description=ONE_OF_ID_OR_PATH)
     if wanted_path and not own_browser:
         abort(403, description=BY_ID_ONLY)
-    try:
-        max_size = int(size) if size else None
-    except ValueError:
-        max_size = None   # a size that is not a number gets the photo itself, as it always did
     photo_path = wanted_path   # as Flask decoded it, once (docs/findings.md, #32)
     try:
+        max_size = photo_actions.page_size(size)
         if wanted_id:
             try:
                 photo_id = int(wanted_id)
             except ValueError:
                 raise Refused("The photo's id must be a number.") from None
             photo_path = photo_actions.photo_path(library_of(), photo_id, withheld)
-        content, content_type = photo_actions.page_copy(photo_path, max_size, upright)
+        with decoding() if max_size else contextlib.nullcontext():
+            content, content_type = photo_actions.page_copy(photo_path, max_size, upright)
     except ANSWERED as why:
         status = _answer(why)[0]
-        abort(status, description=_for_the_door(status, str(why)))   # a plain error page, as ANSWERS has its status
+        said = _for_the_door(status, str(why))
+        if isinstance(why, Unavailable):   # try again in a moment, as of() says it
+            raise ServiceUnavailable(description=said, retry_after=RETRY_AFTER_SECONDS) from None
+        abort(status, description=said)   # a plain error page, as ANSWERS has its status
     except Exception as e:
         logger.error("Error serving %s: %s", photo_path, e)
         abort(500, description="Error serving file: %s" % e)

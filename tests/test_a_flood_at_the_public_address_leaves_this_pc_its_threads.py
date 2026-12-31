@@ -223,7 +223,7 @@ class ARelativesPageAtARemoteDoor(TheDoorsServed):
     def test_a_browsers_six_connections_asking_again_and_again_are_each_answered(self):
         self.serve()
         tern = self.signed_in_at(self.public, "tern")
-        photo = "/library/api/photo-file?id=%d&size=100" % self.photo_id
+        photo = "/library/api/photo-file?id=%d&size=300" % self.photo_id
 
         def browser_connection():
             connection = http.client.HTTPConnection("127.0.0.1", self.public, timeout=PROMPTLY * 2)

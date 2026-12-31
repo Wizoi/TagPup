@@ -78,14 +78,14 @@ class ServingAPhoto(unittest.TestCase):
             return img.size
 
     def test_a_page_is_served_it_upright_and_the_browser_keeps_it(self):
-        reply = self.get("tagpup", self.photo, "100")
+        reply = self.get("tagpup", self.photo, "300")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (30, 60)))
         # private: a proxy between (a tunnel's edge, phase two of docs/plans/logins-roles-and-public-access.md)
         # keeps no copy of a photo to hand to the next person who asks (#4293).
         self.assertEqual(reply.headers["Cache-Control"], "private, max-age=86400")
 
     def test_the_faces_page_is_served_it_as_stored_and_keeps_nothing(self):
-        reply = self.get("faces", self.photo, "100")
+        reply = self.get("faces", self.photo, "300")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (60, 30)))
         self.assertEqual(reply.headers["Cache-Control"], "private, no-store")
 
@@ -96,7 +96,7 @@ class ServingAPhoto(unittest.TestCase):
         commented = os.path.join(self.dir, "commented.jpg")
         Image.new("RGB", (60, 30), (200, 120, 40)).save(commented, comment=b"Rowan Thackeray at home")
         for kind in ("tagpup", "faces"):
-            reply = self.get(kind, commented, "40")
+            reply = self.get(kind, commented, "300")
             self.assertEqual(reply.status_code, 200, kind)
             self.assertNotIn(b"Thackeray", reply.data, kind)
         with Image.open(commented) as photo:
@@ -110,10 +110,14 @@ class ServingAPhoto(unittest.TestCase):
             self.assertEqual(reply.headers["Content-Type"], "image/jpeg", kind)
             self.assertEqual(reply.headers["Content-Length"], str(os.path.getsize(self.photo)), kind)
 
-    def test_a_size_that_is_not_a_number_gets_the_file_itself(self):
-        reply = self.get("tagpup", self.photo, "big")
-        with open(self.photo, "rb") as f:
-            self.assertEqual(reply.data, f.read())
+    def test_a_copy_is_made_only_at_a_size_the_pages_ask(self):
+        # A copy at any other size, a number or not, is refused before anything is decoded: the copies a person can
+        # have made of a photo are the pages' few (photos.PAGE_SIZES), each kept by the browser a day.
+        with mock.patch.object(images, "smaller_copy", side_effect=AssertionError("decoded")):
+            for size in ("big", "100", "301", "0", "-300", "300.0"):
+                reply = self.get("tagpup", self.photo, size)
+                self.assertEqual(400, reply.status_code, size)
+                self.assertIn(b"only at the sizes the pages", reply.data, size)
 
     def test_what_is_refused_and_what_is_not_found(self):
         secret = os.path.join(self.dir, "secret.txt")
@@ -133,7 +137,7 @@ class ServingAPhoto(unittest.TestCase):
         for kind in ("tagpup", "faces"):
             photo_id = self.recorded(kind)
             reply = self.client(kind).get("/library/api/photo-file",
-                                          query_string={"id": photo_id, "size": 100, **self.ASKS[kind]})
+                                          query_string={"id": photo_id, "size": 300, **self.ASKS[kind]})
             self.assertEqual(reply.status_code, 200, kind)
             self.assertEqual(self.shown_size(reply), (30, 60) if kind == "tagpup" else (60, 30), kind)
 
@@ -145,7 +149,7 @@ class ServingAPhoto(unittest.TestCase):
             for kind in ("tagpup", "faces"):
                 photo_id = self.recorded(kind)
                 os.environ["TAGPUP_ALLOWED_HOSTS"] = PHONE_HOST
-                refused = self.get(kind, self.photo, "100", Host=PHONE_HOST)
+                refused = self.get(kind, self.photo, "300", Host=PHONE_HOST)
                 self.assertEqual(refused.status_code, 403, kind)
                 self.assertIn(b"asked for by its id", refused.data, kind)
                 served = self.client(kind).get("/library/api/photo-file", query_string={"id": photo_id},
@@ -156,9 +160,9 @@ class ServingAPhoto(unittest.TestCase):
         # A proxy that rewrites the Host to localhost still adds what it forwards for: not this PC's own browser.
         for header, value in (("X-Forwarded-For", "100.64.0.7"), ("Tailscale-User-Login", "someone@example.org"),
                               ("Cf-Connecting-Ip", "203.0.113.9"), ("Forwarded", "for=203.0.113.9")):
-            reply = self.get("tagpup", self.photo, "100", **{header: value})
+            reply = self.get("tagpup", self.photo, "300", **{header: value})
             self.assertEqual(reply.status_code, 403, header)
-        self.assertEqual(self.get("tagpup", self.photo, "100").status_code, 200, "this PC's own browser")
+        self.assertEqual(self.get("tagpup", self.photo, "300").status_code, 200, "this PC's own browser")
 
     def test_the_running_server_hands_a_proxy_s_headers_to_the_check(self):
         # Over a real socket, as the server runs: Waitress strips X-Forwarded-* from a request through no proxy it
@@ -170,7 +174,7 @@ class ServingAPhoto(unittest.TestCase):
         server = web.server({port: app}, sockets, threads=2)
         threading.Thread(target=server.run, daemon=True).start()
         self.addCleanup(server.close)
-        address = "/library/api/photo-file?" + urllib.parse.urlencode({"path": self.photo, "size": 100})
+        address = "/library/api/photo-file?" + urllib.parse.urlencode({"path": self.photo, "size": 300})
 
         def status(**headers):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
