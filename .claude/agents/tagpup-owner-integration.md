@@ -35,7 +35,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 The table (every seam between two domains: its caller, callee, contract and guard) is
 `docs/domains/integration-contracts.md`, opened when a review needs it, not loaded with this charter. **Open it for a
 change that crosses domains, adds a route, job or entry point, or changes a reply a page reads**: Grep it for the
-modules the diff touches and for each cited row (`^| 91 |`), and read it whole only when no row can be named that way.
+modules the diff touches and for each cited row (`^\| 91 \|`, the bars escaped), and read it whole only when no row can be named that way.
 A row keeps its number (rows are cited by it); a new row takes the next number after the last.
 
 ## Scenario list (flows that cross domains)

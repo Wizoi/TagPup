@@ -57,6 +57,8 @@ CONTRACT_TABLE = os.path.join(ROOT, "docs", "domains", "integration-contracts.md
 #: A Scope line that names what is not the domain's, or is gone.
 NOT_CLAIMED = ("Not yours", "Gone")
 
+#: The integration charter is read whole on every run of its owner, so it stays under this (#6304).
+INTEGRATION_CHARTER_BYTES = 25000
 #: Modules two charters' Scopes each own a part of, as the Scopes say: the composition root, the word index's query
 #: side and its writers, a server's routes split by domain. It only goes down: a module newly in two Scopes fails.
 SHARED = {
@@ -211,6 +213,15 @@ class OwnerCharters(unittest.TestCase):
             for token in paths_in(text):
                 with self.subTest(file=os.path.basename(path), path=token):
                     self.assertTrue(exists(token), "%s names %s, which is not there: change it in the commit that moves it" % (os.path.basename(path), token))
+
+    def test_the_integration_owner_reads_its_charter_without_the_table_and_opens_one_row_of_it(self):
+        charter = read(charter_path("integration"))
+        self.assertLess(len(charter.encode("utf-8")), INTEGRATION_CHARTER_BYTES,
+                        "move words to docs/domains/, leaving every module of the Scope named")
+        # The charter's own search, run as Grep runs it: an unescaped | is an alternation that matches every line.
+        pattern = re.search(r"`(\^[^`]*91[^`]*)`", charter).group(1)
+        rows = [line for line in read(CONTRACT_TABLE).splitlines() if re.search(pattern, line)]
+        self.assertEqual(1, len(rows), "the charter's pattern selects %d lines of the table" % len(rows))
 
     def test_a_charter_reviews_and_edits_nothing(self):
         for owner in CHARTERS:
