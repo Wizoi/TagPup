@@ -1,4 +1,5 @@
-"""Scenario I104: a script signed in as a viewer lists the library's ids and fetches every original; every answer is
+"""Scenario I104: a script signed in as a viewer lists the library's ids and fetches every original (every clip asked
+from its second byte, as a script that never asks byte 0 would, is counted the same); every answer is
 sent (nothing is refused), the owner's phone hears of it once that day, and the usage file holds what was taken
 (tagpup.services.usage.served, read from tagpup.web.bytes_served by tagpup.web.app's after_request). The admin and this
 PC are not counted; a public link is counted by its link. In a home of its own, through Flask's test client at the
@@ -111,6 +112,34 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual(0, usage.flush(self.place)["seen"], "no photo recorded for a library no longer there")
         rows = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM seen_days").fetchall())
         self.assertEqual([], rows, "the day's total alone: what was sent was sent")
+
+    def test_a_script_that_asks_every_clip_from_its_second_byte_is_told_and_recorded(self):
+        conn = db.connect(self.library.path)
+        try:
+            clips = []
+            for n in range(PHOTOS):
+                path = os.path.join(self.home.root, "tide_%d.mp4" % n)
+                with open(path, "wb") as handle:
+                    handle.write(bytes(range(256)) * 40)
+                clips.append(photo_rows.add_read(conn, path, {}))
+            conn.commit()
+        finally:
+            conn.close()
+        client, _ = self.signed_in()
+        sent = 0
+        for clip_id in clips:
+            for asked in ("bytes=1-", "bytes=1-"):   # asked twice: still one clip
+                part = self.get(client, "/library/api/video-file", query_string={"id": clip_id}, headers={"Range": asked})
+                self.assertEqual(206, part.status_code, part.get_data()[:300])
+                self.assertEqual("bytes 1-10239/10240", part.headers["Content-Range"])
+                sent += len(part.get_data())
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told, "a part from byte 1 is the clip taken")
+        usage.flush(self.place)
+        rows = usage_store.read(self.place, lambda cursor: cursor.execute(
+            "SELECT photo_id, who, seen, opened FROM seen_days ORDER BY photo_id").fetchall(), nothing=[])
+        self.assertEqual([(clip_id, "wren", 1, 1) for clip_id in sorted(clips)], rows, "each clip once, opened")
+        days = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM sent_days").fetchall())
+        self.assertEqual([("2026-12-30", 0, 0, sent)], days, "the day's photos count a part from byte 0 alone")
 
     def test_the_admin_and_this_pc_are_not_counted(self):
         admin, _ = self.signed_in("warden")

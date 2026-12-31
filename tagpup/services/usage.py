@@ -230,17 +230,18 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     a link's ("item", n)) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
     file's byte `start` (a range's; 0 for an answer from the first): the answer added to the day's total of the home's
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
-    the web's), and, for an answer from the first byte of a FULL or
-    a VIEW, the owner's phone told past MOST_FULL or MOST_VIEWS, once a day (outside the counter's lock), and a person's
-    photo queued for the usage file unless recording is off. A later part of a range, and a ZIP, add their bytes alone.
-    Answers at once and refuses nothing. The alerts told, [(alert kind, n)]."""
-    first = start == 0 and kind in (FULL, VIEW)
-    told = _taken.add(who, kind, thing) if first else []
+    the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
+    bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
+    past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock), and a person's photo queued
+    for the usage file unless recording is off: both are sets by thing, so a clip's parts are one clip, and a script that
+    never asks byte 0 is counted as any other. Answers at once and refuses nothing. The alerts told, [(alert kind, n)]."""
+    taken = kind in (FULL, VIEW)
+    told = _taken.add(who, kind, thing) if taken else []
     for alert, n in told:
         alerts.tell(alert, n)
     writer = _writer(file_of(library) if library is not None else store.file_in(home))
-    writer.put_sent(kind if first else None, sent)
-    if first and library is not None and who[0] == PERSON and thing[0] == "photo":
+    writer.put_sent(kind if taken and start == 0 else None, sent)
+    if taken and library is not None and who[0] == PERSON and thing[0] == "photo":
         writer.put_served(who[1], library, thing[1], kind == FULL)
     return told
 
