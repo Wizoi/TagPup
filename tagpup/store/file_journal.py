@@ -277,6 +277,18 @@ class PatchTooLarge(Refused):
 _FILE_COLUMNS = "id, change_id, photo_id, path, new_path, fields_before, fields_after, state, note, stamp"
 
 
+#: Who is told each plan once it committed (watch_plans).
+_watching = []
+
+
+def watch_plans(told):
+    """Call `told(db_path, [FileRow])` after every plan commits, in the thread that planned it: every journaled change of
+    photo files is planned here (plan), so this is where what a person's changes touch is counted (tagpup.services.
+    journal). `told` must not raise: the change is already planned."""
+    if told not in _watching:
+        _watching.append(told)
+
+
 def plan(db_path, operation, files, summary=None, also=None):
     """Commit a plan: a change named `operation`, `planned`, owned by this process, and a
     row `planned` for each of `files` -- dicts of photo_id, path, new_path, before and
@@ -306,7 +318,10 @@ def plan(db_path, operation, files, summary=None, also=None):
             also(conn, change_id)
         return change_id, rows
 
-    return db.write_with_connection(db_path, work, label="plan of %s" % operation)
+    change_id, rows = db.write_with_connection(db_path, work, label="plan of %s" % operation)
+    for told in _watching:
+        told(db_path, rows)
+    return change_id, rows
 
 
 def set_state(conn, file_id, state, note=None):
