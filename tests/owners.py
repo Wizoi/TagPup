@@ -863,6 +863,9 @@ SCENARIOS = {
             "and a restart find it closed; the admin at the private address closes it and confirms before opening it; "
             "reopening, asked first, brings back no session; a close cut after its switch file is finished once by "
             "the next start, and a switch file that cannot be looked at is closed."),
+    "I115": ("apps", "The PC changes Windows sessions and the public address stops answering: the owner's phone hears "
+             "of it once, after the third look, and again only after it has answered; an address that answers, one "
+             "the owner closed, and an install with none are never told."),
     "I98": ("apps", "Thirty requests to join arrive in an hour, then a sign-in is locked: the owner's phone hears of the "
             "requests a few times, the last saying that kind is paused, and still hears of the lock; an ntfy server "
             "that does not answer delays nothing that tells, a full queue dropping and counting; the server and topic "
@@ -1277,6 +1280,7 @@ _SCENARIO_FILES = {
     "I56": "test_the_server_watches_its_own_tree",
     "I109": "test_a_disk_running_low_warns_the_admin",
     "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
+    "I115": "test_the_owner_hears_the_public_address_went_dark",
     "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I48": "test_the_owner_runs_a_done_source_again",
@@ -1641,6 +1645,7 @@ _SIZES = {
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_a_flood_of_refusals_leaves_its_count "
         "test_the_owners_phone_is_told_in_one_plain_sentence test_the_owner_closes_the_public_address "
+        "test_the_owner_hears_the_public_address_went_dark "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "

@@ -30,6 +30,9 @@ Event-driven first, each record one line of the machine's records (tagpup.resour
   ASK_SECONDS, then ended with its tree (processes.kill_tree); one with no Cancel, an ffmpeg, at once. Its start is
   asked again before the kill: an id Windows gave another process since is never ended. What a kill leaves half done
   is what a power cut leaves: the file journal settles it at the next start;
+- the public address, where the install has one (`public_name()`) and it is not closed (`public_closed()`): asked
+  once over https every PUBLIC_SECONDS through services.https_json, answered or not handed to the rule that tells the
+  owner's phone (services.resource_health.PublicAddress). No record, and no name of it in a log line;
 - `end`, one, when the watch stops (a drain, the server's end), within the stop's deadline.
 
 A state (`growth`, the card's two, a `disk`) is written at every look that shows it, after that look's `sample`: the
@@ -55,6 +58,7 @@ import threading
 import time
 
 from tagpup.core import processes, resources
+from tagpup.services import https_json, resource_health
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +107,11 @@ NEVER_STOPPED = {
 }
 
 
+#: How often the public address is asked, and the most one ask takes, in seconds.
+PUBLIC_SECONDS = 180.0
+PUBLIC_TIMEOUT = 10.0
+
+
 class Watch:
     """The server's resource watch: a background task (tagpup.runtime.Background) with start(), stop(timeout) and
     busy(), always False -- a sampler a drain need not wait for.
@@ -116,11 +125,16 @@ class Watch:
     one could not be read -- asked only of a TagPup process on the card that this server did not start. The timings are
     a test's. `ask_to_stop(pid)`: ask the child `pid` to stop the way its own Cancel asks, whether it was asked (an
     index child's queue knows its run; None: no child can be asked, each is ended at once). `disks()`: [(word, folder)],
-    a folder on each disk to look at, one a disk (HOME, DOWNLOADS)."""
+    a folder on each disk to look at, one a disk (HOME, DOWNLOADS). `public_name()`: the name of the public address to
+    ask, None where the install has none; `public_closed()`: is it closed (services.public_door), then not asked."""
 
     def __init__(self, writer, *, ports, work, card_use, card_holder, card_turns, kept=dict, sweep_writer=None,
                  checkout=None, related=(), runners=dict, ask_to_stop=None, disks=list, sample_seconds=SAMPLE_SECONDS,
-                 tick_seconds=TICK_SECONDS, sweep_seconds=SWEEP_SECONDS, ask_seconds=ASK_SECONDS, clock=time.monotonic):
+                 tick_seconds=TICK_SECONDS, sweep_seconds=SWEEP_SECONDS, ask_seconds=ASK_SECONDS, clock=time.monotonic,
+                 public_name=lambda: None, public_closed=lambda: False, public_seconds=PUBLIC_SECONDS):
+        self._public_name, self._public_closed, self._public_seconds = public_name, public_closed, public_seconds
+        #: Kept across a stop taken back (a drain), so an address already told is not told again.
+        self._public = resource_health.PublicAddress()
         self._writer, self._ports = writer, sorted(set(ports))
         self._ask_to_stop, self._ask_seconds = ask_to_stop, ask_seconds
         self._work, self._card_use, self._card_holder, self._card_turns = work, card_use, card_holder, card_turns
@@ -208,8 +222,9 @@ class Watch:
         now = self._clock()
         next_sample, next_tick = now + self._sample_seconds, now + self._tick_seconds
         next_sweep = now if self._sweep_writer is not None and self._checkout else None
+        next_public = now + self._public_seconds   # not at the start: the server is only just answering
         while not stop.is_set():
-            wait = max(0.0, min(when for when in (next_sample, next_tick, next_sweep) if when is not None) - self._clock())
+            wait = max(0.0, min(when for when in (next_sample, next_tick, next_sweep, next_public) if when is not None) - self._clock())
             try:
                 heard = self._heard.get(timeout=wait)
             except queue.Empty:
@@ -234,6 +249,9 @@ class Watch:
             if next_sweep is not None and now >= next_sweep:
                 self._guarded(self._sweep)
                 next_sweep = self._clock() + self._sweep_seconds
+            if now >= next_public:
+                self._guarded(self._public_looked)
+                next_public = self._clock() + self._public_seconds
         self._end("Stopped: a drain, or the server's end.", stop)
 
     def _guarded(self, step, *args):
@@ -588,6 +606,14 @@ class Watch:
                         time_wait=snapshot["time_wait"], udp=snapshot["udp"], system=snapshot["system"],
                         related=related, said="%s At that minute %s" % (event["said"], share))
 
+    # ---- The public address -----------------------------------------------------------------------------------------
+
+    def _public_looked(self):
+        """One look at the public address, its answer (None: none to ask, or closed) handed to the rule."""
+        name = self._public_name()
+        asked = name is not None and not self._public_closed()
+        self._public.looked(_answers(name) if asked else None)
+
     # ---- The disks ---------------------------------------------------------------------------------------------------
 
     def _disks_looked(self):
@@ -734,6 +760,16 @@ class Watch:
         kept = dict(self._kept())
         kept.setdefault(self._pid, "this server")
         sweep(self._checkout, kept, self._sweep_writer)
+
+
+def _answers(name):
+    """Did https://`name`/signin answer: any status under 500, its body unread past one byte. The sign-in page is
+    served with no session, so the look is not counted among the door's refused requests (tagpup.logs.Refusals)."""
+    try:
+        https_json.ask("https://%s/signin" % name, timeout=PUBLIC_TIMEOUT, most_bytes=0)
+    except Exception:   # Unavailable, or what http.client raises for a name it cannot spell: each may name the host
+        return False
+    return True
 
 
 def _figure(value):
