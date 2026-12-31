@@ -22,13 +22,20 @@ MCP server, the Faces page), which rotates and never grows past its copies; and 
 run of the indexer, each run of a one-off script, each failed test run), which keep coming. The runs' logs are kept the
 last KEEP_RUN_LOGS of each library and kind, removed as the server starts (retire_run_logs;
 owner, DECISIONS 2026-10-28); a failed test run's are tools/run_tests.py's, which keeps ten. The Activity page lists
-them in sections (SECTIONS, section_of: the programs' own, the indexer's runs, one-off scripts, test runs), each said in
-a few words (source_of: "Indexer, photo_index, 11-25 15:23").
+them in sections (SECTIONS, section_of: the programs' own, the indexer's runs, one-off scripts, test runs, refused requests),
+each said in a few words (source_of: "Indexer, photo_index, 11-25 15:23").
+
+A remote door's answers refused or failed are counted (Refusals; tagpup.web.auth.Dressed counts each into REFUSALS_COUNTED) and
+written one line a minute to a log of the process's own, never the server's: see "The refused requests' own log" below.
 """
+import atexit
+import collections
+import ipaddress
 import logging
 import logging.handlers
 import os
 import re
+import threading
 import time
 
 from tagpup import config
@@ -51,6 +58,9 @@ SYSTEM, RUN = "system", "run"
 #: <kind>-<library>-<started>-<pid>-<n>; and a failed test run's, tools/run_tests.py's.
 RUN_LOG = re.compile(r"^(?P<kind>[A-Za-z_]+)-(?P<library>[\w.-]+)-(?P<ident>\d{8}T\d{6}-\d+-\d+)$")
 TEST_RUN, TESTS = re.compile(r"^run_tests-\d{8}-\d{6}(?:-\d+)?$"), "run_tests"
+#: A process's log of the refused requests it answered (Refusals), named as run_log names a process's: refusals-<pid>.
+REFUSALS = "refusals"
+REFUSALS_LOG = re.compile(r"^%s-\d+$" % REFUSALS)
 
 #: The web server's log: its program's name, and the file (tagpup_web.py writes it; the
 #: Activity page is told it, and never spells it).
@@ -103,6 +113,8 @@ def group_of(program):
         return RUN, found["kind"], found["library"]
     if TEST_RUN.match(program):
         return RUN, TESTS, None
+    if REFUSALS_LOG.match(program):
+        return RUN, REFUSALS, None
     return SYSTEM, None, None
 
 
@@ -235,6 +247,188 @@ def to_file(program, level=logging.INFO, quiet=False):
     return path
 
 
+# ---- The refused requests' own log ---------------------------------------------------------------------------------
+#
+# A flood of refused requests at a remote door left no record of its volume or its addresses, and a line a request in
+# the server's own log would rotate that log away in minutes. tagpup.web.auth.Dressed counts every answer it sends
+# refused or failed here, in memory, by (door, status, the rule that refused it, the address it came from); one line a
+# minute that had any is written to a log of this process's own, refusals-<pid>.log (run_log's name for a process's), never
+# the server's, so a flood rotates only its own copies and two processes (an update's hand-over) never write one file.
+# A line names the rule, never the path asked (a path may hold a link's token), and the TOP_ADDRESSES addresses that
+# asked most, the rest as OTHERS; an address that is not an IP is OTHER. Its files rotate as a program's own (MAX_BYTES,
+# KEEP), each file opened for its line and closed after (a home of a test is removed with nothing held open), and are
+# kept REFUSALS_KEPT_DAYS from their last line: older ones are removed when a process first writes into the folder.
+
+#: How many addresses a line names; the rest are OTHERS.
+TOP_ADDRESSES = 10
+#: How many addresses a minute keeps apart in memory: one past them is counted as OTHERS at once, so a flood from many
+#: addresses holds no more than this many keys.
+ADDRESSES_HELD = 1000
+#: How long a refused requests' log is kept from its last line: as long as the account events (a year).
+REFUSALS_KEPT_DAYS = 365
+#: The address of a request whose address is not an IP, those past the top, and a refusal no rule named.
+OTHER, OTHERS, NO_RULE = "other", "others", "-"
+#: The logger a line is written as.
+REFUSALS_LOGGER = "tagpup.refusals"
+
+
+def address_key(address):
+    """The address a refusal is counted under: the IP as Python spells it, or OTHER for anything else (none, a name)."""
+    try:
+        return str(ipaddress.ip_address((address or "").strip()))
+    except ValueError:
+        return OTHER
+
+
+class Refusals:
+    """The answers refused or failed this minute, counted in memory and written one line a minute (module docstring).
+
+    A minute's counts are written when the first count of a later minute comes, or by a timer at the minute's end, or
+    at the process's end (`flush(final=True)`); each into the folder they were counted for (log_dir() at the minute's
+    first count), and only if that folder is still there: the server made it at its start (to_file), and a folder gone
+    is a home that was removed. `clock` is the time in seconds; `timer` whether a timer writes a minute at its end."""
+
+    def __init__(self, clock=time.time, timer=True):
+        self._clock, self._timed = clock, timer
+        self._lock = threading.Lock()
+        # One line written at a time: the timer's and a request's at a minute's turn would rotate one file twice.
+        self._writing = threading.Lock()
+        self._held = None            # (minute, folder) the counts are of
+        self._counts = collections.Counter()
+        self._addresses = set()
+        self._timer = None
+        self._retired = set()        # the folders whose old files this process removed
+        self._at_exit = False
+
+    def count(self, where, status, rule, address):
+        """One answer at `where` (the address asked at, in words, or None) with `status` (an int, or a WSGI status
+        line), refused by `rule` (or None), asked from `address` (or None)."""
+        now, folder = self._clock(), log_dir()
+        status = int(str(status).split(" ", 1)[0])
+        key = address_key(address)
+        with self._lock:
+            over = self._take(int(now // 60), folder)
+            if self._held is None:
+                self._held = (int(now // 60), folder)
+            if key not in self._addresses:
+                if len(self._addresses) < ADDRESSES_HELD:
+                    self._addresses.add(key)
+                else:
+                    key = OTHERS
+            self._counts[(where or NO_RULE, status, rule or NO_RULE, key)] += 1
+            self._arm(now)
+        if over:
+            self._write(*over)
+
+    def flush(self, final=False):
+        """Write the minute held if it is over, or whatever it is when `final` (the process ends, a test reads)."""
+        with self._lock:
+            over = self._take(None if final else int(self._clock() // 60), None)
+        if over:
+            self._write(*over)
+
+    def _take(self, minute, folder):
+        """The counts held, as (minute, folder, counts), let go of, if their minute is before `minute` or their folder is
+        not `folder` (None: any minute, any folder); else None. Under the lock."""
+        if self._held is None:
+            return None
+        if minute is not None and self._held[0] >= minute and folder in (None, self._held[1]):
+            return None
+        (held_minute, held_folder), counts = self._held, self._counts
+        self._held, self._counts, self._addresses = None, collections.Counter(), set()
+        return held_minute, held_folder, counts
+
+    def _arm(self, now):
+        """A timer for the end of the minute held, if none is set; and the process's end. Under the lock."""
+        if not self._at_exit:
+            atexit.register(self.flush, True)
+            self._at_exit = True
+        if self._timed and self._timer is None:
+            self._timer = threading.Timer(60 - now % 60 + 1, self._on_time)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _on_time(self):
+        with self._lock:
+            self._timer = None
+            over = self._take(int(self._clock() // 60), None)
+            if self._held is not None:
+                self._arm(self._clock())
+        if over:
+            self._write(*over)
+
+    def _write(self, minute, folder, counts):
+        with self._writing:
+            self._write_line(minute, folder, counts)
+
+    def _write_line(self, minute, folder, counts):
+        if not os.path.isdir(folder):
+            return
+        if folder not in self._retired:
+            self._retired.add(folder)
+            retire_refusal_logs(folder)
+        handler = logging.handlers.RotatingFileHandler(os.path.join(folder, run_log(REFUSALS, ())), maxBytes=MAX_BYTES,
+                                                       backupCount=KEEP, encoding="utf-8", delay=True)
+        handler.setFormatter(logging.Formatter(FORMAT))
+        record = logging.LogRecord(REFUSALS_LOGGER, logging.WARNING if _errors_in(counts) else logging.INFO, __file__, 0,
+                                   "%s", (refusals_line(minute, counts),), None)
+        record.run_tag = ""
+        try:
+            handler.handle(record)
+        finally:
+            handler.close()
+
+
+def refusals_line(minute, counts):
+    """The line a minute's counts ({(where, status, rule, address): n}) are written as: the total, the errors (500 or
+    more), each address asked at (tagpup.services.accounts.door_words), status and rule with its count, and the
+    TOP_ADDRESSES addresses asked from with theirs, the rest OTHERS."""
+    rules, addresses = collections.Counter(), collections.Counter()
+    for (where, status, rule, address), n in counts.items():
+        rules["%s %d %s" % (where, status, rule)] += n
+        addresses[address] += n
+    total = sum(rules.values())
+    errors = _errors_in(counts)
+    others = addresses.pop(OTHERS, 0)
+    top = sorted(addresses.items(), key=lambda each: (-each[1], each[0]))
+    others += sum(n for _address, n in top[TOP_ADDRESSES:])
+    named = ["%s %d" % each for each in top[:TOP_ADDRESSES]] + (["%s %d" % (OTHERS, others)] if others else [])
+    by_rule = ["%s %d" % each for each in sorted(rules.items(), key=lambda each: (-each[1], each[0]))]
+    return ("in the minute from %s: %d refused or failed, %d of them errors; by the address asked at, status and rule: "
+            "%s; by the address asked from: %s") % (
+        time.strftime("%Y-%m-%d %H:%M", time.localtime(minute * 60)), total, errors, ", ".join(by_rule), ", ".join(named))
+
+
+def _errors_in(counts):
+    """How many of a minute's counts are errors: a status of 500 or more."""
+    return sum(n for (_where, status, _rule, _address), n in counts.items() if status >= 500)
+
+
+def retire_refusal_logs(folder):
+    """Remove the refused requests' logs in `folder`, rotated copies too, last written more than REFUSALS_KEPT_DAYS ago;
+    one gone already or held open is passed over. Returns how many files it removed."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    oldest, removed = time.time() - REFUSALS_KEPT_DAYS * 86400, 0
+    for name in names:
+        if not (LOG_FILE.match(name) and REFUSALS_LOG.match(_base(name)[:-len(".log")])):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if os.path.getmtime(path) < oldest:
+                os.remove(path)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+#: The process's count of refused requests, which tagpup.web.auth.Dressed counts into.
+REFUSALS_COUNTED = Refusals()
+
+
 # ---- Reading them back, for the Activity page ---------------------------------------------
 #
 # A log is read from its end, never whole: the page polls it every few seconds, and a
@@ -269,6 +463,7 @@ SOURCES = (
     (re.compile(r"^tagpup_mcp$"), "MCP server"),
     (re.compile(r"^runner$"), "Desktop runner"),
     (re.compile(r"^run_tests-\d{4}(\d\d)(\d\d)-(\d\d)(\d\d)\d\d(?:-\d+)?$"), "Test run, {0}-{1} {2}:{3}"),
+    (re.compile(r"^%s-(\d+)$" % REFUSALS), "Refused requests, process {0}"),
 )
 
 
@@ -286,6 +481,7 @@ SECTIONS = (
     (INDEXER, "Indexer runs", False),
     (SCRIPTS, "One-off scripts", True),
     (TESTS, "Test runs", True),
+    (REFUSALS, "Refused requests", False),
 )
 
 
@@ -293,7 +489,7 @@ def section_of(group, kind):
     """The section of SECTIONS a log of `group` and `kind` (group_of) is listed in."""
     if group == SYSTEM:
         return SYSTEM
-    return kind if kind in (INDEXER, TESTS) else SCRIPTS
+    return kind if kind in (INDEXER, TESTS, REFUSALS) else SCRIPTS
 
 
 def source_of(program):

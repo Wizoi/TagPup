@@ -806,6 +806,11 @@ SCENARIOS = {
             "never half of one, and loses no staged one; a release that migrates is taken when idle like any other; two "
             "switches at once are one; a hold pressed while it drains, an install by hand since and a library the "
             "release cannot open switch nothing and work goes on; the check's own run never holds its switch off."),
+    "I102": ("apps", "A flood of refused requests at the public address while nobody watches leaves its count, a line "
+             "a minute in a log of the process's own: by the address asked at, the status and the rule that refused "
+             "it, never the path asked, the ten addresses that asked most and the rest as others, errors in the same "
+             "line; the server's own log is left as it was, two processes write a file each, and a file untouched for "
+             "a year is removed."),
     "I97": ("apps", "A security fix is staged while something pokes the public address every few seconds and a "
             "relative looks at photos: a visitor no session names a person holds back no update, a guest's drop "
             "upload mid-chunk is not waited for and the switch's end cuts it, and the relative holds it back, across "
@@ -1124,6 +1129,7 @@ _SCENARIO_FILES = {
     "I77": "test_the_service_is_set_up_for_winsw",
     "I78": "test_the_server_switches_to_a_staged_release",
     "I97": "test_a_person_holds_back_an_update_at_most_a_day",
+    "I102": "test_a_flood_of_refusals_leaves_its_count",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
     "I86": "test_a_server_is_installed_from_a_release",
@@ -1554,6 +1560,7 @@ _SIZES = {
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
+        "test_a_flood_of_refusals_leaves_its_count "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "
