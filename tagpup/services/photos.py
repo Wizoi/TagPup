@@ -414,15 +414,18 @@ NO_FILE = "The photo's file is not there."
 #: the phone's Photo screen 1024, Today's and an album's headers, the slideshow's SIZES, the Faces page's 512 and 1024,
 #: Looked at's 240): a copy is made at these alone (page_size), so the copies a person can have made of a photo are
 #: these few, each the browser keeps a day. tests/test_the_pages_ask_copies_at_the_servers_sizes.py reads the pages'
-#: sizes and holds them equal to this list.
+#: sizes and holds them equal to this list. A program's sizes are PROGRAM_SIZES'.
 PAGE_SIZES = frozenset((240, 300, 512, 800, 1024, 1080, 1280, 1600, 2048, 2560, 3200, 3840))
+#: The sizes a program that is not a page asks /api/photo-file at, kept whatever the pages come to ask: 2048, a picture
+#: frame's sync at this PC's door.
+PROGRAM_SIZES = frozenset((2048,))
 #: Why a copy at any other size is not made: a 400.
 NOT_A_PAGE_SIZE = "A photo's copy is made only at the sizes the pages show it at."
 
 
 def page_size(asked):
     """The long side a request's copy of a photo is made at, `asked` as the request sent it: None (no size, or an empty
-    one) for the file itself; else one of PAGE_SIZES, or Refused NOT_A_PAGE_SIZE for anything else (another number, no
+    one) for the file itself; else one of PAGE_SIZES or PROGRAM_SIZES, or Refused NOT_A_PAGE_SIZE for anything else (another number, no
     number at all)."""
     if not asked:
         return None
@@ -430,7 +433,7 @@ def page_size(asked):
         size = int(asked)
     except ValueError:
         raise Refused(NOT_A_PAGE_SIZE) from None
-    if size not in PAGE_SIZES:
+    if size not in PAGE_SIZES | PROGRAM_SIZES:
         raise Refused(NOT_A_PAGE_SIZE)
     return size
 

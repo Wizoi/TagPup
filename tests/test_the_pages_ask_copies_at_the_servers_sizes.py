@@ -2,10 +2,12 @@
 the server makes a copy at those alone and refuses any other (I111, test_a_viewers_script_leaves_this_pc_its_photos),
 so a size a page starts to ask, or stops asking, is a change to that one list too. Read from the pages' code: every
 call of photoFileUrl (web/common/file-addresses.js) and the sizes its second argument can be.
+A program that is not a page keeps its sizes in photos.PROGRAM_SIZES, whatever the pages come to ask.
 """
 import os
 import re
 import unittest
+from unittest import mock
 
 from tagpup.services import photos
 
@@ -90,6 +92,11 @@ class TheSizesThePagesAsk(unittest.TestCase):
             self.assertIn(os.path.normpath(module), asked, "the pages' sizes read from each module that asks one")
         self.assertEqual(sorted(photos.PAGE_SIZES), sorted(set().union(*asked.values())),
                          "photos.PAGE_SIZES is the pages' sizes: %s" % asked)
+
+    def test_a_program_that_is_not_a_page_keeps_its_size_when_the_pages_stop_asking_it(self):
+        """A picture frame's sync asks 2048 at this PC's door; only an album's header happens to ask it too."""
+        with mock.patch.object(photos, "PAGE_SIZES", photos.PAGE_SIZES - {2048}):
+            self.assertEqual(photos.page_size("2048"), 2048)
 
 
 if __name__ == "__main__":
