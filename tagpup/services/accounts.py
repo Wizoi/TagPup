@@ -1809,14 +1809,25 @@ def passkeys_of(path, person_id):
     return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
-def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=False, asker=None):
-    """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. Refused
-    as `_passkeys_proven` says (CONFIRM_TO_REMOVE_A_PASSKEY) when `asker`, the signed-in Person asking at the remote
-    door, is the person, nothing written; (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of the private address (door
-    NULL) when the asking session is `capped`, and (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no
-    way in (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
-    refusal = (_passkeys_proven(path, asker, CONFIRM_TO_REMOVE_A_PASSKEY)
-               if asker is not None and asker.id == person_id else None)
+def _may_remove_passkey(path, asker, passkey_id):
+    """Why the signed-in `asker` removes their own passkey `passkey_id` not now, as a refused Result, or None:
+    REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS for one of the private address (door NULL; a passkey's door is never changed)
+    when their session is capped, which no sign-in changes, so it is said before any confirm is asked; else as
+    `_passkeys_proven` says, CONFIRM_TO_REMOVE_A_PASSKEY."""
+    if asker.capped and any(key[0] == passkey_id and key[5] is None
+                            for key in store.read(path, lambda cur: store.passkeys_of(cur, asker.id))):
+        return Result.refusing(REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS)
+    return _passkeys_proven(path, asker, CONFIRM_TO_REMOVE_A_PASSKEY)
+
+
+def remove_passkey(path, person_id, passkey_id, by=None, address=None, *, asker):
+    """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. `asker` is
+    the signed-in Person asking at the remote door (None at this PC), named by every caller, Your passkeys and Admin's
+    alike, with no default, so a route cannot leave it out and skip the confirm: when it is the person, refused as
+    `_may_remove_passkey` says, nothing written, so the admin's own passkey asks at Admin what it asks at Your
+    passkeys. Refused (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no way in
+    (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
+    refusal = _may_remove_passkey(path, asker, passkey_id) if asker is not None and asker.id == person_id else None
     if refusal:
         return refusal
 
@@ -1824,8 +1835,6 @@ def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=Fa
         mine = {row[0]: row for row in store.passkeys_of(conn, person_id)}
         if passkey_id not in mine:
             return 0
-        if capped and mine[passkey_id][5] is None:
-            return REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS
         if not store.signs_in_without(conn, person_id, passkey_id):
             return LAST_WAY_IN if by == person_id else THEIR_LAST_WAY_IN
         removed = store.remove_passkeys(conn, person_id, passkey_id)

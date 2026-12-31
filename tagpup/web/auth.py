@@ -889,7 +889,7 @@ def remove_passkey():
         return responses.error(400, responses.NAME_A_PASSKEY)
     who = person()
     result = accounts.remove_passkey(accounts_file(), who.id, asked, by=who.id,
-                                     address=client_address(request.environ), capped=who.capped, asker=who)
+                                     address=client_address(request.environ), asker=who)
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed})

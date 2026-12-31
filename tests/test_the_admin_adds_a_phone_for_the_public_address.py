@@ -360,6 +360,18 @@ class NoWayIn(PhoneLink):
                      self.post(warden_phone, "/api/passkeys/remove", {"id": mine[0]}, POND))
         self.assertEqual(2, len(accounts.passkeys_of(self.accounts, self.admin)))
 
+    def test_the_phone_ten_minutes_on_is_told_first_what_no_sign_in_changes_then_to_sign_in_again(self):
+        bram, _desk, phone, private, public = self.bram_with_a_phone()
+        before = accounts.passkeys_of(self.accounts, bram)
+        later = accounts._now() + accounts.RECENT_SIGN_IN + datetime.timedelta(minutes=1)
+        with mock.patch.object(accounts, "_now", lambda: later):
+            self.refused(accounts.REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS,
+                         self.post(phone, "/api/passkeys/remove", {"id": private}, POND))
+            self.refused(accounts.SIGN_IN_AGAIN, self.post(phone, "/api/passkeys/remove", {"id": public}, POND))
+        self.assertEqual(before, accounts.passkeys_of(self.accounts, bram), "nothing removed")
+        self.assertEqual(1, self.post(phone, "/api/passkeys/remove", {"id": public}, POND)[1]["changed"],
+                         "in the 10 minutes after its sign-in, the phone drops its own")
+
     def test_an_admin_with_only_a_public_door_passkey_is_no_admin_who_signs_in(self):
         bram, _desk, _phone, private, _public = self.bram_with_a_phone()
         self.assertEqual(1, store.read(self.accounts, lambda cur: store.admins_who_sign_in(cur, self.admin)), "bram")

@@ -388,14 +388,16 @@ def end_session():
 
 @routes.post("/api/accounts/passkeys/remove")
 def remove_passkey():
-    """{"person_id", "id"}: that one passkey removed, no session ended; their last way in is refused. Changed: 0 when it
-    is gone already."""
+    """{"person_id", "id"}: that one passkey removed, no session ended; their last way in is refused. The admin's own, at
+    the remote door, asks what `/api/passkeys/remove` asks (accounts._may_remove_passkey, 409 `confirm`). Changed: 0
+    when it is gone already."""
     body = _body()
     person_id, passkey_id = body.get("person_id"), body.get("id")
     if not responses.is_row_id(passkey_id):
         return responses.error(400, responses.NAME_A_PASSKEY)
     return _about_a_person(
-        person_id, lambda path, person_id, by, address: accounts.remove_passkey(path, person_id, passkey_id, by, address))
+        person_id, lambda path, person_id, by, address: accounts.remove_passkey(
+            path, person_id, passkey_id, by, address, asker=auth.person()))
 
 
 @routes.get("/api/accounts/events")
