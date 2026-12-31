@@ -232,11 +232,6 @@ def _why_not(who, every):
     return BUSY if len(started) >= SHARED_RUNS else None
 
 
-def _every(runs):
-    """The registry's runs and `runs` (one made outside it, by a test), under _runs_lock."""
-    return {id(each): each for each in (*_runs.values(), runs)}.values()
-
-
 def room_for(library, folder):
     """Raise Conflict (ONE_OF_YOURS, BUSY) when the person acting now (tagpup.core.actor) may not start a Suggest run
     of `folder` in `library`: what the route asks before it walks the folder. A run of the folder already under way is
@@ -247,7 +242,7 @@ def room_for(library, folder):
         with runs.lock:
             if runs.statuses.get(key, {}).get("status") in ("preparing", "running"):
                 return
-        why = _why_not(actor.current(), _every(runs))
+        why = _why_not(actor.current(), _runs.values())
     if why:
         raise Conflict(why)
 
@@ -556,7 +551,7 @@ class SuggestionRuns:
                 status = self.statuses.get(key)
                 if status and status.get("status") in ("preparing", "running"):
                     return status["status"]
-            why = _why_not(who, _every(self))
+            why = _why_not(who, _runs.values())
             if why:
                 raise Conflict(why)
             with self.lock:

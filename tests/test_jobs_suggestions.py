@@ -87,6 +87,12 @@ class StartingARun(RunsCase):
 class WhoStartedARun(RunsCase):
     TERN = actor.Actor("tern", False)
 
+    def setUp(self):
+        super().setUp()
+        # The process's runs of the library, which the hold counts.
+        self.runs = suggestion_jobs.runs_for(self.lib.library)
+        self.addCleanup(suggestion_jobs.forget, self.lib.library)
+
     def test_the_run_s_thread_acts_as_the_person_who_started_it(self):
         seen = []
         work = Work(self.photos)
