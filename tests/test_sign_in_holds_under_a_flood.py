@@ -101,8 +101,8 @@ class ALockAcrossARestart(AFlood):
         self.advance(minutes=10)
         accounts.forget_limits()   # as a restart is
         counted = self.hashes_counted()
-        self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address="198.51.100.7").refused)
-        self.assertEqual([], counted, "still locked, before its hash")
+        self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address="198.51.100.7").refused, "still locked")
+        self.assertEqual([1], counted, "checked against a decoy, as a login nobody has is after a restart")
         [held] = [p for p in accounts.people(self.path) if p["id"] == self.wren]
         self.assertTrue(held["locked"])
         self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok)
@@ -116,6 +116,22 @@ class ALockAcrossARestart(AFlood):
         self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address="198.51.100.7").refused)
         self.tick += accounts.ACCOUNT_LIMIT.lock + 1
         self.assertTrue(self.sign_in("wren.ashby", address="198.51.100.7").ok)
+
+    def test_a_login_nobody_has_does_the_same_work_as_one_somebody_has_after_a_restart(self):
+        for login in ("wren.ashby", "nobody.here"):
+            for _ in range(accounts.ACCOUNT_LIMIT.failures):
+                self.sign_in(login, WRONG, address="198.51.100.8")
+        accounts.forget_limits()   # as a restart is
+        counted = self.hashes_counted()
+
+        def work(login):
+            each = []
+            for _ in range(accounts.ACCOUNT_LIMIT.failures + 1):
+                before = len(counted)
+                self.assertEqual(accounts.FAILED, self.sign_in(login, WRONG, address="198.51.100.8").refused)
+                each.append(len(counted) - before)
+            return each
+        self.assertEqual(work("nobody.here"), work("wren.ashby"), "the same sentence after the same work")
 
     def test_an_address_locked_is_kept_too(self):
         for n in range(accounts.ADDRESS_LIMIT.failures):

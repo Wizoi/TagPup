@@ -967,9 +967,10 @@ def _confirmed(path, found, password, address, door, why=None, login=None, endin
     counted by the login's key while signed in (whatever the address: _keys) and the address's, and that session is
     ended in the same write when the login locks: a session that guesses is taken to be stolen."""
     keys = keys or _keys(path, found["login"], address, signed_in=True)
-    if not _admit(keys):
+    if not _admit(keys, decoy=True):
         return False
-    usable = bool(found and found["password_hash"] and not found["disabled_at"])
+    back = _held_back(keys)
+    usable = bool(found and found["password_hash"] and not found["disabled_at"]) and not back
     try:
         right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
     except BaseException:
@@ -977,8 +978,9 @@ def _confirmed(path, found, password, address, door, why=None, login=None, endin
         raise
     locked = _settle(keys, failed=not right)
     if not right:
-        why = why or ("unknown login" if found is None else "disabled" if found["disabled_at"] else
-                      "no password yet" if not found["password_hash"] else "wrong password")
+        why = why or ("unknown login" if found is None else "locked, kept across a restart" if back else
+                      "disabled" if found["disabled_at"] else "no password yet" if not found["password_hash"] else
+                      "wrong password")
         _record_failure(path, found, address, door, why, locked, ending)
     return right
 
@@ -1355,6 +1357,7 @@ _in_flight = {}    # key -> sign-ins being checked now
 _locked_until = {}  # key -> tick
 _sweep_at = [MOST_KEYS]
 _kept_read = set()  # homes whose lock events were read back in this process (_locks_kept)
+_read_back = set()  # pair keys whose lock was read back from its event, checked against a decoy while held (_admit)
 _known_kept = {}    # (home, person id) -> (tick it is kept until, the address keys they signed in from)
 
 #: The kind of the event a lock writes, and what its detail calls the key it locked, by the key's kind: the one table a
@@ -1402,6 +1405,7 @@ def _seen(key, now):
     if key not in _failures and len(_failures) + len(_locked_until) >= _sweep_at[0]:
         for old in [old for old, until in _locked_until.items() if until <= now]:
             del _locked_until[old]
+            _read_back.discard(old)
         for old in [old for old, seen in _failures.items() if not seen or seen[-1] <= now - LONGEST_WINDOW]:
             del _failures[old]
         _sweep_at[0] = max(MOST_KEYS, 2 * (len(_failures) + len(_locked_until)))
@@ -1454,12 +1458,15 @@ def _forget_known(path, person_id):
 def _locks_kept(path):
     """The locks the home's lock events (LOCKED) still hold, read back once a home in this process: at its start and
     after forget_limits, as a restart is. A pair's key is its person's login (by person_id) and address_key(address), a
-    login's while signed in its person's login, an address's its address_key; each is held its limit's lock less its age by the wall clock, never longer than the lock
-    (a clock gone back). Two servers at once agree: each reads the events the other wrote before it started. Kept in
-    memory alone and forgotten at a restart, by design: the ceiling (a minute of this process's own count: a server
-    starting counts afresh), a public link's passcode and unknown-token locks and an email-taken lock (each locks one
-    address at one link or one person, and the person signs in again), and a pair whose login nobody has (it locks
-    nobody out)."""
+    login's while signed in its person's login, an address's its address_key; each is held its limit's lock less its
+    age by the wall clock, never longer than the lock (a clock gone back). Two servers at once agree: each reads the
+    events the other wrote before it started. A pair whose login nobody has is not read back (the login typed is kept
+    nowhere), so a pair read back is held by a decoy (_read_back): a password asked at it is checked against a decoy and
+    fails, counted, as the unknown login's is checked and counted afresh, and the next lock of either refuses it before
+    the hash: a login nobody has does the same work after a restart. Kept in memory alone and forgotten at a restart, by
+    design: the ceiling (a minute of this process's own count: a server starting counts afresh), a public link's
+    passcode and unknown-token locks and an email-taken lock (each locks one address at one link or one person, and the
+    person signs in again)."""
     home = paths.key(path)
     with _limits_guard:
         if home in _kept_read:
@@ -1480,12 +1487,21 @@ def _locks_kept(path):
                    "address": ("address", home, address_key(address))}[what]
             if left > 0:
                 _locked_until[key] = max(_locked_until.get(key, 0), tick + left)
+                if what == "login":
+                    _read_back.add(key)
         _kept_read.add(home)
 
 
 def _held(key, now):
     """Is `key` locked at the tick `now`? Under the guard: the one reader of a lock, for _locked, _admit and people()."""
     return _locked_until.get(key, 0) > now
+
+
+def _held_back(keys):
+    """Is a pair among the keys held by a lock read back from its event (_locks_kept, _read_back)?"""
+    now = _tick()
+    with _limits_guard:
+        return any(key in _read_back and _held(key, now) for key, _limit in keys)
 
 
 def _locked(keys):
@@ -1501,6 +1517,7 @@ def _pruned(key, limit, now):
         raise ValueError("a limit's window is at most LONGEST_WINDOW")
     if _locked_until.get(key, now + 1) <= now:
         del _locked_until[key]
+        _read_back.discard(key)
     seen = _failures.get(key)
     while seen and seen[0] <= now - limit.window:
         seen.popleft()
@@ -1510,12 +1527,13 @@ def _pruned(key, limit, now):
     return len(seen or ())
 
 
-def _admit(keys):
+def _admit(keys, decoy=False):
     """Is a sign-in let through to its hash? One being checked counts as a failure until it is known, so two at once
-    on a login one failure short of its lock are one guess, not two."""
+    on a login one failure short of its lock are one guess, not two. `decoy`, a password's (_confirmed): a pair held by
+    a lock read back is let through, to be checked against a decoy (_locks_kept)."""
     now = _tick()
     with _limits_guard:
-        if any(_held(key, now) for key, _limit in keys):
+        if any(_held(key, now) and not (decoy and key in _read_back) for key, _limit in keys):
             return False
         for key, limit in keys:
             if _pruned(key, limit, now) + _in_flight.get(key, 0) >= limit.failures:
@@ -1548,6 +1566,7 @@ def _counted(key, limit, now):
     _seen(key, now).append(now)
     if limit.lock and len(_failures[key]) >= limit.failures:
         _locked_until[key] = now + limit.lock
+        _read_back.discard(key)   # locked by this process: refused before the hash
         _failures[key].clear()
         return True
     return False
@@ -1631,6 +1650,7 @@ def forget_limits():
         _in_flight.clear()
         _locked_until.clear()
         _kept_read.clear()
+        _read_back.clear()
         _known_kept.clear()
         _sweep_at[0] = MOST_KEYS
 
