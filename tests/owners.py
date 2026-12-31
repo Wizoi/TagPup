@@ -1727,6 +1727,7 @@ _SIZES = {
         "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser "
         "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
         "test_the_admin_s_own_device_and_an_invite_wait_on_the_box_in_a_browser "
+        "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser "
         "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
