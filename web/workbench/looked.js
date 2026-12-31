@@ -2,8 +2,10 @@
  * What people looked at away from this PC: Admin's Looked at (`#admin/activity/looked`; docs/plans/admin-redesign.md,
  * AR11), the admin's.
  *
- * Over every library (/api/activity/looked): the folders looked at on most days, each with its library and opening in
- * it, and who looked, on how many days and when last; by Who and When, a library not read named above.
+ * Over every library (/api/activity/looked): what the server sent, today and its last `days` days (`sent`: photos sent
+ * whole, smaller views, bytes; the home's, whoever asked, kept while recording is off; docs/plans/door-hardening.md,
+ * DV8), the folders looked at on most days, each with its library and opening in it, and who looked, on how many days
+ * and when last; by Who and When, a library not read named above.
  *
  * One library chosen (the Library filter) is read whole, by that library's own /api/usage/*
  * (docs/plans/usage-statistics-and-edit-audit.md, cut 2). Popular: the counts, the photos ranked (Show more asks the next
@@ -33,6 +35,7 @@ const RANKS = [['', 'Opened'], ['seen', 'Seen'], ['ms', 'Time open']];
 const NOTHING = 'Nothing has been recorded yet. What people look at is counted when someone signed in away from this PC opens a library.';
 const COUNTED = 'Counted by each person\'s browser: a photo half on screen for a second is seen, one shown large is opened. This PC is never counted.';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SENT = 'People and links together, in every library; you and this PC are never counted. Kept while recording is off, up to a minute behind.';
 
 const u = () => state.looked;
 
@@ -71,6 +74,18 @@ function lasted(ms) {
     if (seconds < 60) return `${seconds} s`;
     const minutes = Math.round(seconds / 60);
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** A number of bytes as a person reads it: 950 bytes, 4.2 MB, 31 GB. */
+function bytesSaid(count) {
+    let value = Number(count) || 0;
+    const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+    let unit = 0;
+    while (value >= 1000 && unit < units.length - 1) {
+        value /= 1000;
+        unit += 1;
+    }
+    return unit ? `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}` : `${value} bytes`;
 }
 
 /** A folder's name, opening it in Browse in its own library (`recursive`: with its subfolders). */
@@ -235,6 +250,15 @@ function listOf(title, columns, rows, none) {
         : buildElement('p', { className: 'usage-muted', text: none })]);
 }
 
+/** What the server sent: today and the last `days` days, each its photos sent whole, views and bytes. */
+function sentTable({ today, days, last_days: lastDays }) {
+    const cells = (when, counts) => [when, String(counts.full), String(counts.views), bytesSaid(counts.bytes)];
+    return buildElement('div', { className: 'usage-sent' }, [
+        listOf('What was sent', ['', 'Photos sent whole', 'Smaller views', 'Data'],
+            [cells('Today', today), cells(`Last ${days} days`, lastDays)], ''),
+        buildElement('p', { className: 'usage-muted', text: SENT })]);
+}
+
 function everyLibrary() {
     const { who, days } = u().filters;
     const words = new URLSearchParams({ days: days || '30' });
@@ -244,6 +268,7 @@ function everyLibrary() {
         drawFilters();
         return [
             ...unreadLines(found.unread),
+            sentTable(found.sent),
             found.recording ? null : buildElement('p', { className: 'usage-problem', text: 'Recording is off: nothing new is recorded.' }),
             buildElement('div', { className: 'usage-lists' }, [
                 listOf('Popular folders', ['Folder', 'Library', 'Days looked at'],
