@@ -52,10 +52,11 @@ Trunk main = origin = <sha>. Merge worktree: <path>. Next free scenario ids: <..
 
 No row is left "in flight" at a final report: each is merged, blocked with its reason, or handed to the next stage.
 
-**Stop before you are too full to delegate.** `plan-first.mjs` refuses a worker launch from your own context past 250k
-tokens (#5348). At about 175k, or when the main session says "checkpoint and stop": write the state file and a hand-off
-beside it (what is in flight, what each branch needs next, decisions not yet in the repo), tell the main session
-"checkpoint at <file>", and end.
+**Stop before you are too full to delegate.** At 150k of context the context hook tells you to hand off, and past 165k
+it refuses every call but git, a Write or Edit in your scratch folder and your report (#6303); `plan-first.mjs` would
+refuse a worker launch past 200k (#5348, #6305), which the stop keeps you under. At 150k, or when the main session says
+"checkpoint and stop": write the state file and a hand-off beside it (what is in flight, what each branch needs next,
+decisions not yet in the repo), tell the main session "checkpoint at <file>", and end.
 
 ## How a stage runs
 
@@ -77,7 +78,9 @@ runs as the saved workflow `.claude/workflows/tagpup-stage.js`, which the main s
    at a time, each as its unit passes; when the last has merged it runs the stage's one test run. It returns a table.
 3. **Closing run.** The main session relaunches you with the workflow's result. Check it against git, record every
    unit's state and times, close what merged, replan what was blocked (a NEEDS_CONTEXT is an owner question), and
-   report.
+   report. A unit blocked `handed off` (three handoffs, or a worker the hook stopped under a workflow that knew no
+   HANDED_OFF) is replanned from its branch: a fresh worker in the same worktree, briefed with the unit's brief and
+   "carry on from the handoff" (its newest `Handoff:` commit message).
 
 A stage of one unit, or a fix the main session hands you between stages, you may run yourself with foreground Agent
 calls on the same path; there is no barrier to lose.
@@ -100,7 +103,8 @@ none), the files that are the worker's, and the owner's words that bear on it, v
 ## A unit's path (what the workflow does; you hold a hand-run unit to it too)
 
 1. **Build**, in a worktree of its own branched from origin/main once its dependencies merged. The worker ends with
-   DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED and its proof: what it ran and what that printed.
+   DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED and its proof: what it ran and what that printed; or HANDED_OFF,
+   stopped at its commit point, and is relaunched fresh from its handoff at most twice (the fix steps too).
 2. **Review**, in parallel: `tagpup-reviewer` and the unit's `reviewers`, each shown the plan unit and the diff
    `BASE..HEAD`, never the worker's report; correctness, data and what the owner sees, not style. Each row's Found
    column names its agent (`<date> tagpup-reviewer on <unit>`), so a stage can count what each reviewer finds.
