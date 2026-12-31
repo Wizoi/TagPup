@@ -437,7 +437,9 @@ class ATestLeavesAProcessHoldingItsOutput(unittest.TestCase):
         self.assertIn("its process ended with code 0, but what it started still held its output 2 s later", output)
         holder = checkout.started()["holder"]
         self.assertIn("pid %d" % holder, output, "it names what it ended")
-        self.assertIsNone(processes.started(holder), "the holder was ended")
+        # Ending a job's processes returns before Windows has torn them down: on a busy machine (twelve files at once)
+        # the holder was still there a moment after the run said it ended it.
+        waiting.wait_until(lambda: processes.started(holder) is None, timeout=10, what="the holder ended")
         self.assertLess(seconds, 15)
         self.assertIn("note: tests.test_fictional_leaves_a_holder: its process ended with code 0", printed.getvalue())
         self.assertTrue(results["test_fictional_keeps_a_child"][1], results["test_fictional_keeps_a_child"][4])
