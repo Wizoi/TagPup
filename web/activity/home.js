@@ -1,6 +1,6 @@
 // The home, on Now: its doors (each door's address, who may come in, whether it is listening, how many are signed in),
-// under them the public address's switch (closed or open, with the button that changes it) and whether phone alerts are
-// set, and its version (what runs and what is installed, the hand-over, the migrations), from /api/activity/home. Asked when
+// under them the public address's switch (closed or open, with the button that changes it, or where to press it when this
+// request may not) and whether phone alerts are set, and its version (what runs and what is installed, the hand-over, the migrations), from /api/activity/home. Asked when
 // the tab is shown and by Try again, never on a timer (poll.js SHOWN). A part the server could not read says so in its
 // place and the other is drawn; a number not read is said so, never a 0.
 import { api, failureSaid } from './common/api.js';
@@ -85,13 +85,20 @@ function addressLines(address, alerts) {
     if (address && address.error) lines.push(line(`Public address: not read: ${address.error}`, 'error'));
     else if (address) {
         const which = address.closed ? 'open' : 'close';
-        const button = buildElement('button', { className: 'btn', text: PRESSES[which].words,
-                                                attrs: { type: 'button' } });
-        button.id = 'public-address-button';
-        button.disabled = !!state.addressAsking;
-        button.addEventListener('click', () => pressAddress(which));
-        lines.push(buildElement('p', { id: 'public-address-line' }, [
-            'Public address: ', badge(address.closed ? 'Closed' : 'Open', address.closed ? 'bad' : 'ok'), ' ', button]));
+        const parts = ['Public address: ',
+                       badge(address.closed ? 'Closed' : 'Open', address.closed ? 'bad' : 'ok'), ' '];
+        if (address.may_switch) {
+            const button = buildElement('button', { className: 'btn', text: PRESSES[which].words,
+                                                    attrs: { type: 'button' } });
+            button.id = 'public-address-button';
+            button.disabled = !!state.addressAsking;
+            button.addEventListener('click', () => pressAddress(which));
+            parts.push(button);
+        } else {
+            parts.push(`To ${which} it, open this page on this PC at 127.0.0.1, or signed in as the admin at the `
+                + 'private address.');
+        }
+        lines.push(buildElement('p', { id: 'public-address-line' }, parts));
     }
     lines.push(alerts.error ? line(`Phone alerts: not read: ${alerts.error}`, 'error') : line(`Phone alerts: ${alerts}`));
     const said = buildElement('p', { className: 'error', attrs: { role: 'status' } });

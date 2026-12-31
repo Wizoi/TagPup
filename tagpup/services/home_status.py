@@ -48,6 +48,7 @@ class Here(NamedTuple):
     public_name: Optional[str]      # None when no public door is reached
     private_door: str               # what a session opened at the private door is recorded as
     run_logs: int                   # how many runs' logs are kept of a library and kind
+    may_switch: bool                # may this request close or open the public address
 
 
 def _part(name, work, *given):
@@ -63,8 +64,8 @@ def _part(name, work, *given):
 
 def home(here, libraries):
     """{"doors", "version", "public_address", "phone_alerts", "fixed"} of the server `here` (Here) over `libraries`, each
-    {"error"} alone when it fails. `public_address` is {"closed"} (public_door), None when this server has no public
-    address and none is closed; `phone_alerts` is "set" or "not set", never the server or the topic (alerts.shown)."""
+    {"error"} alone when it fails. `public_address` is {"closed" (public_door), "may_switch" (by who asks)}, None when
+    this server has no public address and none is closed; `phone_alerts` is "set" or "not set", never the server or the topic (alerts.shown)."""
     servers = launcher.running()
     return {"doors": _part("the addresses", _doors, here, servers),
             "version": _part("the version", _version, here, servers, libraries),
@@ -94,7 +95,7 @@ def _doors(here, servers):
 
 def _public_address(here):
     closed = public_door.closed(here.data)
-    return {"closed": closed} if closed or here.public_name else None
+    return {"closed": closed, "may_switch": here.may_switch} if closed or here.public_name else None
 
 
 def _version(here, servers, libraries):

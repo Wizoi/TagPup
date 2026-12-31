@@ -449,13 +449,19 @@ def _public_address_said(data, **more):
                     **more})
 
 
+def _may_switch():
+    """May this request close or open the public address? At this PC, its own browser's alone (security.own_browser): a
+    proxy on this PC reaches the local door from this PC's address. At the private address the Door let only the admin
+    in (auth.NEEDS). Status is told too (_here), and draws no button that would be refused."""
+    return security.door() != security.LOCAL_DOOR or security.own_browser()
+
+
 def _switch_public_address(act):
     """`act(data folder, who asks)`'s Result answered as _public_address_said with `changed` and what its details hold;
     refused with its sentence (a confirm with its ways), and an Unavailable with its own; both say `closed`, since a
-    close whose accounts write failed has closed the address by its file already. At this PC, before `act` runs, a 403 with THIS_PC_ONLY's
-    sentence to anything but this PC's own browser (security.own_browser): a proxy on this PC reaches the local door
-    from this PC's address. At the private address the Door let only the admin in (auth.NEEDS)."""
-    if security.door() == security.LOCAL_DOOR and not security.own_browser():
+    close whose accounts write failed has closed the address by its file already. Before `act` runs, a 403 with
+    THIS_PC_ONLY's sentence to a request that may not switch it (_may_switch)."""
+    if not _may_switch():
         return responses.error(403, security.this_pc_only(request.path))
     data = tagpup_config.data_dir()
     try:
@@ -601,7 +607,7 @@ def _here():
         local_names=tuple(name for name in security.allowed_hosts() if name not in security.LOCAL_HOSTS),
         private_names=tuple(security.private_hosts()),
         public_name=security.public_host() if security.public_is_remote() else None,
-        private_door=security.REMOTE_DOOR, run_logs=logs.KEEP_RUN_LOGS)
+        private_door=security.REMOTE_DOOR, run_logs=logs.KEEP_RUN_LOGS, may_switch=_may_switch())
 
 
 @routes.get("/api/activity/home")

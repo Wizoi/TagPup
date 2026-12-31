@@ -11,13 +11,18 @@ import os
 import sys
 import unittest
 from unittest import mock
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS  # noqa: E402
 from test_the_admin_at_the_private_door_opens_status_in_a_browser import ThePrivateDoorInABrowser  # noqa: E402
 from test_the_remote_door import HOST, PASSWORD, REMOTE  # noqa: E402
 
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts, alerts, public_door  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
+from tagpup.web import security  # noqa: E402
 
 CLOSE, OPEN = "/api/activity/public-address/close", "/api/activity/public-address/open"
 
@@ -86,6 +91,37 @@ class TheOwnerClosesItFromStatus(ThePrivateDoorInABrowser):
 
     def test_at_a_phones_width_the_owner_closes_it_and_opens_it_with_a_confirm(self):
         self.closes_and_opens(PHONE, PHONE["width"], True, "phone")
+
+    def test_through_a_proxy_on_this_pc_status_offers_no_button_and_says_where_to_press(self):
+        made = web.create_app(startup=Library(self.home.library("library.db")), runtime=Runtime(),
+                              door=security.LOCAL_DOOR)
+        made.testing = True
+        local = made.test_client()
+
+        def proxied(route):
+            where = urlsplit(route.request.url)
+            if where.hostname != "localhost":
+                route.abort()
+                return
+            asked = where.path + ("?" + where.query if where.query else "")
+            reply = local.get(asked, base_url="http://localhost", headers={"X-Forwarded-For": "203.0.113.7"})
+            kept = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
+            route.fulfill(status=reply.status_code, headers=kept, body=reply.get_data())
+
+        for viewport, phone, name in ((DESKTOP, False, "desktop"), (PHONE, True, "phone")):
+            with self.subTest(name):
+                context = self.browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone)
+                self.addCleanup(context.close)
+                page = context.new_page()
+                page.route("**/*", proxied)
+                page.goto("http://localhost/activity/")
+                line = page.locator("#public-address-line")
+                line.wait_for(timeout=SETTLED_MS)
+                self.assertIn("To close it, open this page on this PC at 127.0.0.1", line.inner_text())
+                self.assertEqual(0, page.locator("#public-address-button").count())
+                self.assertIn("Phone alerts: not set", page.locator("#address-body").inner_text())
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"])
+                self.saved(page, "public-address-proxied-%s.png" % name)
 
     def test_a_question_answered_cancel_changes_nothing(self):
         page = self.status(PHONE, True)
