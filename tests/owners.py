@@ -776,9 +776,9 @@ SCENARIOS = {
             "CPU lock and the test lock over it, a server the CUDA lock, and they are one list: each name pinned within "
             "its bounds, nothing a list does not reach, the same pins and hashes but torch's build; every module tagpup/ "
             "imports is on the runtime list and nothing only the tests, tools or scripts import is."),
-    "I71": ("apps", "A push to main passes its tests and GitHub makes a prerelease of that commit: its programs and locks "
+    "I71": ("apps", "Main's tip passes every tier and GitHub makes a prerelease of that commit: its programs and locks "
             "and nothing else (no tests, no data, no file left untracked), a manifest and sums that agree with the files, "
-            "refused when the zip lacks a program, the same bytes built twice; only a push to main in this repository "
+            "refused when the zip lacks a program, the same bytes built twice; only a run of main in this repository "
             "releases, and nothing but the owner's click marks a release latest."),
     "I72": ("apps", "A server installs a release: the zip whose hash, attestation (this repository's release workflow on "
             "main), members and inside manifest all hold, and whose schema opens every library, is unpacked whole under "

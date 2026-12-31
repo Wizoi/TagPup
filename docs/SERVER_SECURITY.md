@@ -45,7 +45,8 @@ removes that whole class of attack, and leaves one install path where there were
 
 ## The steps, and who does each
 
-1. **The release is built on GitHub.** Every push to `main` whose tests pass becomes a prerelease: a zip of the code,
+1. **The release is built on GitHub.** Each green run of the whole suite on `main`'s newest commit (the
+   nightly one, or one started by hand) becomes a prerelease, not each push: a zip of the code,
    `release.json` (the commit, the schema version, each lock file's SHA-256), the installer, `SHA256SUMS`, and an
    attestation bundle for every asset (`actions/attest-build-provenance`, pinned by commit). The workflow starts with
    no permissions (`permissions: {}`) and grants `attestations: write` only to the job that attests. Only the owner
