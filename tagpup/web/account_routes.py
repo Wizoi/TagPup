@@ -152,8 +152,10 @@ def password():
 
 @routes.post("/api/account/sign-out-elsewhere")
 def sign_out_elsewhere():
-    """Every session of theirs but this browser's ended. Changed: how many."""
-    return _answered(lambda: accounts.sign_out_elsewhere(auth.accounts_file(), _token(), address=_address()))
+    """Every session of theirs but this browser's ended. Changed: how many. 409 `confirm` when this session was not
+    proven in the last 10 minutes (accounts._may_end_others); a capped one 400 with its sentence."""
+    return _answered(lambda: accounts.sign_out_elsewhere(auth.accounts_file(), auth.person(), _token(),
+                                                         address=_address()))
 
 
 @routes.get("/api/account/sessions")
@@ -171,10 +173,11 @@ def sessions():
 @routes.post("/api/account/sessions/end")
 def end_session():
     """{"id", "created_at"}, as the list gave them: that one session of theirs ended. Changed: 0 when it is no session of
-    theirs, or no more. The reply has the list as it now is: {"sessions"}."""
+    theirs, or no more. The reply has the list as it now is: {"sessions"}. Another than this browser's asks what
+    sign_out_elsewhere asks (409 `confirm`, or 400 capped)."""
     body = _body()
     session_id, created_at = body.get("id"), body.get("created_at")
     if not responses.is_row_id(session_id) or not isinstance(created_at, str):
         return responses.error(400, accounts_routes.NAME_A_SESSION)
     return _answered(lambda: accounts.end_your_session(
-        auth.accounts_file(), _token(), session_id, created_at, address=_address()))
+        auth.accounts_file(), auth.person(), _token(), session_id, created_at, address=_address()))

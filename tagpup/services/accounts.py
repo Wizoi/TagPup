@@ -1079,12 +1079,41 @@ def your_sessions(path, token):
     return store.read(path, look)
 
 
-def end_your_session(path, token, session_id, created_at, address=None):
-    """The one session of the signed-in person that your_sessions named (its id and created_at) ended. Changed: 0, and no
-    event, when it is no session of theirs: ended already, or another person's. Details: sessions, theirs now."""
+#: Why another device of the person is not signed out by a session not proven in the last RECENT_SIGN_IN: a session
+#: taken from them must not sign the person out of the devices they would take it back from. Refused as CONFIRM, so
+#: the page asks in place; a session capped at the public door, which confirms nothing there, is refused
+#: CONFIRM_AT_THE_PRIVATE_ADDRESS.
+CONFIRM_TO_SIGN_OUT_ELSEWHERE = ("Confirm it's you first, or sign out and sign in again: another device is signed out "
+                                 "only in the 10 minutes after you sign in or confirm.")
+
+
+def _may_end_others(path, asker):
+    """Why the signed-in `asker` ends none of their other sessions now, as a refused Result, or None: their session was
+    proven in the last RECENT_SIGN_IN (confirmed_lately); else CONFIRM_AT_THE_PRIVATE_ADDRESS when it is capped, and
+    CONFIRM_TO_SIGN_OUT_ELSEWHERE as CONFIRM (`unconfirmed`) otherwise. The one rule end_your_session and
+    sign_out_elsewhere ask; the session one is using is ended freely."""
+    if confirmed_lately(asker):
+        return None
+    if asker.capped:
+        return Result.refusing(CONFIRM_AT_THE_PRIVATE_ADDRESS)
+    return unconfirmed(path, asker, CONFIRM_TO_SIGN_OUT_ELSEWHERE)
+
+
+def end_your_session(path, asker, token, session_id, created_at, address=None):
+    """The one session of the signed-in person that your_sessions named (its id and created_at) ended; another than
+    `token`'s only when `asker`, the Person `token` is, may end others (_may_end_others), nothing written otherwise.
+    Changed: 0, and no event, when it is no session of theirs: ended already, or another person's. Details: sessions,
+    theirs now."""
     left = {}
 
     def work(found, token_hash):
+        other = store.read(path, lambda cur: any(
+            not each["yours"] for each in _sessions(cur, found["id"], token_hash, _now())
+            if (each["id"], each["created_at"]) == (session_id, created_at)))
+        refusal = _may_end_others(path, asker) if other else None
+        if refusal:
+            return refusal
+
         def run(conn, now):
             if _yours(conn, token_hash, now) is None:
                 return SIGNED_OUT
@@ -1104,9 +1133,14 @@ def end_your_session(path, token, session_id, created_at, address=None):
     return _for_yourself(path, token, work)
 
 
-def sign_out_elsewhere(path, token, address=None):
-    """Every session of the signed-in person but this one ended. Changed: how many."""
+def sign_out_elsewhere(path, asker, token, address=None):
+    """Every session of the signed-in person but this one ended, when `asker`, the Person `token` is, may end others
+    (_may_end_others); nothing written otherwise. Changed: how many."""
     def work(found, token_hash):
+        refusal = _may_end_others(path, asker)
+        if refusal:
+            return refusal
+
         def run(conn, now):
             if _yours(conn, token_hash, now) is None:
                 return SIGNED_OUT

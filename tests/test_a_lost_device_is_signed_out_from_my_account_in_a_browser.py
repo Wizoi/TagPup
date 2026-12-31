@@ -6,13 +6,20 @@ next press. A device ended from elsewhere meanwhile is said to be so. The admin 
 (1440 x 900) at the private address. What jsdom cannot see: at the phone's width a row is a block, its button as wide as
 the row, and at neither width does the page run off the side.
 
+A session an hour old, as a phone taken from its person would be, signs out no other device until "Confirm it's you"
+is answered over the page, at each width (I106; docs/plans/door-hardening.md, DV6): the box opens once, the buttons
+held while it is open, the other device still signed in; the password typed, it is signed out. The admin at the public
+address, whose session confirms nothing there, is told under the list to use the private address, and no box opens.
+
 Chromium (Playwright) loads the pages, each browser's requests answered by its door's app through Flask's test client
 with that browser's session: no port, no thread. The home and its devices as tests/test_managing_your_own_account makes
 them. Fictional names. With TAGPUP_SCREENSHOTS naming a folder, each width's page is saved there.
 """
+import datetime
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_managing_your_own_account as mine  # noqa: E402
@@ -94,6 +101,54 @@ class ALostDeviceIsSignedOut(unittest.TestCase):
 
     def test_the_admin_at_their_desk_at_the_private_address(self):
         self.signs_the_tablet_out("warden", self.device("warden", "remote", PC), DESKTOP, "desktop")
+
+    def an_hour_later(self):
+        """The accounts' clock an hour on from where it was: every session opened before is older than 10 minutes."""
+        if not hasattr(self, "hours_on"):
+            self.hours_on, real = 0, accounts._now
+            self.enterContext(mock.patch.object(
+                accounts, "_now", lambda: real() + datetime.timedelta(hours=self.hours_on)))
+        self.hours_on += 1
+
+    def pressed(self, page, viewport):
+        button = page.locator(".account-device", has_text="Chrome on Android").locator("button")
+        (button.tap if viewport is PHONE else button.click)()
+
+    def test_an_hour_on_another_device_is_signed_out_only_once_the_box_confirms_it_is_them(self):
+        for login, door, agent, viewport, label in (("wren", "public", IPHONE, PHONE, "phone"),
+                                                    ("warden", "remote", PC, DESKTOP, "desktop")):
+            with self.subTest(label):
+                tablet, here = self.device(login, "remote", TABLET), self.device(login, door, agent)
+                self.an_hour_later()
+                page = self.my_account(here, viewport)
+                self.pressed(page, viewport)
+                box = page.locator(".confirm-box")
+                box.wait_for(state="visible", timeout=SETTLED_MS)
+                self.assertIn("Confirm it's you", box.inner_text())
+                self.assertEqual(1, box.count(), "one box")
+                self.assertTrue(all(page.locator(".account-device button").nth(n).is_disabled()
+                                    for n in range(page.locator(".account-device button").count())),
+                                "every Sign out held while the box is open")
+                self.assertIsNotNone(accounts.session(self.accounts, tablet[1]), "nothing signed out yet")
+                self.seen(page, label + "-confirm")
+                box.locator(".confirm-box-password").fill(mine.PASSWORD)
+                box.locator('[data-choice="password"]').click()
+                box.wait_for(state="detached", timeout=SETTLED_MS)
+                page.locator("#account-devices-said").filter(
+                    has_text="Chrome on Android is signed out.").wait_for(timeout=SETTLED_MS)
+                self.assertIsNone(accounts.session(self.accounts, tablet[1]))
+                self.assertEqual(0, page.locator(".confirm-box").count())
+
+    def test_the_admin_at_the_public_address_is_told_to_use_the_private_one(self):
+        tablet, phone = self.device("warden", "remote", TABLET), self.device("warden", "public", IPHONE, "passkey")
+        self.an_hour_later()
+        page = self.my_account(phone, PHONE)
+        self.pressed(page, PHONE)
+        page.locator("#account-devices-said").filter(
+            has_text=accounts.CONFIRM_AT_THE_PRIVATE_ADDRESS).wait_for(timeout=SETTLED_MS)
+        self.assertEqual(0, page.locator(".confirm-box").count(), "no box: nothing confirms there")
+        self.assertIsNotNone(accounts.session(self.accounts, tablet[1]))
+        self.seen(page, "phone-capped")
 
 
 if __name__ == "__main__":

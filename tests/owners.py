@@ -772,6 +772,11 @@ SCENARIOS = {
             "rest stay; an admin does the same at the private one. Two presses are one request, one gone already is said "
             "so, a list that cannot be read stops nothing else on the page, and nobody's device but their own is listed "
             "or ended, whoever the request names; no reply holds an address."),
+    "I106": ("apps", "A relative's phone, signed in an hour ago, is in someone else's hands: from My account they press "
+             "Sign out on the relative's laptop, then Sign out everywhere else, again and again; each asks Confirm it's "
+             "you over the page and the laptop stays signed in, until the relative's password confirms and it is "
+             "signed out once. The device in use and one gone already ask nothing, nor does anything in the 10 "
+             "minutes after signing in; the admin at the public address is told to use the private one, no box."),
     "I70": ("apps", "A package is added to the runtime list or the locks are made again: GitHub's runs install the "
             "CPU lock and the test lock over it, a server the CUDA lock, and they are one list: each name pinned within "
             "its bounds, nothing a list does not reach, the same pins and hashes but torch's build; every module tagpup/ "
@@ -1184,6 +1189,8 @@ _SCENARIO_FILES = {
             "scenario-connecting-accounts scenario-making-a-library scenario-my-account"),
     "I69": ("test_a_lost_device_is_signed_out_from_my_account_in_a_browser test_managing_your_own_account "
             "scenario-my-account"),
+    "I106": ("test_another_device_is_signed_out_once_it_is_confirmed "
+             "test_a_lost_device_is_signed_out_from_my_account_in_a_browser"),
     "I41": "test_a_guest_drops_files_into_a_gathering",
     "I42": "test_an_event_gathered_from_every_source",
     "I43": "test_the_owner_cancels_a_gathering test_a_guest_drops_files_into_a_gathering",
@@ -1592,6 +1599,7 @@ _SIZES = {
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
+        "test_another_device_is_signed_out_once_it_is_confirmed "
         "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
         "test_the_photo_header_is_one_aligned_row_in_a_browser test_choosing_a_gathering_s_kind_in_a_browser test_a_photo_never_analysed_says_where_to_start_in_a_browser "
