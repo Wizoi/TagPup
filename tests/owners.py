@@ -1067,6 +1067,9 @@ SCENARIOS = {
              "it; it resolves by itself at the first look after space is freed, a dismissal holds until a new spell, "
              "two disks low are two warnings, a disk that could not be read is said and neither warns nor resolves, "
              "and the home and Downloads on one disk are one look."),
+    "I112": ("apps", "A drop link shared with a team: ten guests send large clips at once, each told at once that their "
+             "clip was received while the fetch job takes them in one after another on its own thread, never a "
+             "guest's request's, and each clip is one candidate credited to its own guest."),
     "I114": ("apps", "The owner goes through every page at this PC, at a desk and at a phone's width, each answered with "
              "the browser's rules the remote doors send (its own pages' code only, never in a frame, no address sent "
              "on, a file read only as the type it was sent as) and the version answering: each page and each of "
@@ -1300,6 +1303,7 @@ _SCENARIO_FILES = {
     "I56": "test_the_server_watches_its_own_tree",
     "I109": "test_a_disk_running_low_warns_the_admin",
     "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
+    "I112": "test_ten_guests_send_large_clips_at_once_and_the_door_keeps_its_threads",
     "I115": "test_the_owner_hears_the_public_address_went_dark",
     "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
     "I113": "test_the_owner_closes_the_public_address_in_a_browser",
@@ -1661,6 +1665,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
+        "test_ten_guests_send_large_clips_at_once_and_the_door_keeps_its_threads "
         "test_a_new_invite_starts_a_persons_ways_in_afresh test_requests_to_join_expire_and_are_counted "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "

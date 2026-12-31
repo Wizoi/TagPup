@@ -67,6 +67,15 @@ def is_guest(cursor, gathering_id, contributor_id):
                           (contributor_id, gathering_id, SOURCE)).fetchone() is not None
 
 
+def guests(cursor, gathering_id):
+    """How many guests the gathering's drop link has taken since it was made or opened again (`drop_opened_at`, written
+    by set_link and reopen in the same instant format as a contributor's `created_at`): its contributors of the drop
+    source named since then (contributors_by_gathering)."""
+    return cursor.execute("SELECT COUNT(*) FROM contributors c JOIN gatherings g ON g.id = c.gathering_id"
+                          " WHERE c.gathering_id = ? AND c.source = ? AND c.created_at >= g.drop_opened_at",
+                          (gathering_id, SOURCE)).fetchone()[0]
+
+
 def held_bytes(cursor, gathering_id):
     """The bytes the gathering's drop guests sent that holding keeps: its candidates of the drop source not yet
     imported or rejected (gather_import.release removes those)."""

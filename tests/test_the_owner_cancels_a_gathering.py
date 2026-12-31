@@ -221,7 +221,8 @@ class SaveAndCancelAtOnce(ABackfillCancelled):
         link = drop.lookup(self.home.data, made["token"], GUEST_ADDRESS)
         guest = drop.welcome(self.home.data, link, made["token"], "Ivy Marlow", GUEST_ADDRESS)["guest"]
         upload = drop.begin(self.home.data, link, made["token"], guest, "IMG_0000.jpg", len(data), GUEST_ADDRESS)["upload"]
-        self.assertTrue(drop.receive(self.home.data, link, upload, 0, data, GUEST_ADDRESS)["new"])
+        self.assertTrue(drop.receive(self.home.data, link, upload, 0, data, GUEST_ADDRESS)["taking_in"])
+        self.assertEqual(1, drop.take_in_whole(self.home.data, other, lambda: False), "the fetch job's pass takes it in")
         self.assertEqual([(held_name,)], self.rows("SELECT held_name FROM candidates WHERE gathering_id = ?", other))
         real, cancelled = gather_import._free_name, []
 

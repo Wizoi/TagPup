@@ -107,6 +107,10 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
     chunk = drops.AGuestDrops.chunk
     send = drops.AGuestDrops.send
 
+    def pass_cut_off_before_its_settle(self):
+        """The fetch job's pass over the gathering's whole uploads, taken in and cut off before its settle."""
+        drop.take_in_whole(self.home.data, self.gathering, lambda: False)
+
     def setUp(self):
         self.vl = ViewLibrary(self, "harbour")
         self.home = self.vl.home
@@ -224,14 +228,13 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
                                                                       "size": len(photo)})[0])
         self.assertEqual(["IMG_3101.jpg", "VID_3103.mp4"], sorted(os.listdir(self.folder)), "Finish moves no file")
 
-    def test_a_file_dropped_while_the_server_is_updated_is_settled_when_the_next_one_starts(self):
+    def test_a_file_dropped_while_the_server_is_updated_is_taken_in_and_settled_when_the_next_one_starts(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         self.addCleanup(fetch_job.FETCHER.start)
-        self.assertTrue(fetch_job.FETCHER.stop(30))   # the drain: the settle the file asks for is let go
-        self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))
-        (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
-        self.assertIsNone(dropped["taken_at"], "taken in, not settled")
+        self.assertTrue(fetch_job.FETCHER.stop(30))   # the drain: the take-in and settle the file asks for let go
+        self.assertTrue(self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))["taking_in"])
+        self.assertEqual([], self.get("candidates", id=self.gathering)["candidates"], "received whole, not taken in")
 
         fetch_job.FETCHER.start()   # the next server, once the library is brought up to date (tagpup_web)
         fetch_job.FETCHER.settle_left(self.home.data, self.vl.library)
@@ -268,10 +271,11 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         self.addCleanup(fetch_job.FETCHER.start)
-        self.assertTrue(fetch_job.FETCHER.stop(30))   # both taken in during an update, neither settled
+        self.assertTrue(fetch_job.FETCHER.stop(30))   # both sent during an update, neither taken in
         self.send(token, guest, "IMG_3101.jpg", sent("IMG_3101.jpg"))
         self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
         fetch_job.FETCHER.start()
+        self.pass_cut_off_before_its_settle()
         real, asked = gather_duplicates.in_library, []
 
         def away_on_the_second(*args):
@@ -310,6 +314,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.addCleanup(fetch_job.FETCHER.start)
         self.assertTrue(fetch_job.FETCHER.stop(30))   # dropped during an update: its settle let go
         self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        self.pass_cut_off_before_its_settle()
         (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
         fetch_job.FETCHER.start()   # the next server; the owner approves it before settle_left reaches it
         self.assertEqual(1, self.post("decide", id=self.gathering, candidates=[dropped["id"]], status="approved")["changed"])
@@ -340,6 +345,7 @@ class AGuestsDropIsReviewedImportedAndFinished(unittest.TestCase):
         self.addCleanup(fetch_job.FETCHER.start)
         self.assertTrue(fetch_job.FETCHER.stop(30))
         self.send(token, guest, "IMG_3102.jpg", sent("IMG_3102.jpg"))
+        self.pass_cut_off_before_its_settle()
         (dropped,) = self.get("candidates", id=self.gathering)["candidates"]
         fetch_job.FETCHER.start()
         self.assertEqual(1, self.post("decide", id=self.gathering, candidates=[dropped["id"]], status="approved")["changed"])

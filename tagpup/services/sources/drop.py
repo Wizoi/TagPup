@@ -33,30 +33,42 @@ home, outside holding, so nothing is in holding until it is whole. A chunk at an
 Behind (409, carrying the offset to go on from): a chunk sent again after a cut, or two at once, never writes twice; a
 chunk of an upload another request is writing is refused the same way. `progress` says where an upload stands. A chunk
 whose write fails is cut back to its offset, Unavailable (503: sent again); a whole file whose taking in failed keeps
-its part, and an empty chunk at its end asks again. When the part is whole its kind is told by its bytes alone, never
-by its name or a Content-Type (`kind_of`: its format by containers.format_of, the library's one telling of it, then a
-header that decodes, read a bounded number of times whatever the file holds), and it goes through gather_import.take_in,
-marked late when its last chunk was taken past the link's closing instant, then its part is removed and a DONE note
-kept, so a finish cut off and asked again is taken in once (take_in finds the sender's same bytes). A file of no kind
-the library takes is refused and removed.
+its part, and an empty chunk at its end asks again. When the part is whole its last chunk's request takes a first look
+at its bytes alone, never its name or a Content-Type (`_first_look`: its format by containers.format_of, the library's
+one telling of it, a few small reads), refuses and removes a file of no kind the library takes, and marks the upload's
+note whole: late when its last chunk was taken past the link's closing instant, and a mark of the link it was sent by
+(`_mark`). The guest is answered "whole, being taken in" (`taking_in`), and every later chunk or progress of it the same.
+The fetch job takes it in on its own thread, never a request's (`take_in_whole`, asked by
+tagpup.services.gather_fetch before each settle and fetch of the gathering, and at the server's start: an upload left
+whole by a drain or a crash is taken in on the next pass): `kind_of` (a header that decodes, read a bounded number of
+times whatever the file holds), then gather_import.take_in (the copy and its SHA-256) under the link the note marks,
+then its part is removed and a DONE note kept, so a pass cut off and run again takes it in once (take_in finds the
+sender's same bytes). One whose header does not decode is removed there, and so is one whose link closed or was made
+again meanwhile: its guest was told it was received, and nothing more.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
-limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link, of which
+limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_GUESTS guests a gathering's drop link takes
+from its making or opening again, counted in the write that adds one (`welcome`), so a link a stranger names again and
+again past the hours' limits holds a bounded list for the owner, and the owner's Make a new link (or Open again) takes
+guests once more; at most MOST_OPEN uploads being sent a link, of which
 OPEN_A_GUEST a guest and OPEN_AN_ADDRESS an address (the address's limit key, kept in the upload's note), so no one guest
-holds the link's every place, and MOST_HELD bytes a link holds (taken in and not yet imported or rejected, and open); the disk is never filled: each
-unfinished upload of the home claims the rest of its part and the copy take_in makes of it, and none is begun, nor a
-chunk kept, while the claims would leave less than ROOM free. An upload's place is counted and claimed under one lock
+holds the link's every place, and MOST_HELD bytes a link holds (taken in and not yet imported or rejected, whole and
+waiting, and being sent); a whole upload waiting for the fetch job holds no place of a file being sent, so a guest's
+next file never waits on the job (its bytes are bounded by MOST_HELD and the disk's claims, its number by
+UPLOADS_*); the disk is never filled: each unfinished upload of the home claims the rest of its part and the copy
+take_in makes of it, and none is begun, nor a chunk kept, while the claims would leave less than ROOM free. An upload's place is counted and claimed under one lock
 (_begin_guard), so two begun at once never both take the last. An unfinished upload no chunk has reached for
 PARTIAL_SECONDS is removed, its claim with it (`sweep`, at each list, and at each upload begun before its places are
-counted); a link closed, or made again, removes its unfinished uploads at once, and
-a chunk of an upload whose link closed while it was written removes it.
+counted), but never a whole one, which leaves by its take-in; a link closed, or made again, removes its unfinished
+uploads at once, whole ones too, and a chunk of an upload whose link closed while it was written removes it.
 
-Two at once: the server process serves every door, so the one-writer-an-upload rule is this process's (_busy); two
-guests are two uploads and two contributors. A second server process (an install's hand-over) is a moment's overlap: a
+Two at once: the server process serves every door, so the one-writer-an-upload rule is this process's (_busy), the
+fetch job's take-in of a whole one among its writers; two guests are two uploads and two contributors. A second server process (an install's hand-over) is a moment's overlap: a
 chunk at a stale offset is Behind there too.
 """
 import base64
 import datetime
+import functools
 import hashlib
 import hmac
 import json
@@ -100,6 +112,9 @@ ROOM = 2 * _GB
 #: An unfinished upload no chunk has reached this long, in seconds, is removed and its place freed; a finished one's
 #: note too (a finish asked again after it is taken in once all the same: take_in finds the sender's same bytes).
 PARTIAL_SECONDS = 15 * 60
+#: How long, in seconds, a note another thread or program holds (PermissionError on Windows: read as it is written
+#: over or removed, or written over as it is read) is tried again for, before the request is told to ask again (503).
+NOTE_HELD_SECONDS = 0.5
 #: The longest a link may stay open, in days from now.
 MOST_DAYS = 30
 #: A link's passcode, made for it: its characters, none read as another (no 0, O, o, 1, l or I), and how many. Made, not
@@ -114,14 +129,22 @@ UPLOADS_PER_ADDRESS = accounts.Limit(500, 60 * 60.0, 0.0)
 UPLOADS_PER_LINK = accounts.Limit(5000, 60 * 60.0, 0.0)
 CHUNKS_PER_ADDRESS = accounts.Limit(40, 1.0, 0.0)
 CHUNKS_PER_LINK = accounts.Limit(200, 1.0, 0.0)
+#: The most guests a gathering's drop link takes from its making or opening again (gather_drop.guests): a team's or a
+#: wedding's guests many times over, each phone handed on a name of its own (live: at most 1 a gathering, counted
+#: 2026-12-31). A new link starts a new count, so a link a stranger filled is the owner's to replace.
+MOST_GUESTS = 500
 #: The most boxes kind_of walks at a clip's top level, and inside its movie box: a phone's clip has fewer than ten of each.
 MOST_BOXES = 64
 #: The most markers kind_of walks before a JPEG's first scan: a phone's photo has some twenty, one with a depth map's
 #: extended XMP a few hundred.
 MOST_SEGMENTS = 1024
-#: The most pixels a photo sent here may say it holds: half the library's own cap (the pixel cap Pillow is given in
-#: tagpup.files.images), a phone's largest photo (200 MP) within it.
-MOST_PIXELS = 250 * 1000 * 1000
+#: The most pixels a JPEG sent here may say it holds: below the library's own cap (the pixel cap Pillow is given in
+#: tagpup.files.images), a phone's largest photo (16320 x 12240, 199.8 MP) within it (the live libraries' largest JPEG
+#: 192.9 MP, counted 2026-12-31).
+MOST_PIXELS = 200 * 1000 * 1000
+#: The most pixels a PNG or a TIFF sent here may say it holds: lossless, decoded whole with no reduced decode, so a
+#: cap of its own, a scan's or a screenshot's many times over (the live libraries' largest 7.1 MP, counted 2026-12-31).
+MOST_LOSSLESS_PIXELS = 50 * 1000 * 1000
 #: How much of a JPEG is read at a time looking for its end, when its last two bytes are not it.
 _SCAN = 1024 * 1024
 _JPEG_END = b"\xff\xd9"
@@ -150,6 +173,7 @@ BUSY = "Too many files are being sent to this link just now. Try again in a whil
 SENDING = "%d files are being sent from here already: wait for one to finish." % OPEN_A_GUEST
 NO_ROOM = "There is no room for this file just now. Ask the person who shared the link."
 HELD_FULL = "This link has taken all it can hold for now. Ask the person who shared it."
+GUESTS_FULL = "This link has taken all the names it can. Ask the person who shared it."
 NOT_TAKEN = "Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither."
 BEHIND = "This part was not the next one: go on from the offset given."
 NOT_KEPT = "This part could not be kept just now. Send it again in a moment."
@@ -161,12 +185,24 @@ _INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 
 class _Open(NamedTuple):
     """An unfinished upload of the home, as its note and part say: its gathering, its guest, the address it was begun
-    from (accounts.address_key), its size and the bytes its part holds."""
+    from (accounts.address_key), its size, the bytes its part holds, and whether it is whole (received, waiting for
+    the fetch job's take-in: it holds no place of a file being sent, only its bytes and its claim)."""
     gathering: int
     contributor: int
     address: object
     size: int
     held: int
+    whole: bool
+
+    def claim(self):
+        """What it is yet to take of the disk: the rest of its part and take_in's copy of it; a whole one's copy alone
+        (its part's bytes: none once its part is gone)."""
+        return self.held if self.whole else 2 * self.size - self.held
+
+    def holds(self):
+        """The bytes it is counted for against MOST_HELD: a whole one its part's (once its part is gone it is in
+        holding, gather_drop.held_bytes's), one being sent its size."""
+        return self.held if self.whole else self.size
 
 
 class DropLink(NamedTuple):
@@ -233,10 +269,16 @@ def _open(closed_at):
     return closed_at is None
 
 
-def _still_open(row, link):
-    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the live `link` a request came by: open,
-    and not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
-    return row is not None and bool(row[0]) and row[1] == link.passcode_hash and _open(row[3])
+def _mark(passcode_hash):
+    """What an upload's note keeps of the link it was sent by: a hash of its passcode's hash, which `make` makes anew for
+    each link and `reopen` keeps, so the fetch job asks the same question of a whole upload with no DropLink."""
+    return hashlib.sha256(passcode_hash.encode("utf-8")).hexdigest()
+
+
+def _still_open(row, mark):
+    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the live link of `mark` (`_mark`) a
+    request came by: open, and not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
+    return row is not None and bool(row[0]) and row[1] is not None and _mark(row[1]) == mark and _open(row[3])
 
 
 # ---- the admin's ----
@@ -270,14 +312,15 @@ def listed(data_folder):
     """{links: [{gathering, library, folder, passcode, closes_at, opened_at, closed_at, live, late, guests, files,
     uploading, made_by}]}: every gathering's drop link, the newest gathering first; `live` until it is closed (the owner's Close,
     or the gathering's end), `late` for a live one past its closing instant (it takes files, each marked late);
-    `uploading`, its unfinished uploads; `made_by`, the account id of who made the gathering. Never a token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
+    `uploading`, its uploads being sent (not one received whole and waiting for the fetch job); `made_by`, the account id of who made the gathering. Never a token. Unfinished uploads past PARTIAL_SECONDS are removed first."""
     sweep(data_folder)
     rows = gather.read(_gather_path(data_folder), gather_drop.links, [])
+    sending = [upload.gathering for upload in _unfinished(data_folder) if not upload.whole]
     now = _now()
     return {"links": [{"gathering": row[0], "library": row[1], "folder": row[2], "passcode": bool(row[3]),
                        "closes_at": row[4], "opened_at": row[5], "closed_at": row[6], "live": _open(row[6]),
                        "late": _open(row[6]) and _late(row[4], now),
-                       "guests": row[7], "files": row[8], "uploading": len(_uploads(data_folder, row[0])),
+                       "guests": row[7], "files": row[8], "uploading": sending.count(row[0]),
                        "made_by": row[9]}
                       for row in rows]}
 
@@ -362,15 +405,20 @@ def _mac(secret, token, gathering_id, contributor_id):
 
 def welcome(data_folder, link, token, name, address):
     """A guest who gave `name`: a contributor of the link's gathering, through the drop source. {guest}: the word
-    their uploads are begun with. Refused for a name that cannot be one (accounts.display_name_refusal); TooMany past
-    GUESTS_PER_ADDRESS or GUESTS_PER_LINK."""
+    their uploads are begun with. Refused for a name that cannot be one (accounts.display_name_refusal), and past
+    MOST_GUESTS guests the gathering's drop link took since it was made or opened again, asked in the write that adds
+    this one (GUESTS_FULL); TooMany past GUESTS_PER_ADDRESS or GUESTS_PER_LINK."""
     refusal = accounts.display_name_refusal(name)
     if refusal is not None:
         raise Refused(refusal)
     _admit(data_folder, link, address, GUESTS_PER_ADDRESS, GUESTS_PER_LINK, "drop guests")
     secret = share_links.home_secret(data_folder, make=True)
-    contributor_id = gather.write(_gather_path(data_folder), lambda conn: gather.add_contributor(
-        conn, link.gathering_id, name.strip(), gather_drop.SOURCE, _now()))
+
+    def added(conn):
+        if gather_drop.guests(conn, link.gathering_id) >= MOST_GUESTS:
+            raise Refused(GUESTS_FULL)
+        return gather.add_contributor(conn, link.gathering_id, name.strip(), gather_drop.SOURCE, _now())
+    contributor_id = gather.write(_gather_path(data_folder), added)
     return {"guest": "%d.%s" % (contributor_id, _mac(secret, token, link.gathering_id, contributor_id))}
 
 
@@ -404,19 +452,34 @@ def _write_whole(path, value):
         json.dump(value, handle)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(part, path)
+    _when_let_go(lambda: os.replace(part, path))
+
+
+def _when_let_go(act):
+    """act(), done again while another thread or program holds its note (PermissionError on Windows: every begin and
+    chunk reads every note of the home while a last chunk writes its own over and the fetch job removes those it took
+    in), for at most NOTE_HELD_SECONDS; then Unavailable(NOT_KEPT) (503: asked again)."""
+    deadline = time.monotonic() + NOTE_HELD_SECONDS
+    while True:
+        try:
+            return act()
+        except PermissionError as problem:
+            if time.monotonic() >= deadline:
+                raise Unavailable(NOT_KEPT) from problem
+        time.sleep(0.01)   # a reader's or a writer's moment, within the deadline above
 
 
 def _unfinished(data_folder):
-    """[_Open] of every unfinished upload of the home."""
+    """[_Open] of every unfinished upload of the home: not one whose DONE note says it is taken in, its files being
+    removed (it is in holding, gather_drop.held_bytes's)."""
     found = []
     for gathering in _gatherings(data_folder):
         folder = incoming_folder(data_folder, gathering)
         for upload in _uploads(data_folder, gathering):
             meta = _read_meta(os.path.join(folder, upload + META))
-            if meta is not None:   # finished or removed since it was listed
+            if meta is not None and not _held(os.path.join(folder, upload + DONE)):   # finished or removed since listed
                 found.append(_Open(gathering, meta["contributor"], meta["address"], meta["size"],
-                                   _held(os.path.join(folder, upload + PART))))
+                                   _held(os.path.join(folder, upload + PART)), bool(meta.get("whole"))))
     return found
 
 
@@ -431,7 +494,7 @@ def _gatherings(data_folder):
 def _room_for(data_folder, folder, unfinished, size=0, refusal=Refused):
     """`refusal`(NO_ROOM) unless the disk holding `folder` keeps ROOM free once every upload of `unfinished`
     (_unfinished's) and one more of `size` have written the rest of their parts and take_in its copy of each."""
-    claimed = sum(2 * upload.size - upload.held for upload in unfinished) + 2 * size
+    claimed = sum(upload.claim() for upload in unfinished) + 2 * size
     if shutil.disk_usage(folder).free < claimed + ROOM:   # unbounded: the home's own folder, not a photo's
         raise refusal(NO_ROOM)
 
@@ -444,8 +507,10 @@ def begin(data_folder, link, token, guest, name, size, address):
     name is kept without the characters a name may not hold (accounts.shown_only: control characters, bidi marks).
     Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, past MOST_HELD at the
     link (HELD_FULL), or no ROOM left on the disk once every upload open is whole and copied (NO_ROOM); TooMany past
-    UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, OPEN_A_GUEST unfinished uploads of the guest or OPEN_AN_ADDRESS of the address
-    (SENDING), or MOST_OPEN at the link (BUSY). Uploads no chunk reached for PARTIAL_SECONDS are freed first."""
+    UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, OPEN_A_GUEST uploads being sent by the guest or OPEN_AN_ADDRESS from the
+    address (SENDING), or MOST_OPEN at the link (BUSY): a whole one waiting for the fetch job's take-in is counted in
+    MOST_HELD and the disk's claims, never as a file being sent. Uploads no chunk reached for PARTIAL_SECONDS are freed
+    first."""
     contributor_id = _guest(data_folder, link, token, guest)
     if not isinstance(size, int) or isinstance(size, bool) or size > MOST_FILE:
         raise Refused(TOO_BIG)
@@ -462,14 +527,14 @@ def begin(data_folder, link, token, guest, name, size, address):
         sweep(data_folder)
         unfinished = _unfinished(data_folder)
         here = [upload for upload in unfinished if upload.gathering == link.gathering_id]
-        open_here = [upload.size for upload in here]
-        if (sum(upload.contributor == contributor_id for upload in here) >= OPEN_A_GUEST
-                or sum(upload.address == asker for upload in here) >= OPEN_AN_ADDRESS):
+        sending = [upload for upload in here if not upload.whole]   # a whole one is received: no file being sent
+        if (sum(upload.contributor == contributor_id for upload in sending) >= OPEN_A_GUEST
+                or sum(upload.address == asker for upload in sending) >= OPEN_AN_ADDRESS):
             raise share_links.TooMany(SENDING)
-        if len(open_here) >= MOST_OPEN:
+        if len(sending) >= MOST_OPEN:
             raise share_links.TooMany(BUSY)
         held = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.held_bytes(cursor, link.gathering_id), 0)
-        if held + sum(open_here) + size > MOST_HELD:
+        if held + sum(upload.holds() for upload in here) + size > MOST_HELD:
             raise Refused(HELD_FULL)
         _room_for(data_folder, folder, unfinished, size)
         upload = secrets.token_urlsafe(18)
@@ -496,11 +561,15 @@ def _let_go(upload):
 
 
 def _read_meta(path):
-    try:
-        with open(path, encoding="utf-8") as handle:   # unbounded: the home's own folder, not a photo's
-            return json.load(handle)
-    except FileNotFoundError:
-        return None
+    """The upload note at `path`, None when there is none; one held as it is written over or removed is read again
+    (`_when_let_go`)."""
+    def read():
+        try:
+            with open(path, encoding="utf-8") as handle:   # unbounded: the home's own folder, not a photo's
+                return json.load(handle)
+        except FileNotFoundError:
+            return None
+    return _when_let_go(read)
 
 
 def _held(part):
@@ -511,10 +580,13 @@ def _held(part):
 
 
 def progress(data_folder, link, upload):
-    """{offset, size, done}: where `upload` stands, to go on from after a cut. NotFound for no such upload of the link."""
+    """{offset, size, done}: where `upload` stands, to go on from after a cut, and `taking_in` once it is whole and the
+    fetch job is to take it in (`_taking_in`). NotFound for no such upload of the link."""
     base = _base(data_folder, link, upload)
     meta = _read_meta(base + META)
     if meta is not None and meta.get("gathering") == link.gathering_id:
+        if meta.get("whole"):
+            return _taking_in(meta)
         return {"offset": _held(base + PART), "size": meta["size"], "done": False}
     done = _read_meta(base + DONE)
     if done is not None and done.get("gathering") == link.gathering_id:
@@ -532,22 +604,26 @@ def _open_until(data_folder, link):
     """The closing instant of the live `link`, read now, while it is still the gathering's open link (past that instant
     too); None once it is closed (the owner's Close, or the gathering's end), made again (`make`) or gone."""
     row = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.link_of(cursor, link.gathering_id))
-    return row[2] if _still_open(row, link) else None
+    return row[2] if _still_open(row, _mark(link.passcode_hash)) else None
 
 
 def receive(data_folder, link, upload, offset, data, address):
-    """`data`, the part of `upload` at `offset`, appended to it: {offset, size, done}, and `new` once it is whole and
-    taken in (False: this guest sent these bytes already), its candidate marked late when this, its last chunk, was
-    taken past the link's closing instant. Behind (409) for another offset than the part holds, or
-    while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a whole
-    file of no kind the library takes (removed); Unavailable (503: sent again) for no ROOM left on the disk once every
-    upload open is whole and copied (NO_ROOM: the part kept, to go on from); NotFound for no such upload; Ended for a link closed meanwhile (the upload
-    removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK. A link closed or made again while the last chunk
-    is taken in is asked in take_in's write (`admit`): Ended, nothing taken."""
+    """`data`, the part of `upload` at `offset`, appended to it: {offset, size, done}, and `taking_in` once it is whole:
+    its first look taken (`_first_look`) and its note marked whole, late when this, its last chunk, was taken past the
+    link's closing instant, for the fetch job to take in (`take_in_whole`), never this request. A chunk of a whole one
+    is answered the same, never Behind while the fetch job holds it. Behind (409) for another offset than the part
+    holds, or while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a
+    whole file whose first look finds no kind the library takes (removed); Unavailable (503: sent again) for no ROOM left
+    on the disk once every upload open is whole and copied (NO_ROOM: the part kept, to go on from), or a part or note
+    not read or written just now; NotFound for no such upload; Ended for a link closed meanwhile (the upload removed);
+    TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK."""
     base = _base(data_folder, link, upload)
     if len(data) > MOST_CHUNK:
         raise Refused(CHUNK)
     _admit(data_folder, link, address, CHUNKS_PER_ADDRESS, CHUNKS_PER_LINK, "drop chunks")
+    told = _read_meta(base + META)
+    if told is not None and told.get("gathering") == link.gathering_id and told.get("whole"):
+        return _taking_in(told)
     if not _take(upload):
         raise Behind(_held(base + PART))
     try:
@@ -556,7 +632,9 @@ def receive(data_folder, link, upload, offset, data, address):
             raise share_links.Ended(link_tokens.ENDED)
         meta = _read_meta(base + META)
         if meta is None or meta.get("gathering") != link.gathering_id:
-            return _done_again(data_folder, link, upload)
+            return progress(data_folder, link, upload)
+        if meta.get("whole"):
+            return _taking_in(meta)
         part, size = base + PART, meta["size"]
         held = _held(part)
         if offset != held:
@@ -578,14 +656,32 @@ def receive(data_folder, link, upload, offset, data, address):
         # Late by the instant its last chunk is taken, under the date the link has then, not its first: the file
         # arrives when it is whole, so one begun before the date and finished after it arrives late (the owner's
         # decision: "begun before or after it"), and a guest cannot keep a file early by beginning it early.
-        return _finish(data_folder, link, base, meta, _late(closes_at, _now()))
+        return _whole(link, base, meta, _late(closes_at, _now()))
     finally:
         _let_go(upload)
 
 
-def _done_again(data_folder, link, upload):
-    told = progress(data_folder, link, upload)
-    return dict(told, new=False)
+def _whole(link, base, meta, late):
+    """The upload at `base` whole: its first look taken on this request, its note marked whole for the fetch job."""
+    try:
+        with open(base + PART, "rb") as handle:   # unbounded: the home's own folder, not a photo's
+            looked = _first_look(handle, handle.seek(0, 2), meta["name"])
+    except OSError as problem:   # the part could not be read just now: it stays, and its last part sent again ends it
+        raise Unavailable(NOT_KEPT) from problem
+    if looked is None:
+        _remove(base)
+        raise Refused(NOT_TAKEN)
+    whole = dict(meta, whole=True, late=late, link=_mark(link.passcode_hash))
+    try:
+        _write_whole(base + META, whole)
+    except OSError as problem:   # the note could not be written just now: its last part sent again ends it
+        raise Unavailable(NOT_KEPT) from problem
+    return _taking_in(whole)
+
+
+def _taking_in(meta):
+    """What a guest is told of an upload whole and being taken in: its file received, nothing of what is found in it."""
+    return {"offset": meta["size"], "size": meta["size"], "done": True, "taking_in": True}
 
 
 def _append(part, held, data):
@@ -606,22 +702,21 @@ def kind_of(path, sent_name):
     holds (never a walk of each box or segment of a file a stranger sent; a JPEG's end looked for at most
     MOST_FILE / _SCAN reads, as a file sent here is at most MOST_FILE). Photos: a JPEG whose markers reach its first
     scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
-    and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
-    length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
+    and within MOST_LOSSLESS_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its
+    width and length (ImageWidth, ImageLength) within MOST_LOSSLESS_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
     MOV or MP4 whose ftyp names no HEIF brand (containers.HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
     a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (containers.ENDINGS), else is
     given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
     header past the file's end. Raises the OSError of a read that failed."""
     with open(path, "rb") as handle:   # unbounded: the home's own folder, not a photo's
         size = handle.seek(0, 2)
-        start = _at(handle, 0, containers.START)
-        found = containers.format_of(start)
+        found, start = _first_look(handle, size, sent_name) or (None, b"")
         stem, ending = os.path.splitext(os.path.basename(sent_name))
         if found == "jpeg" and _jpeg_whole(handle, size):
             kind, endings = "photo", containers.ENDINGS["jpeg"]
         elif found == "png" and _png_whole(handle, size):
             kind, endings = "photo", containers.ENDINGS["png"]
-        elif found == "tiff" and ending.lower() in containers.ENDINGS["tiff"] and _tiff_whole(handle, size, start):
+        elif found == "tiff" and _tiff_whole(handle, size, start):
             kind, endings = "photo", containers.ENDINGS["tiff"]
         elif found == "clip" and _clip_whole(handle, size):
             kind, endings = "video", containers.ENDINGS[containers.head_kind(_at(handle, 0, containers.HEAD))]
@@ -630,6 +725,21 @@ def kind_of(path, sent_name):
     if ending.lower() in endings:
         return kind, stem + ending
     return kind, (stem or kind) + endings[0]
+
+
+def _first_look(handle, size, sent_name):
+    """(its format, its first bytes) of the whole file open in `handle`, of `size` bytes, sent as `sent_name`, by a first
+    look at its bytes in a few small reads: containers.format_of's, a TIFF's only under one of its endings (another name
+    over a TIFF's bytes is a camera's raw file), a clip's only when its ftyp names no HEIF brand; None for any other.
+    The last chunk's request asks it, and kind_of before its deeper checks."""
+    start = _at(handle, 0, containers.START)
+    found = containers.format_of(start)
+    ending = os.path.splitext(os.path.basename(sent_name))[1].lower()
+    if found == "tiff" and ending not in containers.ENDINGS["tiff"]:
+        return None
+    if found == "clip" and not _no_heif_brand(handle, size):
+        return None
+    return (found, start) if found is not None else None
 
 
 def _at(handle, offset, count):
@@ -677,18 +787,18 @@ def _jpeg_whole(handle, size):
 
 
 def _png_whole(handle, size):
-    """Does the PNG open in `handle` decode: its IHDR whole (its CRC right), of at most MOST_PIXELS, and its last chunk
-    its IEND?"""
+    """Does the PNG open in `handle` decode: its IHDR whole (its CRC right), of at most MOST_LOSSLESS_PIXELS, and its
+    last chunk its IEND?"""
     head = _at(handle, 8, 25)
     if len(head) < 25 or not head.startswith(_PNG_HEADER) or zlib.crc32(head[4:21]) != int.from_bytes(head[21:], "big"):
         return False
     pixels = int.from_bytes(head[8:12], "big") * int.from_bytes(head[12:16], "big")
-    return 0 < pixels <= MOST_PIXELS and size >= 8 + 25 + 12 and _at(handle, size - 12, 12) == _PNG_END
+    return 0 < pixels <= MOST_LOSSLESS_PIXELS and size >= 8 + 25 + 12 and _at(handle, size - 12, 12) == _PNG_END
 
 
 def _tiff_whole(handle, size, start):
     """Does the TIFF open in `handle` hold its first IFD whole within the file, saying its ImageWidth and ImageLength
-    (one SHORT or LONG each) of at most MOST_PIXELS? The IFD is read in one read (at most 65535 entries of 12 bytes)."""
+    (one SHORT or LONG each) of at most MOST_LOSSLESS_PIXELS? The IFD is read in one read (at most 65535 entries of 12 bytes)."""
     order, first = containers.tiff_head(start)
     big = "little" if order == "<" else "big"
     count = _at(handle, first, 2) if first >= 8 else b""
@@ -700,7 +810,7 @@ def _tiff_whole(handle, size, start):
         if tag in _TIFF_SIDES and kind in (3, 4) and int.from_bytes(table[at + 4:at + 8], big) == 1:
             sides[tag] = int.from_bytes(table[at + 8:at + (10 if kind == 3 else 12)], big)
     pixels = sides[256] * sides[257] if len(sides) == 2 else 0
-    return 0 < pixels <= MOST_PIXELS and first + 2 + 12 * entries + 4 <= size
+    return 0 < pixels <= MOST_LOSSLESS_PIXELS and first + 2 + 12 * entries + 4 <= size
 
 
 def _box(handle, offset, end, wanted):
@@ -723,67 +833,124 @@ def _box(handle, offset, end, wanted):
     return None
 
 
-def _clip_whole(handle, size):
-    """Is the box file open in `handle` a clip: its ftyp naming no HEIF brand, and a track (trak) in its movie box?"""
+def _no_heif_brand(handle, size):
+    """Does the box file open in `handle` have an ftyp naming no HEIF brand (containers.HEIF_BRANDS)?"""
     ftyp = _box(handle, 0, size, b"ftyp")
     if ftyp is None:
         return False
     named = _at(handle, ftyp[0], min(ftyp[1] - ftyp[0], 4 * MOST_BOXES))
-    if containers.brands_of(named) & containers.HEIF_BRANDS:
-        return False
+    return not containers.brands_of(named) & containers.HEIF_BRANDS
+
+
+def _clip_whole(handle, size):
+    """Is the box file open in `handle`, its ftyp naming no HEIF brand (`_first_look`), a clip: a track (trak) in its
+    movie box?"""
     movie = _box(handle, 0, size, b"moov")
     return movie is not None and _box(handle, movie[0], movie[1], b"trak") is not None
 
 
-def _finish(data_folder, link, base, meta, late):
+def waiting(data_folder):
+    """The ids of the home's gatherings holding whole uploads not yet taken in: a drain or a crash before the fetch job's
+    pass, taken in by the next (tagpup.services.gather_fetch.left_unsettled)."""
+    return [gathering for gathering in _gatherings(data_folder)
+            if any(_whole_note(os.path.join(incoming_folder(data_folder, gathering), upload), gathering)
+                   for upload in _uploads(data_folder, gathering))]
+
+
+def _whole_note(base, gathering_id):
+    """The note of the whole upload at `base` of the gathering waiting for its take-in, or None for one not whole, gone
+    or left without its part (`_waiting`)."""
+    meta = _read_meta(base + META)
+    return meta if meta is not None and meta.get("gathering") == gathering_id and _waiting(meta, base) else None
+
+
+def _waiting(meta, base):
+    """Is the upload of `meta` at `base` whole and waiting for the fetch job's take-in: marked whole, its part there? A
+    whole note left without its part (its take-in's or its refusal's remove met another program holding the note open)
+    is settled: the sweep removes it as it does any upload left."""
+    return meta is not None and bool(meta.get("whole")) and _held(base + PART) > 0
+
+
+def take_in_whole(data_folder, gathering_id, stopping):
+    """Take in each whole upload of the gathering that no request holds, until `stopping()` says stop: the fetch job's,
+    on its thread, before each settle and fetch of the gathering (tagpup.services.gather_fetch), never a request's.
+    Each: kind_of, then gather_import.take_in, marked late as its note says, its candidate added only while the link
+    the note marks is still the gathering's open link (take_in's `admit`), then its part removed and a DONE note kept.
+    One whose header does not decode, or whose link closed or was made again, is removed; one that cannot be read or
+    copied just now is left whole for the next pass, and the log says so. The number taken in new."""
+    taken_in = 0
+    for upload in _uploads(data_folder, gathering_id):
+        if stopping():
+            break
+        if _take(upload):
+            try:
+                taken_in += _take_in(data_folder, gathering_id, os.path.join(incoming_folder(data_folder, gathering_id),
+                                                                             upload))
+            finally:
+                _let_go(upload)
+    if taken_in:
+        logger.info("Gathering %d: %d whole drop upload(s) taken in", gathering_id, taken_in)
+    return taken_in
+
+
+def _take_in(data_folder, gathering_id, base):
     part = base + PART
     try:
+        meta = _whole_note(base, gathering_id)
+        if meta is None:   # still being sent, taken in by a pass before, or left without its part
+            return 0
         found = kind_of(part, meta["name"])
-    except OSError as problem:   # the part could not be read just now: it stays, and its last part sent again ends it
-        raise Unavailable(NOT_KEPT) from problem
-    if found is None:
+        if found is not None:
+            with open(part, "rb") as stream:   # unbounded: the home's own folder, not a photo's
+                taken = gather_import.take_in(_gather_path(data_folder), gathering_id, meta["contributor"],
+                                              gather_drop.SOURCE, stream, found[1], found[0], late=meta["late"],
+                                              admit=lambda conn: _admitted(conn, gathering_id, meta["link"]))
+            if not taken.refused:   # a DONE note not written: the next pass takes it in once (the same bytes)
+                _write_whole(base + DONE, {"gathering": gathering_id, "size": meta["size"]})
+    except (OSError, Unavailable):   # its note, its part or the holding area's write: it stays whole for the next
+        # pass, and the pass goes on to the next upload
+        logger.warning("A whole drop upload of gathering %d was not taken in just now: left for the next pass",
+                       gathering_id, exc_info=True)
+        return 0
+    if found is None or taken.refused:
+        logger.info("A whole drop upload of gathering %d was not taken (%s): removed", gathering_id,
+                    "its header does not decode" if found is None else taken.refused)
         _remove(base)
-        raise Refused(NOT_TAKEN)
-    kind, name = found
-    try:
-        with open(part, "rb") as stream:   # unbounded: the home's own folder, not a photo's
-            taken = gather_import.take_in(_gather_path(data_folder), link.gathering_id, meta["contributor"],
-                                          gather_drop.SOURCE, stream, name, kind, late=late,
-                                          admit=lambda conn: _admitted(conn, link))
-    except OSError as problem:   # the holding area's write: the whole part stays, and its last part sent again ends it
-        raise Unavailable(NOT_KEPT) from problem
-    if taken.refused:
-        _remove(base)
-        if taken.refused in (gather_import.FINISHED, link_tokens.ENDED):   # ended while it was copied in
-            raise share_links.Ended(link_tokens.ENDED)
-        raise Refused(taken.refused)
-    _write_whole(base + DONE, {"gathering": link.gathering_id, "size": meta["size"]})
+        return 0
     _remove(base, keep_done=True)
-    return {"offset": meta["size"], "size": meta["size"], "done": True, "new": taken.details["new"]}
+    return int(bool(taken.details["new"]))
 
 
-def _admitted(conn, link):
-    """take_in's `admit` for a guest's file: None while `link` is still the gathering's open link, in the write that adds
-    the candidate, so a Close or a make that lands while the file is copied into holding takes nothing; else ENDED."""
-    return None if _still_open(gather_drop.link_of(conn, link.gathering_id), link) else link_tokens.ENDED
+def _admitted(conn, gathering_id, mark):
+    """take_in's `admit` for a guest's file: None while the link of `mark` (`_mark`) is still the gathering's open link,
+    in the write that adds the candidate, so a Close or a make that lands while the file is copied into holding takes
+    nothing; else ENDED."""
+    return None if _still_open(gather_drop.link_of(conn, gathering_id), mark) else link_tokens.ENDED
 
 
 def _remove(base, keep_done=False):
-    """Remove the upload's files at `base`. One another program holds open (an antivirus, a backup: PermissionError on
-    Windows) is left for the sweep, and the log says so."""
-    for ending in (PART, META) + (() if keep_done else (DONE,)):
+    """Remove the upload's files at `base`, its note first, so one cut off part way leaves no note but a part (or a DONE
+    note) the sweep removes. One held open is removed once let go (`_when_let_go`: a request reading every note); one
+    another program holds open longer (an antivirus, a backup) is left for the sweep, and the log says so: a whole note
+    left without its part waits for nothing (`_waiting`)."""
+    for ending in (META, PART) + (() if keep_done else (DONE,)):
         try:
-            os.remove(base + ending)
-        except FileNotFoundError:
-            pass
-        except PermissionError:
+            _when_let_go(functools.partial(_unlink, base + ending))
+        except Unavailable:
             logger.warning("A drop upload's %s file is held open by another program: left for the sweep", ending)
 
 
+def _unlink(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def remove_unfinished(data_folder, gathering_id):
-    """Remove the gathering's unfinished uploads that no request is writing (one being written removes itself when it
-    finds its link closed), after the write that ended its link (`make`, `close`, gatherings.end). The number
-    removed."""
+    """Remove the gathering's unfinished uploads, whole ones too, that no request is writing nor the fetch job taking in
+    (one being written removes itself when it finds its link closed; one being taken in is refused by take_in's
+    `admit`), after the write that ended its link (`make`, `close`, gatherings.end). The number removed."""
     removed = 0
     for upload in _uploads(data_folder, gathering_id):
         if _take(upload):
@@ -797,7 +964,9 @@ def remove_unfinished(data_folder, gathering_id):
 
 def sweep(data_folder):
     """Remove every upload, finished or not, no chunk has reached for PARTIAL_SECONDS (its note's and its part's last
-    write) and no request is writing, and so free its place and its claim. The number of unfinished ones removed."""
+    write) and no request is writing, and so free its place and its claim; never a whole one waiting with its part
+    (`_waiting`), which leaves by its take-in (`take_in_whole`) or its link's end. The number of unfinished ones
+    removed."""
     incoming, removed = incoming_folder(data_folder), 0
     try:
         gatherings = os.listdir(incoming)   # unbounded: the home's own folder, not a photo's
@@ -816,10 +985,14 @@ def sweep(data_folder):
             if ending in (META, PART, DONE) and _UPLOAD.match(upload):
                 newest[upload] = max(newest.get(upload, 0), entry.stat().st_mtime)
         for upload, touched in newest.items():
+            base = os.path.join(folder, upload)
             if touched < stale and _take(upload):
                 try:
-                    removed += os.path.exists(os.path.join(folder, upload + META))   # unbounded: the home's own folder
-                    _remove(os.path.join(folder, upload))
+                    meta = _read_meta(base + META)
+                    if _waiting(meta, base):
+                        continue
+                    removed += meta is not None
+                    _remove(base)
                 finally:
                     _let_go(upload)
     return removed

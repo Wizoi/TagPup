@@ -12,9 +12,11 @@ asked for the same picture (gather_duplicates.in_library) and the candidate sett
 createTime of a photo whose Exif holds no zone is Google's guess of it, hours from the same file's date read in the
 gathering's zone, and F3 stacks a near copy only within 5 s.
 
-A guest's drop (tagpup.services.sources.drop) is taken in by the drop's request and settled by `settle` on the fetch
-job's thread (tagpup.jobs.gather_fetch: the drop asks it once a file is whole), never in the request: a drop-only
-gathering is never fetched. A held file's name is its hash, so it is read as the kind its candidate keeps.
+A guest's drop (tagpup.services.sources.drop) is taken in and settled on the fetch job's thread (tagpup.jobs.gather_fetch:
+the drop asks its `settle` once a file is whole), never in the request: each settle and fetch of a gathering first takes
+in its whole uploads (drop.take_in_whole), and the server's start asks a settle of each gathering holding one
+(`left_unsettled`): an upload left whole by a drain or a crash is taken in on the next pass. A drop-only gathering is
+never fetched. A held file's name is its hash, so it is read as the kind its candidate keeps.
 
 Which sources give a compressed copy the original's taken_at: a Picker "storage saver" photo and a Picker video
 (re-encoded, kept in its Exif and QuickTime date), and a OneDrive file (as uploaded). A messenger's copy (sent through a chat app, then dropped) has its Exif stripped: no taken_at,
@@ -55,7 +57,7 @@ from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
 from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json, share_links
-from tagpup.services.sources import google_picker, icloud_link, onedrive
+from tagpup.services.sources import drop, google_picker, icloud_link, onedrive
 from tagpup.store import gather
 from tagpup.store import gather_review as store
 
@@ -189,11 +191,13 @@ def _settled(result, library, gather_path, gathering_id, zone, reader, stopping)
 
 
 def settle(data_folder, gathering_id, stopping):
-    """Settle the gathering's candidates taken in and never settled, until `stopping()` says stop: run by the fetch job
-    (a guest's drop asks it, and the server's start for `left_unsettled`'s), in the library the gathering's row names
-    (share_links.library_of). A Result: `changed` the candidates settled; refused for a gathering finished."""
+    """Take in the gathering's whole drop uploads (`_drops_taken_in`), then settle its candidates taken in and never
+    settled, until `stopping()` says stop: run by the fetch job (a guest's drop asks it, and the server's start for
+    `left_unsettled`'s), in the library the gathering's row names (share_links.library_of). A Result: `changed` the
+    candidates settled; refused for a gathering finished (its whole uploads refused by their link's end, and removed)."""
     gather_path = gather_path_of(data_folder)
     result = Result()
+    _drops_taken_in(data_folder, gathering_id, stopping)
     library = share_links.library_of(data_folder, gather.read(
         gather_path, lambda conn: store.gathering(conn, gathering_id)[1]))
     row = _open_row(library, gather_path, gathering_id, result)
@@ -204,9 +208,27 @@ def settle(data_folder, gathering_id, stopping):
 
 
 def left_unsettled(data_folder, library):
-    """The ids of `library`'s open gatherings holding candidates taken in and never settled: a drain or a crash between
-    a guest's drop and its settle, settled as the server starts (tagpup.jobs.gather_fetch.Fetcher.settle_left)."""
-    return gather.read(gather_path_of(data_folder), lambda conn: store.with_unsettled(conn, library.file_key), [])
+    """The ids of `library`'s open gatherings holding candidates taken in and never settled, and of its gatherings
+    holding whole drop uploads not taken in (drop.waiting): a drain or a crash between a guest's last chunk and its
+    take-in, or its take-in and its settle, taken in and settled as the server starts
+    (tagpup.jobs.gather_fetch.Fetcher.settle_left)."""
+    waiting = drop.waiting(data_folder)
+
+    def gatherings_of(conn):
+        theirs = [gathering_id for gathering_id in waiting
+                  if (store.gathering(conn, gathering_id) or (None, None))[1] == library.file_key]
+        return sorted(set(store.with_unsettled(conn, library.file_key)) | set(theirs))
+    return gather.read(gather_path_of(data_folder), gatherings_of, [])
+
+
+def _drops_taken_in(data_folder, gathering_id, stopping):
+    """The gathering's whole drop uploads taken in (drop.take_in_whole): a settle's and a fetch's first step, on the fetch
+    job's thread. One that fails is the log's, the rest of the settle or fetch going on: its uploads wait whole for the
+    next pass."""
+    try:
+        drop.take_in_whole(data_folder, gathering_id, stopping)
+    except Exception:
+        logger.exception("The whole drop uploads of gathering %d were not taken in", gathering_id)
 
 
 def fetch(library, data_folder, gathering_id, stopping, only):
@@ -217,6 +239,7 @@ def fetch(library, data_folder, gathering_id, stopping, only):
     open gathering, its cursor's HELD saying which) and `sources` {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
+    _drops_taken_in(data_folder, gathering_id, stopping)
     row = _open_row(library, gather_path, gathering_id, result)
     if row is None:
         return result

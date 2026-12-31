@@ -189,7 +189,12 @@ class AGuestDrops(RemoteDoor):
             offset = told["offset"]
         return told
 
+    def taken_in(self):
+        """The fetch job's pass over the files made whole, ended: each takes in on its thread, never the request's."""
+        self.assertTrue(fetch_job.FETCHER.wait(30), "the fetch job's pass ended")
+
     def candidates(self):
+        self.taken_in()
         return gather.read(self.gather_path, lambda cursor: cursor.execute(
             "SELECT c.contributor_id, k.display_name, c.kind, c.original_name, c.size FROM candidates c"
             " JOIN contributors k ON k.id = c.contributor_id WHERE c.gathering_id = ? ORDER BY c.id",
@@ -197,6 +202,7 @@ class AGuestDrops(RemoteDoor):
 
     def lateness(self):
         """[(name sent under, late)] of the gathering's candidates, as the drop's take-in wrote them."""
+        self.taken_in()
         return gather.read(self.gather_path, lambda cursor: cursor.execute(
             "SELECT original_name, late FROM candidates WHERE gathering_id = ? ORDER BY id", (self.gathering,)).fetchall(),
             [])
@@ -217,6 +223,7 @@ class AGuestDrops(RemoteDoor):
         return offset
 
     def unfinished(self):
+        self.taken_in()
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         return sorted(name for name in os.listdir(folder) if name.endswith((drop.PART, drop.META))) \
             if os.path.isdir(folder) else []
@@ -247,9 +254,11 @@ class AGuestDrops(RemoteDoor):
             status, told = self.chunk(token, upload, offset, second[offset:offset + SMALL_CHUNK])
             self.assertEqual(200, status, told)
             offset = told["offset"]
-        self.assertEqual((True, True), (told["done"], told["new"]))
+        self.assertEqual((True, True), (told["done"], told["taking_in"]), "received whole, taken in off the request")
+        self.assertEqual(2, len(self.candidates()))
         status, again = self.chunk(token, upload, len(second), b"")
-        self.assertEqual((200, True, False), (status, again["done"], again["new"]), "a finish asked again is taken once")
+        self.assertEqual((200, True), (status, again["done"]), "a finish asked again is told it is done")
+        self.assertEqual(2, len(self.candidates()), "and taken once")
         self.send(token, guest, "IMG_0103.jpeg", third)
         self.send(token, guest, "clip", clip)
         self.assertEqual([("photo", "IMG_0101.JPG", len(first)), ("photo", "IMG_0102.jpg", len(second)),
@@ -423,9 +432,9 @@ class AGuestDrops(RemoteDoor):
             return real(*args, **kwargs)
         with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
             status, told = self.chunk(token, upload, offset, photo[offset:])
+            self.taken_in()
         self.assertEqual(1, len(finished))
-        self.assertEqual(410, status, told)
-        self.assertEqual(link_tokens.ENDED, told.get("error"), told)
+        self.assertEqual((200, True), (status, told.get("taking_in")), "received: the take-in is the fetch job's")
         self.assertEqual([], self.candidates(), "a file taken into the finished gathering")
         self.assertEqual([], self.unfinished())
         folder = gather_import.holding_folder(self.gather_path)
@@ -466,8 +475,8 @@ class AGuestDrops(RemoteDoor):
                 status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
                 self.assertEqual(200, status, told)
                 offset = told["offset"]
-            self.assertEqual((True, True), (told["done"], told["new"]))
-            self.assertIs(False, self.send(token, guest, "IMG_5001 again.jpg", first)["new"])
+            self.assertEqual((True, True), (told["done"], told["taking_in"]))
+            self.send(token, guest, "IMG_5001 again.jpg", first)
         self.assertEqual([("IMG_5001.jpg", 0), ("IMG_5002.jpg", 1)], self.lateness())
         self.assertTrue(fetch_job.FETCHER.wait(30))
         queue = self.local.get("/library/api/gather/candidates?id=%d" % self.gathering, base_url=LOCAL,
@@ -485,6 +494,7 @@ class AGuestDrops(RemoteDoor):
         with self.clock(closes, 24 * 3600):
             guest = self.guest(token, "Jonah Brindlewood")
             self.send(token, guest, "PXL_5101.jpg", jpeg(2))
+            self.taken_in()   # before the Close below, which stops a file not yet taken in too (DECISIONS 2026-12-18)
             photo = jpeg(6, 300)
             upload = self.begin(token, guest, "PXL_5102.jpg", photo)
             self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
@@ -573,8 +583,10 @@ class AGuestDrops(RemoteDoor):
                                else mock.patch.object(drop, "_append", append))
                     with patched:
                         status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+                        self.taken_in()
                     self.assertEqual([True], [bool(changed) for changed in landed])
-                    self.assertEqual((410, link_tokens.ENDED), (status, told.get("error")), told)
+                    self.assertEqual((200, True) if during == "take_in" else (410, link_tokens.ENDED),
+                                     (status, told.get("taking_in") if during == "take_in" else told.get("error")), told)
                     self.assertEqual([], self.lateness(), "a file taken in after the owner's %s" % how)
                     self.assertEqual([], self.unfinished(), "the refused file's part left behind")
                     self.assertEqual(held, (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))),
@@ -603,30 +615,33 @@ class AGuestDrops(RemoteDoor):
     def test_a_file_named_jpg_that_is_no_photo_is_refused_and_a_png_named_jpg_is_taken_as_a_png(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
-        for name, data in (("beach.jpg", b"MZ\x90\x00 this is a program " * 50), ("IMG_5001.HEIC", heic()),
-                           ("IMG_5002.jpg", jpeg(5)[:200])):
+        for name, data, refused in (("beach.jpg", b"MZ\x90\x00 this is a program " * 50, True),
+                                    ("IMG_5001.HEIC", heic(), True), ("IMG_5002.jpg", jpeg(5)[:200], False)):
             upload = self.begin(token, guest, name, data)
             status, told = self.chunk(token, upload, 0, data)
-            self.assertEqual((400, drop.NOT_TAKEN), (status, told["error"]), name)
-            self.assertEqual([], self.unfinished(), "a refused file is removed")
+            self.assertEqual((400, drop.NOT_TAKEN) if refused else (200, None), (status, told.get("error")), name)
+            self.assertEqual([], self.unfinished(), "a refused file is removed, by the request or the fetch job")
         self.assertEqual([], self.candidates())
         self.send(token, guest, "sunset.jpg", png())
         self.assertEqual([("photo", "sunset.png")], [row[2:4] for row in self.candidates()],
                          "its kind and name are its bytes', never its name's or its Content-Type's")
 
     def test_a_file_is_taken_by_a_header_that_decodes_and_refused_by_one_that_does_not(self):
-        """The reviewer's files: each is refused with NOT_TAKEN and removed; a photo, a PNG, a TIFF sent as .tif, a MOV
-        and an MP4 whole are taken."""
+        """The reviewer's files: each is refused and removed, by the last chunk's first look (NOT_TAKEN) or, once
+        received, by the fetch job's decode; a photo, a PNG, a TIFF sent as .tif, a MOV and an MP4 whole are taken."""
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
         ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
         frame = whole.index(b"\xff\xc0")
-        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 15812, 15812) + whole[frame + 9:]   # 250,019,344 pixels
+        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 14143, 14143) + whole[frame + 9:]   # 200,024,449 pixels
+        lossless_cap = signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 7072, 7072, 8, 2, 0, 0, 0))
         refused = {
             "png signature only.png": signature,
             "png of 60000 by 60000.png": signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0))
             + png_chunk(b"IDAT", zlib.compress(bytes(100000))) + png_chunk(b"IEND", b""),
+            "png of more than its pixel cap.png": lossless_cap + png_chunk(b"IDAT", zlib.compress(bytes(1000)))
+            + png_chunk(b"IEND", b""),
             "png with no end.png": png()[:-12],
             "png whose header's crc is wrong.png": png()[:29] + bytes([png()[29] ^ 1]) + png()[30:],
             "jpeg of more than the pixel cap.jpg": over_the_cap,
@@ -635,6 +650,8 @@ class AGuestDrops(RemoteDoor):
             "tiff with no ifd.tif": tiff_head + bytes(100),
             "raw over a tiff.cr2": tiff_head + bytes(100),
             "tiff of 60000 by 60000.tif": tiff(60000, 60000),
+            "tiff of more than its pixel cap.tif": tiff(7072, 7072),
+            "scan of 250 MP.tiff": tiff(25000, 10000),
             "tiff with no width.tif": tiff(None, 20),
             "tiff with no length.tif": tiff(30, None),
             "clip of size 0 boxes.mp4": ftyp + bytes(4) + b"moov",
@@ -651,6 +668,8 @@ class AGuestDrops(RemoteDoor):
             "zip.mp4": b"PK\x03\x04" + bytes(200),
             "one byte.jpg": b"\xff",
         }
+        first_look = {"raw over a tiff.cr2", "heic.heic", "heic with a movie.heic", "heif sequence.mp4", "program.jpg",
+                      "zip.mp4", "one byte.jpg"}
         for name, data in refused.items():
             upload = self.begin(token, guest, name, data)
             status, told = self.chunk(token, upload, 0, data[:SMALL_CHUNK])
@@ -658,16 +677,20 @@ class AGuestDrops(RemoteDoor):
             while status == 200 and offset < len(data):
                 status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
                 offset = told.get("offset")
-            self.assertEqual((400, drop.NOT_TAKEN), (status, told.get("error")), name)
+            self.assertEqual((400, drop.NOT_TAKEN) if name in first_look else (200, None), (status, told.get("error")),
+                             name)
         self.assertEqual([], self.unfinished(), "a refused file is removed")
         self.assertEqual([], self.candidates())
         out = io.BytesIO()
         Image.new("RGB", (30, 20), (40, 50, 60)).save(out, format="TIFF")
         for name, data in (("IMG_9001.jpg", whole), ("IMG_9002.png", png()), ("scan.tif", out.getvalue()),
-                           ("scan of 250 MP.tiff", tiff(25000, 10000)),
+                           ("scan of 49 MP.tiff", tiff(7000, 7000)),
                            ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
             self.assertTrue(self.send(token, guest, name, data)["done"], name)
-        self.assertEqual(["photo", "photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
+        self.assertEqual([("IMG_9001.jpg", "photo"), ("IMG_9002.png", "photo"), ("IMG_9004.mov", "video"),
+                          ("MVI_9003.mp4", "video"), ("scan of 49 MP.tiff", "photo"), ("scan.tif", "photo")],
+                         sorted((row[3], row[2]) for row in self.candidates()),
+                         "files waiting whole at once are taken in in no set order")
 
     def test_a_file_of_a_million_tiny_boxes_is_told_in_a_few_reads(self):
         """A stranger's file is never walked box by box or segment by segment: its check reads it a bounded number
@@ -723,6 +746,7 @@ class AGuestDrops(RemoteDoor):
         photo = jpeg(14)
         with mock.patch.object(drop, "MOST_HELD", 2 * len(photo) + 10):
             self.send(token, guest, "IMG_1401.jpg", photo)
+            self.taken_in()
             self.begin(token, guest, "IMG_1402.jpg", photo)
             status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_1403.jpg", "size": 20})
             self.assertEqual((400, drop.HELD_FULL), (status, told.get("error")), "taken in, open and asked for")
@@ -803,6 +827,140 @@ class AGuestDrops(RemoteDoor):
             drop.sweep(self.home.data)
         self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
 
+    def test_a_file_received_whole_as_the_server_drains_is_taken_in_by_the_next_servers_pass(self):
+        """The guest's last chunk lands as an update drains the server: they are told it was received, and nothing is
+        taken in by the request. The file waits whole, past the sweep's quarter hour, and the next server's start takes
+        it in."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(18)
+        fetch_job.FETCHER.stop()
+        upload = self.begin(token, guest, "IMG_1801.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual((200, True), (status, told.get("taking_in")), told)
+        self.assertEqual((200, True), (self.ask("GET", token, "chunk?upload=" + upload)[0],
+                                       self.ask("GET", token, "chunk?upload=" + upload)[1].get("taking_in")))
+        self.assertEqual([], self.candidates(), "nothing taken in on the request")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        drop.sweep(self.home.data)
+        self.assertEqual(sorted([upload + drop.META, upload + drop.PART]), self.unfinished(), "a whole file is never swept")
+        fetch_job.FETCHER.start()   # the next server
+        fetch_job.FETCHER.settle_left(self.home.data, self.library)
+        self.assertEqual([("photo", "IMG_1801.jpg", len(photo))], [row[2:] for row in self.candidates()])
+        self.assertEqual([], self.unfinished())
+
+    def test_a_note_held_open_as_its_file_is_taken_in_is_swept_and_holds_nothing_meanwhile(self):
+        """The fetch job takes a whole file in while another program (a guest's chunk reading every note, an
+        antivirus) holds its note open: the part is removed and the note left. It waits for nothing: the next pass
+        passes it by, it holds no place and claims none of the disk, and the sweep removes it a quarter of an hour
+        on."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(19)
+        fetch_job.FETCHER.stop()   # the file waits whole for the job's pass
+        upload = self.begin(token, guest, "IMG_1901.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        self.assertEqual(200, self.chunk(token, upload, offset, photo[offset:])[0])
+        removed = os.remove
+
+        def note_held_open(path):
+            if path.endswith(drop.META):
+                raise PermissionError(32, "The process cannot access the file", path)
+            return removed(path)
+        fetch_job.FETCHER.start()
+        with mock.patch.object(drop.os, "remove", note_held_open), self.assertLogs(drop.logger, "WARNING") as logged:
+            self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False))
+        self.assertIn("left for the sweep", " ".join(logged.output))
+        self.assertEqual([upload + drop.META], self.unfinished(), "its part removed, its note left")
+        with self.assertNoLogs(drop.logger, "WARNING"):
+            self.assertEqual(0, drop.take_in_whole(self.home.data, self.gathering, lambda: False),
+                             "the next pass passes it by")
+        self.assertEqual([], drop._unfinished(self.home.data), "its DONE note written: no place, no claim")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        drop.sweep(self.home.data)
+        self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
+        self.assertEqual([("photo", "IMG_1901.jpg", len(photo))], [row[2:] for row in self.candidates()],
+                         "taken in once")
+
+    def test_a_note_read_as_it_is_written_over_is_read_again_and_a_pass_goes_on_past_one_it_cannot_read(self):
+        """Every begin and chunk reads every note of the home while a last chunk writes its own over (PermissionError
+        on Windows for that moment): a read that meets it reads again; one still held past NOTE_HELD_SECONDS is told
+        to ask again (503), and the fetch job's pass leaves that file whole and takes in the next. A note written over
+        while it is read is written once let go."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        fetch_job.FETCHER.stop()   # the files wait whole for the job's pass
+        uploads = []
+        for number in (1, 2):
+            photo = jpeg(20 + number)
+            upload = self.begin(token, guest, "IMG_200%d.jpg" % number, photo)
+            offset = self.send_all_but_the_last(token, upload, photo)
+            self.assertEqual(200, self.chunk(token, upload, offset, photo[offset:])[0])
+            uploads.append(upload)
+        held, real = uploads[0] + drop.META, open
+        refusals = [1]
+
+        def written_over(path, *args, **kwargs):
+            if path.endswith(held) and refusals[0]:
+                refusals[0] -= 1
+                raise PermissionError(13, "Access is denied", path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(drop, "open", written_over, create=True):
+            status, told = self.ask("GET", token, "chunk?upload=" + uploads[0])
+            self.assertEqual((200, True), (status, told.get("taking_in")), "read once more")
+            refusals[0] = 10 ** 6
+            status, told = self.ask("GET", token, "chunk?upload=" + uploads[0])
+            self.assertEqual((503, drop.NOT_KEPT), (status, told.get("error")), "asked again, not a 500")
+            fetch_job.FETCHER.start()
+            with self.assertLogs(drop.logger, "WARNING") as logged:
+                self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False))
+        self.assertIn("left for the next pass", " ".join(logged.output))
+        self.assertEqual([("IMG_2002.jpg",)], [row[3:4] for row in self.candidates()], "the pass went on past it")
+        self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False), "and the next takes it")
+        replaced, replacing = os.replace, [2]
+
+        def read_meanwhile(source, target):
+            if replacing[0]:
+                replacing[0] -= 1
+                raise PermissionError(5, "Access is denied", target)
+            return replaced(source, target)
+        photo = jpeg(23)
+        upload = self.begin(token, guest, "IMG_2003.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        with mock.patch.object(drop.os, "replace", read_meanwhile):
+            status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual((200, True), (status, told.get("taking_in")), "written once the reader let go")
+
+    def test_a_file_whose_take_in_fails_is_tried_once_more_at_once_and_then_waits(self):
+        """The fetch job's pass cannot read a guest's file just now (another program holds it): its guest was told it
+        was received, so the job asks the gathering's settle once more at once, which takes it in. One that fails
+        every time is tried twice, then waits whole for the next guest's file, a Fetch or the start: no loop."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        real, looks = drop.kind_of, []
+
+        def held_once(path, name):
+            looks.append(name)
+            if len(looks) <= failures[0]:
+                raise PermissionError(32, "The process cannot access the file", path)
+            return real(path, name)
+        for failures, colour, sent, taken in (([1], 21, "IMG_2101.jpg", ["IMG_2101.jpg"]),
+                                      ([10 ** 6], 22, "IMG_2102.jpg", ["IMG_2101.jpg"])):
+            looks.clear()
+            with mock.patch.object(drop, "kind_of", held_once), self.assertLogs(drop.logger, "WARNING"):
+                self.assertTrue(self.send(token, guest, sent, jpeg(colour))["taking_in"])
+                self.taken_in()
+            self.assertEqual(taken, [row[3] for row in self.candidates()], sent)
+            self.assertEqual([sent] * 2, looks, "tried once more, and only once")
+        self.assertEqual([self.gathering], drop.waiting(self.home.data), "the one that failed twice waits whole")
+
     def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
@@ -810,6 +968,7 @@ class AGuestDrops(RemoteDoor):
         left = self.begin(token, guest, "IMG_1601.jpg", photo)
         self.assertEqual(200, self.chunk(token, left, 0, photo[:SMALL_CHUNK])[0])
         self.send(token, guest, "IMG_1602.jpg", jpeg(17))
+        self.taken_in()
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
         for name in os.listdir(folder):
@@ -959,6 +1118,29 @@ class AGuestDrops(RemoteDoor):
                 self.guest(token, name)
             status, _told = self.ask("POST", token, "guest", json={"name": "Cal Fenwick"})
             self.assertEqual(429, status)
+
+    def test_a_link_takes_a_bounded_number_of_names_in_all_whatever_the_hours_limits(self):
+        """Names given again and again, from addresses enough to pass the hours' limits, end at MOST_GUESTS in all: the
+        next is refused with one sentence and adds no row; the owner's link made again (a moment later) takes a name
+        once more, the full list being the old link's."""
+        self.assertEqual(500, drop.MOST_GUESTS)
+        token = self.link()
+        names = ("Ana Pell", "Ben Corrow", "Cal Fenwick")
+        with mock.patch.object(drop, "MOST_GUESTS", len(names)):
+            for number, name in enumerate(names):
+                self.guest(token, name, {"X-Forwarded-For": "203.0.113.%d" % (60 + number), "X-TagPup": "1"})
+            status, told = self.ask("POST", token, "guest", {"X-Forwarded-For": "203.0.113.70", "X-TagPup": "1"},
+                                    json={"name": "Dora Quint"})
+            self.assertEqual((400, drop.GUESTS_FULL), (status, told.get("error")), told)
+            later = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=5)).strftime(INSTANT)
+            with mock.patch.object(drop, "_now", lambda: later):
+                again = self.link()
+                self.guest(again, "Dora Quint")
+        added = gather.read(self.gather_path, lambda cursor: cursor.execute(
+            "SELECT display_name FROM contributors WHERE gathering_id = ? AND source = 'drop' ORDER BY id",
+            (self.gathering,)).fetchall(), [])
+        self.assertEqual([(name,) for name in names + ("Dora Quint",)], added,
+                         "no row for a name refused, and one for the new link's guest")
 
 
 if __name__ == "__main__":
