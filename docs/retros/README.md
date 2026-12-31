@@ -23,3 +23,4 @@ One file per retro, named `<date>-<scope>.md`, newest last. The process and the 
 | 2026-12-10 | [The lows closed, and feature work's cost](2026-12-10-lows-and-feature-efficiency.md) | every finding closed; owner question on feature efficiency and local models |
 | 2026-12-18 | [The doors, sharing, albums, Faces and event gathering](2026-12-18-doors-sharing-gathering.md) | phase end; 20 of 98 merges over budget, 3 features taken back, the owner's app question |
 | 2026-12-19 | [The gather redesign and the two owner sweeps](2026-12-19-gather-redesign-and-sweeps.md) | owner-hit defects: 12 wrong rows found walking the installed page after review |
+| 2026-12-30 | [The server installer, the admin redesign, and the cost of the work](2026-12-30-installer-admin-and-cost.md) | phase end, before hardening and Linux resume; the owner took 13 actions, the cap lifted once |
