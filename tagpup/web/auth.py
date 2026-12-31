@@ -498,7 +498,7 @@ class Door:
         if self.capped and public_door.closed(tagpup_config.data_dir()):
             # The public address closed (tagpup.services.public_door): its one sentence, before any accounts read, as
             # plain text with no header of an update (web/common/api.js would send it again for good).
-            environ[REFUSED] = "address_closed"
+            environ[REFUSED] = logs.ADDRESS_CLOSED
             return _answer(start_response, "503 SERVICE UNAVAILABLE", public_door.sentence(tagpup_config.data_dir()),
                            "text/plain; charset=utf-8")
         method = environ.get("REQUEST_METHOD", "GET")
