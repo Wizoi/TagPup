@@ -59,8 +59,8 @@ BUNDLE = "attestation.jsonl"
 #: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
 TAKEN = (schema.OPENS, schema.MIGRATES)
 #: A page of GitHub's list of releases (its most), and how many pages `listed` reads at most: a prerelease is kept 30 days;
-#: when every push published one there were about 420 in 30 days (counted 2026-12-27). Now only a green run of every
-#: tier of main does (release.yml), so ten pages reach far past a month of them.
+#: when every push published one there were about 420 in 30 days (counted 2026-12-27). Now only a stage end starts
+#: one (release.yml), so ten pages reach far past a month of them.
 PAGE, MOST_PAGES = 100, 10
 SIGNER_WORKFLOW = ".github/workflows/release.yml"
 SOURCE_REF = "refs/heads/main"

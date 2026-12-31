@@ -1,18 +1,18 @@
-# A release of each green run of every tier of `tests` on main's tip, the nightly one or one started by hand, as each stage
-# end starts one (docs/plans/server-install-and-updates.md, U2; owner, 2026-12-30): a PRERELEASE on this repository,
-# its zip, release.json and SHA256SUMS made by scripts/build_release.py from the commit that run tested and attested. Nothing here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
+# A release of main's tip, started by hand once the whole suite is green on the owner's PC: each stage end starts one
+# (`gh workflow run release.yml --ref main`) after its whole run there (docs/plans/server-install-and-updates.md, U2;
+# owner, 2026-12-31: no GitHub run of the suite gates a release, it takes too long). A PRERELEASE on this repository,
+# its zip, release.json and SHA256SUMS made by scripts/build_release.py from the commit the run was started on. Nothing
+# here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
 # be the latest, so promoting is two steps, clearing the pre-release mark and setting it latest. A server takes only
 # the latest.
 #
-# Only a `tests` run of every tier, of main, in this repository, that succeeded. A workflow_run carries no dispatch inputs:
-# the run's name says its tier (tests.yml's run-name, `tests, tier <tier>`, read here as display_title), so a run by hand
-# of tier fast or map, a run of a branch and a fork's run succeed and make no release. The commit is checked out by the
-# run's head_sha, the commit it tested (tests.yml checks out its own github.sha), and refused unless main holds it.
-# Every value of the run reaches a step through env:, never written into a script.
+# Only a run of main: one started on another branch makes no release. The commit is checked out by the run's own
+# github.sha, main's tip when the run was started, and refused unless main holds it. Every value of the run reaches a
+# step through env:, never written into a script.
 #
-# Two runs close together (the nightly one and a stage end's): one release group, never cancelled part-way, so the newer waits for the older; a pending
-# run is replaced by a newer one, whose commit is then the one released. Only a run that releases is in that group: every
-# other `tests` completion has a group of its own run, so it never replaces a release waiting there. A tag already
+# Two runs close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
+# run is replaced by a newer one, whose commit is then the one released. Only a run that releases is in that group: a
+# run of another branch has a group of its own run, so it never replaces a release waiting there. A tag already
 # released is left alone (a re-run).
 # A release is drafted first, its assets attached, then published: immutable releases, once on, lock what was
 # published. Prereleases older than 30 days are deleted (never a release the owner promoted); their tags stay, so a
@@ -22,28 +22,19 @@
 # commit. Actions by their commit, ffmpeg by its SHA-256; nothing is taken from the tests run (no cache, no artifact).
 #
 # The attestation says this file, on main, made the assets: a reader (U3) checks the signer workflow and each asset's
-# digest, and takes the commit from the attested release.json, never from the provenance's source commit, which a
-# workflow_run sets to main's tip when the run started (a newer commit, when two pushes' tests overlap). Its bundle is
+# digest, and takes the commit from the attested release.json, never from the provenance's source commit. Its bundle is
 # published as an asset of its own (tagpup.deploy.release.BUNDLE), so a server verifies a release against it with no
 # token and no sign-in (`gh attestation verify --bundle`); a release without one is refused there.
 name: release
 
 on:
-  workflow_run:
-    workflows: [tests]
-    types: [completed]
+  workflow_dispatch:
 
-# The group is `release` only when the build job's `if` holds: its four clauses, word for word (the test holds the two
-# equal). GitHub keeps one pending run a group and cancels it when another queues, and a run takes its group when it
-# is queued, before any job's `if` is read: a run of a branch or of tier fast or map, a failed or cancelled `tests` run
-# each start a release run too, and in a shared group one would cancel main's waiting release and then skip its build.
+# The group is `release` only when the build job's `if` holds (the test holds the two equal): GitHub keeps one pending
+# run a group and cancels it when another queues, so a run of another branch in a shared group would cancel main's
+# waiting release and then skip its build.
 concurrency:
-  group: >-
-    ${{ (github.event.workflow_run.conclusion == 'success' &&
-    github.event.workflow_run.display_title == 'tests, tier all' &&
-    github.event.workflow_run.head_branch == 'main' &&
-    github.event.workflow_run.head_repository.full_name == github.repository) &&
-    'release' || format('not-a-release-{0}', github.run_id) }}
+  group: ${{ github.ref == 'refs/heads/main' && 'release' || format('not-a-release-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions: {}
@@ -53,11 +44,7 @@ env:
 
 jobs:
   build:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.display_title == 'tests, tier all' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -71,13 +58,13 @@ jobs:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: The commit is main's
         env:
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           git merge-base --is-ancestor "$HEAD_SHA" origin/main || {
             echo "::error::$HEAD_SHA is not on main: no release"; exit 1; }
@@ -117,7 +104,7 @@ jobs:
       - name: Build and check the release
         id: build
         env:
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           .venv/Scripts/python.exe scripts/build_release.py "$HEAD_SHA" dist
           version=$(.venv/Scripts/python.exe -c "import json; print(json.load(open('dist/release.json'))['version'])")
@@ -181,7 +168,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           if gh api "repos/$GH_REPO/git/ref/tags/$VERSION" > /dev/null 2>&1; then
             echo "$VERSION is released already: nothing to do"; exit 0

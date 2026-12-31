@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs"): pass that file\'s JSON object as args, not its path.',
   phases: [
     { title: 'Units', detail: 'per unit, no barrier: build, reviews, fix, quick review, merge as it passes' },
-    { title: 'Stage end', detail: 'one whole-suite run on the merged trunk, bisect a red run, start GitHub\'s (no wait)' },
+    { title: 'Stage end', detail: 'one whole-suite run on the merged trunk, bisect a red run, start the release' },
   ],
 }
 
@@ -245,8 +245,8 @@ call under 10 minutes; a wait that runs out is followed by another wait, never b
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
 merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
-Last, on main's tip with any fix pushed: \`gh workflow run tests.yml --ref main -f tier=all\` (a green run of every tier of
-main's tip is what makes a release) and give its run id; do not wait for it: this run here is the stage's check.
+Last, once this run is green on main's tip with any fix pushed: \`gh workflow run release.yml --ref main\` (a green
+whole run here is what lets a release be made; no GitHub run of the suite gates it) and give its run id; do not wait for it.
 Quote \`tools/add_findings.py --open\`. ${TIMES}`,
     { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
 }

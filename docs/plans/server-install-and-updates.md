@@ -24,8 +24,9 @@ Security (who reaches the server's doors, passkeys, the update's authenticity). 
 
 ## The summary
 
-1. GitHub builds a **release** for each green run of every tier of `main`'s newest commit, nightly or by hand
-   (owner, 2026-12-30; until then, for every push to `main` that passed `--fast`): one zip of the code (what
+1. GitHub builds a **release** of `main`'s newest commit when a stage end starts it, once the whole suite is green on
+   the owner's PC (owner, 2026-12-31; 2026-12-30 to 31, after a green GitHub run of every tier; before, for every push
+   to `main` that passed `--fast`): one zip of the code (what
    `scripts/code_snapshot.copy_code` already calls the code), its lock files, a `VERSION.txt`, a SHA-256 list, and a
    GitHub attestation of where it was built. Releases are made immutable.
 2. A **one-time installer** on the server (a short PowerShell script attached to each release) installs `uv`, a pinned
@@ -366,8 +367,8 @@ install a Windows service.
 
 Design only: nothing is built until the owner says the move starts (2026-12-26: "we should not start this yet").
 
-- **Q1: (c)** the server takes only a release the owner promotes (GitHub's "latest"); every green run of the whole suite
-  on `main` is a prerelease (2026-12-30; until then every passing push). Admin may say that a newer prerelease waits.
+- **Q1: (c)** the server takes only a release the owner promotes (GitHub's "latest"); every release a stage end starts
+  is a prerelease (2026-12-31; until then a green GitHub whole-suite run, before that every passing push). Admin may say that a newer prerelease waits.
 - **Q2: (b)** a staging install on the desktop: it takes every prerelease, through the same installer and update check
   as the server, in a sandbox home (`scripts/sandbox.py`'s kind: library copies, roots at empty folders, never the live
   share); the owner tries it there, then promotes. It is the first user of a release, so U2, U3 and U5 have a real
@@ -469,7 +470,7 @@ Split by whether it needs the server. None of it starts until the owner says so.
 **Code, proven on the desktop staging home first** (each a unit as above; the staging home is each one's instance):
 - P4 = U1, the runtime list and its locks. It also ends today's fragility: the installed copy runs the checkout's
   `.venv`, so a package change reaches a running version by hand (`install_app.default_python`).
-- P5 = U2, the release workflow: prereleases on each green whole-suite run of `main`, promotion by the owner.
+- P5 = U2, the release workflow: a prerelease of `main` each stage end starts, promotion by the owner.
 - P6 = U3, an install from a release with its own environment; the staging home is its first install.
 - P7 = U5, the update check, on the staging home's prerelease channel.
 - P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.

@@ -190,25 +190,21 @@ class TheReleaseWorkflow(unittest.TestCase):
         cls.release = workflow("release.yml")
         cls.steps = [(job, step) for job, body in cls.release["jobs"].items() for step in body["steps"]]
 
-    def test_only_a_successful_tests_run_of_every_tier_of_main_here_releases(self):
-        self.assertEqual({"workflow_run": {"workflows": ["tests"], "types": ["completed"]}}, self.release["on"])
+    def test_only_a_run_of_main_started_by_hand_releases(self):
+        self.assertEqual({"workflow_dispatch": None}, self.release["on"],
+                         "a stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
         condition = self.release["jobs"]["build"]["if"]
-        for clause in ("github.event.workflow_run.conclusion == 'success'",
-                       "github.event.workflow_run.display_title == 'tests, tier all'",
-                       "github.event.workflow_run.head_branch == 'main'",
-                       "github.event.workflow_run.head_repository.full_name == github.repository"):
-            self.assertIn(clause, condition)
-        self.assertNotIn("||", condition)
+        self.assertEqual("github.ref == 'refs/heads/main'", condition)
         self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
         # A run that will not release never takes the releasing group: it would cancel main's waiting release.
-        self.assertEqual({"group": "${{ (%s) && 'release' || format('not-a-release-{0}', github.run_id) }}"
+        self.assertEqual({"group": "${{ %s && 'release' || format('not-a-release-{0}', github.run_id) }}"
                                    % condition, "cancel-in-progress": False}, self.release["concurrency"],
                          "the group is `release` exactly when the build job's `if` holds, else the run's own")
         self.assertFalse([job for job, body in self.release["jobs"].items() if "concurrency" in body],
                          "the whole run, build and publish, is the one group's")
         checkout = [step for _job, step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
         self.assertEqual(1, len(checkout))
-        self.assertEqual("${{ github.event.workflow_run.head_sha }}", checkout[0]["with"]["ref"])
+        self.assertEqual("${{ github.sha }}", checkout[0]["with"]["ref"])
         self.assertIs(False, checkout[0]["with"]["persist-credentials"])
         self.assertTrue(any("merge-base --is-ancestor" in step.get("run", "") for _job, step in self.steps),
                         "the commit is refused unless main holds it")
@@ -326,7 +322,7 @@ class TheReleaseWorkflow(unittest.TestCase):
 
 class WhatTheTestsWorkflowRuns(unittest.TestCase):
     """tests.yml runs every tier each night and a tier by hand, never on a push (owner, 2026-12-30: a stage end runs the
-    whole suite here and starts one there); release.yml, which sees no dispatch input, reads the tier from its name."""
+    whole suite here), and no release follows a run of it (owner, 2026-12-31)."""
 
     @classmethod
     def setUpClass(cls):
@@ -335,12 +331,12 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
 
     def test_it_runs_nightly_and_by_hand_only(self):
         self.assertEqual(["schedule", "workflow_dispatch"], sorted(self.tests["on"]),
-                         "no push and no pull_request_target: a stage end starts a run by hand")
+                         "no push and no pull_request_target")
         tier = self.tests["on"]["workflow_dispatch"]["inputs"]["tier"]
         self.assertEqual(("choice", ["all", "fast", "map"], "all"), (tier["type"], tier["options"], tier["default"]),
                          "GitHub refuses a tier not listed")
 
-    def test_the_runs_name_says_its_tier_and_only_every_tiers_name_releases(self):
+    def test_the_runs_name_says_its_tier(self):
         plan = [step for step in self.steps if step.get("id") == "plan"][0]
         expression = plan["env"]["TIER"]
         self.assertEqual("${{ inputs.tier || 'all' }}", expression, "the nightly run, with no inputs, is every tier")
@@ -349,18 +345,14 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         self.assertEqual({"all": "", "fast": "--fast", "map": "map"}, args, "all is tools/run_tests.py with no tier")
         suite = [step for step in self.steps if step.get("name") == "The suite"][0]
         self.assertEqual(".venv/Scripts/python.exe -u tools/run_tests.py --jobs 4 ${{ steps.plan.outputs.args }}",
-                         suite["run"], "the runner has 4 cores, and MAX_JOBS was measured on 16: this run gates a release")
-        released = re.findall(r"display_title == '([^']*)'", workflow("release.yml")["jobs"]["build"]["if"])
-        names = {tier: self.tests["run-name"].replace(expression, tier) for tier in args}
-        self.assertEqual([names["all"]], released, "a run of every tier releases")
-        self.assertNotIn(released[0], [names["fast"], names["map"]], "a run by hand of another tier never does")
+                         suite["run"], "the runner has 4 cores, and MAX_JOBS was measured on 16")
 
-    def test_it_tests_its_own_commit_the_one_a_release_builds(self):
+    def test_it_tests_its_own_commit(self):
         checkout = [step for step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
         self.assertEqual(1, len(checkout))
         self.assertNotIn("ref", checkout[0]["with"],
-                         "the run's own github.sha, its workflow_run's head_sha: a branch named would be its tip "
-                         "when the checkout happens, which a push between could move past the commit released")
+                         "the run's own github.sha: a branch named would be its tip when the checkout happens, "
+                         "which a push between could move past the commit the run is named for")
 
 
 if __name__ == "__main__":
