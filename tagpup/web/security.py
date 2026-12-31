@@ -7,8 +7,7 @@ scripts/localserver.py's, run at the top of every handler; here they are one
 `before_request` hook, so no route can forget.
 
 The same hook answers what is this PC's alone (THIS_PC_ONLY) to this PC's addresses only, whatever address the server
-listens on (`tagpup_web.py --listen lan`, phase 10's): a second guard beside the loopback sockets (DECISIONS
-2026-09-26). Every route is in it or listed with why it is not (tests/test_every_route_answers_this_pc_or_says_why.py).
+listens on: a second guard beside the loopback sockets (tagpup.web.app.bind; DECISIONS 2026-09-26, 2026-12-30). Every route is in it or listed with why it is not (tests/test_every_route_answers_this_pc_or_says_why.py).
 
 The app is made for each door (docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door, today's ports, trusts
 this PC by its address as before; the remote door, ports of its own a proxy on this PC forwards to, trusts the socket,

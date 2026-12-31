@@ -19,9 +19,9 @@ finding.
 ## Scope
 
 - The front of the servers: `tagpup/web/security.py` (Host, Origin, Sec-Fetch-Site, `THIS_PC_ONLY`, `FILE_READS`),
-  `tagpup/web/app.py` (ports, `bind_all`, `by_port`, `LISTEN`, the `before_request` order), `tagpup/web/libraries.py`
+  `tagpup/web/app.py` (ports, `bind_all`, `by_port`, the `before_request` order), `tagpup/web/libraries.py`
   (`LibraryFromUrl`: what an unauthenticated request can make the server open), `tagpup/web/lifecycle.py` (the drain token),
-  `tagpup_web.py` (`--listen`).
+  `tagpup_web.py` (the ports it binds).
 - Identity and roles, as the plan builds them: `tagpup/web/auth.py`, `tagpup/store/accounts.py`,
   `tagpup/services/accounts.py`, `data/accounts.db`, the route table `auth.NEEDS` and its guard test (all planned; until
   they exist, review the plan's text for them).
@@ -52,7 +52,7 @@ finding.
   library's name, or keeps a link after being removed.
 - **R3 The hostile page.** A web page the owner or a family member opens in the same browser: CSRF, DNS rebinding,
   `<img src>` and `<video src>` embeds, clickjacking.
-- **R4 The misconfiguration.** The owner points a proxy at the wrong port, sets `--listen lan`, adds a host name,
+- **R4 The misconfiguration.** The owner points a proxy at the wrong port, forwards a router port, adds a host name,
   forgets to remove a person, shares an invite link in a group chat.
 - **R5 The stolen device.** A phone that is still signed in; a laptop with the session cookie.
 - **R6 The middle.** The proxy or tunnel operator (Cloudflare, Tailscale), a café network, a browser extension.
@@ -99,13 +99,13 @@ For each, say whether the change opens it, closes it, or does not touch it, with
 15. **Fail-open.** `accounts.db` missing, locked or of a newer schema; an exception inside the auth middleware; the
     in-memory session map empty after a restart. Every one must refuse, never admit.
 16. **The front door.** Tunnel ingress pointing at the wrong port; Access policy allowing "everyone with a Google
-    account"; Funnel turned on; a router port left open; `--listen lan` with no sign-in.
+    account"; Funnel turned on; a router port left open.
 
 ## Blue team: the controls a change must keep, and their guards
 
 | Control | Where | Guard (a test that fails if it goes) |
 |---|---|---|
-| Servers bind loopback only unless `--listen lan` | `tagpup/web/app.py` `bind_all` | `tests/test_every_route_answers_this_pc_or_says_why.py` (and the plan's door tests) |
+| Servers bind loopback only; no option widens it | `tagpup/web/app.py` `bind` | `tests/test_this_pc_acts_as_its_owner.py` (`TheServerListensOnThisPcOnly`) |
 | Host and Origin allow-list; no request for another site's page | `tagpup/web/security.py` `refusal` | `tests/test_every_route_answers_this_pc_or_says_why.py` |
 | A file's bytes not served to another site's embed | `security.cross_site` | `tests/test_local_server_socket.py` |
 | What is this PC's alone | `security.THIS_PC_ONLY` | `tests/test_every_route_answers_this_pc_or_says_why.py` |

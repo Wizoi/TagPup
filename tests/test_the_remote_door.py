@@ -8,7 +8,6 @@ import glob
 import json
 import os
 import re
-import socket
 import sys
 import unittest
 from unittest import mock
@@ -817,20 +816,6 @@ class AServerStartWithARemoteName(unittest.TestCase):
         self.assertEqual([tagpup_web.REMOTE_PORT, tagpup_web.PUBLIC_PORT], bind_all.call_args.kwargs["remote"])
         made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
         self.assertEqual({(None, False), (security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True)}, made)
-
-
-class TheRemotePorts(unittest.TestCase):
-    def test_are_bound_on_this_pcs_loopback_even_when_the_local_door_listens_on_the_lan(self):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        sockets = web.bind_all([], web.LAN, remote=[port])
-        try:
-            self.assertTrue(sockets)
-            self.assertEqual(set(), {sock.getsockname()[0] for sock in sockets} - {"127.0.0.1", "::1"})
-        finally:
-            for sock in sockets:
-                sock.close()
 
 
 class WhateverTheRole(RemoteDoor):

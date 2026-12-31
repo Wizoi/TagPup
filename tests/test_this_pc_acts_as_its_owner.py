@@ -4,8 +4,8 @@ The owner tags a photo at this PC: History and the photo's last change name the 
 recording turned off there, while /api/me still says this PC and what this PC looks at is never recorded. The family
 at the remote door are as they were, a stranger there is no one whatever headers or Host they send, and the public door
 the same. A disabled admin is not whom this PC acts as; with no accounts file, or one that cannot be read, this PC's
-page works as before accounts, unnamed, never a 503; a request at the local door from another address (a server
-listening on the network) is never the admin. Each test in a home of its own, through Flask's test client; the names
+page works as before accounts, unnamed, never a 503; a request at the local door from another address is never
+the admin, and the server listens on this PC only, whatever is asked of it. Each test in a home of its own, through Flask's test client; the names
 are fictional.
 """
 import os
@@ -19,8 +19,10 @@ from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E
 
 from PIL import Image  # noqa: E402
 
+import own_home  # noqa: E402
 import page_writes  # noqa: E402
 import photo_rows  # noqa: E402
+import tagpup_web  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import actor  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
@@ -29,6 +31,7 @@ from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import usage  # noqa: E402
 from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
 LOCAL = "http://localhost"
@@ -299,11 +302,31 @@ class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):
         self.assertLess(took, 5, "held only briefly")
 
     def test_the_local_door_asked_from_another_address_is_never_the_admin(self):
-        """A server listening on the network (tagpup_web.py --listen lan): a request from another machine at the local
-        door has none of this PC's powers (security.guard) and acts as no one."""
+        """A second guard beside the loopback sockets: a request from another machine's address at the local door has
+        none of this PC's powers (security.guard) and acts as no one."""
         away = {"REMOTE_ADDR": "192.0.2.7"}
         changed = self.tagged(self.local, "Meadow", environ_base=away)
         self.assertIsNone(self.actor_of(changed))
+
+
+class TheServerListensOnThisPcOnly(unittest.TestCase):
+    def test_the_server_binds_only_loopback(self):
+        asked = []
+
+        def listening(family, host, port, **_how):
+            asked.append(host)
+            return mock.Mock(**{"getsockname.return_value": (host, port)})
+
+        with mock.patch.object(web, "_listening", listening):
+            web.bind_all([8090], remote=[8091])
+        self.assertIn("127.0.0.1", asked)
+        self.assertLessEqual(set(asked), {"127.0.0.1", "::1"}, "a socket beyond this PC")
+
+    def test_the_start_takes_no_option_that_widens_it(self):
+        own_home.for_test(self)
+        with mock.patch.object(tagpup_web.tagpup_config, "ffmpeg_problem", return_value=None), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            tagpup_web.main(["--check", "--listen", "lan"])
 
 
 if __name__ == "__main__":

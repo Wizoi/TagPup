@@ -28,8 +28,9 @@ is replaced.
    fails when `page_record`'s fields change without raising it and regenerating the fixture). Open and not Integration's
    alone: what is this PC's alone is not yet one rule of what a route carries (`/api/photo-file`, `/api/face-crop`,
    `/api/folder/scan`, `/api/photos` carry the same pictures and names as the refused `/api/library/*`; and some routes
-   that act on this PC, `/api/browse-folder`, `/api/photo/open`); #2769 closed it decided: nothing passes `--listen lan`
-   today, and which routes join the list is chosen with logins (phase 10) or when the owner wants LAN use.
+   that act on this PC, `/api/browse-folder`, `/api/photo/open`); #2769 closed it decided:
+   nothing passed `--listen lan` then (the option is since removed: the server binds this PC only);
+   which routes join the list is chosen with logins (phase 10) or when the owner wants LAN use.
 3. **No hidden coupling.** Met: no row of the contract table has the guard "none" (counted 2026-12-09: 0 of 85). The settle
    thread (row 70) is coupled to the web server's start by one named call, `runtime.settle_on_a_thread`, which only
    `tagpup_web.main` makes, and taken by one named step, `runtime.settle_before_writes`, as a request opens its library
