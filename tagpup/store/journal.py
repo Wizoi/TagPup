@@ -1706,21 +1706,19 @@ def changes_under(db_path, folders):
 #: tagpup.services.file_changes.put_back): the change put back again, by a run of undo --by (migration 43).
 PUT_BACK = "put_back"
 
-#: Why an undone change's rows are not put back: a kind whose way back is its own (OWN_UNDO), and a change that added or
-#: deleted rows (an id handed out once is never handed out again for another row: put back by hand).
-OWN_NOT_PUT_BACK = "a change of the library's roots is not put back by undo --by: set the roots again from Folders"
+#: Why an undone change's rows are not put back: a change that added or deleted rows (an id handed out once is never
+#: handed out again for another row: put back by hand). A kind going forward by a rule of its own (the roots, the
+#: settings) is refused before, by tagpup.services.journal.put_back.
 ROWS_NOT_PUT_BACK = "it added or deleted rows (%s): put back by hand, not by undo --by"
 
 
 def put_back_edits(db_path, change_id):
     """(operation, [Edit]) of putting back change `change_id`, undone: each row it updated given again the values the change
     gave it, held to the values the change found there (but for the derived columns and a face's cache: DERIVED_COLUMNS,
-    cache_columns), so that apply refuses a row moved on since its undo, named. Refusal for a kind whose way back is its
-    own (OWN_NOT_PUT_BACK) and for a change that added or deleted a row (ROWS_NOT_PUT_BACK)."""
+    cache_columns), so that apply refuses a row moved on since its undo, named. Refusal for a change that added or
+    deleted a row (ROWS_NOT_PUT_BACK)."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
-        if _own(conn, change_id) is not None:
-            raise Refusal([OWN_NOT_PUT_BACK])
         operation = described(conn, change_id)[0]
         recorded = _load(conn, change_id)
     finally:
@@ -1736,19 +1734,28 @@ def put_back_edits(db_path, change_id):
     return operation, edits
 
 
-def put_back_by(db_path, change_ids):
-    """{undone change id: the id of the change that put it back} of `change_ids`, for each put back by a change that stands
-    (not undone: one undone in turn is put back again by the next undo --by). A scan of `changes`, no BLOB."""
+def put_back_by(db_path, change_ids, login):
+    """{undone change id: the keys (paths.key) of the photo files put back again} of each of `change_ids` that a change
+    naming it (PUT_BACK) puts back, a change of rows with an empty set: what is put back is asked per photo file, never
+    per change, so that a put back stopped part way, or one that left a file, is finished by the next undo --by. A put
+    back counts while it stands, and once undone by anyone but `login` (the admin's decision that it was unwanted); one
+    `login` undid is that person's undo again, and its change is put back again. A scan of `changes`, no BLOB, then the
+    put backs' files by their change (idx_change_files_change)."""
     if not change_ids:
         return {}
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
-        return {put: cid for cid, put in conn.execute(
-            "SELECT id, json_extract(summary, '$.%s') FROM changes WHERE status != 'undone'"
+        puts = dict(conn.execute(
+            "SELECT id, json_extract(summary, '$.%s') FROM changes WHERE (status != 'undone' OR undone_by IS NOT ?)"
             " AND json_extract(summary, '$.%s') IN (SELECT value FROM json_each(?))" % (PUT_BACK, PUT_BACK),
-            (json.dumps(list(change_ids)),))}
+            (login, json.dumps(list(change_ids)))))
+        written = file_journal.written(conn, list(puts))
     finally:
         conn.close()
+    found = {}
+    for put, undone in puts.items():
+        found.setdefault(undone, set()).update(paths.key(path) for path in written.get(put, ()))
+    return found
 
 
 def made(db_path, by=None):

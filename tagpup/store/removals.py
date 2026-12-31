@@ -16,6 +16,9 @@ from tagpup.store import schema
 
 #: What the journal calls the change that unnamed the faces of a person taken off a photo.
 OPERATION = "face unnamed for a person taken off the photo"
+#: The key of an OPERATION change's summary naming the change of photo files it follows (its id, or None for one that
+#: follows an undo): undoing THAT change undoes this one (tagpup.services.face_people.undo_unnaming).
+FILES_CHANGE = "files_change"
 
 
 def unnaming_of(conn, files_change):
@@ -24,7 +27,7 @@ def unnaming_of(conn, files_change):
     for change_id, summary in conn.execute(
             "SELECT id, summary FROM changes WHERE operation = ? AND status = 'applied' ORDER BY id DESC LIMIT 500",
             (OPERATION,)):
-        if (json.loads(summary or "{}")).get("files_change") == files_change:
+        if (json.loads(summary or "{}")).get(FILES_CHANGE) == files_change:
             return change_id
     return None
 

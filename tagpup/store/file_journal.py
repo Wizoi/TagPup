@@ -190,7 +190,8 @@ def made_by(conn, table, row_id):
         conn.execute(_MADE_BY[table], (who, row_id))
 
 
-#: What `changes.undone_by` holds for an undo this PC made, no one signed in (migration 43): never a login, whose
+#: What `changes.undone_by` holds for an undo this PC made as no one (migration 43: the CLI, a job, a home with no admin;
+#: at the local door this PC acts as the home's admin, whose login it holds, as `actor` does): never a login, whose
 #: characters it is not (letters, digits, `.`, `@`, `-`: tagpup.services.accounts), so that NULL means only "not recorded"
 #: -- undone before migration 43, or by the code before it.
 UNDONE_HERE = "(this PC)"
@@ -461,6 +462,21 @@ def files_of(db_path, change_id):
             "SELECT " + _FILE_COLUMNS + " FROM change_files WHERE change_id = ? ORDER BY id", (change_id,))]
     finally:
         conn.close()
+
+
+def written(conn, change_ids):
+    """{change id: [the paths of its files it wrote]} of `change_ids`, each file written (`done`, or `undone` since: its
+    write was made, and an undo put it back) in the paths of this machine. Asked by their change
+    (idx_change_files_change), CHUNK ids a query."""
+    roots = store_roots.roots_for(conn)
+    found = {}
+    for start in range(0, len(change_ids), CHUNK):
+        part = change_ids[start:start + CHUNK]
+        for change_id, path in conn.execute(
+                "SELECT change_id, path FROM change_files WHERE change_id IN (%s) AND state IN ('done', 'undone')"
+                % ",".join("?" * len(part)), part):
+            found.setdefault(change_id, []).append(_native(path, roots))
+    return found
 
 
 def change(db_path, change_id):

@@ -26,9 +26,11 @@ same call lists the three as undone by them and says so with a non-zero exit; wi
 change of this PC's, refuses the third and names it (the photo moved on since: never written over), and the same call
 again puts back nothing twice. History says who undid each.
 """
+import contextlib
 import datetime
 import os
 import shutil
+import stat
 import sys
 import time
 import unittest
@@ -44,7 +46,8 @@ from click.testing import CliRunner  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import actor, paths  # noqa: E402
 from tagpup.files import field_values  # noqa: E402
-from tagpup.services import accounts, job_runs, tagging  # noqa: E402
+from tagpup.services import accounts, file_changes, job_runs, tagging  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -53,6 +56,7 @@ from tagpup_cli import cli  # noqa: E402
 PERSON = "People/Wren Ashby"
 TRIP = "Trips/Coast"
 PIERS = 8
+MONTHS_AGO = "2026-06-01 10:00:00"
 
 
 class AContributorsSessionUndone(RemoteDoor):
@@ -177,6 +181,160 @@ class AContributorsSessionUndone(RemoteDoor):
         status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
         self.assertIn("Undid 0, refused 1 (%d undone before)." % (len(theirs) - 1), said, "nothing undone twice")
         self.assertEqual((files, tags, face), self.held())
+
+    def undone_in_history(self, client, change):
+        reply = client.post("/library/api/history/%d/undo" % change, base_url=REMOTE, headers=SIGNED, json={"apply": True})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+
+    def months_ago(self):
+        """Both journal clocks, the files' and the rows', set months back: a change made long before the time asked."""
+        stack = contextlib.ExitStack()
+        for clock in ("tagpup.store.file_journal._now", "tagpup.store.journal._now"):
+            stack.enter_context(mock.patch(clock, return_value=MONTHS_AGO))
+        return stack
+
+    def put_backs(self, change):
+        return [row[0] for row in self.rows("SELECT id FROM changes WHERE json_extract(summary, '$.put_back') = ?"
+                                            " ORDER BY id", (change,))]
+
+    def person_off_the_named_face_undone(self):
+        """The contributor took the person off pier_5, whose face is named (the face unnamed, a change of its own), months
+        ago; their session undid it after the time (file and face back, both undone by them). (change, unnaming)."""
+        with self.months_ago():
+            unnaming = self.bulk(self.tern, "people", [PERSON], ["pier_5.jpg"])
+        change = self.rows("SELECT MAX(id) FROM changes WHERE operation = 'bulk people'")[0][0]
+        self.assertLess(change, unnaming, "the face is unnamed by a change of its own, once the files are written")
+        self.assertEqual([(None, "manual")], self.held()[2])
+        self.undone_in_history(self.tern, change)
+        self.assertEqual(self.before, self.held(), "the session took the person back, and the face's name with it")
+        self.assertEqual([("tern",), ("tern",)], self.rows("SELECT undone_by FROM changes WHERE id IN (?, ?)",
+                                                           (change, unnaming)))
+        return change, unnaming
+
+    def test_a_person_put_back_takes_the_faces_name_off_again_and_the_unnaming_is_never_put_back_alone(self):
+        change, unnaming = self.person_off_the_named_face_undone()
+        status, said = self.cli("--by", "tern", "--since", self.since)
+        self.assertEqual(1, status, said)
+        self.assertIn("%d  bulk people  made" % change, said)
+        self.assertNotIn("%d  face unnamed" % unnaming, said, "the unnaming rides with the change of files it follows")
+        self.assertIn("would put back 1, refuse 0 (0 put back before)", said)
+
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Put back 1, refused 0 (0 put back before).", said)
+        _files, tags, face = self.held()
+        self.assertNotIn(PERSON, tags["pier_5.jpg"])
+        self.assertEqual([(None, "manual")], face, "the person taken off again takes the face's name off again")
+        self.assertEqual([("undone",)], self.rows("SELECT status FROM changes WHERE id = ?", (unnaming,)),
+                         "the old unnaming is not put back: the put back made its own")
+
+        [put] = self.put_backs(change)
+        self.undone_in_history(self.warden, put)
+        self.assertEqual(self.before, self.held(), "the put back undone in turn names the face again with it")
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Put back 0, refused 0 (1 put back before).", said, "the admin's undo of the put back stands")
+
+    def test_a_person_put_back_refused_leaves_the_faces_name_as_it_is(self):
+        change, unnaming = self.person_off_the_named_face_undone()
+        reply = self.warden.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED, json={
+            "op": "tags", "changes": {self.path("pier_5.jpg"): {"id": self.photos["pier_5.jpg"], "add": ["Harbour"]}}})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(1, status, said)
+        self.assertIn("Put back 0, refused 1 (0 put back before).", said)
+        _files, tags, face = self.held()
+        self.assertIn(PERSON, tags["pier_5.jpg"], "the photo moved on since: not written over")
+        self.assertEqual(self.before[2], face, "the face keeps the name given by hand: no unnaming put back alone")
+        self.assertEqual([("undone",)], self.rows("SELECT status FROM changes WHERE id = ?", (unnaming,)))
+
+    def test_a_change_of_two_photos_put_back_in_part_is_finished_by_the_same_call_again(self):
+        with self.months_ago():
+            change = self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg", "pier_2.jpg"])
+        self.undone_in_history(self.tern, change)
+        os.chmod(self.path("pier_2.jpg"), stat.S_IREAD)
+        try:
+            status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        finally:
+            os.chmod(self.path("pier_2.jpg"), stat.S_IREAD | stat.S_IWRITE)
+        self.assertEqual(1, status, "a file is left: " + said)
+        self.assertIn("refused: 1 of its photo file(s) left as they were: photo %d: " % self.photos["pier_2.jpg"], said,
+                      "the file left is named by id")
+        self.assertIn("Put back 0, refused 1 (0 put back before).", said)
+        tags = self.held()[1]
+        self.assertNotIn(TRIP, tags["pier_1.jpg"])
+        self.assertIn(TRIP, tags["pier_2.jpg"])
+
+        status, said = self.cli("--by", "tern", "--since", self.since)
+        self.assertEqual(1, status, said)
+        self.assertIn("would put back 1, refuse 0 (0 put back before)", said, "the file left is tried again")
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Put back 1, refused 0 (0 put back before).", said)
+        tags = self.held()[1]
+        self.assertNotIn(TRIP, tags["pier_1.jpg"])
+        self.assertNotIn(TRIP, tags["pier_2.jpg"])
+        self.assertEqual([1, 1], [self.rows("SELECT COUNT(*) FROM change_files WHERE change_id = ?", (put,))[0][0]
+                                  for put in self.put_backs(change)], "each file written once")
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Put back 0, refused 0 (1 put back before).", said)
+
+    def test_a_put_back_stopped_between_two_photos_is_finished_by_the_same_call_again(self):
+        with self.months_ago():
+            change = self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg", "pier_2.jpg"])
+        self.undone_in_history(self.tern, change)
+        carry, carried = file_changes._carry, []
+
+        def stopped_at_the_second(*args, **kwargs):
+            carried.append(args[2].path)
+            if len(carried) == 2:
+                raise KeyboardInterrupt
+            return carry(*args, **kwargs)
+
+        with mock.patch.object(file_changes, "_carry", side_effect=stopped_at_the_second):
+            with field_values.opened() as fields:
+                with self.assertRaises(KeyboardInterrupt):
+                    journal_service.undo_by(self.library, "tern", journal_service.moment(self.since), apply=True,
+                                            fields=fields)
+        tags = self.held()[1]
+        self.assertEqual(1, sum(TRIP not in tags[name] for name in ("pier_1.jpg", "pier_2.jpg")),
+                         "one of the two put back before the stop")
+
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Put back 1, refused 0 (0 put back before).", said, "the rest is put back, not said done before")
+        tags = self.held()[1]
+        self.assertEqual([], [name for name in ("pier_1.jpg", "pier_2.jpg") if TRIP in tags[name]])
+        self.assertEqual(2, sum(self.rows("SELECT COUNT(*) FROM change_files WHERE change_id = ?", (put,))[0][0]
+                                for put in self.put_backs(change)), "each file written once")
+
+    def test_a_put_back_their_session_undid_too_is_put_back_again(self):
+        with self.months_ago():
+            change = self.bulk(self.warden, "tags", [TRIP], ["pier_1.jpg"])
+        self.undone_in_history(self.warden, change)
+        status, said = self.cli("--by", "warden", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        [put] = self.put_backs(change)
+        self.undone_in_history(self.warden, put)
+        self.assertIn(TRIP, self.held()[1]["pier_1.jpg"])
+
+        status, said = self.cli("--by", "warden", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertNotIn("%d  bulk tags" % put, said, "the put back undone rides with the change it put back")
+        self.assertIn("Put back 1, refused 0 (0 put back before).", said)
+        self.assertNotIn(TRIP, self.held()[1]["pier_1.jpg"])
+
+    def test_a_change_of_the_settings_is_not_put_back_but_said_in_one_sentence(self):
+        with actor.acting(actor.Actor("warden", True)):
+            with self.months_ago():
+                self.assertFalse(library_settings.change(self.library, {"audit.cap_gb": "40"}).refused)
+            change = self.newest()
+            self.assertFalse(journal_service.undo(self.library, change, apply=True).refused)
+        status, said = self.cli("--by", "warden", "--since", self.since, "--apply")
+        self.assertEqual(1, status, said)
+        self.assertIn("refused: " + journal_service.OWN_RULE_NOT_PUT_BACK % (change, library_settings.CHANGE), said)
+        self.assertEqual([], self.put_backs(change))
 
     def test_a_sessions_undos_of_older_changes_are_put_back_but_where_the_photo_moved_on(self):
         months_ago = "2026-06-01 10:00:00"

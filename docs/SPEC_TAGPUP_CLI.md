@@ -227,10 +227,17 @@ changes they made, one line for each change LOGIN undid from TIME on, whenever i
 run and after the undos, each is put back: a new change of the same kind, made by this PC, that names the change it puts
 back and can be undone in turn -- its rows given again what the change gave them, its photo files written again -- and
 said `put back`, `refused` and why (a row or a photo file changed since the undo, named by id, is left as it is and never
-written over; a Smart Rename, a bulk naming of faces and a change of the roots are refused, saying how to do it again), or
-`put back before` (by an earlier run), then `Put back N, refused M (K put back before).` Exit status 1 while any change
-they undid is left not put back, a dry run with one to put back included. Interrupted part way, the same command again
-puts back the rest: none twice. An undo made before migration 43, or by the version before it, recorded no one: it is not
+written over; a Smart Rename, a bulk naming of faces and a change of a kind that goes forward by a rule of its own -- the
+roots, the settings -- are refused, saying how to do it again), or `put back before` (by an earlier run), then `Put back N,
+refused M (K put back before).` Exit status 1 while any change they undid is left not put back, a dry run with one to put
+back included. What is put back is counted by photo file: a change is `put back` once every photo file its undo put back
+is written again, and `refused`, naming what is left, while any is (a file changed since, one that could not be written,
+the rest of a run stopped part way); the next run tries those files again. Interrupted part way, the same command again
+puts back the rest: none twice. Two kinds ride with the change they follow and are not listed: the unnaming of the faces
+of a person the change took off (its put back takes the faces' names off again, as the change did, an unnaming its own
+undo takes back), and a put back they undid in turn (the change under it is put back again; one undone by anyone else
+stands). LOGIN the admin's: an undo made at this PC's own History page is the admin's too (this PC acts as its owner,
+owner 2026-12-12, as it makes its changes), and is listed with the session's. An undo made before migration 43, or by the version before it, recorded no one: it is not
 listed, and History says it was undone by "someone not recorded".
 
 ### `sync [--folder FOLDER] [--apply]`
