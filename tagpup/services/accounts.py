@@ -95,10 +95,20 @@ DISABLED = "That person is disabled."
 #: pending: no login was typed, so not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
 BUSY = "Too many passkeys are being started from here just now. Wait a few minutes and try again."
 PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, the device may not offer passkeys here."
-#: Why a passkey is not added by a session not proven in the last RECENT_SIGN_IN (confirmed_lately): a stolen session's
-#: passkey would outlive Sign out everywhere. Refused as CONFIRM (`unconfirmed`), so the page asks in place.
-SIGN_IN_AGAIN = ("Confirm it's you first, or sign out and sign in again: a passkey is added only in the 10 minutes "
-                 "after you sign in or confirm.")
+#: Why a passkey is not added by a session that has a way to confirm it is them (confirm_ways) and did not confirm in
+#: the last RECENT_SIGN_IN, however lately it was opened (`_passkeys_proven`; owner, 2026-12-30: "always confirm"): a
+#: passkey is a way in that outlives Sign out everywhere and a new password. Refused as CONFIRM, so the page asks in
+#: place.
+CONFIRM_TO_ADD_A_PASSKEY = ("Confirm it's you first: a new passkey is added only in the 10 minutes after you confirm "
+                            "it's you.")
+#: The same for one of their passkeys removed by the person themselves.
+CONFIRM_TO_REMOVE_A_PASSKEY = ("Confirm it's you first: a passkey is removed only in the 10 minutes after you confirm "
+                               "it's you.")
+#: Why a session with no way to confirm in place (Google alone; the admin capped at the public door, who signed in
+#: there by a passkey) adds or removes no passkey when it was not opened in the last RECENT_SIGN_IN: its sign-in is
+#: its confirm (`_passkeys_proven`).
+SIGN_IN_AGAIN = ("Sign out and sign in again first: a passkey is added or removed only in the 10 minutes after you "
+                 "sign in.")
 #: The door a session opened at the public door is recorded with (sessions.door; tagpup.web.auth names the door it
 #: answers): the remote door on a port of its own that a proxy open to the internet forwards to (Tailscale Funnel, a
 #: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
@@ -273,6 +283,9 @@ class Person:
     is_admin: bool
     roles: Dict[str, str] = field(default_factory=dict)
     confirmed_at: Optional[datetime.datetime] = None
+    #: Whether that session was confirmed by the person since it was opened (sessions.confirmed_at set: confirm_by_password,
+    #: confirm_by_passkey), so `confirmed_at` is that confirm's and not the opening's (`_passkeys_proven`).
+    confirmed_in_place: bool = False
     #: The door the session was opened at, as its sign-in named it (sessions.door): a session opened at the public door
     #: is capped at every door (tagpup.web.auth.Door), whichever one its cookie is later presented at.
     door: Optional[str] = None
@@ -1271,7 +1284,8 @@ def session(path, token):
         store.write(path, lambda conn: store.touch_session(
             conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
     opened = _instant(row[4])
-    return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened, door=row[5])
+    return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened,
+                   confirmed_in_place=bool(row[6]), door=row[5])
 
 
 def sign_out(path, token):
@@ -1682,14 +1696,33 @@ def unconfirmed(path, person, why):
     return Result.refusing(why, CONFIRM, confirm_ways(path, person))
 
 
+def _passkeys_proven(path, person, why):
+    """None when the signed-in `person` may add or remove a passkey of their own now, else its refusal. A passkey is a
+    way in that outlives Sign out everywhere and a new password, so a session that has a way to confirm it is them
+    (confirm_ways: their password, a passkey of theirs) confirms with it first, in the RECENT_SIGN_IN before, however
+    lately it was opened (owner, 2026-12-30: "always confirm"): refused `why` as CONFIRM, with those ways. One with
+    none, a person who signs in by Google alone, confirms by signing in again (its provider asked again): refused
+    SIGN_IN_AGAIN as CONFIRM when it was not opened lately. A session capped at the public door, which confirms nothing
+    there and was opened by a passkey, SIGN_IN_AGAIN when not opened lately. Whoever holds the password passes, so a
+    new passkey is also announced (`_passkey_added`). The one rule `_may_add_passkey` and remove_passkey ask."""
+    if person.capped:
+        return None if confirmed_lately(person) else Result.refusing(SIGN_IN_AGAIN)
+    if person.confirmed_in_place and confirmed_lately(person):
+        return None
+    ways = confirm_ways(path, person)
+    if not ways and confirmed_lately(person):
+        return None
+    return Result.refusing(why if ways else SIGN_IN_AGAIN, CONFIRM, ways)
+
+
 def _may_add_passkey(path, person):
     """Why the signed-in `person` makes no passkey now, as a refused Result, or None: ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS
-    when their session is capped (a cookie stolen on the internet adds no way in, and is asked no confirm), SIGN_IN_AGAIN
-    as CONFIRM when it was not proven in the last RECENT_SIGN_IN (a stolen session's passkey would outlive Sign out
-    everywhere). The one rule passkey_options, add_passkey and make_phone_link ask."""
+    when their session is capped (a cookie stolen on the internet adds no way in, and is asked no confirm); else as
+    `_passkeys_proven` says, CONFIRM_TO_ADD_A_PASSKEY. The one rule passkey_options, add_passkey and make_phone_link
+    ask."""
     if person.capped:
         return Result.refusing(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    return unconfirmed(path, person, SIGN_IN_AGAIN)
+    return _passkeys_proven(path, person, CONFIRM_TO_ADD_A_PASSKEY)
 
 
 def passkey_options(path, person, party):
@@ -1739,11 +1772,17 @@ def passkeys_of(path, person_id):
     return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
-def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=False):
+def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=False, asker=None):
     """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. Refused
-    (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of the private address (door NULL) when the asking session is
-    `capped`, and (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no way in (store.signs_in_without).
-    Changed: 0 when it is not theirs, or gone."""
+    as `_passkeys_proven` says (CONFIRM_TO_REMOVE_A_PASSKEY) when `asker`, the signed-in Person asking at the remote
+    door, is the person, nothing written; (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of the private address (door
+    NULL) when the asking session is `capped`, and (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no
+    way in (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
+    refusal = (_passkeys_proven(path, asker, CONFIRM_TO_REMOVE_A_PASSKEY)
+               if asker is not None and asker.id == person_id else None)
+    if refusal:
+        return refusal
+
     def change(conn, now):
         mine = {row[0]: row for row in store.passkeys_of(conn, person_id)}
         if passkey_id not in mine:
@@ -1969,7 +2008,7 @@ def confirm_by_passkey(path, person, token, ceremony, credential, party, door, a
 def make_phone_link(path, person, address=None):
     """The signed-in admin's one-time link to make a passkey on a phone at the public door, good for PHONE_LINK_LIFETIME
     and once; a new one ends their unused one, and so does whatever ends their sessions (`_ways_in_ended`). Refused as a
-    passkey added (`_may_add_passkey`: capped, or not proven in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
+    passkey added (`_may_add_passkey`: capped, or not confirmed in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
     for anyone not an admin, nothing written. Its event names the admin's address, never the token. Details: token
     (given once; only its hash is kept), expires_at."""
     refusal = _may_add_passkey(path, person) or (None if person.is_admin else Result.refusing(PHONE_LINK_ADMINS_ONLY))

@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
-from test_signing_in_with_a_passkey import Phone  # noqa: E402
+from test_signing_in_with_a_passkey import Phone, confirmed_by_passkey  # noqa: E402
 from test_signing_in_with_google import AnOlderAccountsFile  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
@@ -66,9 +66,12 @@ class PhoneLink(unittest.TestCase):
         return reply.status_code, reply.get_json()
 
     def signed_in(self, login):
-        """A browser at the private address signed in by password just now."""
+        """A browser at the private address signed in by password just now, and confirmed it's them since, as one
+        making a phone link has (accounts._passkeys_proven)."""
         client = self.private.test_client()
         status, said = self.post(client, "/api/signin", {"login": login, "password": PASSWORD})
+        self.assertEqual(200, status, said)
+        status, said = self.post(client, "/api/account/confirm", {"password": PASSWORD})
         self.assertEqual(200, status, said)
         return client
 
@@ -281,7 +284,7 @@ class WhoMakesOne(PhoneLink):
         later = accounts._now() + datetime.timedelta(minutes=20)
         with mock.patch.object(accounts, "_now", lambda: later):
             status, said = self.post(self.desk, "/api/account/phone-link")
-        self.assertEqual((409, accounts.SIGN_IN_AGAIN, True), (status, said["error"], said["confirm"]))
+        self.assertEqual((409, accounts.CONFIRM_TO_ADD_A_PASSKEY, True), (status, said["error"], said["confirm"]))
 
     def test_no_public_name_no_link(self):
         for named in ({}, {"TAGPUP_PUBLIC_HOST": "elsewhere.example.org"}):
@@ -321,7 +324,7 @@ class NoWayIn(PhoneLink):
         _s, began = self.post(desk, "/api/welcome/passkey/options", {"token": invite})
         self.assertEqual(200, self.post(desk, "/api/welcome/passkey", {
             "token": invite, "ceremony": began["ceremony"], "credential": laptop.create(began["options"])})[0])
-        _link, token = self.link(desk)
+        _link, token = self.link(confirmed_by_passkey(desk, laptop))
         status, _said, phone = self.take(token)
         self.assertEqual(200, status)
         keys = {key["door"]: key["id"] for key in accounts.passkeys_of(self.accounts, bram)}

@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_signing_in_with_a_passkey import Phone  # noqa: E402
+from test_signing_in_with_a_passkey import Phone, confirmed_by_passkey  # noqa: E402
 from test_the_admin_adds_a_phone_for_the_public_address import PASSWORD, POND, REMOTE, PhoneLink  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
@@ -147,7 +147,8 @@ class ASessionIsEnded(TheAdminsDesk):
 
 class APasskeyIsRemoved(TheAdminsDesk):
     def with_passkeys(self, *names):
-        """Someone with no password, a passkey of each name and a browser signed in: (their id, the browser)."""
+        """Someone with no password, a passkey of each name and a browser signed in: (their id, the browser). Each
+        passkey after the first is added as the page adds one, after confirming it's them with the first."""
         made = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
         person_id = made.details["person_id"]
         token, phone, browser = accounts.invite(self.accounts, person_id).details["token"], Phone(), self.private.test_client()
@@ -155,6 +156,8 @@ class APasskeyIsRemoved(TheAdminsDesk):
         status, said = self.post(browser, "/api/welcome/passkey", {
             "token": token, "ceremony": began["ceremony"], "credential": phone.create(began["options"]), "name": names[0]})
         self.assertEqual(200, status, said)
+        if names[1:]:
+            confirmed_by_passkey(browser, phone)
         for name in names[1:]:
             _s, began = self.post(browser, "/api/passkeys/options")
             status, said = self.post(browser, "/api/passkeys/add", {
@@ -261,8 +264,9 @@ class TheEventsSayWhatWasDone(TheAdminsDesk):
         later = accounts._now() + datetime.timedelta(days=8)
         with mock.patch.object(accounts, "_now", lambda: later):
             self.desk = self.signed_in("warden")
-            self.assertEqual(1, len(self.asked("?days=7")))
-            self.assertEqual(len(everything) + 1, len(self.asked("?days=" + "9" * 18)), "a year at most is held")
+            self.assertEqual(["confirmed", "signed in"], [e["kind"] for e in self.asked("?days=7")],
+                             "the warden's sign-in and confirm alone")
+            self.assertEqual(len(everything) + 2, len(self.asked("?days=" + "9" * 18)), "a year at most is held")
         for query in ("?person=wren", "?days=-1", "?before=1.5", "?before=%d" % 2 ** 63):
             self.assertEqual(400, self.get(self.desk, "/library/api/accounts/events" + query)[0], query)
 

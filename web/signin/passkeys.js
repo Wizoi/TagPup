@@ -3,15 +3,16 @@
  * and last used, and Remove (POST /api/passkeys/remove); "Add a passkey on this device" makes one (POST
  * /api/passkeys/options, then /api/passkeys/add), named as the person types or after the device.
  *
- * More than 10 minutes after signing in, the server asks the person to confirm it's them first (409 `confirm`): the
- * box over the page (web/common/confirm.js), then the options asked again and the passkey prompt with no other step.
+ * Adding or removing one asks the person to confirm it's them first unless they did in the last 10 minutes, however
+ * lately they signed in (409 `confirm`; accounts._passkeys_proven): the box over the page (web/common/confirm.js), then
+ * the request sent again: for an add, the options asked again and the passkey prompt with no other step.
  * A prompt the browser refuses right after the box (Safari's tap spent on the two requests) says "Confirmed. Press Add
  * a passkey again.": the next press, within the 10 minutes, asks nothing.
  */
 import { api, failureSaid } from '../common/api.js';
 import { confirmedIfAsked, posted } from '../common/confirm.js';
 import { deviceName, makePasskey, NOT_USED, passkeysWork, readyCeremony } from '../common/passkey.js';
-import { send, wirePasskeyButton } from './signin.js';
+import { wirePasskeyButton } from './signin.js';
 
 const CONFIRMED_PRESS_AGAIN = 'Confirmed. Press Add a passkey again.';
 const DID_NOT_WORK = 'That did not work.';
@@ -39,7 +40,13 @@ function row(passkey) {
             return;
         }
         remove.disabled = true;
-        if (await send('/api/passkeys/remove', { id: passkey.id }, said)) await show();
+        said.textContent = '';
+        try {
+            await confirmedIfAsked(() => posted('/api/passkeys/remove', { id: passkey.id }));
+            await show();
+        } catch (err) {
+            said.textContent = failureSaid(err, DID_NOT_WORK);
+        }
         remove.disabled = false;
     });
     item.append(text, ' ', remove);

@@ -102,11 +102,32 @@ class Phone:
                 "clientExtensionResults": {}, "authenticatorAttachment": "platform"}
 
 
-def admin_by_passkey(private, public, base):
+def confirmed(client, base=REMOTE, password=PASSWORD):
+    """`client`'s session confirmed it's them by `password`, as the page's box does before a passkey is added or removed
+    (accounts._passkeys_proven: a sign-in alone is no confirm). Raises when refused."""
+    reply = client.post("/api/account/confirm", base_url=base, headers=SIGNED, json={"password": password})
+    if reply.status_code != 200:
+        raise AssertionError("the confirm: %s" % reply.get_data(as_text=True))
+    return client
+
+
+def confirmed_by_passkey(client, phone, base=REMOTE):
+    """`client`'s session confirmed it's them by `phone`'s passkey of the private address, as the box's Use a passkey
+    does. Raises when refused."""
+    began = client.post("/api/account/confirm/passkey/options", base_url=base, headers=SIGNED, json={}).get_json()
+    reply = client.post("/api/account/confirm/passkey", base_url=base, headers=SIGNED,
+                        json={"ceremony": began.get("ceremony"), "credential": phone.get(began["options"])})
+    if reply.status_code != 200:
+        raise AssertionError("the confirm by passkey: %s" % reply.get_data(as_text=True))
+    return client
+
+
+def admin_by_passkey(private, public, base, password=PASSWORD):
     """`public`, a browser at the public door, signed in as the admin the one way the admin may be there: by a
     passkey (owner, 2026-12-18), which `private`, the admin's session at the private door under the same name `base`,
-    adds first. Raises when either step is refused."""
+    adds first, confirming it's them by `password`. Raises when either step is refused."""
     phone = Phone(origin=base)
+    confirmed(private, base, password)
     began = private.post("/api/passkeys/options", base_url=base, headers=SIGNED, json={}).get_json()
     added = private.post("/api/passkeys/add", base_url=base, headers=SIGNED, json={
         "ceremony": began.get("ceremony"), "credential": phone.create(began["options"]), "name": "Phone"})
@@ -159,10 +180,11 @@ class PasskeyDoor(unittest.TestCase):
                          {"ceremony": began["ceremony"], "credential": phone.get(began["options"], **answer)})
 
     def signed_in_with_password(self, login):
+        """A browser signed in as `login` that confirmed it's them since, as one adding a passkey has."""
         client = self.browser()
         status, said = self.post(client, "/api/signin", {"login": login, "password": PASSWORD})
         self.assertEqual(200, status, said)
-        return client
+        return confirmed(client)
 
     def me(self, client):
         return client.get("/api/me", base_url=REMOTE)
@@ -254,34 +276,36 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
 
     def test_the_owner_twenty_minutes_after_signing_in_is_asked_to_confirm_before_adding_a_passkey(self):
         """A session stolen (or left open) must not add a passkey, which Sign out everywhere would leave behind: asked
-        409 `confirm`, with the ways the owner may confirm by (the page's box), never 401 (the pages' sign-out)."""
+        409 `confirm`, with the ways the owner may confirm by (the page's box), never 401 (the pages' sign-out); a
+        confirm counts for ten minutes."""
         start = datetime.datetime.now(datetime.timezone.utc)
         at = lambda minutes: mock.patch.object(accounts, "_now", lambda: start + datetime.timedelta(minutes=minutes))
         with at(0):
             owner = self.signed_in_with_password("warden")
         with at(20):
             status, said = self.post(owner, "/api/passkeys/options")
-        self.assertEqual((409, accounts.SIGN_IN_AGAIN, True, ["password"]),
+        self.assertEqual((409, accounts.CONFIRM_TO_ADD_A_PASSKEY, True, ["password"]),
                          (status, said["error"], said["confirm"], said["ways"]))
         with at(9):
             status, began = self.post(owner, "/api/passkeys/options")
-        self.assertEqual(200, status, "nine minutes after signing in, a passkey may be begun")
+        self.assertEqual(200, status, "nine minutes after confirming, a passkey may be begun")
         with at(11):
             status, said = self.post(owner, "/api/passkeys/add", {"ceremony": began["ceremony"],
                                                                   "credential": Phone().create(began["options"])})
-        self.assertEqual((409, accounts.SIGN_IN_AGAIN), (status, said["error"]), "and must be answered within ten")
+        self.assertEqual((409, accounts.CONFIRM_TO_ADD_A_PASSKEY), (status, said["error"]),
+                         "and must be answered within ten")
         self.assertEqual([], accounts.passkeys_of(self.accounts, self.admin))
         with at(20):
             again = self.signed_in_with_password("warden")
-            self.assertEqual(200, self.add(again, Phone())[0], "signed in again, the owner adds one")
+            self.assertEqual(200, self.add(again, Phone())[0], "confirmed again, the owner adds one")
         self.assertEqual(1, len(accounts.passkeys_of(self.accounts, self.admin)))
 
     def test_a_person_lists_and_removes_only_their_own_and_never_their_last_way_in(self):
         signed = self.signed_in_with_password("rowena")
         self.assertEqual(200, self.add(signed, Phone())[0])
         other, token = self.invited("odile")
-        odile = self.browser()
-        self.assertEqual(200, self.welcome(odile, token, Phone())[0])
+        odile, odiles = self.browser(), Phone()
+        self.assertEqual(200, self.welcome(odile, token, odiles)[0])
         theirs = accounts.passkeys_of(self.accounts, other)[0]["id"]
         self.assertEqual((200, 0), (lambda s, r: (s, r["changed"]))(*self.post(signed, "/api/passkeys/remove",
                                                                                  {"id": theirs})))
@@ -290,7 +314,7 @@ class APersonAddsTheirOwnPasskeys(PasskeyDoor):
         self.assertEqual(1, self.post(signed, "/api/passkeys/remove", {"id": mine})[1]["changed"])
         self.assertEqual([], accounts.passkeys_of(self.accounts, self.person))
         # A person with no password keeps their last passkey.
-        refused = self.post(odile, "/api/passkeys/remove", {"id": theirs})
+        refused = self.post(confirmed_by_passkey(odile, odiles), "/api/passkeys/remove", {"id": theirs})
         self.assertEqual((400, accounts.LAST_WAY_IN), (refused[0], refused[1]["error"]))
         kinds = [kind for _at, _who, kind, _a, _d, *_ in accounts.events(self.accounts, self.person)]
         self.assertEqual(["passkey added", "passkey removed"], [kind for kind in kinds if kind.startswith("passkey")])
