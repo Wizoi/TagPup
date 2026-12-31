@@ -207,12 +207,17 @@ def give_pass(reply, given):
     return reply
 
 
+def _turn(link):
+    """The turn `link`'s pictures are decoded on (responses.bound_decoding), the link's own whoever asks."""
+    return responses.bound_decoding((photos.A_LINK, link.id))
+
+
 def _picture(token, n, small):
     link, refusal = _link(token)
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"))
+        data = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"), _turn(link))
     except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return plain_refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
@@ -237,7 +242,7 @@ def shared_door(token):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.door(tagpup_config.data_dir(), link, asker())
+        data = share_links.door(tagpup_config.data_dir(), link, asker(), _turn(link))
     except _REFUSED as why:
         return plain_refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
@@ -251,7 +256,7 @@ def shared_download(token):
     if refusal is not None:
         return refusal
     try:
-        made = share_links.download(tagpup_config.data_dir(), link, asker())
+        made = share_links.download(tagpup_config.data_dir(), link, asker(), _turn(link))
     except _REFUSED as why:
         return plain_refusal(why)
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
