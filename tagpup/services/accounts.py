@@ -327,6 +327,30 @@ def signed_in_by_door(path):
     return store.read(path, lambda cur: store.sessions_by_door(cur, _text(_now())), timeout=OWNER_READ_WAIT)
 
 
+#: The events of the public address's switch (tagpup.services.public_door), by the admin of `by` or this PC.
+PUBLIC_ADDRESS_CLOSED, PUBLIC_ADDRESS_OPENED = "public address closed", "public address opened"
+
+
+def public_address_switched(path, closed, by=None, address=None):
+    """The one accounts write of the public address's switch: closed, every session opened at the public address
+    (PUBLIC_DOOR) ended, expired or not, since one is a contributor's at the private address too (owner, 2026-12-30,
+    Q-H2); and its event recorded, PUBLIC_ADDRESS_CLOSED or PUBLIC_ADDRESS_OPENED, unless the newest of the two kept
+    says so already and no session ended (a start running a close again records nothing new). Changed: the sessions
+    ended; details `recorded`, whether the event was written."""
+    result = Result(attempted=1)
+    now = _now()
+    kind = PUBLIC_ADDRESS_CLOSED if closed else PUBLIC_ADDRESS_OPENED
+
+    def run(conn):
+        ended = store.end_sessions_at(conn, PUBLIC_DOOR) if closed else 0
+        recorded = bool(ended) or store.newest_of_kinds(conn, (PUBLIC_ADDRESS_CLOSED, PUBLIC_ADDRESS_OPENED)) != kind
+        if recorded:
+            _event(conn, now, by, kind, address, "%s, %d sessions ended" % (_by(by), ended) if closed else _by(by))
+        return ended, recorded
+    result.changed, result.details["recorded"] = store.write(path, run)
+    return result
+
+
 def file_in(data_folder):
     """Where the home's accounts file is, given its data folder (tagpup.config.data_dir)."""
     return store.file_in(data_folder)

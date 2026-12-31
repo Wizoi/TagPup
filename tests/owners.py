@@ -851,6 +851,12 @@ SCENARIOS = {
              "waiting their turn at the public address and remote browsers' idle connections fill every connection "
              "the remote doors' server holds, this PC's page answers at once; an interrupt (Ctrl+C, the update's "
              "switch) or one door's loop failing stops every door, no port left held."),
+    "I99": ("apps", "A flood at the public address; the owner runs the CLI's close at this PC: the next public request "
+            "is answered one short sentence as plain text before any accounts read, a relative signed in through it "
+            "is signed out at the private address too, the private address and this PC keep working, a second server "
+            "and a restart find it closed; the admin at the private address closes it and confirms before opening it; "
+            "reopening, asked first, brings back no session; a close cut after its switch file is finished once by "
+            "the next start, and a switch file that cannot be looked at is closed."),
     "I98": ("apps", "Thirty requests to join arrive in an hour, then a sign-in is locked: the owner's phone hears of the "
             "requests a few times, the last saying that kind is paused, and still hears of the lock; an ntfy server "
             "that does not answer delays nothing that tells, a full queue dropping and counting; the server and topic "
@@ -1178,6 +1184,7 @@ _SCENARIO_FILES = {
     "I101": "test_a_failure_tells_a_remote_person_nothing_of_the_house",
     "I102": "test_a_flood_of_refusals_leaves_its_count",
     "I98": "test_the_owners_phone_is_told_in_one_plain_sentence",
+    "I99": "test_the_owner_closes_the_public_address",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
     "I86": "test_a_server_is_installed_from_a_release",
@@ -1616,7 +1623,7 @@ _SIZES = {
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_a_flood_of_refusals_leaves_its_count "
-        "test_the_owners_phone_is_told_in_one_plain_sentence "
+        "test_the_owners_phone_is_told_in_one_plain_sentence test_the_owner_closes_the_public_address "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "

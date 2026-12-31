@@ -37,6 +37,11 @@ raw, downloaded) show background work. What it asks:
   2026-12-30, Q-H10), and a test alert sent now; asked by the CLI (`tagpup_cli.py alerts`). This PC's own browser's
   alone (security.own_browser, beside THIS_PC_ONLY, which refuses them at the remote door whoever asks): never a proxy
   on this PC. Each answers `alerts`, "set" or "not set", never the server or the topic.
+- GET /api/activity/public-address, POST /api/activity/public-address/close {"sentence"} and
+  /api/activity/public-address/open: the public address's switch (tagpup.services.public_door), the server its one
+  writer (owner, 2026-12-30, Q-H10): Close the public address and Open the public address, asked by Admin and by the
+  CLI (`tagpup_cli.py public-address`); at this PC its own browser's alone (security.own_browser), at the private
+  address the admin's, who confirms before opening (accounts.unconfirmed).
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
   watched folders, its snapshots, the server, and one timeline of what was done.
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
@@ -76,7 +81,7 @@ from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.core.result import Unavailable
-from tagpup.services import accounts, activity, alerts, batches, home_status, resource_health, storage
+from tagpup.services import accounts, activity, alerts, batches, home_status, public_door, resource_health, storage
 from tagpup.services import indexing
 from tagpup.services import job_runs, usage
 from tagpup.services import journal
@@ -433,6 +438,57 @@ def test_alerts():
     """A test alert sent now (alerts.send_test), answered once the ntfy server took it, 503 with why when it did not:
     _alerts_answer's."""
     return _alerts_answer(alerts.send_test)
+
+
+# ---- The public address's switch ------------------------------------------------------------
+
+def _public_address_said(data, **more):
+    """Whether the public address is closed, and what its visitors are told then (None while open)."""
+    closed = public_door.closed(data)
+    return jsonify({"success": True, "closed": closed, "sentence": public_door.sentence(data) if closed else None,
+                    **more})
+
+
+def _switch_public_address(act):
+    """`act(data folder, who asks)`'s Result answered as _public_address_said with `changed` and what its details hold;
+    refused with its sentence (a confirm with its ways). At this PC, before `act` runs, a 403 with THIS_PC_ONLY's
+    sentence to anything but this PC's own browser (security.own_browser): a proxy on this PC reaches the local door
+    from this PC's address. At the private address the Door let only the admin in (auth.NEEDS)."""
+    if security.door() == security.LOCAL_DOOR and not security.own_browser():
+        return responses.error(403, security.this_pc_only(request.path))
+    data = tagpup_config.data_dir()
+    try:
+        result = act(data, auth.person())
+    except Unavailable as e:
+        logger.warning("The public address's switch: %s", e)
+        return responses.of(e)
+    if result.refused:
+        return responses.refused(result, closed=public_door.closed(data))
+    return _public_address_said(data, changed=result.changed, ended=result.details.get("ended", 0))
+
+
+@routes.get("/api/activity/public-address")
+def public_address():
+    """Whether the public address is closed: _public_address_said's."""
+    return _public_address_said(tagpup_config.data_dir())
+
+
+@routes.post("/api/activity/public-address/close")
+def close_public_address():
+    """{"sentence": what visitors are told, or none}: the public address closed and the sessions opened there ended
+    (public_door.close): `changed` 1 when it was open or told another sentence, `ended` the sessions ended."""
+    body = request.get_json(silent=True)
+    said = body.get("sentence") if isinstance(body, dict) else None
+    return _switch_public_address(lambda data, who: public_door.close(
+        data, said, by=who.id if who else None, address=auth.client_address(request.environ)))
+
+
+@routes.post("/api/activity/public-address/open")
+def open_public_address():
+    """The public address opened again (public_door.reopen): `changed` 0 when it was open; the admin at the private
+    address is asked to confirm first (409 `confirm`)."""
+    return _switch_public_address(lambda data, who: public_door.reopen(
+        data, who, by=who.id if who else None, address=auth.client_address(request.environ)))
 
 
 # ---- Sync and the watcher -----------------------------------------------------------------
