@@ -37,3 +37,12 @@ clip, since ffmpeg rewrites the header dates on purpose.
 Taking effect: a hook edited in place acts in the main checkout at its merge. A new hook entry in
 `.claude/settings.json` acts only in a session started after it. R4's stop may reach a worker of this stage that the
 old workflow launched: that worker reports, and the closing run relaunches it from its handoff.
+
+## As built (2026-12-31; no closing run: the owner, 2026-12-31, "Skip")
+
+All ten units merged: R7 63fd3fd18, R9 5f356a301, R5 25fd702f7, R13 a7f70be27, R11 77925a3ff, R1 b9cf50f9b,
+R2 45ba039e9, R8 8e694fb3c, R4 c4bfcdea9, NR 424f766b3 (relaunched from its handoff, as R4 says). The whole suite here
+on NR's merge was green (9,983 tests). Two follow-ups of R8, each the owner's word of 2026-12-31: the GitHub release gate
+removed (a1e027b98, #6340-#6344), and a stage end runs the tests its owners picked, the whole suite and the release only
+at a feature's end (fa80608a8, #6345-#6353). Installed 20261231-005402-fa80608a8. Open after it: 4 lows, none this
+stage's (#6191 #6311 #6312 #6313).
