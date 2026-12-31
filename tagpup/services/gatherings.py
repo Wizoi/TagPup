@@ -47,6 +47,10 @@ PICKS = store.PICKS
 FINISHED = "This gathering is finished: its held files were let go."
 CANCELLED = "This gathering was cancelled: its held files were let go."
 STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
+#: Finish while files a guest was told were sent wait for their take-in (DECISIONS 2026-12-31, "GATHER: CLOSE AND FINISH
+#: KEEP EVERY FILE A GUEST WAS TOLD WAS SENT"): the guest link closed by that press, the next press finishes. Many, one.
+TAKING_IN = ("%d files a guest sent are being taken in: look at them in the review, then Finish.",
+             "1 file a guest sent is being taken in: look at it in the review, then Finish.")
 #: Finish while kept ones are not saved: kept in another tab since this Save read them, or another tab's Save of them
 #: still under way (each stays approved until its file is written).
 STILL_APPROVED = ("%d kept are not saved yet: kept, or being saved, in another tab meanwhile. Save them, or move them "
@@ -699,13 +703,19 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     return result
 
 
-def end(library, data_folder, gathering_id, how, fetching):
+def end(library, data_folder, gathering_id, how, fetching, settle=None):
     """The one way a gathering ends (`how`): the owner's Finish, or Cancel (DECISIONS 2026-12-18). In one write of the
     gather file it is marked ended (gather_review.finish: finished_at, and cancelled_at for a cancel) and its drop link
     closed (a guest's file would be wanted by nothing; take_in refuses an ended gathering in its own write, so nothing
     arrives after it); then its unfinished uploads are removed (drop.remove_unfinished, as drop.close does) and its held
-    files let go (let_go_of_ended). Finish asks first: Conflict while `fetching(gathering_id)` (its fetch or settle runs
-    or waits, asked in that write), and Told with `still_approved` while it holds approved candidates. Cancel lets go of
+    files let go (let_go_of_ended). Finish asks first, in that write: while a guest's files told "Sent." wait for their
+    take-in (drop.waiting_in, asked before `fetching`, so a guest sending every few seconds cannot hold Finish off), their
+    drop link is closed in that same write and committed, its uploads being sent removed (as drop.close), the take-in
+    asked (`settle(data_folder, gathering_id)`, the fetch job's: services do not import jobs) and Told with `taking_in`,
+    `link_closed`, `uploads` and a sentence giving the count (TAKING_IN), so
+    every file the guest was told was sent is in the review before the next press finishes (DECISIONS 2026-12-31);
+    then Conflict while `fetching(gathering_id)` (its fetch or settle runs or waits), and Told with `still_approved`
+    while it holds approved candidates. Cancel lets go of
     every candidate not imported, approved ones too, but a file another open gathering's candidate still wants
     (gather_imports.unwanted, the one rule); it is Told with `saving` while an import of it has begun (a name recorded:
     gather_imports.placing, written after gatherings.save's open_row in the same write, so of an import and a Cancel at
@@ -725,6 +735,11 @@ def end(library, data_folder, gathering_id, how, fetching):
         ended = store.how_ended(conn, gathering_id)
         if ended is not None:
             raise _Ended(ended)
+        # A last chunk's whole mark is written in a gather write that finds the link open (drop._whole): one landing
+        # before this write is counted here, one after it finds the link closed and its guest is not told "Sent."
+        sent = drop.waiting_in(data_folder, gathering_id) if how == FINISH else 0
+        if sent:
+            return gather_drop.close(conn, gathering_id, _now()), False, sent
         busy = fetching(gathering_id)
         if how == FINISH:
             if busy:
@@ -738,13 +753,19 @@ def end(library, data_folder, gathering_id, how, fetching):
                 raise Told(SAVING % saving, saving=saving)
         at = _now()
         store.finish(conn, gathering_id, at, cancelled=how == CANCEL)
-        return gather_drop.close(conn, gathering_id, at), busy
+        return gather_drop.close(conn, gathering_id, at), busy, 0
     try:
-        link_closed, busy = gather.write(gather_path, work)
+        link_closed, busy, sent = gather.write(gather_path, work)
     except _Ended as why:
         files, size = (0, 0) if fetching(gathering_id) else let_go_of_ended(data_folder, gathering_id)
         raise Told(ENDED % why.how, ended=why.how, files=files, bytes=size) from None
-    uploads = drop.remove_unfinished(data_folder, gathering_id)   # outside the write, as drop.close removes them
+    if sent:   # the link closed and committed, as a Close closes it: the take-in asked, the owner told, nothing ended
+        uploads = drop.remove_unfinished(data_folder, gathering_id, whole_too=False)
+        settle(data_folder, gathering_id)
+        raise Told(TAKING_IN[1] if sent == 1 else TAKING_IN[0] % sent, taking_in=sent, link_closed=link_closed,
+                   uploads=uploads)
+    # outside the write, as drop.close removes them; a whole one too: none waited at the write, none is marked after it
+    uploads = drop.remove_unfinished(data_folder, gathering_id, whole_too=True)
     busy = busy and fetching(gathering_id)   # stopped since the write: its job may have looked before the end landed
     files, size = (0, 0) if busy else let_go_of_ended(data_folder, gathering_id)
     result = Result(attempted=1, changed=files)
@@ -752,14 +773,15 @@ def end(library, data_folder, gathering_id, how, fetching):
     return result
 
 
-def finish(library, data_folder, gathering_id, fields, fetching, indexing=None):
+def finish(library, data_folder, gathering_id, fields, fetching, indexing=None, settle=None):
     """Step 4's one button, Save N and finish or Finish (DECISIONS 2026-12-19, "A GATHERING ENDS AT ITS STEP 4, FINISH,
     WITH ONE BUTTON"): the kept candidates not yet saved saved by the one Save (save, into the gathering's own folder;
     `fields` and `indexing` are its), then the gathering ended by the one end (end, FINISH: its drop link closed and the
     held files of the candidates not kept let go) only when that Save left none kept. A Finished: a Save refused whole or
     leaving any kept is returned with nothing ended; end's refusal after a whole Save is returned beside it, so what was
     saved is still answered. A gathering ended already is not saved into: end says how it ended. Nothing is cancelled and
-    no kept one's held file is let go: end refuses while any is approved.
+    no kept one's held file is let go: end refuses while any is approved, and while a guest's file told "Sent." waits for
+    its take-in (`settle`, end's: the fetch job's), so the next press finishes.
 
     Interrupted between the two (an update, a crash): what was saved is saved and the gathering open, so the next press
     finds none waiting and finishes; never finished with a kept one unsaved. Two presses at once (two tabs): each kept one
@@ -777,7 +799,7 @@ def finish(library, data_folder, gathering_id, fields, fetching, indexing=None):
     if saved is not None and (saved.refused or saved.details.get("not_imported")):
         return Finished(saved, None, None)
     try:
-        return Finished(saved, end(library, data_folder, gathering_id, FINISH, fetching), None)
+        return Finished(saved, end(library, data_folder, gathering_id, FINISH, fetching, settle), None)
     except Conflict as why:   # Told among them: its fetch, a kept one added meanwhile, ended already
         return Finished(saved, None, why)
 

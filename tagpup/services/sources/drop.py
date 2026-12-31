@@ -14,8 +14,11 @@ opened and closed. The admin makes, lists, closes and reopens it (`make`, `liste
 has is counted against its address by the public links' own count (share_links.unknown); a link closed -- by the
 owner's Close, or by its gathering's end, which closes it (its candidates are wanted by nothing, so a file sent then
 would be swept away) -- is Ended (410) before anything of the request is read; a link past its closing instant is not
-(`_late`). Finishing a gathering closes its link and removes its
-unfinished uploads (tagpup.services.gatherings.end: Finish or Cancel), and a finished gathering's link is neither made nor reopened.
+(`_late`). Every file a guest was told was sent ("Sent.": its note marked whole) reaches the review (DECISIONS
+2026-12-31, "GATHER: CLOSE AND FINISH KEEP EVERY FILE A GUEST WAS TOLD WAS SENT"): the owner's Close removes only the
+uploads being sent and leaves the whole ones to the fetch job's take-in; Finish, while one waits, closes the link, says
+how many and asks the take-in, and the next Finish ends the gathering (tagpup.services.gatherings.end); Cancel and Make a
+new link remove them with the rest. A finished gathering's link is neither made nor reopened.
 
 **The passcode** is the public links' lock, not a copy of it: share_links.unlock and let_in, given the DropLink, whose id
 ("drop", the gathering's id) is no public link's; the pass is kept in the same cookie as theirs (share_routes.give_pass).
@@ -44,8 +47,10 @@ tagpup.services.gather_fetch before each settle and fetch of the gathering, and 
 whole by a drain or a crash is taken in on the next pass): `kind_of` (a header that decodes, read a bounded number of
 times whatever the file holds), then gather_import.take_in (the copy and its SHA-256) under the link the note marks,
 then its part is removed and a DONE note kept, so a pass cut off and run again takes it in once (take_in finds the
-sender's same bytes). One whose header does not decode is removed there, and so is one whose link closed or was made
-again meanwhile: its guest was told it was received, and nothing more.
+sender's same bytes). One whose header does not decode is removed there, and so is one whose link was made again
+meanwhile or whose gathering was cancelled: its guest was told it was received, and nothing more. A Close does not
+refuse it: the note is marked whole only in a write of the gather file that finds its link still open (`_whole`), so a
+Close and a last chunk at once are one before the other, and the take-in admits it by its link's mark alone.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
 limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_GUESTS guests a gathering's drop link takes
@@ -60,12 +65,14 @@ UPLOADS_*); the disk is never filled: each unfinished upload of the home claims 
 take_in makes of it, and none is begun, nor a chunk kept, while the claims would leave less than ROOM free. An upload's place is counted and claimed under one lock
 (_begin_guard), so two begun at once never both take the last. An unfinished upload no chunk has reached for
 PARTIAL_SECONDS is removed, its claim with it (`sweep`, at each list, and at each upload begun before its places are
-counted), but never a whole one, which leaves by its take-in; a link closed, or made again, removes its unfinished
-uploads at once, whole ones too, and a chunk of an upload whose link closed while it was written removes it.
+counted), but never a whole one, which leaves by its take-in; a link closed removes its uploads being sent at once and
+leaves its whole ones to their take-in, a link made again or a gathering ended removes them all (`remove_unfinished`),
+and a chunk of an upload whose link closed while it was written removes it.
 
 Two at once: the server process serves every door, so the one-writer-an-upload rule is this process's (_busy), the
 fetch job's take-in of a whole one among its writers; two guests are two uploads and two contributors. A second server process (an install's hand-over) is a moment's overlap: a
-chunk at a stale offset is Behind there too.
+chunk at a stale offset is Behind there too, and a whole mark is written under the gather file's write lock, which is
+the machine's, so a Close or a Finish in either process lands before it or after it.
 """
 import base64
 import datetime
@@ -287,10 +294,15 @@ def _mark(passcode_hash):
     return hashlib.sha256(passcode_hash.encode("utf-8")).hexdigest()
 
 
+def _of_link(row, mark):
+    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the link of `mark` (`_mark`) a request
+    came by, open or closed: not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
+    return row is not None and bool(row[0]) and row[1] is not None and _mark(row[1]) == mark
+
+
 def _still_open(row, mark):
-    """Is `row`, the gathering's drop link as gather_drop.link_of reads it, still the live link of `mark` (`_mark`) a
-    request came by: open, and not replaced by a new one (`make` makes each link its own passcode; `reopen` keeps it)?"""
-    return row is not None and bool(row[0]) and row[1] is not None and _mark(row[1]) == mark and _open(row[3])
+    """Is `row` (`_of_link`'s) still the live link of `mark`: its link, and open?"""
+    return _of_link(row, mark) and _open(row[3])
 
 
 # ---- the admin's ----
@@ -316,7 +328,7 @@ def make(data_folder, gathering_id, closes_at):
         return gather_drop.set_link(conn, gathering_id, link_tokens.hash_of(token), passcode_hash, closes, _now())
     if not gather.write(_gather_path(data_folder), made):
         raise NotFound(NO_GATHERING)
-    remove_unfinished(data_folder, gathering_id)
+    remove_unfinished(data_folder, gathering_id, whole_too=True)
     return {"gathering": gathering_id, "token": token, "path": "/s/%s/drop" % token, "closes_at": closes,
             "passcode": passcode}
 
@@ -339,16 +351,20 @@ def listed(data_folder):
 
 
 def close(data_folder, gathering_id):
-    """Close the gathering's drop link now: from the next request its every route answers 410, a file whose last chunk is
-    being taken in meanwhile is refused (receive asks the link in take_in's write), and its unfinished uploads are
-    removed. {changed: 0 or 1, removed: the unfinished uploads removed}. NotFound for no link."""
+    """Close the gathering's drop link now: from the next request its every route answers 410, its uploads being sent are
+    removed, and a file whose last chunk lands meanwhile is refused, unless its whole mark was written first (`_whole`:
+    in a write of the gather file, so one or the other). The whole ones, each guest told "Sent.", are left for the fetch
+    job's take-in, which admits them by their link's mark (`_admitted`): every one reaches the review (DECISIONS
+    2026-12-31). {changed: 0 or 1, removed: the uploads being sent removed, taking_in: the whole ones left to be taken
+    in (`waiting_in`), for the caller to ask the take-in of}. NotFound for no link."""
     gathering_id = _gathering(gathering_id)
     def closed(conn):
         if not (gather_drop.link_of(conn, gathering_id) or (False,))[0]:
             raise NotFound(NO_LINK)
         return gather_drop.close(conn, gathering_id, _now())
     changed = gather.write(_gather_path(data_folder), closed)
-    return {"changed": changed, "removed": remove_unfinished(data_folder, gathering_id)}
+    removed = remove_unfinished(data_folder, gathering_id, whole_too=False)
+    return {"changed": changed, "removed": removed, "taking_in": waiting_in(data_folder, gathering_id)}
 
 
 def reopen(data_folder, gathering_id, closes_at=None):
@@ -670,13 +686,16 @@ def receive(data_folder, link, upload, offset, data, address):
         # Late by the instant its last chunk is taken, under the date the link has then, not its first: the file
         # arrives when it is whole, so one begun before the date and finished after it arrives late (the owner's
         # decision: "begun before or after it"), and a guest cannot keep a file early by beginning it early.
-        return _whole(link, base, meta, _late(closes_at, _now()))
+        return _whole(data_folder, link, base, meta, _late(closes_at, _now()))
     finally:
         _let_go(upload)
 
 
-def _whole(link, base, meta, late):
-    """The upload at `base` whole: its first look taken on this request, its note marked whole for the fetch job."""
+def _whole(data_folder, link, base, meta, late):
+    """The upload at `base` whole: its first look taken on this request, then its note marked whole for the fetch job, in
+    a write of the gather file that finds `link` still the gathering's open link (`_still_open`): of a Close, a make or
+    the gathering's end and this last chunk at once, the first write wins, so its guest is told "Sent." only for a file
+    the take-in admits (`_admitted`), else Ended and none of it kept. The one writer of a whole mark."""
     try:
         with open(base + PART, "rb") as handle:   # unbounded: the home's own folder, not a photo's
             looked = _first_look(handle, handle.seek(0, 2), meta["name"])
@@ -685,11 +704,21 @@ def _whole(link, base, meta, late):
     if looked is None:
         _remove(base)
         raise Refused(NOT_TAKEN)
-    whole = dict(meta, whole=True, late=late, link=_mark(link.passcode_hash))
-    try:
+    mark = _mark(link.passcode_hash)
+    whole = dict(meta, whole=True, late=late, link=mark)
+
+    def marked(conn):   # the gather file's write lock, the machine's: an install's second process waits on it too
+        if not _still_open(gather_drop.link_of(conn, link.gathering_id), mark):
+            return False
         _write_whole(base + META, whole)
+        return True
+    try:
+        still_open = gather.write(_gather_path(data_folder), marked)
     except OSError as problem:   # the note could not be written just now: its last part sent again ends it
         raise Unavailable(NOT_KEPT) from problem
+    if not still_open:
+        _remove(base)
+        raise share_links.Ended(link_tokens.ENDED)
     return _taking_in(whole)
 
 
@@ -866,9 +895,15 @@ def _clip_whole(handle, size):
 def waiting(data_folder):
     """The ids of the home's gatherings holding whole uploads not yet taken in: a drain or a crash before the fetch job's
     pass, taken in by the next (tagpup.services.gather_fetch.left_unsettled)."""
-    return [gathering for gathering in _gatherings(data_folder)
-            if any(_whole_note(os.path.join(incoming_folder(data_folder, gathering), upload), gathering)
-                   for upload in _uploads(data_folder, gathering))]
+    return [gathering for gathering in _gatherings(data_folder) if waiting_in(data_folder, gathering)]
+
+
+def waiting_in(data_folder, gathering_id):
+    """How many whole uploads of the gathering wait for the fetch job's take-in (`_whole_note`), each guest told "Sent.":
+    what a Close leaves to reach the review, and what a Finish waits for (tagpup.services.gatherings.end)."""
+    folder = incoming_folder(data_folder, gathering_id)
+    return sum(_whole_note(os.path.join(folder, upload), gathering_id) is not None
+               for upload in _uploads(data_folder, gathering_id))
 
 
 def _whole_note(base, gathering_id):
@@ -889,8 +924,8 @@ def take_in_whole(data_folder, gathering_id, stopping):
     """Take in each whole upload of the gathering that no request holds, until `stopping()` says stop: the fetch job's,
     on its thread, before each settle and fetch of the gathering (tagpup.services.gather_fetch), never a request's.
     Each: kind_of, then gather_import.take_in, marked late as its note says, its candidate added only while the link
-    the note marks is still the gathering's open link (take_in's `admit`), then its part removed and a DONE note kept.
-    One whose header does not decode, or whose link closed or was made again, is removed; one that cannot be read or
+    the note marks is still the gathering's link, open or closed since (take_in's `admit`), then its part removed and a
+    DONE note kept. One whose header does not decode, or whose link was made again, is removed; one that cannot be read or
     copied just now is left whole for the next pass, and the log says so. The number taken in new."""
     taken_in = 0
     for upload in _uploads(data_folder, gathering_id):
@@ -936,10 +971,11 @@ def _take_in(data_folder, gathering_id, base):
 
 
 def _admitted(conn, gathering_id, mark):
-    """take_in's `admit` for a guest's file: None while the link of `mark` (`_mark`) is still the gathering's open link,
-    in the write that adds the candidate, so a Close or a make that lands while the file is copied into holding takes
-    nothing; else ENDED."""
-    return None if _still_open(gather_drop.link_of(conn, gathering_id), mark) else link_tokens.ENDED
+    """take_in's `admit` for a guest's file: None while the link of `mark` (`_mark`) is still the gathering's link, open
+    or closed since, in the write that adds the candidate: its note was marked whole only while that link was open
+    (`_whole`), so a Close keeps it, and a make that lands while the file is copied into holding takes nothing (take_in
+    refuses an ended gathering itself); else ENDED."""
+    return None if _of_link(gather_drop.link_of(conn, gathering_id), mark) else link_tokens.ENDED
 
 
 def _remove(base, keep_done=False):
@@ -961,16 +997,20 @@ def _unlink(path):
         pass
 
 
-def remove_unfinished(data_folder, gathering_id):
-    """Remove the gathering's unfinished uploads, whole ones too, that no request is writing nor the fetch job taking in
-    (one being written removes itself when it finds its link closed; one being taken in is refused by take_in's
-    `admit`), after the write that ended its link (`make`, `close`, gatherings.end). The number removed."""
+def remove_unfinished(data_folder, gathering_id, whole_too):
+    """Remove the gathering's unfinished uploads that no request is writing nor the fetch job taking in, after the write
+    that ended its link (one being written removes itself when it finds its link closed): the whole ones too when
+    `whole_too` (`make`, gatherings.end: one being taken in is refused by take_in's `admit`), else only the ones being
+    sent (`close`: a whole one is left for its take-in). Whole is asked of each note once it is held (`_waiting`, as the
+    sweep asks it), so a last chunk's mark landing before is seen. The number removed."""
     removed = 0
     for upload in _uploads(data_folder, gathering_id):
         if _take(upload):
             try:
-                _remove(os.path.join(incoming_folder(data_folder, gathering_id), upload))
-                removed += 1
+                base = os.path.join(incoming_folder(data_folder, gathering_id), upload)
+                if whole_too or not _waiting(_read_meta(base + META), base):
+                    _remove(base)
+                    removed += 1
             finally:
                 _let_go(upload)
     return removed

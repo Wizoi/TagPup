@@ -152,14 +152,16 @@ def gather_finish():
     one leaving kept ones, 409 saying what was saved and what is left; end's refusal after a whole Save as it says it,
     `saved` and `indexing` beside each. A refusal raised (not there; ended before the Save recorded a name, which no end
     passes once one is recorded; its share away making its planned folder) comes before the Save placed anything:
-    `saved` 0, nothing queued."""
+    `saved` 0, nothing queued. A guest's file told "Sent." and not yet taken in refuses the end, 409 with `taking_in`
+    (its link closed by it, the take-in asked: gatherings.end), so the next press finishes."""
     library = state.require()
     try:
         body = _body()
         gathering_id = _int(body.get("id"))
         queue = state.runtime().index_queues.of(library)
         with state.fields(library) as fields:
-            done = gatherings.finish(library, _data(), gathering_id, fields, fetch_job.FETCHER.fetching, indexing=queue)
+            done = gatherings.finish(library, _data(), gathering_id, fields, fetch_job.FETCHER.fetching, indexing=queue,
+                                     settle=fetch_job.FETCHER.settle)
     except responses.ANSWERED as why:
         return responses.of(why, saved=0, indexing=False)
     saved = done.saved

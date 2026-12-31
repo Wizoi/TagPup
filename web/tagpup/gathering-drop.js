@@ -8,8 +8,9 @@
  * instant: one made again on another page shows none of this one's); a link made earlier says so and offers a new one.
  * With no public name the make gives a path and a note, both said, and no QR. A new link is open the days the owner
  * chooses (LINK_DAYS; the server takes at most 30), files after them still taken, marked late, until Close.
- * Close link asks, then POST /api/drop/close: the link answers guests 410 from then on, its unfinished uploads removed, and
- * says what it closed. One press out at a time; the link read again after each.
+ * Close link asks, then POST /api/drop/close: the link answers guests 410 from then on, the uploads being sent removed and
+ * every file a guest was told was sent left to reach the review (`taking_in`; DECISIONS 2026-12-31), and says what it
+ * closed. One press out at a time; the link read again after each.
  */
 import { failureSaid } from './common/api.js';
 import { askOwner, askYes } from './common/dialog.js';
@@ -68,6 +69,10 @@ function makeLink(g) {
     });
 }
 
+/** What a Close left to reach the review: the files its guests were told were sent, `count` of them. */
+const sentBeforeClose = count => (count === 1 ? ' 1 file sent before it closed will be in the review.'
+    : ` ${count.toLocaleString()} files sent before it closed will be in the review.`);
+
 /** Close link: asked first, then closed, said as the server answered. */
 function closeLink(g) {
     return askYes('Close the guest link? Guests can send nothing more through it, and uploads under way are removed. '
@@ -77,7 +82,8 @@ function closeLink(g) {
             if (!stillShown(g.id)) return null;
             state.gatherSelect.drop.made = null;
             sayStep(g.id, !answer.changed ? 'The guest link was closed already.'
-                : `The guest link is closed.${answer.removed ? ` ${answer.removed} unfinished uploads removed.` : ''}`);
+                : `The guest link is closed.${answer.removed ? ` ${answer.removed} unfinished uploads removed.` : ''}${
+                    answer.taking_in ? sentBeforeClose(answer.taking_in) : ''}`);
             return readDropLink(g.id);
         }, err => sayStep(g.id, failureSaid(err, 'The server did not answer: the link may not be closed.'), true)));
     });

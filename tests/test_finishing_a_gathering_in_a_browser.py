@@ -6,7 +6,9 @@ strip to step 3. Pressed, the gathering ends: the step says it finished, the str
 error, both kept ones saved once. On the phone (Desktop view chosen: the phone's own page has no step 4) the owner
 presses it twice, quickly: one finish is sent and each kept one saved once. A Save the share cuts short after the first
 leaves it open, the step saying what was saved, what waits and why (in the danger colour, the step's size: it showed as
-plain larger text), its button now "Save 1 and finish"; pressed again it finishes.
+plain larger text), its button now "Save 1 and finish"; pressed again it finishes. A guest's photo told "Sent." and not
+yet taken in as the owner presses (DECISIONS 2026-12-31): the step says, as a problem within the window at both
+widths, that it is being taken in, the gathering stays open, and once it is in the review the next press finishes.
 
 Chromium (Playwright) loads this PC's TagPup page, every request answered by the app through Flask's test client: no
 port, no thread. A library in a home of its own, Google faked (the I39 file's AGathering). Fictional names only. With
@@ -23,7 +25,8 @@ from test_a_gathering_saved_and_finished_at_its_step_4 import AGatheringAtItsSte
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
 
-from tagpup.services import gather_import  # noqa: E402
+from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
+from tagpup.services import gather_import, gatherings  # noqa: E402
 
 FINISHED = "Finished: nothing more is saved into it."
 
@@ -195,6 +198,35 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertEqual(0, page.locator("#gather-finish .gather-problem").count(), "why it stopped is gone once it finished")
         self.assertEqual(2, len(self.finishes_sent()))
+
+    def refused_while_taken_in(self, viewport, phone=False):
+        """A guest's photo waiting as Save 2 and finish is pressed: the page, its step saying it is being taken in."""
+        self.a_guests_photo_waiting()
+        page = self.at_step_4(viewport, phone)
+        page.locator("#btn-gather-finish-now").click()
+        problem = page.locator("#gather-finish .gather-problem", has_text="being taken in")
+        problem.wait_for(timeout=SETTLED_MS)
+        self.assertEqual(gatherings.TAKING_IN[1], problem.inner_text())
+        self.within(page, "#gather-finish .gather-problem", viewport)
+        self.assertNotIn(FINISHED, self.step_says(page))
+        self.assertTrue(self.shown()["open"], "nothing ended by the first press")
+        self.assertEqual([], self.errors, "nothing thrown")
+        return page
+
+    def test_a_guests_photo_being_taken_in_is_said_and_the_next_press_finishes(self):
+        page = self.refused_while_taken_in(DESKTOP)
+        self.look(page, "desktop-step4-taking-in")
+        self.assertTrue(fetch_job.FETCHER.wait(30), "the take-in the press asked ended")
+        self.assertEqual({"imported": 2, "pending": 2}, self.counts(), "the guest's photo in the review")
+        page.locator("#btn-gather-finish-now").click()
+        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.assertFalse(self.shown()["open"])
+        self.assertEqual(2, len(self.finishes_sent()))
+        self.assertEqual([], self.errors, "nothing thrown")
+
+    def test_on_the_phone_a_guests_photo_being_taken_in_is_said_within_the_window(self):
+        page = self.refused_while_taken_in(PHONE, phone=True)
+        self.look(page, "phone-step4-taking-in")
 
 
 if __name__ == "__main__":
