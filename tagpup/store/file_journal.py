@@ -190,6 +190,20 @@ def made_by(conn, table, row_id):
         conn.execute(_MADE_BY[table], (who, row_id))
 
 
+#: What `changes.undone_by` holds for an undo this PC made, no one signed in (migration 43): never a login, whose
+#: characters it is not (letters, digits, `.`, `@`, `-`: tagpup.services.accounts), so that NULL means only "not recorded"
+#: -- undone before migration 43, or by the code before it.
+UNDONE_HERE = "(this PC)"
+
+
+def undone_by(conn, change_id):
+    """Stamp change `change_id`, which the caller's transaction has just marked undone, with who undid it: the login of the
+    person signed in at the remote door (tagpup.core.actor.login), else UNDONE_HERE. The one writer of `changes.undone_by`,
+    called by the two statements that set `undone`: an undo of rows (tagpup.store.journal._undo_rows) and the start of an
+    undo of photo files (begin_undo)."""
+    conn.execute("UPDATE changes SET undone_by = ? WHERE id = ?", (actor.login() or UNDONE_HERE, change_id))
+
+
 def owner_parts(named):
     """(host, pid, start) of an owner `named` by owner(), "host:pid:start"; pid and start
     None for a name that is not."""
@@ -516,8 +530,11 @@ def begin_undo(db_path, change_id):
     """Mark an applied change as being undone, by this process. False when it is not
     applied (any more)."""
     def work(conn):
-        return conn.execute("UPDATE changes SET status = 'planned', undone = ?, owner = ?"
-                            " WHERE id = ? AND status = 'applied'", (_now(), owner(), change_id)).rowcount == 1
+        begun = conn.execute("UPDATE changes SET status = 'planned', undone = ?, owner = ?"
+                             " WHERE id = ? AND status = 'applied'", (_now(), owner(), change_id)).rowcount == 1
+        if begun:
+            undone_by(conn, change_id)
+        return begun
 
     return db.write_with_connection(db_path, work, label="begin undoing change %d" % change_id)
 

@@ -19,7 +19,7 @@ import json
 from unittest import mock
 
 from tagpup.core import dates, paths
-from tagpup.store import journal, schema
+from tagpup.store import file_journal, journal, schema
 from tagpup.store import photos as store_photos
 from tagpup.store import roots as store_roots
 
@@ -34,6 +34,9 @@ BASE = REAL[-1].version
 #: that makes a table it adds to `journal.KEYS` adds it here too, which
 #: test_migrations.TheRealMigrations.test_the_app_before_each_one_keys_only_the_tables_its_library_has holds.
 JOURNALED_SINCE = {33: ("face_embeddings",), 38: ("embedding_frames",)}
+
+#: The migration that records who undid a change: the app before it wrote no one (`up_to`).
+UNDONE_BY_SINCE = 43
 
 #: The migration that gave a photo's row its camera and lens: the app before it dated a photo's `taken` and `year` alone
 #: (`date_before_40`), which `up_to` an earlier version dates by.
@@ -110,7 +113,7 @@ def ahead(*steps):
 def up_to(version):
     """Within it the code knows the real migrations up to `version` and none after: the app as it was before the next one was
     written, its journal keying none of the tables a later one made (JOURNALED_SINCE), before 40 dating a photo without its
-    camera (date_before_40), and before 42 judging a newer library by its version alone (schema.READER_SINCE). The libraries this process found current are forgotten on the way in and out."""
+    camera (date_before_40), before 43 stamping no one as having undone a change (file_journal.undone_by), and before 42 judging a newer library by its version alone (schema.READER_SINCE). The libraries this process found current are forgotten on the way in and out."""
     kept = tuple(m for m in REAL if m.version <= version)
     later = {table for since, tables in JOURNALED_SINCE.items() if since > version for table in tables}
     keys = {table: key for table, key in journal.KEYS.items() if table not in later}
@@ -120,8 +123,12 @@ def up_to(version):
     # The app before READER_SINCE never read a library's oldest reader: it refused every newer library by its version.
     reading = (mock.patch.object(schema, "oldest_reader", schema.version) if version < schema.READER_SINCE
                else contextlib.nullcontext())
+    # The app before 43 stamped no one as having undone a change.
+    undoing = (mock.patch.object(file_journal, "undone_by", lambda conn, change_id: None) if version < UNDONE_BY_SINCE
+               else contextlib.nullcontext())
     with mock.patch.object(schema, "MIGRATIONS", kept), mock.patch.object(schema, "LATEST", kept[-1].version), \
-            mock.patch.object(journal, "KEYS", keys), mock.patch.object(journal, "CASCADES", cascades), dating, reading:
+            mock.patch.object(journal, "KEYS", keys), mock.patch.object(journal, "CASCADES", cascades), dating, reading, \
+            undoing:
         schema.forget()
         try:
             yield kept

@@ -1364,6 +1364,7 @@ def _undo_rows(conn, change_id):
         except sqlite3.IntegrityError as e:
             raise _integrity(e) from e
     conn.execute("UPDATE changes SET status = 'derived_pending', undone = ? WHERE id = ?", (_now(), change_id))
+    file_journal.undone_by(conn, change_id)
     return changes
 
 
