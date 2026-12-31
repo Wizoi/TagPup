@@ -44,6 +44,8 @@ from tagpup.web import auth, lifecycle as lifecycles, security  # noqa: E402
 
 #: A remote door's share of the threads with two remote doors (web.by_port).
 DOOR_SHARE = (web.THREADS - web.LOCAL_SHARE) // 2
+#: Of it, what the requests nobody is signed in for hold at most: a place is left for a person there.
+STRANGERS_SHARE = DOOR_SHARE - 1
 #: How long a test waits for the server to do a thing it should do at once.
 PROMPTLY = 30
 #: The desktop page's main.js, whose static imports a browser asks for together once it has parsed it.
@@ -209,16 +211,16 @@ class ARelativesPageAtARemoteDoor(TheDoorsServed):
     def test_a_page_asked_while_strangers_hold_its_address_waits_and_is_answered_whole(self):
         self.serve()
         lark = self.signed_in_at(self.private, "lark")
-        strangers = self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
-        self.holds.until("stranger", DOOR_SHARE)
+        strangers = self.at_once(STRANGERS_SHARE, self.public, "/signin", hold="stranger")
+        self.holds.until("stranger", STRANGERS_SHARE)
         wave = self.at_once(widest_wave(), self.public, "/signin", hold="stranger")
         self.assertEqual(200, self.ask(self.private, "/library/api/photo-file?id=%d" % self.photo_id,
                                        cookie=lark)[0], "the private address answers through it")
         self.assertEqual(200, self.ask(self.this_pc, "/library/api/tags")[0])
         self.holds.release()
-        self.assertEqual([200] * DOOR_SHARE, self.answered(strangers))
+        self.assertEqual([200] * STRANGERS_SHARE, self.answered(strangers))
         self.assertEqual({200: len(wave)}, dict(collections.Counter(self.answered(wave))), "each waited, none refused")
-        self.assertEqual(DOOR_SHARE, self.holds.most["stranger"], "the address's share at a time")
+        self.assertEqual(STRANGERS_SHARE, self.holds.most["stranger"], "a place left for a person")
 
     def test_a_browsers_six_connections_asking_again_and_again_are_each_answered(self):
         self.serve()
@@ -246,17 +248,17 @@ class ThisPCWhileTheRemoteDoorsAreFull(TheDoorsServed):
         self.assertEqual([200] * self.IDLE, self.answered(self.at_once(self.IDLE, self.private, "/library/api/tags",
                                                                        cookie=tern, kept=idle)), "left open, idle")
         with mock.patch.object(web, "WAIT_SECONDS", PROMPTLY * 2):   # none of the waiters gives up meanwhile
-            strangers = self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
-            self.holds.until("stranger", DOOR_SHARE)
+            strangers = self.at_once(STRANGERS_SHARE, self.public, "/signin", hold="stranger")
+            self.holds.until("stranger", STRANGERS_SHARE)
             waiting = self.at_once(web.CONNECTIONS, self.public, "/signin")
             self.assertTrue(self.full.reached.wait(PROMPTLY), "the remote doors' connections were never full")
 
             self.assertEqual(200, self.ask(self.this_pc, "/library/api/tags")[0])
             self.assertEqual(0, sum(future.done() for future in waiting),
                              "this PC's page answered while every one of the public address's waiters still waits")
-            self.assertEqual(DOOR_SHARE, self.holds.inside["stranger"])
+            self.assertEqual(STRANGERS_SHARE, self.holds.inside["stranger"])
             self.holds.release()
-            self.assertEqual([200] * DOOR_SHARE, self.answered(strangers))
+            self.assertEqual([200] * STRANGERS_SHARE, self.answered(strangers))
             self.assertEqual({200: web.CONNECTIONS}, dict(collections.Counter(self.answered(waiting))),
                              "each waited its turn, those past the connections in the listening socket's queue")
 
@@ -353,8 +355,8 @@ class AFloodAtThePublicAddress(TheDoorsServed):
 
     def test_a_request_waiting_past_the_wait_is_told_it_is_busy(self):
         self.serve()
-        self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
-        self.holds.until("stranger", DOOR_SHARE)
+        self.at_once(STRANGERS_SHARE, self.public, "/signin", hold="stranger")
+        self.holds.until("stranger", STRANGERS_SHARE)
         with mock.patch.object(web, "WAIT_SECONDS", 0.2):
             self.assertBusy(self.ask(self.public, "/signin"))
 

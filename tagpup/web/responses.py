@@ -5,6 +5,7 @@ apps' photo route differed in two settings; scripts/localserver.py held the one 
 of the photo route for both. The shapes are kept exactly: the pages read them.
 """
 import contextlib
+import functools
 import logging
 import secrets
 
@@ -211,10 +212,17 @@ def decoding():
     """The turn the request decodes a photo's copy or reads a clip's header on (photos.decoding): at a remote door its
     address's and its person's (auth.door_here, auth.person: the routes that decode need a person signed in); at this
     PC's door none to wait for, its pages bounded by their own server's threads (tagpup.web.app, by_port)."""
+    turn = bound_decoding()
+    return contextlib.nullcontext() if turn is None else turn()
+
+
+def bound_decoding(person=None):
+    """decoding's turn bound to this request's door now, to be taken later, outside the request too (a ZIP's stream):
+    photos.decoding awaiting only what it makes, for `person` (None: who is signed in); None at this PC's door."""
     if _at_home():
-        return contextlib.nullcontext()
+        return None
     from tagpup.web import auth   # here, not at the top: auth imports this module
-    return photo_actions.decoding(auth.door_here(), auth.person().id)
+    return functools.partial(photo_actions.decoding, auth.door_here(), auth.person().id if person is None else person)
 
 
 #: What /api/photo-file answers a request naming its photo by neither or both of `id` and `path`.

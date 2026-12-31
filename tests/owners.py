@@ -1079,7 +1079,8 @@ SCENARIOS = {
              "before anything is decoded; the copies and the clips' looks a person has made at once are a few at "
              "each address and fewer of one person's, the rest waiting their turn and told busy past the wait (never "
              "as an update), the other address and this PC opening theirs meanwhile, and a share gone mid-decode "
-             "frees its turn."),
+             "frees its turn. A public link's pictures wait their turn too: the links together never an address's "
+             "last one, one many ask at once made once, and a ZIP holding every picture."),
     "I103": ("apps", "Someone signed in as a relative a minute ago, by her password, adds a passkey at once: they are "
              "asked to confirm it's her first, however fresh the sign-in, and removing one of hers asks the same; once "
              "added, the owner's phone is told, Admin's events list it, My account shows it to her for 7 days, at a "

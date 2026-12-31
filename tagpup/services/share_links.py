@@ -64,6 +64,7 @@ recognisable is given before the passcode. Download (`download`, decision A-3) i
 (photos.download, the one turn both ZIP senders take).
 Nothing here logs or returns a token but `make`'s answer (link_tokens.address's beside it). A link's token, address, passcode rule and kept pictures' folder are tagpup.services.link_tokens', which albums imports instead of this module, so the two never import each other.
 """
+import contextlib
 import datetime
 import hashlib
 import os
@@ -75,7 +76,7 @@ from typing import NamedTuple
 
 from tagpup.core import paths
 from tagpup.core import library as core_library
-from tagpup.core.result import Conflict, NotFound, Refused
+from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.files import thumbs
 from tagpup.services import accounts, albums, alerts, collections, link_tokens, photos
 from tagpup.services import settings as library_settings
@@ -94,6 +95,9 @@ MOST_TITLE = 80
 UNKNOWN_LIMIT = accounts.Limit(30, 10 * 60.0, 15 * 60.0)
 #: Pictures to one address: 30 a second.
 PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
+#: How long one ZIP waits for turns to decode, all its pictures together: past it, one still given none is named in the
+#: ZIP's note.
+ZIP_WAITS_SECONDS = 300
 #: The folder, in a link's pictures (link_tokens.pictures_of), of the grid's.
 GRID = "grid"
 #: The folder of a passcode album's door picture, beside the grid's.
@@ -517,11 +521,12 @@ def _album_told(data_folder, link):
         "slideshow": bool(album["slideshow"]), "download": bool(album["download"])}}
 
 
-def _made(data_folder, link, n, photo_id, document, small, door=False):
+def _made(data_folder, link, n, photo_id, document, small, door=False, turn=None):
     """The JPEG of item `n` (`photo_id`, frozen or resolved with `document`): kept from a view before, or made now from
     its photo (`small`: the grid's; `door`: a passcode door's, DOOR_SIDE pixels). NotFound for a photo the library no
     longer has, or no longer with `document`, or whose root this machine does not place; Unavailable when its share does
-    not answer."""
+    not answer, or photos.BUSY when it got no `turn`. A picture is made on a turn to decode (`turn`(what is made):
+    photos.decoding bound to the asker's door and this link; None: this PC, none to wait for); one kept takes none."""
     whole = link_tokens.pictures_of(data_folder, link.id)
     folder = os.path.join(whole, DOOR) if door else os.path.join(whole, GRID) if small else whole
     try:
@@ -537,17 +542,21 @@ def _made(data_folder, link, n, photo_id, document, small, door=False):
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
-    data = photos.public_copy(native, side=DOOR_SIDE) if door else photos.public_copy(native, small)
-    try:
-        thumbs.write(folder, n, key, mtime, size, data)
-    except OSError:
-        pass   # a folder that cannot be written costs only the keeping
-    if _revoked_meanwhile(data_folder, link.id):
-        thumbs.remove_all(whole)
+    with contextlib.nullcontext() if turn is None else turn((folder, n)):
+        kept = thumbs.read(folder, n, key, mtime, size)   # made while this one waited its turn
+        if kept is not None:
+            return kept
+        data = photos.public_copy(native, side=DOOR_SIDE) if door else photos.public_copy(native, small)
+        try:
+            thumbs.write(folder, n, key, mtime, size, data)
+        except OSError:
+            pass   # a folder that cannot be written costs only the keeping
+        if _revoked_meanwhile(data_folder, link.id):
+            thumbs.remove_all(whole)
     return data
 
 
-def door(data_folder, link, address):
+def door(data_folder, link, address, turn=None):
     """The JPEG a passcode album's door shows behind its card: its cover at DOOR_SIDE pixels, stretched by the page, so
     nothing in it is recognisable to someone without the passcode; kept as the grid's pictures are (`_made`). TooMany past PICTURE_RATE; NotFound for a
     link that is not an album's, or an album holding nothing."""
@@ -559,14 +568,15 @@ def door(data_folder, link, address):
     n = _number(held, album["cover"])
     if n is None:
         raise NotFound(NO_PICTURE)
-    return _made(data_folder, link, n, *held[n - 1], False, door=True)
+    return _made(data_folder, link, n, *held[n - 1], False, door=True, turn=turn)
 
 
-def download(data_folder, link, address):
+def download(data_folder, link, address, turn=None):
     """photos.Download of one ZIP of the live `link`'s pictures as it holds them now, each as its page is given it (at
     most 2,048 px, nothing of its file: decision A-3), named by its number alone ("0007.jpg"), made as it is sent, each
     asked again just before it is made (`_still_given`): one the link no longer gives -- ended, its photo hidden or taken
-    out since the ZIP began -- is named in its note (photos.NOT_INCLUDED), never sent.
+    out since the ZIP began -- is named in its note (photos.NOT_INCLUDED), never sent. One made now takes a `turn` to
+    decode (`_made`), asked again while there is none, ZIP_WAITS_SECONDS of waiting at most across the ZIP.
     NotFound for a link that is not an album's or whose album's Download is off; TooMany while another download from
     this address is being sent (photos.download: one at a time), or LINK_DOWNLOADS of the home's links are."""
     if not link.live:
@@ -575,11 +585,31 @@ def download(data_folder, link, address):
     if not album["download"]:
         raise NotFound(NO_PICTURE)
     digits = max(4, len(str(len(held))))
+    waited = 0.0
+
+    @contextlib.contextmanager
+    def within_the_wait(making):
+        """`turn`, waiting no longer than the ZIP has left to wait (none left: only a turn free now)."""
+        nonlocal waited
+        asked, entered = time.monotonic(), False
+        try:
+            with turn(making, wait=max(0, ZIP_WAITS_SECONDS - waited)):
+                waited, entered = waited + time.monotonic() - asked, True
+                yield
+        finally:
+            if not entered:
+                waited += time.monotonic() - asked
 
     def made(n, photo_id, document):
-        if not _still_given(data_folder, library, link, photo_id):
-            raise NotFound(NO_PICTURE)
-        return _made(data_folder, link, n, photo_id, document, False)
+        while True:
+            if not _still_given(data_folder, library, link, photo_id):
+                raise NotFound(NO_PICTURE)
+            try:
+                return _made(data_folder, link, n, photo_id, document, False,
+                             turn=None if turn is None else within_the_wait)
+            except Unavailable as why:
+                if str(why) != photos.BUSY or waited >= ZIP_WAITS_SECONDS:
+                    raise
     pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: made(n, photo_id, document))
                 for n, (photo_id, document) in enumerate(held, 1)]
     try:
@@ -599,7 +629,7 @@ def _still_given(data_folder, library, link, photo_id):
     return photo_id in (albums.still_linked(library, link.collection_id, link.id, [photo_id]) or ())
 
 
-def picture(data_folder, link, n, address, small=False, version=None):
+def picture(data_folder, link, n, address, small=False, version=None, turn=None):
     """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
     made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
@@ -616,7 +646,7 @@ def picture(data_folder, link, n, address, small=False, version=None):
             raise Conflict(CHANGED)
         if n > len(held):
             raise NotFound(NO_PICTURE)
-        return _made(data_folder, link, n, *held[n - 1], small)
+        return _made(data_folder, link, n, *held[n - 1], small, turn=turn)
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n)) \
         if n <= link.count else None
     if item is None:
@@ -631,7 +661,7 @@ def picture(data_folder, link, n, address, small=False, version=None):
         thumbs.remove(link_tokens.pictures_of(data_folder, link.id), n)
         thumbs.remove(os.path.join(link_tokens.pictures_of(data_folder, link.id), GRID), n)
         raise NotFound(NO_PICTURE)
-    return _made(data_folder, link, n, photo_id, document, small)
+    return _made(data_folder, link, n, photo_id, document, small, turn=turn)
 
 
 def _revoked_meanwhile(data_folder, share_id):

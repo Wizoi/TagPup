@@ -6,23 +6,36 @@ test_the_pages_ask_copies_at_the_servers_sizes): any other is refused before any
 copy made, a clip's header read by ffprobe for /api/clip/convert-plan -- is a few at once at each remote address and
 fewer of one person's (photos.decoding); the next waits its turn, and past the wait is told the server is busy, 503 with
 Retry-After and never as an update. The other address and this PC's door open theirs meanwhile, and a share gone
-mid-decode frees its turn. Each test in a home of its own, through Flask's test client (test_the_remote_door's
-RemoteDoor); a turn is held by entering photos.decoding as a request does. Fictional names only.
+mid-decode frees its turn. A public link's pictures wait their turn too (DH6c): the link's, whoever asks, the links
+together never an address's last one; a picture kept, a token no link has and this PC's preview take none; a picture
+many ask at once is made once; and a ZIP asks again while there is no turn, so it holds every picture, and past its
+bound waits no more. Links' requests waiting their turns leave a relative a place among the door's requests in flight,
+and a link holding every turn links may hands the next to another link waiting. Each test in a home of its own,
+through Flask's test client (test_the_remote_door's RemoteDoor), the places through by_port; a turn is held by entering photos.decoding as a request does. Fictional names only.
 """
 import concurrent.futures
 import contextlib
+import io
 import os
 import sys
+import threading
 import unittest
+import zipfile
 from unittest import mock
+
+from werkzeug.test import Client
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
-from test_the_remote_door import RemoteDoor  # noqa: E402
+from test_a_stranger_opens_a_public_link import STRANGER, PublicLinks  # noqa: E402
+from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E402
+from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
+from waiting import wait_until  # noqa: E402
 
 from tagpup import config  # noqa: E402
-from tagpup.files import images, video_frames  # noqa: E402
-from tagpup.services import accounts, photos  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
+from tagpup.files import images, thumbs, video_frames  # noqa: E402
+from tagpup.services import accounts, photos, share_links  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import responses, security  # noqa: E402
@@ -126,6 +139,199 @@ class AViewersScript(AtTheRemoteAddresses):
                 self.assertEqual(500, self.ask(client).status_code, "the share's failure, never busy")
         with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0):
             self.assertEqual(200, self.ask(client).status_code, "every turn given back")
+
+
+class APublicLinksPicturesWaitTheirTurn(PublicLinks):
+    """A link of three photos posted where strangers open it, at the public door, beside a relative signed in there."""
+
+    def setUp(self):
+        super().setUp()
+        self.turns = contextlib.ExitStack()
+        self.addCleanup(self.turns.close)
+
+    def hold_the_links_turns(self):
+        """The turns links may hold at the public door, taken by other links."""
+        for other in range(photos.DECODES_AT_A_DOOR - 1):
+            self.turns.enter_context(photos.decoding(accounts.PUBLIC_DOOR, (photos.A_LINK, 900 + other)))
+
+    def published(self, **changes):
+        """(the path of an album's link of two photos, its passcode pass not given)."""
+        album = self.made(self.warden, "Shore days")
+        self.assertEqual(200, self.post(self.warden, "/add", {"id": album, "folder": self.shore})[0])
+        reply = self.warden.post("/library/api/albums/publish", base_url=REMOTE, headers=SIGNED,
+                                 json=dict({"visibility": "unlisted"}, id=album, **changes))
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        told = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(album)})
+        return told.get_json()["link"]["path"]
+
+    def zipped(self, path):
+        reply = self.public.get(path + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
+        self.assertEqual(200, reply.status_code)
+        with zipfile.ZipFile(io.BytesIO(reply.get_data())) as archive:
+            return archive.namelist()
+
+    def test_a_link_never_takes_the_last_turn_and_a_relative_there_keeps_it(self):
+        token, _made = self.link()
+        relative, _ = self.signed_in("wren", app=self.app(public=True))
+        self.hold_the_links_turns()
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0):
+            busy = self.open("/s/%s/i/1" % token)
+            self.assertEqual((503, str(responses.RETRY_AFTER_SECONDS)),
+                             (busy.status_code, busy.headers.get("Retry-After")))
+            mine = relative.get("/library/api/photo-file", base_url=REMOTE,
+                                query_string={"id": self.kept[0], "size": 300})
+            self.assertEqual(200, mine.status_code, "the turn links may not hold")
+
+    def test_this_pcs_preview_a_kept_picture_and_an_unknown_token_take_no_turn(self):
+        token, _made = self.link()
+        self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code)
+        self.hold_the_links_turns()
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0):
+            self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code, "kept from the view before")
+            self.assertEqual(200, self.local.get("/s/%s/i/2" % token, base_url=LOCAL).status_code, "this PC's")
+            with mock.patch.object(photos._DECODES, "turn", side_effect=AssertionError("a turn asked")):
+                self.assertEqual(404, self.open("/s/%s/i/1" % ("A" * 43)).status_code)
+
+    def test_a_picture_many_viewers_ask_at_once_is_made_once(self):
+        token, _made = self.link()
+        viewers, looked, release = 10, [], threading.Event()
+        making, read, made = images.public_copy, thumbs.read, []
+
+        def slow(*asked):
+            made.append(1)
+            release.wait(30)
+            return making(*asked)
+
+        def look(*asked):
+            looked.append(1)
+            return read(*asked)
+
+        def view():
+            return self.app(public=True).test_client().get("/s/%s/i/1" % token, base_url=REMOTE,
+                                                           headers=STRANGER).status_code
+        with mock.patch.object(images, "public_copy", slow), mock.patch.object(thumbs, "read", look), \
+                mock.patch.object(photos, "DECODE_WAIT_SECONDS", 60), \
+                concurrent.futures.ThreadPoolExecutor(viewers) as pool:
+            asked = [pool.submit(view) for _ in range(viewers)]
+            try:
+                wait_until(lambda: len(looked) >= viewers, what="every viewer has found nothing kept")
+            finally:
+                release.set()
+            self.assertEqual([200] * viewers, [each.result(60) for each in asked])
+        self.assertEqual(1, len(made))
+
+    def test_a_zip_made_while_the_turns_are_held_asks_again_and_holds_every_picture(self):
+        path = self.published()
+        real, busy = photos._DECODES.turn, []
+
+        @contextlib.contextmanager
+        def counted(*asked):
+            try:
+                with real(*asked):
+                    yield
+            except Unavailable:
+                busy.append(1)
+                if len(busy) == 3:
+                    self.turns.close()   # the others' decodes end
+                raise
+        self.hold_the_links_turns()
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), \
+                mock.patch.object(photos._DECODES, "turn", counted):
+            names = self.zipped(path)
+        self.assertEqual(3, len(busy), "asked again each time there was no turn")
+        self.assertNotIn(photos.NOT_INCLUDED, names)
+        self.assertTrue(names)
+
+    def test_a_zip_given_no_turn_ends_within_its_wait_and_names_what_it_left_out(self):
+        path = self.published()
+        self.hold_the_links_turns()
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), \
+                mock.patch.object(share_links, "ZIP_WAITS_SECONDS", 0):
+            self.assertEqual([photos.NOT_INCLUDED], self.zipped(path))
+
+    def test_links_waiting_their_turns_leave_a_relative_a_place_at_the_door(self):
+        token, _made = self.link()
+        threads = web.LOCAL_SHARE + 3   # the public door's share alone: 3 requests in flight
+        served = web.by_port({443: self.app(public=True)}, threads=threads)
+        relative = Client(served)
+        signed = relative.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                               json={"login": "wren", "password": PASSWORD})
+        self.assertEqual(200, signed.status_code, signed.get_data(as_text=True))
+        real, parked = threading.Condition.wait_for, []
+
+        def seen(condition, predicate, timeout=None):
+            if not predicate():
+                parked.append(1)   # still under the condition's lock: whoever takes it next finds this one waiting
+            return real(condition, predicate, timeout)
+
+        def stranger(n):
+            return Client(served).get("/s/%s/i/%d" % (token, n), base_url=REMOTE, headers=STRANGER,
+                                      buffered=True).status_code
+        self.hold_the_links_turns()
+        with mock.patch.object(threading.Condition, "wait_for", seen), \
+                mock.patch.object(photos, "DECODE_WAIT_SECONDS", 60), mock.patch.object(web, "WAIT_SECONDS", 5), \
+                concurrent.futures.ThreadPoolExecutor(3) as pool:
+            asked = [pool.submit(stranger, n) for n in (1, 2, 1)]
+            try:
+                wait_until(lambda: len(parked) >= 3, what="every stranger's request is waiting for something")
+                mine = relative.get("/library/api/photo-file", base_url=REMOTE, buffered=True,
+                                    query_string={"id": self.kept[0], "size": 300})
+                self.assertEqual(200, mine.status_code, "a place, and the turn links may not hold")
+            finally:
+                self.turns.close()
+            self.assertEqual([200] * 3, [each.result(60) for each in asked], "each waited, none refused")
+
+    def test_a_link_holding_every_turn_links_may_gives_the_next_to_another_link_waiting(self):
+        first, second = (photos.A_LINK, 1), (photos.A_LINK, 2)
+        one = contextlib.ExitStack()
+        self.addCleanup(one.close)
+        one.enter_context(photos.decoding(accounts.PUBLIC_DOOR, first))
+        self.turns.enter_context(photos.decoding(accounts.PUBLIC_DOOR, first))
+        lock = photos._DECODES._turn
+        real, waiting = lock.wait_for, threading.Event()
+
+        def seen(predicate, timeout=None):
+            if not predicate():
+                waiting.set()
+            return real(predicate, timeout)
+
+        def other_link():
+            with photos.decoding(accounts.PUBLIC_DOOR, second):
+                return "decoded"
+        with mock.patch.object(lock, "wait_for", seen), mock.patch.object(photos, "DECODE_WAIT_SECONDS", 60), \
+                concurrent.futures.ThreadPoolExecutor(1) as pool:
+            asked = pool.submit(other_link)
+            self.assertTrue(waiting.wait(PROMPTLY))
+            with lock:   # held: the other link's cannot wake between one turn's end and the first link's next ask
+                one.close()
+                with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), self.assertRaises(Unavailable):
+                    with photos.decoding(accounts.PUBLIC_DOOR, first):
+                        pass
+            self.assertEqual("decoded", asked.result(PROMPTLY))
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0), photos.decoding(accounts.PUBLIC_DOOR, first):
+            pass   # nobody else waiting: the link has both again
+
+    def test_a_zip_past_its_wait_asks_for_turns_without_waiting(self):
+        path = self.published()
+        self.hold_the_links_turns()
+        real, waits = photos._DECODES._turn.wait_for, []
+
+        def seen(predicate, timeout=None):
+            waits.append(timeout)
+            return real(predicate, timeout)
+        with mock.patch.object(photos._DECODES._turn, "wait_for", seen), \
+                mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0.05), \
+                mock.patch.object(share_links, "ZIP_WAITS_SECONDS", 0):
+            self.assertEqual([photos.NOT_INCLUDED], self.zipped(path))
+        self.assertEqual({0}, set(waits), "asked, and waited for not at all")
+
+    def test_a_passcode_cards_picture_waits_its_turn(self):
+        path = self.published(visibility="passcode", passcode="harbor-lights")
+        self.hold_the_links_turns()
+        with mock.patch.object(photos, "DECODE_WAIT_SECONDS", 0):
+            self.assertEqual(503, self.open(path + "/door").status_code)
+        self.turns.close()
+        self.assertEqual(200, self.open(path + "/door").status_code)
 
 
 class WhatAClipNeedsOnTheSameTurns(AtTheRemoteAddresses):
