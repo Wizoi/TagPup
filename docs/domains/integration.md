@@ -49,8 +49,8 @@ is replaced.
    kept by an older page, and a write's reply reaching every scan this browser keeps of its photos; I10 `test_a_failed_run_says_what_to_do` (a failed background run says what to do next); I11
    `test_ffmpeg_is_a_prerequisite` (no ffmpeg: the server and the CLI's index start nothing and say what to install,
    an install leaves the old server running); I12 to I24, added since, each have one too (I24: a test run takes its turn and leaves nothing). `tests/test_the_test_map.py` holds every test file to one owner and every
-   module of the package and of the pages to one charter's Scope. **Not met for what the charter lists as having no
-   test, plainly open** (charter, "Scenario list"):
+   module of the package and of the pages to one charter's Scope. **Not met for these, which have no
+   test, plainly open** (ranked by data risk and numbered as the charter's scenario list of 2026-10-09 was):
    - scenario 2: naming faces, then tags, then files, then the index, with a watcher sync mid-job and an Undo from
      History (#893) has no test;
    - scenario 3: a folder renamed in Explorer, the watcher, sync, and the open page showing it has no test;
@@ -100,6 +100,7 @@ is replaced.
 One line each; the reasons are in docs/DECISIONS.md.
 
 - 2026-10-15, the domain pass (#1225, #1303, #1447, #1448, #1449): see the conditions above and DECISIONS 2026-10-15.
+  Closed from the charter's scenario list (as of 2026-10-09; moved here 2026-12-30): (1) an update while a CLI or second-process write runs (a drain sees only this process's jobs, so the launcher says to finish CLI work first), an MCP look at a library one migration behind, and the CLI's and the server's sync over one drift, `tests/test_one_library_three_programs.py` (I7); (6) a stale saved scan of an older shape (I9). Closed since: a server starved of threads by a migrating library (`tests/test_server_migrates_at_start.py`); a hand-over message that lied after a migration (`tests/test_install_hands_over.py`); write routes classified (`tests/test_write_routes_are_classified.py`); `long_work` completeness (`tests/test_background_work_is_waited_for.py`).
 - 2026-10-29, the failures work of the Activity rework: I10 (DECISIONS 2026-10-29).
 - 2026-11-06, ffmpeg as a prerequisite: I11 (DECISIONS 2026-11-06, "FFMPEG IS A PREREQUISITE").
 - 2026-11-06 to 2026-11-08, video: rows 69 to 74 (DECISIONS 2026-11-02, 2026-11-05 to 2026-11-08, the A5 entries),
@@ -109,3 +110,5 @@ One line each; the reasons are in docs/DECISIONS.md.
 - 2026-11-23, the phone's Browse covers (docs/plans/phone-redesign.md, cut 2): row 80.
 - 2026-12-07, the Workbench look's tokens, theme and fonts (docs/plans/workbench-first-slice.md, S1): I17, the
   stylesheets of the look in the Scope (DECISIONS 2026-12-07, "DARK BY DEFAULT, LIGHT AS AN OPTION", "IBM PLEX").
+- 2026-12-30, the contract table out of the charter into docs/domains/integration-contracts.md, and the scenario list's
+  flows with no test into condition 6 above, so the charter is read without them (#6304).
