@@ -9,6 +9,7 @@ CLAUDE.md) were done in d0a342b2a and are not units here.
 Decision for R1, R2, R4, R5, R7, R8, R9, R11, R13: DECISIONS 2026-12-30 (owner, 2026-12-30: "sure, all 3 of those are good"; "lets add these as well. and do all of them.")
 Decision for R2: owner, 2026-12-30, of the scopes after the Media owner's review: "Per-camera scenario test (Recommended)"
 Decision for R8: owner, 2026-12-30: "Nightly or by-hand run (Recommended)" (the release gate) and "12 (Recommended)" (MAX_JOBS)
+R8's release gate removed (owner, 2026-12-31, told how slow GitHub's whole run is: "Yes, remove that"): the stage end starts the release once its whole run here is green; DECISIONS 2026-12-31.
 Decision for NR: owner, 2026-12-30, asked whether the last three nightly runs' reds join this stage: "Add to this stage (Recommended)"
 
 | Unit | Mechanism | The ONE place it lives | Its owner | New or existing |

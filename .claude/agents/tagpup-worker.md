@@ -116,8 +116,8 @@ own (the scenario and slow tiers when your change is in one), plus what `affecte
 when that is a short list; never `--fast` (owner, 2026-12-30: a build spent 8-11 minutes on it).
 **A fix round, a quick review's lows or any change after a review** runs only the files it touched
 and what `affected_tests.py` names, never `--fast`. A stage ends with one run of the whole suite on
-its merged trunk, here, by its stage-end task, and GitHub's nightly run of the trunk is the safety net and gates a
-release (owner, 2026-12-30, #6306; fix agents spent 260 of 465 minutes in tests, 2026-12-18..19). Run the whole suite
+its merged trunk, here, by its stage-end task, which then starts the release; GitHub's nightly run is a safety net no
+release waits on (owner, 2026-12-30, #6306; 2026-12-31; fix agents spent 260 of 465 minutes in tests, 2026-12-18..19). Run the whole suite
 ONLY when your task is that stage end, never in a build or a fix round; what a nightly run breaks comes back to you.
 A docs-only commit needs no run.
 
