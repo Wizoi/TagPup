@@ -7,7 +7,9 @@ hands; from My account they press Sign out on the relative's laptop, then Sign o
 the relative's password, typed in the box, confirms the phone's session and the laptop is signed out once. The device
 in use is signed out with nothing asked, and so is one gone already; in the 10 minutes after signing in nothing is
 asked. The admin signed in at the public address, whose session confirms nothing there, is told to use the private
-address, where the same press asks the box.
+address, where the same press asks the box, or to sign in again there; at the private address their own person page in
+Admin, People asks it too (its Sign out and Sign out everywhere end the same sessions), and another person's sessions
+end with nothing asked: that is the admin's power.
 
 Each test in a home of its own, through Flask's test client, the devices as tests/test_managing_your_own_account makes
 them. Fictional names only.
@@ -117,6 +119,35 @@ class AnotherDeviceIsSignedOutOnceConfirmed(unittest.TestCase):
             fresh = self.device("warden", "public", "a phone", "passkey")
             status, reply = self.ended(fresh, [s for s in self.listed(fresh)[1] if s["user_agent"] == "a laptop"][0])
             self.assertEqual((200, 1), (status, reply["changed"]), "signed in again at the public address: 10 minutes")
+
+    def test_the_admin_s_own_person_page_asks_the_box_before_their_other_devices_are_signed_out(self):
+        warden = accounts.person_by_identity(self.accounts, login="warden").id
+        wren = accounts.person_by_identity(self.accounts, login="wren").id
+        desk, laptop = self.opened("warden", "remote", "a desk"), self.opened("warden", "remote", "a laptop")
+        tablet, relative = self.opened("warden", "remote", "a tablet"), self.opened("wren", "remote", "a relative's laptop")
+
+        def named(device, agent):
+            found = [s for s in self.listed(device)[1] if s["user_agent"] == agent][0]
+            return {"person_id": warden, "id": found["id"], "created_at": found["created_at"]}
+        with at(60):
+            the_laptop = named(desk, "a laptop")
+            for _press in range(2):
+                for route, body in (("/library/api/accounts/sessions/end", the_laptop),
+                                    ("/library/api/accounts/sign-out-everywhere", {"person_id": warden})):
+                    status, said = self.post(desk, route, body)
+                    self.assertEqual((409, accounts.CONFIRM_TO_SIGN_OUT_ELSEWHERE, True, ["password"]),
+                                     (status, said["error"], said.get("confirm"), said.get("ways")), route)
+            self.assertEqual((200, 200, 200), (self.listed(laptop)[0], self.listed(desk)[0], self.listed(tablet)[0]),
+                             "nothing of the admin's ended")
+            self.assertEqual([], self.ended_events())
+            status, said = self.post(tablet, "/library/api/accounts/sessions/end", named(tablet, "a tablet"))
+            self.assertEqual((200, 1, 401), (status, said["changed"], self.listed(tablet)[0]), "the device in use, freely")
+            status, said = self.post(desk, "/library/api/accounts/sign-out-everywhere", {"person_id": wren})
+            self.assertEqual((200, 1, 401), (status, said["changed"], self.listed(relative)[0]),
+                             "another person's sessions: the admin's power, nothing asked")
+            self.assertEqual(200, self.post(desk, "/api/account/confirm", {"password": mine.PASSWORD})[0])
+            status, said = self.post(desk, "/library/api/accounts/sessions/end", the_laptop)
+            self.assertEqual((200, 1, 401, 200), (status, said["changed"], self.listed(laptop)[0], self.listed(desk)[0]))
 
 
 if __name__ == "__main__":

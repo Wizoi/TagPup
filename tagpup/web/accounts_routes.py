@@ -212,9 +212,11 @@ def _connections_removed(result):
 @routes.post("/api/accounts/invite")
 def invite():
     """A new invite for {"person_id"}: the link given this once; their earlier link, password and sessions end (a
-    reset)."""
+    reset). At the remote door, refused when the admin signed in more than ten minutes ago and has not confirmed it is
+    them since (accounts.SIGN_IN_TO_INVITE, 409 `confirm`), as an email is."""
     body = _body()
-    return _about_a_person(body.get("person_id"), accounts.invite, _invite_link)
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.invite(
+        path, person_id, by, address, asker=auth.person()), _invite_link)
 
 
 @routes.post("/api/accounts/grant")
@@ -350,9 +352,11 @@ def enable():
 
 @routes.post("/api/accounts/sign-out-everywhere")
 def sign_out_everywhere():
-    """{"person_id"}: every session of theirs ended. Changed: how many."""
+    """{"person_id"}: every session of theirs ended. Changed: how many. The admin's own, at the remote door, asks what
+    `/api/account/sign-out-elsewhere` asks (accounts._may_end_others, 409 `confirm`)."""
     body = _body()
-    return _about_a_person(body.get("person_id"), accounts.sign_out_everywhere)
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.sign_out_everywhere(
+        path, person_id, by, address, asker=auth.person()))
 
 
 @routes.get("/api/accounts/sessions")
@@ -369,15 +373,17 @@ def sessions():
 
 @routes.post("/api/accounts/sessions/end")
 def end_session():
-    """{"person_id", "id", "created_at"}: that one session ended, the asker's own included. Changed: 0 when it had ended
-    already."""
+    """{"person_id", "id", "created_at"}: that one session ended, the asker's own included. Another of the admin's own,
+    at the remote door, asks what `/api/account/sessions/end` asks (accounts._may_end_others, 409 `confirm`). Changed: 0
+    when it had ended already."""
     body = _body()
     person_id, session_id, created_at = body.get("person_id"), body.get("id"), body.get("created_at")
     if not responses.is_row_id(session_id) or not isinstance(created_at, str):
         return responses.error(400, NAME_A_SESSION)
     return _about_a_person(
         person_id, lambda path, person_id, by, address: accounts.end_session(
-            path, person_id, session_id, created_at, by, address))
+            path, person_id, session_id, created_at, by, address, asker=auth.person(),
+            token=request.cookies.get(auth.COOKIE)))
 
 
 @routes.post("/api/accounts/passkeys/remove")

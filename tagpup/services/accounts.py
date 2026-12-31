@@ -124,6 +124,10 @@ ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private a
 #: (Continue with Google), and a session left open on a shared device must not hand one out. Refused as CONFIRM.
 SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in again: an email is set only in the 10 "
                            "minutes after you sign in or confirm.")
+#: Why the admin's session not proven lately makes no invite (`invite` with an asker): a new invite resets the person's
+#: ways in and hands over the one way in left, the link, so a session taken from the admin must not make one.
+SIGN_IN_TO_INVITE = ("Confirm it's you first, or sign out and sign in again: an invite is made only in the 10 minutes "
+                     "after you sign in or confirm.")
 #: Why a person's last way in is not removed (store.signs_in_without): a passkey of the private address, when they
 #: have no password and no other; a phone's passkey for the public door signs in capped, so it is none.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
@@ -829,11 +833,17 @@ def remove_request(path, person_id, by=None, address=None):
     return result
 
 
-def invite(path, person_id, by=None, address=None):
+def invite(path, person_id, by=None, address=None, asker=None):
     """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
     password, passkeys, sessions and the provider account bound to them, with an email they set themselves (an email the
-    admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it. Details:
-    token (given once), expires_at, admin (whether the person is an admin, whose link is the private address's)."""
+    admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it.
+    Refused SIGN_IN_TO_INVITE as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC and for a
+    person's first invite as they are added), was not proven in the last RECENT_SIGN_IN (`unconfirmed`), as set_email
+    is. Details: token (given once), expires_at, admin (whether the person is an admin, whose link is the private
+    address's)."""
+    refusal = unconfirmed(path, asker, SIGN_IN_TO_INVITE) if asker is not None else None
+    if refusal:
+        return refusal
     token = secrets.token_urlsafe(32)
     holder = {}
 
@@ -859,8 +869,14 @@ def invite(path, person_id, by=None, address=None):
     return result
 
 
-def sign_out_everywhere(path, person_id, by=None, address=None):
-    """Every session of the person ended, and their phone link. Changed: how many sessions."""
+def sign_out_everywhere(path, person_id, by=None, address=None, asker=None):
+    """Every session of the person ended, and their phone link. Changed: how many sessions. Refused as
+    `_may_end_others` says when `asker`, the admin's Person at the remote door (None for this PC), is the person: their
+    other devices end as My account's Sign out everywhere else ends them; another person's end with nothing asked."""
+    refusal = _may_end_others(path, asker) if asker is not None and asker.id == person_id else None
+    if refusal:
+        return refusal
+
     def change(conn, now):
         ended = _ways_in_ended(conn, person_id)
         _event(conn, now, person_id, "signed out everywhere", address, "%s, %d sessions" % (_by(by), ended))
@@ -881,10 +897,25 @@ def sessions_of(path, person_id, token=None):
     return store.read(path, lambda cur: _sessions(cur, person_id, _token_hash(token or ""), _now()))
 
 
-def end_session(path, person_id, session_id, created_at, by=None, address=None):
+def _another_of_yours(path, person_id, token_hash, session_id, created_at):
+    """Is the session of `person_id` named by its id and created_at one that has not expired and is not `token_hash`'s,
+    the one asking?"""
+    return store.read(path, lambda cur: any(
+        not each["yours"] for each in _sessions(cur, person_id, token_hash, _now())
+        if (each["id"], each["created_at"]) == (session_id, created_at)))
+
+
+def end_session(path, person_id, session_id, created_at, by=None, address=None, asker=None, token=None):
     """The one session of the person that sessions_of named (its id and created_at) ended, refused at its next request;
-    nothing else of theirs ends (a phone link stays). Changed: 0, and no event, when it is gone already (a second press,
-    another admin, a row number used again)."""
+    nothing else of theirs ends (a phone link stays). Refused as `_may_end_others` says when `asker`, the admin's
+    Person at the remote door by the session `token` (None for this PC), is the person and the session is another of
+    theirs than `token`'s, as end_your_session asks; another person's ends with nothing asked. Changed: 0, and no
+    event, when it is gone already (a second press, another admin, a row number used again)."""
+    refusal = (_may_end_others(path, asker) if asker is not None and asker.id == person_id and _another_of_yours(
+        path, person_id, _token_hash(token or ""), session_id, created_at) else None)
+    if refusal:
+        return refusal
+
     def change(conn, now):
         ended = store.end_session_named(conn, person_id, session_id, created_at)
         if ended:
@@ -1090,8 +1121,9 @@ CONFIRM_TO_SIGN_OUT_ELSEWHERE = ("Confirm it's you first, or sign out and sign i
 def _may_end_others(path, asker):
     """Why the signed-in `asker` ends none of their other sessions now, as a refused Result, or None: their session was
     proven in the last RECENT_SIGN_IN (confirmed_lately); else CONFIRM_AT_THE_PRIVATE_ADDRESS when it is capped, and
-    CONFIRM_TO_SIGN_OUT_ELSEWHERE as CONFIRM (`unconfirmed`) otherwise. The one rule end_your_session and
-    sign_out_elsewhere ask; the session one is using is ended freely."""
+    CONFIRM_TO_SIGN_OUT_ELSEWHERE as CONFIRM (`unconfirmed`) otherwise. The one rule every write that ends another
+    session of the one asking asks: end_your_session and sign_out_elsewhere (My account), end_session and
+    sign_out_everywhere when the admin names themselves (Admin, People); the session one is using is ended freely."""
     if confirmed_lately(asker):
         return None
     if asker.capped:
@@ -1107,9 +1139,7 @@ def end_your_session(path, asker, token, session_id, created_at, address=None):
     left = {}
 
     def work(found, token_hash):
-        other = store.read(path, lambda cur: any(
-            not each["yours"] for each in _sessions(cur, found["id"], token_hash, _now())
-            if (each["id"], each["created_at"]) == (session_id, created_at)))
+        other = _another_of_yours(path, found["id"], token_hash, session_id, created_at)
         refusal = _may_end_others(path, asker) if other else None
         if refusal:
             return refusal
