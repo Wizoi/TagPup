@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, ROOT)
 import lock_packages  # noqa: E402
 from tagpup.core import processes  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from server_installer import OWN_MODULES  # noqa: E402
 
 RUNTIME, TEST = "requirements.txt", "requirements-test.txt"
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)(?:\[[^\]]*\])?==(\S+)")
@@ -197,7 +199,7 @@ class ADevelopersSetupInstallsWhatGithubInstalls(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, name), self.folder)
         shutil.copytree(os.path.join(ROOT, "locks"), os.path.join(self.folder, "locks"))
         system = os.path.join(os.environ["SystemRoot"], "System32")
-        self.environment = dict(os.environ, PATH=os.pathsep.join(
+        self.environment = dict(os.environ, PSModulePath=OWN_MODULES, PATH=os.pathsep.join(
             [system, os.path.join(system, "WindowsPowerShell", "v1.0")]))
 
     def run_here(self, *command):
