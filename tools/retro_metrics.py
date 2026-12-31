@@ -85,17 +85,12 @@ COMMIT_POINTS = (("2026-10-18", 150000), ("2026-11-26", 175000))
 #: A branch adds about this many lines or fewer (CLAUDE.md, "Keeping the project small"; DECISIONS 2026-10-16: added
 #: lines, a deletion is never over budget).
 BRANCH_BUDGET = 1200
-#: The agent types of the meta files (`agentType`), as the tables name them; any other is "other".
-AGENT_TYPES = {"tagpup-worker": "worker", "tagpup-worker-small": "small worker", "tagpup-reviewer": "reviewer",
-               "tagpup-quick-reviewer": "quick reviewer", "tagpup-owner-data": "owner: data",
-               "tagpup-owner-people": "owner: people", "tagpup-owner-files": "owner: files",
-               "tagpup-owner-media": "owner: media",
-               "tagpup-owner-views-ai": "owner: views-ai", "tagpup-owner-integration": "owner: integration",
-               "general-purpose": "general-purpose"}
+#: A main session's agent type; a subagent's is the `agentType` of its meta file, by its own name.
 MAIN = "main session"
-AGENT_ORDER = (MAIN, *AGENT_TYPES.values(), "other")
-REVIEW_TYPES = ("reviewer", "quick reviewer") + tuple(v for v in AGENT_TYPES.values() if v.startswith("owner: "))
-WORK_TYPES = ("worker", "small worker")
+#: The type of a subagent run that names none (no meta file, or no name of this shape: nothing else is printed).
+UNNAMED = "other"
+AGENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_:-]{0,39}")
+WORK_TYPES = ("tagpup-worker", "tagpup-worker-small")
 #: The only branch name a table prints; any other (a name could hold a person's) is counted as OTHER_BRANCH.
 WORKTREE_BRANCH = re.compile(r"^worktree-agent-[0-9a-f]+$")
 OTHER_BRANCH = "(not a worktree-agent branch)"
@@ -122,6 +117,11 @@ def area(path):
     if top in ("tagpup", "web", "tools", "scripts"):
         return "code"
     return {"tests": "tests", "docs": "docs", ".claude": "docs"}.get(top, "other")
+
+
+def is_review(agent_type):
+    """A reviewer (first, quick, security) or a domain owner."""
+    return agent_type.endswith("-reviewer") or agent_type.startswith("tagpup-owner-")
 
 
 def git(repo, *args, ok=(0,)):
@@ -332,7 +332,8 @@ def agent_meta(path):
     except FileNotFoundError:   # a worker resumed in a later session (2026-10-17): its transcript has no meta file
         meta = {}
     branch = meta.get("worktreeBranch") or worktree_branch_of(path)
-    return {"agent_type": AGENT_TYPES.get(meta.get("agentType"), "other"),
+    kind = meta.get("agentType")
+    return {"agent_type": kind if isinstance(kind, str) and AGENT_NAME.fullmatch(kind) else UNNAMED,
             "branch": (branch if WORKTREE_BRANCH.match(str(branch)) else OTHER_BRANCH) if branch else None,
             "stopped": meta.get("stoppedByUser") is True, "commits": commit_ids(path)}
 
@@ -587,13 +588,30 @@ def worker_restarts(records):
                                         for r in run["records"]]),
         "worker_runs": len(runs),
         "relaunches": tally([r for name in later for r in runs[name]["records"]]),
-        "unattached_reviews": tally([r for r in records if r["agent_type"] in REVIEW_TYPES and not r["branch"]]),
+        "unattached_reviews": tally([r for r in records if is_review(r["agent_type"]) and not r["branch"]]),
     }
+
+
+def review_yield(rows, days, by_type):
+    """{by_agent_type: {type: {wrong, data}}, names_no_agent_type: {wrong, data}}: the `wrong` and `data` rows of
+    the ledger (`ledger`: one row a number) dated in `days`, by the subagent type their Found column names
+    (`<date> <agent type> on <unit>`). Only an exact name of a type that ran in the window counts; a looser one
+    ("security review") is not guessed at."""
+    by_name = {t: {"wrong": 0, "data": 0} for t in by_type if t not in (MAIN, UNNAMED)}
+    unnamed = {"wrong": 0, "data": 0}
+    for found, finding, _status in rows.values():
+        severity = SEVERITY.match(finding)
+        if found[:10] not in days or not severity or severity.group(1).lower() == "low":
+            continue
+        named = re.match(r"\S+ +([^ ,;:(]+)", found)
+        by_name.get(named.group(1) if named else "", unnamed)[severity.group(1).lower()] += 1
+    return {"by_agent_type": by_name, "names_no_agent_type": unnamed}
 
 
 def agents_section(records, compactions, repo, rev):
     """Tokens by agent type, by branch and of the runs the owner stopped; the main sessions and their compactions."""
-    by_type = {t: tally([r for r in records if r["agent_type"] == t]) for t in AGENT_ORDER}
+    by_type = {t: tally([r for r in records if r["agent_type"] == t]) for t in {r["agent_type"] for r in records}}
+    by_type = dict(sorted(by_type.items(), key=lambda kv: (kv[0] != MAIN, -kv[1]["tokens"], kv[0])))
     restarts = worker_restarts(records)   # by the runs' own branches
     ties, tied = commit_ties(repo, rev, records), {}
     for name, (label, state) in ties.items():
@@ -610,7 +628,7 @@ def agents_section(records, compactions, repo, rev):
                   **{OTHER_BRANCH: "not a worktree branch"})
     by_branch = {b: dict(tally([r for r in records if r["branch"] == b]), state=states[b],
                          review_runs=len({r["agent_file"] for r in records
-                                          if r["branch"] == b and r["agent_type"] in REVIEW_TYPES}))
+                                          if r["branch"] == b and is_review(r["agent_type"])}))
                  for b in {r["branch"] for r in records if r["branch"]}}
     per_state = {s: dict(tally([r for r in records if r["branch"] and states[r["branch"]] == s]),
                          branches=sum(1 for b in by_branch.values() if b["state"] == s))
@@ -641,7 +659,7 @@ def agents_section(records, compactions, repo, rev):
     contexts = [sum(r[k] for k in TOKENS) - r["output_tokens"] for r in main]
     return {
         "by_agent_type": by_type,
-        "review": tally([r for r in records if r["agent_type"] in REVIEW_TYPES]),
+        "review": tally([r for r in records if is_review(r["agent_type"])]),
         "work": tally([r for r in records if r["agent_type"] in WORK_TYPES]),
         "by_branch": dict(sorted(by_branch.items(), key=lambda kv: -kv[1]["tokens"])), "branches_per_state": per_state,
         "stopped_by_the_owner": tally([r for r in records if r["stopped"]]),
@@ -769,10 +787,14 @@ def report(repo, rev, transcripts, since, until):
         root = start = git(repo, "rev-list", "--first-parent", "--max-parents=0", end).split()[-1]
     day_revs = {d: rev_before(repo, end, "%s 23:59:59" % d) for d in days}
     found = commits(repo, start, end)
+    usage = usage_section(transcripts, days, repo, rev) if os.path.isdir(transcripts) else None
+    if usage:
+        agents = usage["agents"]
+        agents["yield"] = review_yield(ledger(repo, end), days, agents["by_agent_type"])
     return {"window": {"since": days[0], "until": days[-1], "rev": rev, "start": start, "end": end, "root": root},
             "git": git_section(repo, start, end, found), "findings": findings_section(repo, start, end, days, day_revs),
             "tests": tests_section(repo, start, end),
-            "usage": usage_section(transcripts, days, repo, rev) if os.path.isdir(transcripts) else None,
+            "usage": usage,
             "workers": workers_section(repo, start, end, found)}
 
 
@@ -885,9 +907,24 @@ def agents_markdown(a, split, other_merges):
            "agent type (`agentType`), its worktree branch (`worktreeBranch`) and whether the owner stopped it "
            "(`stoppedByUser`); no other field is read. Tokens are all four kinds; share is of all tokens in the window; "
            "cost as in the model table (low..high).\n\n### TOKENS BY AGENT TYPE\n\n",
-           table(head, [row(t, v) for t, v in a["by_agent_type"].items() if v["calls"]])]
+           table(head, [row(t, v) for t, v in a["by_agent_type"].items()])]
+    out.append("\n%d runs name no agent type (`%s`).\n"
+               % (a["by_agent_type"].get(UNNAMED, {}).get("runs", 0), UNNAMED))
+    found = a["yield"]
+    rows = []
+    for kind, n in found["by_agent_type"].items():
+        v = a["by_agent_type"][kind]
+        total_found = n["wrong"] + n["data"]
+        rows.append([kind, v["runs"], v["tokens"], n["wrong"], n["data"],
+                     v["tokens"] // total_found if total_found else "-"])
+    unnamed = found["names_no_agent_type"]
+    rows.append(["(names no agent type)", "-", "-", unnamed["wrong"], unnamed["data"], "-"])
+    out.append("\n### FINDINGS BY AGENT TYPE\n\n`wrong` and `data` rows dated in the window (docs/findings.md and "
+               "docs/history/findings_closed_*.md, one row a number) whose Found column names the type exactly "
+               "(`<date> <agent type> on <unit>`), beside its tokens.\n\n"
+               + table(["agent type", "runs", "tokens", "wrong", "data", "tokens per row"], rows))
     review, work = a["review"], a["work"]
-    out.append("\nReview work (reviewer, quick reviewer, the six owners): %d calls, %d tokens, %s USD; workers (worker "
+    out.append("\nReview work (the reviewers and the owners): %d calls, %d tokens, %s USD; workers (worker "
                "and small worker): %d calls, %d tokens, %s USD; review is %.0f%% of the two.\n"
                % (review["calls"], review["tokens"], money(review), work["calls"], work["tokens"], money(work),
                   100.0 * review["tokens"] / max(1, review["tokens"] + work["tokens"])))

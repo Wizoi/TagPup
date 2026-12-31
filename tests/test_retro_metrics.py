@@ -120,8 +120,10 @@ def build_transcripts(folder):
             records.insert(0, {"type": "user", "timestamp": at_noon(IN_THE_WINDOW), "cwd": CWDS[agent],
                                "message": {"content": CANARY}})
         files.append(("s-1/subagents/agent-%s.jsonl" % agent, records))
-        meta = {"agentType": kind, "description": CANARY, "requestShape": CANARY, "toolUseId": "toolu_1",
+        meta = {"description": CANARY, "requestShape": CANARY, "toolUseId": "toolu_1",
                 "spawnDepth": 1, "requestNonInteractive": True}
+        if kind:
+            meta["agentType"] = kind
         if branch:
             meta.update(worktreeBranch=branch, spawnedWithWorktree=True, worktreePath="C:/wt/" + CANARY)
         if stopped:
@@ -146,7 +148,9 @@ SUBAGENTS = (("a1", "tagpup-reviewer", None, False, 1), ("a2", "tagpup-worker", 
              ("a6", "tagpup-worker-small", "worktree-agent-cafe", False, 1),
              ("a7", "tagpup-worker", "worktree-agent-f00d", False, 1),
              ("a8", "tagpup-quick-reviewer", None, False, 1), ("a9", "tagpup-owner-data", None, False, 1),
-             ("a10", "tagpup-worker-small", None, False, 1))
+             ("a10", "tagpup-worker-small", None, False, 1),
+             ("a11", "tagpup-security-reviewer", None, False, 1), ("a12", "tagpup-orchestrator", None, False, 2),
+             ("a13", None, None, False, 1), ("a14", "odd " + CANARY, None, False, 1))
 
 
 #: The folder a subagent ran in, where its meta file names no branch: a worktree, the main checkout, a folder that
@@ -235,21 +239,25 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         self.assertEqual((1, 10, 20, 100, 1000), (opus["turns"], opus["input_tokens"], opus["output_tokens"],
                                                   opus["cache_creation_input_tokens"], opus["cache_read_input_tokens"]))
         self.assertEqual(0, opus["large_context"])
-        self.assertEqual((11, 11, 22, False), (fable["turns"], fable["input_tokens"], fable["output_tokens"],
+        self.assertEqual((16, 16, 32, False), (fable["turns"], fable["input_tokens"], fable["output_tokens"],
                                              fable["priced"]))
         self.assertAlmostEqual(10 * 5e-6 + 20 * 25e-6 + 100 * 5e-6 * 1.25 + 1000 * 5e-6 * 0.1, u["cost_low"])
         self.assertAlmostEqual(3 * (10 * 5e-6 + 20 * 25e-6 + 100 * 5e-6 * 1.25 + 1000 * 5e-6 * 0.1), u["cost_high"])
-        self.assertEqual(({"2026-10-02": 1}, {"2026-10-02": 10}, {"main": 1130, "subagent": 33}, ["fable-test-1"]),
+        self.assertEqual(({"2026-10-02": 1}, {"2026-10-02": 14}, {"main": 1130, "subagent": 48}, ["fable-test-1"]),
                          (u["sessions_per_day"], u["subagent_files_per_day"], u["tokens_main_vs_subagent"],
                           u["unpriced_models"]))
 
     def test_agent_types_branches_and_the_runs_the_owner_stopped(self):
         a = self.report["usage"]["agents"]
         kinds = {t: (v["runs"], v["calls"], v["tokens"]) for t, v in a["by_agent_type"].items() if v["calls"]}
-        self.assertEqual({"main session": (1, 1, 1130), "worker": (3, 4, 12), "small worker": (3, 3, 9),
-                          "reviewer": (1, 1, 3), "quick reviewer": (1, 1, 3), "owner: data": (1, 1, 3),
-                          "general-purpose": (1, 1, 3)}, kinds)
-        self.assertEqual((9, 21), (a["review"]["tokens"], a["work"]["tokens"]))
+        self.assertEqual({"main session": (1, 1, 1130), "tagpup-worker": (3, 4, 12),
+                          "tagpup-worker-small": (3, 3, 9), "tagpup-reviewer": (1, 1, 3),
+                          "tagpup-quick-reviewer": (1, 1, 3), "tagpup-owner-data": (1, 1, 3),
+                          "general-purpose": (1, 1, 3), "tagpup-security-reviewer": (1, 1, 3),
+                          "tagpup-orchestrator": (1, 2, 6), "other": (2, 2, 6)}, kinds)
+        self.assertEqual("main session", next(iter(a["by_agent_type"])))
+        self.assertEqual((12, 21), (a["review"]["tokens"], a["work"]["tokens"]),
+                         "the security reviewer is review work; the orchestrator is neither")
         self.assertEqual({"worktree-agent-abc1": ("merged", 9), "worktree-agent-beef": ("no merge found", 3),
                           "worktree-agent-dead": ("open", 3), "worktree-agent-cafe": ("nothing to merge", 3),
                           "worktree-agent-f00d": ("fast-forward", 3),
@@ -283,11 +291,11 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
                     "input_tokens": context, "output_tokens": 1, "cache_creation_input_tokens": 0,
                     "cache_read_input_tokens": 0}
         big = retro_metrics.LARGE_CONTEXT + 1
-        records = [call("a.jsonl", "worker", "worktree-agent-aa", 100, big),
-                   call("b.jsonl", "worker", "worktree-agent-aa", 200, 10),    # the relaunch of aa
-                   call("c.jsonl", "worker", "worktree-agent-bb", 300, 10),    # a branch of one run: no relaunch
-                   call("d.jsonl", "reviewer", None, 400, 10),                 # reviewed in the main checkout
-                   call("e.jsonl", "reviewer", "worktree-agent-aa", 500, 10)]  # tied to its branch
+        records = [call("a.jsonl", "tagpup-worker", "worktree-agent-aa", 100, big),
+                   call("b.jsonl", "tagpup-worker", "worktree-agent-aa", 200, 10),    # the relaunch of aa
+                   call("c.jsonl", "tagpup-worker", "worktree-agent-bb", 300, 10),    # a branch of one run: no relaunch
+                   call("d.jsonl", "tagpup-reviewer", None, 400, 10),                 # reviewed in the main checkout
+                   call("e.jsonl", "tagpup-reviewer", "worktree-agent-aa", 500, 10)]  # tied to its branch
         got = retro_metrics.worker_restarts(records)
         self.assertEqual((1, big + 1), (got["at_the_hook"]["runs"], got["at_the_hook"]["tokens"]))
         self.assertEqual((1, 11), (got["relaunches"]["runs"], got["relaunches"]["tokens"]))
@@ -298,7 +306,7 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         # counted 29 of 39 runs against 150k only.
         def run(file, day, context):
             at = int(datetime.datetime.fromisoformat(at_noon(day)).timestamp())
-            return {"agent_type": "worker", "agent_file": file, "branch": None, "at": at, "model": "fable-test-1",
+            return {"agent_type": "tagpup-worker", "agent_file": file, "branch": None, "at": at, "model": "fable-test-1",
                     "input_tokens": context, "output_tokens": 1, "cache_creation_input_tokens": 0,
                     "cache_read_input_tokens": 0}
         records = [run("before.jsonl", DAY(2026, 11, 25), 160000),    # past its 150k
@@ -308,6 +316,39 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         self.assertEqual(3, got["worker_runs"])
         self.assertEqual(3, got["at_the_hook"]["runs"], "the 150k line every retro compares")
         self.assertEqual((2, 340002), (got["past_the_commit_point"]["runs"], got["past_the_commit_point"]["tokens"]))
+
+    def test_each_agent_type_shows_the_wrong_and_data_rows_it_found_beside_its_tokens(self):
+        # #6308: the retro compares what a review costs with what it finds, from the ledger's Found column.
+        def found(n, day, who, finding="wrong: a thing"):
+            return "| %d | %s %s | %s | open |\n" % (n, day, who, finding)
+        os.makedirs(os.path.join(self.home, "yield"))
+        repo = ARepository(os.path.join(self.home, "yield"))
+        repo.commit("2026-10-02", "the ledger", ("docs/findings.md", HEAD
+                    + found(1, "2026-10-02", "tagpup-reviewer on U1")
+                    + found(2, "2026-10-02", "tagpup-security-reviewer (a sweep)", "data: a thing")
+                    + found(3, "2026-10-03", "tagpup-security-reviewer, on U1", "wrong (on a share): a thing")
+                    + found(4, "2026-10-03", "tagpup-reviewer on U1", "low: a thing")
+                    + found(5, "2026-10-03", "owner review")
+                    + found(6, "2026-10-03", "security review of U1")
+                    + found(7, "2026-10-01", "tagpup-reviewer on U0")),
+                    ("docs/history/findings_closed_0001-0250.md", HEAD
+                     + found(1, "2026-10-02", "tagpup-reviewer on U1")
+                     + found(8, "2026-10-02", "tagpup-orchestrator on U1")))
+        out = os.path.join(self.home, "yield.json")
+        retro_metrics.main(["--repo", repo.folder, "--rev", "main", "--transcripts", self.transcripts, "--since",
+                            "2026-10-02", "--until", "2026-10-03", "--out", out + ".md", "--json", out])
+        with open(out, encoding="utf-8") as handle:
+            y = json.load(handle)["usage"]["agents"]["yield"]
+        found_by = {t: (v["wrong"], v["data"]) for t, v in y["by_agent_type"].items() if v["wrong"] or v["data"]}
+        self.assertEqual({"tagpup-reviewer": (1, 0), "tagpup-security-reviewer": (1, 1),
+                          "tagpup-orchestrator": (1, 0)}, found_by, "a row in both files is one row")
+        self.assertEqual({"wrong": 2, "data": 0}, y["names_no_agent_type"],
+                         "a loose name is not guessed; a row before the window is not counted")
+        self.assertIn("tagpup-quick-reviewer", y["by_agent_type"], "a type that found nothing still shows its cost")
+        with open(out + ".md", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("### FINDINGS BY AGENT TYPE", text)
+        self.assertIn("2 runs name no agent type", text)
 
     def test_main_sessions_and_their_compactions(self):
         a = self.report["usage"]["agents"]
@@ -320,7 +361,7 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
         a = self.report["usage"]["agents"]
         self.assertEqual(["claude-vscode"], list(a["by_app"]), "a subagent counts under its session's app")
         app = a["by_app"]["claude-vscode"]
-        self.assertEqual((1, 1, 10), (app["main_sessions"], app["main"]["calls"], app["subagents"]["runs"]))
+        self.assertEqual((1, 1, 14), (app["main_sessions"], app["main"]["calls"], app["subagents"]["runs"]))
         records, _ = retro_metrics.transcript_facts(self.transcripts)
         self.assertEqual({"claude-vscode", "other"}, {r["entrypoint"] for r in records}, "an odd name is masked")
         with open(self.out, encoding="utf-8") as handle:
@@ -362,7 +403,7 @@ class TheCountersOfAKnownWindow(unittest.TestCase):
 
     def test_no_transcript_text_reaches_any_output(self):
         records, compactions = retro_metrics.transcript_facts(self.transcripts)
-        self.assertEqual((13, 2), (len(records), len(compactions)))
+        self.assertEqual((18, 2), (len(records), len(compactions)))
         self.assertNotIn(CANARY, json.dumps([records, compactions]))
         for path in (self.out, self.json):
             with open(path, encoding="utf-8") as handle:
