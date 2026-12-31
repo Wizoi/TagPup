@@ -37,11 +37,12 @@ What the server sent (docs/plans/door-hardening.md, DV4): `served` is told of ea
 link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin,
 never this PC). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
 and any view (a FULL is a view too); past MOST_FULL whole or MOST_VIEWS of any view it tells the owner's phone
-(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, and refuses nothing. A person's photos are also
-folded into the usage file every SERVED_SECONDS (a read is never a write): a photo served today that the page's reports
-have not counted gets its day row's seen, and opened when it was sent whole, at least once, so the admin's Usage holds
-what a script took, which runs no page. A link's are counted in memory only. Each process counts its own (two servers
-at once tell apart), and a restart starts the day's counts again: accepted for an alert, which refuses nothing.
+(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, and refuses nothing. None of it is written
+as a look: seen and opened in the usage file are the page's alone (web/common/usage.js: half on screen for a second,
+shown large), never what the server sent (a grid fetches a row ahead it never shows, a browser's cache sends nothing,
+and a fold of its own counted one look twice whenever it fell before the page's report). Each process counts its own
+(two servers at once tell apart), and a restart starts the day's counts again: accepted for an alert, which refuses
+nothing.
 
 What was sent each day (docs/plans/door-hardening.md, DV8; DECISIONS 2026-12-31): every answer `served` is told of
 also adds to the home's one total of the UTC day it is counted on, people and links together, by a counter of its own in
@@ -238,9 +239,9 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
     the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
-    past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock), and a person's photo queued
-    for the usage file unless recording is off: both are sets by thing, so a clip's parts are one clip, and a script that
-    never asks byte 0 is counted as any other. A person's thing is their library's (its file key): ids start again in
+    past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock): a set by thing, so a clip's
+    parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
+    opened, recording on or off. A person's thing is their library's (its file key): ids start again in
     each library, so photo 7 of two libraries is two photos; a link's items are its own. An alert alerts.tell did not queue (no sender yet, its queue full, the
     kind's budget spent) is asked again at the next thing taken. Answers at once and refuses nothing. The alerts told
     (queued), [(alert kind, n)]."""
@@ -252,10 +253,8 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
             told.append((alert, n))
         else:
             _taken.untold(key)
-    writer = _writer(file_of(library) if library is not None else store.file_in(home))
-    writer.put_sent(kind if taken and start == 0 else None, sent)
-    if taken and library is not None and who[0] == PERSON and thing[0] == "photo":
-        writer.put_served(who[1], library, thing[1], kind == FULL)
+    _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(
+        kind if taken and start == 0 else None, sent)
     return told
 
 
@@ -353,7 +352,6 @@ class _Writer:
         self._flushing = threading.Lock()
         self._queue, self._queued = [], 0
         self._theirs = {}
-        self._served, self._served_count = {}, 0   # {(file key, file, login, day): {photo id: sent whole}}, its photos
         self._sent = {}   # {UTC day: [full, views, bytes]} not yet written: the day's total, whatever recording is
         self.dropped = 0
         self._said = {}
@@ -380,29 +378,9 @@ class _Writer:
                 self._thread = self._start()
         return report.size
 
-    def put_served(self, who, library, photo_id, whole):
-        """Queue a photo sent to the person `who` today in `library` (a Library), `whole` when sent whole, for the next
-        fold of what was served (SERVED_SECONDS). Whether it was queued: not with recording off, or the served photos
-        queued past MOST_QUEUED (dropped and counted)."""
-        key = (library.file_key, library.path, who, _now().strftime("%Y-%m-%d"))
-        with self._queue_lock:
-            if not self.recording:
-                return False
-            photos = self._served.setdefault(key, {})
-            if photo_id not in photos:
-                if self._served_count >= MOST_QUEUED:
-                    self.dropped += 1
-                    self._say("full", "Usage: the queue is full; %d items dropped since the server started", self.dropped)
-                    return False
-                self._served_count += 1
-            photos[photo_id] = photos.get(photo_id, False) or whole
-            if self._thread is None:
-                self._thread = self._start()
-        return True
-
     def put_sent(self, kind, sent):
         """Add one answer to today's total of what was sent: a FULL or a VIEW once (`kind`; None: its bytes alone, a
-        later part or a ZIP) and its `sent` bytes, for the next fold of what was served. Kept with recording off."""
+        later part or a ZIP) and its `sent` bytes, for the next fold of what was sent. Kept with recording off."""
         if kind not in (FULL, VIEW) and not sent:
             return
         day = _now().strftime("%Y-%m-%d")
@@ -437,25 +415,22 @@ class _Writer:
             logger.warning(message, *args)
 
     def flush(self, wait=None, served=True):
-        """Fold the queued reports into the file, and what was served too when `served` (the thread: once a
-        SERVED_SECONDS)."""
+        """Fold the queued reports into the file, and the day's total of what was sent too when `served` (the thread:
+        once a SERVED_SECONDS)."""
         if not self._flushing.acquire(timeout=-1 if wait is None else wait):
             return None
         try:
             with self._queue_lock:
                 reports, self._queue, self._queued, self._theirs = self._queue, [], 0, {}
-                taken, sent = {}, {}
+                sent = {}
                 if served:
-                    taken, self._served, self._served_count = self._served, {}, 0
                     sent = {day: tuple(counts) for day, counts in self._sent.items()}   # a copy: taken off once written
-            # A library no longer in the data folder (removed, or a test's home gone before a stop's flush) is let go.
-            taken = {key: photos for key, photos in taken.items() if os.path.isfile(key[1])}   # unbounded: a library's own file
             if sent and not os.path.isdir(os.path.dirname(os.path.dirname(self.place))):   # unbounded: the home's own folder
                 sent = {}   # a home gone (a test's, before a stop's flush): no data folder to make it in
-            if not reports and not taken and not sent:
+            if not reports and not sent:
                 return None
             try:
-                said = self._write(reports, taken, sent)
+                said = self._write(reports, sent)
             except Exception as error:   # best effort: lost, said, never raised into the writer thread or a stop
                 self._say("failed", "Usage: %d reports could not be written (%s); they are lost, what was sent is kept "
                           "for the next", len(reports), error)
@@ -478,13 +453,11 @@ class _Writer:
                 self._theirs = {}
                 for each in self._queue:
                     self._theirs[each.who] = self._theirs.get(each.who, 0) + each.size
-                self._served = {key: photos for key, photos in self._served.items() if who is not None and key[2] != who}
-                self._served_count = sum(len(photos) for photos in self._served.values())
             if not os.path.isfile(self.place):   # unbounded: the home's usage file, not a photo
                 return 0
             return store.write(self.place, lambda conn: store.clear(conn, who))
 
-    def _write(self, reports, taken=None, sent=None):
+    def _write(self, reports, sent=None):
         now = _now()
         day = now.strftime("%Y-%m-%d")
         seen = _rows(_shown(reports))
@@ -499,7 +472,6 @@ class _Writer:
             self.recording = store.setting(conn, RECORDING) != OFF
             if self.recording:
                 said["seen"] = store.add_seen(conn, seen)
-                said["seen"] += store.add_seen(conn, _served_rows(conn, taken or {}))
             said["sent"] = store.add_sent(conn, [(each,) + tuple(counts) for each, counts in (sent or {}).items()])
             if folding and store.setting(conn, FOLDED_ON) != day:
                 said["folded"] = store.fold(conn, before)
@@ -559,22 +531,6 @@ def _kept(cursor, tag, ids):
     if not tag or not there:
         return there
     return there - view_store.withheld_among(view_store.withhold(cursor.connection, tag), there)
-
-
-def _served_rows(conn, taken):
-    """The day rows that make each photo served today (`taken`, {(file key, file, login, day): {photo id: sent whole}}) seen,
-    and opened when sent whole, at least once: what the day's row already counts (the page's reports) is not counted
-    again. One read of a person's day a library."""
-    rows = []
-    for (library, _file, who, day), photos in taken.items():
-        has = {photo_id: (seen, opened) for _person, photo_id, seen, opened, _ms in
-               store.by_person_photo(conn, library, day, who)}
-        for photo_id, whole in photos.items():
-            seen, opened = has.get(photo_id, (0, 0))
-            add = (0 if seen else 1, 1 if whole and not opened else 0)
-            if any(add):
-                rows.append((library, photo_id, who, day) + add + (0,))
-    return rows
 
 
 def _rows(reports):

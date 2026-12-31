@@ -1,8 +1,8 @@
 """Scenario I104: a script signed in as a viewer lists the library's ids and fetches every original (every clip asked
 from its second byte, as a script that never asks byte 0 would, is counted the same); every answer is
-sent (nothing is refused), the owner's phone hears of it once that day, and the usage file holds what was taken
-(tagpup.services.usage.served, read from tagpup.web.bytes_served by tagpup.web.app's after_request). The admin and this
-PC are not counted; a public link is counted by its link. In a home of its own, through Flask's test client at the
+sent (nothing is refused), the owner's phone hears of it once that day, and what was taken adds to the day's total
+alone, never to what was looked at, which is the page's (tagpup.services.usage.served, read from
+tagpup.web.bytes_served by tagpup.web.app's after_request). The admin and this PC are not counted; a public link is counted by its link. In a home of its own, through Flask's test client at the
 remote door; the counter's day and the writer's flush are the test's. What the server sent each day, which recording
 off and a library gone still add to, is tests/test_recording_what_family_look_at.py's (DV8).
 """
@@ -70,15 +70,16 @@ class AScriptTakesEveryOriginal(RemoteDoor):
 
     def test_the_owners_phone_hears_of_it_once_and_nothing_is_refused(self):
         client, _ = self.signed_in()
-        listed = self.take_every_original(client)
+        self.take_every_original(client)
         self.take_every_original(client)
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told, "told once, as the count went past")
         said = usage.flush(self.place)
-        self.assertEqual({"seen", "folded", "forgotten", "sent", "sent_deleted"}, set(said))
-        rows = usage_store.read(self.place, lambda cursor: cursor.execute(
-            "SELECT photo_id, who, seen, opened FROM seen_days ORDER BY photo_id").fetchall(), nothing=[])
-        self.assertEqual([(photo_id, "wren", 1, 1) for photo_id in sorted(listed)], rows,
-                         "each original the script took is in the day's rows once, opened")
+        self.assertEqual(0, said["seen"], "a script's takes are no look: seen and opened are the page's")
+        rows = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM seen_days").fetchall())
+        self.assertEqual([], rows)
+        days = usage_store.read(self.place, lambda cursor: cursor.execute(
+            "SELECT day, full, views FROM sent_days").fetchall())
+        self.assertEqual([("2026-12-30", 2 * PHOTOS, 0)], days, "every answer the script took, in the day's total")
 
     def test_a_new_day_tells_again(self):
         client, _ = self.signed_in()
@@ -87,18 +88,31 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.take_every_original(client)
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)] * 2, self.told)
 
-    def test_what_the_page_counted_is_not_counted_again(self):
+    def test_one_look_is_counted_once_whichever_comes_first(self):
+        """The page's photo is fetched (its copy, then the zoom's file), a flush falls, and only then does the
+        page's report of that one look land; and the other way round: one look either way."""
         client, _ = self.signed_in()
-        report = client.post("/library/api/usage", base_url=REMOTE, headers=SIGNED,
-                             json={"seen": [self.photo_id], "opened": [[self.photo_id, 1000]]})
-        self.assertEqual(204, report.status_code, report.get_data(as_text=True))
-        usage.flush(self.place)
-        self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
-        self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id, "size": 300})
-        usage.flush(self.place)
-        rows = usage_store.read(self.place, lambda cursor: cursor.execute(
-            "SELECT seen, opened, ms FROM seen_days WHERE photo_id = ?", (self.photo_id,)).fetchall(), nothing=[])
-        self.assertEqual([(1, 1, 1000)], rows)
+        shore = self.photo_id
+
+        def fetched():
+            self.get(client, "/library/api/photo-file", query_string={"id": shore, "size": 240})
+            self.get(client, "/library/api/photo-file", query_string={"id": shore})
+            usage.flush(self.place)
+
+        def reported():
+            report = client.post("/library/api/usage", base_url=REMOTE, headers=SIGNED,
+                                 json={"seen": [shore], "opened": [[shore, 1000]]})
+            self.assertEqual(204, report.status_code, report.get_data(as_text=True))
+            usage.flush(self.place)
+
+        for order in ((fetched, reported), (reported, fetched)):
+            with self.subTest(first=order[0].__name__):
+                usage.clear(self.place, None, self.accounts)
+                for step in order:
+                    step()
+                rows = usage_store.read(self.place, lambda cursor: cursor.execute(
+                    "SELECT seen, opened, ms FROM seen_days WHERE photo_id = ?", (shore,)).fetchall(), nothing=[])
+                self.assertEqual([(1, 1, 1000)], rows)
 
     def test_recording_off_records_no_photo_and_still_tells(self):
         usage.set_recording(self.place, False, self.accounts)
@@ -107,15 +121,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told)
         self.assertEqual(0, usage.flush(self.place)["seen"], "the day's total alone")
 
-    def test_a_library_taken_out_of_the_data_folder_before_the_fold_records_none_of_its_photos(self):
-        client, _ = self.signed_in()
-        self.take_every_original(client)
-        os.replace(self.library.path, os.path.join(self.home.root, "library.db"))
-        self.assertEqual(0, usage.flush(self.place)["seen"], "no photo recorded for a library no longer there")
-        rows = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM seen_days").fetchall())
-        self.assertEqual([], rows, "the day's total alone: what was sent was sent")
-
-    def test_a_script_that_asks_every_clip_from_its_second_byte_is_told_and_recorded(self):
+    def test_a_script_that_asks_every_clip_from_its_second_byte_is_told_and_its_bytes_added(self):
         conn = db.connect(self.library.path)
         try:
             clips = []
@@ -137,9 +143,6 @@ class AScriptTakesEveryOriginal(RemoteDoor):
                 sent += len(part.get_data())
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told, "a part from byte 1 is the clip taken")
         usage.flush(self.place)
-        rows = usage_store.read(self.place, lambda cursor: cursor.execute(
-            "SELECT photo_id, who, seen, opened FROM seen_days ORDER BY photo_id").fetchall(), nothing=[])
-        self.assertEqual([(clip_id, "wren", 1, 1) for clip_id in sorted(clips)], rows, "each clip once, opened")
         days = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM sent_days").fetchall())
         self.assertEqual([("2026-12-30", 0, 0, sent)], days, "the day's photos count a part from byte 0 alone")
 

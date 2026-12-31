@@ -294,6 +294,7 @@ class WhatTheServerSentEachDay(Recording):
     def test_clearing_a_person_leaves_the_days_total(self):
         wren, _ = self.signed_in("wren")
         first = self.a_morning(wren)
+        self.send(wren, {"seen": [self.photo_id], "opened": [[self.photo_id, 1000]]})   # what the page counted
         usage.flush(self.place)
         then = self.a_morning(wren)   # counted, not yet written, as the admin clears
         self.assertGreater(usage.clear(self.place, "wren", self.accounts), 0, "wren's photos were recorded")
