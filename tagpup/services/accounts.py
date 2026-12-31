@@ -104,6 +104,10 @@ CONFIRM_TO_ADD_A_PASSKEY = ("Confirm it's you first: a new passkey is added only
 #: The same for one of their passkeys removed by the person themselves.
 CONFIRM_TO_REMOVE_A_PASSKEY = ("Confirm it's you first: a passkey is removed only in the 10 minutes after you confirm "
                                "it's you.")
+#: What either sentence goes on to say to a session whose only way to confirm in place is a passkey (no password it
+#: may type): the device in hand may hold no passkey of theirs, and the box that asks shows this sentence with Use a
+#: passkey and Cancel only, so the sentence itself names the other way `_passkeys_proven` takes, a new sign-in.
+OR_SIGN_IN_AGAIN = " No passkey of yours on this device? Sign out and sign in again, then try this again."
 #: Why a session with no way to confirm in place (Google alone; the admin capped at the public door, who signed in
 #: there by a passkey) adds or removes no passkey when it was not opened in the last RECENT_SIGN_IN: its sign-in is
 #: its confirm (`_passkeys_proven`).
@@ -1715,7 +1719,8 @@ def _passkeys_proven(path, person, why):
     lately it was opened (owner, 2026-12-30: "always confirm"): refused `why` as CONFIRM, with those ways. One with no
     password confirms by signing in again (Google asked again, or a passkey used), since the device in hand may hold no
     passkey of theirs (Google, then a passkey on the laptop, then the phone): it passes when opened lately, and when not
-    is refused `why` with its passkey to confirm by, or SIGN_IN_AGAIN with none (Google alone). A session capped at the public door, which confirms nothing
+    is refused `why` and OR_SIGN_IN_AGAIN (the page's box shows the sentence, and offers only the passkey) with its
+    passkey to confirm by, or SIGN_IN_AGAIN with none (Google alone). A session capped at the public door, which confirms nothing
     there and was opened by a passkey, SIGN_IN_AGAIN when not opened lately. Whoever holds the password passes, so a
     new passkey is also announced (`_passkey_added`). The one rule `_may_add_passkey` and remove_passkey ask."""
     if person.capped:
@@ -1723,9 +1728,11 @@ def _passkeys_proven(path, person, why):
     if person.confirmed_in_place and confirmed_lately(person):
         return None
     ways = confirm_ways(path, person)
-    if "password" not in ways and confirmed_lately(person):
-        return None
-    return Result.refusing(why if ways else SIGN_IN_AGAIN, CONFIRM, ways)
+    if "password" not in ways:
+        if confirmed_lately(person):
+            return None
+        why = why + OR_SIGN_IN_AGAIN if ways else SIGN_IN_AGAIN
+    return Result.refusing(why, CONFIRM, ways)
 
 
 def _may_add_passkey(path, person):

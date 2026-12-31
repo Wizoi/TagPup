@@ -401,8 +401,14 @@ class WhatIsRefused(ConfirmInPlace):
             status, said = self.add_passkey(phone, Phone())
             self.assertEqual(200, status, "her sign-in by Google just now is her confirm: %s" % said)
         with at(60 + 30):
-            self.asked_to_confirm(self.post(phone, "/api/passkeys/options"), accounts.CONFIRM_TO_ADD_A_PASSKEY,
-                                  ["passkey"])
+            # the box shows this sentence with Use a passkey and Cancel only: it names her other way, the one that
+            # worked at 60
+            said = accounts.CONFIRM_TO_ADD_A_PASSKEY + accounts.OR_SIGN_IN_AGAIN
+            self.assertIn("Sign out and sign in again", said)
+            self.asked_to_confirm(self.post(phone, "/api/passkeys/options"), said, ["passkey"])
+            mine = accounts.passkeys_of(self.accounts, made)[0]["id"]
+            self.asked_to_confirm(self.post(phone, "/api/passkeys/remove", {"id": mine}),
+                                  accounts.CONFIRM_TO_REMOVE_A_PASSKEY + accounts.OR_SIGN_IN_AGAIN, ["passkey"])
         self.assertEqual(2, len(accounts.passkeys_of(self.accounts, made)))
 
 
